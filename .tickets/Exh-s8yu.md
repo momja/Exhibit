@@ -1,6 +1,6 @@
 ---
 id: Exh-s8yu
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-11-16T03:29:55Z
@@ -46,3 +46,13 @@ Baked asset adds 2 KB gzipped or less.
 The av-c7hu rotation workaround (CIRCLE_NOTCH_PATH, the thinking-spin keyframes) is removed if nothing else uses it.
 Screenshots or a short screen recording of the indicator attached to the PR, light and dark.
 
+
+## Notes
+
+**2026-11-16T08:45:52Z**
+
+Shipped as a filmstrip, not three visibility animations: the three frames sit one 256-unit cell apart behind a one-cell viewBox, and one steps(3) translate animation slides the strip. The ticket's per-frame scheme leaves a ~1.25µs gap at each hand-off (the 33.333% keyframe is short of 1/3), and WebKit 27.2 rendered blank frames there (2 of ~24 two-second runs). The noise permutation uses a Fisher-Yates shuffle instead of the prototype's random-comparator sort, so frames differ from /tmp/bake but keep its character. Baked asset: 2479 bytes raw, 1095 gzipped (level 9).
+
+**2026-12-06**
+
+Reapplied on top of Exh-xj41, which removed the /agent page and moved the conversation into Modify on the artifact page. There is no "thinking…" chat row any more: a run's status shows in the conversation header (a pulsing dot) and, in Use, in the Working… notice (a static paint-brush-household). The boiling icon is now that brush, not the pencil, and it replaces both: it boils while #modify-mode's data-run is sending or working, rests on frame 1 when idle or asking (tinted warning when asking, as the dot was). CSS lives in modify-shell.css; no script change. Baked asset: 1822 bytes gzipped (level 9).

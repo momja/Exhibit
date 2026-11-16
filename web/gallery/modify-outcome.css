@@ -63,6 +63,7 @@
  * letter. */
 #modify-status{flex:1 1 auto;min-width:9rem;overflow-wrap:anywhere}
 #modify-notice i.ph{font-size:1rem;flex:0 0 auto}
+#modify-notice > .boil{width:1rem;height:1rem}
 
 /* Actions are text buttons, because the pill is one line of message with at
  * most two things to press. 44px hit targets on touch; a mouse gets the compact
