@@ -10,6 +10,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -84,6 +85,11 @@ func TestImageMetaCorpus(t *testing.T) {
 				if bytes.Contains(got, []byte(s)) {
 					t.Fatalf("the output still carries %q", s)
 				}
+			}
+			// What the strip makes must be accepted as it is wherever it is
+			// sent next: sniffed as its type, and left alone by another strip.
+			if sniffed := http.DetectContentType(got); sniffed != tc.MimeType {
+				t.Fatalf("the output sniffs as %s", sniffed)
 			}
 			if again, err := stripImageMetadata(tc.MimeType, got); err != nil || !bytes.Equal(again, got) {
 				t.Fatalf("stripping twice changed the file (%v)", err)
@@ -175,6 +181,13 @@ func TestImageMetaPayloadCorpus(t *testing.T) {
 				if images[i].MimeType != want.MimeType || images[i].Data != expandCorpusPlaceholders(t, want.Data) {
 					t.Fatalf("image %d differs from the corpus", i)
 				}
+				// The Node test holds the host page to these same bytes, so
+				// this is what the server receives from the page: it must
+				// pass again, unchanged.
+				again, err := parseImage(images[i].MimeType, images[i].Data)
+				if err != nil || again.Data != images[i].Data {
+					t.Fatalf("image %d, sent on as stripped, is not accepted unchanged (%v)", i, err)
+				}
 			}
 		})
 	}
@@ -184,11 +197,22 @@ func TestImageMetaPayloadCorpus(t *testing.T) {
 // Node test: $b64(file) is a corpus file in base64, $png(n) a
 // well-formed PNG of exactly n bytes (IHDR, one IDAT of zeros, IEND; CRCs
 // zero, which nothing checks), and $bang(n) n "!" characters, data that is
-// over a size bound before it is ever decoded.
-var corpusPlaceholder = regexp.MustCompile(`\$(b64|png|bang)\(([^)]*)\)`)
+// over a size bound before it is ever decoded. "$nest(n)", quotes included,
+// is not a string but a schema of n nested array levels.
+var (
+	corpusPlaceholder = regexp.MustCompile(`\$(b64|png|bang)\(([^)]*)\)`)
+	corpusNest        = regexp.MustCompile(`"\$nest\((\d+)\)"`)
+)
 
 func expandCorpusPlaceholders(t *testing.T, s string) string {
 	t.Helper()
+	s = corpusNest.ReplaceAllStringFunc(s, func(m string) string {
+		n, err := strconv.Atoi(corpusNest.FindStringSubmatch(m)[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Repeat(`{"type":"array","items":`, n) + `{"type":"string"}` + strings.Repeat("}", n)
+	})
 	return corpusPlaceholder.ReplaceAllStringFunc(s, func(m string) string {
 		parts := corpusPlaceholder.FindStringSubmatch(m)
 		if parts[1] == "b64" {
@@ -378,6 +402,19 @@ func corpusSpecs() []corpusSpec {
 		{name: "jpeg-trailer", mimeType: "image/jpeg", build: func(t *testing.T) []byte {
 			return cat(plainJPEG(t), []byte{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10}, []byte(metaMarker))
 		}},
+		{name: "jpeg-app14-not-adobe-block", mimeType: "image/jpeg", build: func(t *testing.T) []byte {
+			// "Adobe" with more than its 12 bytes, and 12 bytes that are not it.
+			return jpegAfterSOI(plainJPEG(t), seg(0xEE, "Adobe\x00d\x00\x00\x00\x00\x01"+metaMarker), seg(0xEE, "Adobf\x00d\x00\x00\x00\x00\x01"))
+		}},
+		{name: "jpeg-reserved-marker", mimeType: "image/jpeg", refused: "malformed", build: func(t *testing.T) []byte {
+			return jpegAfterSOI(plainJPEG(t), seg(0x9A, metaMarker))
+		}},
+		{name: "jpeg-jpg-marker", mimeType: "image/jpeg", refused: "malformed", build: func(t *testing.T) []byte {
+			return jpegAfterSOI(plainJPEG(t), seg(0xC8, metaMarker))
+		}},
+		{name: "jpeg-jpgn-marker", mimeType: "image/jpeg", refused: "malformed", build: func(t *testing.T) []byte {
+			return jpegAfterSOI(plainJPEG(t), seg(0xF7, metaMarker))
+		}},
 		{name: "jpeg-truncated-segment", mimeType: "image/jpeg", refused: "malformed", build: func(t *testing.T) []byte {
 			return jpegAfterSOI(plainJPEG(t), exif)[:30]
 		}},
@@ -485,6 +522,19 @@ func corpusSpecs() []corpusSpec {
 		}},
 		{name: "webp-odd-chunk-padded", mimeType: "image/webp", build: func(*testing.T) []byte {
 			return riff(vp8x(0x10), webpChunk("ZZZ1", []byte(metaMarker+"!!")), alph, vp8l)
+		}},
+		{name: "webp-vp8x-excess", mimeType: "image/webp", build: func(*testing.T) []byte {
+			return riff(webpChunk("VP8X", append([]byte{0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0}, metaMarker...)), alph, vp8l)
+		}},
+		{name: "webp-first-chunk-unknown", mimeType: "image/webp", refused: "malformed", build: func(t *testing.T) []byte {
+			// The reviewer's file: a first chunk "VP8\x9a" passes the sniff
+			// ("RIFF....WEBPVP"), and dropping it would leave a file that
+			// no longer does.
+			b, err := base64.StdEncoding.DecodeString("UklGRlIAAABXRUJQVlA4mgoAAAAQAAAAAAAAAFgAWlpaMREAAABHUFMtTUFSS0VSLXY4MXchIQBBTFBIAwAAAAABAgBWUDhMDQAAAC91AAAQBxAREYiI/gcA")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return b
 		}},
 		{name: "webp-odd-chunk-unpadded", mimeType: "image/webp", refused: "malformed", build: func(*testing.T) []byte {
 			b := riff(vp8, webpChunk("EXIF", []byte(metaMarker)))

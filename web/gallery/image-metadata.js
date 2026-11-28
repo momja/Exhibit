@@ -8,14 +8,18 @@
  * (internal/inference/imagemeta.go). The two follow the same rules, and both
  * are held to the shared corpus in internal/inference/testdata/imagemeta:
  *
- *   - JPEG: walk the segments from SOI. Keep APP14 (Adobe, which decides the
- *     colour transform) and every non-APP segment (tables, frame and scan
- *     headers, restart intervals). Drop every other APPn, APP0 included (JFIF
- *     and JFXX can carry a thumbnail; APP1 is EXIF and XMP; APP2 is ICC and
- *     MPF), and COM. Scan data is copied verbatim up to the next marker, and
- *     walking resumes there, so a progressive file's later segments follow
- *     the same rules. A scan needs a frame header (SOFn) before it, and EOI
- *     needs a scan before it. Output ends at EOI: anything after it (a second
+ *   - JPEG: walk the segments from SOI. Keep the standard segments of
+ *     ITU T.81: frame headers (SOF0–SOF15), DHT, DAC, DQT, DRI, DNL, DHP,
+ *     EXP, SOS and the parameterless RSTn and TEM. Keep APP14 only as the
+ *     standard Adobe block (identifier "Adobe", segment length 14), which
+ *     decides the colour transform. Drop every other APPn, APP0 included
+ *     (JFIF and JFXX can carry a thumbnail; APP1 is EXIF and XMP; APP2 is
+ *     ICC and MPF), any other APP14, and COM. A reserved marker (02–BF, JPG
+ *     at C8, JPG0–JPG13 at F0–FD) is not a standard segment and is refused.
+ *     Scan data is copied verbatim up to the next marker, and walking
+ *     resumes there, so a progressive file's later segments follow the same
+ *     rules. A scan needs a frame header (SOFn) before it, and EOI needs a
+ *     scan before it. Output ends at EOI: anything after it (a second
  *     picture, a motion photo's video, a vendor trailer) is dropped.
  *   - PNG: IHDR comes first and is 13 bytes. Keep IHDR, PLTE, IDAT, IEND,
  *     tRNS, gAMA, cHRM, sRGB, sBIT, pHYs, bKGD, cICP, mDCV and cLLI; drop
@@ -23,15 +27,23 @@
  *     unknown). Kept chunks are copied verbatim, CRC included. At least one
  *     IDAT comes before IEND, IEND is empty, and output ends there. acTL,
  *     fcTL or fdAT make it an APNG, which is refused.
- *   - WebP: keep VP8, VP8L, VP8X and ALPH; drop every other chunk (EXIF, XMP,
- *     ICCP and anything unknown). VP8X's ICC (0x20), EXIF (0x08) and XMP
- *     (0x04) flags are cleared and the RIFF size is rewritten. A VP8 or VP8L
- *     image chunk is required. ANIM, ANMF or VP8X's animation flag (0x02)
- *     make it animated, which is refused. Output ends at the RIFF's end.
+ *   - WebP: the first chunk is VP8, VP8L or VP8X. Keep VP8, VP8L, VP8X and
+ *     ALPH; drop every other chunk (EXIF, XMP, ICCP and anything unknown).
+ *     VP8X is written as its 10-byte payload, anything past that dropped,
+ *     with its ICC (0x20), EXIF (0x08) and XMP (0x04) flags cleared, and the
+ *     RIFF size is rewritten. A VP8 or VP8L image chunk is required. ANIM,
+ *     ANMF or VP8X's animation flag (0x02) make it animated, which is
+ *     refused. Output ends at the RIFF's end.
  *
  * Orientation goes with EXIF, so a phone photo that relied on it may reach
  * the model rotated, and colours fall back to sRGB without the profile.
  * Pixels are never decoded or re-encoded.
+ *
+ * The scope is the metadata cameras, phones and editing apps write. Bytes a
+ * tool deliberately hides inside a kept segment or in the pixels are not
+ * looked for (a tool can send anything it likes as text anyway), and
+ * compressed pixel data is not checked to decode: a corrupt one is forwarded
+ * and the provider may answer provider_error.
  *
  * A file that cannot be walked cleanly to its end throws ImageStructureError
  * with reason 'malformed'; an animated one, reason 'animated'. Either way it
@@ -58,8 +70,17 @@ export function stripImageMetadata(bytes, mimeType) {
   return out;
 }
 
-function keepJPEGSegment(marker) {
-  if (marker === 0xee) return true; // APP14 Adobe
+// The length-bearing markers T.81 defines: SOFn, DHT, DAC (C0–CF but C8, JPG,
+// which is reserved), SOS, DQT, DNL, DRI, DHP, EXP (DA–DF), APPn (E0–EF) and
+// COM (FE). Every other marker (02–BF, C8, F0–FD) is reserved.
+function isJPEGStandardSegment(marker) {
+  return (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc8) || (marker >= 0xda && marker <= 0xef) || marker === 0xfe;
+}
+
+// Whether a standard segment survives, given where its payload (after the two
+// length bytes) starts and ends.
+function keepJPEGSegment(marker, raw, start, end) {
+  if (marker === 0xee) return end - start === 12 && ascii(raw, start, start + 5) === 'Adobe'; // APP14: only the standard Adobe block
   return !((marker >= 0xe0 && marker <= 0xef) || marker === 0xfe); // every other APPn, COM
 }
 
@@ -92,12 +113,12 @@ function stripJPEG(raw) {
       out.bytes([0xff, marker]);
       continue;
     }
-    if (i + 2 > n) return MALFORMED;
+    if (!isJPEGStandardSegment(marker) || i + 2 > n) return MALFORMED;
     const length = (raw[i] << 8) | raw[i + 1];
     if (length < 2 || i + length > n) return MALFORMED;
     if (isJPEGFrame(marker)) sawFrame = true;
     if (marker === 0xda && !sawFrame) return MALFORMED; // a scan with no frame header
-    if (keepJPEGSegment(marker)) {
+    if (keepJPEGSegment(marker, raw, i + 2, i + length)) {
       out.bytes([0xff, marker]);
       out.slice(raw, i, i + length);
     }
@@ -165,22 +186,24 @@ function stripWebP(raw) {
   const out = new Writer(end);
   out.slice(raw, 0, 12);
   let sawImage = false;
-  for (let i = 12; i < end;) {
+  for (let i = 12, first = true; i < end; first = false) {
     if (i + 8 > end) return MALFORMED;
     const kind = ascii(raw, i, i + 4);
     const size = readU32(raw, i + 4, true);
     const next = i + 8 + size + (size % 2); // an odd-sized chunk is padded
     if (next > end) return MALFORMED;
+    if (first && kind !== 'VP8 ' && kind !== 'VP8L' && kind !== 'VP8X') return MALFORMED;
     if (kind === 'ANIM' || kind === 'ANMF') return ANIMATED;
     if (kind === 'VP8X') {
       if (size < 10) return MALFORMED;
       if (raw[i + 8] & WEBP_FLAG_ANIMATION) return ANIMATED;
     }
     if (kind === 'VP8 ' || kind === 'VP8L') sawImage = true;
-    if (WEBP_KEPT.has(kind)) {
-      const start = out.length;
+    if (kind === 'VP8X') { // exactly its 10-byte payload
+      out.bytes([0x56, 0x50, 0x38, 0x58, 10, 0, 0, 0, raw[i + 8] & ~(WEBP_FLAG_ICC | WEBP_FLAG_EXIF | WEBP_FLAG_XMP)]);
+      out.slice(raw, i + 9, i + 18);
+    } else if (WEBP_KEPT.has(kind)) {
       out.slice(raw, i, next);
-      if (kind === 'VP8X') out.buf[start + 8] &= ~(WEBP_FLAG_ICC | WEBP_FLAG_EXIF | WEBP_FLAG_XMP);
     }
     i = next;
   }

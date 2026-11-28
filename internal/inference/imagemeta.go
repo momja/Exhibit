@@ -16,14 +16,18 @@ import (
 // here and once there, and both are held to the shared corpus in
 // testdata/imagemeta:
 //
-//   - JPEG: walk the segments from SOI. Keep APP14 (Adobe, which decides the
-//     colour transform) and every non-APP segment (tables, frame and scan
-//     headers, restart intervals). Drop every other APPn, APP0 included (JFIF
-//     and JFXX can carry a thumbnail; APP1 is EXIF and XMP; APP2 is ICC and
-//     MPF), and COM. Scan data is copied verbatim up to the next marker, and
-//     walking resumes there, so a progressive file's later segments follow
-//     the same rules. A scan needs a frame header (SOFn) before it, and EOI
-//     needs a scan before it. Output ends at EOI: anything after it (a second
+//   - JPEG: walk the segments from SOI. Keep the standard segments of
+//     ITU T.81: frame headers (SOF0–SOF15), DHT, DAC, DQT, DRI, DNL, DHP,
+//     EXP, SOS and the parameterless RSTn and TEM. Keep APP14 only as the
+//     standard Adobe block (identifier "Adobe", segment length 14), which
+//     decides the colour transform. Drop every other APPn, APP0 included
+//     (JFIF and JFXX can carry a thumbnail; APP1 is EXIF and XMP; APP2 is
+//     ICC and MPF), any other APP14, and COM. A reserved marker (02–BF, JPG
+//     at C8, JPG0–JPG13 at F0–FD) is not a standard segment and is refused.
+//     Scan data is copied verbatim up to the next marker, and walking
+//     resumes there, so a progressive file's later segments follow the same
+//     rules. A scan needs a frame header (SOFn) before it, and EOI needs a
+//     scan before it. Output ends at EOI: anything after it (a second
 //     picture, a motion photo's video, a vendor trailer) is dropped.
 //   - PNG: IHDR comes first and is 13 bytes. Keep IHDR, PLTE, IDAT, IEND,
 //     tRNS, gAMA, cHRM, sRGB, sBIT, pHYs, bKGD, cICP, mDCV and cLLI; drop
@@ -31,15 +35,23 @@ import (
 //     unknown). Kept chunks are copied verbatim, CRC included. At least one
 //     IDAT comes before IEND, IEND is empty, and output ends there. acTL,
 //     fcTL or fdAT make it an APNG, which is refused.
-//   - WebP: keep VP8, VP8L, VP8X and ALPH; drop every other chunk (EXIF, XMP,
-//     ICCP and anything unknown). VP8X's ICC (0x20), EXIF (0x08) and XMP
-//     (0x04) flags are cleared and the RIFF size is rewritten. A VP8 or VP8L
-//     image chunk is required. ANIM, ANMF or VP8X's animation flag (0x02)
-//     make it animated, which is refused. Output ends at the RIFF's end.
+//   - WebP: the first chunk is VP8, VP8L or VP8X. Keep VP8, VP8L, VP8X and
+//     ALPH; drop every other chunk (EXIF, XMP, ICCP and anything unknown).
+//     VP8X is written as its 10-byte payload, anything past that dropped,
+//     with its ICC (0x20), EXIF (0x08) and XMP (0x04) flags cleared, and the
+//     RIFF size is rewritten. A VP8 or VP8L image chunk is required. ANIM,
+//     ANMF or VP8X's animation flag (0x02) make it animated, which is
+//     refused. Output ends at the RIFF's end.
 //
 // Orientation goes with EXIF, so a phone photo that relied on it may reach
 // the model rotated, and colours fall back to sRGB without the profile.
 // Pixels are never decoded or re-encoded.
+//
+// The scope is the metadata cameras, phones and editing apps write. Bytes a
+// tool deliberately hides inside a kept segment or in the pixels are not
+// looked for (a tool can send anything it likes as text anyway), and
+// compressed pixel data is not checked to decode: a corrupt one is forwarded
+// and the provider may answer provider_error.
 //
 // A file that cannot be walked cleanly to its end (truncated, a length past
 // the end, a required chunk or segment missing) is refused, never forwarded
@@ -66,11 +78,20 @@ func stripImageMetadata(mimeType string, raw []byte) ([]byte, error) {
 	return nil, errMalformedImage
 }
 
-// keepJPEGSegment says whether a length-bearing segment survives.
-func keepJPEGSegment(marker byte) bool {
+// isJPEGStandardSegment says whether a length-bearing marker is one T.81
+// defines: SOFn, DHT, DAC (C0–CF but C8, JPG, which is reserved), SOS, DQT,
+// DNL, DRI, DHP, EXP (DA–DF), APPn (E0–EF) and COM (FE). Every other marker
+// (02–BF, C8, F0–FD) is reserved.
+func isJPEGStandardSegment(marker byte) bool {
+	return (marker >= 0xC0 && marker <= 0xCF && marker != 0xC8) || (marker >= 0xDA && marker <= 0xEF) || marker == 0xFE
+}
+
+// keepJPEGSegment says whether a standard segment survives, given its
+// payload after the two length bytes.
+func keepJPEGSegment(marker byte, payload []byte) bool {
 	switch {
-	case marker == 0xEE: // APP14 Adobe
-		return true
+	case marker == 0xEE: // APP14: only the standard Adobe block
+		return len(payload) == 12 && string(payload[:5]) == "Adobe"
 	case marker >= 0xE0 && marker <= 0xEF, marker == 0xFE: // every other APPn, COM
 		return false
 	}
@@ -116,7 +137,7 @@ func stripJPEG(raw []byte) ([]byte, error) {
 			out = append(out, 0xFF, marker)
 			continue
 		}
-		if i+2 > n {
+		if !isJPEGStandardSegment(marker) || i+2 > n {
 			return nil, errMalformedImage
 		}
 		length := int(binary.BigEndian.Uint16(raw[i:]))
@@ -129,7 +150,7 @@ func stripJPEG(raw []byte) ([]byte, error) {
 		if marker == 0xDA && !sawFrame { // a scan with no frame header
 			return nil, errMalformedImage
 		}
-		if keepJPEGSegment(marker) {
+		if keepJPEGSegment(marker, raw[i+2:i+length]) {
 			out = append(out, 0xFF, marker)
 			out = append(out, raw[i:i+length]...)
 		}
@@ -238,7 +259,7 @@ func stripWebP(raw []byte) ([]byte, error) {
 	out := make([]byte, 12, end)
 	copy(out, raw[:12])
 	sawImage := false
-	for i := 12; i < end; {
+	for i, first := 12, true; i < end; first = false {
 		if i+8 > end {
 			return nil, errMalformedImage
 		}
@@ -246,6 +267,9 @@ func stripWebP(raw []byte) ([]byte, error) {
 		size := uint64(binary.LittleEndian.Uint32(raw[i+4:]))
 		next := uint64(i) + 8 + size + size&1 // an odd-sized chunk is padded
 		if next > uint64(end) {
+			return nil, errMalformedImage
+		}
+		if first && kind != "VP8 " && kind != "VP8L" && kind != "VP8X" {
 			return nil, errMalformedImage
 		}
 		switch kind {
@@ -261,12 +285,13 @@ func stripWebP(raw []byte) ([]byte, error) {
 		case "VP8 ", "VP8L":
 			sawImage = true
 		}
-		if webpKept[kind] {
-			start := len(out)
+		switch {
+		case kind == "VP8X": // exactly its 10-byte payload
+			out = append(out, "VP8X\x0a\x00\x00\x00"...)
+			out = append(out, raw[i+8]&^(webpFlagICC|webpFlagEXIF|webpFlagXMP))
+			out = append(out, raw[i+9:i+18]...)
+		case webpKept[kind]:
 			out = append(out, raw[i:next]...)
-			if kind == "VP8X" {
-				out[start+8] &^= webpFlagICC | webpFlagEXIF | webpFlagXMP
-			}
 		}
 		i = int(next)
 	}

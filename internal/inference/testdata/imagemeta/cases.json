@@ -42,6 +42,30 @@
     "output": "jpeg-trailer.out.jpg"
   },
   {
+    "name": "jpeg-app14-not-adobe-block",
+    "mimeType": "image/jpeg",
+    "input": "jpeg-app14-not-adobe-block.in.jpg",
+    "output": "jpeg-app14-not-adobe-block.out.jpg"
+  },
+  {
+    "name": "jpeg-reserved-marker",
+    "mimeType": "image/jpeg",
+    "input": "jpeg-reserved-marker.in.jpg",
+    "refused": "malformed"
+  },
+  {
+    "name": "jpeg-jpg-marker",
+    "mimeType": "image/jpeg",
+    "input": "jpeg-jpg-marker.in.jpg",
+    "refused": "malformed"
+  },
+  {
+    "name": "jpeg-jpgn-marker",
+    "mimeType": "image/jpeg",
+    "input": "jpeg-jpgn-marker.in.jpg",
+    "refused": "malformed"
+  },
+  {
     "name": "jpeg-truncated-segment",
     "mimeType": "image/jpeg",
     "input": "jpeg-truncated-segment.in.jpg",
@@ -184,6 +208,18 @@
     "mimeType": "image/webp",
     "input": "webp-odd-chunk-padded.in.webp",
     "output": "webp-odd-chunk-padded.out.webp"
+  },
+  {
+    "name": "webp-vp8x-excess",
+    "mimeType": "image/webp",
+    "input": "webp-vp8x-excess.in.webp",
+    "output": "webp-vp8x-excess.out.webp"
+  },
+  {
+    "name": "webp-first-chunk-unknown",
+    "mimeType": "image/webp",
+    "input": "webp-first-chunk-unknown.in.webp",
+    "refused": "malformed"
   },
   {
     "name": "webp-odd-chunk-unpadded",

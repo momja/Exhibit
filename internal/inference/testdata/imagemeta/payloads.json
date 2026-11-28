@@ -1643,6 +1643,92 @@
   "error": "An image's data is not a well-formed image/webp file."
  },
  {
+  "name": "a WebP whose first chunk is not an image chunk",
+  "payload": {
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "image",
+       "data": "$b64(webp-first-chunk-unknown.in.webp)",
+       "mimeType": "image/webp"
+      }
+     ]
+    }
+   ]
+  },
+  "error": "An image's data is not a well-formed image/webp file."
+ },
+ {
+  "name": "a JPEG with a reserved marker",
+  "payload": {
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "image",
+       "data": "$b64(jpeg-jpgn-marker.in.jpg)",
+       "mimeType": "image/jpeg"
+      }
+     ]
+    }
+   ]
+  },
+  "error": "An image's data is not a well-formed image/jpeg file."
+ },
+ {
+  "name": "a WebP's VP8X is cut to its 10 bytes",
+  "payload": {
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "image",
+       "data": "$b64(webp-vp8x-excess.in.webp)",
+       "mimeType": "image/webp"
+      }
+     ]
+    }
+   ]
+  },
+  "images": [
+   {
+    "mimeType": "image/webp",
+    "data": "$b64(webp-vp8x-excess.out.webp)"
+   }
+  ]
+ },
+ {
+  "name": "a schema nested too deep for a browser to write",
+  "payload": {
+   "prompt": "Hi",
+   "schema": "$nest(5000)"
+  },
+  "error": "A schema is limited to 8 KB."
+ },
+ {
+  "name": "the first refusal wins: an image before a schema too deep to write",
+  "payload": {
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "image",
+       "data": "$b64(webp-no-image.in.webp)",
+       "mimeType": "image/webp"
+      }
+     ]
+    }
+   ],
+   "schema": "$nest(5000)"
+  },
+  "error": "An image's data is not a well-formed image/webp file."
+ },
+ {
   "name": "the first refusal wins: a role before an image",
   "payload": {
    "messages": [
