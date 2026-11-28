@@ -79,8 +79,9 @@ metadata is stripped. An animated PNG or WebP is refused, and so is a file
 that cannot be walked cleanly to its end (truncated, a length past its end, a
 missing frame header, scan, `IDAT` or image chunk). Keys are read exactly as
 spelled at the payload, message and part level: `Messages`, a second
-`data` or any key not named here is `invalid_request`. A string `content`
-works exactly as before. Schemas use `type`, `properties`, `required`, `items`, `enum`,
+`data` or any key not named here is `invalid_request`. That refuses variants
+earlier versions tolerated, such as `{ Prompt: … }`: only the spellings
+documented here work. A string `content` works exactly as before. Schemas use `type`, `properties`, `required`, `items`, `enum`,
 `const`, `additionalProperties` (boolean), `minItems`/`maxItems`,
 `minimum`/`maximum`, `minLength`/`maxLength`, `description`, `title`; anything
 else is refused before a call. An answer that does not match the schema gets
@@ -113,12 +114,17 @@ call leaves the browser, the host page checks it by the server's rules for
 its messages and images (`web/gallery/complete-payload.js`) and rewrites every
 PNG, JPEG and WebP keeping only what is needed to draw the pixels
 (`web/gallery/image-metadata.js`); pixels are never decoded or re-encoded.
+What it removes is the metadata cameras, phones and editing apps write. It
+does not look for data a tool deliberately hides (a tool can send anything as
+text anyway), and it does not check that the compressed pixel data decodes:
+a corrupt image may still reach the provider and come back as
+`provider_error`.
 
 | Format | Kept | Dropped | Refused |
 |---|---|---|---|
-| JPEG | APP14 (Adobe), tables, frame and scan headers, scan data, restarts | APP0–APP13 and APP15 (JFIF and JFXX thumbnails, EXIF, XMP, ICC, MPF, Photoshop), COM, anything after EOI | no frame header before a scan, no scan before EOI |
+| JPEG | APP14 when it is the standard 12-byte Adobe block, tables, frame and scan headers (including DNL, DHP, EXP), scan data, restarts | APP0–APP13 and APP15 (JFIF and JFXX thumbnails, EXIF, XMP, ICC, MPF, Photoshop), any other APP14, COM, anything after EOI | a reserved marker (02–BF, JPG, JPG0–JPG13); no frame header before a scan, no scan before EOI |
 | PNG | IHDR, PLTE, IDAT, IEND, tRNS, gAMA, cHRM, sRGB, sBIT, pHYs, bKGD, cICP, mDCV, cLLI | eXIf, tEXt, zTXt, iTXt, tIME, iCCP, any other chunk, anything after IEND | APNG (acTL, fcTL, fdAT); IHDR not first or not 13 bytes; no IDAT; a non-empty IEND |
-| WebP | VP8, VP8L, VP8X (ICC, EXIF and XMP flags cleared), ALPH | EXIF, XMP, ICCP, any other chunk, anything after the RIFF | ANIM, ANMF or the VP8X animation flag; no VP8 or VP8L chunk |
+| WebP | VP8, VP8L, VP8X (its 10-byte payload, ICC, EXIF and XMP flags cleared), ALPH | EXIF, XMP, ICCP, any other chunk, bytes past VP8X's 10, anything after the RIFF | ANIM, ANMF or the VP8X animation flag; a first chunk that is not VP8, VP8L or VP8X; no VP8 or VP8L chunk |
 
 Colour profiles go, because an ICC profile names the device and software that
 made it, so colours fall back to sRGB. EXIF orientation goes too, so a phone
@@ -126,7 +132,13 @@ photo sent as it came may reach the model rotated; one drawn onto a canvas is
 already upright. A call the server would refuse for its images or keys (a
 type it does not take, bad base64, too many or too large images, counted as
 given, a mislabelled, broken or animated file) is refused on the page with
-the server's own words and never sent. The server strips again
+the server's own words and never sent. The text's total size, `maxTokens`
+and the schema are left to the server, so a call that breaks one of those
+and an image rule at once may be refused for a different reason on each
+side. The one schema the page refuses is one nested too deep for the
+browser to write as JSON; it says the schema is over the server's 8 KB when
+the depth alone proves it, and that the request could not be read
+otherwise. The server strips again
 (`internal/inference/imagemeta.go`, the same rules) for clients that bypass the
 page, and refuses what it cannot walk cleanly rather than forward it as given.
 Both implementations are held to one corpus of files and payloads

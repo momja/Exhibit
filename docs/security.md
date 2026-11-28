@@ -1350,9 +1350,16 @@ possibly including saved data, and any images the person gives the tool
   XMP, ICC profiles, which name a device, thumbnails, comments, text chunks
   and trailing data all go) losslessly before the request leaves the
   browser, and the server strips again with the same rules, so a client that
-  bypasses the page gets no exception. The page also refuses, in the server's
-  words, every call the server would refuse for its images: so image bytes
-  the server would not take never leave the device either. The server reads
+  bypasses the page gets no exception. The scope is the metadata cameras,
+  phones and editing apps write: data a tool deliberately hides is not
+  looked for (it could send that as text anyway), and compressed pixel data
+  is not checked to decode, so a corrupt image may reach the provider and
+  come back as `provider_error`. The page also refuses, in the server's
+  words, every call the server would refuse for its images or keys: so
+  image bytes the server would not take never leave the device either. Text
+  size, `maxTokens` and the schema are the server's alone (bar a schema too
+  deep for the browser to write), so a call breaking one of those as well
+  may be refused for another reason on the page. The server reads
   keys exactly as spelled, because `encoding/json` alone would read
   `Messages` or `DATA`, which the page's exact walk would have passed over
   unstripped. A file of an accepted type that cannot be walked cleanly, or
