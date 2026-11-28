@@ -1,0 +1,20 @@
+---
+id: Exh-tj7f
+status: open
+deps: []
+links: []
+created: 2026-11-28T17:34:18Z
+type: bug
+priority: 3
+assignee: Max Omdal
+parent: Exh-zue3
+tags: [inference, security]
+---
+# Bound the AI host's payload walk against shared-reference blowup
+
+A tool that bypasses its own callAI bridge can post {__avInference, artifactId, channel, op:'complete', payload} straight to the host page (it holds the channel, which is inlined in its render). Structured clone keeps shared references, so a schema or messages value built like v = {l:v, r:v} repeated ~40 times is cheap to send but JSON.stringify in the host (web/gallery/complete-payload.js asSent, inference-host.js) expands it to 2^40 leaves. Measured by the PR #318 round-8 Claude review: depth 26 throws RangeError after ~16 s; depth 40 was still running after 110 s, blocking the detail page's main thread and leaving the call unanswered. Reached only after approval or consent, and main already stringified the same payload before PR #318, so this predates Exh-v81w. Fix: walk the cloned payload iteratively with a node or byte budget before the first stringify, and refuse over budget as invalid_request with fixed text.
+
+## Acceptance Criteria
+
+A payload with shared references expanding beyond a fixed node or byte budget is refused promptly (well under a second) with invalid_request, the call is answered exactly once, and a Node test covers depth 40.
+
