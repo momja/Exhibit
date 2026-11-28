@@ -1,10 +1,10 @@
 import { test, expect } from '../fixtures';
 
-test('sticky editor Save names its action and shows pending and persisted outcomes', async ({ page, api, artifacts }) => {
-  const artifact = await artifacts.create('<h1>Save feedback fixture</h1>');
-  for (const width of [1280, 390, 320]) {
-    await page.setViewportSize({ width, height: 844 });
-    for (const colorScheme of ['light', 'dark'] as const) {
+for (const width of [1280, 390, 320]) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`sticky editor Save shows pending and persisted outcomes at ${width}px in ${colorScheme}`, async ({ page, api, artifacts }) => {
+      const artifact = await artifacts.create('<h1>Save feedback fixture</h1>');
+      await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme });
       await page.goto(`/artifacts/${artifact.id}/edit`);
       const save = page.locator('#save-button');
@@ -57,9 +57,9 @@ test('sticky editor Save names its action and shows pending and persisted outcom
       expect((await (await api.get(`/api/artifacts/${artifact.id}`)).json()).title).toBe(title);
       await page.screenshot({ path: test.info().outputPath(`saved-${width}-${colorScheme}.png`) });
       await page.unroute(`**/api/artifacts/${artifact.id}`);
-    }
+    });
   }
-});
+}
 
 test('failed editor Save keeps its explanation visible and supports a successful retry', async ({ page, api, artifacts }) => {
   const artifact = await artifacts.create('<h1>Save retry fixture</h1>', 'Original title');
