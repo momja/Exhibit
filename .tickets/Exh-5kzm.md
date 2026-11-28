@@ -1,6 +1,6 @@
 ---
 id: Exh-5kzm
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-11-27T07:27:28Z
@@ -30,3 +30,7 @@ Final broad verification is incomplete: full API rerun reached20m and reported T
 **2026-11-28T02:53:20Z**
 
 User authorized pre-ship interface improvements after discussion with the interaction-framework author. Coordinate shared decision/completion internals and question migration in PR315; consume them in PR317 with isolated private HTTP decoding, explicit safe redelivery, machine-readable recovery and regression coverage. Keep managed vendor/service-consent features in their separate tickets. No merge authorized.
+
+**2026-11-28T16:48:19Z**
+
+Completed pre-ship interface dialog with PR315 author. Foundation 5e0c5770 provides shared ResolveInteraction/RedeliverInteraction and question-specific RespondQuestions, safe completion construction, bounded Stop/Close writer recovery, and deterministic cancellation/busy regressions. Integrated code f8448185319d92fa472fd33880ab7643ac7f8af0 separates private credential DTOs by stored kind, uses explicit read-only saved-decision reconciliation, distinguishes lifecycle errors from correctable conflicts, and preserves drafts/focus. Final Opus security, Sol correctness and DS Flash UX reviews all PASS at f8448185. Final API/Chromium tests PASS89.358s; agent race count3 PASS44.645s; Node52 PASS. Real OpenCode Go agent approved a Notion proposal with a fake key, then on rebuilt final code answered a question and declined OpenAI without retries. Two saved transcripts/logs omit the fake key; encrypted credentials omit plaintext; artifact grants remain0. Real dev stopped. Updated evidence: http://t3code:18483/verification.md and general-api/connector-continue.png. Broad API suite remains historically incomplete; minor nonblocking review notes are recorded in reports. PR317 remains open, stacked on PR315, unmerged for human review; no merge authority granted.
