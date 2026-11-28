@@ -14,8 +14,15 @@
  * or a second "data"), whitespace and case as Go's decoder sees them, and
  * the image bounds counted on the bytes as given. What concerns only the
  * text (its total size, maxTokens' value, the schema) is left to the server:
- * nothing of an image rides on it. The shared corpus in
+ * nothing of an image rides on it. The one exception is a schema nested too
+ * deeply for this browser to write as JSON, which could never be sent: once
+ * the messages and images pass, it is refused with the server's words for a
+ * schema over its size bound when its depth alone proves it is over, and as
+ * unreadable otherwise. The shared corpus in
  * internal/inference/testdata/imagemeta holds both sides to the same words.
+ *
+ * Nothing here throws: a payload that cannot be read at all comes back
+ * refused as UNREADABLE, so the artifact's call always settles.
  */
 import { stripImageMetadata, ImageStructureError } from './image-metadata.js';
 
@@ -26,6 +33,10 @@ const MAX_IMAGES = 4;
 const MAX_IMAGE_BYTES = 2 << 20;
 const MAX_IMAGE_TOTAL_BYTES = 4 << 20;
 const ACCEPTED = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const MAX_SCHEMA_BYTES = 8 << 10;
+
+// A payload that could not be read at all, for whatever reason. Never quotes it.
+export const UNREADABLE = 'This AI request could not be read.';
 
 // The server's refusals, word for word.
 export const MESSAGES = {
@@ -52,6 +63,7 @@ export const MESSAGES = {
   imageAnimated: 'Animated images are not supported. Send a still image.',
   imageMislabel: mimeType => "An image's data is not the " + mimeType + ' its mimeType says.',
   imageMalformed: mimeType => "An image's data is not a well-formed " + mimeType + ' file.',
+  schemaSize: `A schema is limited to ${MAX_SCHEMA_BYTES >> 10} KB.`,
 };
 
 class Refusal extends Error {}
@@ -64,19 +76,85 @@ const refuse = message => { throw new Refusal(message); };
  */
 export function prepareCompletePayload(payload) {
   try {
-    return { ok: true, payload: prepare(asSent(payload)) };
+    const { value, schemaRefusal } = asSent(payload);
+    const prepared = prepare(value);
+    if (schemaRefusal) refuse(schemaRefusal);
+    return { ok: true, payload: prepared };
   } catch (e) {
-    if (e instanceof Refusal) return { ok: false, message: e.message };
-    throw e;
+    return { ok: false, message: e instanceof Refusal ? e.message : UNREADABLE };
   }
 }
 
-// The payload as the server will decode it.
+// The payload as the server will decode it. When the schema alone is too
+// deep for this browser to write, the rest is read without it and
+// schemaRefusal says what the server would answer for it.
 function asSent(payload) {
   let json;
-  try { json = JSON.stringify(payload); } catch { refuse(MESSAGES.payloadShape); }
+  let schemaRefusal = null;
+  try {
+    json = JSON.stringify(payload);
+  } catch (e) {
+    if (!(e instanceof RangeError) || !isPlainObject(payload) || !Object.hasOwn(payload, 'schema')) refuse(MESSAGES.payloadShape);
+    const { schema, ...rest } = payload;
+    try { json = JSON.stringify(rest); } catch { refuse(MESSAGES.payloadShape); }
+    schemaRefusal = schemaTextAtLeast(schema, MAX_SCHEMA_BYTES + 1) ? MESSAGES.schemaSize : UNREADABLE;
+  }
   if (json === undefined) refuse(MESSAGES.payloadShape);
-  return JSON.parse(json, (_, v) => (typeof v === 'string' ? wellFormed(v) : v));
+  return { value: wellFormedStrings(JSON.parse(json)), schemaRefusal };
+}
+
+// Whether value's JSON is at least bytes long, judged without writing it,
+// which is what failed. Only arrays and plain objects are counted, and each
+// for no more than it must take: its brackets, and the quoted key and colon
+// of each entry holding another one (an entry holding anything else may be
+// left out of the JSON). Iterative, so no depth can overflow it, and it
+// stops as soon as the answer is known.
+function schemaTextAtLeast(value, bytes) {
+  const pending = [value];
+  let total = 0;
+  while (pending.length > 0 && total < bytes) {
+    const v = pending.pop();
+    if (Array.isArray(v)) {
+      total += 2;
+      for (const item of v) if (isContainer(item)) pending.push(item);
+    } else if (isPlainObject(v)) {
+      total += 2;
+      for (const [key, item] of Object.entries(v)) {
+        if (!isContainer(item)) continue;
+        total += utf8Length(key) + 3;
+        pending.push(item);
+      }
+    }
+  }
+  return total >= bytes;
+}
+
+// Every string in a parsed JSON value made well-formed, lone surrogates as
+// U+FFFD, as Go decodes them. Iterative, because a recursive walk (or
+// JSON.parse's reviver) overflows the stack on a value nested a few thousand
+// deep, which JSON itself carries without complaint.
+function wellFormedStrings(root) {
+  const box = { root };
+  const pending = [[box, 'root']];
+  while (pending.length > 0) {
+    const [holder, key] = pending.pop();
+    const v = holder[key];
+    if (typeof v === 'string') {
+      const fixed = wellFormed(v);
+      // Defined, not assigned: a "__proto__" key is an own property here.
+      if (fixed !== v) Object.defineProperty(holder, key, { value: fixed, writable: true, enumerable: true, configurable: true });
+    } else if (v !== null && typeof v === 'object') {
+      for (const k of Object.keys(v)) pending.push([v, k]);
+    }
+  }
+  return box.root;
+}
+
+const isContainer = v => Array.isArray(v) || isPlainObject(v);
+function isPlainObject(v) {
+  if (v === null || typeof v !== 'object') return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
 }
 
 function prepare(payload) {

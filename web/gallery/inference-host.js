@@ -1,6 +1,6 @@
 import { modalFor } from './modal.js';
 import { viewerFetch, apiFetch } from './api-module.js';
-import { prepareCompletePayload } from './complete-payload.js';
+import { prepareCompletePayload, UNREADABLE } from './complete-payload.js';
 
 /* Host half of window.exhibit.ai (Exh-zue3).
  *
@@ -14,7 +14,8 @@ import { prepareCompletePayload } from './complete-payload.js';
  *
  * A recipient of a tool its owner never allowed is not asked anything: the
  * banner says only the owner can turn AI on. Every refusal settles the
- * artifact's promise with a stable code, so a tool can always degrade.
+ * artifact's promise with a stable code, so a tool can always degrade, and
+ * so does anything that goes wrong here: a call is never left unanswered.
  *
  * A complete() call is checked here by the server's rules for its messages
  * and images, and its images are stripped of their metadata, before anything
@@ -169,7 +170,7 @@ export function connectInferenceHost({ artifactId, title }) {
     try {
       requestBody = JSON.stringify({ kind: d.op, payload });
     } catch {
-      fail('invalid_request', 'This AI request could not be read.');
+      fail('invalid_request', UNREADABLE);
       return;
     }
     const res = await viewerFetch('/api/artifacts/' + encodeURIComponent(id) + '/inference', {
@@ -207,8 +208,19 @@ export function connectInferenceHost({ artifactId, title }) {
       return;
     }
     // Reply through the requesting document's port, even if the frame has
-    // since navigated. Only the readiness announcement uses the window.
-    handle(frame, d, result => port.postMessage(result)).finally(() => port.close());
+    // since navigated. Only the readiness announcement uses the window. The
+    // call is answered once, whatever happens in handle: if it throws, or
+    // its answer cannot be posted, the artifact still hears a failure.
+    let answered = false;
+    const reply = result => { port.postMessage(result); answered = true; };
+    handle(frame, d, reply).catch(() => {}).finally(() => {
+      if (!answered) {
+        try {
+          reply({ ok: false, error: { code: 'provider_error', message: 'The AI request failed.' } });
+        } catch { /* the port is gone */ }
+      }
+      port.close();
+    });
   }
   window.addEventListener('message', onMessage);
   // The frame holds its calls until this says it is listening, so a call made

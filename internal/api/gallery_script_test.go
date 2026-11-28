@@ -69,6 +69,7 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"pip-placement.test.mjs",
 		"image-metadata.test.mjs",
 		"complete-payload.test.mjs",
+		"inference-host.test.mjs",
 		"pip.test.mjs",
 		"index.search.test.mjs",
 		"duplicate.test.mjs",
