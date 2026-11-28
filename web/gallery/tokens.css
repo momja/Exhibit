@@ -72,7 +72,7 @@
 	--color-code-muted:#5a6453;
 	/* The active line sits above CodeMirror's selection layer. */
 	--color-code-active:rgba(245,239,223,.25);
-	--color-code-selection:#dcd5c1; /* primary text selection */
+	--color-code-selection:#e9e3d5; /* primary text selection */
 	--color-code-match:rgba(31,42,28,.08); /* secondary occurrences */
 	--color-card-border:#d6cbae;  /* the gallery's flat cards */
 	--color-hover-fill:#e8dfc8;   /* pill behind a hovered icon control */

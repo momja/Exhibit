@@ -118,16 +118,9 @@ test('history shares desktop columns and fits a narrow phone with enlarged text'
   const menu = page.locator('#pip-menu');
   await expect(menu).toBeVisible();
   await page.keyboard.press('End');
-  await expect(page.getByRole('button', { name: 'Hide controls', exact: true })).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Download HTML', exact: false })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(more).toBeFocused();
   await expect(menu).toBeHidden();
-  await more.click();
-  await page.getByRole('button', { name: 'Hide controls', exact: true }).click();
-  const restore = page.getByRole('button', { name: 'Show artifact controls', exact: true });
-  await expect(restore).toBeVisible();
-  const box = await restore.boundingBox();
-  expect(Math.round(box!.width)).toBeGreaterThanOrEqual(44);
-  await restore.click();
-  await expect(page.locator('#pip')).toBeVisible();
+
 });

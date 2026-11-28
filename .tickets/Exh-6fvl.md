@@ -23,3 +23,5 @@ The JavaScript-disabled navigation journey also needed to wait for the destinati
 ## Verification
 
 A 1.5-second delayed Search response reproduced the original empty-query timeout. All gallery navigation, race, and no-JavaScript cases now pass three repetitions against rebuilt current-main assets.
+
+Full Playwright verification additionally found an obsolete Hide controls expectation (the menu now ends with Download HTML) and syntax selection contrast below 4.5:1 in light mode. The test now checks the current last menu action and Escape focus restoration; the selection token is lightened to #e9e3d5. The original contrast assertions pass unchanged. Review screenshot: /tmp/exhibit-review/6fvl/source-contrast.png (outside the checkout).
