@@ -79,6 +79,10 @@ func TestAPIConnectorPrivateApprovalRoundTrip(t *testing.T) {
 			secret := "private-connector-key-only-in-http"
 			if approve {
 				for _, bad := range []map[string]any{
+					{"revision": 1, "action": "approve", "answers": []any{}},
+					{"revision": 1, "action": "deny", "secret": secret},
+					{"revision": 1, "action": "reconcile", "secret": secret},
+					{"revision": 1, "action": "reconcile"},
 					{"revision": 1, "action": "approve", "secret": secret},
 					{"revision": 1, "action": "approve", "trusted_origin": "https://evil.example", "secret": secret},
 					{"revision": 1, "action": "approve", "trusted_origin": "https://api.weather.example.com"},
@@ -138,6 +142,47 @@ func TestAPIConnectorPrivateApprovalRoundTrip(t *testing.T) {
 			raw, err := json.Marshal(h.llm.turns)
 			require.NoError(t, err)
 			assert.NotContains(t, string(raw), secret)
+		})
+	}
+}
+
+// A different waiter/session can decide the durable proposal first. Continue
+// reads that decision even when this live waiter has not attempted delivery.
+func TestAPIConnectorReconcileReadsExistingDecision(t *testing.T) {
+	for _, removed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "approved", true: "removed"}[removed], func(t *testing.T) {
+			h := newPiHarness(t)
+			session, artifact, requestID, events, unsubscribe := askMockAPIConnector(t, h)
+			defer unsubscribe()
+			s := h.router.cfg.Agent.Get(defaultOwnerID, session)
+			interaction, ok := s.Interaction(requestID)
+			require.True(t, ok)
+			ctx := context.Background()
+			proposal, err := h.router.cfg.Connections.GetAPIProposal(ctx, defaultOwnerID, artifact, interaction.ProposalID)
+			require.NoError(t, err)
+			proposal, err = h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, proposal.ID, true, proposal.Spec.Origin, "private-http-adapter-key", connectors.UnlimitedLimits())
+			require.NoError(t, err)
+			if removed {
+				require.NoError(t, h.router.cfg.Connections.Revoke(ctx, defaultOwnerID, proposal.ConnectionID))
+			}
+			path := "/api/agent/sessions/" + session + "/interactions/" + requestID
+			w := doJSON(t, h.router, http.MethodGet, path, nil)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), "Continue")
+			assert.NotContains(t, w.Body.String(), `type="password"`)
+			w = doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "reconcile"})
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			settles(t, events, 1)
+			w = doJSON(t, h.router, http.MethodGet, path, nil)
+			if removed {
+				assert.Contains(t, w.Body.String(), "connection was removed")
+			} else {
+				assert.Contains(t, w.Body.String(), "Connection ready")
+			}
+			assert.NotContains(t, w.Body.String(), "Continue")
+			connections, err := h.router.cfg.Connections.List(ctx, defaultOwnerID)
+			require.NoError(t, err)
+			assert.Len(t, connections, map[bool]int{false: 1, true: 0}[removed])
 		})
 	}
 }

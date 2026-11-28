@@ -1,7 +1,11 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
+
+	"github.com/momja/Exhibit/internal/agent"
 
 	"github.com/momja/Exhibit/internal/connectors"
 )
@@ -21,4 +25,65 @@ func (ro *Router) agentProposeAPIConnector(w http.ResponseWriter, r *http.Reques
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusAccepted, map[string]any{"proposal": proposal})
+}
+
+// Private action input stays in the HTTP/domain adapter. It is never a shared
+// interaction response or a model-facing result.
+func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request, s *agent.Session, interaction agent.Interaction) {
+	if ro.connectionRequestStore(w) == nil {
+		return
+	}
+	var req struct {
+		Revision      uint64 `json:"revision"`
+		Action        string `json:"action"`
+		Secret        string `json:"secret"`
+		TrustedOrigin string `json:"trusted_origin"`
+	}
+	if !decodeStrictJSON(w, r, &req) {
+		return
+	}
+	if (req.Action != "approve" && req.Action != "deny" && req.Action != "reconcile") || (req.Action != "approve" && (req.Secret != "" || req.TrustedOrigin != "")) {
+		writeError(w, http.StatusBadRequest, "choose Approve connection or Decline in the private card")
+		return
+	}
+	defer func() { req.Secret = "" }()
+	var err error
+	if req.Action == "reconcile" {
+		resolve := s.ResolveInteraction
+		if interaction.DeliveryPending {
+			resolve = s.RedeliverInteraction
+		}
+		err = resolve(r.Context(), interaction.ID, req.Revision, agent.InteractionAPIConnector,
+			func(ctx context.Context, current agent.Interaction) (agent.InteractionCompletion, error) {
+				result, err := ro.cfg.Connections.GetAPIProposal(ctx, s.OwnerID, s.ArtifactID(), current.ProposalID)
+				if err != nil {
+					return agent.InteractionCompletion{}, err
+				}
+				return agent.APIConnectorCompletion(result.State)
+			})
+	} else {
+		allowance, allowanceErr := ro.resolveAllowance(r.Context(), s.OwnerID)
+		if allowanceErr != nil {
+			writeError(w, http.StatusServiceUnavailable, "connection allowance could not be resolved")
+			return
+		}
+		err = s.ResolveInteraction(r.Context(), interaction.ID, req.Revision, agent.InteractionAPIConnector,
+			func(ctx context.Context, current agent.Interaction) (agent.InteractionCompletion, error) {
+				result, err := ro.cfg.Connections.ResolveAPIProposal(ctx, s.OwnerID, s.ArtifactID(), current.ProposalID, req.Action == "approve", req.TrustedOrigin, req.Secret, allowance.Connections)
+				if err != nil {
+					return agent.InteractionCompletion{}, err
+				}
+				return agent.APIConnectorCompletion(result.State)
+			})
+	}
+	req.Secret = ""
+	if writeInteractionResult(w, err) {
+		return
+	}
+	var mismatch *connectors.CredentialOriginError
+	if errors.As(err, &mismatch) {
+		writeError(w, http.StatusBadRequest, mismatch.Error())
+		return
+	}
+	connectionError(w, err)
 }

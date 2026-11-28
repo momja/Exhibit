@@ -20,13 +20,13 @@
     </label>
     <p>This creates a connection in your account. Allowing this artifact to use it is a separate step in <a href="/connections?artifact={{.Proposal.ArtifactID}}">Connections</a>. Requests may read or change data according to your key’s permissions.</p>
     <div class="question-actions">
-      <button type="submit" class="btn btn-primary">Approve connection</button>
-      <button type="button" class="btn" data-action="agent-api-connector#deny">Decline</button>
+      <button type="submit" class="btn">Approve connection</button>
+      <button type="button" class="btn btn-sec" data-action="agent-api-connector#deny">Decline</button>
     </div>
     <p class="interaction-status" role="status" aria-live="polite"></p>
   </form>
   {{else}}
-  <p class="interaction-status" role="status">{{if eq .Proposal.State "approved"}}Connection ready. <a href="/connections?artifact={{.Proposal.ArtifactID}}">Review artifact access in Connections</a>.{{else if eq .Proposal.State "disconnected"}}This connection was removed. <a href="/connections?artifact={{.Proposal.ArtifactID}}">Review Connections to reconnect</a>.{{else if eq .Proposal.State "denied"}}Connection declined. No key was shared.{{else}}This request has ended. No connection was approved.{{end}}</p>
-  {{if .Pending}}<form data-controller="agent-api-connector" data-action="submit->agent-api-connector#resume"><p>Your decision was saved. Send it to the agent to continue.</p><button type="submit" class="btn">Continue</button></form>{{end}}
+  <p class="{{if .Pending}}connector-outcome{{else}}interaction-status{{end}}" role="status">{{if eq .Proposal.State "approved"}}Connection ready. <a href="/connections?artifact={{.Proposal.ArtifactID}}">Review artifact access in Connections</a>.{{else if eq .Proposal.State "disconnected"}}This connection was removed. <a href="/connections?artifact={{.Proposal.ArtifactID}}">Review Connections to reconnect</a>.{{else if eq .Proposal.State "denied"}}Connection declined. No key was shared.{{else}}This request has ended. No connection was approved.{{end}}</p>
+  {{if .Pending}}<form data-controller="agent-api-connector" data-action="submit->agent-api-connector#resume"><p>{{if .DeliveryPending}}Your decision was saved.{{else}}A decision already exists for this connection.{{end}} Send its outcome to the agent to continue.</p><button type="submit" class="btn">Continue</button><p class="interaction-status" role="status" aria-live="polite"></p></form>{{end}}
   {{end}}
 {{end}}

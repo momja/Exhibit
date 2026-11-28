@@ -12,10 +12,11 @@ an explicit warning about malicious agent suggestions. The person enters a
 key in a password field and checks **I trust [exact origin] with my key** before
 choosing **Approve connection**. The server checks the exact trusted origin,
 validates the credential and seals it using the existing credential vault.
-Creation and the durable approval commit together. Only `approved` or `denied`
+Creation and the durable approval commit together. Only a safe terminal status (`approved`, `denied` or `disconnected`)
 returns to Pi. Keys never enter Pi RPC, tool results, events, interaction state,
-transcripts, browser drafts or URLs. Failed submissions clear the field and
-require the key again. This promise applies to this private field; ordinary
+transcripts, browser drafts or URLs. Correctable failures clear the private field and require the key and trust
+confirmation again. A saved decision awaiting agent delivery instead shows a
+read-only outcome with **Continue**; it never asks for the key again. This promise applies to this private field; ordinary
 chat is still chat, so the agent must never ask for credentials there.
 
 A connector is an account, not permission for an artifact. The person still
@@ -29,8 +30,17 @@ Repeated proposals for the same owner, artifact, origin, auth and header reuse
 one record, including a denied decision. Concurrent approvals and ordinary
 native creates cannot create a second active connector for the same owner,
 origin and header. An existing credential is reused, never overwritten. A
-failed tool reply can retry the durable outcome without repeating creation.
-Stop expires the session interaction; a stale approval cannot create anything.
+failed tool reply marks delivery pending and advances the interaction revision.
+**Continue** uses an explicit reconciliation action to read the current durable
+result; it cannot turn a pending proposal into a decision or repeat creation.
+If the connection was removed, reconciliation returns `disconnected`.
+
+Stop and decision admission are serialized: if Stop is admitted first, the
+domain callback never runs. An already admitted local transaction may finish
+before Stop; Stop does not revoke that saved connection. Stop expires the
+waiter, and late completion cannot revive it or open a new one until a new
+prompt starts. Session reads and process shutdown do not wait on credential
+storage or pipe writes.
 A later session can request the same pending proposal. Stopped proposals remain pending and count toward the eight-proposal cap; re-requesting the same destination allows it to be declined. A proposal whose approved connection was removed reports disconnected and never silently recreates it. Decline returns a normal
 negative outcome and instructs the agent to keep the app disconnected or offer
 an alternative without asking again or changing destinations.

@@ -11,17 +11,19 @@ export default class extends Controller {
     if (!this.element.reportValidity()) return;
     const secret = this.keyTarget.value;
     this.keyTarget.value = '';
+    this.trustTarget.checked = false;
     await this.send({ action: 'approve', secret, trusted_origin: this.trustTarget.dataset.origin });
   }
 
   async resume(event) {
     event.preventDefault();
     // The durable decision is immutable; this only redelivers its safe status.
-    await this.send({ action: 'deny' });
+    await this.send({ action: 'reconcile' });
   }
 
   async deny() {
     this.keyTarget.value = '';
+    this.trustTarget.checked = false;
     await this.send({ action: 'deny' });
   }
 
@@ -34,9 +36,11 @@ export default class extends Controller {
     // so Continue can deliver the outcome without collecting another key.
     await refreshInteraction(card.dataset.sessionId, card.dataset.interactionId);
     const updated = document.getElementById(card.id);
-    if (updated?.dataset.pending === 'true' && updated.querySelector('.connector-key')) {
-      updated.querySelector('.interaction-status').textContent = message +
-        (body.action === 'approve' ? ' Enter your key and confirm trust again to retry.' : ' You can try Decline again.');
+    if (updated?.dataset.pending === 'true') {
+      const retryHint = updated.querySelector('.connector-key') ?
+        (body.action === 'approve' ? ' Enter your key and confirm trust again to retry.' : ' You can try Decline again.') :
+        ' Choose Continue to send the saved outcome again.';
+      updated.querySelector('.interaction-status').textContent = message + retryHint;
     }
   }
 }

@@ -306,14 +306,23 @@ Actions POST to the same interaction URL with the reviewed `revision` and a
 kind-specific `action`. Missing revisions and incompatible actions are rejected;
 stale or duplicate replies return `409`. The owner-scoped routes never let an
 agent credential reply for the person. A successful HTTP response is followed
-by a canonical fragment refresh even if its SSE event was lost. Failed writes
-leave the revision and form pending for retry. Terminal summaries have status
+by a canonical fragment refresh even if its SSE event was lost. Questions
+remain editable with the same revision after a failed write. Domain-backed
+decisions instead expose `deliveryPending`, advance the revision and require
+explicit redelivery that reconciles the durable result without collecting
+private input again. HTTP lifecycle errors carry machine-readable codes;
+correctable domain conflicts must not retire drafts merely because they are
+HTTP 409 responses. Terminal summaries have status
 semantics. If a form owned keyboard focus, its replacement receives focus;
 responses never pull focus away from someone who has moved to chat.
 
 To add a kind, define its typed payload, validate its creation, add its explicit
 action handler and template, then project a safe read-only history summary.
-Reuse the shared lifecycle and delivery module. Keep domain authorization and
+Use `ResolveInteraction` for a new decision and `RedeliverInteraction` only for
+a committed decision awaiting delivery. Trusted kind adapters construct a safe
+`InteractionCompletion`; browser DTOs, especially secrets, never enter it.
+Questions use `RespondQuestions` and commit their answer projection only after
+a successful pipe write. Reuse the shared lifecycle and delivery module. Keep domain authorization and
 writes in the existing domain handler; agent text or markup must never grant
 access. Approvals must bind the reviewed proposal revision; connection setup
 must complete only after the server verifies the required connection and grant.

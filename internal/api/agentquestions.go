@@ -93,63 +93,29 @@ func (ro *Router) agentInteractionAction(w http.ResponseWriter, r *http.Request)
 	if s == nil {
 		return
 	}
-	var req struct {
-		Revision      uint64 `json:"revision"`
-		Action        string `json:"action"`
-		Secret        string `json:"secret"`
-		TrustedOrigin string `json:"trusted_origin"`
-		agent.QuestionResponse
-		Images []agentPromptImage `json:"images"`
-	}
-	if !decodeStrictJSON(w, r, &req) {
-		return
-	}
 	interaction, ok := s.Interaction(chi.URLParam(r, "requestID"))
 	if !ok {
 		writeError(w, http.StatusNotFound, "interaction not found")
 		return
 	}
-	if interaction.Kind == agent.InteractionAPIConnector {
-		if ro.connectionRequestStore(w) == nil {
-			return
-		}
-		if (req.Action != "approve" && req.Action != "deny") || req.Message != "" || len(req.Answers) != 0 || req.Cancelled || len(req.Images) != 0 || len(req.Snippets) != 0 ||
-			(req.Action == "deny" && (req.Secret != "" || req.TrustedOrigin != "")) {
-			writeError(w, http.StatusBadRequest, "choose Approve connection or Decline in the private card")
-			return
-		}
-		allowance, err := ro.resolveAllowance(r.Context(), s.OwnerID)
-		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "connection allowance could not be resolved")
-			return
-		}
-		err = s.ResolveAPIConnector(interaction.ID, req.Revision, func(proposalID string) (string, error) {
-			result, err := ro.cfg.Connections.ResolveAPIProposal(r.Context(), s.OwnerID, s.ArtifactID(), proposalID, req.Action == "approve", req.TrustedOrigin, req.Secret, allowance.Connections)
-			if err != nil {
-				return "", err
-			}
-			return result.State, nil
-		})
-		req.Secret = ""
-		switch {
-		case err == nil:
-			w.WriteHeader(http.StatusNoContent)
-		case errors.Is(err, agent.ErrInteractionExpired):
-			writeError(w, http.StatusConflict, err.Error())
-		case errors.Is(err, agent.ErrInvalidInteractionAction):
-			writeError(w, http.StatusBadRequest, err.Error())
-		default:
-			var mismatch *connectors.CredentialOriginError
-			if errors.As(err, &mismatch) {
-				writeError(w, http.StatusBadRequest, mismatch.Error())
-				return
-			}
-			connectionError(w, err)
-		}
-		return
+	switch interaction.Kind {
+	case agent.InteractionQuestions:
+		ro.agentQuestionInteractionAction(w, r, s, interaction)
+	case agent.InteractionAPIConnector:
+		ro.agentAPIConnectorAction(w, r, s, interaction)
+	default:
+		writeError(w, http.StatusBadRequest, "unsupported interaction action")
 	}
-	if req.Secret != "" || req.TrustedOrigin != "" {
-		writeError(w, http.StatusBadRequest, "private connector fields require a connector approval")
+}
+
+func (ro *Router) agentQuestionInteractionAction(w http.ResponseWriter, r *http.Request, s *agent.Session, interaction agent.Interaction) {
+	var req struct {
+		Revision uint64 `json:"revision"`
+		Action   string `json:"action"`
+		agent.QuestionResponse
+		Images []agentPromptImage `json:"images"`
+	}
+	if !decodeStrictJSON(w, r, &req) {
 		return
 	}
 	images, err := promptImages(req.Images)
@@ -158,17 +124,37 @@ func (ro *Router) agentInteractionAction(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	req.QuestionResponse.Images = images
-	err = s.RespondQuestions(r.Context(), chi.URLParam(r, "requestID"), agent.QuestionAction{
-		Revision: req.Revision, Action: req.Action, Response: req.QuestionResponse,
-	})
-	switch {
-	case err == nil:
-		w.WriteHeader(http.StatusNoContent)
-	case errors.Is(err, agent.ErrInteractionClosed), errors.Is(err, agent.ErrInteractionStale), errors.Is(err, agent.ErrInteractionStopping):
-		writeError(w, http.StatusConflict, err.Error())
-	case errors.Is(err, agent.ErrInvalidInteractionAction), errors.Is(err, agent.ErrInvalidAnswer):
-		writeError(w, http.StatusBadRequest, err.Error())
-	default:
-		writeError(w, http.StatusBadGateway, "Could not send your response. Please try again.")
+	err = s.RespondQuestions(r.Context(), interaction.ID, agent.QuestionAction{Revision: req.Revision, Action: req.Action, Response: req.QuestionResponse})
+	if writeInteractionResult(w, err) {
+		return
 	}
+	writeError(w, http.StatusBadGateway, "Could not send your response. Please try again.")
+}
+
+// Only lifecycle errors retire a browser form. Domain conflicts remain
+// correctable, even when their HTTP status is also 409.
+func writeInteractionResult(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return true
+	}
+	status, code, message := http.StatusConflict, "", ""
+	switch {
+	case errors.Is(err, agent.ErrInteractionBusy):
+		code, message = "interaction_busy", "A response is already being sent. Please try again shortly."
+	case errors.Is(err, agent.ErrInteractionStale):
+		code, message = "interaction_stale", "This request changed. Review its latest state."
+	case errors.Is(err, agent.ErrInteractionClosed):
+		code, message = "interaction_closed", "This request is no longer waiting for a response."
+	case errors.Is(err, agent.ErrInteractionStopping):
+		code, message = "interaction_stopping", "This conversation is stopping."
+	case errors.Is(err, agent.ErrInteractionDeliveryPending):
+		status, code, message = http.StatusBadGateway, "interaction_delivery_pending", "Your decision was saved. Send it to the agent to continue."
+	case errors.Is(err, agent.ErrInvalidInteractionAction), errors.Is(err, agent.ErrInvalidAnswer):
+		status, code, message = http.StatusBadRequest, "invalid_interaction_action", "Review the fields and choose a valid action."
+	default:
+		return false
+	}
+	writeJSON(w, status, map[string]string{"code": code, "error": message})
+	return true
 }

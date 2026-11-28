@@ -1712,8 +1712,11 @@ It is absent from Pi RPC, events, interaction state, tool replies, transcripts,
 logs and browser drafts. The server sends only a terminal decision to the agent.
 A transaction creates the connection and decision together, preventing duplicate
 inserts, changed destinations and competing approve/decline outcomes. Failed
-RPC replies reuse the saved result. Stop expires the interaction and blocks stale
-creation. Denial never creates an account or grants access. Artifact attachment
+RPC replies offer explicit redelivery that re-reads the saved result without
+accepting a key or repeating creation. A removed connection is reported as
+disconnected. Stop and decision admission are serialized: Stop first prevents
+the domain action; a decision admitted first may commit before Stop. Stop
+expires its waiter and cannot be reversed by a late completion. Denial never creates an account or grants access. Artifact attachment
 and origin approval remain separate human actions enforced by the relay.
 
 Discovery directories such as integrations.sh are untrusted hints for locating

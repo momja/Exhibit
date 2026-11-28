@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"fmt"
+	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/connectors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -78,4 +80,49 @@ func TestAPIConnectorApprovalBrowser(t *testing.T) {
 		}
 		unsubscribe()
 	}
+}
+
+// Cancel delivery after the durable decision commits, before any pipe write.
+// Continue must use the current revision and send the saved outcome without
+// another credential field, approval or decline.
+func TestAPIConnectorDeliveryPendingContinueBrowser(t *testing.T) {
+	h := newPiHarness(t)
+	session, artifact, requestID, _, unsubscribe := askMockAPIConnector(t, h)
+	defer unsubscribe()
+	s := h.router.cfg.Agent.Get(defaultOwnerID, session)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	err := s.ResolveInteraction(ctx, requestID, 1, agent.InteractionAPIConnector,
+		func(ctx context.Context, current agent.Interaction) (agent.InteractionCompletion, error) {
+			_, err := h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, current.ProposalID, false, "", "", connectors.UnlimitedLimits())
+			if err != nil {
+				return agent.InteractionCompletion{}, err
+			}
+			cancel()
+			return agent.APIConnectorCompletion("denied")
+		})
+	require.ErrorIs(t, err, agent.ErrInteractionDeliveryPending)
+	app := httptest.NewServer(h.router)
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	browserCtx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	browserCtx, timeout := context.WithTimeout(browserCtx, 60*time.Second)
+	defer func() { timeout(); closeTab(); app.CloseClientConnections(); app.Close() }()
+	require.NoError(t, chromedp.Do(browserCtx,
+		chromedp.EmulateViewport(1280, 1000),
+		chromedp.Navigate(app.URL+"/agent?artifact="+artifact+"&live="+session),
+		chromedp.Poll[chromedp.Void](`!!document.querySelector('[data-action="submit->agent-api-connector#resume"]') && !document.querySelector('.connector-key')`)))
+	if dir := os.Getenv("EXHIBIT_REVIEW_DIR"); dir != "" {
+		require.NoError(t, os.MkdirAll(dir, 0755))
+		shot, err := chromedp.Run(browserCtx, chromedp.CaptureScreenshot())
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "connector-continue.png"), shot, 0644))
+	}
+	require.NoError(t, chromedp.Do(browserCtx,
+		chromedp.Click(chromedp.CSS(`[data-action="submit->agent-api-connector#resume"] button`)),
+		chromedp.Poll[chromedp.Void](`document.querySelector('[data-interaction-id]')?.dataset.pending === 'false' && !document.querySelector('[data-action="submit->agent-api-connector#resume"]') && document.querySelector('.interaction-status')?.textContent.includes('Connection declined')`)))
+	connections, err := h.router.cfg.Connections.List(context.Background(), defaultOwnerID)
+	require.NoError(t, err)
+	require.Empty(t, connections)
 }

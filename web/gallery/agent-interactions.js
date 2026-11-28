@@ -81,12 +81,12 @@ export function refreshInteraction(sessionId, requestId, revision = 0) {
       if (loadError) loadError.hidden = failedLoads.size === 0;
       const updated = interactionCard(requestId);
       if (!existing) updated?.scrollIntoView({ block: 'start' });
-      if (updated?.dataset.pending !== 'true') {
-        if (restoreFocus && (!document.activeElement || document.activeElement === document.body || existing?.contains(document.activeElement))) {
-          updated?.focus({ preventScroll: true });
-        }
-        focusAfterResponse.delete(key);
+      // A recovery refresh may replace a still-pending private form. Keep
+      // focus on its card unless the person moved to another part of the page.
+      if (restoreFocus && (!document.activeElement || document.activeElement === document.body || existing?.contains(document.activeElement))) {
+        updated?.focus({ preventScroll: true });
       }
+      focusAfterResponse.delete(key);
     } finally {
       controllers.delete(controller);
     }
@@ -140,11 +140,19 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       if (!isCurrent(sessionId, generation)) return false;
-      if (response.status === 409 || response.status === 404) {
+      const retired = ['interaction_stale', 'interaction_closed', 'interaction_stopping'].includes(data.code);
+      if (retired || response.status === 404) {
         card.dataset.pending = 'false';
         status.textContent = 'This request is no longer waiting for a response.';
         resolved(sessionId, requestId);
-        if (response.status === 409) await refreshInteraction(sessionId, requestId);
+        if (response.status !== 404) await refreshInteraction(sessionId, requestId);
+        return false;
+      }
+      if (data.code === 'interaction_delivery_pending') {
+        // The decision is saved. Never re-enable a credential form as though
+        // approval failed; canonical markup offers explicit redelivery.
+        status.textContent = 'Your decision was saved. Sending it to the agent needs another try.';
+        await refreshInteraction(sessionId, requestId);
         return false;
       }
       failureMessage = data.error || failureMessage;

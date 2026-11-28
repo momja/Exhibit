@@ -34,7 +34,10 @@ func TestAbortPrecedesConnectorApproval(t *testing.T) {
 	go func() { abortDone <- s.Abort(ctx) }()
 	abortLine := <-input.lines // Abort was sent first, but Pi has not acknowledged it.
 	called := false
-	err := s.ResolveAPIConnector("api-1", 1, func(string) (string, error) { called = true; return "approved", nil })
+	err := s.ResolveInteraction(context.Background(), "api-1", 1, InteractionAPIConnector, func(context.Context, Interaction) (InteractionCompletion, error) {
+		called = true
+		return APIConnectorCompletion("approved")
+	})
 	var command map[string]any
 	require.NoError(t, json.Unmarshal(abortLine, &command))
 	response, _ := json.Marshal(map[string]any{"type": "response", "id": command["id"]})

@@ -1,6 +1,6 @@
 ---
 id: Exh-5kzm
-status: closed
+status: in_progress
 deps: []
 links: []
 created: 2026-11-27T07:27:28Z
@@ -26,3 +26,7 @@ Implemented agent-proposed advanced API connectors on PR #315 typed interactions
 **2026-11-27T08:22:42Z**
 
 Final broad verification is incomplete: full API rerun reached20m and reported TestImportCompleteSnapshotExportsAtCollectorLimits/expanded_payloads missing2 assets in unchanged import code. The same snapshot test passed in isolation on this branch7.903s and PR315 base7.961s. All focused connector/browser/race checks and Opus security, Sol correctness, DS Flash UX reviews passed; Migration versions CI passed. Detailed results and screenshots: http://t3code:18483/verification.md . PR https://github.com/momja/Exhibit/pull/317 remains open, stacked on315 and unmerged.
+
+**2026-11-28T02:53:20Z**
+
+User authorized pre-ship interface improvements after discussion with the interaction-framework author. Coordinate shared decision/completion internals and question migration in PR315; consume them in PR317 with isolated private HTTP decoding, explicit safe redelivery, machine-readable recovery and regression coverage. Keep managed vendor/service-consent features in their separate tickets. No merge authorized.

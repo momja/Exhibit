@@ -722,10 +722,8 @@ func (s *Session) finishPromptAdmission() {
 
 // Session is one live pi subprocess plus its event fanout.
 type Session struct {
-	abortMu  sync.Mutex // serialize concurrent Stop requests without closing the session
-	aborting bool       // protected by mu; refuses dialogs and approvals while abort RPC is pending
-	ID       string
-	OwnerID  int64
+	ID      string
+	OwnerID int64
 
 	// provider and model are the configured credential's, kept for the usage
 	// ledger (av-2yws) — rows record what spent the money even though
@@ -906,7 +904,7 @@ func (s *Session) Prompt(ctx context.Context, message string, images []ImageCont
 	s.mu.Unlock()
 	if waiting {
 		if connectorPending {
-			return fmt.Errorf("%w: approve or decline the connection in the private card, or stop this request; never send a key in chat", ErrConnectorPending)
+			return fmt.Errorf("%w: review the private connection card to continue, or stop this request; never send a key in chat", ErrConnectorPending)
 		}
 		return ErrQuestionPending
 	}
