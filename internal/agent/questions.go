@@ -1,9 +1,10 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -14,7 +15,7 @@ import (
 const questionDialogTitle = "exhibit:questions:v1"
 
 var (
-	ErrQuestionExpired = errors.New("these questions are no longer waiting for an answer")
+	ErrQuestionExpired = ErrInteractionExpired
 	ErrInvalidAnswer   = errors.New("please answer every question by choosing an option or writing a response")
 	ErrQuestionPending = errors.New("please answer the questions above or reply in chat")
 )
@@ -58,6 +59,7 @@ type QuestionRequest struct {
 	Pending    bool             `json:"pending"`
 	Cancelled  bool             `json:"cancelled"`
 	Blocked    bool             `json:"blocked,omitempty"`
+	Expired    bool             `json:"expired,omitempty"`
 }
 
 func validQuestions(questions []Question) bool {
@@ -95,41 +97,21 @@ func (s *Session) receiveQuestions(line []byte) bool {
 		s.sendQuestionCancellation(dialog.ID)
 		return true
 	}
-	request.ID, request.Pending, request.Cancelled, request.Answers = dialog.ID, true, false, nil
-	request.Message, request.Blocked = "", false
-	s.mu.Lock()
-	if s.questions == nil {
-		s.questions = map[string]QuestionRequest{}
-	}
-	if s.closed || s.stopping || len(s.questions) >= 128 {
-		s.mu.Unlock()
+	request = QuestionRequest{ID: dialog.ID, ToolCallID: request.ToolCallID, Questions: request.Questions}
+	if !s.addInteraction(Interaction{ID: dialog.ID, ToolCallID: request.ToolCallID, Kind: InteractionQuestions, Blocking: true, Questions: &request}) {
 		s.sendQuestionCancellation(dialog.ID)
-		return true
 	}
-	s.questions[request.ID] = request
-	s.lastActive = time.Now()
-	s.mu.Unlock()
-	// Time spent waiting for a person is not a runaway model turn.
-	s.clearTurnClock()
-	s.questionsChanged(request.ID)
 	return true
 }
 
+// Questions is the compatibility projection used by stored transcripts and
+// legacy clients. Live state lives exclusively in the interaction envelope.
 func (s *Session) Questions(id string) (QuestionRequest, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	request, ok := s.questions[id]
-	return request, ok
-}
-
-// Caller holds mu.
-func (s *Session) hasPendingQuestions() bool {
-	for _, request := range s.questions {
-		if request.Pending {
-			return true
-		}
+	interaction, ok := s.Interaction(id)
+	if !ok || interaction.Kind != InteractionQuestions || interaction.Questions == nil {
+		return QuestionRequest{}, false
 	}
-	return false
+	return *interaction.Questions, true
 }
 
 func validateAnswers(questions []Question, answers []QuestionAnswer) error {
@@ -172,104 +154,135 @@ func validateQuestionResponse(questions []Question, response QuestionResponse) e
 	return validateAnswers(questions, response.Answers)
 }
 
-// AnswerQuestions claims a request while holding the same lock used for
-// cancellation. Two tabs cannot answer it twice, and a failed write leaves it
-// pending so the person can retry. UI replies have no normal RPC response.
+// QuestionAction is deliberately question-specific. Private connector inputs
+// must never be added here or to the shared resolution interface.
+type QuestionAction struct {
+	Revision uint64
+	Action   string
+	Response QuestionResponse
+}
+
+// AnswerQuestions is the compatibility-only unversioned question interface.
+// It still claims the revision it observed; it cannot bypass common admission.
 func (s *Session) AnswerQuestions(id string, response QuestionResponse) error {
-	s.writeMu.Lock()
-	s.mu.Lock()
-	request, ok := s.questions[id]
-	if !ok || !request.Pending || s.closed || s.stopping {
-		s.mu.Unlock()
-		s.writeMu.Unlock()
+	interaction, ok := s.Interaction(id)
+	if !ok || interaction.Kind != InteractionQuestions {
 		return ErrQuestionExpired
 	}
-	if err := validateQuestionResponse(request.Questions, response); err != nil {
-		s.mu.Unlock()
-		s.writeMu.Unlock()
-		return err
-	}
+	action := "answer"
 	if response.Cancelled {
-		response.Answers = nil
+		action = "skip"
+	} else if response.Message != "" {
+		action = "message"
+	}
+	err := s.RespondQuestions(context.Background(), id, QuestionAction{Revision: interaction.Revision, Action: action, Response: response})
+	if errors.Is(err, ErrInvalidInteractionAction) {
+		return ErrInvalidAnswer
+	}
+	return err
+}
+
+// RespondQuestions uses the common lifecycle, but commits no answer until its
+// safe reply is written successfully. Failed writes keep this revision editable;
+// a later submission is freshly validated and sends that submission's answers.
+func (s *Session) RespondQuestions(ctx context.Context, id string, action QuestionAction) error {
+	return s.ResolveInteraction(ctx, id, action.Revision, InteractionQuestions,
+		func(ctx context.Context, interaction Interaction) (InteractionCompletion, error) {
+			return s.questionCompletion(interaction, action)
+		})
+}
+
+func (s *Session) questionCompletion(interaction Interaction, action QuestionAction) (InteractionCompletion, error) {
+	response := action.Response
+	switch action.Action {
+	case "answer":
+		if response.Cancelled || response.Message != "" {
+			return InteractionCompletion{}, ErrInvalidInteractionAction
+		}
+	case "skip":
+		if len(response.Answers) != 0 || response.Message != "" || len(response.Images) != 0 || len(response.Snippets) != 0 {
+			return InteractionCompletion{}, ErrInvalidInteractionAction
+		}
+		response.Cancelled = true
+	case "message":
+		if response.Message == "" || response.Cancelled || len(response.Answers) != 0 {
+			return InteractionCompletion{}, ErrInvalidInteractionAction
+		}
+	default:
+		return InteractionCompletion{}, ErrInvalidInteractionAction
+	}
+	if err := validateQuestionResponse(interaction.Questions.Questions, response); err != nil {
+		return InteractionCompletion{}, err
 	}
 	if len(response.Snippets) != 0 {
 		if err := s.writeSelection(response.Snippets); err != nil {
-			s.mu.Unlock()
-			s.writeMu.Unlock()
-			return err
+			return InteractionCompletion{}, err
 		}
 	}
-	err := s.writeQuestionResponse(id, response)
-	if err == nil {
-		request.Pending, request.Cancelled, request.Answers, request.Message = false, response.Cancelled, response.Answers, response.Message
-		s.questions[id] = request
-		s.lastActive = time.Now()
-	}
-	s.mu.Unlock()
-	s.writeMu.Unlock()
+	value, err := json.Marshal(struct {
+		QuestionResponse
+		RequestID string `json:"requestId"`
+	}{response, interaction.ID})
 	if err != nil {
-		return err
+		return InteractionCompletion{}, ErrInvalidAnswer
 	}
-	s.armTurnClock()
-	s.questionsChanged(id)
-	return nil
+	request := cloneQuestionRequest(interaction.Questions)
+	request.Answers, request.Message = response.Answers, response.Message
+	state := InteractionCompleted
+	if response.Cancelled {
+		state = InteractionCancelled
+	}
+	return InteractionCompletion{kind: InteractionQuestions, state: state, value: string(value), cancelled: response.Cancelled, questions: request}, nil
+}
+
+func cloneQuestionRequest(request *QuestionRequest) *QuestionRequest {
+	if request == nil {
+		return nil
+	}
+	copy := *request
+	copy.Questions = slices.Clone(request.Questions)
+	for i := range copy.Questions {
+		copy.Questions[i].Options = slices.Clone(request.Questions[i].Options)
+	}
+	copy.Answers = slices.Clone(request.Answers)
+	for i := range copy.Answers {
+		copy.Answers[i].Selected = slices.Clone(request.Answers[i].Selected)
+	}
+	return &copy
 }
 
 // A refusal is reported after the dialog reply has been screened. Retire the
 // browser's accepted reply without retaining refused text in its summary.
 func (s *Session) blockQuestionReply(id, toolCallID string) {
 	s.mu.Lock()
-	request, ok := s.questions[id]
-	if !ok || request.ToolCallID != toolCallID {
+	interaction, ok := s.interactions[id]
+	if !ok || interaction.Kind != InteractionQuestions || interaction.ToolCallID != toolCallID {
 		s.mu.Unlock()
 		return
 	}
-	request.Pending, request.Cancelled, request.Blocked = false, true, true
+	request := *interaction.Questions
 	request.Answers, request.Message = nil, ""
-	s.questions[id] = request
+	interaction.Questions, interaction.State = &request, InteractionBlocked
+	interaction.Revision++
+	s.interactions[id] = interaction
 	s.mu.Unlock()
-	s.questionsChanged(id)
+	s.interactionChanged(id)
 }
 
-// Caller serializes writes with writeMu.
-func (s *Session) writeQuestionResponse(id string, response QuestionResponse) error {
-	value, _ := json.Marshal(struct {
-		QuestionResponse
-		RequestID string `json:"requestId"`
-	}{response, id})
-	line, _ := json.Marshal(map[string]any{"type": "extension_ui_response", "id": id, "value": string(value), "cancelled": response.Cancelled})
-	if _, err := s.stdin.Write(append(line, '\n')); err != nil {
-		return fmt.Errorf("send answer to agent: %w", err)
-	}
-	return nil
-}
-
+// Rejected dialogs also use the bounded writer; a late dialog must not block
+// the stdout reader forever while Stop is trying to recover an unresponsive Pi.
 func (s *Session) sendQuestionCancellation(id string) {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	_ = s.writeQuestionResponse(id, QuestionResponse{Cancelled: true})
-}
-
-// cancelQuestions also retires requests when a tool is aborted by Pi or the
-// process exits, so reconnecting cannot revive an obsolete answer form.
-func (s *Session) cancelQuestions(toolCallID string) {
-	s.mu.Lock()
-	var changed []string
-	for id, request := range s.questions {
-		if request.Pending && (toolCallID == "" || request.ToolCallID == toolCallID) {
-			request.Pending, request.Cancelled = false, true
-			s.questions[id] = request
-			changed = append(changed, id)
-		}
-	}
-	s.mu.Unlock()
-	for _, id := range changed {
-		s.questionsChanged(id)
-	}
-}
-
-func (s *Session) questionsChanged(id string) {
-	request, _ := s.Questions(id)
-	ev, _ := json.Marshal(map[string]any{"type": "exhibit_questions", "requestId": id, "pending": request.Pending})
-	s.broadcast(ev)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	value, _ := json.Marshal(struct {
+		Cancelled bool   `json:"cancelled"`
+		RequestID string `json:"requestId"`
+	}{true, id})
+	line, _ := json.Marshal(struct {
+		Type      string `json:"type"`
+		ID        string `json:"id"`
+		Value     string `json:"value"`
+		Cancelled bool   `json:"cancelled"`
+	}{"extension_ui_response", id, string(value), true})
+	_ = s.writePi(ctx, append(line, '\n'), nil)
 }
