@@ -232,6 +232,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   function artifactBox(size) {
     const wide = viewport().width >= DOCK_MIN_WIDTH_PX;
     if (state.surface === 'conversation') {
+      // The dock reflows the stage in CSS; only the phone draws a thumbnail.
+      if (wide) return { x: 0, y: 0, width: size.width, height: size.height };
       return conversationBox(size);
     }
     if (wide && state.intent === 'modify') {
@@ -325,6 +327,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         canvas.height = Math.round(size.height * ratio);
       });
       contexts.forEach((context) => context.setTransform?.(ratio, 0, 0, ratio, 0, 0));
+      // Resizing a canvas blanks it; a settled glow is redrawn once at the new size.
+      if (lit && !hidden) draw(clock());
     }
 
     // From the bottom centre outwards, leftward first or rightward first, so the
@@ -370,7 +374,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       layers.forEach((layer, index) => {
         const context = contexts[index];
         if (!context) return;
-        context.clearRect(0, 0, size.width, size.height);
+        // Clear the whole backing store: a stage that just shrank would otherwise
+        // leave the last frame's edge behind outside the new size.
+        context.save?.();
+        context.setTransform?.(1, 0, 0, 1, 0, 0);
+        context.clearRect(0, 0, canvases[index].width || size.width, canvases[index].height || size.height);
+        context.restore?.();
         const gradient = context.createConicGradient(
           (now / 1000) * layer.speed * flow * Math.PI * 2 + layer.phase,
           size.width / 2,
@@ -873,6 +882,11 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   listen(window, 'resize', () => {
     cancelPull();
     layout();
+  });
+  // The desktop dock reflows the stage by transition; the glow measures again
+  // once the stage has its new size.
+  listen(elements.stage, 'transitionend', (event) => {
+    if (event.target === elements.stage) layout();
   });
   listen(document, 'visibilitychange', () => {
     const hidden = document.visibilityState === 'hidden';

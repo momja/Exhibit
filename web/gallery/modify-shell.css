@@ -616,6 +616,20 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   .modify-transcript {
     border-top: 1px solid var(--color-hairline);
   }
+  /* The artifact reflows into the space the dock leaves, at full size and still
+     usable, rather than being scaled into a letterbox. Its document only sees a
+     narrower window, which every page already handles. */
+  #modify-mode[data-surface="conversation"] #modify-stage {
+    right: clamp(320px, 32vw, 440px);
+    transition: right var(--modify-motion) var(--modify-ease);
+  }
+  /* The heading is not a card on the dock's own panel. */
+  .modify-conversation-title {
+    border: 0;
+    box-shadow: none;
+    background: none;
+    padding: 6px 4px;
+  }
 }
 
 /* --- the draft area -------------------------------------------------------
@@ -876,4 +890,7 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 }
 #modify-conversation-heading:focus-visible {
   outline: none;
+}
+#modify-mode #modify-conversation-heading:focus {
+  outline: none !important;
 }

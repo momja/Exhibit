@@ -457,7 +457,7 @@ test('a wide window docks the conversation and leaves the artifact interactive',
   await page.byId('modify-conversation-open').fire('click');
   const stage = page.byId('modify-stage');
   assert.equal(stage.getAttribute('inert'), null, 'the dock leaves the tool usable');
-  assert.match(stage.style.transform, /scale\(0\.\d+\)/, 'scaled, never reflowed');
+  assert.equal(stage.style.transform, '', 'reflowed beside the dock at full size, never scaled into a letterbox');
 });
 
 test('the shell connects before its services and picks them up when they arrive', async () => {

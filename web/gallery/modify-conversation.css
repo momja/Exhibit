@@ -198,3 +198,7 @@
 	#modify-reply{padding:var(--space-4) var(--space-5)}
 	#modify-queue{padding:var(--space-3) var(--space-5)}
 }
+
+/* The agent workspace's copy action needs its own script, which this page does
+   not load; a message here is selectable text instead. */
+#modify-conversation .message-actions{display:none}
