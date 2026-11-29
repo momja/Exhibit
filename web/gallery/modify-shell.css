@@ -776,3 +776,11 @@
 #modify-mode #modify-conversation-heading:focus {
   outline: none !important;
 }
+
+/* The pull-up handle is a phone's way into the conversation; a wide window
+   has the labelled Conversation button in the bar. */
+@media (min-width: 760px) {
+  #modify-mode .modify-grabber {
+    display: none !important;
+  }
+}
