@@ -118,7 +118,7 @@ var ErrSessionLimit = fmt.Errorf("this instance keeps at most %d agent conversat
 // Manager owns all live sessions.
 type Manager struct {
 	cfg       Config
-	st        store.Store
+	st        agentStore
 	extPath   string
 	guardPath string
 
@@ -131,7 +131,13 @@ type Manager struct {
 
 // New materializes the extension and its relative imports
 // under cfg.WorkRoot and starts the idle reaper.
-func New(cfg Config, st store.Store) (*Manager, error) {
+// agentStore is the persistence surface used by the manager.
+type agentStore interface {
+	store.AgentStore
+	store.ArtifactStore
+}
+
+func New(cfg Config, st agentStore) (*Manager, error) {
 	if cfg.Credentials == nil {
 		return nil, fmt.Errorf("agent manager needs a credential registry")
 	}

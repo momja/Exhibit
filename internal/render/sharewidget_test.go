@@ -189,16 +189,16 @@ func TestShareWidgetServesTheDefaultTileWithoutWidget(t *testing.T) {
 	if err := bl.Put(ctx, "plain-body", strings.NewReader("<html><head></head><body>plain</body></html>")); err != nil {
 		t.Fatal(err)
 	}
-	if err := rd.cfg.Store.PutArtifact(ctx, &store.Artifact{
+	if err := rd.cfg.Store.(store.Store).PutArtifact(ctx, &store.Artifact{
 		ID: "plain", OwnerID: 1, Title: "Run Log", SourceBlobID: "plain-body", Tier: 1,
 		NetworkAllowlist: []string{"https://api.example.com"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := rd.cfg.Store.SetState(ctx, 1, "plain", 1, "runs", `SECRET-STATE`); err != nil {
+	if err := rd.cfg.Store.(store.Store).SetState(ctx, 1, "plain", 1, "runs", `SECRET-STATE`); err != nil {
 		t.Fatal(err)
 	}
-	createdLink, err := rd.cfg.Store.CreateAnonymousLink(ctx, 1, "plain")
+	createdLink, err := rd.cfg.Store.(store.Store).CreateAnonymousLink(ctx, 1, "plain")
 	if err != nil {
 		t.Fatal(err)
 	}

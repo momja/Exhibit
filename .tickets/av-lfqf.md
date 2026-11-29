@@ -1,6 +1,6 @@
 ---
 id: av-lfqf
-status: open
+status: closed
 deps: []
 links: []
 created: 2026-08-11T06:21:13Z
@@ -24,3 +24,9 @@ The escape hatches are a tell that the interface has grown past its original sco
 - No behavior change; this is a structural refactor only.
 - GetArtifactUnscoped / GetShareUnscoped's placement is reconsidered as part of the split (either they land on a render-specific narrow interface, or a documented reason is recorded for why they stay general).
 
+
+## Notes
+
+**2026-11-29T05:31:51Z**
+
+Split Store into subsystem interfaces, retaining the composed Store for full-store callers. Render uses RenderStore and its unscoped RenderReader; the agent and blob/inference helpers use narrower dependencies. API uses an explicit composite and a separate StateStore field; further handler-by-handler separation remains future work. No persistence or behavior changes.

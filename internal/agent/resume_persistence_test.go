@@ -112,7 +112,7 @@ func TestConcurrentResumeReservesBeforeLoadingHistory(t *testing.T) {
 	s := resumableConversation(t, m, "conversation")
 	m.Close(7, s.ID)
 	waitForConversationRelease(t, m, s.ID)
-	paused := &pausedResumeStore{Store: m.st, entered: make(chan struct{}), release: make(chan struct{})}
+	paused := &pausedResumeStore{Store: m.st.(store.Store), entered: make(chan struct{}), release: make(chan struct{})}
 	m.st = paused
 	done := make(chan error, 1)
 	go func() { _, err := m.Create(context.Background(), resumeOptions(s.ID)); done <- err }()

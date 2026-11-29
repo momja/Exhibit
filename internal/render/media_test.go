@@ -2,6 +2,7 @@ package render
 
 import (
 	"context"
+	"github.com/momja/Exhibit/internal/store"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -178,7 +179,7 @@ func TestServeWidgetDeniesDevicesEvenWhenArtifactApproved(t *testing.T) {
 	rd := newWidgetRenderer(t, "abc", "<html><head></head><body>tool</body></html>",
 		"<html><head></head><body>tile</body></html>")
 	ctx := context.Background()
-	if err := rd.cfg.Store.UpdateArtifact(ctx, 1, "abc", map[string]any{
+	if err := rd.cfg.Store.(store.Store).UpdateArtifact(ctx, 1, "abc", map[string]any{
 		"camera_approved":      true,
 		"microphone_approved":  true,
 		"geolocation_approved": true,

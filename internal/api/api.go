@@ -44,13 +44,37 @@ type HostedLogin interface {
 	SessionExpiresIn(*http.Request) time.Duration
 }
 
+// Store is the API persistence composite pending further handler separation.
+type Store interface {
+	store.ArtifactStore
+	store.VersionStore
+	store.AssetStore
+	store.BlobQueueStore
+	store.OriginStore
+	store.CollectionStore
+	store.TagStore
+	store.StateStore
+	store.AgentStore
+	store.InferenceStore
+	store.ShareStore
+	store.StorageAccountingStore
+	store.AgentGrantStore
+	store.LifecycleStore
+	store.IdentityStore
+	store.CredentialStore
+	store.AdminStore
+	store.EntitlementStore
+	store.AccountStore
+	store.RenderStore
+}
+
 // Config holds the dependencies and configuration for the API router.
 type Config struct {
 	Clerk               HostedLogin
 	ClerkPublishableKey string
 	ClerkFrontendAPI    string
 
-	Store        store.Store
+	Store        Store
 	Blob         blob.Store
 	AppOrigin    string
 	RenderOrigin string
@@ -154,7 +178,8 @@ type Config struct {
 // Router wraps chi.Mux and holds the config.
 type Router struct {
 	*chi.Mux
-	cfg Config
+	cfg        Config
+	stateStore store.StateStore
 	// tokens signs the render-origin credentials this surface mints for every
 	// frame and link it points at RENDER_ORIGIN (av-c5aq). Held on the Router
 	// rather than passed around so a page render mints in memory, with no I/O
@@ -382,6 +407,7 @@ func NewRouter(cfg Config) *Router {
 		}
 	}
 	r := &Router{
+		stateStore:   cfg.Store,
 		Mux:          chi.NewRouter(),
 		cfg:          cfg,
 		tokens:       renderSigner(cfg.Secrets),

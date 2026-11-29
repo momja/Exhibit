@@ -2,6 +2,7 @@ package render
 
 import (
 	"context"
+	"github.com/momja/Exhibit/internal/store"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -68,7 +69,7 @@ func TestAnonymousWidgetRenderInlinesNoState(t *testing.T) {
 	rd := newWidgetRenderer(t, "abc",
 		"<html><head></head><body>hi</body></html>",
 		"<html><body>tile</body></html>")
-	if err := rd.cfg.Store.SetState(context.Background(), 1, "abc", 1, "runs", "MY-PRIVATE-RUNS"); err != nil {
+	if err := rd.cfg.Store.(store.Store).SetState(context.Background(), 1, "abc", 1, "runs", "MY-PRIVATE-RUNS"); err != nil {
 		t.Fatal(err)
 	}
 
