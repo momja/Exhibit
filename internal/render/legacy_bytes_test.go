@@ -17,6 +17,8 @@ import (
 // public link and the channel derived from the fixture's signing key are normalized.
 // The artifact and version goldens were re-measured again when framed renders
 // gained the artifact bar script (Exh-i8q4); widget and share bytes did not move.
+// The artifact golden moved once more when the picker gained Modify's mark
+// query bridge (Exh-64uv); version, widget and share renders carry no picker.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -32,7 +34,7 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "4655021fb1821143f512d74d5b4ed29b024e03dd93ca10c08c54597d3691df0e",
+		"artifact-and-direct-open": "0c586b5fb26b324f96e22b917d9e1a9403694e695940a2b8892a2bfe75619e0d",
 		"widget":                   "f6c61534b9c32d02bc90adeb38a3c9402ba95e06f1eb60ea9cd3211604280893",
 		"share-widget":             "f073709dfcc88b981565a63fd47a10604f6d5a4bfe2d6e88536428cf48c2ea36",
 		"share":                    "8a66190e1b669c866d8e5c4f2048cae48830a2e3551a15fc7f93c5d6ddf96d9c",
