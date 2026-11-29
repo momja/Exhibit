@@ -118,7 +118,6 @@ async function harness(options = {}) {
   const restored = [];
   const admitted = [];
   const swaps = [];
-  const workspaceLinks = [];
   let finishedGate = null;
 
   const page = loadPageScript([], {
@@ -131,9 +130,7 @@ async function harness(options = {}) {
   }, {
     'question-load-error': { hidden: true },
     'modify-queue': { hidden: true },
-    'modify-workspace': {
-      setAttribute(name, value) { if (name === 'href') workspaceLinks.push(value); }
-    }
+    'modify-workspace': { hidden: true }
   });
   const reply = wireReply(page);
   const questionCards = new Map();
@@ -179,7 +176,7 @@ async function harness(options = {}) {
   };
   const stopHidden = () => page.byId('modify-stop').hidden;
   return {
-    page, api, streams, ticks, runs, finished, ready, restored, admitted, swaps, workspaceLinks,
+    page, api, streams, ticks, runs, finished, ready, restored, admitted, swaps,
     session, settle,
     reply, questionCards, queueRow, stopHidden, emit, echo, stream,
     setFinishedGate(gate) { finishedGate = gate; },
@@ -650,11 +647,11 @@ test('the transcript draws the server’s Markdown and every tool step as one qu
   h.dispose();
 });
 
-test('the workspace link follows the live session', async () => {
-  const h = await harness();
-  assert.deepEqual(h.workspaceLinks, ['/agent?artifact=art-1']);
+test('the agent page is offered only when the agent has no key to start with', async () => {
+  const h = await harness({ responses: { create: () => json(412, { error: 'Add an API key to use the agent.' }) } });
+  assert.equal(h.page.byId('modify-workspace').hidden, true, 'the conversation is this panel, not a second page');
   await h.session.submit(draft('Change the heading'));
-  assert.equal(h.workspaceLinks[h.workspaceLinks.length - 1], '/agent?artifact=art-1&live=session-1');
+  assert.equal(h.page.byId('modify-workspace').hidden, false, 'a missing key is set up on the agent page');
   h.dispose();
 });
 

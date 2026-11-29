@@ -149,7 +149,8 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 	} {
 		assert.Contains(t, page, hook)
 	}
-	assert.Contains(t, page, `href="/agent?artifact=abc123"`, "the agent workspace stays one explicit link away")
+	assert.Contains(t, page, `href="/agent?artifact=abc123" hidden`,
+		"the agent page is linked only for key setup, which the session reveals on a 412; the conversation is this panel")
 	assert.Contains(t, page, `aria-controls="modify-conversation"`)
 
 	// The queue's single slot, beside the composer it would send after.

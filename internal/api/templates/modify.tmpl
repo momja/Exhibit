@@ -106,7 +106,9 @@
       <button type="submit" class="btn" aria-label="Send reply" title="Send reply"><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
       <button type="button" class="btn btn-sec" id="modify-stop" aria-label="Stop" title="Stop" hidden><i class="ph ph-stop" aria-hidden="true"></i> Stop</button>
     </form>
-    <a id="modify-workspace" class="modify-workspace" href="/agent?artifact={{.ID}}">Open agent workspace <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
+    {{/* Shown only when the agent cannot start for want of an API key: the key
+         is set up on the agent page. The conversation itself lives here. */}}
+    <a id="modify-workspace" class="modify-workspace" href="/agent?artifact={{.ID}}" hidden>Set up the agent’s API key <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
   </div>
 </section>{{end}}
 

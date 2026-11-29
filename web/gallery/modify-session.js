@@ -300,13 +300,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (ui.queueSend) ui.queueSend.hidden = !slot?.held || !!admitted;
   }
 
-  function syncWorkspace() {
-    if (!ui.workspace) return;
-    const url = '/agent?artifact=' + encodeURIComponent(artifact)
-      + (sessionId ? '&live=' + encodeURIComponent(sessionId) : '');
-    ui.workspace.setAttribute('href', url);
-  }
-
   // --- The queued / held slot (design §0.1 item 5, §2) ----------------------
 
   // The row is the only place a waiting request can be read or acted on, so it
@@ -473,7 +466,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     startupFailure = error?.message || startupFailure;
     transcript.addError(startupFailure);
     // A missing or refused key is set up in the workspace, not in this page.
-    if (error?.status === 412) ui.workspace?.removeAttribute('hidden');
+    if (error?.status === 412 && ui.workspace) ui.workspace.hidden = false;
     return startupFailure;
   }
 
@@ -631,7 +624,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       transcript.clear();
       transcript.addNotice('This is a new conversation. The earlier messages are in your previous conversation.');
     }
-    syncWorkspace();
     document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
       { detail: { sessionId, previousSessionId: previous } }));
     connectEvents(started.sse_ticket);
@@ -653,7 +645,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       run.outcome = 'unknown';
       finishRun(run);
     }
-    syncWorkspace();
     document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
       { detail: { sessionId: null, previousSessionId: ended } }));
     if (reason) transcript.addNotice(reason);
@@ -967,7 +958,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   listen(window, 'pageshow', onPageShow);
   wireReply();
   wireQueue();
-  syncWorkspace();
   renderControls();
   renderSlot();
 
