@@ -47,3 +47,6 @@ application.register('artifact-stars', ArtifactStarsController);
 
 import CopyFieldController from './copy-field-controller.js';
 application.register('copy-field', CopyFieldController);
+
+import AgentSettingsController from './agent-settings-controller.js';
+application.register('agent-settings', AgentSettingsController);

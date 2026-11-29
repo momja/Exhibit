@@ -99,16 +99,19 @@ func TestNewPageHandsTheBriefOverOutOfBandOfTheURL(t *testing.T) {
 	assert.Contains(t, agentJS, `{key: 'description', label: 'What it should do'}`)
 }
 
-// Start building sends the brief. The next page is not a second submit button,
-// including on the no-key path: there the composer is filled, the key modal
-// opens, and saving a key spends the waiting brief.
+// Start building sends the brief. The next page is not a second submit button.
+// The no-key path cannot send from here any more — setup is in Settings
+// (Exh-mwgn) — so it fills the composer and says where the key goes, and the
+// text is still there for the send that follows.
 func TestAgentPageSendsTheBriefItArrivesWith(t *testing.T) {
 	r := newTestRouter(t)
 	agentJS := galleryAsset(t, r, "/assets/gallery/agent.js")
 
 	assert.Contains(t, agentJS, `if (opening) send();`)
-	assert.Contains(t, agentJS, `briefAwaitingKey = !!opening;`)
-	assert.Contains(t, agentJS, `if (briefAwaitingKey) {`)
+	assert.Contains(t, agentJS, `if (opening) { inputEl.value = opening; updateComposer(); }`)
+	assert.Contains(t, agentJS, `promptKeySetup(opening ?`)
+	assert.Contains(t, agentJS, `link.href = KEY_SETTINGS_URL;`)
+	assert.NotContains(t, agentJS, "briefAwaitingKey", "the page has no key dialog to spend a waiting brief")
 }
 
 // The ingest panel is the whole ingest form the gallery index used to carry:

@@ -1,5 +1,4 @@
 import { connectInferenceHost } from './inference-host.js';
-import { modalFor } from './modal.js';
 import { networkPrompt } from './network-prompt.js';
 import { apiFetch, apiEventSource } from './api-module.js';
 import { createSessionPreparation, createTypingPreparation } from './session-preparation.js';
@@ -9,22 +8,14 @@ import { createSessionPreparation, createTypingPreparation } from './session-pre
  * per-request globals this file reads (and reassigns) before it loads:
  *   TOKEN / READ_ONLY - this visitor's API credential, decided server-side
  *                   per request (av-5imk); spent via api.js's apiFetch
+ *   BYOK          - whether this instance asks owners for their own key, or
+ *                   supplies one (av-siqf); false means never ask the key route
  *   artifact      - {id,title} when opened in modify mode, else null (mutable)
  *
  * The preview pane's markup (title, links, iframe) is not built here: it is a
  * server-rendered fragment htmx swaps in after every agent save (av-6m3e), so
  * the render-origin URLs are composed server-side.
  */
-const MODEL_SUGGESTIONS = {
-  'anthropic':   ['claude-sonnet-4-5', 'claude-opus-4-8', 'claude-haiku-4-5'],
-  'openai':      ['gpt-5.2', 'gpt-5-mini'],
-  'google':      ['gemini-2.5-pro', 'gemini-2.5-flash'],
-  'openrouter':  ['anthropic/claude-sonnet-4.5'],
-  // image-capable models first — snippet mode attaches screenshots
-  'opencode-go': ['kimi-k2.7-code', 'minimax-m3', 'qwen3.6-plus', 'mimo-v2.5', 'glm-5.2', 'deepseek-v4-pro'],
-  'exhibit-mock':['exhibit-mock-1']
-};
-
 const chatEl = document.getElementById('pane-chat');
 let sessionId = null;
 // An Activity link observes a session owned by another open agent panel.
@@ -36,13 +27,8 @@ let streaming = false;
 const pendingQuestions = new Set();
 let sendingQuestionMessage = false;
 let keyConfigured = false;
-let configuredProvider = null;   // provider the stored key currently belongs to, or null
-let configuredThinkingLevel = ''; // empty follows the server baseline
 let pendingSnippets = [];   // [{image:{data,mimeType}, descriptor, thumbUrl}]
 let snippetMode = false;
-// A brief arrived from /new but there was no key to send it with. saveKey
-// spends this, so "Start building" still means the brief is sent (nw-d1dd).
-let briefAwaitingKey = false;
 
 const messagesEl = document.getElementById('messages');
 const inputEl = document.getElementById('input');
@@ -90,186 +76,39 @@ function addMsg(cls, text) {
   return m;
 }
 
-// --- API key management --------------------------------------------------
+// --- Key status ----------------------------------------------------------
+// Setup itself is in Settings → Agent (Exh-mwgn); this page only needs to know
+// whether a key exists, so that Send can point at Settings instead of dialling
+// a provider that has no credential.
+//
 // All of it is BYOK-only (av-siqf). In platform mode the instance supplies the
-// credential, the key markup is absent from the page rather than hidden, and
-// the key route does not exist — so every entry point below returns early
-// instead of reaching for elements that aren't there. refreshKeyStatus reports
-// "configured", because from this page's point of view a key is: boot must not
-// prompt for one nobody can enter.
+// credential and the key route does not exist, so nothing is asked: a key is
+// configured as far as this page is concerned, and boot must not stop at a
+// question nobody here can answer.
+const KEY_SETTINGS_URL = '/settings#agent';
+
 async function refreshKeyStatus() {
   if (!BYOK) {
-    // The instance holds the credential, so a key *is* configured as far as
-    // this page is concerned. Saying so here is what keeps send() from
-    // stopping at its own key check on the way to a session nobody has to
-    // configure.
     keyConfigured = true;
     return true;
   }
-  const r = await apiFetch('/api/agent/key');
-  const d = await r.json();
-  keyConfigured = !!d.configured;
-  configuredProvider = keyConfigured ? d.provider : null;
-  configuredThinkingLevel = d.thinking_level || '';
-  document.getElementById('key-thinking').value = configuredThinkingLevel;
-  const btn = document.getElementById('key-btn');
-  const label = document.getElementById('key-btn-label');
-  if (keyConfigured) {
-    btn.classList.remove('btn-warn');
-    label.textContent = d.provider + ' · ' + (d.model || 'default');
-    document.getElementById('key-provider').value = d.provider;
-    document.getElementById('key-model').value = d.model || '';
-    const cur = document.getElementById('current-key');
-    cur.hidden = false;
-    cur.textContent = 'A key is saved for ' + d.provider + '. Keep the masked value to use it, or enter a replacement.';
-    document.getElementById('key-delete').hidden = false;
-  } else {
-    btn.classList.add('btn-warn');
-    label.textContent = 'Set API key';
-    document.getElementById('current-key').hidden = true;
-    document.getElementById('key-delete').hidden = true;
-  }
-  providerChanged();
+  const response = await apiFetch('/api/agent/key');
+  const status = await response.json().catch(() => ({}));
+  keyConfigured = !!(response.ok && status.configured);
   return keyConfigured;
 }
 
-function providerChanged() {
-  const p = document.getElementById('key-provider').value;
-  const dl = document.getElementById('model-suggestions');
-  dl.innerHTML = '';
-  (MODEL_SUGGESTIONS[p] || []).forEach(m => {
-    const o = document.createElement('option');
-    o.value = m;
-    dl.appendChild(o);
-  });
-  const modelInput = document.getElementById('key-model');
-  if (!modelInput.value && (MODEL_SUGGESTIONS[p] || []).length) {
-    modelInput.value = MODEL_SUGGESTIONS[p][0];
-  }
-  // The masked key belongs to configuredProvider; switching away from it
-  // means that key can't be reused, so prompt for a fresh one.
-  const secret = document.getElementById('key-secret');
-  if (secret.dataset.masked === 'true' && p !== configuredProvider) {
-    clearMaskedKey(secret);
-  }
-}
-
-const MASKED_KEY_PLACEHOLDER = '••••••••';
-
-function showMaskedKey(secret) {
-  secret.value = MASKED_KEY_PLACEHOLDER;
-  secret.readOnly = true;
-  secret.dataset.masked = 'true';
-}
-function clearMaskedKey(secret) {
-  secret.value = '';
-  secret.readOnly = false;
-  secret.dataset.masked = 'false';
-}
-
-const keyDialog = BYOK ? document.getElementById('key-modal') : null;
-const keyModal = keyDialog && modalFor(keyDialog);
-keyDialog?.addEventListener('modal:closed', () => { clearMaskedKey(document.getElementById('key-secret')); });
-async function keyRequest(method, body) {
-  try {
-    return await apiFetch('/api/agent/key', { method, ...(body ? { body: JSON.stringify(body) } : {}) });
-  } catch {
-    return { ok: false, json: async () => ({ error: 'Could not reach the server. Try again.' }) };
-  }
-}
-
-function openKeyModal(event) {
-  if (!BYOK || keyModal.pending || keyDialog.open) return;
-  document.getElementById('key-error').hidden = true;
-  document.getElementById('key-thinking').value = configuredThinkingLevel;
-  const secret = document.getElementById('key-secret');
-  if (keyConfigured) { showMaskedKey(secret); } else { clearMaskedKey(secret); }
-  keyModal.show(event?.currentTarget || document.getElementById('key-btn'));
-}
-function closeKeyModal() { keyModal?.close(); }
-
-// The masked placeholder is a single unit, not editable text: it can only be
-// cleared in full (Backspace/Delete), never edited in place. Cancel discards
-// any clear — reopening the modal re-derives the mask from server state
-// (keyConfigured), never from whatever was left in the field.
-(function () {
-  const secret = document.getElementById('key-secret');
-  if (!secret) return;   // platform mode: there is no key field to guard
-  secret.addEventListener('keydown', (e) => {
-    if (secret.dataset.masked !== 'true') return;
-    if (e.key === 'Backspace' || e.key === 'Delete') {
-      e.preventDefault();
-      clearMaskedKey(secret);
-    } else if (!['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape'].includes(e.key)) {
-      e.preventDefault();
-    }
-  });
-  secret.addEventListener('paste', (e) => {
-    if (secret.dataset.masked === 'true') e.preventDefault();
-  });
-})();
-
-async function saveKey() {
-  if (!BYOK || keyModal.pending) return;
-  const provider = document.getElementById('key-provider').value;
-  const model = document.getElementById('key-model').value.trim();
-  const thinking_level = document.getElementById('key-thinking').value;
-  const secretInput = document.getElementById('key-secret');
-  const errEl = document.getElementById('key-error');
-  errEl.hidden = true;
-  let api_key = '';
-  if (secretInput.dataset.masked === 'true') {
-    // Field untouched: keep the existing key. providerChanged() already
-    // clears the mask if the provider no longer matches, so reaching here
-    // masked means provider === configuredProvider and it's safe to reuse.
-  } else {
-    api_key = secretInput.value.trim();
-    if (!api_key) { errEl.textContent = 'Enter the API key.'; errEl.hidden = false; return; }
-  }
-  const saved = await keyModal.run(async () => {
-    const r = await keyRequest('PUT', {provider, model, api_key, thinking_level});
-    if (!r.ok) {
-      const d = await r.json().catch(() => ({}));
-      errEl.textContent = d.error || 'Failed to save key.';
-      errEl.hidden = false;
-      return false;
-    }
-    await refreshKeyStatus();
-    return true;
-  });
-  if (!saved) return;
-  closeKeyModal();
-  // A new key means the next prompt should start a fresh session.
-  resetSession();
-  addMsg('sys', 'API key saved.');
-  // The brief that couldn't be sent a moment ago goes now. send() reads the
-  // composer rather than the stored brief, so an edit made while the modal was
-  // up is what gets sent. Only a *save* spends it: cancelling the modal leaves
-  // the text in the composer for the user to send when they're ready.
-  if (briefAwaitingKey) {
-    briefAwaitingKey = false;
-    if (inputEl.value.trim()) send();
-  }
-}
-
-async function deleteKey() {
-  if (!BYOK || keyModal.pending) return;
-  if (!confirm('Remove the stored API key?')) return;
-  const removed = await keyModal.run(async () => {
-    const response = await keyRequest('DELETE');
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      const status = document.getElementById('key-error');
-      status.textContent = error.error || 'Failed to remove key.';
-      status.hidden = false;
-      return false;
-    }
-    await refreshKeyStatus();
-    return true;
-  });
-  if (!removed) return;
-  closeKeyModal();
-  resetSession();
+// The missing-key state: a chat message with the way to fix it. It is a
+// message rather than a dialog because the dialog it replaced was the setup
+// surface, and that now lives on another page — so what is left here is the
+// sentence saying where it went and a link to it.
+function promptKeySetup(reason = 'The agent needs your own API key.') {
+  const message = addMsg('sys', reason + ' ');
+  const link = el('a', null, 'Set it up in Settings');
+  link.href = KEY_SETTINGS_URL;
+  message.appendChild(link);
+  message.appendChild(el('span', null, '.'));
+  return message;
 }
 
 // --- Session + SSE --------------------------------------------------------
@@ -354,8 +193,10 @@ async function ensureSession() {
     return true;
   } catch (error) {
     if (current !== lifecycle) return false;
-    addMsg('err', error.message);
-    if (error.status === 412) openKeyModal();
+    // 412 is the server saying there is no usable key: the fix is in Settings,
+    // so that is the whole message. Anything else is the session's own failure.
+    if (error.status === 412) promptKeySetup();
+    else addMsg('err', error.message);
     return false;
   }
 }
@@ -641,7 +482,7 @@ function providerFailureMessage(detail) {
   detail = detail || 'The AI provider could not complete the request.';
   const rejectedKey = /\b401\b|(?:invalid|expired|revoked) api key|api key.*(?:invalid|expired|revoked)/i.test(detail);
   if (rejectedKey) {
-    return 'Your AI provider rejected the API key. Update it using the key button above, then try again.';
+    return 'Your AI provider rejected the API key. Update it in Settings, then try again.';
   }
   return 'Agent request failed: ' + detail;
 }
@@ -707,7 +548,7 @@ async function send() {
     }
     return;
   }
-  if (!keyConfigured) { openKeyModal(); return; }
+  if (!keyConfigured) { promptKeySetup(); return; }
   const sendingAttempt = {};
   sending = sendingAttempt;
   typingPreparation.reset();
@@ -1043,7 +884,7 @@ async function resumeConversation(conversationId, rollbackTo) {
     if (isCurrent()) {
       say(attempt.restoring && !error.restoreRefused ? RESTORE_UNCERTAINTY
         : (error.message || 'Could not continue this conversation.'));
-      if (error.status === 412) openKeyModal();
+      if (error.status === 412) promptKeySetup();
     }
   } finally {
     attempt.startup.discard();
@@ -1263,24 +1104,18 @@ function briefToMessage(brief) {
   // A brief only opens a *new* build. In modify mode the session already has a
   // subject, and a brief that somehow survived would ask for a second one.
   const opening = (!artifact && brief) ? briefToMessage(brief) : '';
-  // Into the composer first, then sent: with no key configured the modal opens
-  // over the text and the user gets it back after saving one, rather than
-  // watching what they typed on the last page disappear.
+  // Into the composer first, then sent. With no key configured the text stays
+  // there and the message says where setup lives (Exh-mwgn), so the brief can
+  // be sent after it — rather than watching what they typed on the last page
+  // disappear.
   if (opening) { inputEl.value = opening; updateComposer(); }
-  if (!configured) { briefAwaitingKey = !!opening; openKeyModal(); return; }
+  if (!configured) { promptKeySetup(opening ? 'Your brief is ready, but the agent needs your own API key.' : undefined); return; }
   if (opening) send();
 })();
 
 // Inline handlers and htmx expressions are the legacy template boundary.
-document.getElementById('key-btn')?.addEventListener('click', openKeyModal);
-Object.assign(window, { openKeyModal, closeKeyModal, providerChanged, saveKey, deleteKey,
+Object.assign(window, {
   showPane, openHistory, closeHistory, send, stopAgent, toggleSnippet, previewArtifactId });
-
-if (BYOK) {
-  document.getElementById('key-provider')?.addEventListener('change', providerChanged);
-  document.getElementById('key-save')?.addEventListener('click', saveKey);
-  document.getElementById('key-delete')?.addEventListener('click', deleteKey);
-}
 
 // window.exhibit.ai calls from the preview or a version preview (Exh-zue3).
 connectInferenceHost({ artifactId: () => artifact?.id, title: () => artifact?.title });

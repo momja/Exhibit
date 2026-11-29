@@ -114,18 +114,23 @@ func TestPlatformModeAgentPageHasNoKeyUI(t *testing.T) {
 	body := w.Body.String()
 
 	for _, absent := range []string{
-		"key-btn", "key-modal", "key-provider", "key-model", "key-secret", "key-thinking",
-		"openKeyModal()", "Your key is encrypted on the Exhibit server",
+		"key-modal", "key-provider", "key-model", "key-secret", "key-thinking",
+		"Your key is encrypted on the Exhibit server",
 		"exhibit-mock", "platform-secret-key",
+		// Setup lives on Settings (Exh-mwgn) and platform mode has nothing to
+		// set up, so the page offers no way there either. (The AI banner's own
+		// link is a shared partial, hidden until a tool needs a key.)
+		"Agent settings",
 	} {
 		assert.NotContains(t, body, absent, "platform mode must not render %q", absent)
 	}
 	assert.Contains(t, body, "const BYOK = false", "page JS must know not to ask for a key")
 }
 
-// BYOK renders all of it, so the assertions above test the switch and not a
-// typo in an element id.
-func TestBYOKAgentPageRendersKeyUI(t *testing.T) {
+// BYOK points at the setup surface instead of rendering it, so the assertions
+// above test the switch and not a typo in an element id. The controls
+// themselves are Settings' now (Exh-mwgn).
+func TestBYOKAgentPageLinksToAgentSettings(t *testing.T) {
 	r := newTestRouter(t)
 	r.cfg.MockEnabled = true
 
@@ -135,11 +140,11 @@ func TestBYOKAgentPageRendersKeyUI(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	body := w.Body.String()
 
-	for _, present := range []string{
-		"key-btn", "key-modal", "key-provider", "key-model", "key-secret", "key-thinking",
-		"Your key is encrypted on the Exhibit server", "const BYOK = true",
-	} {
+	for _, present := range []string{`href="/settings#agent"`, "Agent settings", "const BYOK = true"} {
 		assert.Contains(t, body, present)
+	}
+	for _, absent := range []string{"key-modal", "key-provider", "key-model", "key-secret", "key-thinking"} {
+		assert.NotContains(t, body, absent, "the agent window must not carry key setup: %q", absent)
 	}
 }
 

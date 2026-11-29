@@ -1,6 +1,6 @@
 ---
 id: Exh-mwgn
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-11-29T16:53:04Z
@@ -21,3 +21,9 @@ Add an 'Agent' section to /settings (profile.tmpl / settings surface) that rende
 
 A BYOK owner sets, changes and removes their key, provider, model and thinking level from /settings; /agent no longer contains key setup; Modify's missing-key link and /agent's missing-key state both lead to /settings#agent; platform-key instances show no Agent section; existing key tests move with the UI and pass; phone and desktop screenshots outside the repo.
 
+
+## Notes
+
+**2026-11-29T17:22:28Z**
+
+Settings gains a BYOK-only Agent section (agentsettings.tmpl + agent-settings controller); the agent window's key dialog is gone and every missing-key state links to /settings#agent. Node and targeted Go/browser coverage moved with it.

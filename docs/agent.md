@@ -403,12 +403,15 @@ widget branch so the path is covered end to end. Note the button's route is
 
 ## BYO API key (encrypted at rest)
 
+- Setup lives on **Settings → Agent** (`/settings#agent`, Exh-mwgn): provider,
+  model, thinking level and key in one form. The agent window renders none of
+  it; a missing key there is a message linking to that section.
 - `PUT/GET/DELETE /api/agent/key` — one configured provider key per owner
   (`agent_keys` table). The key crosses the wire once on PUT, is sealed with
   AES-256-GCM (`internal/secrets`) under the server secret (`EXHIBIT_SECRET`
   env, else a generated `data/secret.key`), and is never returned — GET yields
   only `sk-…1234`-style hints.
-- The same page saves an optional per-owner `thinking_level` with the key.
+- The same section saves an optional per-owner `thinking_level` with the key.
   Empty means **Use server default**: `AGENT_THINKING_LEVEL`, or `medium`
   when unset. An explicit level overrides that baseline in BYOK mode. A
   settings save can keep the masked API key; omitting `thinking_level` from
@@ -425,10 +428,6 @@ widget branch so the path is covered end to end. Note the button's route is
   read the operator's `~/.pi/agent/auth.json` — a stored login there would
   otherwise take precedence over the BYO key and silently bill the operator's
   account.
-
-![BYOK API-key settings with a thinking preference](screenshots/Exh-phjp/agent-thinking-settings.png)
-
-[Phone layout](screenshots/Exh-phjp/agent-thinking-settings-mobile.png).
 
 The same env carries the exhibit-side contract, and nothing broader than the
 session needs:
@@ -467,9 +466,9 @@ that control self-hosts, where BYOK gives it to them in full. Concretely:
   never reads `agent_keys` — an owner's stored key is neither read nor deleted,
   so turning the variable off restores their BYOK session with that key intact.
 - `GET`/`PUT`/`DELETE /api/agent/key` all `404`: the resource does not exist.
-- The agent page renders no key button, no key modal, no provider `<select>`
-  and no model input — absent, not disabled — and its bootstrap sets
-  `BYOK = false` so the page never calls the key route.
+- Settings renders no Agent section, and the agent page renders no setup link,
+  key button, provider `<select>` or model input — absent, not disabled — and
+  its bootstrap sets `BYOK = false` so the page never calls the key route.
 - Pi's own identifiers are stripped from the event stream, and a stored
   conversation is served only as a projection that carries none (below).
 - Availability is a separate, unchanged signal: a missing `pi` binary still
@@ -956,12 +955,10 @@ form is one line here and nothing else.
 
 Clicking Start building sends it; the next page is not a second submit button.
 The text is put in the composer *before* it goes, which is what makes the no-key
-case behave. With no key stored, boot fills the composer, opens the key modal
-and remembers that a brief is waiting; saving a key sends it. So the user gets
-their words back rather than watching them vanish with the page they typed them
-on, and the brief is still sent by the click that started it. `send()` reads the
-composer rather than the stored brief, so an edit made while the modal was up is
-what gets sent, and cancelling the modal leaves the text there to send by hand.
+case behave. With no key stored, boot fills the composer and posts a message
+pointing at Settings → Agent (setup no longer opens on this page, Exh-mwgn), so
+the user gets their words back rather than watching them vanish with the page
+they typed them on.
 
 **Preview re-render (av-6m3e).** The preview pane is a server-rendered
 fragment, not DOM the page script assembles. `agent.tmpl`'s `agentPreview`
@@ -1018,7 +1015,7 @@ capture leaves the sandbox only as data posted to that host.
 | Env | Meaning |
 |-----|---------|
 | `PI_BIN` | pi executable (default `pi`). If missing, the server boots and every agent route answers `503`: a broken install, not a configuration |
-| `AGENT_THINKING_LEVEL` | instance baseline (default `medium`): `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. BYOK owners may override it on the API-key page; hosted/platform sessions use only this baseline. Applied to new/resumed sessions and widget generation via `--thinking`; invalid values fail startup. Pi adjusts the level to model support |
+| `AGENT_THINKING_LEVEL` | instance baseline (default `medium`): `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. BYOK owners may override it in Settings → Agent; hosted/platform sessions use only this baseline. Applied to new/resumed sessions and widget generation via `--thinking`; invalid values fail startup. Pi adjusts the level to model support |
 | `EXHIBIT_SECRET` | optional server secret for key encryption (else `data/secret.key` is generated) |
 | `MOCK_LLM_URL` | dev/test only: enables the `exhibit-mock` provider pointing at `cmd/mockllm` |
 | `AGENT_API_KEY` | the instance's own provider key — set it to enable platform mode; unset is BYOK |

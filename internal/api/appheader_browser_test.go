@@ -79,14 +79,6 @@ func TestAppHeaderBrowser(t *testing.T) {
 				require.Equal(t, height, metrics.Height)
 				require.Equal(t, padding, metrics.Padding)
 				require.True(t, metrics.Fits, "header controls and page stay within the viewport")
-				if path == "/agent" && width == 1280 {
-					require.NoError(t, chromedp.Do(ctx,
-						chromedp.Evaluate[chromedp.Void](`window.closeKeyModal()`),
-						chromedp.Click(chromedp.CSS(`#key-btn`)),
-						chromedp.Poll[chromedp.Void](`document.getElementById('key-modal').hidden === false`),
-						chromedp.Evaluate[chromedp.Void](`window.closeKeyModal()`),
-					))
-				}
 			})
 		}
 	}

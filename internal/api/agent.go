@@ -192,12 +192,12 @@ func (ro *Router) agentSessionOpts(w http.ResponseWriter, r *http.Request) (agen
 		return agent.CreateOpts{}, false
 	}
 	if k == nil {
-		writeError(w, http.StatusPreconditionFailed, "no API key configured — add one in agent settings")
+		writeError(w, http.StatusPreconditionFailed, "no API key configured — add one in Settings")
 		return agent.CreateOpts{}, false
 	}
 	apiKey, err := ro.cfg.Secrets.Decrypt(k.KeyCiphertext)
 	if err != nil {
-		writeError(w, http.StatusPreconditionFailed, "stored API key is unreadable — re-enter it in agent settings")
+		writeError(w, http.StatusPreconditionFailed, "stored API key is unreadable — re-enter it in Settings")
 		return agent.CreateOpts{}, false
 	}
 	return agent.CreateOpts{

@@ -821,8 +821,12 @@ Full flow: `agent.md`.
   from `/`; the scratch dir is deleted after.
 - **BYO key**: AES-256-GCM at rest (`internal/secrets`, `agent_keys`), passed via a
   minimal environment, shown masked.
+- **Where setup lives** (Exh-mwgn): the key, provider, model and thinking level are
+  a section on Settings (`/settings#agent`), BYOK-only. The agent window carries no
+  setup of its own: its missing-key state links there.
 - **Platform key** (av-siqf): `AGENT_API_KEY` makes `agentSessionOpts` ignore stored
-  keys. The key route 404s, the page shows no key/provider/model controls, and
+  keys. The key route 404s, Settings renders no Agent section, the agent window
+  shows no key/provider/model controls and no link to them, and
   `internal/agent/redact.go` strips `api`/`provider`/`model` from broadcast and
   stored messages, keeping `usage` (av-2yws). Platform mode refuses to start with
   no `AGENT_SPEND_CAP_*` set (av-99f4, `agent.md`).
@@ -1108,6 +1112,9 @@ non-admin one.
 Resolved from `ownerIDFromCtx`, never the URL; a session is the authorization. Same
 furniture as admin, no shared authority.
 
+- **Agent setup** (Exh-mwgn) is the BYOK provider/model/thinking-level/key form,
+  calling the unchanged `GET`/`PUT`/`DELETE /api/agent/key` through the
+  `agent-settings` controller. Absent in platform mode and with no agent.
 - **Sign out** (nw-a1ef) is a `POST` form to `/auth/logout`, rendered only when a
   session exists (a no-login instance registers no such route).
 - **Display name** (`store.User.DisplayName`, also used by shared artifact
