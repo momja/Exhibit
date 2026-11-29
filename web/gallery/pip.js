@@ -91,9 +91,10 @@ export function connectFloatingHeader(root) {
   // announced it before this listener existed).
   function applyBar(ask) {
     if (barLocked) {
-      // The height the frame was already told does not change, but a frame that
-      // has just loaded still needs its answer.
-      if (ask === true) tellFrame(true);
+      // Nothing about the band is re-decided, but every message is still
+      // answered: a frame that reloaded while the bar was locked has never been
+      // told a height, and its own bar needs one.
+      tellFrame(ask);
       return;
     }
     document.body.classList.toggle('pip-inset', !overlay);

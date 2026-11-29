@@ -39,13 +39,23 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     onRun: run => shell.setRun(run),
     onFinished: result => outcome.showResult(result),
     onRestoreDraft: draft => composer?.restoreDraft(draft),
-    onQuestionReady: ready => shell.questionReady(ready)
+    onQuestionReady: ready => shell.questionReady(ready),
+    // A queued request keeps its marks in the pen while it waits, because a
+    // marked send has to re-check them against the head before it goes. When it
+    // leaves the queue — sent, or removed — it gives them up, and the composer
+    // has already dropped their notes.
+    onAdmitted: draft => {
+      for (const mark of Array.isArray(draft?.marks) ? draft.marks : []) marks.remove?.(mark.id);
+    }
   });
   composer = connectModifyComposer({
     root,
     marks,
     setPen: enabled => shell.setPen(enabled),
-    submit: draft => session.submit(draft)
+    submit: draft => session.submit(draft),
+    // Dictation is heard in the composer, so pressing Mic with the box shut
+    // opens it instead of listening with nowhere to show it.
+    openComposer: () => shell.openComposer()
   });
   return {
     marks, composer, session, outcome,

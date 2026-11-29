@@ -384,6 +384,54 @@ test("a page that needs a new policy offers a fresh host in another tab", async 
     "the tab is a fresh host, so this visit's frame is left exactly as it was");
 });
 
+// --- a frame that is behind a save ---------------------------------------
+
+// A frame that never caught up with a saved body is the fact the next outcome
+// must not contradict: the person still needs the one action that fixes it, and
+// a later "Couldn't finish" does not make the frame current.
+test("a stale frame keeps offering the update through the next outcome", async () => {
+  const page = await mount({ intent: "use" });
+  const { byId } = page;
+
+  await page.outcome.showResult(done({ artifactSaved: true }));
+  assert.equal(byId("modify-load-update").hidden, false);
+
+  await page.outcome.showResult(done({ outcome: "stopped" }));
+
+  assert.equal(byId("modify-status").textContent, "Stopped");
+  assert.equal(byId("modify-load-update").hidden, false,
+    "the frame is still behind a body the server has");
+});
+
+test("a frame that was reloaded stops offering the update", async () => {
+  const { outcome, byId } = await mount({ intent: "use", adapter: () => "requested" });
+
+  await outcome.showResult(done({ artifactSaved: true }));
+  await byId("modify-load-update").click();
+  assert.equal(byId("modify-load-update").hidden, true);
+
+  await outcome.showResult(done({ outcome: "failed" }));
+
+  assert.equal(byId("modify-load-update").hidden, true, "the frame caught up, so nothing is stale");
+});
+
+// A marked send whose frame is behind the head is refused, and the refusal
+// carries the action that resolves it instead of telling the person to look for
+// a notice.
+test("a marked send against a preview behind the head offers the update it needs", async () => {
+  const { outcome, byId } = await mount({
+    routes: [route(HEAD_URL, artifactAt(9))],
+    marks: markSnapshot({ generation: 2, versionSeq: 7, marks: [{ id: "m1", generation: 2 }] })
+  });
+
+  await assert.rejects(
+    () => outcome.beforeSend({ id: "d1", text: "", frameGeneration: 2, frameVersionSeq: 7, marks: [{ id: "m1" }] }),
+    /The preview changed since you marked it/);
+
+  assert.equal(byId("modify-status").textContent, "The preview is behind the artifact");
+  assert.equal(byId("modify-load-update").hidden, false);
+});
+
 // --- Undo ----------------------------------------------------------------
 
 test("Undo is offered when the interval is this session's own agent saves", async () => {
@@ -487,6 +535,26 @@ test("a queued request hides Undo, because the head is about to move again", asy
   await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
 
   assert.equal(byId("modify-undo").hidden, true);
+});
+
+test("a toast carrying Undo does not time out", async () => {
+  const { outcome, byId, clock } = await mount({
+    intent: "modify",
+    adapter: () => "requested",
+    routes: [
+      route(HEAD_URL, artifactAt(7)),
+      route(VERSIONS_URL, versionsOf({ seq: 7 }, { seq: 8, current: true }))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+
+  assert.equal(byId("modify-undo").hidden, false);
+  assert.deepEqual(clock.delays(), [], "the success timer is cancelled when Undo joins the toast");
+  await clock.run();
+  assert.equal(byId("modify-notice").hidden, false, "and the way back stays on screen");
+  assert.equal(byId("modify-undo").hidden, false);
 });
 
 test("a new turn takes the previous turn's Undo away", async () => {

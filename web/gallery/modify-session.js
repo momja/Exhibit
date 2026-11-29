@@ -20,6 +20,10 @@
  *               stateChanged, outcome, complete, anchor})     — E's outcome
  * and `submit(draft)` answers `{kind:"accepted"|"queued"|"held"|"rejected",
  * message?}`, which is how C knows whether to clear the submitted text.
+ *
+ * It also owns the run's own controls, because it owns the run: Stop is live
+ * exactly while a turn is in flight, and the queue's Restore/Send exactly while
+ * its slot is held for review. Nothing else knows those two facts.
  */
 import { apiFetch, apiEventSource } from './api-module.js';
 import { createSessionPreparation } from './session-preparation.js';
@@ -52,6 +56,7 @@ const QUESTION_MOUNT_TIMEOUT_MS = 8000;
 const QUESTION_POLL_MS = 80;
 
 const QUEUED_STATUS = 'Sends when this change settles.';
+const ASKING_HELD = 'Exhibit is waiting for your answer. Reply to the question first, then send this change.';
 const HELD_STATUS = 'Waiting for you to confirm sending this change.';
 const UNCERTAIN_STATUS = 'The request may not have reached the agent. Check the conversation before sending it again.';
 
@@ -207,8 +212,12 @@ function carriesSubmittedPrompt(echo, submitted) {
 
 // --- The session -----------------------------------------------------------
 
+// onAdmitted(draft) runs when a queued request stops owning its marks: the send
+// has carried them into the prompt, or the slot holding them was removed. Either
+// way the composer has already dropped their notes, so the pen drops the marks.
+// A fresh Send does not call it — the composer clears the marks it accepted.
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
-  onRestoreDraft, onQuestionReady }) {
+  onRestoreDraft, onQuestionReady, onAdmitted }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
   const artifact = String(artifactId || '');
   const transcript = createTranscript({ messages: find('messages') });
@@ -217,6 +226,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     stop: find('modify-stop'),
     workspace: find('modify-workspace'),
     queue: find('modify-queue'),
+    queuePrompt: find('modify-queue-prompt'),
     queueStatus: find('modify-queue-status'),
     queueRemove: find('modify-queue-remove'),
     queueRestore: find('modify-queue-restore'),
@@ -276,7 +286,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function setPhase(next) {
     if (phase === next) return;
     phase = next;
+    renderControls();
     publishRun();
+  }
+
+  // Stop belongs to the turn, so it is live exactly while one is in flight. It
+  // is hidden rather than merely disabled: a control with nothing to stop must
+  // not look as though it has.
+  function renderControls() {
+    if (ui.stop) ui.stop.hidden = phase !== 'sending' && phase !== 'working' && phase !== 'asking';
   }
 
   function syncWorkspace() {
@@ -288,15 +306,21 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   // --- The queued / held slot (design §0.1 item 5, §2) ----------------------
 
+  // The row is the only place a waiting request can be read or acted on, so it
+  // states everything about it: what it says, why it is waiting, and the two
+  // actions the person has once it is no longer going to send itself.
   function renderSlot() {
+    const held = !!slot?.held;
     if (ui.queue) {
       ui.queue.hidden = !slot;
-      ui.queue.dataset.held = String(!!slot?.held);
+      ui.queue.dataset.held = String(held);
     }
+    if (ui.queuePrompt) ui.queuePrompt.textContent = slot?.display || '';
     if (ui.queueStatus) {
-      ui.queueStatus.textContent = !slot ? ''
-        : slot.held ? (slot.reason || HELD_STATUS) : QUEUED_STATUS;
+      ui.queueStatus.textContent = !slot ? '' : held ? (slot.reason || HELD_STATUS) : QUEUED_STATUS;
     }
+    if (ui.queueRestore) ui.queueRestore.hidden = !held;
+    if (ui.queueSend) ui.queueSend.hidden = !held;
   }
 
   function fillSlot(entry, { held, reason }) {
@@ -309,6 +333,25 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function releaseSlot() {
     slot = null;
     renderSlot();
+  }
+
+  // The request leaves the queue with whatever it was holding: the marks go with
+  // it. Restore is the opposite case — the draft, notes and all, goes back to
+  // the composer and its marks stay in the pen.
+  function releaseSlotMarks(draft) {
+    if (typeof onAdmitted === 'function') onAdmitted(draft);
+  }
+
+  // Send a request that has been waiting in the slot. It is no longer the
+  // queue's once admission starts, so the row goes first and comes back only
+  // if admission could not accept it.
+  async function admitSlot(entry) {
+    releaseSlot();
+    const result = await admit(entry);
+    if (result.kind === 'accepted') releaseSlotMarks(entry.draft);
+    else if (!slot) fillSlot(entry, { held: true, reason: result.message });
+    publishRun();
+    return result;
   }
 
   // A failure of any kind holds the waiting change: nothing advances on a guess
@@ -492,11 +535,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   async function maybeAutoAdmit() {
     if (disposed || leaving || !slot || slot.held || admitted || phase !== 'idle') return;
-    const entry = slot;
-    releaseSlot();
-    const result = await admit(entry);
-    if (result.kind !== 'accepted' && !slot) fillSlot(entry, { held: true, reason: result.message });
-    publishRun();
+    await admitSlot(slot);
   }
 
   // --- The conversation stream ---------------------------------------------
@@ -802,15 +841,25 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (disposed || leaving) return { kind: 'rejected', message: 'This page is closing.' };
     const entry = buildModifyRequest(draft);
     if (!entry.ok) return { kind: 'rejected', message: entry.reason };
-    if (pendingQuestions.size) return answerQuestion(entry);
+    // A question is answered, not queued behind. Asking for a change while the
+    // agent waits for an answer would answer the question with the request and
+    // drop the marks on the floor, so that case is held instead.
+    if (pendingQuestions.size) {
+      if (Array.isArray(entry.draft?.marks) && entry.draft.marks.length) {
+        return { kind: 'held', message: ASKING_HELD };
+      }
+      return answerQuestion(entry);
+    }
     if (admitted) {
       if (slot) return { kind: 'rejected', message: 'One change is already waiting. Remove it before queueing another.' };
       fillSlot(entry, { held: false });
       return { kind: 'queued' };
     }
     if (slot) return { kind: 'rejected', message: 'A change is already waiting to be sent.' };
+    // A fresh send that could not be admitted leaves its draft in the composer:
+    // putting a second copy in the queue row would fork the same request in two
+    // places, and the composer's copy is the one the person can edit.
     const result = await admit(entry);
-    if (result.kind === 'held') fillSlot(entry, { held: true, reason: result.message });
     publishRun();
     return result;
   }
@@ -870,7 +919,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function wireQueue() {
     listen(ui.queueRemove, 'click', () => {
       if (!slot) return;
+      const removed = slot;
       releaseSlot();
+      releaseSlotMarks(removed.draft);
       publishRun();
     });
     listen(ui.queueRestore, 'click', () => {
@@ -886,11 +937,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     });
     listen(ui.queueSend, 'click', async () => {
       if (!slot || admitted || disposed) return;
-      const entry = slot;
-      releaseSlot();
-      const result = await admit(entry);
-      if (result.kind !== 'accepted' && !slot) fillSlot(entry, { held: true, reason: result.message });
-      publishRun();
+      await admitSlot(slot);
     });
   }
 
@@ -918,6 +965,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   wireReply();
   wireQueue();
   syncWorkspace();
+  renderControls();
   renderSlot();
 
   function dispose() {

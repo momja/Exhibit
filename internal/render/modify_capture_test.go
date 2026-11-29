@@ -1,8 +1,12 @@
 package render
 
 import (
+	"context"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/momja/Exhibit/internal/rendertoken"
 )
 
 // The modify-mark bridge (Exh-64uv, docs/designs/modify-mode.md §3, §5 B) rides
@@ -13,9 +17,10 @@ import (
 // same message vocabulary.
 //
 // The gate is the security-relevant half. A document that carries the branch can
-// answer point and region queries about its own DOM; recipients of a share, an
-// anonymous visitor, a widget tile and a version view must not, because none of
-// them has Modify UI, an authenticated host, or a head sequence to mark against.
+// answer point and region queries about its own DOM; a grant recipient, an
+// anonymous visitor, a widget tile, a version view and a public share must not,
+// because none of them has Modify UI, an owner's authenticated host, or a head
+// sequence to mark against.
 
 // modifyMessages are the names the host module and this script must agree on.
 // The host sends the first three, the frame replies with the last three; a typo
@@ -43,6 +48,7 @@ func TestModifyCaptureGateOwnsPreviewOnly(t *testing.T) {
 		widget   bool
 		anon     bool
 		version  bool
+		grantee  bool // authenticated, but not the artifact's owner
 		noHost   bool
 		share    bool
 		wantPick bool // the old picker stays wherever it is today
@@ -50,13 +56,16 @@ func TestModifyCaptureGateOwnsPreviewOnly(t *testing.T) {
 		{name: "widget", widget: true},
 		{name: "anonymous", anon: true, wantPick: true},
 		{name: "version view", version: true, wantPick: true},
+		// A grant recipient has an authenticated host and the old picker, but
+		// no owner controls, so nothing on their page could ever query.
+		{name: "grant recipient", grantee: true, wantPick: true},
 		{name: "public share in a frame", noHost: true, share: true},
 		{name: "public share without attribution", share: true, wantPick: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := injectPreambleWithHostMode("<head></head>", "abc", "https://app.test", nil, originPolicy{},
-				tc.widget, tc.anon, tc.version, nil, tc.noHost, tc.share, "", 4)
+				tc.widget, tc.anon, tc.version, !tc.grantee, nil, tc.noHost, tc.share, "", 4)
 			for _, name := range modifyMessages {
 				if strings.Contains(doc, name) {
 					t.Fatalf("a %s render must not carry %q", tc.name, name)
@@ -71,6 +80,50 @@ func TestModifyCaptureGateOwnsPreviewOnly(t *testing.T) {
 				t.Fatalf("a %s render: picker present = %v, want %v", tc.name, hasPicker, tc.wantPick)
 			}
 		})
+	}
+}
+
+// The same gate at the surface that decides it: a grant recipient renders the
+// artifact with an authenticated viewer claim whose viewer is not the owner. The
+// old picker still ships there; nothing on their page could ask a capture
+// question, so nothing there should be able to answer one.
+func TestModifyCaptureIsWithheldFromAGrantRecipient(t *testing.T) {
+	rd, st := newTestRenderer(t, "abc", "<html><head></head><body>shared</body></html>")
+	ctx := context.Background()
+	// The fixture's artifact belongs to user 1, which is also the id a store's
+	// first user gets; this one comes second so the two principals really are
+	// different and the claim carries a viewer at all.
+	if _, err := st.UpsertUser(ctx, "sub-1", "first@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	recipient, err := st.UpsertUser(ctx, "sub-recipient", "recipient@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipient.ID == 1 {
+		t.Fatalf("the recipient must not be the artifact's owner, got id %d", recipient.ID)
+	}
+	if _, err := st.CreateGrant(ctx, 1, "abc", recipient.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	token := testTokens.MintViewer("abc", 1, recipient.ID)
+	w := httptest.NewRecorder()
+	rd.ServeArtifact(w, rawRequest("/a/abc?"+rendertoken.Param+"="+token, "abc"))
+	if w.Code != 200 {
+		t.Fatalf("a grant recipient must render the artifact, got %d: %s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	for _, name := range modifyMessages {
+		if strings.Contains(body, name) {
+			t.Fatalf("a grant recipient's render must not carry %q", name)
+		}
+	}
+	if strings.Contains(body, "function answerQuery(data)") {
+		t.Fatal("a grant recipient's render must carry no capture code at all")
+	}
+	if !strings.Contains(body, "e.data.__exSnippet === 'activate'") {
+		t.Fatal("the old picker still ships to a grant recipient")
 	}
 }
 

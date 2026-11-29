@@ -65,6 +65,7 @@ function buildPage({ width = 390, height = 700, search = '' } = {}) {
       },
       querySelectorAll(selector) { return selector === 'button' ? [page.byId('modify-undo-mark')] : []; },
       focus() { activeElement = el; },
+      scrollIntoView(options) { el.scrolledTo = options?.block ?? 'start'; },
       click() { el.fire('click'); }
     };
     elements.set(id, el);
@@ -334,10 +335,24 @@ test('a pending question forces the conversation, and the agent\'s surface close
   assert.equal(page.root.dataset.surface, 'conversation', 'the question opens the surface it is in');
   assert.equal(page.root.dataset.intent, 'use', 'without changing the intent the person chose');
   assert.equal(page.active(), page.byId('modify-conversation-heading'), 'and the question area takes focus');
+  assert.equal(page.byId('modify-status').textContent, 'Exhibit needs your answer',
+    'the page\'s one live region says why it moved');
 
   page.shell.setRun({ phase: 'idle' });
   assert.equal(page.root.dataset.surface, 'artifact', 'the answer returns to the artifact');
   assert.equal(page.recorded.run.at(-1).phase, 'idle', 'C and E see the run D reported');
+});
+
+test('a forced question takes focus from, and gives it back to, the host control', async () => {
+  const page = await loadShell();
+  const trigger = page.root.querySelectorAll('[data-modify-enter]')[0];
+  trigger.focus();
+
+  page.shell.setRun({ phase: 'asking' });
+  assert.equal(page.root.dataset.surface, 'conversation');
+  page.shell.setRun({ phase: 'idle' });
+
+  assert.equal(page.active(), trigger, 'the person is put back where they were');
 });
 
 test('a conversation the person opened survives the run settling', async () => {
@@ -364,6 +379,47 @@ test('questionReady focuses the question once the form has mounted', async () =>
   const heading = page.byId('question-heading');
   page.shell.questionReady({ focusTarget: heading });
   assert.equal(page.active(), heading);
+  assert.equal(heading.getAttribute('tabindex'), '-1',
+    'a legend is a caption, and a caption has to be made focusable to take focus');
+});
+
+test('a question heading found by selector is made focusable before it is focused', async () => {
+  const page = await loadShell();
+  page.shell.setRun({ phase: 'asking' });
+  // This is what D passes: a legend inside the question card, by selector.
+  const legend = page.byId('question-legend');
+  legend.tagName = 'LEGEND';
+  const query = page.root.querySelector;
+  page.root.querySelector = selector => selector === '#agent-question-q1 legend' ? legend : query(selector);
+  const byId = page.harness.document.getElementById;
+  page.harness.document.getElementById = id => id.includes(' ') ? null : byId(id);
+
+  page.shell.questionReady({ focusTarget: '#agent-question-q1 legend' });
+
+  assert.equal(page.active(), legend, 'the question\'s own heading takes focus');
+  assert.equal(legend.getAttribute('tabindex'), '-1');
+});
+
+test('opening the conversation at a turn scrolls it into view', async () => {
+  const page = await loadShell();
+  const bubble = page.byId('modify-message-4');
+  // The turn's bubble is in the page's own transcript, which the shell finds
+  // through the document rather than through its root.
+  const byId = page.harness.document.getElementById;
+  page.harness.document.getElementById = id => id === 'modify-message-4' ? bubble : byId(id);
+
+  page.shell.openConversation({ anchor: 'modify-message-4' });
+
+  assert.equal(page.root.dataset.surface, 'conversation');
+  assert.equal(bubble.scrolledTo, 'start', 'the conversation opens at the change it is about');
+});
+
+test('a manual open without an anchor scrolls nothing and focuses the heading', async () => {
+  const page = await loadShell();
+  const bubble = page.byId('modify-message-4');
+  page.shell.openConversation();
+  assert.equal(bubble.scrolledTo, undefined);
+  assert.equal(page.active(), page.byId('modify-conversation-heading'));
 });
 
 test('the frame keeps its node, parent and src through every surface', async () => {
@@ -413,6 +469,14 @@ test('the shell connects before its services and picks them up when they arrive'
   assert.equal(JSON.stringify(page.recorded.layout.at(-1)), JSON.stringify({ intent: 'use', surface: 'artifact', pen: 'off' }));
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   assert.equal(page.recorded.prepares, 1, 'and prepare is called through the attached module');
+});
+
+test('?modify=1 prepares its one session when the modules attach', async () => {
+  // The query enters before any module exists, so entering could not prepare: it
+  // happens when they arrive rather than on the first mark.
+  const page = await loadShell({ search: '?modify=1' }, { attachLater: true });
+  assert.equal(page.root.dataset.intent, 'modify');
+  assert.equal(page.recorded.prepares, 1, 'the entry the query asked for is prepared, once');
 });
 
 test('the shell forwards mark snapshots to the composer as the layout changes', async () => {

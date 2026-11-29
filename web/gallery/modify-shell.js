@@ -49,6 +49,9 @@ const REVEAL_MS = 450;
 const SETTLE_MS = 900;
 const PULSE_MS = 600;
 
+// The page's one live region, written when the agent's question takes the page.
+const QUESTION_ANNOUNCEMENT = 'Exhibit needs your answer';
+
 export function connectModifyShell({ root, services: initialServices = null }) {
   let services = initialServices || {};
   const state = { intent: 'use', surface: 'artifact', run: 'idle', pen: 'off' };
@@ -88,11 +91,24 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     clearMarks: byId('#modify-clear-marks'),
     enterTriggers: Array.from(root.querySelectorAll?.('[data-modify-enter]') || []),
     questionLoadError: byId('#question-load-error'),
-    questionRetry: byId('#question-retry')
+    questionRetry: byId('#question-retry'),
+    status: byId('#modify-status')
   };
 
   function focus(target) {
     target?.focus?.({ preventScroll: true });
+  }
+
+  // A question's heading is a <legend>, and a legend is a caption rather than a
+  // control: focus() on it does nothing until it is made programmatically
+  // focusable. A real control keeps the tab order it already has.
+  const TAB_CONTROLS = ['A', 'BUTTON', 'INPUT', 'SELECT', 'SUMMARY', 'TEXTAREA'];
+  function focusReadingTarget(element) {
+    const tag = element?.tagName?.toUpperCase?.() || '';
+    if (!TAB_CONTROLS.includes(tag) && element?.getAttribute?.('tabindex') == null) {
+      element?.setAttribute?.('tabindex', '-1');
+    }
+    focus(element);
   }
 
   // -------------------------------------------------------------- the state
@@ -469,6 +485,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     if (state.surface === 'conversation') {
       state.surface = 'artifact';
       forcedByAgent = false;
+      forcedReturnFocus = null;
       syncSurfaceExpanded();
     }
     applyState();
@@ -496,10 +513,14 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // frame's node: the stage is drawn into the shelf or the dock's remainder, and
   // the frame goes on running where it is.
   let forcedByAgent = false;
+  // The host control the person was on when a question took the surface, so the
+  // surface can hand focus back to it when it closes itself.
+  let forcedReturnFocus = null;
 
-  function openConversation({ source = 'manual', focusTarget = null } = {}) {
+  function openConversation({ source = 'manual', focusTarget = null, anchor = null } = {}) {
     if (!elements.conversation) return;
     if (state.surface === 'conversation') {
+      scrollToAnchor(anchor);
       focus(focusTarget);
       return;
     }
@@ -508,7 +529,16 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     setPillMenuOpen(false);
     applyState();
     syncSurfaceExpanded();
+    // "See what changed" names the turn it is about; the conversation opens at
+    // it rather than at the newest message the person has not read yet.
+    scrollToAnchor(anchor);
     focus(focusTarget || elements.conversationHeading || elements.conversationClose);
+  }
+
+  function scrollToAnchor(anchor) {
+    if (typeof anchor !== 'string' || !anchor) return;
+    const target = document.getElementById?.(anchor) || root.querySelector?.('#' + anchor);
+    target?.scrollIntoView?.({ block: 'start' });
   }
 
   function closeConversation({ restoreFocus = true } = {}) {
@@ -711,17 +741,27 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // is abandoned, and no field keeps the keyboard up over the question.
   function forceConversationForQuestion() {
     if (state.surface === 'conversation') return;
+    const active = document.activeElement;
+    forcedReturnFocus = active && active !== document.body ? active : null;
     cancelPull();
     setPillMenuOpen(false);
     setComposerOpen(false);
     openConversation({ source: 'question' });
+    // The one live region says why the page moved; the conversation's own
+    // status line is not announced a second way.
+    if (elements.status) elements.status.textContent = QUESTION_ANNOUNCEMENT;
   }
 
   // Only a surface the agent opened closes itself again. A conversation the
   // person opened is theirs to keep.
   function releaseForcedConversation() {
     forcedByAgent = false;
-    closeConversation();
+    closeConversation({ restoreFocus: false });
+    const back = forcedReturnFocus?.isConnected === false ? null : forcedReturnFocus;
+    forcedReturnFocus = null;
+    // Where the person was, else where Modify started: the way back in.
+    focus(back || (state.intent === 'modify' ? elements.grabber : returnFocus)
+      || elements.grabber || elements.enterTriggers[0]);
   }
 
   // Called by D once the question's form (or its retry control) has mounted.
@@ -745,7 +785,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const asked = typeof request.focusTarget === 'string'
       ? (document.getElementById?.(request.focusTarget) || root.querySelector?.(request.focusTarget))
       : request.focusTarget;
-    if (asked) { focus(asked); return; }
+    if (asked) { focusReadingTarget(asked); return; }
     // A form that failed to load offers its retry control instead; with neither,
     // the conversation's heading announces what the surface is for.
     const failed = elements.questionLoadError && !elements.questionLoadError.hidden;
@@ -891,7 +931,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     attachServices(next) {
       services = next || {};
       scoreboard();
-      if (state.intent === 'modify') glow.enter();
+      if (state.intent === 'modify') {
+        glow.enter();
+        // ?modify=1 entered before any module existed, so entering could not
+        // prepare its one session. Do that now rather than on the first mark.
+        services.session?.prepare?.();
+      }
       return shell;
     },
     setRun,

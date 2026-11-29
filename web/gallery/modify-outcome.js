@@ -59,6 +59,7 @@ const SOME_SAVED = 'Some changes were saved';
 const FAILED = 'Couldn’t finish';
 const STOPPED = 'Stopped';
 const MOVED_ON = 'Artifact changed elsewhere';
+const BEHIND_HEAD = 'The preview is behind the artifact';
 
 const PREVIEW_ANSWERS = new Set(['requested', 'new-tab-required', 'ignored']);
 
@@ -93,6 +94,10 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   let refreshing = false;
   let restoring = false;
   let disposed = false;
+  // The frame is behind a body the server has saved. Set whenever a save could
+  // not be loaded into it, and only a real source reload clears it: until then
+  // every outcome keeps offering the one action that can catch the frame up.
+  let frameStale = false;
 
   function busy() {
     return refreshing || restoring;
@@ -123,7 +128,8 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   // One place writes the notice, so no two callers can disagree about which
   // actions are live. Every action is stated rather than toggled, which is also
-  // what makes a new run hide a previous turn's Undo.
+  // what makes a new run hide a previous turn's Undo. A stale frame is the one
+  // exception: its Load update outlives whichever outcome is being presented.
   function presentNotice(view) {
     clearDismiss();
     if (!notice) return;
@@ -132,7 +138,10 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     if (statusText) statusText.textContent = view.text;
     showWhen(viewChangesButton, view.seeChanges === true);
     showWhen(undoButton, view.undo === true);
-    showWhen(loadUpdateButton, view.loadUpdate === true);
+    showWhen(loadUpdateButton, view.loadUpdate === true || frameStale);
+    if (loadUpdateButton && (view.loadUpdate === true || frameStale)) {
+      loadUpdateButton.textContent = newTabOnly ? 'Open updated artifact' : 'Load update';
+    }
     showWhen(versionsLink, view.versionsLink === true);
     showWhen(dismissButton, view.dismiss !== false);
     armDismiss(view.dismissAfter || 0);
@@ -150,13 +159,22 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // Load update is the deliberate tap §0 item 3 asks for in Use, and the only
   // way forward when the stream was incomplete. Offering it cancels the
   // success toast's timer: a message with something to press is not a message
-  // to take away.
+  // to take away. It also marks the frame stale, so the next outcome keeps the
+  // action the frame has not made unnecessary yet.
   function offerLoadUpdate() {
+    frameStale = true;
     clearDismiss();
     if (loadUpdateButton) {
       loadUpdateButton.textContent = newTabOnly ? 'Open updated artifact' : 'Load update';
     }
     showWhen(loadUpdateButton, true);
+  }
+
+  // A reload the page reports as done is the only thing that clears the flag:
+  // the frame, not the notice, is what the flag is about.
+  function noteReload(answer) {
+    if (answer === 'requested') frameStale = false;
+    return answer;
   }
 
   // --- talking to the page's reload adapter -------------------------------
@@ -172,7 +190,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   async function loadUpdatedArtifact() {
     refreshing = true;
     try {
-      const answer = await requestPreview('source');
+      const answer = noteReload(await requestPreview('source'));
       if (answer === 'new-tab-required') newTabOnly = true;
       return answer;
     } finally {
@@ -265,7 +283,9 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   // D's admission gate. Recording the baseline here is what makes Undo
   // attributable later: the version this send started from is the only one a
-  // restore can safely return to.
+  // restore can safely return to. A marked draft whose frame is behind the head
+  // is refused, and the refusal carries the one action that can catch the frame
+  // up — the notes and marks are kept, so load the update and send again.
   async function beforeSend(draft) {
     if (busy()) throw new Error('Finish the current restore or refresh first.');
     const headSeq = await readHead();
@@ -273,7 +293,14 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     lastBaseline = { draftId: draft?.id ?? null, headSeq };
     const frameCurrent = frameCurrentFor(draft, headSeq);
     if (!frameCurrent && Array.isArray(draft?.marks) && draft.marks.length) {
-      throw new Error('The preview changed since you marked it. Check the marks and send again.');
+      frameStale = true;
+      presentNotice({
+        text: BEHIND_HEAD,
+        tone: 'warning',
+        loadUpdate: true,
+        dismiss: true
+      });
+      throw new Error('The preview changed since you marked it. Load the update and mark again.');
     }
     return { headSeq, frameCurrent };
   }
@@ -387,8 +414,15 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
     if (anySaved(lastResult) && complete && !movedOn) {
       undoOffer = await findUndoOffer(lastResult, baselineSeq);
-      if (undoOffer && undoModal) showWhen(undoButton, true);
+      if (undoOffer && undoModal) showUndo();
     }
+  }
+
+  // A message with Undo on it is a message the person came back for: taking it
+  // away on the success timer would take the one way back with it.
+  function showUndo() {
+    clearDismiss();
+    showWhen(undoButton, true);
   }
 
   // --- Undo ----------------------------------------------------------------

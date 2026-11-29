@@ -40,7 +40,7 @@ function labelTarget(control) {
     ?? control;
 }
 
-export function connectModifyComposer({ root, marks, setPen, submit }) {
+export function connectModifyComposer({ root, marks, setPen, submit, openComposer }) {
   const composer = document.getElementById('modify-compose');
   const request = document.getElementById('modify-request');
   const notesRegion = document.getElementById('modify-notes');
@@ -119,7 +119,7 @@ export function connectModifyComposer({ root, marks, setPen, submit }) {
   });
   listen(request, 'keydown', event => enterSends(event));
   listen(sendButton, 'click', () => void sendDraft());
-  listen(typeButton, 'click', () => typeInstead());
+  listen(typeButton, 'click', () => typeOpened());
   listen(micButton, 'click', () => toggleDictation());
   listen(noteField, 'focus', () => {
     if (!ensureSelection()) return;
@@ -229,10 +229,18 @@ export function connectModifyComposer({ root, marks, setPen, submit }) {
     }
     if (disposed) return;
     sending = false;
-    if (result?.kind === 'accepted' || result?.kind === 'queued') {
-      clearSubmitted(submitted);
+    if (result?.kind === 'accepted') {
+      clearAccepted(submitted);
       draftId = nextDraftId();
-      notice = result.kind === 'queued' ? 'Queued — it sends when this turn finishes.' : '';
+      notice = '';
+    } else if (result?.kind === 'queued') {
+      // The queued request takes its marks with it when it is finally sent, so
+      // they stay in the pen here: they are what the marks gate will check, and
+      // a reloaded preview would make them stale. Only the words that are no
+      // longer the person's next draft are cleared.
+      clearQueued(submitted);
+      draftId = nextDraftId();
+      notice = 'Queued — it sends when this turn finishes.';
     } else {
       notice = result?.message || (result?.kind === 'held'
         ? 'Held until you review it — your draft is still here.'
@@ -242,18 +250,43 @@ export function connectModifyComposer({ root, marks, setPen, submit }) {
   }
 
   // Clear only what the send carried away: text that is still exactly what was
-  // submitted, and marks whose note has not been edited since.
-  function clearSubmitted(submitted) {
-    if (request && request.value.trim() === submitted.text) request.value = '';
+  // submitted, and — for an accepted send — marks whose note has not been
+  // edited since. Mark state itself belongs to the pen, which is why a mark
+  // this send did not take stays on screen with its note.
+  function clearAccepted(submitted) {
+    clearWords(submitted);
     for (const mark of submitted.marks) {
       if (noteOf(mark.id) !== mark.note) continue;
       notes.delete(mark.id);
       marks.remove?.(mark.id);
     }
+    refreshDraft();
+  }
+
+  // A queued request keeps its marks in the pen module (only the session can
+  // remove them, when the request leaves the queue), so the words and notes the
+  // composer would otherwise show as the *next* draft go, and the marks stay.
+  function clearQueued(submitted) {
+    clearWords(submitted);
+    for (const mark of submitted.marks) {
+      if (noteOf(mark.id) === mark.note) notes.delete(mark.id);
+    }
+    refreshDraft();
+  }
+
+  function clearWords(submitted) {
+    if (request && request.value.trim() === submitted.text) request.value = '';
+  }
+
+  // What is left of the draft after a send took part of it away: the one note
+  // field points at a mark that may still be there, and each chip shows the
+  // note that mark still has.
+  function refreshDraft() {
     if (noteField) {
       const selected = selectedMarkId && currentMarks().some(mark => mark.id === selectedMarkId);
       noteField.value = selected ? noteOf(selectedMarkId) : '';
     }
+    refreshChips();
   }
 
   // --------------------------------------------------------------- notes
@@ -412,6 +445,9 @@ export function connectModifyComposer({ root, marks, setPen, submit }) {
     voiceNotice = '';
     // Talking does not need the pen, and the pen owns the artifact surface.
     setPen?.(false);
+    // The listening caption lives in the composer, so a Mic press from the
+    // closed pill opens it rather than dictating into nothing.
+    openComposer?.();
     const target = dictationTarget();
     selectedMarkId = target === REQUEST_TARGET ? selectedMarkId : target;
     voice.listen(target);
@@ -430,7 +466,11 @@ export function connectModifyComposer({ root, marks, setPen, submit }) {
     return SPEECH_NOTICE;
   }
 
-  function typeInstead() {
+  // Type is the shell's toggle: it opens and closes the request box. Only the
+  // opening half is this module's business, where typing means the pen has to
+  // give the artifact surface back.
+  function typeOpened() {
+    if (!composer || composer.hidden) return;
     voice.stop();
     setPen?.(false);
     if (request) {
@@ -445,6 +485,9 @@ export function connectModifyComposer({ root, marks, setPen, submit }) {
   function applyDictationState(state) {
     if (disposed) return;
     captionState = state;
+    // The pill's Mic is pressed while it is listening, so the control and the
+    // caption cannot disagree about whether the microphone is open.
+    micButton?.setAttribute?.('aria-pressed', String(state.listening));
     renderCaption();
   }
 

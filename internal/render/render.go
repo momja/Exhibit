@@ -725,7 +725,11 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	if !viewer.Anonymous && viewer.ViewerID > 0 {
 		artifactChannel = rd.cfg.Tokens.ArtifactChannel(a.ID, viewer.ViewerID)
 	}
-	out := injectPreambleWithHostMode(body, a.ID, rd.cfg.AppOrigin, state, origins, widget, viewer.Anonymous, versionView, manifest, doc.attribution, doc.publicShare, artifactChannel, a.VersionSeq)
+	// Modify is the owner's tool (Exh-64uv, design §3). A grant recipient's
+	// render is authenticated but is not the owner's, so it must not carry a
+	// capture branch that answers questions about its disposable markup.
+	ownerView := !viewer.Anonymous && viewer.ViewerID == viewer.OwnerID
+	out := injectPreambleWithHostMode(body, a.ID, rd.cfg.AppOrigin, state, origins, widget, viewer.Anonymous, versionView, ownerView, manifest, doc.attribution, doc.publicShare, artifactChannel, a.VersionSeq)
 	if rd.cfg.RelayEnabled && !widget && !versionView && !viewer.Anonymous && doc.headMeta == "" {
 		out = injectRelay(out, rd.cfg.AppOrigin, a.ID, allowed)
 	}
@@ -2727,15 +2731,21 @@ const widgetHealthScript = `<script>
 // to fix. It sits beside state because it is the same kind of thing: per-render
 // data the shim must hold before the artifact's first line runs, not a mode
 // flag.
+//
+// ownerView says the viewer authorized this render and is the artifact's owner —
+// the one principal who has Modify (Exh-64uv). A grant recipient is
+// authenticated but is not, so their render carries the picker without the
+// capture branch; injectPreamble assumes it, because its callers are tests and
+// the preview paths that predate sharing.
 func injectPreamble(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView bool, assetManifest map[string]string, versionSeq ...int) string {
-	return injectPreambleWithHostMode(body, artifactID, appOrigin, state, origins, widget, anonymous, versionView, assetManifest, false, false, "", versionSeq...)
+	return injectPreambleWithHostMode(body, artifactID, appOrigin, state, origins, widget, anonymous, versionView, true, assetManifest, false, false, "", versionSeq...)
 }
 
 // injectPreambleWithHostMode explicitly distinguishes an attributed public share
 // from an app-hosted frame. Public shares inline the owner's saved state but
 // have no authenticated viewer/host to persist through or answer capabilities.
 // Native unsupported APIs reject under browser policy; no host reply is awaited.
-func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView bool, assetManifest map[string]string, noHost, publicShare bool, artifactChannel string, versionSeq ...int) string {
+func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView, ownerView bool, assetManifest map[string]string, noHost, publicShare bool, artifactChannel string, versionSeq ...int) string {
 	bridges := bridgeScript
 	if !noHost && !publicShare && !widget && !anonymous {
 		channel, _ := json.Marshal(artifactChannel)
@@ -2803,10 +2813,11 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 		//
 		// Its modify-mark branch (Exh-64uv) goes only where Modify can exist:
 		// the owner's own live preview of an artifact in this app. A public
-		// share viewed in a frame, an anonymous visitor's render, a widget and
-		// a version view all have no Modify UI and no head sequence to mark
-		// against, so they carry the picker without the capture branch.
-		capture := !noHost && !publicShare && !widget && !anonymous && !versionView
+		// share viewed in a frame, a grant recipient's render (authenticated,
+		// but no Modify), an anonymous visitor, a widget and a version view all
+		// have no Modify UI and no head sequence to mark against, so they carry
+		// the picker without the capture branch.
+		capture := !noHost && !publicShare && !widget && !anonymous && !versionView && ownerView
 		shim += "\n" + snippetScript(appOrigin, capture, version)
 	}
 

@@ -116,6 +116,7 @@ async function harness(options = {}) {
   const finished = [];
   const ready = [];
   const restored = [];
+  const admitted = [];
   const swaps = [];
   const workspaceLinks = [];
   let finishedGate = null;
@@ -150,7 +151,8 @@ async function harness(options = {}) {
       return finishedGate ? finishedGate.promise : undefined;
     },
     onRestoreDraft: draft => { restored.push(draft); },
-    onQuestionReady: question => ready.push(question)
+    onQuestionReady: question => ready.push(question),
+    onAdmitted: draft => admitted.push(draft)
   });
 
   const settle = async () => { for (let i = 0; i < 5; i++) await ticks.advance(0); };
@@ -166,15 +168,19 @@ async function harness(options = {}) {
   });
   const queueRow = {
     hidden: () => page.byId('modify-queue').hidden,
+    prompt: () => page.byId('modify-queue-prompt').textContent,
     status: () => page.byId('modify-queue-status').textContent,
+    restoreHidden: () => page.byId('modify-queue-restore').hidden,
+    sendHidden: () => page.byId('modify-queue-send').hidden,
     remove: () => page.byId('modify-queue-remove').click(),
     restore: () => page.byId('modify-queue-restore').click(),
     send: () => page.byId('modify-queue-send').click()
   };
+  const stopHidden = () => page.byId('modify-stop').hidden;
   return {
-    page, api, streams, ticks, runs, finished, ready, restored, swaps, workspaceLinks,
+    page, api, streams, ticks, runs, finished, ready, restored, admitted, swaps, workspaceLinks,
     session, settle,
-    reply, questionCards, queueRow, emit, echo, stream,
+    reply, questionCards, queueRow, stopHidden, emit, echo, stream,
     setFinishedGate(gate) { finishedGate = gate; },
     lastRun: () => runs[runs.length - 1],
     dispose: () => session.dispose()
@@ -340,7 +346,9 @@ test('a POST whose answer was lost is held, never retried on its own', async () 
   assert.match(result.message, /may not have reached the agent/);
   assert.equal(h.finished[0].outcome, 'unknown');
   assert.equal(h.finished[0].complete, false);
-  assert.equal(h.queueRow.hidden(), false);
+  // The composer kept the draft, so the queue row stays empty: the same request
+  // in two places is two things to keep in step.
+  assert.equal(h.queueRow.hidden(), true);
   await h.settle();
   assert.equal(h.api.prompts().length, 1, 'an unknown POST is never repeated');
   h.dispose();
@@ -399,6 +407,38 @@ test('a request with no words is refused until it says what to change', async ()
   h.dispose();
 });
 
+test('a request that is sent from the slot gives its marks up; one restored does not', async () => {
+  const h = await harness();
+  const mark = { id: 'm7', number: 7, generation: 1, versionSeq: 7, gesture: 'point',
+    rect: { x: 1, y: 1, width: 4, height: 4 }, elements: [], detached: false, note: 'Rename it' };
+  await h.session.submit(draft('First change'));
+  const queued = await h.session.submit(draft('', [mark]));
+  assert.equal(queued.kind, 'queued');
+
+  // The queued request keeps its marks in the pen, so the marks gate can still
+  // check them against the head when it is finally admitted (design §2).
+  h.echo('First change');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  assert.equal(h.api.prompts().length, 2, 'the clean settle sent the queued request');
+  assert.equal(h.admitted.length, 1);
+  assert.deepEqual(h.admitted[0].marks.map(item => item.id), ['m7'],
+    'the pen is told which marks the send carried away');
+  h.dispose();
+});
+
+// --- one copy of a draft ---------------------------------------------------
+
+test('a request that could not be admitted keeps its draft and fills no queue row', async () => {
+  const h = await harness({ responses: { prompt: () => json(502, { error: 'The agent is not running.' }) } });
+  const result = await h.session.submit(draft('First change'));
+
+  assert.equal(result.kind, 'rejected');
+  assert.equal(h.queueRow.hidden(), true, 'the composer still has the draft; a second copy would fork it');
+  h.dispose();
+});
+
 // --- questions ------------------------------------------------------------
 
 test('a pending question pauses the run, and the reply goes through the question endpoint', async () => {
@@ -452,6 +492,83 @@ test('a resolved question returns the run to work even before its event arrives'
   h.dispose();
 });
 
+// A question is answered, not queued behind. A request that carries marks must
+// not become the answer: answering it would send the words and silently drop
+// the marks the person pointed at, so it is held instead.
+test('a marked request waits while the agent is asking rather than answering for it', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Change the heading'));
+  h.echo('Change the heading');
+  h.questionCards.set('agent-question-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'exhibit_questions', requestId: 'q1', pending: true });
+  await h.settle();
+
+  const asked = [];
+  h.page.document.addEventListener('exhibit:question-message', event => {
+    asked.push(event.detail);
+    event.detail.response = Promise.resolve(true);
+  });
+  const mark = { id: 'm1', number: 1, generation: 1, versionSeq: 7, gesture: 'arrow',
+    rect: { x: 0, y: 0, width: 10, height: 10 }, elements: [], detached: false, note: 'Rename this' };
+  const marked = await h.session.submit(draft('', [mark]));
+
+  assert.equal(marked.kind, 'held');
+  assert.match(marked.message, /waiting for your answer/);
+  assert.equal(asked.length, 0, 'the question is not answered with a change request');
+  assert.equal(h.api.prompts().length, 1, 'and nothing else is sent');
+  assert.equal(h.lastRun().phase, 'asking', 'the question is still the agent’s question');
+
+  // Words alone are still the answer they look like.
+  const answer = await h.session.submit(draft('Use “To read”'));
+  assert.equal(answer.kind, 'accepted');
+  assert.equal(asked.length, 1);
+  h.dispose();
+});
+
+// --- the run's own controls ------------------------------------------------
+
+// Stop, and the queue's two review actions, are rendered hidden by the markup and
+// nothing else un-hides them, so these assert `hidden` on the controls themselves
+// rather than clicking a button the person could never see.
+test('Stop is visible while a turn is in flight and hidden once it settles', async () => {
+  const h = await harness();
+  assert.equal(h.stopHidden(), true, 'nothing to stop before the first send');
+
+  await h.session.submit(draft('First change'));
+  assert.equal(h.stopHidden(), false, 'a running turn can be stopped');
+
+  h.echo('First change');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.equal(h.stopHidden(), true, 'and the settled turn cannot');
+  h.dispose();
+});
+
+test('a waiting request shows its own words, and held offers its two review actions', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  assert.equal(h.queueRow.hidden(), true, 'nothing waits yet');
+
+  await h.session.submit(draft('Rename the heading to “To read”'));
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.prompt(), 'Rename the heading to “To read”', 'the row says what is waiting');
+  assert.equal(h.queueRow.restoreHidden(), true, 'a queued request is still going to send itself');
+  assert.equal(h.queueRow.sendHidden(), true);
+
+  h.echo('First change');
+  h.emit({ type: 'agent_end', willRetry: false,
+    messages: [{ role: 'assistant', stopReason: 'error', errorMessage: 'provider exploded' }] });
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  assert.equal(h.queueRow.hidden(), false, 'a held request stays where the person can act on it');
+  assert.equal(h.queueRow.prompt(), 'Rename the heading to “To read”');
+  assert.equal(h.queueRow.restoreHidden(), false, 'held work can go back to the composer…');
+  assert.equal(h.queueRow.sendHidden(), false, '…or be sent after review');
+  assert.match(h.queueRow.status(), /did not finish cleanly/);
+  h.dispose();
+});
+
 // --- Stop and the slot's own actions ---------------------------------------
 
 test('Stop aborts the turn, waits for the settle and reports a stopped run', async () => {
@@ -474,23 +591,36 @@ test('Stop aborts the turn, waits for the settle and reports a stopped run', asy
   h.dispose();
 });
 
-test('a held request can be restored to the composer or removed', async () => {
-  const h = await harness({ responses: { prompt: () => { throw new Error('network down'); } } });
-  const held = await h.session.submit(draft('First change'));
-  assert.equal(held.kind, 'held');
+test('a held queued request can be restored to the composer or removed', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  await h.session.submit(draft('Second change'));
+  h.echo('First change');
+  // A failure holds the request that was waiting behind it, which is when its
+  // own two actions become live.
+  h.emit({ type: 'agent_end', willRetry: false,
+    messages: [{ role: 'assistant', stopReason: 'error', errorMessage: 'provider exploded' }] });
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.equal(h.queueRow.restoreHidden(), false);
+  assert.equal(h.queueRow.sendHidden(), false);
+
   await h.queueRow.restore();
   await h.settle();
   assert.equal(h.restored.length, 1);
-  assert.equal(h.restored[0].text, 'First change');
+  assert.equal(h.restored[0].text, 'Second change');
   assert.equal(h.queueRow.hidden(), true, 'restoring clears the slot');
+  assert.deepEqual(h.admitted, [], 'restoring gives the marks back, it does not send them');
 
-  const again = await h.session.submit(draft('Second change'));
-  assert.equal(again.kind, 'held');
-  assert.equal(h.queueRow.hidden(), false);
+  await h.session.submit(draft('Third change'));
+  await h.session.submit(draft('Fourth change'));
+  assert.equal(h.queueRow.hidden(), false, 'the next request takes the empty slot');
   await h.queueRow.remove();
   await h.settle();
   assert.equal(h.queueRow.hidden(), true, 'removing clears the slot');
   assert.equal(h.restored.length, 1, 'removing does not restore a draft');
+  assert.deepEqual(h.admitted.map(item => item.text), ['Fourth change'],
+    'a removed request gives up its marks like a sent one');
   h.dispose();
 });
 

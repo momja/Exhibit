@@ -233,13 +233,15 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
     return submitImpl(draft);
   };
   const pens = [];
+  const openings = [];
 
   const { connectModifyComposer } = await page.loadModule(modulePath);
   const composer = connectModifyComposer({
     root: form,
     marks,
     setPen: on => pens.push(on),
-    submit
+    submit,
+    openComposer: () => { openings.push(true); form.hidden = false; }
   });
   marks.onChange = () => composer.setMarks(marks.state);
   composer.setMarks(marks.state);
@@ -254,7 +256,7 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
   return {
     ...page,
     composer, marks, form, request, notes, noteField, typeButton, micButton, sendButton, sendLabel, status, template,
-    submissions, pens, chips, caption, captionPart, cue,
+    submissions, pens, openings, chips, caption, captionPart, cue,
     typeNote: async text => {
       noteField.value = text;
       await noteField.dispatchEvent({ type: "input" });
@@ -380,6 +382,50 @@ test("a mark without a note blocks Send until the request or the note has words"
   assert.equal(f.sendButton.disabled, false, "a global request carries the words");
 });
 
+test("a queued send clears the words and notes but keeps its marks in the pen", async () => {
+  const f = await fixture();
+  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1)] };
+  f.composer.setMarks(f.marks.state);
+  await f.chips()[0].click();
+  await f.typeNote("Rename it");
+  await f.cue("And keep the rest");
+  f.setSubmit(async () => ({ kind: "queued" }));
+
+  await f.pressSend();
+
+  assert.equal(f.request.value, "", "the queued request took the words");
+  assert.equal(f.chips().length, 1, "its mark stays for the send it still has to pass");
+  assert.deepEqual(f.marks.removed, [], "the session removes a queued request's marks, not the composer");
+  assert.equal(f.chips()[0].querySelector("[data-mark-note]").textContent, "No note yet",
+    "the note went with the request it was written for");
+  assert.match(f.status.textContent, /Queued/i);
+});
+
+test("restoring the queued draft brings its notes back to the marks that are still there", async () => {
+  const f = await fixture();
+  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1), mark("m2", 2)] };
+  f.composer.setMarks(f.marks.state);
+  await f.chips()[0].click();
+  await f.typeNote("Rename it");
+  f.setSubmit(async () => ({ kind: "queued" }));
+  await f.cue("Keep the rest");
+  await f.pressSend();
+  assert.equal(f.chips()[0].querySelector("[data-mark-note]").textContent, "No note yet");
+
+  // The preview reloaded while it waited: one mark is gone with the document.
+  f.marks.state = { ...f.marks.state, generation: 4, marks: [mark("m2", 2, { generation: 4 })] };
+  f.composer.setMarks(f.marks.state);
+  const held = { id: f.submissions[0].id, text: "Keep the rest",
+    marks: [{ ...mark("m1", 1), note: "Rename it" }, { ...mark("m2", 2), note: "Drop it" }],
+    frameGeneration: 3, frameVersionSeq: 7 };
+
+  assert.equal(f.composer.restoreDraft(held), true);
+  assert.equal(f.request.value, "Keep the rest");
+  assert.equal(f.chips().length, 1);
+  assert.equal(f.chips()[0].querySelector("[data-mark-note]").textContent, "Drop it",
+    "a note whose mark is no longer on screen has nothing to attach to");
+});
+
 test("an accepted send clears the submitted notes and marks, and keeps edits made since", async () => {
   const f = await fixture();
   f.marks.state = { ...f.marks.state, marks: [mark("m1", 1), mark("m2", 2)] };
@@ -440,11 +486,20 @@ test("Enter sends, Shift+Enter and IME composition do not", async () => {
   assert.equal(f.submissions.length, 1);
 });
 
-test("Type focuses the request and gives up the pen", async () => {
+test("Type opens the request box and gives up the pen, and a click that closes it changes nothing", async () => {
   const f = await fixture();
+  // The shell owns the toggle: it has already shown the box when the composer's
+  // own listener runs.
+  f.form.hidden = false;
   await f.typeButton.click();
   assert.equal(f.request.focused, true);
   assert.deepEqual(f.pens, [false]);
+
+  // The same click, closing it: there is nothing to type into, so the pen the
+  // person raised is theirs to keep.
+  f.form.hidden = true;
+  await f.typeButton.click();
+  assert.deepEqual(f.pens, [false], "closing the composer must not drop the pen");
 });
 
 // ---------------------------------------------------------------------- runs
@@ -534,6 +589,7 @@ test("dictation fills the request, tells the speech-service notice once, and can
   assert.equal(recognition.started, true);
   assert.equal(recognition.continuous, true);
   assert.equal(recognition.interimResults, true);
+  assert.equal(f.micButton.getAttribute("aria-pressed"), "true", "the control says the microphone is open");
   assert.match(f.status.textContent, /speech service/);
   assert.equal(f.caption().hidden, false);
 
@@ -544,6 +600,7 @@ test("dictation fills the request, tells the speech-service notice once, and can
 
   await f.captionPart("stop").click();
   assert.equal(recognition.stopped, true);
+  assert.equal(f.micButton.getAttribute("aria-pressed"), "false");
   assert.equal(f.caption().hidden, true);
   assert.equal(f.request.value, "Rename the heading.");
 
@@ -551,6 +608,19 @@ test("dictation fills the request, tells the speech-service notice once, and can
   await f.micButton.click();
   assert.equal(f.status.textContent, "");
   assert.equal(f.storage.get("exhibit.modifySpeechNotice"), "shown");
+});
+
+test("pressing Mic with the composer shut opens it before it listens", async () => {
+  const f = await fixture();
+  // The pill renders the composer closed; the listening caption lives inside it.
+  f.form.hidden = true;
+
+  await f.micButton.click();
+
+  assert.deepEqual(f.openings, [true], "the shell is asked to show the box");
+  assert.equal(f.form.hidden, false);
+  assert.equal(f.lastRecognition().started, true);
+  assert.equal(f.caption().hidden, false, "and the listening UI is on screen");
 });
 
 test("a late final lands where it was spoken, not where the pen moved on", async () => {
