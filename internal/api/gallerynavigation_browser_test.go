@@ -113,10 +113,27 @@ func TestGallerySpaceNavigationBrowser(t *testing.T) {
 				}
 				require.True(t, ok, js)
 			}
+			// The URL and current tab may already match on same-space navigation.
+			// Wait for this link's request to finish before touching the new form.
 			visit := func(path string) {
 				t.Helper()
-				run(`document.querySelector('.gallery-spaces a[href="` + path + `"]').click()`)
-				poll(`location.pathname === '` + path + `' && document.querySelector('.gallery-spaces [aria-current]').getAttribute('href') === '` + path + `'`)
+				run(`window.navigationFinished = false;
+				(() => {
+					const link = document.querySelector('.gallery-spaces a[href="` + path + `"]');
+					let request;
+					document.addEventListener('htmx:before:request', function started(event) {
+						if (event.detail.ctx.sourceElement !== link) return;
+						request = event.detail.ctx;
+						document.removeEventListener('htmx:before:request', started);
+					});
+					document.addEventListener('htmx:finally:request', function finished(event) {
+						if (event.detail.ctx !== request) return;
+						document.removeEventListener('htmx:finally:request', finished);
+						window.navigationFinished = true;
+					});
+					link.click();
+				})()`)
+				poll(`window.navigationFinished && location.pathname === '` + path + `' && document.querySelector('.gallery-spaces [aria-current]').getAttribute('href') === '` + path + `'`)
 			}
 			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/shared")))
 			poll(`window.clerkCalls?.mount === 1`)
@@ -145,7 +162,15 @@ func TestGallerySpaceNavigationBrowser(t *testing.T) {
 			poll(`document.querySelector('[data-duplicate-dialog]').open`)
 			run(`document.querySelector('[data-duplicate-dialog] form').requestSubmit()`)
 			poll(`!document.querySelector('[data-duplicate-dialog]').open`)
+			poll(`Array.from(document.querySelectorAll('.card-title')).some(a=>a.textContent==='Owned tool (copy)')`)
+			// Expose an early readiness check when revisiting the current space.
+			run(`window.navigationFetch = window.fetch.bind(window); window.fetch = async (...args) => {
+				const response = await navigationFetch(...args);
+				if (new URL(args[0], location.href).pathname === '/search') await new Promise(resolve => setTimeout(resolve, 1500));
+				return response;
+			}`)
 			visit("/search")
+			run(`window.fetch = navigationFetch`)
 			poll(`Array.from(document.querySelectorAll('.card-title')).some(a=>a.textContent==='Owned tool (copy)')`)
 			run(`document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'/',bubbles:true}))`)
 			check(`document.activeElement.matches('[data-gallery-query]')`)
@@ -300,7 +325,14 @@ func TestGallerySpaceNavigationWithoutJSBrowser(t *testing.T) {
 				return false
 			}
 			lastURL = frames.FrameTree.Frame.URL
-			return lastURL == app.URL+path
+			if lastURL != app.URL+path {
+				return false
+			}
+			// The frame URL changes before the destination DOM is parsed.
+			// Do not click the next tab in an empty loading document.
+			ready, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.readyState !== 'loading' && document.querySelector('.gallery-spaces [aria-current]')?.getAttribute('href') === '`+path+`'`))
+			lastErr = err
+			return err == nil && ready
 		}, 5*time.Second, 50*time.Millisecond)
 	}
 }
