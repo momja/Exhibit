@@ -133,3 +133,7 @@
  * version number is the part a person has to read, so it inherits the dialog's
  * own paragraph style and only needs to be allowed to wrap sensibly. */
 #modify-undo-dialog #modify-undo-copy{overflow-wrap:anywhere}
+
+/* The sentence keeps its own line-height of space before the actions start. */
+#modify-notice .banner-body{flex:1 1 auto;min-width:0;padding-inline-end:var(--space-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#modify-notice #modify-status{min-width:0}

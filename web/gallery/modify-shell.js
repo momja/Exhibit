@@ -30,7 +30,8 @@ const BENCH_INSET_PX = 12;
 // The scaled preview's ceiling, and the gap it keeps from the shelf's edges.
 const PREVIEW_MAX_WIDTH_PX = 168;
 const PREVIEW_MAX_HEIGHT_PX = 120;
-const PREVIEW_GAP_PX = 12;
+const PREVIEW_GAP_PX = 4;
+const THUMBNAIL_RADIUS_PX = 14;
 
 // The phone pull (design §1, "Phone pull"). One set of thresholds, named so a
 // device test can argue with a number rather than a literal.
@@ -71,6 +72,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     shelf: byId('#modify-preview-shelf'),
     conversation: byId('#modify-conversation'),
     conversationHeading: byId('#modify-conversation-heading'),
+    conversationStatus: byId('#modify-conversation-status'),
     conversationOpen: byId('#modify-conversation-open'),
     conversationClose: byId('#modify-conversation-close'),
     shelfReturn: byId('#modify-shelf-return'),
@@ -179,8 +181,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     return {
       x: box.x + PREVIEW_GAP_PX,
       y: box.y + PREVIEW_GAP_PX,
-      width: Math.max(1, Math.min(box.width, PREVIEW_MAX_WIDTH_PX + 2 * PREVIEW_GAP_PX) - 2 * PREVIEW_GAP_PX),
-      height: Math.max(1, Math.min(box.height, PREVIEW_MAX_HEIGHT_PX + 2 * PREVIEW_GAP_PX) - 2 * PREVIEW_GAP_PX)
+      width: Math.max(1, box.width - 2 * PREVIEW_GAP_PX),
+      height: Math.max(1, box.height - 2 * PREVIEW_GAP_PX)
     };
   }
 
@@ -245,6 +247,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // out of the tab order and inert, and the shelf's own button is the way back.
     setInert(stage, isThumbnail());
     stage.classList?.toggle('modify-thumbnail', isThumbnail());
+    // The stage is scaled, so its corners are drawn at the size they will be seen.
+    if (stage.style) stage.style.borderRadius = isThumbnail() ? `${round(THUMBNAIL_RADIUS_PX / scale)}px` : '';
   }
 
   function setInert(element, inert) {
@@ -689,8 +693,18 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     glow.setWorking(phase === 'working' || phase === 'sending' || phase === 'asking');
     services.composer?.setRun?.({ phase, queued: next.queued, pending: next.pending });
     services.outcome?.setRun?.(next);
+    if (elements.conversationStatus) elements.conversationStatus.textContent = conversationStatusFor(phase, next.stageLabel);
     if (phase === 'asking') forceConversationForQuestion();
     else if (forcedByAgent) releaseForcedConversation();
+  }
+
+  // The conversation's header says what the agent is doing in place of the
+  // page's notice, which the sheet covers. The notice stays the live region.
+  function conversationStatusFor(phase, stageLabel) {
+    if (phase === 'asking') return 'Needs your answer';
+    if (phase === 'sending') return 'Sending…';
+    if (phase === 'working') return stageLabel || 'Working…';
+    return 'Ready for the next change';
   }
 
   // The agent needs an answer: the surface opens itself, the gesture in flight

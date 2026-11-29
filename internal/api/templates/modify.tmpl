@@ -62,7 +62,7 @@
   <i class="ph ph-paint-brush-household" aria-hidden="true"></i>
   <div class="banner-body"><span id="modify-status"></span></div>
   <div class="modify-notice-actions">
-    <button type="button" class="banner-action" id="modify-view-changes" hidden>See what changed</button>
+    <button type="button" class="banner-action" id="modify-view-changes" hidden>What changed</button>
     <button type="button" class="banner-action" id="modify-load-update" hidden>Load update</button>
     <button type="button" class="banner-action" id="modify-undo" hidden>Undo</button>
     <a class="banner-action" id="modify-versions-link" hidden>Version history</a>
@@ -82,13 +82,13 @@
   <header class="modify-conversation-head">
     <div class="modify-conversation-title">
       <h2 id="modify-conversation-heading" tabindex="-1">Conversation</h2>
-      <p class="modify-conversation-sub">Exhibit changes <strong>{{.Title}}</strong> while you keep using it.</p>
+      <p class="modify-conversation-sub"><span class="modify-conversation-dot" aria-hidden="true"></span><span id="modify-conversation-status">Ready for the next change</span></p>
     </div>
     {{/* The shelf reserves the thumbnail's space. The scaled stage is drawn over
          it by the shell; the button is the host's way back and the only thing
          in the shelf that is focusable. */}}
     <div id="modify-preview-shelf" class="modify-preview-shelf">
-      <button type="button" id="modify-shelf-return" class="modify-shelf-return" aria-label="Back to artifact">Back to artifact</button>
+      <button type="button" id="modify-shelf-return" class="modify-shelf-return" aria-label="Back to {{.Title}}" title="Back to artifact"><span class="modify-shelf-badge"><i class="ph ph-arrows-out-simple" aria-hidden="true"></i></span></button>
     </div>
     <button type="button" id="modify-conversation-close" class="modify-conversation-close" aria-label="Close conversation" title="Close conversation" aria-controls="modify-conversation"><i class="ph ph-x" aria-hidden="true"></i></button>
   </header>

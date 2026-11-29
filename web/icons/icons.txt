@@ -102,3 +102,4 @@ ph-chat-circle-text
 ph-caret-up
 ph-text-t
 ph-eraser
+ph-arrows-out-simple

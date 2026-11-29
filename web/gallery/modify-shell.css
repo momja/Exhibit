@@ -27,7 +27,7 @@
      modify-shell.js draws the scaled frame inside these numbers. */
   --modify-preview-max-width: 168px;
   --modify-preview-max-height: 120px;
-  --modify-preview-gap: 12px;
+  --modify-preview-gap: 4px;
   --modify-hit: 44px;
 }
 
@@ -400,25 +400,67 @@
   height: calc(var(--modify-preview-max-height) + 2 * var(--modify-preview-gap));
   order: 1;
 }
+/* The whole live thumbnail is the way back: a transparent button over the
+   scaled frame, with a small expand badge in its corner saying so. */
 .modify-shelf-return {
   position: absolute;
-  right: 0;
-  bottom: 0;
+  inset: var(--modify-preview-gap);
   z-index: 2;
-  min-height: var(--modify-hit);
-  padding: 0 10px;
-  border: 1px solid var(--color-hairline-strong);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--color-panel) 92%, transparent);
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
   color: var(--color-ink);
-  font: inherit;
-  font-size: var(--text-helper);
-  box-shadow: var(--shadow-raised);
   cursor: pointer;
+  transition: transform 160ms var(--modify-ease);
 }
-.modify-shelf-return:hover,
+.modify-shelf-return:active {
+  transform: scale(.97);
+}
 .modify-shelf-return:focus-visible {
-  background: var(--color-panel);
+  outline: 2px solid var(--color-focus, var(--color-ink));
+  outline-offset: 2px;
+}
+.modify-shelf-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-panel) 88%, transparent);
+  box-shadow: var(--shadow-card);
+  font-size: .875rem;
+}
+.modify-conversation-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--color-success, var(--color-muted));
+  vertical-align: 1px;
+}
+#modify-mode[data-run="working"] .modify-conversation-dot,
+#modify-mode[data-run="sending"] .modify-conversation-dot {
+  background: var(--color-accent);
+  animation: modify-dot 1.2s ease-in-out infinite;
+}
+#modify-mode[data-run="asking"] .modify-conversation-dot {
+  background: var(--color-warning, var(--color-accent));
+}
+@keyframes modify-dot {
+  50% { opacity: .35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modify-conversation-dot { animation: none !important; }
+}
+/* The sheet covers the page's notices; its header carries the status instead. */
+body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
+  display: none;
 }
 /* A short window shrinks the shelf before it shrinks anything else: the
    preview is the first thing to give up room. */
@@ -428,10 +470,20 @@
     height: 96px;
   }
 }
-@media (max-width: 419px) {
+/* On a phone the preview is a portrait picture of the phone-shaped artifact,
+   like a picture-in-picture window, and the thumbnail is the way back, so the
+   close button gives up its place. */
+@media (max-width: 759px) {
   .modify-preview-shelf {
-    width: 120px;
-    height: 92px;
+    width: 96px;
+    height: 184px;
+  }
+  .modify-conversation-close {
+    display: none;
+  }
+  .modify-conversation-title {
+    flex: 1 1 auto;
+    align-self: flex-start;
   }
 }
 
@@ -816,4 +868,12 @@
    hidden attribute must win over every one of them. */
 #modify-mode [hidden] {
   display: none !important;
+}
+
+/* Focus lands on the heading to announce the sheet; it is not a control. */
+#modify-conversation-heading:focus {
+  outline: none;
+}
+#modify-conversation-heading:focus-visible {
+  outline: none;
 }
