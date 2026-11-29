@@ -268,7 +268,7 @@ func TestFloatingAppHeaderBrowser(t *testing.T) {
 	app := httptest.NewServer(ro)
 	defer app.Close()
 	ro.cfg.AppOrigin = app.URL
-	render := httptest.NewServer(ro.RenderHandler())
+	render := httptest.NewServer(ro.RenderHandler(testRenderStore(ro)))
 	defer render.Close()
 	ro.cfg.RenderOrigin = render.URL
 	browser, err := chromium.New(chromiumtest.Start(t))

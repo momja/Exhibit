@@ -590,7 +590,6 @@ type AssetStore interface {
 	// artifact's current generation and retires the previous set, returning
 	// what it queued for deletion. Replacing rather than appending is what
 	// stops a repeated refetch accumulating a full set every time.
-	//
 	ReplaceArtifactAssets(ctx context.Context, ownerID int64, artifactID, generationID string, assets []ArtifactAsset) ([]string, error)
 	// Imports replace data atomically and refuse a nonempty target unless replace is true.
 	ImportArtifactAssets(ctx context.Context, ownerID int64, artifactID, generationID string, assets []ArtifactAsset, replace bool) ([]string, error)

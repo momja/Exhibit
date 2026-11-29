@@ -129,7 +129,7 @@ func TestConcurrentResumeReservesBeforeLoadingHistory(t *testing.T) {
 func TestImmediateProcessExitReleasesConversation(t *testing.T) {
 	m := newLimitedManager(t)
 	ctx := context.Background()
-	require.NoError(t, m.st.PutArtifact(ctx, &store.Artifact{
+	require.NoError(t, m.st.(*store.SQLiteStore).PutArtifact(ctx, &store.Artifact{
 		ID: "artifact", OwnerID: 7, Title: "Counter", SourceBlobID: "body", Tier: 1,
 	}))
 	require.NoError(t, m.st.SaveTranscript(ctx, 7, store.Transcript{
@@ -162,7 +162,7 @@ func TestImmediateProcessExitReleasesConversation(t *testing.T) {
 func resumableConversation(t *testing.T, m *Manager, id string) *Session {
 	t.Helper()
 	ctx := context.Background()
-	require.NoError(t, m.st.PutArtifact(ctx, &store.Artifact{
+	require.NoError(t, m.st.(*store.SQLiteStore).PutArtifact(ctx, &store.Artifact{
 		ID: "artifact", OwnerID: 7, Title: "Counter", SourceBlobID: "body", Tier: 1,
 	}))
 	require.NoError(t, m.st.SaveTranscript(ctx, 7, store.Transcript{

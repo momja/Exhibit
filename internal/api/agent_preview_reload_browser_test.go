@@ -62,7 +62,7 @@ func TestAgentPreviewReloadAndEditBrowser(t *testing.T) {
 			defer func() { closeTab(); app.CloseClientConnections(); app.Close(); render.Close() }()
 			ro.cfg.AppOrigin = app.URL
 			ro.cfg.RenderOrigin = "http://" + render.Listener.Addr().String()
-			render.Config.Handler = ro.RenderHandler()
+			render.Config.Handler = ro.RenderHandler(testRenderStore(ro))
 			render.Start()
 			artifactBody := func(text string) string {
 				return fmt.Sprintf(`<!doctype html><h1>%s</h1><script>parent.postMessage({previewMarker: %q}, %q)</script>`, text, text, app.URL)

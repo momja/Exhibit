@@ -36,7 +36,7 @@ func TestAResumedSessionDoesNotRecordTheEarlierTurnsAgain(t *testing.T) {
 	screen.Source, screen.PaidBy, screen.InputTokens, screen.OutputTokens, screen.CostMicros =
 		store.UsageSourceGuardrail, store.PaidByPlatform, 180, 1, 900
 	require.NoError(t, m.st.RecordAgentUsage(ctx, screen))
-	require.NoError(t, m.st.PutArtifact(ctx, &store.Artifact{
+	require.NoError(t, m.st.(*store.SQLiteStore).PutArtifact(ctx, &store.Artifact{
 		ID: "art-1", OwnerID: owner, Title: "Counter", SourceBlobID: "body", Tier: 1,
 	}))
 	require.NoError(t, m.st.SaveTranscript(ctx, owner, store.Transcript{

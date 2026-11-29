@@ -66,7 +66,7 @@ func TestNetworkOriginBrowserKeepsApprovedStylesheetAlongsideConnections(t *test
 	frame := httptest.NewServer(renderMux)
 	defer frame.Close()
 	ro.cfg.AppOrigin, ro.cfg.RenderOrigin = app.URL, frame.URL
-	renderMux.Handle("/", ro.RenderHandler())
+	renderMux.Handle("/", ro.RenderHandler(testRenderStore(ro)))
 	appMux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Set("Authorization", authHeader())
 		ro.ServeHTTP(w, r)

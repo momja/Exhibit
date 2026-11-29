@@ -45,7 +45,7 @@ func TestPrivateRenderPolicyPathsCannotCarryCachedDataAfterReset(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, u.String(), nil)
 		req.Header.Set("Sec-Fetch-Dest", "iframe")
 		w = httptest.NewRecorder()
-		ro.RenderHandler().ServeHTTP(w, req)
+		ro.RenderHandler(testRenderStore(ro)).ServeHTTP(w, req)
 		assert.Equal(t, http.StatusForbidden, w.Code, oldURL+": "+w.Body.String())
 		assert.NotContains(t, w.Body.String(), "PRIVATE-OLD-CACHE")
 	}

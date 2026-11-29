@@ -67,7 +67,7 @@ func galleryNavigationApp(t *testing.T, withoutScripts ...bool) (*httptest.Serve
 	}))
 	t.Cleanup(app.Close)
 	ro.cfg.AppOrigin, ro.cfg.ClerkFrontendAPI = app.URL, app.URL
-	render := httptest.NewServer(ro.RenderHandler())
+	render := httptest.NewServer(ro.RenderHandler(testRenderStore(ro)))
 	t.Cleanup(render.Close)
 	ro.cfg.RenderOrigin = render.URL
 	return app, in

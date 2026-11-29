@@ -224,13 +224,13 @@ func TestAnUnresolvedCapCheckRefusesRatherThanAllows(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { db.Close() })
 
-	m := &Manager{st: failingSpendStore{Store: db}, cfg: Config{Caps: SpendCaps{OwnerMicrosPerMonth: microsPtr(1_000)}}}
+	m := &Manager{st: failingSpendStore{agentStore: db}, cfg: Config{Caps: SpendCaps{OwnerMicrosPerMonth: microsPtr(1_000)}}}
 	refusal := m.ProbeCaps(context.Background(), 7)
 	require.NotNil(t, refusal, "a check that cannot answer refuses")
 	assert.Equal(t, "unresolved", refusal.Which)
 }
 
-type failingSpendStore struct{ store.Store }
+type failingSpendStore struct{ agentStore }
 
 func (failingSpendStore) OwnerAgentSpend(context.Context, int64, time.Time) (store.UsageTotals, error) {
 	return store.UsageTotals{}, errors.New("database unreachable")

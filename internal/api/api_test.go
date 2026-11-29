@@ -59,8 +59,8 @@ func newTestRouterAt(t *testing.T) (*Router, string, string) {
 	require.NoError(t, err)
 
 	return NewRouter(Config{
-		Store:        st,
-		Render:       st,
+		Store: st,
+
 		Blob:         bl,
 		AppOrigin:    "http://app.test",
 		RenderOrigin: "http://render.test",
@@ -425,3 +425,5 @@ func seedShareableArtifact(t *testing.T, r *Router, title string) string {
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
 	return resp["artifact"].(map[string]any)["id"].(string)
 }
+
+func testRenderStore(r *Router) store.RenderStore { return r.cfg.Store.(store.RenderStore) }

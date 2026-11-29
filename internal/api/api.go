@@ -74,7 +74,6 @@ type Config struct {
 	ClerkFrontendAPI    string
 
 	Store        Store
-	Render       store.RenderStore
 	Blob         blob.Store
 	AppOrigin    string
 	RenderOrigin string
@@ -816,10 +815,14 @@ func (ro *Router) setupRoutes() {
 }
 
 // RenderHandler returns an http.Handler for the render origin.
-// It is read-only and serves artifacts in sandboxed iframes.
-func (ro *Router) RenderHandler() http.Handler {
+// It is read-only and serves artifacts in sandboxed iframes. The render store is
+// supplied here, not held by the router, so API handlers cannot reach unscoped reads.
+func (ro *Router) RenderHandler(st store.RenderStore) http.Handler {
+	if st == nil {
+		panic("api: RenderHandler requires a render store")
+	}
 	renderer := render.New(render.Config{
-		Store:               ro.cfg.Render,
+		Store:               st,
 		Blob:                ro.cfg.Blob,
 		AppOrigin:           ro.cfg.AppOrigin,
 		RenderOrigin:        ro.cfg.RenderOrigin,

@@ -50,7 +50,7 @@ func TestRenderDocumentIsCompressed(t *testing.T) {
 	w, resp := postArtifact(t, r, map[string]any{"title": "Compressible", "body": body})
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 
-	renderRouter := r.RenderHandler()
+	renderRouter := r.RenderHandler(testRenderStore(r))
 	tok := r.tokens.Mint(resp.Artifact.ID, defaultOwnerID)
 	renderPath := "/a/" + resp.Artifact.ID + "?" + rendertoken.Param + "=" + tok
 	enc, got, code := gzipGet(t, renderRouter, renderPath)
@@ -91,7 +91,7 @@ func TestNegotiatedResponsesCarryVary(t *testing.T) {
 		path    string
 	}{
 		{"app page", r, "/"},
-		{"render document", r.RenderHandler(), ""},
+		{"render document", r.RenderHandler(testRenderStore(r)), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := tc.path

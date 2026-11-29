@@ -117,7 +117,6 @@ var ErrSessionLimit = fmt.Errorf("this instance keeps at most %d agent conversat
 
 // agentStore is the persistence surface used by the manager.
 type agentStore interface {
-	PutArtifact(ctx context.Context, a *store.Artifact) error
 	SaveTranscript(ctx context.Context, ownerID int64, t store.Transcript) error
 	GetTranscript(ctx context.Context, ownerID int64, artifactID, sessionID string) (*store.Transcript, error)
 	RecordAgentUsage(ctx context.Context, u store.AgentUsage) error

@@ -19,7 +19,7 @@ import (
 func renderGet(t *testing.T, r *Router, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	w := httptest.NewRecorder()
-	r.RenderHandler().ServeHTTP(w, httptest.NewRequest("GET", target, nil))
+	r.RenderHandler(testRenderStore(r)).ServeHTTP(w, httptest.NewRequest("GET", target, nil))
 	return w
 }
 

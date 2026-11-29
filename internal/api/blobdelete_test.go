@@ -195,7 +195,7 @@ func renderArtifactDoc(t *testing.T, r *Router, id string) string {
 	t.Helper()
 	req := httptest.NewRequest("GET", "/a/"+id+"?"+rendertoken.Param+"="+r.tokens.Mint(id, defaultOwnerID), nil)
 	w := httptest.NewRecorder()
-	r.RenderHandler().ServeHTTP(w, req)
+	r.RenderHandler(testRenderStore(r)).ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	return w.Body.String()
 }

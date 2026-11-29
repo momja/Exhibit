@@ -708,8 +708,8 @@ func newPublicLoginRouter(t *testing.T, public PublicMode) *Router {
 	require.NoError(t, err)
 
 	return NewRouter(Config{
-		Store:        st,
-		Render:       st,
+		Store: st,
+
 		Blob:         bl,
 		AppOrigin:    "https://app.test",
 		RenderOrigin: "https://render.test",

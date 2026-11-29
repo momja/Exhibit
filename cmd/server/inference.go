@@ -19,6 +19,12 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
+// agentKeyReader supplies inference ledger and key access.
+type agentKeyReader interface {
+	inference.Ledger
+	GetAgentKey(context.Context, int64) (*store.AgentKey, error)
+}
+
 // newInferenceService reads the artifact inference configuration (Exh-zue3):
 //
 //	INFERENCE_ENABLED         off by default; on turns window.exhibit.ai on
@@ -34,11 +40,6 @@ import (
 // not boot: the session and turn caps do not bound an artifact's calls.
 //
 // Off returns a disabled service, never nil, so every caller can ask it.
-type agentKeyReader interface {
-	inference.Ledger
-	GetAgentKey(context.Context, int64) (*store.AgentKey, error)
-}
-
 func newInferenceService(ctx context.Context, st agentKeyReader, box *secrets.Box, platform *api.PlatformKey,
 	caps agent.SpendCaps, guardrail *agent.Guardrail, piBin, workDir string) (*inference.Service, *inference.Worker, error) {
 	enabled, err := boolEnv("INFERENCE_ENABLED")
