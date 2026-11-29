@@ -107,8 +107,10 @@ async function refreshKeyStatus() {
   if (BYOK) {
     try {
       const response = await apiFetch('/api/agent/key');
-      const answer = await response.json().catch(() => ({}));
-      saved = response.ok ? answer : {};
+      // A refused check (an expired session cookie on a tab coming back, a
+      // server error) says nothing about the key: keep what the page knew.
+      if (!response.ok) return keyConfigured;
+      saved = await response.json().catch(() => ({}));
     } catch {
       // Offline. What this page last knew still stands, and Send will retry.
       return keyConfigured;
@@ -130,7 +132,10 @@ async function refreshKeyStatus() {
 // Send prepares one under the new settings.
 function keyStatusChanged() {
   if (sessionId || observedSessionId) {
-    addMsg('sys', 'Your agent settings changed. They apply to new conversations.');
+    // A removed key stops the agent here too (Send checks it), so say that
+    // rather than promising the change only reaches new conversations.
+    if (!keyConfigured) promptKeySetup('Your API key was removed.');
+    else addMsg('sys', 'Your agent settings changed. They apply to new conversations.');
     return;
   }
   invalidatePreparation();
@@ -608,7 +613,11 @@ async function send() {
   const acceptedSnippets = pendingSnippets.slice();
   const current = lifecycle;
   try {
-    if (!(await ensureSession()) || current !== lifecycle) return;
+    if (!(await ensureSession())) return;
+    if (current !== lifecycle) {
+      if (!leaving) addMsg('sys', 'Your agent settings changed while sending. Your message is still here; send it again.');
+      return;
+    }
     const acceptedSession = sessionId;
 
     const images = acceptedSnippets.filter(s => s.image).map(s => ({data: s.image.data, mime_type: s.image.mimeType}));
@@ -1144,6 +1153,14 @@ function discardBrief() {
   try { sessionStorage.removeItem(BRIEF_KEY); } catch (e) { /* nothing stored */ }
 }
 
+// holdBrief marks a brief that met a page with no key as one to fill in, never
+// to send by itself again: the person left for Settings, and whatever brings
+// them back (a reload, Back, a later visit in the same tab) must not spend
+// model calls they did not press Send for.
+function holdBrief(brief) {
+  try { sessionStorage.setItem(BRIEF_KEY, JSON.stringify({...brief, held: true})); } catch (e) { /* storage refused */ }
+}
+
 // briefToMessage flattens the answers into the first chat message. Fields left
 // blank are dropped rather than sent as empty labels, so an optional field the
 // user skipped never reads to the model as "no title wanted".
@@ -1168,11 +1185,15 @@ function briefToMessage(brief) {
   // subject, and a brief that somehow survived would ask for a second one.
   const opening = (!artifact && brief) ? briefToMessage(brief) : '';
   // Into the composer first, then sent. With no key configured the text stays
-  // there — and stays in storage, so the trip to Settings and back finds the
-  // same draft — and the message says where setup lives (Exh-mwgn).
+  // there and in storage, held: the trip to Settings and back finds the draft
+  // in the composer, waiting for the person to press Send (Exh-mwgn).
   if (opening) { inputEl.value = opening; updateComposer(); }
-  if (!configured) { promptKeySetup(opening ? 'Your brief is ready, but the agent needs your own API key.' : undefined); return; }
-  if (opening) send();
+  if (!configured) {
+    if (opening) holdBrief(brief);
+    promptKeySetup(opening ? 'Your brief is ready, but the agent needs your own API key.' : undefined);
+    return;
+  }
+  if (opening && !brief.held) send();
 })();
 
 // Inline handlers and htmx expressions are the legacy template boundary.

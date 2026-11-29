@@ -50,7 +50,9 @@ async function chat({ key = NO_KEY, artifact = null, stored = storage() } = {}) 
     apiFetch: async (path, options = {}) => {
       calls.push({ path, method: options.method || 'GET',
         body: options.body ? JSON.parse(options.body) : undefined });
-      if (path === '/api/agent/key') return ok(state.key);
+      if (path === '/api/agent/key') {
+        return state.refuse ? { ok: false, status: state.refuse, json: async () => ({}) } : ok(state.key);
+      }
       if (path === '/api/agent/sessions') return CREATED('s' + (++sessionCount));
       return ok({});
     },
@@ -148,11 +150,45 @@ test('a brief survives the trip to Settings and is spent when it is sent', async
   assert.equal(stored.has(BRIEF_KEY), true, 'and it waits in storage while the page has nothing to do with it');
 
   // Set up in Settings, then back: a new page load over the same storage, which
-  // the brief survived. This time boot has a key, so it sends what it read.
+  // the brief survived. The brief met a page with no key, so it is held: it
+  // fills the composer and waits for the person, never spending calls by itself.
   const after = await chat({ stored, key: SAVED });
   assert.match(after.byId('input').value, /What it should do: Keep my session time/,
     'the draft is still there for the send that follows');
-  await flush();                       // the boot's send finishes its round trip
+  await flush();
+  assert.equal(prompts(after).length, 0, 'a held brief is not sent without a Send press');
+
+  await after.window.send();
   assert.match(prompts(after)[0].body.message, /Title: Session timer/);
   assert.equal(stored.has(BRIEF_KEY), false, 'the brief is spent once its message is sent');
+});
+
+// Review round 2: a refused check is not a changed key. On hosted instances a
+// tab coming back often meets an expired session cookie before ClerkJS renews it.
+test('a refused key check on return changes nothing', async () => {
+  const page = await chat({ key: SAVED });
+  await page.type('hello there');
+  await page.tick(300);
+  assert.equal(starts(page).length, 1, 'typing prepared a session');
+
+  page.state.refuse = 401;
+  await page.setVisibility('visible');
+  page.state.refuse = 0;
+  await page.setVisibility('visible');
+
+  assert.deepEqual(deletes(page), [], 'the prepared session is kept');
+  assert.equal(notes(page).some(note => /settings changed/.test(note.textContent)), false, 'and nothing claims a change');
+});
+
+test('a key removed under an attached conversation says the agent has stopped', async () => {
+  const page = await chat({ key: SAVED });
+  await page.type('hello there');
+  await page.window.send();
+
+  page.state.key = NO_KEY;
+  await page.dispatchOnWindow('pageshow');
+
+  assert.match(notes(page).at(-1).textContent, /Your API key was removed\./);
+  assert.equal(notes(page).some(note => /apply to new conversations/.test(note.textContent)), false,
+    'no promise that the conversation carries on');
 });

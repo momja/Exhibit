@@ -106,12 +106,14 @@ func TestNewPageHandsTheBriefOverOutOfBandOfTheURL(t *testing.T) {
 // (Exh-mwgn) — so it fills the composer and says where the key goes. The brief
 // also stays in storage until it is actually sent, which is what lets the
 // person follow that link, set the key up and come back to the same draft; the
-// removal is therefore in the send, not in the boot that read it.
+// removal is therefore in the send, not in the boot that read it. A brief that
+// met no key is held, so the return fills the composer and waits for Send.
 func TestAgentPageSendsTheBriefItArrivesWith(t *testing.T) {
 	r := newTestRouter(t)
 	agentJS := galleryAsset(t, r, "/assets/gallery/agent.js")
 
-	assert.Contains(t, agentJS, `if (opening) send();`)
+	assert.Contains(t, agentJS, `if (opening && !brief.held) send();`, "a brief held by an earlier no-key load waits for Send")
+	assert.Contains(t, agentJS, `if (opening) holdBrief(brief);`)
 	assert.Contains(t, agentJS, `if (opening) { inputEl.value = opening; updateComposer(); }`)
 	assert.Contains(t, agentJS, `promptKeySetup(opening ?`)
 	assert.Contains(t, agentJS, `link.href = KEY_SETTINGS_URL;`)

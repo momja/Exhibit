@@ -966,9 +966,10 @@ Clicking Start building sends it; the next page is not a second submit button.
 The text is put in the composer *before* it goes. With no key stored, boot fills
 the composer and posts a message pointing at Settings → Agent (setup no longer
 opens on this page, Exh-mwgn); the brief stays in `sessionStorage` while that is
-the case, so following the link, setting up in Settings and coming back — a
-reload or a back/forward-cache restore — finds the same draft waiting instead of
-an empty box where the user's words used to be.
+the case, marked as held, so following the link, setting up in Settings and
+coming back — a reload or a back/forward-cache restore — finds the draft in the
+composer instead of an empty box. A held brief is never sent by itself; the
+person presses Send. It is removed once a prompt carrying it is accepted.
 
 **Preview re-render (av-6m3e).** The preview pane is a server-rendered
 fragment, not DOM the page script assembles. `agent.tmpl`'s `agentPreview`

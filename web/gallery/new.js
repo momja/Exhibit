@@ -70,7 +70,8 @@ function setMode(mode) {
 // copied into this server's request log, the operator's proxy access log and
 // the browser's history — the same reasoning that keeps the SSE credential out
 // of a URL (av-rgp1), applied to content instead of a secret. Same origin,
-// same tab, and agent.js consumes it exactly once on boot.
+// same tab. agent.js sends it once, on the boot that reads it with a key
+// configured; with none it is held and only fills the composer later.
 const BRIEF_KEY = 'exhibit:agent-brief';
 
 // startAgent collects the brief and hands off. It is the form's submit
