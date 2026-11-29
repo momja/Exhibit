@@ -1,6 +1,9 @@
 package render
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 // snippetTemplate is the element-picker script injected alongside the storage
 // shim (Exh-edjk). It sits completely idle until the embedding host page —
@@ -11,6 +14,13 @@ import "fmt"
 // (the opaque-origin iframe can screenshot its own DOM; the host cannot), and
 // posts both back to the host pinned to the app origin. The host attaches them
 // to the next agent prompt as multimodal context.
+//
+// The script's trailing %s is the modify-mark bridge (Exh-64uv,
+// docs/designs/modify-mode.md §3, §5 B), present only where Modify can exist —
+// see snippetScript. It is a second, read-only branch beside the picker: the
+// owner's detail page sends a point or a box with a correlation id and hears
+// back what is under it, so the host can turn a red mark into a description of
+// the artifact rather than a screenshot of it.
 const snippetTemplate = `<script>
 (function() {
   var APP_ORIGIN = %q;
@@ -178,7 +188,7 @@ const snippetTemplate = `<script>
     if (overlay) { overlay.style.display = 'none'; label.style.display = 'none'; }
     if (notify) post({ __exSnippet: 'cancelled' });
   }
-
+%s
   window.addEventListener('message', function(e) {
     // Only the embedding app-origin host may drive snippet mode.
     if (e.origin !== APP_ORIGIN || !e.data || !e.data.__exSnippet) return;
@@ -188,7 +198,350 @@ const snippetTemplate = `<script>
 })();
 </script>`
 
-// snippetScript renders the snippet-mode script for the given app origin.
-func snippetScript(appOrigin string) string {
-	return fmt.Sprintf(snippetTemplate, appOrigin)
+// modifyCaptureTemplate is the modify-mark bridge spliced into snippetTemplate.
+// It answers point and region queries from the app-origin host (Exh-64uv,
+// docs/designs/modify-mode.md §3, §5 B) with bounded descriptors of what sits
+// under the mark, paints transient pointer-transparent outlines over those
+// nodes, and reports a captured node that leaves the document.
+//
+// It is read-only by construction. The host sends a viewport point or box and a
+// correlation id, and this document's own hit testing answers: it never clicks,
+// focuses, scrolls, types or runs an artifact handler, it reads no input value,
+// and it is idle until a query arrives. What leaves the frame is data the host
+// treats as untrusted — a reply can describe a mark and nothing else, so it
+// cannot open a question, start a session, change a URL or submit an edit.
+//
+// %s is the sequence of the document this bridge lives in, so a mark made
+// against a stale render is distinguishable from one made against the head the
+// host is about to edit. A render with no sequence says null rather than naming
+// a version that does not exist.
+const modifyCaptureTemplate = `
+  var MODIFY_VERSION_SEQ = %s;
+  var MAX_CAPTURES = 32;
+  var MAX_ELEMENTS = 4;
+
+  // Object.create(null): request ids are attribute-safe strings the host
+  // chooses, and a plain object would take '__proto__' as a key.
+  var captures = Object.create(null);
+  var captureIds = [];
+  var outlines = null;
+  var outlinePairs = [];
+  var highlighted = [];
+  var refreshFrame = 0;
+  var watcher = null;
+
+  function isRequestId(value) {
+    return typeof value === 'string' && value.length > 0 && value.length <= 64 && /^[A-Za-z0-9_-]+$/.test(value);
+  }
+
+  function boundedNumber(value, limit) {
+    return typeof value === 'number' && isFinite(value) && Math.abs(value) <= limit;
+  }
+
+  // cleanRect accepts only a finite, positive box small enough to describe a
+  // mark rather than a document.
+  function cleanRect(r) {
+    if (!r || typeof r !== 'object') return null;
+    if (!boundedNumber(r.x, 100000) || !boundedNumber(r.y, 100000)) return null;
+    if (!boundedNumber(r.width, 100000) || !boundedNumber(r.height, 100000)) return null;
+    if (!(r.width > 0) || !(r.height > 0)) return null;
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  }
+
+  function clipRect(r) {
+    var vw = window.innerWidth || 0, vh = window.innerHeight || 0;
+    var left = Math.max(0, r.x), top = Math.max(0, r.y);
+    var right = Math.min(vw, r.x + r.width), bottom = Math.min(vh, r.y + r.height);
+    if (!(right > left) || !(bottom > top)) return null;
+    return { x: left, y: top, width: right - left, height: bottom - top };
+  }
+
+  // isSurface rejects what is not a mark target: non-elements, the document's
+  // own ground (a mark there is a region, not a descriptor) and this bridge's
+  // chrome.
+  function isSurface(node) {
+    if (!node || node.nodeType !== 1) return true;
+    if (node === document.documentElement || node === document.body) return true;
+    if (node === overlay || node === label) return true;
+    return outlines ? outlines.contains(node) : false;
+  }
+
+  function hitAt(x, y) {
+    var vw = window.innerWidth || 0, vh = window.innerHeight || 0;
+    if (!(x >= 0) || !(y >= 0) || !(x < vw) || !(y < vh)) return null;
+    var node = document.elementFromPoint(x, y);
+    return isSurface(node) ? null : node;
+  }
+
+  // coverage is how much of the element's own box the queried box covers: 1 for
+  // something inside the mark, small for a container the mark merely crosses.
+  function coverage(node, rect) {
+    var r = node.getBoundingClientRect();
+    var w = Math.max(0, Math.min(r.right, rect.x + rect.width) - Math.max(r.left, rect.x));
+    var h = Math.max(0, Math.min(r.bottom, rect.y + rect.height) - Math.max(r.top, rect.y));
+    var area = r.width * r.height;
+    if (!(area > 0)) return 0;
+    return Math.round(Math.min(1, (w * h) / area) * 100) / 100;
+  }
+
+  // clip bounds a string to the descriptor budgets the host's prompt contract
+  // states (docs/designs/modify-mode.md §3): 512 selector, 200 text and 2,000
+  // outerHTML characters, 8 classes of 80. The picker's own descriptor keeps its
+  // long-standing shape; this path states the contract's limits explicitly.
+  function clip(value, max) {
+    var text = String(value === undefined || value === null ? '' : value);
+    return text.length > max ? text.slice(0, max) + '…' : text;
+  }
+
+  // A modify descriptor is the picker's descriptor bounded to those budgets,
+  // plus the two things the host ranks a mark's targets by: the element's
+  // viewport rect and how much of it the mark covers.
+  function modifyDescriptor(node, rect) {
+    var base = descriptorFor(node);
+    var r = node.getBoundingClientRect();
+    var classes = [];
+    for (var i = 0; i < base.classes.length && i < 8; i++) classes.push(clip(base.classes[i], 80));
+    return {
+      selector: clip(base.selector, 512),
+      tag: base.tag,
+      id: clip(base.id, 128),
+      classes: classes,
+      text: base.text,
+      outerHTML: base.outerHTML,
+      rect: { x: r.left, y: r.top, width: r.width, height: r.height },
+      coverage: coverage(node, rect)
+    };
+  }
+
+  // rankHits prefers the distinct thing the person marked: an element another
+  // hit sits inside loses to that hit, so a card does not stand in for the
+  // button in it. The most samples win next, then the smaller box — a row over
+  // the list, a word over the paragraph.
+  function rankHits(hits) {
+    var kept = [];
+    for (var i = 0; i < hits.length; i++) {
+      var dominated = false;
+      for (var j = 0; j < hits.length; j++) {
+        if (i === j || hits[i].node === hits[j].node) continue;
+        if (hits[i].node.contains(hits[j].node)) { dominated = true; break; }
+      }
+      if (!dominated) kept.push(hits[i]);
+    }
+    kept.sort(function(a, b) {
+      if (b.count !== a.count) return b.count - a.count;
+      return a.area - b.area;
+    });
+    return kept.slice(0, MAX_ELEMENTS);
+  }
+
+  function tally(counts) {
+    var hits = [];
+    counts.forEach(function(count, node) {
+      var r = node.getBoundingClientRect();
+      hits.push({ node: node, count: count, area: r.width * r.height });
+    });
+    return rankHits(hits);
+  }
+
+  // A bounded grid over the marked box. Inset, so a stroke drawn just outside a
+  // thing still lands on it, and small, so a mark costs a fixed handful of hit
+  // tests however large the region is.
+  var REGION_STEPS = 5;
+  function regionHits(rect) {
+    var counts = new Map();
+    for (var column = 0; column < REGION_STEPS; column++) {
+      for (var row = 0; row < REGION_STEPS; row++) {
+        var x = rect.x + rect.width * (0.08 + 0.84 * column / (REGION_STEPS - 1));
+        var y = rect.y + rect.height * (0.08 + 0.84 * row / (REGION_STEPS - 1));
+        var node = hitAt(x, y);
+        if (node) counts.set(node, (counts.get(node) || 0) + 1);
+      }
+    }
+    return tally(counts);
+  }
+
+  // An arrow stops short of what it means and a tap lands near the middle of a
+  // word, so a point query probes the point itself and its near neighbourhood.
+  var POINT_PROBES = [[0, 0], [8, 0], [-8, 0], [0, 8], [0, -8], [16, 0], [-16, 0], [0, 16], [0, -16]];
+  function pointHit(tip) {
+    for (var i = 0; i < POINT_PROBES.length; i++) {
+      var node = hitAt(tip.x + POINT_PROBES[i][0], tip.y + POINT_PROBES[i][1]);
+      if (node) return node;
+    }
+    return null;
+  }
+
+  function remember(requestId, nodes) {
+    if (!watcher) startWatching();
+    if (!captures[requestId]) captureIds.push(requestId);
+    captures[requestId] = nodes;
+    while (captureIds.length > MAX_CAPTURES) delete captures[captureIds.shift()];
+  }
+
+  function forget(requestId) {
+    delete captures[requestId];
+    var at = captureIds.indexOf(requestId);
+    if (at >= 0) captureIds.splice(at, 1);
+  }
+
+  // ---------------------------------------------------------------- outlines
+  function ensureOutlines() {
+    if (outlines) return;
+    outlines = document.createElement('div');
+    outlines.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:2147483645';
+    document.documentElement.appendChild(outlines);
+    var refresh = function() {
+      if (refreshFrame) return;
+      refreshFrame = window.requestAnimationFrame(function() {
+        refreshFrame = 0;
+        syncOutlines();
+      });
+    };
+    window.addEventListener('scroll', refresh, true);
+    window.addEventListener('resize', refresh, true);
+  }
+
+  function createOutline() {
+    var box = document.createElement('div');
+    box.style.cssText = 'position:fixed;pointer-events:none;border:2px solid #2563eb;background:rgba(37,99,235,.08);border-radius:2px;display:none';
+    outlines.appendChild(box);
+    return box;
+  }
+
+  // syncOutlines follows the live nodes, so an outline never describes stale
+  // geometry after a scroll or a reflow.
+  function syncOutlines() {
+    var height = window.innerHeight || 0;
+    for (var i = 0; i < outlinePairs.length; i++) {
+      var pair = outlinePairs[i], box = pair.box;
+      if (!pair.node || !pair.node.isConnected) { box.style.display = 'none'; continue; }
+      var r = pair.node.getBoundingClientRect();
+      if (!(r.width > 0) || !(r.height > 0) || r.bottom < 0 || r.top > height) { box.style.display = 'none'; continue; }
+      box.style.display = 'block';
+      box.style.left = r.left + 'px';
+      box.style.top = r.top + 'px';
+      box.style.width = r.width + 'px';
+      box.style.height = r.height + 'px';
+    }
+  }
+
+  // paintOutlines shows the outlines for the captures the host still holds; an
+  // empty list clears them, which is how the host says the pen or Modify has
+  // gone away.
+  function paintOutlines(requestIds) {
+    highlighted = Array.isArray(requestIds) ? requestIds.filter(isRequestId).slice(0, MAX_CAPTURES) : [];
+    ensureOutlines();
+    var wanted = [];
+    for (var i = 0; i < highlighted.length; i++) {
+      var nodes = captures[highlighted[i]];
+      if (!nodes) continue;
+      for (var j = 0; j < nodes.length; j++) {
+        if (nodes[j].isConnected) wanted.push(nodes[j]);
+      }
+    }
+    while (outlinePairs.length > wanted.length) outlinePairs.pop().box.remove();
+    for (var k = 0; k < wanted.length; k++) {
+      if (!outlinePairs[k]) outlinePairs.push({ node: null, box: createOutline() });
+      outlinePairs[k].node = wanted[k];
+    }
+    syncOutlines();
+  }
+
+  // A captured node leaving the document invalidates its mark: the host is told
+  // which correlation it was, so it can stop trusting the descriptor it holds.
+  function startWatching() {
+    if (watcher || !document.body || typeof MutationObserver !== 'function') return;
+    watcher = new MutationObserver(function() {
+      var changed = false;
+      for (var i = 0; i < captureIds.length; i++) {
+        var nodes = captures[captureIds[i]], gone = false;
+        for (var j = 0; j < nodes.length; j++) {
+          if (!nodes[j].isConnected) { gone = true; break; }
+        }
+        if (!gone) continue;
+        var requestId = captureIds[i];
+        forget(requestId);
+        i--;
+        changed = true;
+        post({ __exSnippet: 'modify-detached', requestId: requestId });
+      }
+      if (changed) paintOutlines(highlighted);
+    });
+    watcher.observe(document.body, { childList: true, subtree: true });
+  }
+
+  function answerQuery(data) {
+    // Only the page that framed this document can ask, and a top-level document
+    // has no host at all.
+    if (window.parent === window) return;
+    var requestId = data.requestId;
+    if (!isRequestId(requestId)) return;
+    var query = data.query;
+    if (!query || typeof query !== 'object') return;
+    var reply = { __exSnippet: 'modify-result', requestId: requestId, versionSeq: MODIFY_VERSION_SEQ };
+    if (query.kind === 'info') {
+      post(reply);
+      return;
+    }
+    if (query.kind === 'point') {
+      var tip = query.tip;
+      if (!tip || !boundedNumber(tip.x, 100000) || !boundedNumber(tip.y, 100000)) return;
+      var node = pointHit(tip);
+      if (node) {
+        var region = clipRect(node.getBoundingClientRect());
+        if (region) reply.rect = region;
+        reply.elements = [modifyDescriptor(node, region || { x: tip.x, y: tip.y, width: 1, height: 1 })];
+        remember(requestId, [node]);
+      }
+      post(reply);
+      return;
+    }
+    if (query.kind === 'region') {
+      var rect = cleanRect(query.rect);
+      var clipped = rect ? clipRect(rect) : null;
+      if (!clipped) return;
+      var hits = regionHits(clipped);
+      var nodes = [];
+      reply.rect = clipped;
+      reply.elements = [];
+      for (var i = 0; i < hits.length; i++) {
+        nodes.push(hits[i].node);
+        reply.elements.push(modifyDescriptor(hits[i].node, clipped));
+      }
+      if (nodes.length) remember(requestId, nodes);
+      post(reply);
+    }
+  }
+
+  // This branch answers only the page that framed this document: the origin
+  // check below proves the app, and the source check proves the embedder.
+  window.addEventListener('message', function(e) {
+    if (e.origin !== APP_ORIGIN || e.source !== window.parent) return;
+    if (!e.data || !e.data.__exSnippet) return;
+    if (e.data.__exSnippet === 'modify-query') answerQuery(e.data);
+    else if (e.data.__exSnippet === 'modify-highlight') paintOutlines(e.data.requestIds);
+  });
+`
+
+// snippetScript renders the snippet-mode script for appOrigin. capture adds the
+// modify-mark bridge, and belongs only on a host-present render of the owner's
+// own live artifact: a public share viewed in a frame, an anonymous visitor's
+// render, a widget tile and a version view all have no Modify UI, no
+// authenticated host and no head sequence to mark against, so they carry the
+// picker alone. versionSeq is the document's sequence, 0 when it has none.
+func snippetScript(appOrigin string, capture bool, versionSeq int) string {
+	modify := ""
+	if capture {
+		modify = fmt.Sprintf(modifyCaptureTemplate, intOrNull(versionSeq))
+	}
+	return fmt.Sprintf(snippetTemplate, appOrigin, modify)
+}
+
+// intOrNull renders a version sequence as a JSON number, or null when the
+// render has no sequence for a reply to report.
+func intOrNull(versionSeq int) string {
+	if versionSeq <= 0 {
+		return "null"
+	}
+	return strconv.Itoa(versionSeq)
 }
