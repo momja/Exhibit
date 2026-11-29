@@ -416,7 +416,7 @@ func TestRefetchMissingOldBodyRepairs(t *testing.T) {
 // new body has been written and the row never moves to it, which is the
 // window a crash mid-refetch lands in.
 type failingRepointStore struct {
-	store.Store
+	Store
 }
 
 func (failingRepointStore) ReplaceArtifactSnapshot(context.Context, int64, string, store.ArtifactSnapshot) ([]string, error) {

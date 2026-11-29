@@ -90,6 +90,7 @@ func newLoginTestRouter(t *testing.T, idp auth.IdentityProvider, cred *auth.Cred
 
 	cfg := Config{
 		Store:           st,
+		Render:          st,
 		Blob:            bl,
 		AppOrigin:       "https://app.test",
 		RenderOrigin:    "https://render.test",

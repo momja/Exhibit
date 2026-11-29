@@ -60,6 +60,7 @@ func newTestRouterAt(t *testing.T) (*Router, string, string) {
 
 	return NewRouter(Config{
 		Store:        st,
+		Render:       st,
 		Blob:         bl,
 		AppOrigin:    "http://app.test",
 		RenderOrigin: "http://render.test",

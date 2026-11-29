@@ -64,7 +64,7 @@ func TestConnectionDataResetRefusesOldFrameStateMutations(t *testing.T) {
 }
 
 type blockedFrameStateStore struct {
-	store.Store
+	Store
 	entered chan struct{}
 	release chan struct{}
 	once    sync.Once

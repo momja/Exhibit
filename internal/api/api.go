@@ -65,7 +65,6 @@ type Store interface {
 	store.AdminStore
 	store.EntitlementStore
 	store.AccountStore
-	store.RenderStore
 }
 
 // Config holds the dependencies and configuration for the API router.
@@ -75,6 +74,7 @@ type Config struct {
 	ClerkFrontendAPI    string
 
 	Store        Store
+	Render       store.RenderStore
 	Blob         blob.Store
 	AppOrigin    string
 	RenderOrigin string
@@ -819,7 +819,7 @@ func (ro *Router) setupRoutes() {
 // It is read-only and serves artifacts in sandboxed iframes.
 func (ro *Router) RenderHandler() http.Handler {
 	renderer := render.New(render.Config{
-		Store:               ro.cfg.Store,
+		Store:               ro.cfg.Render,
 		Blob:                ro.cfg.Blob,
 		AppOrigin:           ro.cfg.AppOrigin,
 		RenderOrigin:        ro.cfg.RenderOrigin,

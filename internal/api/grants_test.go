@@ -49,7 +49,7 @@ func TestDeleteShareRevokesOnlyTheAnonymousLink(t *testing.T) {
 	}
 }
 
-type invalidRecipientStore struct{ store.Store }
+type invalidRecipientStore struct{ Store }
 
 func (s invalidRecipientStore) CreateGrant(context.Context, int64, string, int64) (*store.Grant, error) {
 	return nil, fmt.Errorf("create grant: %w", store.ErrInvalidRecipient)

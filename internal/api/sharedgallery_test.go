@@ -185,7 +185,7 @@ func TestSharedGalleryEmptyStates(t *testing.T) {
 }
 
 type unavailableSharedGalleryStore struct {
-	store.Store
+	Store
 	ownersFail bool
 }
 

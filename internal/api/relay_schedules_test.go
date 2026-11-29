@@ -121,7 +121,7 @@ func createScheduledAccount(t *testing.T, ro *Router) {
 }
 
 type failedScheduledAccountStore struct {
-	store.Store
+	Store
 	store.RelayStore
 }
 

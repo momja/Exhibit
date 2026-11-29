@@ -184,7 +184,7 @@ func TestDuplicateArtifactQuotaAndIdempotentRetries(t *testing.T) {
 }
 
 type failingDuplicateStore struct {
-	store.Store
+	Store
 	afterCommit bool
 }
 

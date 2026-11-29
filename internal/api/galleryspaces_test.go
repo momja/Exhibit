@@ -93,7 +93,7 @@ func TestGallerySpacesRequireSession(t *testing.T) {
 	}
 }
 
-type unavailableSpaceCountsStore struct{ store.Store }
+type unavailableSpaceCountsStore struct{ Store }
 
 func (s unavailableSpaceCountsStore) SpaceCounts(context.Context, store.ViewerID) (int, int, error) {
 	return 0, 0, errors.New("private counts error")

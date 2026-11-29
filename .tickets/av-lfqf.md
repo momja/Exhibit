@@ -29,4 +29,4 @@ The escape hatches are a tell that the interface has grown past its original sco
 
 **2026-11-29T05:31:51Z**
 
-Split Store into subsystem interfaces, retaining the composed Store for full-store callers. Render uses RenderStore and its unscoped RenderReader; the agent and blob/inference helpers use narrower dependencies. API uses an explicit composite and a separate StateStore field; further handler-by-handler separation remains future work. No persistence or behavior changes.
+Split Store into subsystem interfaces, retaining the composed Store for full-store callers. Render uses RenderStore and its unscoped RenderReader; the agent and blob/inference helpers use narrower dependencies. API uses an explicit composite and a separate StateStore field; further handler-by-handler separation is tracked in Exh-uelg. No persistence or behavior changes.

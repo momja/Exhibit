@@ -340,7 +340,7 @@ func TestRestoreStorageFailureReportsServerError(t *testing.T) {
 	assert.Equal(t, 2, versionCount(t, r, id))
 }
 
-type failedVersionStore struct{ store.Store }
+type failedVersionStore struct{ Store }
 
 func (s failedVersionStore) CommitVersion(context.Context, int64, string, store.VersionChange) (*store.Version, error) {
 	return nil, errors.New("version commit unavailable")

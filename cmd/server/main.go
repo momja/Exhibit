@@ -318,6 +318,7 @@ func main() {
 		Relay:                   relayConfig,
 		Connections:             connectionService,
 		Store:                   st,
+		Render:                  st,
 		Blob:                    bl,
 		AppOrigin:               appOrigin,
 		RenderOrigin:            renderOrigin,
