@@ -274,7 +274,7 @@
 .modify-chip [data-mark-remove]::before {
 	content: "";
 	position: absolute;
-	inset: -9px -9px -9px -3px;
+	inset: -7px -5px -4px -3px;
 }
 
 .modify-chip [data-mark-remove]:hover {

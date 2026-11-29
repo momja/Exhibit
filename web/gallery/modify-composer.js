@@ -497,7 +497,10 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       sendButton.disabled = !ready;
       sendButton.setAttribute('aria-disabled', String(!ready));
     }
-    if (status) status.textContent = sending ? 'Sending…' : (notice || hint(snapshot));
+    // A live region: rewrite it only when the words change, or a screen reader
+    // may read the same sentence again on every keystroke.
+    const line = sending ? 'Sending…' : (notice || hint(snapshot));
+    if (status && status.textContent !== line) status.textContent = line;
     renderCaption();
   }
 
