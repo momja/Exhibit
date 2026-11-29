@@ -61,9 +61,11 @@ func (ro *Router) putBlob(ctx context.Context, blobID string, r io.Reader) error
 	return putMeasuredBlob(ctx, ro.cfg.Store, ro.cfg.Blob, blobID, r, ro.cfg.Entitlements.Enforced)
 }
 
-func putMeasuredBlob(ctx context.Context, st interface {
+type blobSizeRecorder interface {
 	RecordBlobSize(context.Context, string, int64) error
-}, blobs blob.Store, blobID string, r io.Reader, requireSize bool) error {
+}
+
+func putMeasuredBlob(ctx context.Context, st blobSizeRecorder, blobs blob.Store, blobID string, r io.Reader, requireSize bool) error {
 	c := &countingReader{r: r}
 	if err := blobs.Put(ctx, blobID, c); err != nil {
 		return err

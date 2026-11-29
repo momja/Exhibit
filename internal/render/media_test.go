@@ -2,7 +2,6 @@ package render
 
 import (
 	"context"
-	"github.com/momja/Exhibit/internal/store"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -176,10 +175,10 @@ func TestServeShareCarriesOwnerApprovals(t *testing.T) {
 // attribute a device prompt to. So an approved artifact's tile is still denied
 // both devices and location.
 func TestServeWidgetDeniesDevicesEvenWhenArtifactApproved(t *testing.T) {
-	rd := newWidgetRenderer(t, "abc", "<html><head></head><body>tool</body></html>",
+	rd, st := newWidgetRendererWithStore(t, "abc", "<html><head></head><body>tool</body></html>",
 		"<html><head></head><body>tile</body></html>")
 	ctx := context.Background()
-	if err := rd.cfg.Store.(store.Store).UpdateArtifact(ctx, 1, "abc", map[string]any{
+	if err := st.UpdateArtifact(ctx, 1, "abc", map[string]any{
 		"camera_approved":      true,
 		"microphone_approved":  true,
 		"geolocation_approved": true,

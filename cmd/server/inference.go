@@ -34,10 +34,12 @@ import (
 // not boot: the session and turn caps do not bound an artifact's calls.
 //
 // Off returns a disabled service, never nil, so every caller can ask it.
-func newInferenceService(ctx context.Context, st interface {
+type agentKeyReader interface {
 	inference.Ledger
 	GetAgentKey(context.Context, int64) (*store.AgentKey, error)
-}, box *secrets.Box, platform *api.PlatformKey,
+}
+
+func newInferenceService(ctx context.Context, st agentKeyReader, box *secrets.Box, platform *api.PlatformKey,
 	caps agent.SpendCaps, guardrail *agent.Guardrail, piBin, workDir string) (*inference.Service, *inference.Worker, error) {
 	enabled, err := boolEnv("INFERENCE_ENABLED")
 	if err != nil || !enabled {

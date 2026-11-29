@@ -432,7 +432,7 @@ type ArtifactSnapshot struct {
 // confirms the row exists and turns the API into a membership oracle over
 // artifact ids.
 //
-// The two Unscoped accessors are the deliberate, greppable exceptions — see
+// The unscoped accessors are the deliberate, greppable exceptions — see
 // their doc comments.
 type Store interface {
 	ArtifactStore
@@ -466,6 +466,12 @@ type RenderReader interface {
 	// comparison. The name is long and explicit so `grep Unscoped` enumerates
 	// the entire un-owner-scoped read surface.
 	GetArtifactUnscoped(ctx context.Context, id string) (*Artifact, error)
+	// The two Unscoped reads are the render surface's, and carry the same
+	// exception GetArtifactUnscoped does: a share serves an artifact to
+	// someone with no account, so there is no owner to scope by. Neither
+	// exposes more than the render already does — they are the bytes the
+	// served document is about to fetch — and the asset lookup still takes
+	// the artifact id, so one artifact cannot address another's.
 	ArtifactAssetsUnscoped(ctx context.Context, artifactID string) ([]ArtifactAsset, error)
 	GetArtifactAssetUnscoped(ctx context.Context, artifactID, assetID string) (*ArtifactAsset, error)
 	// GetAnonymousShareUnscoped resolves an artifact's *anonymous link* with
@@ -479,7 +485,16 @@ type RenderReader interface {
 	GetAnonymousShareUnscoped(ctx context.Context, id string) (*Share, error)
 }
 
-// ArtifactStore groups persistence operations for its subsystem.
+// RenderStore is the read-only persistence surface used by rendering. It re-declares scoped methods to avoid embedding broader write interfaces.
+type RenderStore interface {
+	RenderReader
+	GetArtifact(ctx context.Context, ownerID int64, id string) (*Artifact, error)
+	GetVersionView(ctx context.Context, ownerID int64, artifactID string, seq int) (*VersionView, error)
+	GetState(ctx context.Context, ownerID OwnerID, artifactID string, viewerID ViewerID) (map[string]string, error)
+	ListOriginDecisions(ctx context.Context, ownerID int64, artifactID string) ([]OriginDecision, error)
+}
+
+// ArtifactStore manages artifacts with owner-scoped writes and viewer-resolved reads.
 type ArtifactStore interface {
 	// Artifacts. PutArtifact takes the owner from a.OwnerID.
 	PutArtifact(ctx context.Context, a *Artifact) error
@@ -545,7 +560,7 @@ type ArtifactStore interface {
 	DeleteArtifact(ctx context.Context, ownerID int64, id string) ([]string, error)
 }
 
-// VersionStore groups persistence operations for its subsystem.
+// VersionStore manages artifact versions scoped to their owner.
 type VersionStore interface {
 	// Version history (migration 032, versions.go). Every change to an
 	// artifact's body or widget goes through CommitVersion or RestoreVersion —
@@ -566,7 +581,7 @@ type VersionStore interface {
 	RestoreVersion(ctx context.Context, ownerID int64, artifactID string, seq int, p Provenance, sourceText string) (*Version, error)
 }
 
-// AssetStore groups persistence operations for its subsystem.
+// AssetStore manages artifact assets scoped to their owner.
 type AssetStore interface {
 	// Out-of-line assets (av-20fk): the binary payloads a page fetches at run
 	// time, stored as blobs of their own rather than base64 inside the body.
@@ -576,23 +591,16 @@ type AssetStore interface {
 	// what it queued for deletion. Replacing rather than appending is what
 	// stops a repeated refetch accumulating a full set every time.
 	//
-	// The two Unscoped reads are the render surface's, and carry the same
-	// exception GetArtifactUnscoped does: a share serves an artifact to
-	// someone with no account, so there is no owner to scope by. Neither
-	// exposes more than the render already does — they are the bytes the
-	// served document is about to fetch — and the asset lookup still takes
-	// the artifact id, so one artifact cannot address another's.
 	ReplaceArtifactAssets(ctx context.Context, ownerID int64, artifactID, generationID string, assets []ArtifactAsset) ([]string, error)
 	// Imports replace data atomically and refuse a nonempty target unless replace is true.
 	ImportArtifactAssets(ctx context.Context, ownerID int64, artifactID, generationID string, assets []ArtifactAsset, replace bool) ([]string, error)
-	ImportState(ctx context.Context, ownerID int64, artifactID string, state map[string]string, replace bool) error
 	ListArtifactAssets(ctx context.Context, ownerID int64, artifactID string) ([]ArtifactAsset, error)
 	// GetArtifactAsset resolves current or historical asset IDs for the owner.
 	GetArtifactAsset(ctx context.Context, ownerID int64, artifactID, assetID string) (*ArtifactAsset, error)
 	DeleteArtifactAsset(ctx context.Context, ownerID int64, artifactID, assetID string) ([]string, error)
 }
 
-// BlobQueueStore groups persistence operations for its subsystem.
+// BlobQueueStore manages the instance-wide queue of unreferenced blobs.
 type BlobQueueStore interface {
 	// QueueUnreferencedBlobs condemns unused staged blobs after a failed write.
 	// Referenced blobs are skipped, including shared content-addressed assets.
@@ -628,7 +636,7 @@ type BlobQueueStore interface {
 	LockBlobs(ids ...string) func()
 }
 
-// OriginStore groups persistence operations for its subsystem.
+// OriginStore manages network origin decisions scoped to an artifact owner.
 type OriginStore interface {
 	// Network origin decisions (exhibit-x87). ListOriginDecisions returns
 	// every decision for an artifact, allow and block alike, ordered by
@@ -650,7 +658,7 @@ type OriginStore interface {
 	ReplaceAllowedOrigins(ctx context.Context, ownerID int64, artifactID string, origins []string, source string) error
 }
 
-// CollectionStore groups persistence operations for its subsystem.
+// CollectionStore manages collections scoped to their owner.
 type CollectionStore interface {
 	// Collections. The membership writes require both the artifact and the
 	// collection to belong to ownerID, so a shared id can never link one
@@ -661,7 +669,7 @@ type CollectionStore interface {
 	RemoveArtifactFromCollection(ctx context.Context, ownerID int64, artifactID, collectionID string) error
 }
 
-// TagStore groups persistence operations for its subsystem.
+// TagStore manages tags scoped to their owner.
 type TagStore interface {
 	// Tags. All mutations are owner-scoped: rows belonging to another owner
 	// are treated as nonexistent (ErrNotFound). Tag names are unique per
@@ -680,8 +688,10 @@ type TagStore interface {
 	RemoveArtifactTag(ctx context.Context, ownerID int64, artifactID, tagID string) error
 }
 
-// StateStore groups persistence operations for its subsystem.
+// StateStore manages artifact state scoped to owner or resolved viewer.
 type StateStore interface {
+	ImportState(ctx context.Context, ownerID int64, artifactID string, state map[string]string, replace bool) error
+
 	// State. These methods take TWO principals, because they answer two
 	// different questions (av-q0ub):
 	//
@@ -751,7 +761,7 @@ type StateStore interface {
 	ClearStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID string, version ...int) error
 }
 
-// AgentStore groups persistence operations for its subsystem.
+// AgentStore manages agent credentials, transcripts and usage with owner-scoped operations where applicable.
 type AgentStore interface {
 	// Agent (Exh-yvhp). SetAgentKey upserts the owner's single configured
 	// provider key; GetAgentKey returns nil when none is set.
@@ -792,7 +802,7 @@ type AgentStore interface {
 	InstanceAgentSpend(ctx context.Context, since time.Time) (UsageTotals, error)
 }
 
-// InferenceStore groups persistence operations for its subsystem.
+// InferenceStore manages inference consent and usage scoped to viewer or payer.
 type InferenceStore interface {
 	// Artifact inference (Exh-zue3). See inference.go in this package.
 	OwnerInferenceSpend(ctx context.Context, ownerID int64, since time.Time) (UsageTotals, error)
@@ -802,7 +812,7 @@ type InferenceStore interface {
 	ListInferencePermissions(ctx context.Context, viewerID ViewerID) ([]InferencePermission, error)
 }
 
-// ShareStore groups persistence operations for its subsystem.
+// ShareStore manages owner-scoped shares and viewer-resolved access.
 type ShareStore interface {
 	// Shares are created, listed and revoked by the artifact's owner.
 	// Anonymous links and grants are independent: revoking a link leaves all
@@ -845,7 +855,7 @@ type ShareStore interface {
 	DeleteShare(ctx context.Context, ownerID int64, id string) error
 }
 
-// StorageAccountingStore groups persistence operations for its subsystem.
+// StorageAccountingStore manages instance blob sizes and owner-scoped storage usage.
 type StorageAccountingStore interface {
 	// --- Storage accounting (av-fw1b) ----------------------------------
 	// How many bytes an owner is holding. A length is recorded where the
@@ -879,7 +889,7 @@ type StorageAccountingStore interface {
 	LockStorage(ownerID int64) func()
 }
 
-// AgentGrantStore groups persistence operations for its subsystem.
+// AgentGrantStore manages owner-scoped agent grants and resolves credentials by digest.
 type AgentGrantStore interface {
 	// Durable credentials for external agents, scoped to the owner's library.
 	// Only token digests enter the store; resolution establishes the owner in auth.
@@ -892,13 +902,13 @@ type AgentGrantStore interface {
 	ResolveAgentGrant(ctx context.Context, tokenHash string) (*AgentGrant, error)
 }
 
-// LifecycleStore groups persistence operations for its subsystem.
+// LifecycleStore manages the lifetime of the instance store.
 type LifecycleStore interface {
 	// Lifecycle
 	Close() error
 }
 
-// IdentityStore groups persistence operations for its subsystem.
+// IdentityStore manages instance identities and sessions resolved by identity or token.
 type IdentityStore interface {
 	// --- Identity and sessions (av-30rj) -------------------------------
 	// The identity provider is a login-time concern only: it is exchanged
@@ -951,7 +961,7 @@ type IdentityStore interface {
 	DeleteExpiredSessions(ctx context.Context) (int64, error)
 }
 
-// CredentialStore groups persistence operations for its subsystem.
+// CredentialStore manages local credentials resolved by account identity.
 type CredentialStore interface {
 	// --- Local credentials (av-rzvf) -----------------------------------
 	// A local account is a users row above with password_hash filled in, so
@@ -973,7 +983,7 @@ type CredentialStore interface {
 	ListUsers(ctx context.Context) ([]*User, error)
 }
 
-// AdminStore groups persistence operations for its subsystem.
+// AdminStore manages instance-wide administrative account operations.
 type AdminStore interface {
 	// --- Administration (av-utap) --------------------------------------
 	// An admin acting on the *instance*, as distinct from a person acting on
@@ -990,7 +1000,7 @@ type AdminStore interface {
 	SetUserDisabled(ctx context.Context, userID int64, disabled bool) error
 }
 
-// EntitlementStore groups persistence operations for its subsystem.
+// EntitlementStore manages per-owner entitlements under instance administration.
 type EntitlementStore interface {
 	// --- Per-owner entitlements (av-2p8z) ------------------------------
 	// What an owner is allowed, stored on their users row and read back with
@@ -1017,7 +1027,7 @@ type EntitlementStore interface {
 	ListEntitlementOverrides(ctx context.Context) ([]*User, error)
 }
 
-// AccountStore groups persistence operations for its subsystem.
+// AccountStore manages account operations scoped to the authenticated user.
 type AccountStore interface {
 	// --- A person's own account (av-4wyq, epic av-g2dx) -----------------
 	// The two above are an admin acting on somebody else. These two are an
@@ -1051,13 +1061,4 @@ func (a *Artifact) ShowShareAttribution(instance bool) bool {
 	default:
 		return instance
 	}
-}
-
-// RenderStore is the read-only persistence surface used by rendering.
-type RenderStore interface {
-	RenderReader
-	GetArtifact(context.Context, int64, string) (*Artifact, error)
-	GetVersionView(context.Context, int64, string, int) (*VersionView, error)
-	GetState(context.Context, OwnerID, string, ViewerID) (map[string]string, error)
-	ListOriginDecisions(context.Context, int64, string) ([]OriginDecision, error)
 }

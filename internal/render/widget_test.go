@@ -14,6 +14,11 @@ import (
 // newWidgetRenderer builds a Renderer holding one artifact that has both a body
 // and a widget, plus one state key so inlining is observable.
 func newWidgetRenderer(t *testing.T, id, body, widget string) *Renderer {
+	rd, _ := newWidgetRendererWithStore(t, id, body, widget)
+	return rd
+}
+
+func newWidgetRendererWithStore(t *testing.T, id, body, widget string) (*Renderer, *store.SQLiteStore) {
 	t.Helper()
 
 	dbf, err := os.CreateTemp(t.TempDir(), "widget-*.db")
@@ -57,7 +62,7 @@ func newWidgetRenderer(t *testing.T, id, body, widget string) *Renderer {
 		Store: st, Blob: bl,
 		AppOrigin: "https://app.test", RenderOrigin: "https://render.test",
 		Tokens: testTokens,
-	})
+	}), st
 }
 
 func serveWidget(t *testing.T, rd *Renderer, id string) *httptest.ResponseRecorder {

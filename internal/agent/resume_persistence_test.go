@@ -94,7 +94,7 @@ func TestResumeLoadsHistoryAfterReservingConversation(t *testing.T) {
 }
 
 type pausedResumeStore struct {
-	store.Store
+	agentStore
 	entered chan struct{}
 	release chan struct{}
 }
@@ -102,7 +102,7 @@ type pausedResumeStore struct {
 func (s *pausedResumeStore) GetTranscript(ctx context.Context, owner int64, artifact, session string) (*store.Transcript, error) {
 	close(s.entered)
 	<-s.release
-	return s.Store.GetTranscript(ctx, owner, artifact, session)
+	return s.agentStore.GetTranscript(ctx, owner, artifact, session)
 }
 
 // Duplicate requests must be excluded before either can spawn a process or
@@ -112,7 +112,7 @@ func TestConcurrentResumeReservesBeforeLoadingHistory(t *testing.T) {
 	s := resumableConversation(t, m, "conversation")
 	m.Close(7, s.ID)
 	waitForConversationRelease(t, m, s.ID)
-	paused := &pausedResumeStore{Store: m.st.(store.Store), entered: make(chan struct{}), release: make(chan struct{})}
+	paused := &pausedResumeStore{agentStore: m.st, entered: make(chan struct{}), release: make(chan struct{})}
 	m.st = paused
 	done := make(chan error, 1)
 	go func() { _, err := m.Create(context.Background(), resumeOptions(s.ID)); done <- err }()

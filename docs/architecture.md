@@ -299,9 +299,9 @@ exactly as spelled. Full design:
 
 The seam between handlers and persistence.
 `Store` composes subsystem interfaces; render uses `RenderStore`, whose
-`RenderReader` contains the unscoped reads. The agent uses its own subset.
-The API retains a composite during the handler migration; state operations use
-a separate `StateStore` field.
+`RenderReader` contains the unscoped reads. The agent uses a seven-method persistence interface. The API retains a composite
+(including render reads) during handler migration; state operations use a separate
+`StateStore` field. The remaining separation is tracked in t3-8f32.
 
 ```
 Store:  artifacts, collections, tags, shares, state; viewer-readable access (av-lrae);
