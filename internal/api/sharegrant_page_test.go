@@ -132,7 +132,6 @@ func TestTheRecipientsPageOffersNothingItCannotDo(t *testing.T) {
 
 	ownerOnly := map[string]string{
 		"the edit page":             "/artifacts/" + in.granted + "/edit",
-		"the agent":                 "/agent?artifact=" + in.granted,
 		"the self-contained export": "/api/artifacts/" + in.granted + "/export",
 		"the allowlist settings":    "/artifacts/" + in.granted + "/edit#security-panel",
 		"the popover's manage link": "capability-popover-manage",
@@ -146,6 +145,11 @@ func TestTheRecipientsPageOffersNothingItCannotDo(t *testing.T) {
 				"that does nothing is how somebody concludes the tool is broken rather "+
 				"than that it is not theirs", what)
 	}
+	// Modify mode (Exh-64uv) is the owner's way to change an artifact through
+	// the agent. This router runs no agent, so neither page offers it; the
+	// owner-with-agent half is asserted in detail_controls_test.go.
+	assert.NotContains(t, recipient, "data-modify-enter", "the recipient's page offers Modify")
+	assert.NotContains(t, recipient, "/agent?artifact=", "the recipient's page offers the agent")
 	assert.Contains(t, recipient, "READ_ONLY = true",
 		"one flag decides what the page offers and what its script may send; two would "+
 			"be two things to keep in agreement")

@@ -324,8 +324,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     let gate;
     try {
       gate = await beforeSend(draft);
-    } catch {
-      gate = null;
+    } catch (refusal) {
+      // The preflight refuses with a reason the person can act on.
+      return { ok: false, reason: refusal?.message || 'Could not check the artifact’s current version. Try again.' };
     }
     if (!gate || typeof gate !== 'object') {
       return { ok: false, reason: 'Could not check the artifact’s current version. Try again.' };

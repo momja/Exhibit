@@ -728,7 +728,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   function focusQuestion(request) {
     const asked = typeof request.focusTarget === 'string'
-      ? document.getElementById?.(request.focusTarget)
+      ? (document.getElementById?.(request.focusTarget) || root.querySelector?.(request.focusTarget))
       : request.focusTarget;
     if (asked) { focus(asked); return; }
     // A form that failed to load offers its retry control instead; with neither,

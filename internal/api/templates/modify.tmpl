@@ -36,7 +36,7 @@
   <button type="button" class="modify-pill-btn" id="modify-mic" aria-pressed="false" aria-label="Say a change" title="Say a change" hidden><i class="ph ph-microphone" aria-hidden="true"></i></button>
   <button type="button" class="modify-pill-btn" id="modify-conversation-open" aria-label="Conversation" title="Conversation" aria-controls="modify-conversation" aria-expanded="false"><i class="ph ph-chat-circle-text" aria-hidden="true"></i><span class="modify-pill-label modify-pill-label-wide">Conversation</span></button>
   <button type="button" class="modify-pill-btn" id="modify-pill-more" aria-label="More" title="More" aria-expanded="false" aria-controls="modify-pill-menu"><i class="ph ph-dots-three-vertical" aria-hidden="true"></i></button>
-  <button type="submit" form="modify-compose" class="modify-pill-btn modify-pill-send" id="modify-send" aria-label="Send" title="Send" disabled><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
+  <button type="submit" form="modify-compose" class="modify-pill-btn modify-pill-send" id="modify-send" title="Send" disabled><i class="ph ph-paper-plane-right" aria-hidden="true"></i><span class="modify-send-label" data-send-label>Send</span></button>
 </div>
 {{/* The pill's overflow. Nothing here deletes silently: Undo mark removes the
      mark it names, Clear asks nothing of the artifact and says so, and marks
@@ -65,6 +65,7 @@
     <button type="button" class="banner-action" id="modify-view-changes" hidden>See what changed</button>
     <button type="button" class="banner-action" id="modify-load-update" hidden>Load update</button>
     <button type="button" class="banner-action" id="modify-undo" hidden>Undo</button>
+    <a class="banner-action" id="modify-versions-link" hidden>Version history</a>
     <button type="button" class="modify-notice-dismiss" id="modify-dismiss" aria-label="Dismiss"><i class="ph ph-x" aria-hidden="true"></i></button>
   </div>
 </div>{{end}}
@@ -151,12 +152,12 @@
      buttons do; the words say what the server will do. */}}
 {{define "modifyUndoDialog"}}<dialog id="modify-undo-dialog" class="modal-dialog" aria-labelledby="modify-undo-title" data-controller="modal">
   <h2 id="modify-undo-title">Restore this version?</h2>
-  <p>This restores code and saved data to v<span id="modify-undo-seq"></span> and may discard data saved since that version.</p>
-  <p id="modify-undo-status" class="modify-undo-status"></p>
+  <p id="modify-undo-copy">This restores code and saved data to an earlier version and may discard data saved since then.</p>
+  <p id="modify-undo-status" class="modify-undo-status" data-permission-status role="status"></p>
   <div class="modal-actions">
     <span class="spacer"></span>
     <button type="button" class="btn btn-sec" data-modal-dismiss>Cancel</button>
-    <button type="button" class="btn" id="modify-undo-confirm">Restore v<span id="modify-undo-confirm-seq"></span></button>
+    <button type="button" class="btn" id="modify-undo-confirm">Restore</button>
   </div>
 </dialog>{{end}}
 

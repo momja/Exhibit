@@ -1,66 +1,55 @@
-/* Where Modify's four feature modules are wired to each other (Exh-64uv).
+import { connectModifyMarks } from './modify-marks.js';
+import { connectModifyComposer } from './modify-composer.js';
+import { connectModifySession } from './modify-session.js';
+import { connectModifyOutcome } from './modify-outcome.js';
+
+/* Where Modify's four feature modules are wired to each other (Exh-64uv,
+ * design §5). The shell connects first, so each module can be handed a
+ * callback that points back at it; this is the only file that knows how the
+ * pen, the composer, the agent session and the outcome toasts talk.
  *
- * THIS FILE IS A STUB. It returns inert doubles of the interfaces in design §5
- * so the shell, its markup and its controller can be built and tested without
- * the four packages that implement them. The integration pass replaces the
- * bodies below with the real modules and leaves this shape, and every caller of
- * createModifyServices, unchanged.
- *
- * The wiring has one circular-looking step and it is deliberate: every feature
- * module wants a callback that points at the shell, so the shell connects first
- * (modify-shell-controller.js) and the handle it returns is passed in here.
- *
- *   marks    connectModifyMarks({root, frame, onChange: state => shell.setMarks(state)})
- *   composer connectModifyComposer({root, marks, setPen: shell.setPen, submit})
- *   session  connectModifySession({root, artifactId, beforeSend, onRun: shell.setRun,
- *                                  onFinished, onRestoreDraft, onQuestionReady: shell.questionReady})
- *   outcome  connectModifyOutcome({root, frame, artifactId, marks,
- *                                  openConversation: shell.openConversation})
+ *   pen marks ──► shell ──► composer ──submit──► session ──beforeSend──► outcome
+ *                    ▲                              │
+ *                    └──────── run, questions ──────┘──onFinished──► outcome
  */
 export function createModifyServices({ root, frame, artifactId, shell }) {
+  let markCount = 0;
+  const marks = connectModifyMarks({
+    root,
+    frame,
+    onChange(snapshot) {
+      if (snapshot.marks.length > markCount) shell.pulseMark();
+      markCount = snapshot.marks.length;
+      shell.setMarks(snapshot);
+    }
+  });
+  const outcome = connectModifyOutcome({
+    root, frame, artifactId, marks,
+    openConversation: options => shell.openConversation(options)
+  });
+  let composer = null;
+  const session = connectModifySession({
+    root,
+    artifactId,
+    beforeSend: draft => outcome.beforeSend(draft),
+    onRun: run => shell.setRun(run),
+    onFinished: result => outcome.showResult(result),
+    onRestoreDraft: draft => composer?.restoreDraft(draft),
+    onQuestionReady: ready => shell.questionReady(ready)
+  });
+  composer = connectModifyComposer({
+    root,
+    marks,
+    setPen: enabled => shell.setPen(enabled),
+    submit: draft => session.submit(draft)
+  });
   return {
-    marks: inertMarks(),
-    composer: inertComposer(),
-    session: inertSession(),
-    outcome: inertOutcome()
-  };
-}
-
-function inertMarks() {
-  const state = { generation: 0, versionSeq: null, resolving: false, marks: [] };
-  return {
-    setEnabled() {},
-    setVisible() {},
-    getState: () => ({ ...state }),
-    remove() {},
-    clear() {},
-    dispose() {}
-  };
-}
-
-function inertComposer() {
-  return {
-    setLayout() {},
-    setMarks() {},
-    setRun() {},
-    restoreDraft() {},
-    dispose() {}
-  };
-}
-
-function inertSession() {
-  return {
-    prepare() {},
-    submit: () => Promise.resolve({ kind: 'held', message: 'Modify is not available yet.' }),
-    dispose() {}
-  };
-}
-
-function inertOutcome() {
-  return {
-    beforeSend: () => Promise.resolve({ headSeq: 0, frameCurrent: true }),
-    setRun() {},
-    showResult: () => Promise.resolve(),
-    dispose() {}
+    marks, composer, session, outcome,
+    dispose() {
+      composer.dispose();
+      session.dispose();
+      outcome.dispose();
+      marks.dispose();
+    }
   };
 }

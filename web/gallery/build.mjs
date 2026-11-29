@@ -32,6 +32,13 @@ const files = [
   "index.css", "index.js", "gallery.js", "gallery-return.js", "gallery-widgets.js", "duplicate.js",
   "new.css", "new.js",
   "detail.css", "detail.js", "direct-open.js", "pip.js", "pip-placement.js",
+  // Modify mode on the owner's artifact page (Exh-64uv): the shell and the
+  // four feature modules modify-services.js wires together.
+  "modify-mode.js", "modify-shell.css", "modify-shell.js", "modify-shell-controller.js", "modify-services.js",
+  "modify-marks.js", "modify-geometry.js",
+  "modify-composer.css", "modify-composer.js", "modify-voice.js",
+  "modify-conversation.css", "modify-conversation.js", "modify-session.js",
+  "modify-outcome.css", "modify-outcome.js",
   // The owner's share panel (av-6xjd) — an island on the detail page, loaded
   // only where the panel renders, which is only for the artifact's owner.
   "share.js",

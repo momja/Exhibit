@@ -16,14 +16,17 @@
 {{/* Modify mode's own sheet, linked only where its markup is rendered
      (Exh-64uv): it must not restyle the artifact page as it was, and a
      recipient's page must stay byte-for-byte what it was. */}}
-{{if .Modify}}<link rel="stylesheet" href="{{asset "gallery/modify-shell.css"}}">{{end}}
+{{if .Modify}}<link rel="stylesheet" href="{{asset "gallery/modify-shell.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/modify-composer.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/modify-conversation.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/modify-outcome.css"}}">{{end}}
 {{/* htmx swaps the share panel's body after a grant, a revoke or a link
      change (av-6m3e), and the posture mark and receipt after an origin
      approval (av-mf1x); self-hosted from the app origin like every other
      asset, never a CDN. Loaded only for the owner: a recipient's page has no
      share controls and cannot approve an origin, so nothing on it changes
      and it should not carry the library that refreshes them. */}}
-{{if or .Share .RelayEnabled}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
+{{if or .Share .RelayEnabled .Modify}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
 </head>
 <body class="pip-inset"{{if .RelayEnabled}} data-controller="relay-host" data-relay-host-artifact-id-value="{{.ID}}" data-relay-host-frame-selector-value=".panels > iframe" data-relay-host-policy-value="{{.RelayPolicy}}"{{end}}>
 {{/* Modify mode's root (Exh-64uv). It wraps the artifact bar, the stage and the
@@ -320,6 +323,7 @@ let geolocationApproved = {{if .Capability.GeolocationApproved}}true{{else}}fals
      fetches and submits them loads here too (Exh-64uv). message-actions.js does
      not: it binds to the agent workspace's #pane-chat at load, so it stays on
      the page that has one. */}}
-{{if .Modify}}<script type="module" src="{{asset "gallery/agent-questions.js"}}"></script>{{end}}
+{{if .Modify}}<script type="module" src="{{asset "gallery/agent-questions.js"}}"></script>
+<script type="module" src="{{asset "gallery/modify-mode.js"}}"></script>{{end}}
 </body>
 </html>{{end}}

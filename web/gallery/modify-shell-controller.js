@@ -24,6 +24,7 @@ export default class extends Controller {
   }
 
   disconnect() {
+    this.services?.dispose?.();
     this.shell?.dispose();
     this.shell = null;
     this.services = null;
