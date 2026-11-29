@@ -1,0 +1,731 @@
+/* Package E of modify mode (Exh-64uv): outcomes, preview refresh and Undo,
+ * driven the way the shell drives them.
+ *
+ * The three claims this file exists for cannot be established by reading a file.
+ *
+ *   - Only a settled save reloads the preview, and only the same frame — while
+ *     marking it happens straight away, in Use it waits for a tap, and a state
+ *     change never navigates.
+ *   - Undo is offered only when the version history proves this session wrote
+ *     every version between the baseline and the head, and the newest is still
+ *     current. A wrong "yes" restores somebody else's work.
+ *   - Nothing is announced as saved on the strength of anything but the event
+ *     accounting the session handed over.
+ *
+ * The module is loaded from web/gallery (its source), because new files are
+ * wired into the asset build by the lead and this test must run before that.
+ * detail.js's half of the contract — the reload adapter — is loaded the same way
+ * and driven through the document event, since which frame it navigates and when
+ * it refuses are this page's decisions, not this module's.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadPageScript, nativeDialog } from "./testdom.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const OUTCOME_JS = path.join(here, "modify-outcome.js");
+const DETAIL_JS = path.join(here, "detail.js");
+const STATE_API_JS = path.join(here, "state-api.js");
+
+const ID = "art-1";
+const OPEN_URL = "/artifacts/art-1/open";
+const HEAD_URL = "/api/artifacts/art-1";
+const VERSIONS_URL = HEAD_URL + "/versions";
+const RESTORE_URL = VERSIONS_URL + "/7/restore";
+const VERSIONS_PANEL = "/artifacts/art-1/edit#versions-panel";
+
+// What the shell renders: the notice starts hidden and its actions appear only
+// when they are live. Without this, "the action is not offered" would be a claim
+// the harness itself made false.
+const HIDDEN = {
+  "modify-notice": { hidden: true },
+  "modify-view-changes": { hidden: true },
+  "modify-load-update": { hidden: true },
+  "modify-undo": { hidden: true },
+  "modify-dismiss": { hidden: true },
+  "modify-versions-link": { hidden: true },
+  "modify-undo-dialog": { open: false }
+};
+
+// A routed stand-in for api.js: queued answers cannot express "the artifact GET,
+// then the version list, then the restore", and those three are the whole subject
+// of this file. An unrouted call answers 404 so a mistake looks like a mistake.
+function apiStub(routes) {
+  const calls = [];
+  const apiFetch = (requestPath, options = {}) => {
+    const method = options.method || "GET";
+    calls.push({ path: requestPath, method });
+    const route = routes.find(candidate =>
+      candidate.path === requestPath && (candidate.method || "GET") === method);
+    return Promise.resolve(route ? route.respond() : { ok: false, status: 404, json: async () => ({}) });
+  };
+  return { apiFetch, calls };
+}
+
+const artifactAt = seq => () => ({ ok: true, status: 200, json: async () => ({ version_seq: seq }) });
+const versionsFrom = versions => () => ({ ok: true, status: 200, json: async () => ({ versions }) });
+const failed = status => () => ({ ok: false, status, json: async () => ({}) });
+const route = (requestPath, respond, method = "GET") => ({ path: requestPath, method, respond });
+
+// Version rows in the shape GET /versions returns: newest first, one current.
+function versionsOf(...rows) {
+  return versionsFrom(rows.map(row => ({
+    seq: row.seq,
+    origin: row.origin || "agent",
+    session_id: row.session ?? "s1",
+    current: row.current === true
+  })));
+}
+
+function markSnapshot({ generation = 1, versionSeq = 7, marks = [] } = {}) {
+  return { getState: () => ({ generation, versionSeq, marks }) };
+}
+
+// The notice's own timers are the only thing in this file a test must not wait
+// for, so they run from a list instead of a clock.
+function timers(page) {
+  const pending = [];
+  page.context.setTimeout = (callback, delay) => {
+    pending.push({ callback, delay });
+    return pending.length;
+  };
+  page.context.clearTimeout = id => { if (id) pending[id - 1] = null; };
+  return {
+    delays: () => pending.filter(Boolean).map(timer => timer.delay),
+    run: async () => {
+      const due = pending.splice(0).filter(Boolean);
+      for (const timer of due) timer.callback();
+      await Promise.resolve();
+    }
+  };
+}
+
+async function mount({
+  routes = [], intent = "use", surface = "artifact", marks = markSnapshot(),
+  openConversation = null, adapter = null
+} = {}) {
+  const api = apiStub(routes);
+  const page = loadPageScript([], { apiFetch: api.apiFetch, apiStateFetch: api.apiFetch }, HIDDEN);
+  const dialog = nativeDialog(page, page.byId("modify-undo-dialog"),
+    [page.byId("modify-undo-confirm"), page.byId("modify-undo-cancel")]);
+  dialog.querySelector = selector =>
+    selector === "[data-permission-status]" ? page.byId("modify-undo-status") : null;
+
+  // The shell's root carries the two states E reads at the moment a turn
+  // settles, and the preview requests it answers for the test.
+  const root = { dataset: { intent, surface } };
+  const requests = [];
+  page.document.addEventListener("exhibit:modify-preview-request", event => {
+    requests.push({ kind: event.detail.kind, artifactId: event.detail.artifactId });
+    event.detail.response = Promise.resolve(adapter ? adapter(event.detail.kind) : "ignored");
+  });
+
+  const { connectModifyOutcome } = await page.loadModule(OUTCOME_JS);
+  const outcome = connectModifyOutcome({
+    root, frame: page.frame, artifactId: ID, marks, openConversation
+  });
+  return { ...page, api, outcome, root, requests, dialog, clock: timers(page) };
+}
+
+const done = (overrides = {}) => ({
+  draftId: "d1", sessionId: "s1", startSeq: 7, artifactSaved: false,
+  widgetSaved: false, stateChanged: false, outcome: "done", complete: true,
+  anchor: "m1", ...overrides
+});
+
+// --- admission -----------------------------------------------------------
+
+test("beforeSend records the version this send starts from", async () => {
+  const { outcome, api } = await mount({ routes: [route(HEAD_URL, artifactAt(7))] });
+
+  const admission = await outcome.beforeSend({ id: "d1", text: "rename it" });
+
+  assert.deepEqual({ ...admission }, { headSeq: 7, frameCurrent: true });
+  assert.deepEqual(api.calls.map(call => call.method + " " + call.path), ["GET " + HEAD_URL],
+    "the baseline comes from the owner artifact read, not from the frame");
+});
+
+test("a failed head read blocks the send with something to try again", async () => {
+  const { outcome } = await mount({ routes: [route(HEAD_URL, failed(500))] });
+
+  await assert.rejects(
+    () => outcome.beforeSend({ id: "d1", text: "rename it" }),
+    /Couldn’t check the artifact’s latest version/);
+});
+
+test("a mark from a preview that has since reloaded is not sent", async () => {
+  const { outcome } = await mount({
+    routes: [route(HEAD_URL, artifactAt(7))],
+    marks: markSnapshot({ generation: 3, versionSeq: 7, marks: [{ id: "m1", generation: 3 }] })
+  });
+
+  await assert.rejects(
+    () => outcome.beforeSend({
+      id: "d1", text: "", frameGeneration: 2, frameVersionSeq: 7, marks: [{ id: "m1" }]
+    }),
+    /The preview changed since you marked it/);
+});
+
+test("a render pinned to an older version blocks the marked send even with no local save", async () => {
+  const { outcome } = await mount({
+    routes: [route(HEAD_URL, artifactAt(9))],
+    marks: markSnapshot({ generation: 2, versionSeq: 7, marks: [{ id: "m1", generation: 2 }] })
+  });
+
+  await assert.rejects(
+    () => outcome.beforeSend({
+      id: "d1", text: "", frameGeneration: 2, frameVersionSeq: 7, marks: [{ id: "m1" }]
+    }),
+    /The preview changed since you marked it/);
+});
+
+test("a mark whose target has detached blocks the send and keeps the notes", async () => {
+  const { outcome } = await mount({
+    routes: [route(HEAD_URL, artifactAt(7))],
+    marks: markSnapshot({ generation: 2, versionSeq: 7, marks: [{ id: "m1", generation: 2, detached: true }] })
+  });
+
+  await assert.rejects(
+    () => outcome.beforeSend({
+      id: "d1", text: "rename", frameGeneration: 2, frameVersionSeq: 7, marks: [{ id: "m1" }]
+    }),
+    /The preview changed/);
+});
+
+test("a text-only send needs no frame match, so it rides a stale preview", async () => {
+  const { outcome } = await mount({
+    routes: [route(HEAD_URL, artifactAt(8))],
+    marks: markSnapshot({ generation: 5, versionSeq: 3 })
+  });
+
+  const admission = await outcome.beforeSend({ id: "d2", text: "make the list sortable" });
+
+  assert.deepEqual({ ...admission }, { headSeq: 8, frameCurrent: true });
+});
+
+test("admission stays closed while the preview is catching up", async () => {
+  let release = () => {};
+  const page = await mount({
+    intent: "modify",
+    adapter: () => new Promise(resolve => { release = resolve; })
+  });
+
+  const result = page.outcome.showResult(done({ artifactSaved: true }));
+
+  await assert.rejects(
+    () => page.outcome.beforeSend({ id: "d2", text: "the next change" }),
+    /Finish the current restore or refresh first/,
+    "a send during the reload would capture a document that is being replaced");
+
+  release("requested");
+  await result;
+});
+
+// --- progress and outcomes ----------------------------------------------
+
+test("a running turn is one status line with the stage it is on", async () => {
+  const { outcome, byId } = await mount();
+
+  outcome.setRun({ phase: "working", stageLabel: "Editing the artifact" });
+
+  assert.equal(byId("modify-notice").hidden, false);
+  assert.equal(byId("modify-status").textContent, "Working… Editing the artifact");
+  assert.equal(byId("modify-notice").dataset.tone, "working");
+  assert.equal(byId("modify-dismiss").hidden, true, "a running turn is stopped in the conversation");
+});
+
+test("a save in Use offers the update instead of taking the person's unsaved work", async () => {
+  const { outcome, byId, requests } = await mount({ intent: "use" });
+
+  await outcome.showResult(done({ artifactSaved: true }));
+
+  assert.equal(byId("modify-status").textContent, "Change saved");
+  assert.equal(byId("modify-load-update").hidden, false);
+  assert.deepEqual(requests, [], "nothing navigates until the person asks");
+});
+
+test("a save while marking reloads the same frame straight away", async () => {
+  const { outcome, byId, requests } = await mount({ intent: "modify", adapter: () => "requested" });
+
+  await outcome.showResult(done({ artifactSaved: true }));
+
+  assert.deepEqual(requests, [{ kind: "source", artifactId: ID }]);
+  assert.equal(byId("modify-load-update").hidden, true, "there is nothing left to load");
+  assert.equal(byId("modify-status").textContent, "Change saved");
+});
+
+test("an open conversation counts as marking, so it reloads too", async () => {
+  const { outcome, requests } = await mount({ intent: "use", surface: "conversation", adapter: () => "requested" });
+
+  await outcome.showResult(done({ artifactSaved: true }));
+
+  assert.deepEqual(requests.map(request => request.kind), ["source"]);
+});
+
+test("a saved-data change asks for the resync handshake and never navigates", async () => {
+  const { outcome, requests, byId } = await mount({ intent: "modify", adapter: () => "requested" });
+
+  await outcome.showResult(done({ stateChanged: true }));
+
+  assert.deepEqual(requests.map(request => request.kind), ["state"]);
+  assert.equal(byId("modify-status").textContent, "Change saved",
+    "saved data is a save, even though the body did not change");
+  assert.equal(byId("modify-load-update").hidden, true);
+});
+
+test("a widget-only save needs no new document", async () => {
+  const { outcome, requests, byId } = await mount({ intent: "modify", adapter: () => "requested" });
+
+  await outcome.showResult(done({ widgetSaved: true }));
+
+  assert.deepEqual(requests, []);
+  assert.equal(byId("modify-status").textContent, "Change saved");
+});
+
+test("a turn that saved nothing says so, and goes away on its own", async () => {
+  const { outcome, byId, clock } = await mount();
+
+  await outcome.showResult(done({ artifactSaved: false }));
+
+  assert.equal(byId("modify-status").textContent, "Finished without a save");
+  assert.deepEqual(clock.delays(), [6000]);
+  await clock.run();
+  assert.equal(byId("modify-notice").hidden, true);
+});
+
+test("a failure persists instead of timing out", async () => {
+  const { outcome, byId, clock } = await mount();
+
+  await outcome.showResult(done({ outcome: "failed", complete: true }));
+
+  assert.equal(byId("modify-status").textContent, "Couldn’t finish");
+  assert.equal(byId("modify-notice").dataset.tone, "warning");
+  assert.deepEqual(clock.delays(), [], "a failure waits for a person, not a timer");
+  await clock.run();
+  assert.equal(byId("modify-notice").hidden, false);
+});
+
+test("a failure after a committed save keeps the update action", async () => {
+  const { outcome, byId } = await mount({ intent: "use" });
+
+  await outcome.showResult(done({ outcome: "failed", artifactSaved: true }));
+
+  assert.equal(byId("modify-status").textContent, "Some changes were saved");
+  assert.equal(byId("modify-load-update").hidden, false);
+});
+
+test("a stopped turn that saved something is reported as a partial save", async () => {
+  const { outcome, byId } = await mount();
+
+  await outcome.showResult(done({ outcome: "stopped", artifactSaved: true }));
+
+  assert.equal(byId("modify-status").textContent, "Some changes were saved");
+
+  await outcome.showResult(done({ outcome: "stopped" }));
+
+  assert.equal(byId("modify-status").textContent, "Stopped");
+  assert.equal(byId("modify-notice").dataset.tone, "info");
+});
+
+test("See what changed opens the conversation at this turn", async () => {
+  const opened = [];
+  const { outcome, byId } = await mount({ openConversation: detail => opened.push(detail) });
+
+  await outcome.showResult(done({ artifactSaved: true }));
+  assert.equal(byId("modify-view-changes").hidden, false);
+  await byId("modify-view-changes").click();
+
+  assert.deepEqual(opened.map(detail => detail.anchor), ["m1"]);
+});
+
+test("dismissing leaves the outcome where the person can still read it", async () => {
+  const { outcome, byId } = await mount();
+
+  await outcome.showResult(done({ artifactSaved: true }));
+  await byId("modify-dismiss").click();
+
+  assert.equal(byId("modify-notice").hidden, true);
+});
+
+// --- loading the update --------------------------------------------------
+
+test("Load update reloads the frame this page is looking at", async () => {
+  const { outcome, byId, requests } = await mount({ intent: "use", adapter: () => "requested" });
+
+  await outcome.showResult(done({ artifactSaved: true }));
+  await byId("modify-load-update").click();
+
+  assert.deepEqual(requests.map(request => request.kind), ["source"]);
+  assert.equal(byId("modify-load-update").hidden, true);
+});
+
+test("a page that needs a new policy offers a fresh host in another tab", async () => {
+  const { outcome, byId, window, requests } = await mount({ intent: "modify", adapter: () => "new-tab-required" });
+  window.location.href = "https://exhibit.test/artifacts/art-1";
+  const opened = [];
+  window.open = (url, target, features) => { opened.push({ url, target, features }); return null; };
+
+  await outcome.showResult(done({ artifactSaved: true }));
+
+  assert.equal(byId("modify-load-update").hidden, false);
+  assert.equal(byId("modify-load-update").textContent, "Open updated artifact");
+  assert.deepEqual(opened, [], "asking is not opening");
+
+  await byId("modify-load-update").click();
+
+  assert.deepEqual(opened, [{
+    url: "https://exhibit.test/artifacts/art-1",
+    target: "_blank",
+    features: "noopener,noreferrer"
+  }]);
+  assert.deepEqual(requests.map(request => request.kind), ["source", "source"],
+    "the tab is a fresh host, so this visit's frame is left exactly as it was");
+});
+
+// --- Undo ----------------------------------------------------------------
+
+test("Undo is offered when the interval is this session's own agent saves", async () => {
+  const { outcome, byId, api } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(7)),
+      route(VERSIONS_URL, versionsOf({ seq: 5, origin: "user", session: "" }, { seq: 7 }, { seq: 8, current: true }))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+
+  assert.equal(byId("modify-undo").hidden, false);
+  assert.deepEqual(api.calls.map(call => call.path), [HEAD_URL, VERSIONS_URL]);
+});
+
+test("a version somebody else wrote in between hides Undo", async () => {
+  const { outcome, byId } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(7)),
+      route(VERSIONS_URL, versionsOf({ seq: 7 }, { seq: 8, origin: "user", session: "" }, { seq: 9, current: true }))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+
+  assert.equal(byId("modify-undo").hidden, true);
+});
+
+test("a version from another conversation hides Undo", async () => {
+  const { outcome, byId } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(7)),
+      route(VERSIONS_URL, versionsOf({ seq: 7 }, { seq: 8, session: "s2", current: true }))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+
+  assert.equal(byId("modify-undo").hidden, true);
+});
+
+test("a head that is no longer the saved version hides Undo", async () => {
+  const { outcome, byId } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(7)),
+      route(VERSIONS_URL, versionsOf({ seq: 7, current: true }, { seq: 8 }))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+
+  assert.equal(byId("modify-undo").hidden, true);
+});
+
+test("an incomplete stream hides Undo and offers the reload when the head moved", async () => {
+  const { outcome, byId, api } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(9)),
+      route(VERSIONS_URL, versionsOf({ seq: 7 }, { seq: 8, current: true }))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ complete: false, startSeq: 7 }));
+
+  assert.equal(byId("modify-undo").hidden, true, "a gap proves nothing about what arrived");
+  assert.equal(byId("modify-load-update").hidden, false, "but the artifact did move on");
+  assert.deepEqual(api.calls.map(call => call.path), [HEAD_URL, HEAD_URL],
+    "the head was asked, not the version list");
+});
+
+test("a gap in the stream never reports a turn as finished", async () => {
+  const { outcome, byId, clock, api } = await mount({
+    routes: [route(HEAD_URL, artifactAt(7))]
+  });
+
+  await outcome.showResult(done({ complete: false, startSeq: 7 }));
+
+  assert.equal(byId("modify-status").textContent, "Couldn’t finish",
+    "the events that did not arrive are the ones that would have said it finished");
+  assert.equal(byId("modify-load-update").hidden, true, "the head is still where the send started");
+  assert.deepEqual(clock.delays(), []);
+  assert.deepEqual(api.calls.map(call => call.path), [HEAD_URL]);
+});
+
+test("a queued request hides Undo, because the head is about to move again", async () => {
+  const { outcome, byId } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(7)),
+      route(VERSIONS_URL, versionsOf({ seq: 7 }, { seq: 8, current: true }))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  outcome.setRun({ phase: "idle", queued: true, pending: [] });
+  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+
+  assert.equal(byId("modify-undo").hidden, true);
+});
+
+test("a new turn takes the previous turn's Undo away", async () => {
+  const { outcome, byId } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(7)),
+      route(VERSIONS_URL, versionsOf({ seq: 7 }, { seq: 8, current: true }))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  assert.equal(byId("modify-undo").hidden, false);
+
+  outcome.setRun({ phase: "sending" });
+
+  assert.equal(byId("modify-undo").hidden, true);
+});
+
+test("Undo confirms, restores the baseline and reloads what it restored", async () => {
+  const { outcome, byId, api, requests, dialog } = await mount({
+    intent: "modify",
+    adapter: () => "requested",
+    routes: [
+      route(HEAD_URL, artifactAt(7)),
+      route(VERSIONS_URL, versionsOf({ seq: 6 }, { seq: 7 }, { seq: 8, current: true })),
+      route(RESTORE_URL, () => ({ ok: true, status: 200, json: async () => ({}) }), "POST")
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await byId("modify-undo").click();
+
+  assert.equal(dialog.open, true, "a restore is confirmed, never taken from a single press");
+  assert.equal(byId("modify-undo-copy").textContent,
+    "Restore v7? This restores code and saved data and may discard data saved since that version.");
+
+  await byId("modify-undo-confirm").click();
+  await Promise.resolve();
+
+  const writes = api.calls.filter(call => call.method === "POST");
+  assert.deepEqual(writes, [{ path: RESTORE_URL, method: "POST" }]);
+  assert.deepEqual(requests.map(request => request.kind), ["source", "source"],
+    "the save reloaded the frame, and so does the restored body that replaced it");
+  assert.equal(byId("modify-status").textContent, "Restored v7");
+  assert.equal(byId("modify-undo").hidden, true, "a restore is not itself undone here");
+});
+
+test("a head that moved before the write is refused, not overwritten", async () => {
+  let head = 8;
+  const { outcome, byId, api, dialog } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(7)),
+      // The list the offer was checked against, and then the list after somebody
+      // else wrote a version in between: by the time the person confirms, the
+      // head this session saved is no longer current.
+      route(VERSIONS_URL, () => versionsFrom(head === 8
+        ? [
+            { seq: 7, origin: "agent", session_id: "s1", current: false },
+            { seq: 8, origin: "agent", session_id: "s1", current: true }
+          ]
+        : [
+            { seq: 7, origin: "agent", session_id: "s1", current: false },
+            { seq: 8, origin: "agent", session_id: "s1", current: false },
+            { seq: 9, origin: "user", session_id: "", current: true }
+          ])()),
+      route(RESTORE_URL, () => ({ ok: true, status: 200, json: async () => ({}) }), "POST")
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await byId("modify-undo").click();
+  head = 9;
+  await byId("modify-undo-confirm").click();
+  await Promise.resolve();
+
+  assert.equal(dialog.open, false);
+  assert.deepEqual(api.calls.filter(call => call.method === "POST"), [],
+    "the restore never reached the server with a stale expectation");
+  assert.equal(byId("modify-status").textContent, "Artifact changed elsewhere");
+  assert.equal(byId("modify-versions-link").hidden, false);
+  assert.equal(byId("modify-versions-link").href, VERSIONS_PANEL);
+});
+
+test("a restore the server reports as already current is treated as moved on", async () => {
+  let conflicted = false;
+  const { outcome, byId, api, dialog } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(7)),
+      route(VERSIONS_URL, versionsOf({ seq: 7 }, { seq: 8, current: true })),
+      // First read is the offer check, the second the pre-write re-check: by
+      // then somebody has already put the artifact where we were going.
+      route(RESTORE_URL, () => {
+        conflicted = true;
+        return { ok: false, status: 409, json: async () => ({ code: "already_current" }) };
+      }, "POST")
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await byId("modify-undo").click();
+  await byId("modify-undo-confirm").click();
+  await Promise.resolve();
+
+  assert.equal(conflicted, true);
+  assert.equal(dialog.open, false);
+  assert.equal(byId("modify-status").textContent, "Artifact changed elsewhere");
+  assert.deepEqual(api.calls.filter(call => call.method === "POST"), [{ path: RESTORE_URL, method: "POST" }]);
+});
+
+test("a failed restore keeps the dialog open with something to read", async () => {
+  const { outcome, byId, dialog } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(7)),
+      route(VERSIONS_URL, versionsOf({ seq: 7 }, { seq: 8, current: true })),
+      route(RESTORE_URL, failed(500), "POST")
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await byId("modify-undo").click();
+  await byId("modify-undo-confirm").click();
+  await Promise.resolve();
+
+  assert.equal(dialog.open, true);
+  assert.equal(byId("modify-undo-status").textContent, "Couldn’t restore that version. Try again.");
+});
+
+// --- teardown ------------------------------------------------------------
+
+test("dispose takes every listener and timer with it", async () => {
+  const { outcome, byId, clock } = await mount();
+
+  // A widget-only save is a success with no update to load, so it is the one
+  // result that still carries a dismissal timer.
+  await outcome.showResult(done({ widgetSaved: true }));
+  assert.deepEqual(clock.delays(), [6000]);
+
+  outcome.dispose();
+
+  assert.equal(byId("modify-dismiss").listenerCount("click"), 0);
+  assert.equal(byId("modify-load-update").listenerCount("click"), 0);
+  assert.equal(byId("modify-undo").listenerCount("click"), 0);
+  assert.deepEqual(clock.delays(), [], "a queued dismissal cannot hide a later notice");
+});
+
+// --- detail.js's half: the reload adapter --------------------------------
+
+// The adapter is the detail page's, but it exists for this module, so its three
+// answers are asserted here rather than left to a page test that would have to
+// know the shell.
+const DETAIL_HIDDEN = {
+  "net-modal": { open: false },
+  "dl-modal": { hidden: true },
+  "clip-modal": { hidden: true },
+  "link-modal": { hidden: true },
+  "media-modal": { hidden: true },
+  "geo-modal": { hidden: true },
+  "capability-warning-banner": { hidden: true },
+  "origin-blocked-banner": { hidden: true },
+  "state-changed-banner": { hidden: true }
+};
+
+async function loadDetail({ connectionProtected = false } = {}) {
+  const api = apiStub([]);
+  const page = loadPageScript([STATE_API_JS], {
+    TOKEN: "",
+    READ_ONLY: false,
+    STATE_WRITABLE: true,
+    SHARED_STATE: false,
+    ID,
+    SOURCE_URL: "",
+    OPEN_URL,
+    CONNECTION_PROTECTED: connectionProtected,
+    downloadsApproved: false,
+    clipboardApproved: false,
+    linksApproved: false,
+    cameraApproved: false,
+    microphoneApproved: false,
+    geolocationApproved: false,
+    apiFetch: api.apiFetch,
+    apiStateFetch: api.apiFetch,
+    apiNavigationCheck: async (_id, url) => ({ ok: true, json: async () => ({ url }) })
+  }, DETAIL_HIDDEN);
+  for (const id of ["net-modal", "dl-modal", "clip-modal", "link-modal", "media-modal", "geo-modal"]) {
+    nativeDialog(page, page.byId(id), []);
+  }
+  page.frame.dataset.artifactChannel = "authorized";
+  await page.loadModule(DETAIL_JS);
+  return { ...page, api };
+}
+
+function previewRequest(page, detail) {
+  page.document.dispatchEvent({ type: "exhibit:modify-preview-request", detail });
+  return detail.response;
+}
+
+test("a source request navigates the one frame and settles when it loads", async () => {
+  const page = await loadDetail();
+  const detail = { kind: "source", artifactId: ID, response: null };
+
+  const answer = previewRequest(page, detail);
+  assert.match(page.frame.src, new RegExp("^" + OPEN_URL + "\\?r=\\d+$"),
+    "through /open, so the render token is fresh rather than the stale one in the old src");
+
+  await page.frame.dispatchEvent({ type: "load" });
+
+  assert.equal(await answer, "requested");
+});
+
+test("a connection-protected page needs a fresh host, not a frame reload", async () => {
+  const page = await loadDetail({ connectionProtected: true });
+  const detail = { kind: "source", artifactId: ID, response: null };
+
+  assert.equal(await previewRequest(page, detail), "new-tab-required");
+  assert.equal(page.frame.src, "", "this visit's frame is untouched");
+});
+
+test("a state request asks for the resync handshake without navigating", async () => {
+  const page = await loadDetail();
+  const detail = { kind: "state", artifactId: ID, response: null };
+
+  assert.equal(await previewRequest(page, detail), "requested");
+
+  assert.ok(page.frame.contentWindow.posted.some(message => message.__avStateSyncRequest === true),
+    "the frame is asked for its current data instead of being reloaded");
+  assert.equal(page.frame.src, "");
+});
+
+test("a request for another artifact is not this page's to answer", async () => {
+  const page = await loadDetail();
+  const detail = { kind: "source", artifactId: "art-2", response: null };
+
+  await previewRequest(page, detail);
+
+  assert.equal(detail.response, null);
+  assert.equal(page.frame.src, "");
+});

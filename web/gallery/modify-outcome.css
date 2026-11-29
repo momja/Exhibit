@@ -1,0 +1,135 @@
+/* Modify mode's outcome notice (Exh-64uv, package E). Served from the app
+ * origin at /assets/gallery/modify-outcome.css and linked after detail.css.
+ *
+ * One toast says what a finished change turn did, and carries the two things a
+ * person can still do about it: load the saved body into the preview they are
+ * looking at, or put the artifact back one version. It is deliberately not a
+ * banner: a banner is a page-level fact that stays, and this is a short message
+ * that may go away on its own.
+ *
+ * On its own it is a compact pill at the top of the viewport on a phone and a
+ * floating card in the top-right corner on a desktop; inside the page's notice
+ * stack it keeps that column's place instead. Every colour is a token from
+ * tokens.css, so dark mode is free.
+ *
+ * Element ids and tones are the whole contract with modify-outcome.js; no class
+ * name is required, so the shell's markup can gain or lose classes without
+ * silencing the notice. */
+
+#modify-notice{
+	box-sizing:border-box;
+	width:fit-content;
+	max-width:min(100%,34rem);
+	display:flex;
+	flex-wrap:wrap;
+	align-items:center;
+	gap:var(--space-1) var(--space-2);
+	padding:var(--space-2) var(--space-2) var(--space-2) var(--space-5);
+	border:1px solid var(--color-hairline-strong);
+	border-radius:var(--radius-pill);
+	background:var(--color-panel);
+	color:var(--color-ink-soft);
+	box-shadow:var(--shadow-panel);
+	font-family:var(--font-sans);
+	font-size:var(--text-label);
+	line-height:1.35;
+}
+#modify-notice[hidden],
+#modify-notice [hidden]{display:none}
+
+/* Where the toast sits depends on where the shell put it, and both placements
+ * are legitimate, so the sheet handles both rather than picking a fight with the
+ * markup. Inside the page's notice stack it is one card among the banners and
+ * keeps its place in that column; on its own it floats — a compact pill centred
+ * at the top of the viewport on a phone, a card in the top-right corner on a
+ * desktop, clear of the conversation dock and of the artifact bar. */
+.pip-notices>#modify-notice{align-self:center;max-width:100%}
+:not(.pip-notices)>#modify-notice{
+	position:fixed;
+	z-index:30;
+	top:calc(var(--space-5) + env(safe-area-inset-top));
+	inset-inline:max(var(--space-5),env(safe-area-inset-left)) max(var(--space-5),env(safe-area-inset-right));
+	margin-inline:auto;
+}
+
+/* The words are the message; the tone only decides which surface says it. Both
+ * facts and failures keep ink that clears contrast on their own tint. */
+#modify-notice[data-tone=success]{border-color:var(--color-success-tint-border);background:var(--color-success-tint)}
+#modify-notice[data-tone=warning]{border-color:var(--color-warn-tint-border);background:var(--color-warn-tint);color:var(--color-warn-ink)}
+#modify-notice[data-tone=info]{border-color:var(--color-info-tint-border);background:var(--color-info-tint);color:var(--color-info-ink)}
+
+/* The message is one unit and the actions are another: on a phone the actions
+ * wrap to their own line rather than squeezing the sentence into a column of one
+ * letter. */
+#modify-status{flex:1 1 auto;min-width:9rem;overflow-wrap:anywhere}
+#modify-notice i.ph{font-size:1rem;flex:0 0 auto}
+
+/* Actions are text buttons, because the pill is one line of message with at
+ * most two things to press. 44px hit targets on touch; a mouse gets the compact
+ * height that makes the card look like a card. */
+#modify-notice button,
+#modify-notice a{
+	min-height:var(--control-height-sm);
+	padding:0 var(--space-4);
+	display:inline-flex;
+	align-items:center;
+	justify-content:center;
+	gap:var(--space-1);
+	border:1px solid transparent;
+	border-radius:var(--radius-pill);
+	background:none;
+	color:var(--brand-blue);
+	font:inherit;
+	font-weight:600;
+	white-space:nowrap;
+	text-decoration:none;
+	cursor:pointer;
+}
+#modify-notice button:hover,
+#modify-notice a:hover{background:var(--color-hover-fill)}
+#modify-notice button:disabled{opacity:.55;cursor:not-allowed}
+@media (pointer:coarse){
+	#modify-notice button,
+	#modify-notice a{min-height:var(--control-height)}
+}
+
+/* Load update is the deliberate reload §0 item 3 asks for in Use, so it is the
+ * one emphasised action; Undo and See what changed stay quiet beside it. */
+#modify-notice #modify-load-update{
+	background:var(--color-accent-tint);
+	border-color:var(--color-accent-tint-border);
+	color:var(--color-accent-tint-ink);
+}
+#modify-notice #modify-load-update:hover{background:var(--color-accent-tint-strong)}
+/* Dismiss is often drawn as a bare icon at the end of the row, so the row does
+ * not grow a fourth word for "no"; a text label is laid out as text and needs no
+ * special case. */
+#modify-notice #modify-dismiss:has(.ph){padding:0 var(--space-3);font-size:1rem}
+
+/* Desktop: a card in the top-right corner, clear of the conversation dock and of
+ * the artifact's own chrome. Inside the notice stack it stays where the stack
+ * puts it instead of jumping to a corner of its own. */
+@media (min-width:760px){
+	#modify-notice{border-radius:var(--radius-lg)}
+	:not(.pip-notices)>#modify-notice{
+		inset-inline-start:auto;
+		inset-inline-end:var(--space-6);
+		margin-inline:0;
+	}
+}
+
+/* Slides in from above once. Toggling [hidden] takes the element out of the
+ * rendering tree, so the next notice animates in again. Reduced motion keeps
+ * the appearance and drops the travel. */
+@media (prefers-reduced-motion:no-preference){
+	#modify-notice{animation:modify-notice-in .22s cubic-bezier(.2,.7,.3,1)}
+}
+@keyframes modify-notice-in{
+	from{opacity:0;transform:translateY(-8px)}
+	to{opacity:1;transform:none}
+}
+
+/* The restore confirmation's copy is written by modify-outcome.js, because the
+ * version number is the part a person has to read, so it inherits the dialog's
+ * own paragraph style and only needs to be allowed to wrap sensibly. */
+#modify-undo-dialog #modify-undo-copy{overflow-wrap:anywhere}
