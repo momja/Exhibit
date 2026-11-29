@@ -12,6 +12,10 @@
  * the person is holding a phone in one hand.
  */
 
+#modify-compose[hidden]{
+	display:none;
+}
+
 #modify-compose{
 	display:flex;
 	flex-direction:column;

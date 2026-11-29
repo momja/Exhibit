@@ -96,6 +96,7 @@
    a bar full of icons would be a guess. Sealed in the accent so it reads as the
    mode's primary control rather than one more toggle. */
 #modify-done {
+  width: auto;
   padding: 0 12px 0 10px;
   background: var(--color-accent);
   color: var(--color-on-accent);
@@ -106,6 +107,8 @@
   color: var(--color-on-accent);
 }
 .modify-pill-send {
+  width: auto;
+  padding: 0 14px 0 12px;
   background: var(--color-accent-tint);
   color: var(--color-accent-tint-ink);
 }
@@ -135,6 +138,14 @@
   }
   .modify-pill-btn {
     width: 40px;
+  }
+  /* The send arrow says it alone on a phone; the word costs the pill its fit. */
+  .modify-send-label {
+    display: none;
+  }
+  .modify-pill-send {
+    width: 40px;
+    padding: 0;
   }
 }
 
@@ -276,9 +287,10 @@
 .modify-grabber .ph {
   font-size: 1rem;
 }
-/* Only Modify shows it: in Use the bar's own controls are the page's chrome,
-   and the conversation has its own way back. */
-#modify-mode[data-intent="modify"][data-surface="artifact"] .modify-grabber {
+/* Modify shows it, and so does Use while the agent is working or waiting on
+   an answer: the conversation is then worth a pull from wherever you are. */
+#modify-mode[data-intent="modify"][data-surface="artifact"] .modify-grabber,
+#modify-mode[data-intent="use"][data-surface="artifact"]:not([data-run="idle"]) .modify-grabber {
   display: flex;
 }
 /* The conversation owns the screen: the bar's pill would sit over the reply
@@ -798,4 +810,10 @@
     transition: none;
     animation: none;
   }
+}
+
+/* Five modules style their own pieces with display rules of their own; the
+   hidden attribute must win over every one of them. */
+#modify-mode [hidden] {
+  display: none !important;
 }

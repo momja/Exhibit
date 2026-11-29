@@ -387,6 +387,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       publishRun();
       return { kind: 'rejected', message: startupFailure };
     }
+    // The first send is what starts the session, so the run learns its id now.
+    admitted.sessionId = sessionId;
 
     let response = null;
     let uncertain = false;

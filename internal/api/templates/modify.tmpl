@@ -52,7 +52,7 @@
      is disturbed by them and the frame keeps its node, its src and its browsing
      context through every transition. */}}
 {{define "modifyStageLayers"}}<div id="modify-glow" class="modify-glow" aria-hidden="true"><canvas class="modify-glow-wide"></canvas><canvas class="modify-glow-mid"></canvas><canvas class="modify-glow-line"></canvas></div>
-<div id="modify-ink" class="modify-layer modify-ink" aria-hidden="true"></div>
+<svg id="modify-ink" class="modify-layer modify-ink" width="100%" height="100%" aria-hidden="true" focusable="false"></svg>
 <div id="modify-pen" class="modify-layer modify-pen" aria-hidden="true"></div>{{end}}
 
 {{/* Progress and outcome, in the page's notice stack beside the existing

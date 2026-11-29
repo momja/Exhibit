@@ -240,6 +240,7 @@ test('a clean settle advances the queued text-only change once the outcome is ha
   assert.equal(h.finished[0].outcome, 'done');
   assert.equal(h.finished[0].complete, true);
   assert.equal(h.finished[0].startSeq, 7);
+  assert.equal(h.finished[0].sessionId, 'session-1', 'the first send started the session, and its result names it for Undo');
   assert.equal(h.finished[0].draftId, 'draft-1');
   assert.match(h.finished[0].anchor, /^modify-message-/);
   assert.equal(h.api.prompts().length, 1, 'auto-admission waits for onFinished');

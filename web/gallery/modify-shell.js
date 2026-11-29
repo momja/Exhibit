@@ -359,7 +359,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         const stops = palette.length;
         for (let stop = 0; stop <= stops; stop++) {
           const jitter = stop > 0 && stop < stops ? (0.35 / stops) * Math.sin((now / 1000) * (0.5 + 0.13 * stop) * flow + stop * 1.9 + index) : 0;
-          const alpha = 0.5 + 0.5 * Math.sin((now / 1000) * 0.8 * flow + stop * 1.7 + index * 1.3);
+          // The last stop is the first one again, so the gradient has no seam.
+          const alpha = 0.5 + 0.5 * Math.sin((now / 1000) * 0.8 * flow + (stop % stops) * 1.7 + index * 1.3);
           gradient.addColorStop(clamp(stop / stops + jitter, 0, 1), `rgba(${palette[stop % stops]},${alpha.toFixed(3)})`);
         }
         context.strokeStyle = gradient;
@@ -880,6 +881,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       return shell;
     },
     setRun,
+    openComposer: () => setComposerOpen(true),
     setMarks,
     // A brief swell where the light already is: B calls it on capture, so a mark
     // registers in the chrome as well as in the ink.

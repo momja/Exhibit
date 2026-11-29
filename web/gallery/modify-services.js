@@ -18,7 +18,11 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     root,
     frame,
     onChange(snapshot) {
-      if (snapshot.marks.length > markCount) shell.pulseMark();
+      if (snapshot.marks.length > markCount) {
+        // A new mark asks what should happen to it, so the note is one tap away.
+        shell.pulseMark();
+        shell.openComposer();
+      }
       markCount = snapshot.marks.length;
       shell.setMarks(snapshot);
     }
