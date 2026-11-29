@@ -264,12 +264,48 @@ test('skip reports cancellation without requiring an answer', async () => {
 });
 
 test('another tab answering retires this form without submitting again', async () => {
-  const p = await fixture({ responses: [json(409)] });
+  const p = await fixture({ responses: [json(409, { code: 'interaction_stale' })] });
   await p.choose();
   await p.submit();
   assert.equal(p.fields.every(field => field.disabled), true);
   assert.match(p.status.textContent, /no longer waiting/);
   assert.equal(p.swaps.length, 1);
+});
+
+test('a correctable conflict preserves the question draft and permits a retry', async () => {
+  for (const code of [undefined, 'invalid_interaction_action', 'interaction_busy']) {
+    const p = await fixture({ responses: [json(409, { code, error: 'Please correct this answer.' }), json(204)] });
+    await p.type('An editable answer');
+    await p.submit();
+    assert.equal(p.card.dataset.pending, 'true');
+    assert.equal(p.questions[0].text.value, 'An editable answer');
+    assert.equal(p.fields.every(field => !field.disabled), true);
+    assert.equal(p.swaps.length, 0);
+    assert.equal(p.status.textContent, 'Please correct this answer.');
+    await p.submit();
+    assert.equal(p.calls.filter(call => call.method === 'POST').length, 2);
+  }
+});
+
+test('a saved decision awaiting delivery refreshes instead of re-enabling inputs', async () => {
+  const p = await fixture({ responses: [json(502, { code: 'interaction_delivery_pending' })] });
+  await p.choose();
+  await p.submit();
+  assert.equal(p.fields.every(field => field.disabled), true);
+  assert.match(p.status.textContent, /decision was saved/);
+  assert.equal(p.swaps.length, 1);
+});
+
+test('a recovery refresh keeps focus on a pending card without stealing chat focus', async () => {
+  for (const movedToChat of [false, true]) {
+    let p;
+    p = await fixture({ beforeSwap: async () => {
+      if (movedToChat) p.setFocus(p.byId('input'));
+    } });
+    p.questions[0].text.focus();
+    await p.event('exhibit_interaction', { pending: true, revision: 2 });
+    assert.equal(p.card.focused === true, !movedToChat);
+  }
 });
 
 test('a failed send cannot re-enable a form after the session ends', async () => {

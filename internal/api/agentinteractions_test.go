@@ -20,6 +20,8 @@ func TestAgentInteractionActionsUseTheRenderedRevision(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `data-revision="1"`)
 	for _, body := range []map[string]any{
 		{"action": "skip"},
+		{"revision": 1, "action": "skip", "secret": "private-input-must-not-be-a-question"},
+		{"revision": 1, "action": "skip", "trusted_origin": "https://api.example.com"},
 		{"revision": 1, "action": "approve"},
 		{"revision": 1, "action": "skip", "message": "incompatible"},
 		{"revision": 1, "action": "answer", "answers": []any{}},

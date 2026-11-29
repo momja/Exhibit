@@ -21,15 +21,17 @@ type Interaction struct {
 	Questions       *QuestionRequest `json:"questions,omitempty"`
 	resolving       bool
 	claim           uint64
+	ProposalID      string `json:"proposalId,omitempty"`
 }
 
 const (
-	InteractionQuestions = "questions"
-	InteractionPending   = "pending"
-	InteractionCompleted = "completed"
-	InteractionCancelled = "cancelled"
-	InteractionExpired   = "expired"
-	InteractionBlocked   = "blocked"
+	InteractionQuestions    = "questions"
+	InteractionAPIConnector = "api-connector"
+	InteractionPending      = "pending"
+	InteractionCompleted    = "completed"
+	InteractionCancelled    = "cancelled"
+	InteractionExpired      = "expired"
+	InteractionBlocked      = "blocked"
 )
 
 var (
