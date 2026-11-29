@@ -110,14 +110,19 @@ func paintedAuthHeader(title string) appHeaderView {
 type floatingHeaderView struct {
 	ID, Title, Created, SourceURL string
 	ReadOnly, CanShare            bool
-	RelayEnabled                  bool
-	ConnectionProtected           bool
-	Capability                    capabilityView
+	// Modify offers the owner the conversation that changes the artifact
+	// (Exh-64uv). False for a recipient — nothing behind the control is theirs
+	// — and false on an instance with no agent, which has no conversation to
+	// open and keeps the source editor's pencil instead.
+	Modify              bool
+	RelayEnabled        bool
+	ConnectionProtected bool
+	Capability          capabilityView
 }
 
-func artifactHeader(a *store.Artifact, readOnly, canShare bool) appHeaderView {
+func artifactHeader(a *store.Artifact, readOnly, canShare, modify bool) appHeaderView {
 	return appHeaderView{Floating: &floatingHeaderView{
 		ID: a.ID, Title: a.Title, Created: a.CreatedAt.Format("Jan 2, 2006 15:04"), SourceURL: a.SourceURL,
-		ReadOnly: readOnly, CanShare: canShare, Capability: newCapabilityView(a, !readOnly),
+		ReadOnly: readOnly, CanShare: canShare, Modify: modify, Capability: newCapabilityView(a, !readOnly),
 	}}
 }

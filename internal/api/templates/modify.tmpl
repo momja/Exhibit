@@ -1,0 +1,175 @@
+{{/* Modify mode (Exh-64uv): the owner's chrome for changing an artifact by
+     telling the agent about it (docs/designs/modify-mode.md).
+
+     Rendered only for the owner of an artifact on an instance with an agent
+     configured — detailPageData.Modify. detail.tmpl opens #modify-mode around
+     the artifact bar, the stage and the notices for that visitor, and includes
+     the rest of this file after them; components.tmpl renders the pill inside
+     the existing artifact bar.
+
+     Every hook another package binds to is listed in design §5, and the
+     behaviour lives in five modules: modify-shell.js (layout, intent, glow and
+     gesture, this package), modify-marks.js (pen and capture), modify-composer.js
+     (the request and its marks), modify-session.js (runs, transcript and
+     questions) and modify-outcome.js (progress, refresh and Undo). This file is
+     only markup, so the five can be wired in one place without any of them
+     owning the page's structure. */}}
+
+{{/* The pill that replaces the artifact bar's controls while Modify is open
+     (design §1). It lives inside #pip, which is what pip.js measures and what
+     the band follows, so the mode change costs no re-layout of the artifact.
+     Nothing here is hidden or shown by script: #modify-mode[data-intent] and the
+     stylesheet decide, so the pill cannot disagree with the root's state.
+
+     Send is a submit button for the composer by form association rather than by
+     a click handler: the composer owns native submit semantics (Enter sends,
+     Shift+Enter is a newline, nothing fires during IME composition), and a
+     button outside the form must not re-implement them. */}}
+{{define "modifyPill"}}<div id="modify-pill" class="modify-pill" role="group" aria-label="Modify controls">
+  <button type="button" class="modify-pill-btn" id="modify-done" aria-label="Done modifying" title="Done"><i class="ph ph-check" aria-hidden="true"></i><span class="modify-pill-label">Done</span></button>
+  <span class="modify-pill-sep" aria-hidden="true"></span>
+  <button type="button" class="modify-pill-btn" id="modify-pen-toggle" aria-pressed="false" aria-label="Pen" title="Pen"><i class="ph ph-pencil-simple-line" aria-hidden="true"></i></button>
+  <button type="button" class="modify-pill-btn" id="modify-type" aria-label="Type a change" title="Type a change" aria-controls="modify-compose" aria-expanded="false"><i class="ph ph-text-t" aria-hidden="true"></i></button>
+  {{/* Mic is not rendered as usable until the browser's speech recognition is
+       detected: hidden is inert, and a control that cannot listen must not look
+       as though it does. */}}
+  <button type="button" class="modify-pill-btn" id="modify-mic" aria-pressed="false" aria-label="Say a change" title="Say a change" hidden><i class="ph ph-microphone" aria-hidden="true"></i></button>
+  <button type="button" class="modify-pill-btn" id="modify-conversation-open" aria-label="Conversation" title="Conversation" aria-controls="modify-conversation" aria-expanded="false"><i class="ph ph-chat-circle-text" aria-hidden="true"></i><span class="modify-pill-label modify-pill-label-wide">Conversation</span></button>
+  <button type="button" class="modify-pill-btn" id="modify-pill-more" aria-label="More" title="More" aria-expanded="false" aria-controls="modify-pill-menu"><i class="ph ph-dots-three-vertical" aria-hidden="true"></i></button>
+  <button type="submit" form="modify-compose" class="modify-pill-btn modify-pill-send" id="modify-send" aria-label="Send" title="Send" disabled><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
+</div>
+{{/* The pill's overflow. Nothing here deletes silently: Undo mark removes the
+     mark it names, Clear asks nothing of the artifact and says so, and marks
+     themselves stay removable one at a time from their chips. */}}
+<div class="modify-pill-menu" id="modify-pill-menu" role="menu" aria-label="More modify actions" hidden>
+  <button type="button" role="menuitem" id="modify-undo-mark"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i> Undo mark</button>
+  <button type="button" role="menuitem" id="modify-clear-marks"><i class="ph ph-eraser" aria-hidden="true"></i> Clear marks</button>
+</div>{{end}}
+
+{{/* Layers over the live frame, inside #modify-stage: the edge glow (this
+     package), the ink (B) and the pen's capture surface (B). All three are
+     siblings of the iframe and never its parents, so no layout of the artifact
+     is disturbed by them and the frame keeps its node, its src and its browsing
+     context through every transition. */}}
+{{define "modifyStageLayers"}}<div id="modify-glow" class="modify-glow" aria-hidden="true"><canvas class="modify-glow-wide"></canvas><canvas class="modify-glow-mid"></canvas><canvas class="modify-glow-line"></canvas></div>
+<div id="modify-ink" class="modify-layer modify-ink" aria-hidden="true"></div>
+<div id="modify-pen" class="modify-layer modify-pen" aria-hidden="true"></div>{{end}}
+
+{{/* Progress and outcome, in the page's notice stack beside the existing
+     banners (design §2, "Progress and outcomes"). One status region for the
+     whole feature; the actions are persistent and only E reveals them. */}}
+{{define "modifyNotice"}}<div id="modify-notice" class="banner banner-info modify-notice" role="status" hidden>
+  <i class="ph ph-paint-brush-household" aria-hidden="true"></i>
+  <div class="banner-body"><span id="modify-status"></span></div>
+  <div class="modify-notice-actions">
+    <button type="button" class="banner-action" id="modify-view-changes" hidden>See what changed</button>
+    <button type="button" class="banner-action" id="modify-load-update" hidden>Load update</button>
+    <button type="button" class="banner-action" id="modify-undo" hidden>Undo</button>
+    <button type="button" class="modify-notice-dismiss" id="modify-dismiss" aria-label="Dismiss"><i class="ph ph-x" aria-hidden="true"></i></button>
+  </div>
+</div>{{end}}
+
+{{/* The conversation: a sheet that fills a phone and a dock on a wide screen
+     (design §1, "Desktop"). Its header carries the preview shelf, the reserved
+     space the scaled artifact is drawn into, so the thumbnail can never cover
+     the question, the transcript or the reply control.
+
+     The transcript is D's to fill, from the two templates below and the
+     assistant's existing one: text through textContent, and only the
+     authenticated server's Markdown through htmx. */}}
+{{define "modifyConversation"}}<section id="modify-conversation" class="modify-conversation" aria-labelledby="modify-conversation-heading">
+  <header class="modify-conversation-head">
+    <div class="modify-conversation-title">
+      <h2 id="modify-conversation-heading" tabindex="-1">Conversation</h2>
+      <p class="modify-conversation-sub">Exhibit changes <strong>{{.Title}}</strong> while you keep using it.</p>
+    </div>
+    {{/* The shelf reserves the thumbnail's space. The scaled stage is drawn over
+         it by the shell; the button is the host's way back and the only thing
+         in the shelf that is focusable. */}}
+    <div id="modify-preview-shelf" class="modify-preview-shelf">
+      <button type="button" id="modify-shelf-return" class="modify-shelf-return" aria-label="Back to artifact">Back to artifact</button>
+    </div>
+    <button type="button" id="modify-conversation-close" class="modify-conversation-close" aria-label="Close conversation" title="Close conversation" aria-controls="modify-conversation"><i class="ph ph-x" aria-hidden="true"></i></button>
+  </header>
+  <div class="modify-transcript">
+    <template id="agent-message-template">{{template "agentMessage" ""}}</template>
+    <template id="modify-user-message"><div class="modify-message modify-message-user" data-message-content></div></template>
+    <template id="modify-tool-message"><div class="modify-tool" data-message-content></div></template>
+    <div id="messages" class="modify-messages" role="log" aria-label="Conversation"></div>
+    <div id="question-load-error" role="status" hidden>Could not load the questions. <button type="button" id="question-retry">Try again</button></div>
+  </div>
+  <div class="modify-conversation-foot">
+    <form id="modify-reply" class="modify-reply" autocomplete="off">
+      <label class="sr-only" for="modify-reply-text">Reply to Exhibit</label>
+      <textarea id="modify-reply-text" rows="1" placeholder="Reply…"></textarea>
+      <button type="submit" class="btn" aria-label="Send reply" title="Send reply"><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-sec" id="modify-stop" aria-label="Stop" title="Stop" hidden><i class="ph ph-stop" aria-hidden="true"></i> Stop</button>
+    </form>
+    <a id="modify-workspace" class="modify-workspace" href="/agent?artifact={{.ID}}">Open agent workspace <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
+  </div>
+</section>{{end}}
+
+{{/* The conversation's handle, in the host's chrome at the bottom left, aligned
+     with the artifact bar and clear of the home indicator (design §1, "Phone
+     pull"). touch-action:none is set on this button alone — the outer screen
+     edge stays free for the system's own gestures, and nothing else on the page
+     claims a touch move. */}}
+{{define "modifyGrabber"}}<button type="button" id="modify-grabber" class="modify-grabber" aria-label="Open conversation" aria-controls="modify-conversation" aria-expanded="false" title="Open conversation"><i class="ph ph-caret-up" aria-hidden="true"></i></button>{{end}}
+
+{{/* The request and its marks (C owns the drafts). Native form semantics: Enter
+     sends, Shift+Enter is a newline and nothing fires during composition. The
+     mark chips are cloned from the one template, so a mark's note and its
+     removal control are the same markup every time. */}}
+{{define "modifyCompose"}}<form id="modify-compose" class="modify-compose" autocomplete="off" hidden>
+  <div id="modify-notes" class="modify-notes"></div>
+  <template id="modify-mark-chip"><div class="modify-chip">
+    <button type="button" class="modify-chip-label" data-mark-label aria-expanded="false"></button>
+    <textarea class="modify-chip-note" data-mark-note rows="2" aria-label="Note for this mark" placeholder="What should change here?"></textarea>
+    <button type="button" class="modify-chip-remove" data-mark-remove aria-label="Remove this mark"><i class="ph ph-x" aria-hidden="true"></i></button>
+  </div></template>
+  <label class="modify-request-label" for="modify-request">What should change?</label>
+  <textarea id="modify-request" class="modify-request" rows="3" placeholder="Describe the change — or just mark up the artifact"></textarea>
+  <p id="modify-draft-status" class="modify-draft-status"></p>
+  <p id="modify-voice-disclosure" class="modify-voice-disclosure" hidden>Speech is recognized by your browser, which may send the audio to its speech service. Typing always works.</p>
+</form>{{end}}
+
+{{/* The queued request's single slot, reachable from both the composer and the
+     conversation (D owns it). Rendered once, above the bar, so it is in the same
+     place whichever surface is showing. */}}
+{{define "modifyQueue"}}<div id="modify-queue" class="modify-queue" hidden>
+  <p class="modify-queue-text"><strong>Queued</strong> <span id="modify-queue-prompt"></span></p>
+  <p id="modify-queue-status" class="modify-queue-status"></p>
+  <div class="modify-queue-actions">
+    <button type="button" class="btn btn-sec" id="modify-queue-remove">Remove</button>
+    <button type="button" class="btn btn-sec" id="modify-queue-restore" hidden>Restore to draft</button>
+    <button type="button" class="btn" id="modify-queue-send" hidden>Send queued change</button>
+  </div>
+</div>{{end}}
+
+{{/* Restoring a version replaces code and saved data (design §2, "Undo"). E
+     opens this through the shared modal controller and owns what the two
+     buttons do; the words say what the server will do. */}}
+{{define "modifyUndoDialog"}}<dialog id="modify-undo-dialog" class="modal-dialog" aria-labelledby="modify-undo-title" data-controller="modal">
+  <h2 id="modify-undo-title">Restore this version?</h2>
+  <p>This restores code and saved data to v<span id="modify-undo-seq"></span> and may discard data saved since that version.</p>
+  <p id="modify-undo-status" class="modify-undo-status"></p>
+  <div class="modal-actions">
+    <span class="spacer"></span>
+    <button type="button" class="btn btn-sec" data-modal-dismiss>Cancel</button>
+    <button type="button" class="btn" id="modify-undo-confirm">Restore v<span id="modify-undo-confirm-seq"></span></button>
+  </div>
+</dialog>{{end}}
+
+{{/* Everything Modify adds below the notices. The pill and the stage layers are
+     rendered elsewhere (inside the bar and inside the stage) because they belong
+     to those boxes; these are the pieces that float over the page. */}}
+{{define "modifyShell"}}{{template "modifyGrabber" .}}
+{{template "modifyConversation" .}}
+{{/* The queue sits above the composer, both above the bar: two rows of one
+     draft area, so a queued request is beside the box that would send the next
+     one rather than floating somewhere else on the page. */}}
+<div id="modify-draft" class="modify-draft">
+{{template "modifyQueue" .}}
+{{template "modifyCompose" .}}
+</div>
+{{template "modifyUndoDialog" .}}{{end}}

@@ -319,7 +319,12 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "connection protection", err)
 		return
 	}
-	page, err := renderDetailPage(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailNetworkPolicy{policy, protected})
+	// Modify needs an agent: without one there is no conversation to open, and
+	// the bar keeps the source editor's pencil (Exh-64uv). Ownership is decided
+	// again, with every other owner-only control, inside renderDetailPage.
+	page, err := renderDetailPage(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailNetworkPolicy{
+		Token: policy, Protected: protected, Modify: ro.cfg.Agent != nil,
+	})
 	if err != nil {
 		serverError(w, r, "gallery detail render", err)
 		return
@@ -1103,15 +1108,25 @@ type detailPageData struct {
 	Header appHeaderView
 	// Favicon is a data: URI (base64 SVG); typed template.URL because
 	// html/template rejects the data: scheme in URL contexts by default.
-	Favicon         template.URL
-	ID              string
-	Title           string
+	Favicon template.URL
+	ID      string
+	Title   string
+	// VersionSeq is the artifact's head sequence at render time, which the
+	// Modify shell writes to #modify-mode as data-version-seq (Exh-64uv): the
+	// baseline a mark or a request is admitted against before any send re-reads
+	// the head.
+	VersionSeq      int
 	FrameURL        string
 	ArtifactChannel string
 	OpenURL         string
 	SourceURL       string
 	SourceRevision  string
 	Capability      capabilityView
+	// Modify is whether this page renders the owner's Modify chrome
+	// (Exh-64uv): the pill, the conversation, the composer and the glow. False
+	// for a recipient and on an instance with no agent, where every one of
+	// those controls would lead to a request the server refuses.
+	Modify bool
 	// ViewerPreference scopes browser preferences to the visitor, including on
 	// shared artifacts. It grants no artifact authority and contains no token.
 	ViewerPreference string
@@ -1144,6 +1159,15 @@ type detailPageData struct {
 type detailNetworkPolicy struct {
 	Token     string
 	Protected bool
+	// Modify is whether the instance this page was rendered by can run an agent
+	// (Exh-64uv): without one there is no conversation, so the owner keeps the
+	// source editor's pencil. It is not a network fact, and it lives in this
+	// option struct for one reason: this struct is the only per-render
+	// information renderDetailPage takes, and adding a field leaves every
+	// existing caller compiling where a new parameter would not. Ownership is
+	// deliberately NOT part of it — renderDetailPage narrows by
+	// creds.ReadOnly, the one flag every owner-only control here hangs off.
+	Modify bool
 }
 
 // renderDetailPage builds the viewer page for whoever this request is.
@@ -1165,7 +1189,10 @@ func renderDetailPage(a *store.Artifact, urls renderURLs, creds pageCredentials,
 	if urls.anonymous {
 		viewerPreference = "anonymous"
 	}
-	header := artifactHeader(a, creds.ReadOnly, share != nil)
+	// Modify is the owner's own chrome: a grant is read access to somebody
+	// else's tool, so a recipient gets none of it whatever the instance runs.
+	modify := policy.Modify && !creds.ReadOnly
+	header := artifactHeader(a, creds.ReadOnly, share != nil, modify)
 	header.Floating.RelayEnabled = creds.RelayEnabled
 	header.Floating.ConnectionProtected = policy.Protected
 	return renderPage("detail", detailPageData{
@@ -1177,6 +1204,8 @@ func renderDetailPage(a *store.Artifact, urls renderURLs, creds pageCredentials,
 		PublicNavigation:    (urls.anonymous || urls.navigationWithoutCredential) && !policy.Protected,
 		ID:                  a.ID,
 		Title:               a.Title,
+		VersionSeq:          a.VersionSeq,
+		Modify:              modify,
 		FrameURL:            urls.artifact(a.ID),
 		ArtifactChannel:     urls.artifactChannel(a.ID),
 		OpenURL:             openURL(a.ID),

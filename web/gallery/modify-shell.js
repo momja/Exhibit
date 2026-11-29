@@ -1,0 +1,909 @@
+/* Modify mode's shell (Exh-64uv): intent, surface, the edge light, the phone's
+ * pull gesture and the layout of the live frame.
+ *
+ * The artifact page in Use is one full-window frame and a bar. Modify turns the
+ * same frame into the thing being changed: it draws the Siri-style edge light,
+ * swaps the bar's controls for the pill, and lets the conversation take the
+ * screen (a sheet on a phone, a dock on a wide window) without ever moving,
+ * re-parenting or reloading the frame. That last rule is the whole point of the
+ * module's shape: every transition is a transform on the stage, so the artifact
+ * keeps its browsing context — its scroll position, its half-typed input, its
+ * running JavaScript — from one end of a change to the other.
+ *
+ * Four feature modules are injected, each owning one job (design §5):
+ *   marks    B — the pen, capture and ink
+ *   composer C — the request, its marks' notes and dictation
+ *   session  D — runs, the transcript, questions and the queue
+ *   outcome  E — progress, version checks, refresh and Undo
+ * Nothing here reaches into the artifact's document, issues a session request or
+ * reloads a preview: a layout transition is a transform and nothing else.
+ *
+ * The wiring module (modify-services.js) is what connects them, because each
+ * wants a callback that points back at this shell — see attachServices.
+ */
+
+// 760px is where a dock is worth more than the space it takes: below it the
+// conversation is a sheet, even with a mouse attached (design §1).
+const DOCK_MIN_WIDTH_PX = 760;
+// The bench of light around the artifact on a wide screen, in CSS pixels.
+const BENCH_INSET_PX = 12;
+// The scaled preview's ceiling, and the gap it keeps from the shelf's edges.
+const PREVIEW_MAX_WIDTH_PX = 168;
+const PREVIEW_MAX_HEIGHT_PX = 120;
+const PREVIEW_GAP_PX = 12;
+
+// The phone pull (design §1, "Phone pull"). One set of thresholds, named so a
+// device test can argue with a number rather than a literal.
+const PULL_SLOP_PX = 10;          // travel before the gesture decides what it is
+const PULL_UP_RATIO = 1.35;       // upward travel per unit of sideways travel
+const PULL_COMMIT_PX = 96;        // a deliberate pull this far opens the surface
+const PULL_FLICK_MIN_PX = 36;     // ...or this far, if it was fast
+const PULL_FLICK_VELOCITY = 0.55; // px per ms upward, over the final window
+const PULL_VELOCITY_WINDOW_MS = 80;
+const CLICK_SUPPRESSION_MS = 400;
+
+// The entrance (design §1): light rises from the bottom edge, meets at the top
+// over roughly 450ms, and its swell settles shortly after.
+const REVEAL_MS = 450;
+const SETTLE_MS = 900;
+const PULSE_MS = 600;
+
+export function connectModifyShell({ root, services: initialServices = null }) {
+  let services = initialServices || {};
+  const state = { intent: 'use', surface: 'artifact', run: 'idle', pen: 'off' };
+
+  const listeners = [];
+  function listen(target, type, handler, options) {
+    if (!target?.addEventListener) return;
+    target.addEventListener(type, handler, options);
+    listeners.push(() => target.removeEventListener(type, handler, options));
+  }
+  const byId = (id) => root.querySelector?.(id) || null;
+  const viewport = () => ({ width: window.innerWidth || 0, height: window.innerHeight || 0 });
+  const clock = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+  const stampOf = (event) => (Number.isFinite(event?.timeStamp) ? event.timeStamp : Date.now());
+  const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+  const lerp = (from, to, progress) => from + (to - from) * progress;
+  const round = (value) => Math.round(value * 100) / 100;
+
+  const elements = {
+    stage: byId('#modify-stage'),
+    shelf: byId('#modify-preview-shelf'),
+    conversation: byId('#modify-conversation'),
+    conversationHeading: byId('#modify-conversation-heading'),
+    conversationOpen: byId('#modify-conversation-open'),
+    conversationClose: byId('#modify-conversation-close'),
+    shelfReturn: byId('#modify-shelf-return'),
+    grabber: byId('#modify-grabber'),
+    pillMenu: byId('#modify-pill-menu'),
+    pillMore: byId('#modify-pill-more'),
+    done: byId('#modify-done'),
+    penToggle: byId('#modify-pen-toggle'),
+    type: byId('#modify-type'),
+    composer: byId('#modify-compose'),
+    request: byId('#modify-request'),
+    undoMark: byId('#modify-undo-mark'),
+    clearMarks: byId('#modify-clear-marks'),
+    enterTriggers: Array.from(root.querySelectorAll?.('[data-modify-enter]') || []),
+    questionLoadError: byId('#question-load-error'),
+    questionRetry: byId('#question-retry')
+  };
+
+  function focus(target) {
+    target?.focus?.({ preventScroll: true });
+  }
+
+  // -------------------------------------------------------------- the state
+  //
+  // Three independent values (design §1) written to the root's data attributes,
+  // which is what the stylesheet keys off. Only this module writes them.
+  function applyState() {
+    root.dataset.intent = state.intent;
+    root.dataset.surface = state.surface;
+    root.dataset.run = state.run;
+    root.dataset.pen = state.pen;
+    lockBar(state.intent === 'modify' || state.surface === 'conversation');
+    layout();
+    applyServices();
+  }
+
+  function applyServices() {
+    // Capture is armed only for Modify, on the artifact, with the pen down: a
+    // tap in a tool has to stay a tap, and the conversation covers the frame.
+    const capturing = state.intent === 'modify' && state.surface === 'artifact' && state.pen === 'on';
+    services.marks?.setEnabled?.(capturing);
+    services.marks?.setVisible?.(state.intent === 'modify' && state.surface === 'artifact');
+    services.composer?.setLayout?.({ intent: state.intent, surface: state.surface, pen: state.pen });
+    forwardMarks();
+  }
+
+  // B emits snapshots through its own onChange, which the wiring module may
+  // point at composer.setMarks directly. These life-cycle forwards are what
+  // keeps the composer right even when it does not, and setMarks on the handle
+  // is where a wiring module can route B's callback instead.
+  function forwardMarks() {
+    const snapshot = services.marks?.getState?.();
+    if (snapshot) services.composer?.setMarks?.(snapshot);
+  }
+
+  // While Modify (or the conversation) owns the page, pip.js holds the bar's
+  // reservation and compaction still: the pill is a different control set in
+  // the same place, and re-measuring would resize the artifact under the
+  // person's hands mid-mark.
+  let barLocked = false;
+  function lockBar(locked) {
+    if (locked === barLocked) return;
+    barLocked = locked;
+    document.dispatchEvent(new CustomEvent('exhibit:modify-bar-lock', { detail: { locked } }));
+  }
+
+  // ------------------------------------------------------------- the layout
+  //
+  // A box is where the artifact is *drawn*: {x, y, width, height} in viewport
+  // pixels. The stage's layout size never changes, so no resize handler inside
+  // the artifact fires and its logical viewport stays what it was.
+  function stageSize() {
+    const stage = elements.stage;
+    const size = viewport();
+    return {
+      width: stage?.offsetWidth || size.width || 1,
+      height: stage?.offsetHeight || size.height || 1
+    };
+  }
+
+  function fitInto(space, size) {
+    const scale = Math.min(space.width / size.width, space.height / size.height);
+    const width = size.width * scale;
+    const height = size.height * scale;
+    return {
+      x: space.x + (space.width - width) / 2,
+      y: space.y + (space.height - height) / 2,
+      width,
+      height
+    };
+  }
+
+  // Phone PiP: the shelf's reserved space, so the thumbnail can never cover the
+  // question, the transcript or the reply control.
+  function previewSpace() {
+    const size = viewport();
+    const rect = elements.shelf?.getBoundingClientRect?.();
+    const box = rect && rect.width > 0
+      ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
+      : {
+          x: Math.max(0, size.width - PREVIEW_MAX_WIDTH_PX - 2 * PREVIEW_GAP_PX),
+          y: 0,
+          width: PREVIEW_MAX_WIDTH_PX + 2 * PREVIEW_GAP_PX,
+          height: PREVIEW_MAX_HEIGHT_PX + 2 * PREVIEW_GAP_PX
+        };
+    return {
+      x: box.x + PREVIEW_GAP_PX,
+      y: box.y + PREVIEW_GAP_PX,
+      width: Math.max(1, Math.min(box.width, PREVIEW_MAX_WIDTH_PX + 2 * PREVIEW_GAP_PX) - 2 * PREVIEW_GAP_PX),
+      height: Math.max(1, Math.min(box.height, PREVIEW_MAX_HEIGHT_PX + 2 * PREVIEW_GAP_PX) - 2 * PREVIEW_GAP_PX)
+    };
+  }
+
+  // Desktop: the dock takes its width from the right, and the artifact is scaled
+  // to what is left rather than reflowed — continuity over legibility, with the
+  // full size one click away.
+  function dockSpace() {
+    const size = viewport();
+    const dockWidth = Math.round(clamp(size.width * 0.32, 320, 440));
+    return { x: 0, y: 0, width: Math.max(1, size.width - dockWidth), height: size.height };
+  }
+
+  // Where the artifact is drawn on the conversation surface: the dock's
+  // remainder on a wide window, the header shelf on a phone.
+  function conversationBox(size) {
+    return viewport().width >= DOCK_MIN_WIDTH_PX ? fitInto(dockSpace(), size) : fitInto(previewSpace(), size);
+  }
+
+  // The shelf cannot be measured while the conversation is display:none, and a
+  // pull needs its target before the surface opens. Showing the (still
+  // invisible) sheet for the length of one measurement is the honest way to
+  // learn it: no layout of the artifact is involved, only the host chrome's.
+  function measurableConversationBox(size) {
+    if (state.surface === 'conversation' || !elements.conversation) return conversationBox(size);
+    root.classList?.add('modify-measuring');
+    const box = conversationBox(size);
+    root.classList?.remove('modify-measuring');
+    return box;
+  }
+
+  function artifactBox(size) {
+    const wide = viewport().width >= DOCK_MIN_WIDTH_PX;
+    if (state.surface === 'conversation') {
+      return conversationBox(size);
+    }
+    if (wide && state.intent === 'modify') {
+      const { width, height } = size;
+      return fitInto({
+        x: BENCH_INSET_PX,
+        y: BENCH_INSET_PX,
+        width: Math.max(1, width - 2 * BENCH_INSET_PX),
+        height: Math.max(1, height - 2 * BENCH_INSET_PX)
+      }, size);
+    }
+    return { x: 0, y: 0, width: size.width, height: size.height };
+  }
+
+  function isThumbnail() {
+    return state.surface === 'conversation' && viewport().width < DOCK_MIN_WIDTH_PX;
+  }
+
+  function drawStage(box, size) {
+    const stage = elements.stage;
+    if (!stage) return;
+    const scale = size.width > 0 ? box.width / size.width : 1;
+    const identity = Math.abs(scale - 1) < 0.001 && Math.abs(box.x) < 0.5 && Math.abs(box.y) < 0.5;
+    if (stage.style) {
+      stage.style.transformOrigin = '0 0';
+      stage.style.transform = identity ? '' : `translate(${round(box.x)}px, ${round(box.y)}px) scale(${scale.toFixed(4)})`;
+    }
+    // The thumbnail is a picture of the artifact, not a second copy of it: it is
+    // out of the tab order and inert, and the shelf's own button is the way back.
+    setInert(stage, isThumbnail());
+    stage.classList?.toggle('modify-thumbnail', isThumbnail());
+  }
+
+  function setInert(element, inert) {
+    if (inert) element.setAttribute('inert', '');
+    else element.removeAttribute('inert');
+  }
+
+  function layout() {
+    if (!elements.stage) return;
+    const size = stageSize();
+    drawStage(artifactBox(size), size);
+    glow.measure(size);
+  }
+
+  // --------------------------------------------------------------- the glow
+  //
+  // The Siri-style edge light, ported from the design prototype: a rounded
+  // stroke drawn three times — a wide bloom, a glow and a crisp line — each a
+  // conic gradient whose stops wander while its brightness travels, at a
+  // different speed per layer, so colour flows rather than spins. It enters
+  // from the bottom edge up both sides to meet at the top, swells, and settles.
+  //
+  // Under prefers-reduced-motion, and where a canvas is unavailable, the light
+  // is a static edge drawn by the stylesheet instead: motion supplements the
+  // words and controls, it is never the only way to know what happened.
+  const glow = createEdgeGlow();
+
+  function createEdgeGlow() {
+    const container = byId('#modify-glow');
+    const names = ['wide', 'mid', 'line'];
+    const canvases = names.map((name) => container?.querySelector?.('.modify-glow-' + name) || null);
+    const contexts = canvases.map((canvas) => {
+      try { return canvas?.getContext?.('2d') || null; } catch { return null; }
+    });
+    const reduced = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+    const draws = !reduced && contexts.every(Boolean) && typeof window.requestAnimationFrame === 'function' && typeof contexts[0].createConicGradient === 'function';
+    if (!draws) container?.classList?.add('modify-glow-static');
+
+    // Pastels wash out over an artifact; the same hues, deeper.
+    const palette = ['150,90,240', '236,110,200', '96,120,255', '255,72,110', '255,150,64', '170,96,255'];
+    const layers = [
+      { width: 24, alpha: 0.85, speed: 0.05, phase: 0 },
+      { width: 10, alpha: 0.9, speed: -0.035, phase: 2.1 },
+      { width: 2.6, alpha: 1, speed: 0.025, phase: 4.2 }
+    ];
+    let lit = false;
+    let working = false;
+    let hidden = false;
+    let enteredAt = 0;
+    let pulsedAt = 0;
+    let frame = 0;
+
+    function measure(size = stageSize()) {
+      if (!draws || !size.width) return;
+      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      canvases.forEach((canvas) => {
+        canvas.width = Math.round(size.width * ratio);
+        canvas.height = Math.round(size.height * ratio);
+      });
+      contexts.forEach((context) => context.setTransform?.(ratio, 0, 0, ratio, 0, 0));
+    }
+
+    // From the bottom centre outwards, leftward first or rightward first, so the
+    // light grows up both sides and meets at the top.
+    function perimeter(context, width, height, radius, leftFirst) {
+      const centre = width / 2;
+      const bottom = height;
+      context.beginPath();
+      context.moveTo(centre, bottom);
+      if (leftFirst) {
+        context.lineTo(radius, bottom);
+        context.arcTo(0, bottom, 0, bottom - radius, radius);
+        context.lineTo(0, radius);
+        context.arcTo(0, 0, radius, 0, radius);
+        context.lineTo(width - radius, 0);
+        context.arcTo(width, 0, width, radius, radius);
+        context.lineTo(width, bottom - radius);
+        context.arcTo(width, bottom, width - radius, bottom, radius);
+      } else {
+        context.lineTo(width - radius, bottom);
+        context.arcTo(width, bottom, width, bottom - radius, radius);
+        context.lineTo(width, radius);
+        context.arcTo(width, 0, width - radius, 0, radius);
+        context.lineTo(radius, 0);
+        context.arcTo(0, 0, 0, radius, radius);
+        context.lineTo(0, bottom - radius);
+        context.arcTo(0, bottom, radius, bottom, radius);
+      }
+      context.lineTo(centre, bottom);
+    }
+
+    function draw(now) {
+      const size = stageSize();
+      const radius = Math.min(28, Math.max(8, size.height / 8));
+      const perimeterLength = 2 * (size.width + size.height) - 8 * radius + 2 * Math.PI * radius;
+      const elapsed = enteredAt ? now - enteredAt : SETTLE_MS;
+      const reveal = 1 - Math.pow(1 - clamp(elapsed / REVEAL_MS, 0, 1), 3);
+      // A capture's pulse is the same swell the entrance uses, briefly, so a
+      // mark registers in the light as well as in the ink.
+      const pulse = Math.max(0, 1 - (now - pulsedAt) / PULSE_MS);
+      const swell = 1 + 0.55 * Math.max(0, 1 - elapsed / SETTLE_MS) + 0.5 * pulse + (working ? 0.4 : 0);
+      const flow = 1 + (working ? 1.6 : 0);
+      layers.forEach((layer, index) => {
+        const context = contexts[index];
+        if (!context) return;
+        context.clearRect(0, 0, size.width, size.height);
+        const gradient = context.createConicGradient(
+          (now / 1000) * layer.speed * flow * Math.PI * 2 + layer.phase,
+          size.width / 2,
+          size.height / 2
+        );
+        const stops = palette.length;
+        for (let stop = 0; stop <= stops; stop++) {
+          const jitter = stop > 0 && stop < stops ? (0.35 / stops) * Math.sin((now / 1000) * (0.5 + 0.13 * stop) * flow + stop * 1.9 + index) : 0;
+          const alpha = 0.5 + 0.5 * Math.sin((now / 1000) * 0.8 * flow + stop * 1.7 + index * 1.3);
+          gradient.addColorStop(clamp(stop / stops + jitter, 0, 1), `rgba(${palette[stop % stops]},${alpha.toFixed(3)})`);
+        }
+        context.strokeStyle = gradient;
+        context.globalAlpha = layer.alpha;
+        context.lineCap = 'round';
+        context.lineJoin = 'round';
+        context.lineWidth = layer.width * swell * (1 + 0.12 * Math.sin((now / 1000) * 1.4 * flow + index * 2));
+        if (reveal < 1) {
+          context.setLineDash([Math.max(0.1, (reveal * perimeterLength) / 2), perimeterLength]);
+          perimeter(context, size.width, size.height, radius, true);
+          context.stroke();
+          perimeter(context, size.width, size.height, radius, false);
+          context.stroke();
+          context.setLineDash([]);
+        } else {
+          perimeter(context, size.width, size.height, radius, true);
+          context.stroke();
+        }
+      });
+    }
+
+    function clear() {
+      const size = stageSize();
+      contexts.forEach((context) => context?.clearRect?.(0, 0, size.width, size.height));
+    }
+
+    function tick(now) {
+      frame = 0;
+      draw(now);
+      // The entrance animates; after it the light is a quiet, still glow until
+      // something is actually happening. A hidden page animates nothing.
+      const pulsing = pulsedAt && now - pulsedAt < PULSE_MS;
+      if (lit && !hidden && (working || pulsing || (enteredAt && now - enteredAt < SETTLE_MS))) {
+        frame = window.requestAnimationFrame(tick);
+      }
+    }
+
+    function schedule() {
+      if (!draws || frame || !lit || hidden) return;
+      frame = window.requestAnimationFrame(tick);
+    }
+
+    return {
+      measure,
+      enter() {
+        lit = true;
+        enteredAt = clock();
+        measure();
+        schedule();
+      },
+      exit() {
+        lit = false;
+        enteredAt = 0;
+        if (frame) window.cancelAnimationFrame?.(frame);
+        frame = 0;
+        clear();
+      },
+      setWorking(next) {
+        if (next === working) return;
+        working = next;
+        schedule();
+      },
+      pulse() {
+        if (!draws || !lit || hidden) return;
+        pulsedAt = clock();
+        schedule();
+      },
+      setHidden(next) {
+        hidden = next;
+        if (hidden) {
+          if (frame) window.cancelAnimationFrame?.(frame);
+          frame = 0;
+        } else {
+          schedule();
+        }
+      }
+    };
+  }
+
+  // ---------------------------------------------------------------- intent
+  let returnFocus = null;
+
+  function enterModify({ focusTarget = 'done' } = {}) {
+    if (state.intent === 'modify') return;
+    const active = document.activeElement;
+    returnFocus = active && active !== document.body ? active : null;
+    state.intent = 'modify';
+    applyState();
+    glow.enter();
+    // One bounded preparation, coalesced with the first mark, draft or Send.
+    services.session?.prepare?.();
+    focus(focusTarget === 'done' ? elements.done : focusTarget);
+  }
+
+  function exitModify() {
+    if (state.intent !== 'modify' && state.surface !== 'conversation') return;
+    state.intent = 'use';
+    state.pen = 'off';
+    syncPenPressed();
+    setPillMenuOpen(false);
+    setComposerOpen(false);
+    if (state.surface === 'conversation') {
+      state.surface = 'artifact';
+      forcedByAgent = false;
+      syncSurfaceExpanded();
+    }
+    applyState();
+    glow.exit();
+    const target = returnFocus?.isConnected === false ? null : returnFocus;
+    returnFocus = null;
+    focus(target || elements.enterTriggers[0] || elements.grabber);
+  }
+
+  function setPen(enabled) {
+    const next = enabled && state.intent === 'modify' && state.surface === 'artifact' ? 'on' : 'off';
+    if (next === state.pen) return;
+    state.pen = next;
+    syncPenPressed();
+    applyState();
+  }
+
+  function syncPenPressed() {
+    elements.penToggle?.setAttribute('aria-pressed', String(state.pen === 'on'));
+  }
+
+  // --------------------------------------------------------------- surface
+  //
+  // Opening and closing the conversation never navigates and never touches the
+  // frame's node: the stage is drawn into the shelf or the dock's remainder, and
+  // the frame goes on running where it is.
+  let forcedByAgent = false;
+
+  function openConversation({ source = 'manual', focusTarget = null } = {}) {
+    if (!elements.conversation) return;
+    if (state.surface === 'conversation') {
+      focus(focusTarget);
+      return;
+    }
+    forcedByAgent = source === 'question';
+    state.surface = 'conversation';
+    setPillMenuOpen(false);
+    applyState();
+    syncSurfaceExpanded();
+    focus(focusTarget || elements.conversationHeading || elements.conversationClose);
+  }
+
+  function closeConversation({ restoreFocus = true } = {}) {
+    if (state.surface !== 'conversation') return;
+    state.surface = 'artifact';
+    forcedByAgent = false;
+    applyState();
+    syncSurfaceExpanded();
+    if (restoreFocus) focus(state.intent === 'modify' ? elements.grabber : returnFocus || elements.grabber || elements.enterTriggers[0]);
+  }
+
+  function syncSurfaceExpanded() {
+    const open = state.surface === 'conversation';
+    for (const control of [elements.conversationOpen, elements.grabber]) {
+      control?.setAttribute('aria-expanded', String(open));
+    }
+  }
+
+  // ------------------------------------------------------------- composer
+  function setComposerOpen(open) {
+    if (!elements.composer) return;
+    elements.composer.hidden = !open;
+    elements.type?.setAttribute('aria-expanded', String(open));
+  }
+
+  function toggleComposer() {
+    const open = !elements.composer || elements.composer.hidden;
+    setComposerOpen(open);
+    if (open) focus(elements.request);
+  }
+
+  // ----------------------------------------------------------- pill menu
+  function setPillMenuOpen(open) {
+    if (!elements.pillMenu) return;
+    const wasOpen = !elements.pillMenu.hidden;
+    elements.pillMenu.hidden = !open;
+    elements.pillMore?.setAttribute('aria-expanded', String(open));
+    if (open && !wasOpen) focus(elements.pillMenu.querySelector?.('button'));
+  }
+
+  // ------------------------------------------------------------ the pull
+  //
+  // One pointer, a slop, and a decision: upward and steep enough wins, anything
+  // else cancels. The stage interpolates between the full artifact and the
+  // shelf on every move, and the release either commits (distance or a flick)
+  // or springs back.
+  let pull = null;
+  let suppressClickUntil = 0;
+
+  function cancelPull() {
+    if (!pull) return;
+    const released = pull;
+    pull = null;
+    root.classList?.remove('modify-pulling');
+    releaseCapture(released.id);
+    layout();
+  }
+
+  function capturePull() {
+    try { elements.grabber?.setPointerCapture?.(pull.id); } catch { /* the pointer is already gone */ }
+    pull.captured = true;
+  }
+
+  function releaseCapture(id) {
+    try { elements.grabber?.releasePointerCapture?.(id); } catch { /* never captured */ }
+  }
+
+  function pullLayout(progress) {
+    const size = pull.size;
+    const from = pull.from;
+    const to = pull.to;
+    drawStage({
+      x: lerp(from.x, to.x, progress),
+      y: lerp(from.y, to.y, progress),
+      width: lerp(from.width, to.width, progress),
+      height: lerp(from.height, to.height, progress)
+    }, size);
+  }
+
+  // Upward velocity over the final window before release, in px/ms.
+  function releaseVelocity(gesture) {
+    const samples = gesture.samples;
+    const last = samples[samples.length - 1];
+    const since = last.at - PULL_VELOCITY_WINDOW_MS;
+    let first = samples[0];
+    for (const sample of samples) if (sample.at >= since) { first = sample; break; }
+    const elapsed = last.at - first.at;
+    if (elapsed <= 0) return 0;
+    return (first.y - last.y) / elapsed;
+  }
+
+  function startPull(event) {
+    // A second finger abandons the gesture rather than fighting over it.
+    if (pull) {
+      if (event.pointerId !== pull.id) cancelPull();
+      return;
+    }
+    if (event.button > 0 || state.surface === 'conversation' || openDialog()) return;
+    // With the pill's menu open, the first press outside it only dismisses it.
+    if (elements.pillMenu && !elements.pillMenu.hidden) {
+      setPillMenuOpen(false);
+      return;
+    }
+    pull = {
+      id: event.pointerId,
+      x0: event.clientX,
+      y0: event.clientY,
+      phase: 'undecided',
+      captured: false,
+      samples: [{ at: stampOf(event), y: event.clientY }]
+    };
+  }
+
+  function movePull(event) {
+    if (!pull || event.pointerId !== pull.id) return;
+    const dx = event.clientX - pull.x0;
+    const dy = event.clientY - pull.y0;
+    pull.samples.push({ at: stampOf(event), y: event.clientY });
+    if (pull.samples.length > 16) pull.samples.shift();
+
+    if (pull.phase === 'undecided') {
+      if (Math.hypot(dx, dy) < PULL_SLOP_PX) return;
+      const upward = -dy;
+      if (upward <= 0 || upward < PULL_UP_RATIO * Math.abs(dx)) {
+        // Sideways, downward or diagonal: the artifact's own scrolling and the
+        // system's back gesture are not ours to take.
+        cancelPull();
+        return;
+      }
+      pull.phase = 'pulling';
+      capturePull();
+      const size = stageSize();
+      pull.size = size;
+      pull.from = { x: 0, y: 0, width: size.width, height: size.height };
+      pull.to = measurableConversationBox(size);
+      root.classList?.add('modify-pulling');
+    }
+
+    if (pull.phase !== 'pulling') return;
+    event.preventDefault?.();
+    pullLayout(clamp(-dy / PULL_COMMIT_PX, 0, 1));
+  }
+
+  function endPull(event) {
+    if (!pull || event.pointerId !== pull.id) return;
+    const gesture = pull;
+    pull = null;
+    root.classList?.remove('modify-pulling');
+    releaseCapture(gesture.id);
+
+    if (gesture.phase !== 'pulling') {
+      // A press that never became a pull is a tap, and the click that follows
+      // opens the conversation as it always does.
+      layout();
+      return;
+    }
+
+    const last = gesture.samples[gesture.samples.length - 1];
+    const distance = -((Number.isFinite(event.clientY) ? event.clientY : last.y) - gesture.y0);
+    const velocity = releaseVelocity(gesture);
+    // A drag is not a click, whatever the browser decides to synthesise.
+    suppressClickUntil = Date.now() + CLICK_SUPPRESSION_MS;
+    if (distance >= PULL_COMMIT_PX || (distance >= PULL_FLICK_MIN_PX && velocity >= PULL_FLICK_VELOCITY)) {
+      openConversation({ source: 'pull' });
+    } else {
+      layout();
+    }
+  }
+
+  function openDialog() {
+    return document.querySelector?.('dialog[open]') || null;
+  }
+
+  // -------------------------------------------------------------- run state
+  //
+  // D's onRun is the one source of this: the shell owns the layout and the
+  // light, and passes the state on to C and E unchanged.
+  function setRun(next = {}) {
+    const phase = next.phase || 'idle';
+    state.run = phase;
+    root.dataset.run = phase;
+    glow.setWorking(phase === 'working' || phase === 'sending' || phase === 'asking');
+    services.composer?.setRun?.({ phase, queued: next.queued, pending: next.pending });
+    services.outcome?.setRun?.(next);
+    if (phase === 'asking') forceConversationForQuestion();
+    else if (forcedByAgent) releaseForcedConversation();
+  }
+
+  // The agent needs an answer: the surface opens itself, the gesture in flight
+  // is abandoned, and no field keeps the keyboard up over the question.
+  function forceConversationForQuestion() {
+    if (state.surface === 'conversation') return;
+    cancelPull();
+    setPillMenuOpen(false);
+    setComposerOpen(false);
+    openConversation({ source: 'question' });
+  }
+
+  // Only a surface the agent opened closes itself again. A conversation the
+  // person opened is theirs to keep.
+  function releaseForcedConversation() {
+    forcedByAgent = false;
+    closeConversation();
+  }
+
+  // Called by D once the question's form (or its retry control) has mounted.
+  function questionReady(request = {}) {
+    if (state.surface !== 'conversation') return;
+    const dialog = openDialog();
+    if (dialog) {
+      // A native permission modal is on top: it keeps the focus it has, and the
+      // question is focused when it closes.
+      const once = () => {
+        dialog.removeEventListener?.('close', once);
+        focusQuestion(request);
+      };
+      dialog.addEventListener?.('close', once);
+      return;
+    }
+    focusQuestion(request);
+  }
+
+  function focusQuestion(request) {
+    const asked = typeof request.focusTarget === 'string'
+      ? document.getElementById?.(request.focusTarget)
+      : request.focusTarget;
+    if (asked) { focus(asked); return; }
+    // A form that failed to load offers its retry control instead; with neither,
+    // the conversation's heading announces what the surface is for.
+    const failed = elements.questionLoadError && !elements.questionLoadError.hidden;
+    focus(failed ? elements.questionRetry : elements.conversationHeading);
+  }
+
+  function setMarks(snapshot) {
+    services.composer?.setMarks?.(snapshot);
+  }
+
+  // -------------------------------------------------------------- wire up
+  for (const trigger of elements.enterTriggers) {
+    listen(trigger, 'click', (event) => {
+      // Same-page activation is ours; a modified click keeps the browser's own
+      // behaviour, so the anchor's href still opens the page in another tab,
+      // query and all.
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault?.();
+      enterModify();
+    });
+  }
+  listen(elements.done, 'click', () => exitModify());
+  listen(elements.penToggle, 'click', () => setPen(state.pen !== 'on'));
+  listen(elements.type, 'click', () => toggleComposer());
+  listen(elements.pillMore, 'click', () => setPillMenuOpen(elements.pillMenu?.hidden !== false));
+  listen(elements.conversationOpen, 'click', () => openConversation({ source: 'manual' }));
+  listen(elements.conversationClose, 'click', () => closeConversation());
+  listen(elements.shelfReturn, 'click', () => closeConversation());
+  listen(elements.undoMark, 'click', () => {
+    const marks = services.marks?.getState?.()?.marks || [];
+    const last = marks[marks.length - 1];
+    if (last) services.marks?.remove?.(last.id);
+    setPillMenuOpen(false);
+    focus(elements.pillMore);
+  });
+  listen(elements.clearMarks, 'click', () => {
+    services.marks?.clear?.();
+    setPillMenuOpen(false);
+    focus(elements.pillMore);
+  });
+  listen(document, 'pointerdown', (event) => {
+    if (elements.pillMenu && !elements.pillMenu.hidden
+      && !elements.pillMenu.contains?.(event.target)
+      && !elements.pillMore?.contains?.(event.target)) {
+      setPillMenuOpen(false);
+    }
+  }, true);
+
+  listen(elements.grabber, 'pointerdown', startPull);
+  listen(elements.grabber, 'pointermove', movePull);
+  listen(elements.grabber, 'pointerup', endPull);
+  listen(elements.grabber, 'pointercancel', cancelPull);
+  listen(elements.grabber, 'lostpointercapture', cancelPull);
+  listen(elements.grabber, 'click', (event) => {
+    if (Date.now() < suppressClickUntil) {
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      return;
+    }
+    openConversation({ source: 'manual' });
+  });
+  // A tap, Enter or Space all arrive here as a click; the grabber keeps its
+  // native button semantics so none of them needs re-implementing.
+
+  listen(document, 'keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (state.intent !== 'modify' && state.surface !== 'conversation') return;
+    if (openDialog()) return;                      // the dialog owns its Escape
+    if (elements.pillMenu && !elements.pillMenu.hidden) {
+      setPillMenuOpen(false);
+      focus(elements.pillMore);
+      return;
+    }
+    if (state.run === 'asking') return;            // the question stays
+    if (elements.composer && !elements.composer.hidden) {
+      setComposerOpen(false);
+      focus(elements.type);
+      return;
+    }
+    if (isTextField(event.target)) return;         // a field's own Escape
+    if (state.surface === 'conversation') { closeConversation(); return; }
+    exitModify();
+  });
+
+  listen(window, 'resize', () => {
+    cancelPull();
+    layout();
+  });
+  listen(document, 'visibilitychange', () => {
+    const hidden = document.visibilityState === 'hidden';
+    glow.setHidden(hidden);
+    if (!hidden) layout();
+  });
+  listen(window.visualViewport, 'resize', applyKeyboardInset);
+
+  function isTextField(target) {
+    const tag = target?.tagName?.toLowerCase?.() || '';
+    return tag === 'textarea' || tag === 'input' || target?.isContentEditable === true;
+  }
+
+  // The on-screen keyboard shrinks the visual viewport, not the layout one. The
+  // composer rides above it so the field being typed into is never underneath.
+  function applyKeyboardInset() {
+    const visual = window.visualViewport;
+    if (!visual) return;
+    const inset = Math.max(0, Math.round((window.innerHeight || 0) - visual.height - (visual.offsetTop || 0)));
+    root.style?.setProperty?.('--modify-keyboard', inset + 'px');
+  }
+
+  // ------------------------------------------------------------ ?modify=1
+  //
+  // Only this page renders the shell, so reaching here is the successful owner
+  // initialization the query waits for. The parameter is consumed so a reload
+  // in Use stays in Use.
+  function consumeEntryQuery() {
+    const location = window.location;
+    if (!location?.search) return false;
+    const params = new URLSearchParams(location.search);
+    if (params.get('modify') !== '1') return false;
+    params.delete('modify');
+    const query = params.toString();
+    const url = (location.pathname || '') + (query ? '?' + query : '') + (location.hash || '');
+    window.history?.replaceState?.(null, '', url);
+    return true;
+  }
+
+  function scoreboard() {
+    syncPenPressed();
+    syncSurfaceExpanded();
+    applyState();
+    applyKeyboardInset();
+  }
+
+  scoreboard();
+
+  // ?modify=1 enters now. Only this page renders the shell, so reaching here is
+  // the successful owner initialization the query waits for.
+  if (consumeEntryQuery()) enterModify();
+
+  const shell = {
+    // The four modules arrive after this shell, because each wants a callback
+    // that points back at it (modify-services.js is what wires them).
+    attachServices(next) {
+      services = next || {};
+      scoreboard();
+      if (state.intent === 'modify') glow.enter();
+      return shell;
+    },
+    setRun,
+    setMarks,
+    // A brief swell where the light already is: B calls it on capture, so a mark
+    // registers in the chrome as well as in the ink.
+    pulseMark: () => glow.pulse(),
+    questionReady,
+    setPen,
+    enter: enterModify,
+    exit: exitModify,
+    openConversation,
+    closeConversation,
+    getState: () => ({ ...state, forcedByAgent, barLocked }),
+    dispose
+  };
+
+  return shell;
+
+  function dispose() {
+    for (const remove of listeners) remove();
+    glow.exit();
+    cancelPull();
+    setPillMenuOpen(false);
+    const wasLocked = barLocked;
+    barLocked = false;
+    if (wasLocked) document.dispatchEvent(new CustomEvent('exhibit:modify-bar-lock', { detail: { locked: false } }));
+    for (const key of ['intent', 'surface', 'run', 'pen']) delete root.dataset[key];
+  }
+}

@@ -13,6 +13,10 @@
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/detail.css"}}">
+{{/* Modify mode's own sheet, linked only where its markup is rendered
+     (Exh-64uv): it must not restyle the artifact page as it was, and a
+     recipient's page must stay byte-for-byte what it was. */}}
+{{if .Modify}}<link rel="stylesheet" href="{{asset "gallery/modify-shell.css"}}">{{end}}
 {{/* htmx swaps the share panel's body after a grant, a revoke or a link
      change (av-6m3e), and the posture mark and receipt after an origin
      approval (av-mf1x); self-hosted from the app origin like every other
@@ -22,14 +26,28 @@
 {{if or .Share .RelayEnabled}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
 </head>
 <body class="pip-inset"{{if .RelayEnabled}} data-controller="relay-host" data-relay-host-artifact-id-value="{{.ID}}" data-relay-host-frame-selector-value=".panels > iframe" data-relay-host-policy-value="{{.RelayPolicy}}"{{end}}>
+{{/* Modify mode's root (Exh-64uv). It wraps the artifact bar, the stage and the
+     notices so one controller can own intent, surface and the layout of the
+     three together. Only the artifact's owner on an instance with an agent
+     gets it; everybody else's page is unwrapped, byte-for-byte as before.
+
+     The state attributes are the contract other packages read (design §5) and
+     what the stylesheet keys off, so the pill and the surfaces can never
+     disagree with what the controller believes. */}}
+{{if .Modify}}<div id="modify-mode" data-controller="modify-shell" data-artifact-id="{{.ID}}" data-version-seq="{{.VersionSeq}}" data-intent="use" data-surface="artifact" data-run="idle" data-pen="off">{{end}}
 {{template "appHeader" .Header}}
-<div class="panels">
+<div class="panels"{{if .Modify}} id="modify-stage"{{end}}>
   {{/* No allow="clipboard-*" delegation: the frame's opaque origin matches no
        Permissions-Policy allowlist, so the delegation was a no-op (av-hll6).
        Clipboard read/write is instead proxied through the host via the shim's
        capability bridge, gated by per-artifact first-use approval. Native
        keyboard paste (Ctrl/Cmd+V) is a browser event and works without it. */}}
   <iframe {{if .RelayEnabled}}data-relay-src{{else}}src{{end}}="{{.FrameURL}}" sandbox="allow-scripts allow-forms" loading="lazy" title="{{.Title}}" data-ai-frame data-artifact-channel="{{.ArtifactChannel}}"></iframe>
+  {{/* Layers over the frame, never around it (Exh-64uv): the edge glow, the
+       ink and the pen's capture surface are siblings of the iframe, so the
+       live frame keeps its node and browsing context through every
+       transition. */}}
+  {{if .Modify}}{{template "modifyStageLayers"}}{{end}}
 </div>
 {{/* The page's notices: the three banners below and the status line. They are
      messages to read and often act on, so they stay until dealt with rather
@@ -122,7 +140,12 @@
      refetch in progress or its result. Empty most of the time, and an empty
      line takes no room. */}}
 <div id="al-status" class="pip-status" role="status"></div>
+{{/* Modify's one status region, in the same stack as the banners above. */}}
+{{if .Modify}}{{template "modifyNotice" .}}{{end}}
 </div>
+{{/* The conversation, the composer, the queue row and the restore dialog, then
+     the close of #modify-mode, opened above the bar. */}}
+{{if .Modify}}{{template "modifyShell" .}}</div>{{end}}
 
 {{/* The four capability dialogs below, and the network prompt at the end of
      this file, are rendered for every visitor and OPENED for the owner alone
@@ -293,5 +316,10 @@ let geolocationApproved = {{if .Capability.GeolocationApproved}}true{{else}}fals
      everything by id inside #share-panel and tolerates the panel's absence, so
      the guard is a courtesy rather than the control. */}}
 {{if .Share}}<script type="module" src="{{asset "gallery/share.js"}}"></script>{{end}}
+{{/* The question cards live in the conversation now, so the module that
+     fetches and submits them loads here too (Exh-64uv). message-actions.js does
+     not: it binds to the agent workspace's #pane-chat at load, so it stays on
+     the page that has one. */}}
+{{if .Modify}}<script type="module" src="{{asset "gallery/agent-questions.js"}}"></script>{{end}}
 </body>
 </html>{{end}}

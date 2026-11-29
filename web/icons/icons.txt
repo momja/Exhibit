@@ -94,3 +94,11 @@ ph-info
 
 # Incomplete tag color
 ph-minus
+
+# Modify mode (Exh-64uv)
+ph-paint-brush-household
+ph-pencil-simple-line
+ph-chat-circle-text
+ph-caret-up
+ph-text-t
+ph-eraser
