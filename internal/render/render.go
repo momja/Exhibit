@@ -2800,7 +2800,14 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 		// The snippet element-picker (Exh-edjk) rides along with the shim: inert
 		// until the app-origin host activates it, so it costs nothing for plain
 		// renders and share views.
-		shim += "\n" + snippetScript(appOrigin)
+		//
+		// Its modify-mark branch (Exh-64uv) goes only where Modify can exist:
+		// the owner's own live preview of an artifact in this app. A public
+		// share viewed in a frame, an anonymous visitor's render, a widget and
+		// a version view all have no Modify UI and no head sequence to mark
+		// against, so they carry the picker without the capture branch.
+		capture := !noHost && !publicShare && !widget && !anonymous && !versionView
+		shim += "\n" + snippetScript(appOrigin, capture, version)
 	}
 
 	// The out-of-line asset manifest (av-20fk), last in the preamble so it
