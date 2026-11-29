@@ -68,6 +68,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   const round = (value) => Math.round(value * 100) / 100;
 
   const elements = {
+    bar: byId('#pip'),
     stage: byId('#modify-stage'),
     shelf: byId('#modify-preview-shelf'),
     conversation: byId('#modify-conversation'),
@@ -77,15 +78,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     conversationClose: byId('#modify-conversation-close'),
     shelfReturn: byId('#modify-shelf-return'),
     grabber: byId('#modify-grabber'),
-    pillMenu: byId('#modify-pill-menu'),
-    pillMore: byId('#modify-pill-more'),
     done: byId('#modify-done'),
     penToggle: byId('#modify-pen-toggle'),
-    type: byId('#modify-type'),
-    composer: byId('#modify-compose'),
     request: byId('#modify-request'),
-    undoMark: byId('#modify-undo-mark'),
-    clearMarks: byId('#modify-clear-marks'),
     enterTriggers: Array.from(root.querySelectorAll?.('[data-modify-enter]') || []),
     questionLoadError: byId('#question-load-error'),
     questionRetry: byId('#question-retry'),
@@ -119,6 +114,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     root.dataset.pen = state.pen;
     lockBar(state.intent === 'modify' || state.surface === 'conversation');
     layout();
+    applyKeyboardInset();
     applyServices();
   }
 
@@ -276,6 +272,17 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const size = stageSize();
     drawStage(artifactBox(size), size);
     glow.measure(size);
+    measureBar();
+  }
+
+  // The queue row floats over the bar rather than inside it (the conversation
+  // shows it too, and the conversation hides the bar), so it needs the bar's
+  // height to sit on top of it — including while the field is growing.
+  function measureBar() {
+    const rect = elements.bar?.getBoundingClientRect?.();
+    const height = Math.round(rect?.height ?? 0);
+    if (height > 0) root.style?.setProperty?.('--modify-bar-height', height + 'px');
+    else root.style?.removeProperty?.('--modify-bar-height');
   }
 
   // --------------------------------------------------------------- the glow
@@ -486,8 +493,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     state.intent = 'use';
     state.pen = 'off';
     syncPenPressed();
-    setPillMenuOpen(false);
-    setComposerOpen(false);
     if (state.surface === 'conversation') {
       state.surface = 'artifact';
       forcedByAgent = false;
@@ -532,7 +537,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
     forcedByAgent = source === 'question';
     state.surface = 'conversation';
-    setPillMenuOpen(false);
     applyState();
     syncSurfaceExpanded();
     // "See what changed" names the turn it is about; the conversation opens at
@@ -563,26 +567,20 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
   }
 
-  // ------------------------------------------------------------- composer
-  function setComposerOpen(open) {
-    if (!elements.composer) return;
-    elements.composer.hidden = !open;
-    elements.type?.setAttribute('aria-expanded', String(open));
+  // ------------------------------------------------------------- the field
+  //
+  // Modify has one message field and it is always there, so there is nothing to
+  // open or close. `openComposer` is kept for the two modules that call it (a
+  // new mark and a Mic press): it points the person at the field on a machine
+  // with a fine pointer, and does nothing on touch, where focusing it would
+  // raise the keyboard over the thing that was just marked.
+  function finePointer() {
+    return window.matchMedia?.('(pointer: fine)')?.matches === true;
   }
 
-  function toggleComposer() {
-    const open = !elements.composer || elements.composer.hidden;
-    setComposerOpen(open);
-    if (open) focus(elements.request);
-  }
-
-  // ----------------------------------------------------------- pill menu
-  function setPillMenuOpen(open) {
-    if (!elements.pillMenu) return;
-    const wasOpen = !elements.pillMenu.hidden;
-    elements.pillMenu.hidden = !open;
-    elements.pillMore?.setAttribute('aria-expanded', String(open));
-    if (open && !wasOpen) focus(elements.pillMenu.querySelector?.('button'));
+  function openComposer() {
+    if (!finePointer()) return;
+    focus(elements.request);
   }
 
   // ------------------------------------------------------------ the pull
@@ -643,11 +641,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       return;
     }
     if (event.button > 0 || state.surface === 'conversation' || openDialog()) return;
-    // With the pill's menu open, the first press outside it only dismisses it.
-    if (elements.pillMenu && !elements.pillMenu.hidden) {
-      setPillMenuOpen(false);
-      return;
-    }
     pull = {
       id: event.pointerId,
       x0: event.clientX,
@@ -750,8 +743,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const active = document.activeElement;
     forcedReturnFocus = active && active !== document.body ? active : null;
     cancelPull();
-    setPillMenuOpen(false);
-    setComposerOpen(false);
     openConversation({ source: 'question' });
     // Why the page moved is announced by the outcome notice, the page's one
     // live region (modify-outcome.js presents it for the asking phase).
@@ -814,30 +805,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   }
   listen(elements.done, 'click', () => exitModify());
   listen(elements.penToggle, 'click', () => setPen(state.pen !== 'on'));
-  listen(elements.type, 'click', () => toggleComposer());
-  listen(elements.pillMore, 'click', () => setPillMenuOpen(elements.pillMenu?.hidden !== false));
   listen(elements.conversationOpen, 'click', () => openConversation({ source: 'manual' }));
   listen(elements.conversationClose, 'click', () => closeConversation());
   listen(elements.shelfReturn, 'click', () => closeConversation());
-  listen(elements.undoMark, 'click', () => {
-    const marks = services.marks?.getState?.()?.marks || [];
-    const last = marks[marks.length - 1];
-    if (last) services.marks?.remove?.(last.id);
-    setPillMenuOpen(false);
-    focus(elements.pillMore);
-  });
-  listen(elements.clearMarks, 'click', () => {
-    services.marks?.clear?.();
-    setPillMenuOpen(false);
-    focus(elements.pillMore);
-  });
-  listen(document, 'pointerdown', (event) => {
-    if (elements.pillMenu && !elements.pillMenu.hidden
-      && !elements.pillMenu.contains?.(event.target)
-      && !elements.pillMore?.contains?.(event.target)) {
-      setPillMenuOpen(false);
-    }
-  }, true);
 
   listen(elements.grabber, 'pointerdown', startPull);
   listen(elements.grabber, 'pointermove', movePull);
@@ -859,18 +829,18 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     if (state.intent !== 'modify' && state.surface !== 'conversation') return;
     if (openDialog()) return;                      // the dialog owns its Escape
-    if (elements.pillMenu && !elements.pillMenu.hidden) {
-      setPillMenuOpen(false);
-      focus(elements.pillMore);
-      return;
-    }
     if (state.run === 'asking') return;            // the question stays
-    if (elements.composer && !elements.composer.hidden) {
-      setComposerOpen(false);
-      focus(elements.type);
-      return;
+    if (event.target === elements.request) {
+      // The message field is always there, so Escape in it is the way out of
+      // the keyboard: words in it are the person's to keep, and blurring keeps
+      // them. An empty field has nothing to keep, and Escape exits Modify.
+      if (String(elements.request?.value ?? '').trim() !== '') {
+        elements.request.blur?.();
+        return;
+      }
+    } else if (isTextField(event.target)) {
+      return;                                      // a field's own Escape
     }
-    if (isTextField(event.target)) return;         // a field's own Escape
     if (state.surface === 'conversation') { closeConversation(); return; }
     exitModify();
   });
@@ -890,6 +860,17 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     if (!hidden) layout();
   });
   listen(window.visualViewport, 'resize', applyKeyboardInset);
+  // The lift is only for the field that is open in front of the keyboard, so a
+  // focus change has to re-measure as much as a viewport change does.
+  listen(elements.request, 'focus', applyKeyboardInset);
+  listen(elements.request, 'blur', applyKeyboardInset);
+  // Typing makes the field taller, which moves the queue row with it.
+  listen(elements.request, 'input', measureBar);
+  if (typeof window.ResizeObserver === 'function') {
+    const observer = new window.ResizeObserver(() => measureBar());
+    if (elements.bar) observer.observe(elements.bar);
+    listeners.push(() => observer.disconnect?.());
+  }
 
   function isTextField(target) {
     const tag = target?.tagName?.toLowerCase?.() || '';
@@ -897,12 +878,18 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   }
 
   // The on-screen keyboard shrinks the visual viewport, not the layout one. The
-  // composer rides above it so the field being typed into is never underneath.
+  // pill rides above it — the whole bar, because the field is the pill now —
+  // while the field is the thing being typed into. --modify-keyboard stays the
+  // measured height for the conversation's reply row, which needs it whether or
+  // not the compact field has focus.
   function applyKeyboardInset() {
     const visual = window.visualViewport;
     if (!visual) return;
     const inset = Math.max(0, Math.round((window.innerHeight || 0) - visual.height - (visual.offsetTop || 0)));
     root.style?.setProperty?.('--modify-keyboard', inset + 'px');
+    const typing = document.activeElement === elements.request
+      && state.intent === 'modify' && state.surface === 'artifact';
+    root.style?.setProperty?.('--modify-keyboard-lift', (typing ? inset : 0) + 'px');
   }
 
   // ------------------------------------------------------------ ?modify=1
@@ -950,7 +937,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       return shell;
     },
     setRun,
-    openComposer: () => setComposerOpen(true),
+    openComposer,
     setMarks,
     // A brief swell where the light already is: B calls it on capture, so a mark
     // registers in the chrome as well as in the ink.
@@ -971,7 +958,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     for (const remove of listeners) remove();
     glow.exit();
     cancelPull();
-    setPillMenuOpen(false);
     const wasLocked = barLocked;
     barLocked = false;
     if (wasLocked) document.dispatchEvent(new CustomEvent('exhibit:modify-bar-lock', { detail: { locked: false } }));

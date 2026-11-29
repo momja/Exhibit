@@ -19,7 +19,9 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     frame,
     onChange(snapshot) {
       if (snapshot.marks.length > markCount) {
-        // A new mark asks what should happen to it, so the note is one tap away.
+        // A new mark is worth pointing at: the light pulses where it landed, and
+        // a fine pointer is put in the field that will describe it. Nothing
+        // focuses on touch, where the keyboard would cover the mark.
         shell.pulseMark();
         shell.openComposer();
       }
@@ -53,8 +55,11 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     marks,
     setPen: enabled => shell.setPen(enabled),
     submit: draft => session.submit(draft),
-    // Dictation is heard in the composer, so pressing Mic with the box shut
-    // opens it instead of listening with nowhere to show it.
+    // A chip names a mark so a sentence can point at it: the shell's light and
+    // the chip's own gesture both say which one.
+    pulseMark: () => shell.pulseMark(),
+    // The field is always on screen; this is the shell pointing a fine pointer
+    // at it, never a keyboard on a phone.
     openComposer: () => shell.openComposer()
   });
   return {

@@ -21,29 +21,50 @@
      Nothing here is hidden or shown by script: #modify-mode[data-intent] and the
      stylesheet decide, so the pill cannot disagree with the root's state.
 
-     Send is a submit button for the composer by form association rather than by
-     a click handler: the composer owns native submit semantics (Enter sends,
-     Shift+Enter is a newline, nothing fires during IME composition), and a
-     button outside the form must not re-implement them. */}}
+     One message field, always present in Modify, is the whole draft: the mark
+     chips, the words that would be sent and the two controls that fill and send
+     them. There is no second field, no per-mark note and no sheet to open, so
+     there is nothing for a person to find before they can say what they want.
+     Done is quiet (it is the way out) and the pen is the one toggle whose state
+     is worth a fill. */}}
 {{define "modifyPill"}}<div id="modify-pill" class="modify-pill" role="group" aria-label="Modify controls">
-  <button type="button" class="modify-pill-btn" id="modify-done" aria-label="Done modifying" title="Done"><i class="ph ph-check" aria-hidden="true"></i><span class="modify-pill-label">Done</span></button>
-  <span class="modify-pill-sep" aria-hidden="true"></span>
+  <button type="button" class="modify-pill-btn" id="modify-done" aria-label="Done modifying" title="Done modifying"><i class="ph ph-x" aria-hidden="true"></i></button>
   <button type="button" class="modify-pill-btn" id="modify-pen-toggle" aria-pressed="false" aria-label="Pen" title="Pen"><i class="ph ph-pencil-simple-line" aria-hidden="true"></i></button>
-  <button type="button" class="modify-pill-btn" id="modify-type" aria-label="Type a change" title="Type a change" aria-controls="modify-compose" aria-expanded="false"><i class="ph ph-text-t" aria-hidden="true"></i></button>
-  {{/* Mic is not rendered as usable until the browser's speech recognition is
-       detected: hidden is inert, and a control that cannot listen must not look
-       as though it does. */}}
-  <button type="button" class="modify-pill-btn" id="modify-mic" aria-pressed="false" aria-label="Say a change" title="Say a change" hidden><i class="ph ph-microphone" aria-hidden="true"></i></button>
-  <button type="button" class="modify-pill-btn" id="modify-conversation-open" aria-label="Conversation" title="Conversation" aria-controls="modify-conversation" aria-expanded="false"><i class="ph ph-chat-circle-text" aria-hidden="true"></i><span class="modify-pill-label modify-pill-label-wide">Conversation</span></button>
-  <button type="button" class="modify-pill-btn" id="modify-pill-more" aria-label="More" title="More" aria-expanded="false" aria-controls="modify-pill-menu"><i class="ph ph-dots-three-vertical" aria-hidden="true"></i></button>
-  <button type="submit" form="modify-compose" class="modify-pill-btn modify-pill-send" id="modify-send" title="Send" disabled><i class="ph ph-paper-plane-right" aria-hidden="true"></i><span class="modify-send-label" data-send-label>Send</span></button>
-</div>
-{{/* The pill's overflow. Nothing here deletes silently: Undo mark removes the
-     mark it names, Clear asks nothing of the artifact and says so, and marks
-     themselves stay removable one at a time from their chips. */}}
-<div class="modify-pill-menu" id="modify-pill-menu" role="menu" aria-label="More modify actions" hidden>
-  <button type="button" role="menuitem" id="modify-undo-mark"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i> Undo mark</button>
-  <button type="button" role="menuitem" id="modify-clear-marks"><i class="ph ph-eraser" aria-hidden="true"></i> Clear marks</button>
+  {{/* The field. It is a form so that Enter sends, Shift+Enter is a newline and
+       nothing fires during IME composition without a key handler re-inventing
+       any of it; Send is its own submit button. The chips ride on their own
+       line above the text, so a mark's number is beside the sentence that names
+       it, and Mic and Send stay inside the box where the writing happens.
+
+       Mic is not usable until the browser's speech recognition is detected:
+       hidden is inert, and a control that cannot listen must not look as though
+       it does. */}}
+  <form id="modify-compose" class="modify-field" autocomplete="off">
+    <div id="modify-notes" class="modify-notes"></div>
+    <div class="modify-field-row">
+      <textarea id="modify-request" class="modify-request" rows="1" placeholder="Describe the change…" aria-label="Describe the change"></textarea>
+      <div class="modify-field-actions">
+        <button type="button" class="modify-field-btn" id="modify-mic" aria-pressed="false" aria-label="Say a change" title="Say a change" hidden><i class="ph ph-microphone" aria-hidden="true"></i></button>
+        <button type="submit" class="modify-field-btn modify-send" id="modify-send" aria-label="Send" title="Send" disabled><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
+      </div>
+    </div>
+    {{/* A mark is a token: its number, in the same red circle the ink uses, and
+         a removal control. The label is a button because tapping it writes the
+         mark's name into the sentence. */}}
+    <template id="modify-mark-chip"><span class="modify-chip"><button type="button" data-mark-label></button><button type="button" data-mark-remove aria-label="Remove this mark">×</button></span></template>
+  </form>
+  {{/* The conversation's word is desktop-only: on a phone the grabber below is
+       the thumb's way in, and the pill has to fit 320px. */}}
+  <button type="button" class="modify-pill-btn modify-conversation-btn" id="modify-conversation-open" aria-label="Conversation" title="Conversation" aria-controls="modify-conversation" aria-expanded="false"><i class="ph ph-chat-circle-text" aria-hidden="true"></i><span class="modify-pill-label-wide">Conversation</span></button>
+  {{/* What floats directly above the pill: one line for anything genuine the
+       draft has to say, and the one-time speech notice. Absolutely positioned
+       out of the pill's row (the stylesheet owns that), so neither changes the
+       height the bar is measured by. The queued request has its own row over the
+       bar, because the conversation shows it too. */}}
+  <div id="modify-draft" class="modify-pill-above">
+    <p id="modify-draft-status" class="modify-draft-status"></p>
+    <p id="modify-voice-disclosure" class="modify-voice-disclosure" hidden>Speech is recognized by your browser, which may send the audio to its speech service. Typing always works.</p>
+  </div>
 </div>{{end}}
 
 {{/* Layers over the live frame, inside #modify-stage: the edge glow (this
@@ -116,25 +137,9 @@
      with the artifact bar and clear of the home indicator (design §1, "Phone
      pull"). touch-action:none is set on this button alone — the outer screen
      edge stays free for the system's own gestures, and nothing else on the page
-     claims a touch move. */}}
-{{define "modifyGrabber"}}<button type="button" id="modify-grabber" class="modify-grabber" aria-label="Open conversation" aria-controls="modify-conversation" aria-expanded="false" title="Open conversation"><i class="ph ph-caret-up" aria-hidden="true"></i></button>{{end}}
-
-{{/* The request and its marks (C owns the drafts). Native form semantics: Enter
-     sends, Shift+Enter is a newline and nothing fires during composition. The
-     mark chips are cloned from the one template, so a mark's note and its
-     removal control are the same markup every time. */}}
-{{define "modifyCompose"}}<form id="modify-compose" class="modify-compose" autocomplete="off" hidden>
-  <div id="modify-notes" class="modify-notes"></div>
-  <template id="modify-mark-chip"><div class="modify-chip">
-    <button type="button" class="modify-chip-label" data-mark-label aria-expanded="false"></button>
-    <textarea class="modify-chip-note" data-mark-note rows="2" aria-label="Note for this mark" placeholder="What should change here?"></textarea>
-    <button type="button" class="modify-chip-remove" data-mark-remove aria-label="Remove this mark"><i class="ph ph-x" aria-hidden="true"></i></button>
-  </div></template>
-  <label class="modify-request-label" for="modify-request">What should change?</label>
-  <textarea id="modify-request" class="modify-request" rows="3" placeholder="Describe the change — or just mark up the artifact"></textarea>
-  <p id="modify-draft-status" class="modify-draft-status"></p>
-  <p id="modify-voice-disclosure" class="modify-voice-disclosure" hidden>Speech is recognized by your browser, which may send the audio to its speech service. Typing always works.</p>
-</form>{{end}}
+     claims a touch move. The glyph is the conversation itself: an up chevron
+     beside Done read as a control for the pill rather than for the transcript. */}}
+{{define "modifyGrabber"}}<button type="button" id="modify-grabber" class="modify-grabber" aria-label="Open conversation" aria-controls="modify-conversation" aria-expanded="false" title="Conversation"><i class="ph ph-chats-circle" aria-hidden="true"></i></button>{{end}}
 
 {{/* The queued request's single slot, reachable from both the composer and the
      conversation (D owns it). Rendered once, above the bar, so it is in the same
@@ -163,16 +168,14 @@
   </div>
 </dialog>{{end}}
 
-{{/* Everything Modify adds below the notices. The pill and the stage layers are
-     rendered elsewhere (inside the bar and inside the stage) because they belong
-     to those boxes; these are the pieces that float over the page. */}}
+{{/* Everything Modify adds below the notices. The pill (with its field and the
+     status above it) and the stage layers are rendered elsewhere — inside the bar
+     and inside the stage — because they belong to those boxes; these are the
+     pieces that float over the page. */}}
 {{define "modifyShell"}}{{template "modifyGrabber" .}}
 {{template "modifyConversation" .}}
-{{/* The queue sits above the composer, both above the bar: two rows of one
-     draft area, so a queued request is beside the box that would send the next
-     one rather than floating somewhere else on the page. */}}
-<div id="modify-draft" class="modify-draft">
-{{template "modifyQueue" .}}
-{{template "modifyCompose" .}}
-</div>
+{{/* The queued request's one slot sits above the bar, where the conversation
+     can reach it too (the pill is hidden there). The shell measures the bar into
+     --modify-bar-height so the row follows a field that grew. */}}
+<div id="modify-queue-row" class="modify-draft">{{template "modifyQueue" .}}</div>
 {{template "modifyUndoDialog" .}}{{end}}

@@ -129,15 +129,23 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 	}
 	assert.Contains(t, page, `sandbox="allow-scripts allow-forms"`, "the frame itself is untouched: a direct child of the stage")
 
-	// The composer's drafts and marks.
+	// The one message field and its marks: no second field, no Type control, no
+	// More menu and no per-mark note, because the field is always there and a
+	// mark is context rather than a request of its own.
 	for _, hook := range []string{
 		`id="modify-compose"`, `id="modify-request"`, `id="modify-notes"`, `id="modify-mark-chip"`,
-		`data-mark-label`, `data-mark-note`, `data-mark-remove`,
-		`id="modify-type"`, `id="modify-mic"`, `id="modify-send"`, `id="modify-draft-status"`,
+		`data-mark-label`, `data-mark-remove`,
+		`id="modify-mic"`, `id="modify-send"`, `id="modify-draft-status"`, `id="modify-voice-disclosure"`,
 	} {
 		assert.Contains(t, page, hook)
 	}
-	assert.Contains(t, page, `type="submit" form="modify-compose"`, "Send submits the composer natively")
+	for _, gone := range []string{`id="modify-type"`, `data-mark-note`, `id="modify-pill-more"`, `id="modify-pill-menu"`,
+		`id="modify-undo-mark"`, `id="modify-clear-marks"`, `class="modify-pill-sep"`, `class="modify-request-label"`} {
+		assert.NotContains(t, page, gone, "the composer's %s is gone, not hidden", gone)
+	}
+	assert.Contains(t, page, `<button type="submit" class="modify-field-btn modify-send" id="modify-send" aria-label="Send" title="Send" disabled>`,
+		"Send is the field's own submit button and has no word to carry")
+	assert.Contains(t, page, `placeholder="Describe the change…"`, "the field says what to write")
 
 	// The conversation: heading, workspace, reply, stop and the transcript's
 	// existing question integration.
@@ -157,7 +165,13 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 	for _, hook := range []string{`id="modify-queue"`, `id="modify-queue-status"`, `id="modify-queue-remove"`, `id="modify-queue-restore"`, `id="modify-queue-send"`} {
 		assert.Contains(t, page, hook)
 	}
-	requireIncreasing(t, page, []string{`id="modify-draft"`, `id="modify-queue"`, `id="modify-compose"`, `id="modify-request"`})
+	// The status line and the speech notice float directly above the pill; the
+	// queue's row floats above the bar itself, where the conversation can reach
+	// it too, and the pill is the one row everything is written in.
+	requireIncreasing(t, page, []string{`id="modify-pill"`, `id="modify-done"`, `id="modify-pen-toggle"`,
+		`id="modify-compose"`, `id="modify-request"`, `id="modify-mic"`, `id="modify-send"`,
+		`id="modify-draft"`, `id="modify-draft-status"`, `id="modify-voice-disclosure"`})
+	requireIncreasing(t, page, []string{`id="modify-queue-row"`, `id="modify-queue"`, `id="modify-queue-status"`})
 
 	// Progress, its actions, and the restore dialog.
 	for _, hook := range []string{

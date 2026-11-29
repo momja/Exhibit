@@ -358,14 +358,14 @@ test('a marked request whose frame moved on is held instead of sent', async () =
   const h = await harness();
   const mark = { id: 'm1', number: 1, generation: 2, versionSeq: 5, gesture: 'arrow',
     rect: { x: 4, y: 8, width: 40, height: 12 }, elements: [], detached: false, note: 'Rename this' };
-  const result = await h.session.submit(draft('', [mark]));
+  const result = await h.session.submit(draft('Rename this', [mark]));
   assert.equal(result.kind, 'held');
   assert.match(result.message, /changed since you marked it/);
   assert.equal(h.api.prompts().length, 0, 'stale marks are never resolved against new code');
   h.dispose();
 });
 
-test('the prompt carries numbered notes and bounded selection snippets', async () => {
+test('the prompt is the words, the selection notice and the bounded snippets', async () => {
   const h = await harness();
   const mark = {
     id: 'm2', number: 2, generation: 1, versionSeq: 7, gesture: 'arrow',
@@ -373,16 +373,16 @@ test('the prompt carries numbered notes and bounded selection snippets', async (
     elements: [{ selector: '#heading', tag: 'h1', id: 'heading', classes: ['title'],
       text: 'Up next', outerHTML: '<h1 id="heading">Up next</h1>',
       rect: { x: 1, y: 2, width: 30, height: 12 }, coverage: 0.9, detached: false }],
-    note: 'Rename this to “To read”'
+    note: ''
   };
   const result = await h.session.submit(draft('Keep the rest as it is.', [mark]));
   assert.equal(result.kind, 'accepted');
   const body = h.api.promptBodies()[0];
   assert.equal(body.message, [
     'Keep the rest as it is.',
-    'Mark 2: Rename this to “To read”',
     'Marks refer to the numbered selections; read them with get_selection and prefer small targeted edits.'
-  ].join('\n'));
+  ].join('\n'), 'a mark with no note is context, not a line of its own');
+  assert.doesNotMatch(body.message, /Mark 2:/);
   assert.equal(body.snippets.length, 1);
   const snippet = JSON.parse(body.snippets[0]);
   assert.equal(snippet.mark, 2);
@@ -393,12 +393,36 @@ test('the prompt carries numbered notes and bounded selection snippets', async (
   h.dispose();
 });
 
+test('a note a mark still carries is listed, and words alone cite no selection', async () => {
+  const h = await harness();
+  const noted = { id: 'm4', number: 4, generation: 1, versionSeq: 7, gesture: 'point',
+    rect: { x: 1, y: 2, width: 3, height: 4 }, elements: [], detached: false, note: 'Rename this' };
+  await h.session.submit(draft('Fix the heading', [noted]));
+  assert.equal(h.api.promptBodies()[0].message, [
+    'Fix the heading',
+    'Mark 4: Rename this',
+    'Marks refer to the numbered selections; read them with get_selection and prefer small targeted edits.'
+  ].join('\n'));
+
+  h.dispose();
+
+  const words = await harness();
+  await words.session.submit(draft('Make the headings match'));
+  assert.doesNotMatch(words.api.promptBodies()[0].message, /get_selection/,
+    'a request with no marks asks for no selection');
+  words.dispose();
+});
+
 test('a request with no words is refused until it says what to change', async () => {
   const h = await harness();
   const empty = await h.session.submit(draft('   '));
   assert.equal(empty.kind, 'rejected');
   assert.match(empty.message, /Type what should change/);
-  const detached = await h.session.submit(draft('', [{ id: 'm1', number: 1, detached: true, note: 'x' }]));
+  const marked = await h.session.submit(draft('', [{ id: 'm2', number: 2, generation: 1, versionSeq: 7,
+    rect: { x: 0, y: 0, width: 1, height: 1 }, elements: [], detached: false, note: '' }]));
+  assert.equal(marked.kind, 'rejected', 'marks are context: they are not a request on their own');
+  assert.match(marked.message, /Type what should change/);
+  const detached = await h.session.submit(draft('Rename it', [{ id: 'm1', number: 1, detached: true, note: '' }]));
   assert.equal(detached.kind, 'rejected');
   assert.match(detached.message, /no longer there/);
   assert.equal(h.api.calls.length, 0, 'a refused draft spends nothing');
@@ -410,7 +434,7 @@ test('a request that is sent from the slot gives its marks up; one restored does
   const mark = { id: 'm7', number: 7, generation: 1, versionSeq: 7, gesture: 'point',
     rect: { x: 1, y: 1, width: 4, height: 4 }, elements: [], detached: false, note: 'Rename it' };
   await h.session.submit(draft('First change'));
-  const queued = await h.session.submit(draft('', [mark]));
+  const queued = await h.session.submit(draft('Rename it', [mark]));
   assert.equal(queued.kind, 'queued');
 
   // The queued request keeps its marks in the pen, so the marks gate can still
@@ -508,7 +532,7 @@ test('a marked request waits while the agent is asking rather than answering for
   });
   const mark = { id: 'm1', number: 1, generation: 1, versionSeq: 7, gesture: 'arrow',
     rect: { x: 0, y: 0, width: 10, height: 10 }, elements: [], detached: false, note: 'Rename this' };
-  const marked = await h.session.submit(draft('', [mark]));
+  const marked = await h.session.submit(draft('Rename this', [mark]));
 
   assert.equal(marked.kind, 'held');
   assert.match(marked.message, /waiting for your answer/);

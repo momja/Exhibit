@@ -99,7 +99,5 @@ ph-minus
 ph-paint-brush-household
 ph-pencil-simple-line
 ph-chat-circle-text
-ph-caret-up
-ph-text-t
-ph-eraser
+ph-chats-circle
 ph-arrows-out-simple

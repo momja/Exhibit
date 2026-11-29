@@ -16,7 +16,7 @@ const SHELL_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'modify
 // The page's elements, built on demand. Only the ids and the four methods the
 // shell actually uses are modelled: querySelector by id, classList, dataset,
 // attributes, listeners and the shape of a rect.
-function buildPage({ width = 390, height = 700, search = '' } = {}) {
+function buildPage({ width = 390, height = 700, search = '', finePointer = false } = {}) {
   const elements = new Map();
   const documentListeners = {};
   const recorded = { enabled: [], visible: [], layout: [], marks: [], run: [], prepares: 0, removed: [], cleared: 0 };
@@ -27,7 +27,7 @@ function buildPage({ width = 390, height = 700, search = '' } = {}) {
     const attrs = {};
     const el = {
       id,
-      hidden: id === 'modify-pill-menu' || id === 'modify-compose',
+      hidden: false,
       textContent: '',
       classList: {
         set: new Set(),
@@ -57,14 +57,14 @@ function buildPage({ width = 390, height = 700, search = '' } = {}) {
       getAttribute(name) { return attrs[name] ?? null; },
       setPointerCapture(pointerId) { el.captured = pointerId; },
       releasePointerCapture() { el.captured = null; },
-      contains(other) { return other === el || (id === 'modify-pill-menu' && other?.id === 'modify-undo-mark'); },
+      contains(other) { return other === el; },
       querySelector(selector) {
         if (selector.startsWith('.')) return null;        // no canvases: the static glow
-        if (selector === 'button') return page.byId('modify-undo-mark');
         return page.byId(selector.slice(1));
       },
-      querySelectorAll(selector) { return selector === 'button' ? [page.byId('modify-undo-mark')] : []; },
+      querySelectorAll() { return []; },
       focus() { activeElement = el; },
+      blur() { el.blurred = true; if (activeElement === el) activeElement = null; },
       scrollIntoView(options) { el.scrolledTo = options?.block ?? 'start'; },
       click() { el.fire('click'); }
     };
@@ -75,8 +75,7 @@ function buildPage({ width = 390, height = 700, search = '' } = {}) {
   const page = { byId: (id) => elements.get(id) || element(id) };
   const order = ['modify-stage', 'modify-preview-shelf', 'modify-conversation', 'modify-conversation-heading',
     'modify-conversation-open', 'modify-conversation-close', 'modify-shelf-return', 'modify-grabber',
-    'modify-pill-menu', 'modify-pill-more', 'modify-done', 'modify-pen-toggle', 'modify-type',
-    'modify-compose', 'modify-request', 'modify-undo-mark', 'modify-clear-marks'];
+    'modify-done', 'modify-pen-toggle', 'modify-compose', 'modify-request', 'modify-send'];
   for (const id of order) page.byId(id);
 
   const frame = { id: 'artifact-frame', src: 'https://render.example/a/one?t=abc', contentWindow: {} };
@@ -84,6 +83,11 @@ function buildPage({ width = 390, height = 700, search = '' } = {}) {
 
   const root = {
     dataset: {},
+    style: {
+      values: {},
+      setProperty(key, value) { this.values[key] = value; },
+      removeProperty(key) { delete this.values[key]; }
+    },
     querySelector: (selector) => page.byId(selector.slice(1)),
     querySelectorAll: (selector) => selector === '[data-modify-enter]'
       ? [page.byId('modify-enter'), page.byId('modify-enter-menu')]
@@ -97,7 +101,9 @@ function buildPage({ width = 390, height = 700, search = '' } = {}) {
   const harness = loadPageScript([], {
     innerWidth: width,
     innerHeight: height,
-    matchMedia: () => ({ matches: false }),
+    // Only the pointer query has an answer a test can change; the glow's
+    // reduced-motion query stays false, so the glow draws nothing here either way.
+    matchMedia: (query) => ({ matches: query.includes('pointer: fine') ? finePointer : false }),
     requestAnimationFrame: () => 1,
     cancelAnimationFrame: () => {},
     visualViewport: null,
@@ -144,8 +150,8 @@ function buildPage({ width = 390, height = 700, search = '' } = {}) {
   page.locks = [];
   documentListeners['exhibit:modify-bar-lock'] ||= [];
   documentListeners['exhibit:modify-bar-lock'].push((event) => page.locks.push(event.detail.locked));
-  page.press = (key) => {
-    for (const fn of documentListeners.keydown || []) fn({ key, preventDefault() {}, defaultPrevented: false });
+  page.press = (key, init = {}) => {
+    for (const fn of documentListeners.keydown || []) fn({ key, preventDefault() {}, defaultPrevented: false, ...init });
   };
   return page;
 }
@@ -200,20 +206,62 @@ test('Done and Escape leave Modify and give focus back to the trigger', async ()
   assert.equal(page.root.dataset.intent, 'use', 'Escape is the mode\'s second way out');
 });
 
-test('Escape closes the nearer thing first: the pill menu, then the composer', async () => {
+test('Escape in the field keeps the words and blurs it; an empty field leaves Modify', async () => {
   const page = await loadShell();
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  await page.byId('modify-pill-more').fire('click');
-  assert.equal(page.byId('modify-pill-menu').hidden, false, 'More opens its menu');
-  page.press('Escape');
-  assert.equal(page.byId('modify-pill-menu').hidden, true, 'the menu goes first');
-  assert.equal(page.root.dataset.intent, 'modify', 'and Modify stays');
+  const request = page.byId('modify-request');
+  request.focus();
+  request.value = 'Rename the heading';
 
-  await page.byId('modify-type').fire('click');
-  assert.equal(page.byId('modify-compose').hidden, false, 'Type opens the request box');
-  page.press('Escape');
-  assert.equal(page.byId('modify-compose').hidden, true);
+  page.press('Escape', { target: request });
+  assert.equal(request.blurred, true, 'the keyboard goes and the words stay');
   assert.equal(page.root.dataset.intent, 'modify');
+
+  request.value = '';
+  page.press('Escape', { target: request });
+  assert.equal(page.root.dataset.intent, 'use', 'nothing to keep, so Escape is the way out');
+});
+
+test('the queue row is told where the top of the bar is', async () => {
+  const page = await loadShell();
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  // The harness gives every element the same rect; the bar's height is what the
+  // queue row is positioned against.
+  assert.match(page.root.style.values['--modify-bar-height'], /^\d+px$/, 'measured, not guessed');
+  page.byId('modify-request').value = 'a longer change that makes the field grow';
+  page.byId('modify-request').fire('input');
+  assert.match(page.root.style.values['--modify-bar-height'], /^\d+px$/,
+    'typing re-measures, so the row rises with the field');
+});
+
+test('the field is pointed at on a fine pointer and left alone on touch', async () => {
+  const touch = await loadShell({ finePointer: false });
+  await touch.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  touch.shell.openComposer();
+  assert.notEqual(touch.active(), touch.byId('modify-request'),
+    'focusing the field on touch would raise the keyboard over the mark');
+
+  const mouse = await loadShell({ finePointer: true });
+  await mouse.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  mouse.shell.openComposer();
+  assert.equal(mouse.active(), mouse.byId('modify-request'), 'a mouse has no keyboard to raise');
+});
+
+test('the whole bar lifts by the keyboard while the field has focus', async () => {
+  const page = await loadShell({ height: 700 });
+  const request = page.byId('modify-request');
+  page.harness.window.visualViewport = { height: 400, offsetTop: 0 };
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+
+  request.dataset.focused = 'yes';
+  request.focus();
+  request.fire('focus');
+  assert.equal(page.root.style.values['--modify-keyboard'], '300px');
+  assert.equal(page.root.style.values['--modify-keyboard-lift'], '300px', 'the pill moves up with the keyboard');
+
+  request.blur();
+  request.fire('blur');
+  assert.equal(page.root.style.values['--modify-keyboard-lift'], '0px', 'a bar with no keyboard under it stays put');
 });
 
 test('the pen is a toggle that starts off and arms capture only in Modify', async () => {
@@ -230,15 +278,6 @@ test('the pen is a toggle that starts off and arms capture only in Modify', asyn
 
   await page.byId('modify-pen-toggle').fire('click');
   assert.equal(page.recorded.enabled.at(-1), false);
-});
-
-test('More undoes the newest mark and clears the rest, never silently', async () => {
-  const page = await loadShell();
-  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  await page.byId('modify-undo-mark').fire('click');
-  assert.deepEqual(page.recorded.removed, ['m2'], 'the newest mark is the one undone');
-  await page.byId('modify-clear-marks').fire('click');
-  assert.equal(page.recorded.cleared, 1);
 });
 
 test('a tap on the grabber opens the conversation, and closing returns to the artifact', async () => {

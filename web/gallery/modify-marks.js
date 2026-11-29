@@ -36,6 +36,8 @@ const MAX_CLASSES = 8;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 // A pointer that travels less than this cannot be a stroke, at mouse precision.
 const MOUSE_SLOP_PX = 4;
+// How long a chip's outline stays on its own before the whole set comes back.
+const HIGHLIGHT_MS = 1200;
 
 export function connectModifyMarks({ root, frame, onChange }) {
   const doc = root.ownerDocument || document;
@@ -58,6 +60,7 @@ export function connectModifyMarks({ root, frame, onChange }) {
   let gesture = null;
   let group = null;
   let preview = null;
+  let highlightTimer = null;
   let disposed = false;
 
   function listen(target, type, handler, options) {
@@ -494,6 +497,21 @@ export function connectModifyMarks({ root, frame, onChange }) {
     send({ __exSnippet: 'modify-highlight', requestIds });
   }
 
+  // One mark's outline on its own, for a moment: the host's answer to a chip
+  // that names it ("make mark 2 green") is to show which one that is. It uses
+  // the same frame message as the whole set, and returns to the set after.
+  function highlight(id) {
+    if (disposed || !visible) return;
+    const mark = marks.find(candidate => candidate.id === id);
+    if (!mark || mark.detached) return;
+    if (highlightTimer !== null) clearTimeout(highlightTimer);
+    send({ __exSnippet: 'modify-highlight', requestIds: [id] });
+    highlightTimer = setTimeout(() => {
+      highlightTimer = null;
+      showHighlights();
+    }, HIGHLIGHT_MS);
+  }
+
   // ------------------------------------------------------------------- mount
   function onFrameLoad() {
     generation += 1;
@@ -564,6 +582,7 @@ export function connectModifyMarks({ root, frame, onChange }) {
   }
 
   function remove(id) {
+    if (highlightTimer !== null) { clearTimeout(highlightTimer); highlightTimer = null; }
     const at = marks.findIndex(mark => mark.id === id);
     if (at < 0) return;
     marks.splice(at, 1);
@@ -574,6 +593,7 @@ export function connectModifyMarks({ root, frame, onChange }) {
   }
 
   function clear() {
+    if (highlightTimer !== null) { clearTimeout(highlightTimer); highlightTimer = null; }
     if (!marks.length && !pending.size && !group) return;
     for (const mark of marks) markStrokes.delete(mark.id);
     marks.length = 0;
@@ -588,6 +608,7 @@ export function connectModifyMarks({ root, frame, onChange }) {
   function dispose() {
     if (disposed) return;
     disposed = true;
+    if (highlightTimer !== null) { clearTimeout(highlightTimer); highlightTimer = null; }
     cancelGesture();
     dropGroup();
     for (const request of pending.values()) clearTimeout(request.timer);
@@ -597,5 +618,5 @@ export function connectModifyMarks({ root, frame, onChange }) {
     if (ink) ink.replaceChildren();
   }
 
-  return { setEnabled, setVisible, getState: snapshot, remove, clear, dispose };
+  return { setEnabled, setVisible, getState: snapshot, remove, clear, highlight, dispose };
 }

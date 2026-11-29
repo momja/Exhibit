@@ -1,64 +1,59 @@
-// The compact Modify composer (design §5 C): the typed request, one chip per
-// numbered mark with its note, and the dictation that can fill either.
+// The Modify message field (design §1, §5 C). One field, always present in
+// Modify: the words the person types or dictates, a chip per numbered mark, and
+// the Mic and Send controls inside the same box.
+//
+// Marks are context, not a request. A chip is a token — its number in the same
+// red circle the ink uses, and a removal control — and tapping the number writes
+// that mark's name into the sentence at the caret ("make mark 2 green") and
+// pulses the mark where it sits. A mark never needs a note of its own, and Send
+// needs nothing but words, so nothing here can tell a person their draft is
+// wrong before they have said anything.
 //
 // Everything here is a draft. The session module (D) decides whether a request
-// is accepted, queued or held, and returns that decision from `submit`. This
-// module freezes what was submitted, then clears only the parts of the draft
-// that the send actually carried away — text and notes the person has edited
-// since stay where they are, and a mark whose note changed stays on screen.
+// is accepted, queued or held, and returns that decision from `submit`; this
+// module freezes what was submitted, then clears only the words the send
+// actually carried away and asks the mark service to drop the marks it took.
 //
-// Mark state is the mark service's (B), forwarded by the shell: `setMarks`
-// takes the same snapshot `getState()` returns and emits on change. The chip
-// for each mark shows its number and the first words of its note; tapping a
-// chip focuses the note field for it, and its remove control asks the mark
-// service to drop the mark rather than deleting anything itself.
-//
-// Dictation lives in modify-voice.js. This file decides where the words go,
-// hides the microphone where the browser cannot dictate, and owns the
-// listening caption, the one-second cancellable pause after "send it", and the
-// one-time note that the browser's speech service may receive the audio.
+// Dictation lives in modify-voice.js: the browser's own recognition, whose audio
+// may leave the device, so the first use says so once. The listening caption is
+// the composer's and floats directly above the pill. The send gate, the run
+// state and the pen handover are the shell's business, so all of that stays
+// outside.
 
 import { connectModifyVoice, dictationRecognition, REQUEST_TARGET } from './modify-voice.js';
 
 const SEND_LABEL = 'Send';
 const QUEUE_LABEL = 'Queue change';
-const NOTE_PREVIEW_LENGTH = 42;
+// The field grows with its text up to about five lines, then scrolls: a phone
+// keyboard leaves room for a message, not for a page.
+const AUTO_GROW_MAX_PX = 132;
 // Long enough to read "Sending…" and stop it, short enough not to feel stuck.
 const SEND_WINDOW_MS = 1000;
 const SPEECH_NOTICE_KEY = 'exhibit.modifySpeechNotice';
-const SPEECH_NOTICE = 'Your browser may send the audio to its speech service.';
 
 let draftSerial = 0;
 const nextDraftId = () => 'draft-' + (++draftSerial);
 
-// The element that shows a control's words, so a button that also carries a
-// Phosphor glyph keeps it: the labelled span if the markup names one, else the
-// button's own span, else the button's text.
-function labelTarget(control) {
-  return control?.querySelector?.('[data-send-label]')
-    ?? control?.querySelector?.('span')
-    ?? control;
-}
-
-export function connectModifyComposer({ root, marks, setPen, submit, openComposer }) {
+// pulseMark points the person's eye at the mark in the artifact (the shell's
+// light); marks.highlight asks the pen to outline it in the frame.
+export function connectModifyComposer({ root, marks, setPen, submit, openComposer, pulseMark }) {
   const composer = document.getElementById('modify-compose');
   const request = document.getElementById('modify-request');
   const notesRegion = document.getElementById('modify-notes');
   const chipTemplate = document.getElementById('modify-mark-chip');
-  const typeButton = document.getElementById('modify-type');
   const micButton = document.getElementById('modify-mic');
   const sendButton = document.getElementById('modify-send');
   const status = document.getElementById('modify-draft-status');
-  // A ships one reusable note field the selected chip edits. Resolved once,
-  // before any chip exists, so a field that lives on the chips themselves (a
-  // second shape the same markup contract allows) is not mistaken for it.
-  const noteField = findNoteField(notesRegion, composer, request);
+  const disclosure = document.getElementById('modify-voice-disclosure');
+  // The caption belongs above the pill, on the same line as the status and the
+  // queued request, rather than inside the field's own flow.
+  const above = document.getElementById('modify-draft') ?? composer;
 
   const speech = dictationRecognition(window);
   const voice = connectModifyVoice({
     recognition: speech.recognition,
-    getText: destinationText,
-    setText: writeDestination,
+    getText: () => (request ? request.value : ''),
+    setText: (target, text) => writeRequest(text),
     onCommand: spokenCommand,
     onState: applyDictationState,
     onNotice: showVoiceNotice
@@ -67,12 +62,9 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   const cleanups = [];
   let disposed = false;
 
-  // The draft. `notes` is the only source of truth for note text; the mark
-  // service owns the marks themselves.
-  let notes = new Map();
+  // The draft: the words and the run's identity. The marks themselves belong to
+  // the mark service; this module only shows them.
   let draftId = nextDraftId();
-  let selectedMarkId = null;
-  let focusTarget = REQUEST_TARGET;
   let markState = { generation: null, versionSeq: null, resolving: false, marks: [] };
   let run = { phase: 'idle', queued: false, pending: [] };
   let layout = { intent: 'use', surface: 'artifact', pen: 'off' };
@@ -96,8 +88,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     cleanups.push(() => target.removeEventListener(type, guarded));
   }
 
-  // Listeners on elements this module creates and drops (a chip, its remove
-  // control) need only the disposed guard; only mounted elements are untied.
+  // Listeners on elements this module creates and drops (a chip, its two
+  // buttons) need only the disposed guard; only mounted elements are untied.
   function on(target, type, handler) {
     target?.addEventListener?.(type, event => {
       if (!disposed) return handler(event);
@@ -111,30 +103,11 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   listen(request, 'input', () => {
     notice = '';
     voiceNotice = '';
-    focusTarget = REQUEST_TARGET;
+    autoGrow();
     paint();
-  });
-  listen(request, 'focus', () => {
-    focusTarget = REQUEST_TARGET;
   });
   listen(request, 'keydown', event => enterSends(event));
-  listen(sendButton, 'click', () => void sendDraft());
-  listen(typeButton, 'click', () => typeOpened());
   listen(micButton, 'click', () => toggleDictation());
-  listen(noteField, 'focus', () => {
-    if (!ensureSelection()) return;
-    focusTarget = selectedMarkId;
-    refreshChips();
-  });
-  listen(noteField, 'input', () => {
-    if (!ensureSelection()) return;
-    notice = '';
-    voiceNotice = '';
-    setNote(selectedMarkId, noteField.value);
-    refreshChips();
-    paint();
-  });
-  listen(noteField, 'keydown', event => enterSends(event));
   // A backgrounded visit must not keep a microphone open, and Chrome ends a
   // continuous session when the tab is hidden.
   listen(document, 'visibilitychange', () => {
@@ -155,25 +128,31 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     micButton.setAttribute('title', speech.reason);
   }
 
+  // A phone's pill is a row of controls, and the field is what is left of it: the
+  // long hint would wrap inside a line a few characters wide. The short one says
+  // the same thing where there is no room to say it.
+  if (request && window.matchMedia?.('(max-width: 419px)')?.matches) {
+    request.setAttribute('placeholder', 'Change…');
+  }
+
   caption = buildCaption();
-  if (caption && composer) composer.appendChild(caption.root);
+  if (caption && above) above.appendChild(caption.root);
   listen(caption?.stop, 'click', () => voice.stop());
   listen(caption?.cancel, 'click', () => cancelSendWindow('Kept — nothing was sent.'));
 
   setMarks(marks.getState?.() ?? null);
+  autoGrow();
   paint();
 
   // --------------------------------------------------------------- the draft
-
-  function noteOf(markId) {
-    return (notes.get(markId) ?? '').trim();
-  }
 
   function draft() {
     return {
       id: draftId,
       text: request ? request.value.trim() : '',
-      marks: currentMarks().map(mark => ({ ...mark, note: noteOf(mark.id) })),
+      // A mark travels as context for the agent; it has no note of its own any
+      // more, and the draft keeps the field the prompt contract expects.
+      marks: currentMarks().map(mark => ({ ...mark, note: '' })),
       frameGeneration: markState.generation,
       frameVersionSeq: markState.versionSeq
     };
@@ -184,27 +163,24 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   function draftIsEmpty() {
-    return draft().text === '' && [...notes.values()].every(note => note.trim() === '');
+    return draft().text === '';
   }
 
-  // A send needs something to say: the request, or at least one mark. Every
-  // included mark needs its own note unless the request carries the words.
+  // Words are the request. Marks are optional context, so their presence never
+  // blocks a send and their absence never makes one.
   function sendable(snapshot = draft()) {
     if (disposed || sending) return false;
+    if (snapshot.text === '') return false;
     if (run.phase === 'sending') return false;
     // The session (D) owns one queue slot; a second request waits for it.
     if (run.queued && run.phase !== 'idle') return false;
-    const hasText = snapshot.text !== '';
-    if (!hasText && snapshot.marks.length === 0) return false;
-    return hasText || snapshot.marks.every(mark => mark.note !== '');
+    return true;
   }
 
+  // Only what is worth a line: a mark that points at a document that has gone.
   function hint(snapshot) {
-    const noteless = snapshot.marks.find(mark => mark.note === '');
-    if (noteless) return 'Mark ' + noteless.number + ' needs a note or a request.';
     const stale = snapshot.marks.find(mark => mark.detached);
-    if (stale) return 'Mark ' + stale.number + ' was marked on an older version — mark it again.';
-    return '';
+    return stale ? 'Mark ' + stale.number + ' was marked on an older version — mark it again.' : '';
   }
 
   // --------------------------------------------------------------- sending
@@ -238,7 +214,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       // they stay in the pen here: they are what the marks gate will check, and
       // a reloaded preview would make them stale. Only the words that are no
       // longer the person's next draft are cleared.
-      clearQueued(submitted);
+      clearWords(submitted);
       draftId = nextDraftId();
       notice = 'Queued — it sends when this turn finishes.';
     } else {
@@ -250,108 +226,30 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   // Clear only what the send carried away: text that is still exactly what was
-  // submitted, and — for an accepted send — marks whose note has not been
-  // edited since. Mark state itself belongs to the pen, which is why a mark
-  // this send did not take stays on screen with its note.
+  // submitted, and — for an accepted send — the marks that went with it. Mark
+  // state belongs to the pen, which is why a mark whose removal has not landed
+  // yet simply stays on screen.
   function clearAccepted(submitted) {
     clearWords(submitted);
-    for (const mark of submitted.marks) {
-      if (noteOf(mark.id) !== mark.note) continue;
-      notes.delete(mark.id);
-      marks.remove?.(mark.id);
-    }
-    refreshDraft();
-  }
-
-  // A queued request keeps its marks in the pen module (only the session can
-  // remove them, when the request leaves the queue), so the words and notes the
-  // composer would otherwise show as the *next* draft go, and the marks stay.
-  function clearQueued(submitted) {
-    clearWords(submitted);
-    for (const mark of submitted.marks) {
-      if (noteOf(mark.id) === mark.note) notes.delete(mark.id);
-    }
-    refreshDraft();
+    for (const mark of submitted.marks) marks.remove?.(mark.id);
   }
 
   function clearWords(submitted) {
-    if (request && request.value.trim() === submitted.text) request.value = '';
-  }
-
-  // What is left of the draft after a send took part of it away: the one note
-  // field points at a mark that may still be there, and each chip shows the
-  // note that mark still has.
-  function refreshDraft() {
-    if (noteField) {
-      const selected = selectedMarkId && currentMarks().some(mark => mark.id === selectedMarkId);
-      noteField.value = selected ? noteOf(selectedMarkId) : '';
-    }
-    refreshChips();
-  }
-
-  // --------------------------------------------------------------- notes
-
-  function setNote(markId, text) {
-    if (text.trim() === '') notes.delete(markId);
-    else notes.set(markId, text);
-  }
-
-  function notePreview(markId) {
-    const note = noteOf(markId);
-    if (!note) return 'No note yet';
-    return note.length > NOTE_PREVIEW_LENGTH ? note.slice(0, NOTE_PREVIEW_LENGTH - 1) + '…' : note;
-  }
-
-  // The one note field always edits a mark: with none in hand it takes the
-  // first, so words typed into it are never dropped on the floor.
-  function ensureSelection() {
-    if (selectedMarkId) return true;
-    const first = currentMarks()[0];
-    if (!first) return false;
-    selectedMarkId = first.id;
-    if (noteField) noteField.value = noteOf(first.id);
-    refreshChips();
-    return true;
-  }
-
-  // Selecting a chip points the one note field at that mark, which is also what
-  // the microphone talks into while it is in hand.
-  function selectMark(markId) {
-    selectedMarkId = markId;
-    focusTarget = markId;
-    // Words spoken after picking a mark belong to it, so the person can keep
-    // talking while they move from one mark to the next.
-    if (voice.listening) voice.listen(markId);
-    if (noteField) {
-      noteField.value = noteOf(markId);
-      noteField.focus?.();
-    }
-    refreshChips();
-    paint();
-  }
-
-  function refreshChips() {
-    for (const chip of chipElements) {
-      const markId = chip.dataset.markId;
-      chip.classList.toggle('is-selected', markId === selectedMarkId);
-      if (!noteField) continue;
-      const preview = chip.querySelector?.('[data-mark-note]');
-      if (!preview) continue;
-      preview.textContent = notePreview(markId);
+    if (request && request.value.trim() === submitted.text) {
+      request.value = '';
+      autoGrow();
     }
   }
 
-  // --------------------------------------------------------------- chips
+  // ---------------------------------------------------------------- chips
 
   function syncChips() {
     const marksNow = currentMarks();
+    if (notesRegion) notesRegion.hidden = marksNow.length === 0;
     const signature = marksNow
       .map(mark => [mark.id, mark.number, mark.detached ? 'stale' : 'live'].join(':'))
       .join('|');
-    if (signature === chipSignature) {
-      refreshChips();
-      return;
-    }
+    if (signature === chipSignature) return;
     chipSignature = signature;
     for (const chip of chipElements) chip.remove?.();
     chipElements = [];
@@ -359,44 +257,32 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       const chip = buildChip(mark);
       if (!chip) continue;
       chipElements.push(chip);
-      // A chip sits beside the note field it points at, before it in reading
-      // order, so the field needs no reordering in the sheet.
-      const anchor = noteField && noteField.parentNode === notesRegion ? noteField : null;
-      if (anchor && notesRegion?.insertBefore) notesRegion.insertBefore(chip, anchor);
-      else notesRegion?.appendChild?.(chip);
+      notesRegion?.appendChild?.(chip);
     }
-    refreshChips();
   }
 
   function buildChip(mark) {
     const chip = cloneChipTemplate();
     if (!chip) return null;
-    chip.classList.add('modify-chip');
     chip.dataset.markId = mark.id;
     chip.classList.toggle('is-stale', Boolean(mark.detached));
     const label = chip.querySelector?.('[data-mark-label]');
-    if (label) label.textContent = String(mark.number);
+    if (label) {
+      label.textContent = String(mark.number);
+      label.setAttribute('aria-label', 'Mark ' + mark.number);
+      label.setAttribute('title', 'Write “mark ' + mark.number + '” in the change');
+      on(label, 'click', event => {
+        event.preventDefault?.();
+        pointAt(mark);
+      });
+    }
     const remove = chip.querySelector?.('[data-mark-remove]');
     if (remove) {
       remove.setAttribute('aria-label', 'Remove mark ' + mark.number);
       on(remove, 'click', event => {
+        event.preventDefault?.();
         event.stopPropagation?.();
         marks.remove?.(mark.id);
-      });
-    }
-    const note = chip.querySelector?.('[data-mark-note]');
-    if (noteField) {
-      // The chip carries a one-line preview of the note, not the field itself.
-      if (note) note.textContent = notePreview(mark.id);
-      on(chip, 'click', () => selectMark(mark.id));
-    } else if (note) {
-      // Markup whose chip carries the note field: bind it directly.
-      note.value = notes.get(mark.id) ?? '';
-      on(note, 'input', () => {
-        notice = '';
-        voiceNotice = '';
-        setNote(mark.id, note.value);
-        paint();
       });
     }
     return chip;
@@ -408,27 +294,53 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     return null;
   }
 
-  // --------------------------------------------------------------- dictation
-
-  function destinationText(target) {
-    if (target === REQUEST_TARGET) return request ? request.value : '';
-    return notes.get(target) ?? '';
-  }
-
-  function writeDestination(target, text) {
-    if (target === REQUEST_TARGET) {
-      if (request && request.value !== text) request.value = text;
-    } else {
-      setNote(target, text);
-      if (noteField && selectedMarkId === target && noteField.value !== text) noteField.value = text;
-      refreshChips();
-    }
+  // A chip is the fast way to say which mark a sentence is about: it pulses the
+  // mark where it is drawn and writes the phrase the agent can be expected to
+  // read ("mark 2"), once.
+  function pointAt(mark) {
+    pulseMark?.(mark.id);
+    marks.highlight?.(mark.id);
+    insertReference(mark);
     paint();
   }
 
-  function dictationTarget() {
-    if (focusTarget === REQUEST_TARGET) return REQUEST_TARGET;
-    return currentMarks().some(mark => mark.id === focusTarget) ? focusTarget : REQUEST_TARGET;
+  function insertReference(mark) {
+    if (!request) return;
+    const phrase = 'mark ' + mark.number;
+    const text = String(request.value ?? '');
+    const named = new RegExp('\\b' + phrase.replace(/ /g, '\\s+') + '\\b', 'i');
+    if (named.test(text)) return;
+    const caret = Number.isFinite(request.selectionStart) ? request.selectionStart : text.length;
+    const before = text.slice(0, caret);
+    const after = text.slice(caret);
+    const lead = before && !/\s$/.test(before) ? ' ' : '';
+    const insertion = lead + phrase + ' ';
+    request.value = before + insertion + after;
+    const at = before.length + insertion.length;
+    request.setSelectionRange?.(at, at);
+    autoGrow();
+  }
+
+  // --------------------------------------------------------------- size
+
+  // One line until the words need more, five lines at most: the pill grows
+  // upward rather than covering the artifact, and then the field scrolls.
+  function autoGrow() {
+    if (!request?.style) return;
+    const height = request.scrollHeight;
+    if (!Number.isFinite(height) || height <= 0) return;
+    request.style.height = 'auto';
+    const wanted = Math.min(height, AUTO_GROW_MAX_PX);
+    request.style.height = wanted + 'px';
+    request.style.overflowY = height > AUTO_GROW_MAX_PX ? 'auto' : 'hidden';
+  }
+
+  // --------------------------------------------------------------- dictation
+
+  function writeRequest(text) {
+    if (request && request.value !== text) request.value = text;
+    autoGrow();
+    paint();
   }
 
   function toggleDictation() {
@@ -439,47 +351,34 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     }
     if (voice.listening) {
       voice.stop();
+      if (disclosure) disclosure.hidden = true;
       return;
     }
-    notice = speechNotice();
+    // The browser's speech service may receive the audio: said once, with the
+    // first use, and remembered on this device. It is the only reason the
+    // speech line is ever shown.
+    if (disclosure) disclosure.hidden = !speechNotice();
+    notice = '';
     voiceNotice = '';
     // Talking does not need the pen, and the pen owns the artifact surface.
     setPen?.(false);
-    // The listening caption lives in the composer, so a Mic press from the
-    // closed pill opens it rather than dictating into nothing.
+    // Dictation goes into the field, so it is the thing to point the person at
+    // where the pointer has no keyboard to raise.
     openComposer?.();
-    const target = dictationTarget();
-    selectedMarkId = target === REQUEST_TARGET ? selectedMarkId : target;
-    voice.listen(target);
+    voice.listen(REQUEST_TARGET);
     paint();
   }
 
-  // The browser's speech service may receive the audio. Said once, with the
-  // first use, and remembered on this device.
+  // Whether this is the first dictation on this device, remembered so the
+  // disclosure is shown once rather than every time.
   function speechNotice() {
     try {
-      if (window.localStorage?.getItem(SPEECH_NOTICE_KEY) === 'shown') return '';
+      if (window.localStorage?.getItem(SPEECH_NOTICE_KEY) === 'shown') return false;
       window.localStorage?.setItem(SPEECH_NOTICE_KEY, 'shown');
     } catch {
       // Storage can be unavailable; the notice is still shown this once.
     }
-    return SPEECH_NOTICE;
-  }
-
-  // Type is the shell's toggle: it opens and closes the request box. Only the
-  // opening half is this module's business, where typing means the pen has to
-  // give the artifact surface back.
-  function typeOpened() {
-    if (!composer || composer.hidden) return;
-    voice.stop();
-    setPen?.(false);
-    if (request) {
-      request.focus?.();
-      const end = request.value.length;
-      request.setSelectionRange?.(end, end);
-    }
-    focusTarget = REQUEST_TARGET;
-    paint();
+    return true;
   }
 
   function applyDictationState(state) {
@@ -488,6 +387,10 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     // The pill's Mic is pressed while it is listening, so the control and the
     // caption cannot disagree about whether the microphone is open.
     micButton?.setAttribute?.('aria-pressed', String(state.listening));
+    // The speech notice belongs to the microphone being open: it goes when it
+    // closes, and whether it appears again on the next press is the once-per-
+    // device rule below.
+    if (disclosure && !state.listening) disclosure.hidden = true;
     renderCaption();
   }
 
@@ -587,10 +490,15 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (disposed) return;
     const snapshot = draft();
     const ready = sendable(snapshot);
+    const working = run.phase === 'working' || run.phase === 'asking';
     if (sendButton) {
-      const working = run.phase === 'working' || run.phase === 'asking';
-      const label = labelTarget(sendButton);
-      if (label) label.textContent = working ? QUEUE_LABEL : SEND_LABEL;
+      // Send has no visible word, so the label lives where an icon-only control
+      // is read: its accessible name, its tooltip and the queue dot that says
+      // the press would queue rather than send.
+      const label = working ? QUEUE_LABEL : SEND_LABEL;
+      sendButton.setAttribute('aria-label', label);
+      sendButton.setAttribute('title', label);
+      sendButton.classList.toggle('is-queued', working);
       sendButton.disabled = !ready;
       sendButton.setAttribute('aria-disabled', String(!ready));
     }
@@ -622,10 +530,6 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
         marks: Array.isArray(state.marks) ? state.marks : []
       };
     }
-    if (selectedMarkId && !currentMarks().some(mark => mark.id === selectedMarkId)) {
-      selectedMarkId = null;
-      if (noteField) noteField.value = '';
-    }
     syncChips();
     paint();
   }
@@ -646,21 +550,11 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     // this composer itself lost (a held request, a failure, a surface swap).
     if (!draftIsEmpty() && incoming.id !== draftId) return false;
     voice.cancel();
-    notes = new Map();
-    for (const mark of incoming.marks ?? []) {
-      if (mark?.id == null || !mark.note) continue;
-      notes.set(mark.id, String(mark.note));
-    }
     if (request) request.value = incoming.text ?? '';
     draftId = incoming.id ?? nextDraftId();
-    // Only a mark that is still on screen can own the note field; notes for
-    // marks from an older render stay in the map until the person marks again.
-    selectedMarkId = [...notes.keys()].find(id => currentMarks().some(mark => mark.id === id)) ?? null;
-    if (noteField) noteField.value = selectedMarkId ? noteOf(selectedMarkId) : '';
     notice = '';
     voiceNotice = '';
-    chipSignature = '';
-    syncChips();
+    autoGrow();
     paint();
     return true;
   }
@@ -685,14 +579,4 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   return { setLayout, setMarks, setRun, restoreDraft, dispose };
-}
-
-// The one reusable note field: a textarea inside the notes region in the
-// shipped markup. If the template instead puts the field inside each chip,
-// there is none here and the chips bind their own.
-function findNoteField(notesRegion, composer, request) {
-  const scoped = [...(notesRegion?.querySelectorAll?.('textarea') ?? [])];
-  if (scoped.length) return scoped[0];
-  const nearby = [...(composer?.querySelectorAll?.('textarea') ?? [])];
-  return nearby.find(field => field !== request) ?? null;
 }

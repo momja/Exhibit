@@ -1,6 +1,7 @@
-// The compact Modify composer and its dictation, driven through the shipped
-// source files: typed drafts, chips and notes, the send gate, and the browser
-// speech recognition with a stand-in recogniser.
+// The Modify message field and its dictation, driven through the shipped source
+// files: the send gate that needs words and nothing else, the mark chips that
+// name a mark in the sentence, and the browser speech recognition with a
+// stand-in recogniser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -11,7 +12,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 // ---------------------------------------------------------------- a small DOM
 // Enough of an element for the composer's bindings: a tree, class list,
-// attributes, listeners and a template clone. children/parent make the
+// attributes, listeners, a caret and a template clone. children/parent make the
 // querySelector calls a page would make against real markup work here.
 function createElement(tag) {
   const element = {
@@ -21,7 +22,7 @@ function createElement(tag) {
     dataset: {},
     attributes: {},
     attributeNames: new Set(),
-    style: {},
+    style: { values: {}, setProperty(key, value) { this.values[key] = value; } },
     listeners: {},
     value: "",
     textContent: "",
@@ -47,10 +48,15 @@ function createElement(tag) {
       return Promise.all((element.listeners[event.type] || []).map(handler => handler(event)));
     },
     click() { return element.dispatchEvent({ type: "click" }); },
+    blur() {
+      element.focused = false;
+      return element.dispatchEvent({ type: "blur" });
+    },
     focus() {
       element.focused = true;
       return element.dispatchEvent({ type: "focus" });
     },
+    setSelectionRange(start, end) { element.selectionStart = start; element.selectionEnd = end; },
     setAttribute(name, value) { element.attributeNames.add(name); element.attributes[name] = String(value); },
     getAttribute(name) { return name in element.attributes ? element.attributes[name] : null; },
     removeAttribute(name) { element.attributeNames.delete(name); delete element.attributes[name]; },
@@ -136,17 +142,18 @@ class FakeRecognition {
 FakeRecognition.instances = [];
 
 // ---------------------------------------------------------------- the fixture
-const CHIP_MARKUP = ["data-mark-label", "data-mark-note", "data-mark-remove"];
-
+// The chip the template ships: a number to name the mark with, and a cross to
+// drop it. Same shape as internal/api/templates/modify.tmpl's #modify-mark-chip.
 function chipTemplate() {
-  const root = createElement("span");
-  root.className = "modify-chip-shell";
-  for (const hook of CHIP_MARKUP) {
-    const node = createElement(hook === "data-mark-remove" ? "button" : "span");
-    node.setAttribute(hook, "");
-    root.appendChild(node);
-  }
-  return root;
+  const chip = createElement("span");
+  chip.classList.add("modify-chip");
+  const label = createElement("button");
+  label.setAttribute("data-mark-label", "");
+  const remove = createElement("button");
+  remove.setAttribute("data-mark-remove", "");
+  chip.appendChild(label);
+  chip.appendChild(remove);
+  return chip;
 }
 
 function deferred() {
@@ -164,35 +171,45 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
   FakeRecognition.instances = [];
   const elements = new Map();
   const element = id => {
-    if (!elements.has(id)) elements.set(id, createElement(id === "modify-compose" ? "form" : "div"));
+    if (!elements.has(id)) elements.set(id, createElement("div"));
     return elements.get(id);
   };
-  const form = element("modify-compose");
-  const request = createElement("textarea");
-  request.id = "modify-request";
-  form.appendChild(request);
+
+  // #modify-pill > #modify-compose (the field) and #modify-draft (what floats
+  // above the pill, where the listening caption goes).
+  const form = createElement("form");
+  form.id = "modify-compose";
+  elements.set("modify-compose", form);
   const notes = createElement("div");
   notes.id = "modify-notes";
   form.appendChild(notes);
-  const noteField = createElement("textarea");
-  noteField.id = "modify-note";
-  notes.appendChild(noteField);
-  const typeButton = element("modify-type");
-  const micButton = element("modify-mic");
+  const row = createElement("div");
+  row.className = "modify-field-row";
+  form.appendChild(row);
+  const request = createElement("textarea");
+  request.id = "modify-request";
+  row.appendChild(request);
+  const micButton = createElement("button");
+  micButton.id = "modify-mic";
+  row.appendChild(micButton);
   const sendButton = createElement("button");
   sendButton.id = "modify-send";
-  const sendLabel = createElement("span");
-  sendLabel.setAttribute("data-send-label", "");
-  sendButton.appendChild(sendLabel);
-  form.appendChild(typeButton);
-  form.appendChild(micButton);
-  form.appendChild(sendButton);
-  const status = element("modify-draft-status");
-  const template = element("modify-mark-chip");
+  sendButton.setAttribute("aria-label", "Send");
+  sendButton.disabled = true;
+  row.appendChild(sendButton);
+  const template = createElement("template");
+  template.id = "modify-mark-chip";
   template.content = { firstElementChild: chipTemplate() };
+  form.appendChild(template);
   elements.set("modify-request", request);
   elements.set("modify-notes", notes);
+  elements.set("modify-mic", micButton);
   elements.set("modify-send", sendButton);
+  elements.set("modify-mark-chip", template);
+  const above = element("modify-draft");
+  const status = element("modify-draft-status");
+  const disclosure = element("modify-voice-disclosure");
+  disclosure.hidden = true;
 
   const storage = new Map();
   const page = loadPageScript([], {
@@ -210,11 +227,13 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
   const marks = {
     state: { generation: 3, versionSeq: 7, resolving: false, marks: [] },
     removed: [],
+    highlighted: [],
     getState() { return this.state; },
     setEnabled() {},
     setVisible() {},
     clear() {},
     dispose() {},
+    highlight(id) { marks.highlighted.push(id); },
     remove(id) {
       marks.removed.push(id);
       marks.state = { ...marks.state, marks: marks.state.marks.filter(item => item.id !== id) };
@@ -234,6 +253,7 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
   };
   const pens = [];
   const openings = [];
+  const pulses = [];
 
   const { connectModifyComposer } = await page.loadModule(modulePath);
   const composer = connectModifyComposer({
@@ -241,13 +261,14 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
     marks,
     setPen: on => pens.push(on),
     submit,
-    openComposer: () => { openings.push(true); form.hidden = false; }
+    openComposer: () => { openings.push(true); },
+    pulseMark: id => pulses.push(id)
   });
   marks.onChange = () => composer.setMarks(marks.state);
   composer.setMarks(marks.state);
 
   const chips = () => notes.children.filter(child => child.classList.contains("modify-chip"));
-  const caption = () => form.children.find(child => child.id === "modify-listening") ?? null;
+  const caption = () => above.children.find(child => child.id === "modify-listening") ?? null;
   const captionPart = name => caption()?.children.find(child => child.className === "modify-listening-" + name) ?? null;
   const cue = async (text, type = "input") => {
     request.value = text;
@@ -255,16 +276,15 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
   };
   return {
     ...page,
-    composer, marks, form, request, notes, noteField, typeButton, micButton, sendButton, sendLabel, status, template,
-    submissions, pens, openings, chips, caption, captionPart, cue,
-    typeNote: async text => {
-      noteField.value = text;
-      await noteField.dispatchEvent({ type: "input" });
-    },
+    composer, marks, form, request, notes, row, micButton, sendButton, status, above, disclosure, template,
+    submissions, pens, openings, pulses, chips, caption, captionPart, cue,
+    // A browser turns a press on the submit button into the form's submit
+    // event; the form is the only thing that listens, so that is what a send is.
     pressSend: async () => {
-      await sendButton.click();
+      await form.dispatchEvent({ type: "submit" });
       await settle();
     },
+    setMarks: state => { marks.state = { ...marks.state, ...state }; composer.setMarks(marks.state); },
     setSubmit: implementation => { submitImpl = implementation; },
     recognitions: () => FakeRecognition.instances,
     lastRecognition: () => FakeRecognition.instances[FakeRecognition.instances.length - 1],
@@ -277,7 +297,7 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
 test("a typed request sends the draft shape and is cleared only once it is accepted", async () => {
   const f = await fixture();
   await f.cue("Rename the heading");
-  assert.equal(f.sendLabel.textContent, "Send");
+  assert.equal(f.sendButton.getAttribute("aria-label"), "Send");
   assert.equal(f.sendButton.disabled, false);
 
   await f.pressSend();
@@ -290,7 +310,7 @@ test("a typed request sends the draft shape and is cleared only once it is accep
   assert.equal(draft.frameVersionSeq, 7);
   assert.match(draft.id, /^draft-/);
   assert.equal(f.request.value, "");
-  assert.equal(f.sendLabel.textContent, "Send");
+  assert.equal(f.sendButton.disabled, true, "nothing left to send");
 });
 
 test("a rejected send keeps the draft and says why", async () => {
@@ -302,16 +322,14 @@ test("a rejected send keeps the draft and says why", async () => {
   assert.equal(f.status.textContent, "Could not start the agent.");
 });
 
-test("a held send is recoverable: text and notes stay", async () => {
+test("a held send is recoverable: the words stay", async () => {
   const f = await fixture();
-  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1)] };
-  f.composer.setMarks(f.marks.state);
-  f.chips()[0].click();
-  await f.typeNote("Rename it");
+  f.setMarks({ marks: [mark("m1", 1)] });
+  await f.cue("Rename it");
   f.setSubmit(async () => ({ kind: "held" }));
   await f.pressSend();
   assert.equal(f.chips().length, 1);
-  assert.equal(f.noteField.value, "Rename it");
+  assert.equal(f.request.value, "Rename it");
   assert.deepEqual(f.marks.removed, []);
   assert.match(f.status.textContent, /held/i);
 });
@@ -332,63 +350,78 @@ test("text typed while the send is in flight survives it", async () => {
 
 // --------------------------------------------------------------------- marks
 
-test("one chip per mark shows its number and the first words of its note", async () => {
+test("a mark is context: it never enables Send and never produces a message", async () => {
   const f = await fixture();
-  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1), mark("m2", 2)] };
-  f.composer.setMarks(f.marks.state);
+  f.setMarks({ marks: [mark("m1", 1), mark("m2", 2)] });
+  assert.equal(f.sendButton.disabled, true, "marks without words are not a request");
+  assert.equal(f.status.textContent, "", "nothing tells the person off before they have said anything");
+  assert.equal(f.notes.hidden, false, "the chips are on their own line above the text");
+
+  await f.cue("Make them match");
+  assert.equal(f.sendButton.disabled, false, "the words alone are enough");
+  assert.equal(f.status.textContent, "");
+
+  await f.cue("");
+  f.setMarks({ marks: [] });
+  assert.equal(f.sendButton.disabled, true);
+  assert.equal(f.notes.hidden, true, "no marks, no chip row");
+});
+
+test("one chip per mark shows its number and carries its own removal", async () => {
+  const f = await fixture();
+  f.setMarks({ marks: [mark("m1", 1), mark("m2", 2)] });
   const chips = f.chips();
   assert.equal(chips.length, 2);
   assert.equal(chips[0].querySelector("[data-mark-label]").textContent, "1");
   assert.equal(chips[1].querySelector("[data-mark-label]").textContent, "2");
-  assert.equal(chips[0].querySelector("[data-mark-note]").textContent, "No note yet");
+  assert.equal(chips[0].querySelector("[data-mark-remove]").getAttribute("aria-label"), "Remove mark 1");
 
-  await chips[0].click();
-  assert.equal(f.noteField.focused, true, "tapping a chip focuses its note");
-  assert.equal(chips[0].classList.contains("is-selected"), true);
-  await f.typeNote("Rename this to \u201cTo read\u201d");
-  assert.match(f.chips()[0].querySelector("[data-mark-note]").textContent, /^Rename this to/);
-  assert.equal(f.noteField.value, "Rename this to \u201cTo read\u201d");
+  await chips[1].querySelector("[data-mark-remove]").click();
+  assert.deepEqual(f.marks.removed, ["m2"]);
+  assert.equal(f.chips().length, 1);
 });
 
-test("removing a mark asks the mark service, never deletes anything itself", async () => {
+test("tapping a chip writes the mark's name into the sentence once and pulses it", async () => {
   const f = await fixture();
-  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1)] };
-  f.composer.setMarks(f.marks.state);
-  const remove = f.chips()[0].querySelector("[data-mark-remove]");
-  assert.equal(remove.getAttribute("aria-label"), "Remove mark 1");
-  await remove.click();
-  assert.deepEqual(f.marks.removed, ["m1"]);
-  assert.equal(f.chips().length, 0);
-});
+  f.setMarks({ marks: [mark("m1", 1), mark("m2", 2)] });
+  const label = f.chips()[1].querySelector("[data-mark-label]");
+  await f.cue("Rename this");
 
-test("a mark without a note blocks Send until the request or the note has words", async () => {
-  const f = await fixture();
-  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1), mark("m2", 2)] };
-  f.composer.setMarks(f.marks.state);
-  assert.equal(f.sendButton.disabled, true);
-  assert.equal(f.status.textContent, "Mark 1 needs a note or a request.");
-
-  await f.chips()[0].click();
-  await f.typeNote("Rename it");
-  assert.equal(f.sendButton.disabled, true, "mark 2 still has no note");
-  await f.chips()[1].click();
-  await f.typeNote("Drop it");
+  await label.click();
+  assert.equal(f.request.value, "Rename this mark 2 ", "the phrase lands at the caret");
+  assert.deepEqual(f.pulses, ["m2"], "the shell's light points at the mark");
+  assert.deepEqual(f.marks.highlighted, ["m2"], "and the pen outlines it");
   assert.equal(f.sendButton.disabled, false);
 
-  await f.chips()[0].click();
-  await f.typeNote("");
-  assert.equal(f.sendButton.disabled, true);
-  await f.cue("Rewrite both headings");
-  assert.equal(f.sendButton.disabled, false, "a global request carries the words");
+  await label.click();
+  assert.equal(f.request.value, "Rename this mark 2 ", "a second tap does not say it twice");
 });
 
-test("a queued send clears the words and notes but keeps its marks in the pen", async () => {
+test("the phrase lands where the caret is", async () => {
   const f = await fixture();
-  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1)] };
-  f.composer.setMarks(f.marks.state);
-  await f.chips()[0].click();
-  await f.typeNote("Rename it");
-  await f.cue("And keep the rest");
+  f.setMarks({ marks: [mark("m3", 3)] });
+  f.request.value = "Make ";
+  f.request.selectionStart = 5;
+  await f.chips()[0].querySelector("[data-mark-label]").click();
+  assert.equal(f.request.value, "Make mark 3 ");
+  assert.equal(f.request.selectionStart, 12);
+});
+
+test("a stale mark still says it needs re-marking, and blocks the send it would poison", async () => {
+  const f = await fixture();
+  f.setMarks({ marks: [mark("m1", 1, { detached: true })] });
+  assert.equal(f.chips()[0].classList.contains("is-stale"), true);
+  assert.match(f.status.textContent, /mark it again/);
+  await f.cue("Rename it");
+  await f.pressSend();
+  assert.equal(f.submissions[0].marks[0].detached, true);
+  assert.equal(f.submissions[0].marks[0].note, "");
+});
+
+test("a queued send clears the words and keeps its marks in the pen", async () => {
+  const f = await fixture();
+  f.setMarks({ marks: [mark("m1", 1)] });
+  await f.cue("Rename it");
   f.setSubmit(async () => ({ kind: "queued" }));
 
   await f.pressSend();
@@ -396,72 +429,24 @@ test("a queued send clears the words and notes but keeps its marks in the pen", 
   assert.equal(f.request.value, "", "the queued request took the words");
   assert.equal(f.chips().length, 1, "its mark stays for the send it still has to pass");
   assert.deepEqual(f.marks.removed, [], "the session removes a queued request's marks, not the composer");
-  assert.equal(f.chips()[0].querySelector("[data-mark-note]").textContent, "No note yet",
-    "the note went with the request it was written for");
   assert.match(f.status.textContent, /Queued/i);
 });
 
-test("restoring the queued draft brings its notes back to the marks that are still there", async () => {
+test("an accepted send clears the submitted marks and keeps a draft written since", async () => {
   const f = await fixture();
-  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1), mark("m2", 2)] };
-  f.composer.setMarks(f.marks.state);
-  await f.chips()[0].click();
-  await f.typeNote("Rename it");
-  f.setSubmit(async () => ({ kind: "queued" }));
-  await f.cue("Keep the rest");
-  await f.pressSend();
-  assert.equal(f.chips()[0].querySelector("[data-mark-note]").textContent, "No note yet");
-
-  // The preview reloaded while it waited: one mark is gone with the document.
-  f.marks.state = { ...f.marks.state, generation: 4, marks: [mark("m2", 2, { generation: 4 })] };
-  f.composer.setMarks(f.marks.state);
-  const held = { id: f.submissions[0].id, text: "Keep the rest",
-    marks: [{ ...mark("m1", 1), note: "Rename it" }, { ...mark("m2", 2), note: "Drop it" }],
-    frameGeneration: 3, frameVersionSeq: 7 };
-
-  assert.equal(f.composer.restoreDraft(held), true);
-  assert.equal(f.request.value, "Keep the rest");
-  assert.equal(f.chips().length, 1);
-  assert.equal(f.chips()[0].querySelector("[data-mark-note]").textContent, "Drop it",
-    "a note whose mark is no longer on screen has nothing to attach to");
-});
-
-test("an accepted send clears the submitted notes and marks, and keeps edits made since", async () => {
-  const f = await fixture();
-  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1), mark("m2", 2)] };
-  f.composer.setMarks(f.marks.state);
-  await f.chips()[0].click();
-  await f.typeNote("Rename it");
-  await f.chips()[1].click();
-  await f.typeNote("Drop it");
+  f.setMarks({ marks: [mark("m1", 1), mark("m2", 2)] });
+  await f.cue("Make both of these bigger");
 
   const pending = deferred();
   f.setSubmit(() => pending.promise);
   await f.pressSend();
-  assert.deepEqual(f.submissions[0].marks.map(item => [item.id, item.note]), [["m1", "Rename it"], ["m2", "Drop it"]]);
+  assert.deepEqual(f.submissions[0].marks.map(item => item.id), ["m1", "m2"]);
 
-  // Changed while the send was in flight: the edit is a new draft, not part of
-  // the one that was submitted.
-  await f.chips()[0].click();
-  await f.typeNote("Rename it to Later");
+  await f.cue("Something else entirely");
   pending.resolve({ kind: "accepted" });
   await settle();
-  assert.deepEqual(f.marks.removed, ["m2"], "the untouched mark is cleared");
-  assert.equal(f.chips().length, 1);
-  assert.match(f.chips()[0].querySelector("[data-mark-note]").textContent, /^Rename it to Later/);
-});
-
-test("a stale mark keeps its note and says it needs re-marking", async () => {
-  const f = await fixture();
-  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1, { detached: true })] };
-  f.composer.setMarks(f.marks.state);
-  await f.chips()[0].click();
-  await f.typeNote("Rename it");
-  assert.equal(f.chips()[0].classList.contains("is-stale"), true);
-  assert.match(f.status.textContent, /needs re-marking|older version/);
-  await f.pressSend();
-  assert.equal(f.submissions[0].marks[0].detached, true);
-  assert.equal(f.submissions[0].marks[0].note, "Rename it");
+  assert.deepEqual(f.marks.removed, ["m1", "m2"], "the marks went with the request");
+  assert.equal(f.request.value, "Something else entirely");
 });
 
 // ------------------------------------------------------------------ keyboard
@@ -486,36 +471,23 @@ test("Enter sends, Shift+Enter and IME composition do not", async () => {
   assert.equal(f.submissions.length, 1);
 });
 
-test("Type opens the request box and gives up the pen, and a click that closes it changes nothing", async () => {
-  const f = await fixture();
-  // The shell owns the toggle: it has already shown the box when the composer's
-  // own listener runs.
-  f.form.hidden = false;
-  await f.typeButton.click();
-  assert.equal(f.request.focused, true);
-  assert.deepEqual(f.pens, [false]);
-
-  // The same click, closing it: there is nothing to type into, so the pen the
-  // person raised is theirs to keep.
-  f.form.hidden = true;
-  await f.typeButton.click();
-  assert.deepEqual(f.pens, [false], "closing the composer must not drop the pen");
-});
-
 // ---------------------------------------------------------------------- runs
 
-test("the send button queues while a turn is running and waits during sending", async () => {
+test("the send button queues while a turn is running, and says so where it is read", async () => {
   const f = await fixture();
   await f.cue("Rename the heading");
   f.composer.setRun({ phase: "working" });
-  assert.equal(f.sendLabel.textContent, "Queue change");
+  assert.equal(f.sendButton.getAttribute("aria-label"), "Queue change");
+  assert.equal(f.sendButton.getAttribute("title"), "Queue change");
+  assert.equal(f.sendButton.classList.contains("is-queued"), true);
   assert.equal(f.sendButton.disabled, false);
   f.composer.setRun({ phase: "asking" });
-  assert.equal(f.sendLabel.textContent, "Queue change");
+  assert.equal(f.sendButton.getAttribute("aria-label"), "Queue change");
   f.composer.setRun({ phase: "sending" });
   assert.equal(f.sendButton.disabled, true);
   f.composer.setRun({ phase: "idle" });
-  assert.equal(f.sendLabel.textContent, "Send");
+  assert.equal(f.sendButton.getAttribute("aria-label"), "Send");
+  assert.equal(f.sendButton.classList.contains("is-queued"), false);
   assert.equal(f.sendButton.disabled, false);
 });
 
@@ -532,16 +504,14 @@ test("an occupied queue slot holds the next request", async () => {
 
 // -------------------------------------------------------------------- drafts
 
-test("restoreDraft restores text and notes but never overwrites an unrelated draft", async () => {
+test("restoreDraft restores the words but never overwrites an unrelated draft", async () => {
   const f = await fixture();
-  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1)] };
-  f.composer.setMarks(f.marks.state);
-  const held = { id: "draft-9", text: "Rename the heading", marks: [{ ...mark("m1", 1), note: "To read" }],
+  f.setMarks({ marks: [mark("m1", 1)] });
+  const held = { id: "draft-9", text: "Rename the heading", marks: [{ ...mark("m1", 1), note: "" }],
     frameGeneration: 3, frameVersionSeq: 7 };
 
   assert.equal(f.composer.restoreDraft(held), true);
   assert.equal(f.request.value, "Rename the heading");
-  assert.equal(f.chips()[0].querySelector("[data-mark-note]").textContent, "To read");
 
   // A different draft the person has started writing wins over an unrelated one.
   await f.cue("Something I am writing now");
@@ -574,15 +544,7 @@ test("the microphone is hidden where the browser cannot dictate", async () => {
   assert.equal(unsupported.request.value, "");
 });
 
-test("the chips sit before the note field they feed", async () => {
-  const f = await fixture();
-  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1), mark("m2", 2)] };
-  f.composer.setMarks(f.marks.state);
-  const order = f.notes.children.map(child => child.id || child.dataset.markId || child.className);
-  assert.deepEqual(order, ["m1", "m2", "modify-note"]);
-});
-
-test("dictation fills the request, tells the speech-service notice once, and can stop", async () => {
+test("dictation fills the field, says the speech-service line once, and can stop", async () => {
   const f = await fixture();
   await f.micButton.click();
   const recognition = f.lastRecognition();
@@ -590,8 +552,9 @@ test("dictation fills the request, tells the speech-service notice once, and can
   assert.equal(recognition.continuous, true);
   assert.equal(recognition.interimResults, true);
   assert.equal(f.micButton.getAttribute("aria-pressed"), "true", "the control says the microphone is open");
-  assert.match(f.status.textContent, /speech service/);
+  assert.equal(f.disclosure.hidden, false, "the one-time disclosure is a line above the pill");
   assert.equal(f.caption().hidden, false);
+  assert.equal(f.caption().parent, f.above, "the caption floats above the pill, not inside the field");
 
   recognition.speak(0, "rename the heading", false);
   assert.equal(f.request.value, "rename the heading");
@@ -603,45 +566,25 @@ test("dictation fills the request, tells the speech-service notice once, and can
   assert.equal(f.micButton.getAttribute("aria-pressed"), "false");
   assert.equal(f.caption().hidden, true);
   assert.equal(f.request.value, "Rename the heading.");
+  assert.equal(f.disclosure.hidden, true, "the notice goes once it has been read");
 
-  // Second use: the notice is not repeated.
+  // Second use: the disclosure is not repeated.
   await f.micButton.click();
-  assert.equal(f.status.textContent, "");
+  assert.equal(f.disclosure.hidden, true);
   assert.equal(f.storage.get("exhibit.modifySpeechNotice"), "shown");
 });
 
-test("pressing Mic with the composer shut opens it before it listens", async () => {
+test("a late final lands in the field even after the person has moved on", async () => {
   const f = await fixture();
-  // The pill renders the composer closed; the listening caption lives inside it.
-  f.form.hidden = true;
-
-  await f.micButton.click();
-
-  assert.deepEqual(f.openings, [true], "the shell is asked to show the box");
-  assert.equal(f.form.hidden, false);
-  assert.equal(f.lastRecognition().started, true);
-  assert.equal(f.caption().hidden, false, "and the listening UI is on screen");
-});
-
-test("a late final lands where it was spoken, not where the pen moved on", async () => {
-  const f = await fixture();
-  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1)] };
-  f.composer.setMarks(f.marks.state);
-
   await f.micButton.click();
   const recognition = f.lastRecognition();
   recognition.speak(0, "rename", false);
   assert.equal(f.request.value, "rename");
 
-  // The person now marks a heading and talks into its note.
-  await f.chips()[0].click();
-  recognition.speak(1, "to read", false);
-  assert.equal(f.noteField.value, "to read");
-
-  // The request's result is finalised after the move: it stays with the request.
+  // A mark is drawn while the first phrase is still being finalised.
+  f.setMarks({ marks: [mark("m1", 1)] });
   recognition.speak(0, "Rename the heading", true);
   assert.equal(f.request.value, "Rename the heading");
-  assert.equal(f.noteField.value, "to read");
 });
 
 test("'scratch that' drops only the unsubmitted spoken words", async () => {
@@ -656,7 +599,7 @@ test("'scratch that' drops only the unsubmitted spoken words", async () => {
   recognition.speak(1, "Scratch that", true);
   assert.equal(f.request.value, "Rename", "typed text is kept, spoken words are not");
   assert.equal(f.submissions.length, 0);
-  assert.match(f.captionPart("text").textContent + f.status.textContent, /Scratched|scratch/i);
+  assert.match(f.captionPart("text").textContent, /Scratched|scratch/i);
 });
 
 test("'send it' sends through the same gate after a cancellable pause", async () => {
@@ -727,23 +670,4 @@ test("dispose stops dictation and deafens the manual controls", async () => {
   await f.pressSend();
   assert.equal(f.submissions.length, 0);
   assert.equal(f.caption(), null);
-});
-
-// --------------------------------------------------------------- spoken chips
-// A note dictated into a mark writes the mark's note, not the request.
-
-test("dictation into a mark writes that mark's note", async () => {
-  const f = await fixture();
-  f.marks.state = { ...f.marks.state, marks: [mark("m1", 1)] };
-  f.composer.setMarks(f.marks.state);
-  f.chips()[0].click();
-  await settle();
-  await f.micButton.click();
-  const recognition = f.lastRecognition();
-  recognition.speak(0, "rename this to later", true);
-  await settle();
-  assert.equal(f.noteField.value, "rename this to later");
-  assert.equal(f.request.value, "");
-  assert.match(f.chips()[0].querySelector("[data-mark-note]").textContent, /^rename this to later/);
-  assert.equal(f.sendButton.disabled, false, "a dictated note makes the mark sendable");
 });

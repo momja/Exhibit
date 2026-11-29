@@ -153,8 +153,9 @@ function buildSnippets(marks) {
   return { snippets, trimmed };
 }
 
-// What the person sees in their own bubble: their words and their notes, not
-// the host-generated instruction the model needs.
+// What the person sees in their own bubble: their words, and a note only if a
+// mark carries one (the compact field has none — a mark is context). Not the
+// host-generated instruction the model needs.
 function spokenText(text, marks) {
   const lines = [];
   if (text) lines.push(text);
@@ -167,25 +168,27 @@ function spokenText(text, marks) {
 
 // Build the request one draft becomes, or refuse it with a reason the person
 // can act on. Refusal keeps the draft; nothing is sent on a guess.
+//
+// The words are the request. Marks are context the person pointed at, so they
+// are carried beside the text rather than as lines of their own: a marked draft
+// with no note per mark is the ordinary case, and the fixed line tells the agent
+// where their geometry lives.
 function buildModifyRequest(draft) {
   const text = String(draft?.text || '').trim();
   const marks = (Array.isArray(draft?.marks) ? draft.marks : []).filter(Boolean);
-  if (!text && !marks.length) {
-    return { ok: false, reason: 'Type what should change, or mark something in the artifact.' };
-  }
+  // Marks without words are not a request, and the field says so before this
+  // runs; this is the same refusal for anything that reaches the session first.
+  if (!text) return { ok: false, reason: 'Type what should change.' };
   const detached = marks.find(mark => mark.detached);
   if (detached) {
     return { ok: false, reason: 'Mark ' + markLabel(detached) + ' points at something that is no longer there. Mark it again.' };
   }
-  // A mark needs a note unless the request itself says what to do.
-  const carried = marks.filter(mark => text || String(mark.note || '').trim()).slice(0, MAX_MARKS);
-  if (!text && !carried.length) return { ok: false, reason: 'Add a note to a mark, or type what should change.' };
+  const carried = marks.slice(0, MAX_MARKS);
 
-  const messageLines = [];
-  if (text) messageLines.push(text);
+  const messageLines = [text];
   for (const mark of carried) {
     const note = String(mark.note || '').trim();
-    messageLines.push('Mark ' + markLabel(mark) + ': ' + (note || 'see the request above.'));
+    if (note) messageLines.push('Mark ' + markLabel(mark) + ': ' + note);
   }
   if (carried.length) messageLines.push(SELECTION_INSTRUCTION);
   const { snippets, trimmed } = buildSnippets(carried);
