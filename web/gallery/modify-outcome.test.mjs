@@ -165,7 +165,7 @@ test("a mark from a preview that has since reloaded is not sent", async () => {
     () => outcome.beforeSend({
       id: "d1", text: "", frameGeneration: 2, frameVersionSeq: 7, marks: [{ id: "m1" }]
     }),
-    /The preview changed since you marked it/);
+    /Mark it again: the preview reloaded/);
 });
 
 test("a render pinned to an older version blocks the marked send even with no local save", async () => {
@@ -191,7 +191,7 @@ test("a mark whose target has detached blocks the send and keeps the notes", asy
     () => outcome.beforeSend({
       id: "d1", text: "rename", frameGeneration: 2, frameVersionSeq: 7, marks: [{ id: "m1" }]
     }),
-    /The preview changed/);
+    /Mark it again/);
 });
 
 test("a text-only send needs no frame match, so it rides a stale preview", async () => {
@@ -430,6 +430,23 @@ test("a marked send against a preview behind the head offers the update it needs
 
   assert.equal(byId("modify-status").textContent, "The preview is behind the artifact");
   assert.equal(byId("modify-load-update").hidden, false);
+});
+
+// A frame that reloaded onto the head is current: its old marks need marking
+// again, and offering Load update would reload for nothing (review round 2).
+test("marks from before a reload ask to be made again, without calling the preview stale", async () => {
+  const { outcome, byId } = await mount({
+    routes: [route(HEAD_URL, artifactAt(9))],
+    marks: markSnapshot({ generation: 3, versionSeq: 9, marks: [{ id: "m1", generation: 2, detached: true }] })
+  });
+
+  await assert.rejects(
+    () => outcome.beforeSend({ id: "d1", text: "", frameGeneration: 2, frameVersionSeq: 7, marks: [{ id: "m1", number: 1 }] }),
+    /Mark 1 again/);
+
+  assert.equal(byId("modify-load-update").hidden, true, "the preview is current; there is nothing to load");
+  await outcome.showResult(done({ stateChanged: true }));
+  assert.equal(byId("modify-load-update").hidden, true, "and nothing later calls it stale either");
 });
 
 // --- Undo ----------------------------------------------------------------

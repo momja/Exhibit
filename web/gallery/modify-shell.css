@@ -458,9 +458,13 @@
 @media (prefers-reduced-motion: reduce) {
   .modify-conversation-dot { animation: none !important; }
 }
-/* The sheet covers the page's notices; its header carries the status instead. */
-body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
-  display: none;
+/* The phone sheet covers the page's notices, so its header carries the status
+   instead (a live region of its own). The desktop dock covers nothing: the
+   notice, with Undo and Load update, stays where it is. */
+@media (max-width: 759px) {
+  body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
+    display: none;
+  }
 }
 /* A short window shrinks the shelf before it shrinks anything else: the
    preview is the first thing to give up room. */

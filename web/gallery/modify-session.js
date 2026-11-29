@@ -295,6 +295,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // not look as though it has.
   function renderControls() {
     if (ui.stop) ui.stop.hidden = phase !== 'sending' && phase !== 'working' && phase !== 'asking';
+    // Send on a held row waits for the request in flight; a button that would
+    // do nothing is not offered.
+    if (ui.queueSend) ui.queueSend.hidden = !slot?.held || !!admitted;
   }
 
   function syncWorkspace() {
@@ -320,7 +323,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       ui.queueStatus.textContent = !slot ? '' : held ? (slot.reason || HELD_STATUS) : QUEUED_STATUS;
     }
     if (ui.queueRestore) ui.queueRestore.hidden = !held;
-    if (ui.queueSend) ui.queueSend.hidden = !held;
+    renderControls();
   }
 
   function fillSlot(entry, { held, reason }) {

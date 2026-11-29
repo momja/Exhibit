@@ -165,6 +165,48 @@
 	color:inherit;
 }
 
+/* A mark whose note is written in the chip takes the whole row: the note is
+ * the thing being said, so it gets room to be read while it is typed. */
+.modify-chip:has(textarea){
+	display:flex;
+	width:100%;
+	border-radius:var(--radius-lg);
+	padding:var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+	background:var(--color-panel);
+}
+
+.modify-chip textarea[data-mark-note]{
+	flex:1;
+	max-width:none;
+	white-space:normal;
+	overflow:auto;
+	padding:var(--space-2) var(--space-1);
+	color:var(--color-ink);
+	font:inherit;
+	font-size:var(--field-font-size);
+	line-height:1.35;
+}
+
+.modify-chip textarea[data-mark-note]:focus-visible{
+	outline:none;
+}
+
+.modify-chip [data-mark-label]{
+	display:inline-flex;
+	align-items:center;
+	justify-content:center;
+	flex:none;
+	width:1.75rem;
+	height:1.75rem;
+	padding:0;
+	border:0;
+	border-radius:50%;
+	background:var(--color-danger);
+	color:var(--color-on-danger);
+	font:inherit;
+	font-weight:700;
+}
+
 /* --------------------------------------------------------------- draft status */
 
 #modify-draft-status{

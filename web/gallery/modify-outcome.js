@@ -260,39 +260,47 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     return lastBaseline ? lastBaseline.headSeq : null;
   }
 
-  // B's live mark state against the snapshot the draft carries. A pinned render
-  // can lag the head even with no local save (§5), so the frame's own sequence
-  // is compared with the head as well as with the draft.
-  function frameCurrentFor(draft, headSeq) {
+  // Why a marked draft cannot be sent as it is, or null when it can. Two
+  // different answers, because they need different actions: a frame showing an
+  // older version needs the update loaded; marks from an earlier load of the
+  // frame (it reloaded, or the element went away) need marking again, and
+  // loading the update would change nothing. A pinned render can lag the head
+  // even with no local save (§5), so the frame's version is compared with the
+  // head as well as with the draft.
+  function markProblem(draft, headSeq) {
     const draftMarks = Array.isArray(draft?.marks) ? draft.marks : [];
-    if (!draftMarks.length) return true;
+    if (!draftMarks.length) return null;
     const live = marks?.getState?.();
-    if (!live || live.generation !== draft.frameGeneration) return false;
+    if (!live) return { remark: draftMarks };
+    if (typeof live.versionSeq === 'number' && live.versionSeq !== headSeq) return { behind: true };
     const liveByID = new Map((live.marks || []).map(mark => [mark.id, mark]));
-    for (const draftMark of draftMarks) {
+    const remark = draftMarks.filter(draftMark => {
       const liveMark = liveByID.get(draftMark.id);
-      if (!liveMark || liveMark.detached) return false;
-      if (liveMark.generation !== draft.frameGeneration) return false;
-    }
-    if (typeof live.versionSeq === 'number') {
-      if (live.versionSeq !== headSeq) return false;
-      if (typeof draft.frameVersionSeq === 'number' && draft.frameVersionSeq !== live.versionSeq) return false;
-    }
-    return true;
+      return live.generation !== draft.frameGeneration || !liveMark || liveMark.detached ||
+        liveMark.generation !== draft.frameGeneration ||
+        (typeof draft.frameVersionSeq === 'number' && draft.frameVersionSeq !== live.versionSeq);
+    });
+    return remark.length ? { remark } : null;
+  }
+
+  function remarkMessage(remark) {
+    const numbers = remark.map(mark => mark.number).filter(number => number != null);
+    const which = numbers.length ? 'Mark ' + numbers.join(', ') + ' again' : 'Mark it again';
+    return which + ': the preview reloaded since you marked it. Your notes are kept.';
   }
 
   // D's admission gate. Recording the baseline here is what makes Undo
   // attributable later: the version this send started from is the only one a
-  // restore can safely return to. A marked draft whose frame is behind the head
-  // is refused, and the refusal carries the one action that can catch the frame
-  // up — the notes and marks are kept, so load the update and send again.
+  // restore can safely return to. A marked draft that no longer points at what
+  // is on screen is refused with the one action that fixes it; the notes and
+  // marks are kept either way.
   async function beforeSend(draft) {
     if (busy()) throw new Error('Finish the current restore or refresh first.');
     const headSeq = await readHead();
     if (headSeq === null) throw new Error('Couldn’t check the artifact’s latest version. Try again.');
     lastBaseline = { draftId: draft?.id ?? null, headSeq };
-    const frameCurrent = frameCurrentFor(draft, headSeq);
-    if (!frameCurrent && Array.isArray(draft?.marks) && draft.marks.length) {
+    const problem = markProblem(draft, headSeq);
+    if (problem?.behind) {
       frameStale = true;
       presentNotice({
         text: BEHIND_HEAD,
@@ -302,7 +310,8 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
       });
       throw new Error('The preview changed since you marked it. Load the update and mark again.');
     }
-    return { headSeq, frameCurrent };
+    if (problem) throw new Error(remarkMessage(problem.remark));
+    return { headSeq, frameCurrent: true };
   }
 
   // --- run state -----------------------------------------------------------

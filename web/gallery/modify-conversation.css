@@ -202,3 +202,6 @@
 /* The agent workspace's copy action needs its own script, which this page does
    not load; a message here is selectable text instead. */
 #modify-conversation .message-actions{display:none}
+
+/* A conversation with nothing in it yet says what will appear there. */
+#modify-conversation #messages:empty::before{content:"Changes you send appear here, with what Exhibit did about each one.";display:block;margin:var(--space-6) auto;max-width:28ch;text-align:center;color:var(--color-muted);font-size:var(--text-helper);line-height:var(--line-helper)}
