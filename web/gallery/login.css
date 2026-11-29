@@ -159,9 +159,11 @@
    * letting the form cover the figure. */
   .login-painted{--login-inset:20px;--login-painting-h:clamp(240px,40dvh,380px);min-height:100dvh;background:linear-gradient(var(--painting-sky-top),var(--painting-sky-bottom))}
   .login-scene{position:absolute;background:linear-gradient(var(--painting-sky-top),var(--painting-sky-bottom))}
-  /* iOS WebKit needs scrolling paint behind its floating toolbar. */
+  /* iOS-family touch proxy, not a UA check: includes iPadOS WebKit (such
+   * as narrow Split View), but excludes desktop macOS Safari. Scrolling paint
+   * may appear behind the floating toolbar. */
   @supports (-webkit-touch-callout:none){
-    html:has(.login-hosted){background:#293b35}
+    html:has(.login-hosted){background:var(--painting-ground)}
     .login-hosted{--login-toolbar-bleed:80px;overflow-x:clip;overflow-y:visible;contain:none}
     /* Estimated toolbar bleed; confirm on a physical device. */
     .login-hosted::after{content:"";position:absolute;top:100%;width:1px;height:var(--login-toolbar-bleed);pointer-events:none}
