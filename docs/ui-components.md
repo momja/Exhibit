@@ -610,15 +610,21 @@ Heading, body, checkbox and footer styling use shared defaults.
 Agent setup (Exh-mwgn) is a page form rather than a dialog. The registered
 `agent-settings` controller lives on the Settings page's `#agent` section: it
 loads `GET /api/agent/key`, saves with `PUT`, removes with `DELETE`, and reports
-every outcome in one `role="status"` line. The masked key is a read-only
-stand-in that clears in one action, and changing provider clears it rather than
-reusing a secret entered for another provider. Platform mode renders no section
-and loads no controller. Fields are ordinary `.field`s (16px on touch, 44px
-targets); `#agent` carries a `scroll-margin-top` so the app bar's sticky height
-does not hide the heading every `/settings#agent` link lands on.
-`TestAgentSettingsBrowser` covers load, an in-place refusal, save, a server
-error and removal at both widths; `agent-settings-controller.test.mjs` covers
-the feature logic in the miniature DOM.
+every outcome in one `role="status"` line. That line is rendered empty rather
+than hidden or inserted with its text, so the live region exists when a save
+lands in it; empty is a class (`.is-empty`) that removes its box, not its
+element. The masked key is a read-only stand-in; changing provider clears it
+rather than reusing a secret entered for another provider, and a Replace key
+button beside the field clears it without a keyboard — the only way to replace a
+key on a phone, where a read-only input opens none. Fields are ordinary
+`.field`s (16px on touch, 44px targets); `#agent` carries a `scroll-margin-top`
+so the app bar's sticky height does not hide the heading every `/settings#agent`
+link lands on. The section loads no script of its own: `profile.js` imports
+`controllers.js`, which registers the controller. Platform mode renders no
+section at all. `TestAgentSettingsBrowser` covers load, an in-place refusal,
+save, replacing a key, a server error and removal at both widths;
+`agent-settings-controller.test.mjs` covers the feature logic in the miniature
+DOM.
 
 Gallery filters compose `filter-sheet` (trigger-to-instance routing) with
 `modal` on the stable sheet. Only options swap; bottom-sheet sizing and safe

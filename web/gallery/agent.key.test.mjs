@@ -1,0 +1,158 @@
+/* Exh-mwgn — the agent window's view of the stored key.
+ *
+ * Setup is a different page (/settings#agent) and often a different tab, so the
+ * chat has to notice a key that appeared or changed while it was open, without
+ * being reloaded. These cases drive the shipped module against a key route whose
+ * answer the test changes underneath it.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { loadPageScript } from './testdom.mjs';
+
+const asset = name => fileURLToPath(new URL('../../internal/api/assets/gallery/' + name, import.meta.url));
+const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+const ok = body => ({ ok: true, status: 200, json: async () => body });
+const CREATED = id => ({ ok: true, status: 201, json: async () => ({ id, sse_ticket: 'ticket-' + id }) });
+
+const NO_KEY = { configured: false };
+const SAVED = {
+  configured: true, provider: 'anthropic', model: 'claude-sonnet-4-5',
+  thinking_level: 'high', key_hint: 'sk-…1234',
+};
+
+const BRIEF_KEY = 'exhibit:agent-brief';
+
+// A sessionStorage stand-in the test keeps a handle on. agent.js reads and
+// writes storage directly, so a trip to Settings and back is state this object
+// carries across the two boots.
+function storage(initial = {}) {
+  const items = new Map(Object.entries(initial));
+  return {
+    getItem: key => (items.has(key) ? items.get(key) : null),
+    setItem: (key, value) => { items.set(key, String(value)); },
+    removeItem: key => { items.delete(key); },
+    has: key => items.has(key),
+  };
+}
+
+// The chat page, booted. `state.key` is what GET /api/agent/key answers from
+// now on, so a test changes it the way Settings would have.
+async function chat({ key = NO_KEY, artifact = null, stored = storage() } = {}) {
+  const calls = [];
+  const state = { key };
+  const timers = new Map();
+  let timerId = 0;
+  let sessionCount = 0;
+  const page = loadPageScript([asset('state-api.js')], {
+    TOKEN: '', READ_ONLY: false, BYOK: true, artifact, AbortController,
+    sessionStorage: stored,
+    apiFetch: async (path, options = {}) => {
+      calls.push({ path, method: options.method || 'GET',
+        body: options.body ? JSON.parse(options.body) : undefined });
+      if (path === '/api/agent/key') return ok(state.key);
+      if (path === '/api/agent/sessions') return CREATED('s' + (++sessionCount));
+      return ok({});
+    },
+    apiEventSource: () => ({ close() {} }),
+    setTimeout: (fn, delay) => { const id = ++timerId; timers.set(id, { fn, delay }); return id; },
+    clearTimeout: id => timers.delete(id),
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    CustomEvent: class { constructor(type, options = {}) { this.type = type; Object.assign(this, options); } },
+  });
+  await page.loadModule(asset('agent.js'));
+  await flush();
+  const tick = async delay => {
+    for (const [id, timer] of [...timers]) if (timer.delay === delay) { timers.delete(id); timer.fn(); }
+    await flush();
+  };
+  const type = async text => {
+    page.byId('input').value = text;
+    await page.byId('input').dispatchEvent({ type: 'input' });
+  };
+  return { ...page, calls, state, stored, tick, type };
+}
+
+const starts = page => page.calls.filter(call => call.path === '/api/agent/sessions');
+const prompts = page => page.calls.filter(call => call.path.endsWith('/prompt'));
+const deletes = page => page.calls.filter(call => call.method === 'DELETE');
+const notes = page => page.byId('messages').children.filter(message => message.className === 'msg sys');
+
+test('a key saved in another tab is picked up on pageshow, and Send starts a session', async () => {
+  const page = await chat();
+  assert.equal(page.byId('messages').children.some(message => /needs your own API key/.test(message.textContent)), true,
+    'the page opens saying there is no key — that is what Settings is about to change');
+
+  page.state.key = SAVED;                 // saved in Settings, in another tab
+  await page.dispatchOnWindow('pageshow');
+  await page.type('build me a timer');
+  await page.window.send();
+
+  assert.equal(starts(page).length, 1, 'Send no longer stops at the missing key');
+  assert.equal(prompts(page)[0].path, '/api/agent/sessions/s1/prompt');
+  assert.equal(prompts(page)[0].body.message, 'build me a timer');
+});
+
+test('a key saved while the page sat on the key message is re-checked by Send itself', async () => {
+  const page = await chat();
+  page.state.key = SAVED;
+  await page.type('build me a timer');
+  await page.window.send();
+
+  assert.equal(starts(page).length, 1, 'Send re-reads the key rather than trusting its boot answer');
+});
+
+test('a key changed elsewhere discards a prepared session and the next Send prepares another', async () => {
+  const page = await chat({ key: SAVED });
+  await page.type('hello there');
+  await page.tick(300);
+  assert.equal(starts(page).length, 1, 'typing prepared a session');
+
+  // The owner changed the model in Settings while this page waited.
+  page.state.key = { ...SAVED, model: 'claude-opus-4-8' };
+  await page.setVisibility('visible');
+
+  assert.deepEqual(deletes(page).map(call => call.path), ['/api/agent/sessions/s1'],
+    'a session prepared under the old settings is closed rather than used');
+
+  await page.window.send();
+  assert.equal(prompts(page)[0].path, '/api/agent/sessions/s2/prompt',
+    'the message goes to a session started with the settings that now apply');
+});
+
+test('a key change under a conversation that is already attached is noted, and the session kept', async () => {
+  const page = await chat({ key: SAVED });
+  await page.type('hello there');
+  await page.window.send();
+  assert.equal(prompts(page).length, 1);
+
+  page.state.key = { ...SAVED, thinking_level: 'low' };
+  await page.dispatchOnWindow('pageshow');
+
+  assert.deepEqual(deletes(page), [], 'the conversation on screen is not torn down');
+  assert.equal(notes(page).at(-1).textContent, 'Your agent settings changed. They apply to new conversations.');
+  assert.equal(starts(page).length, 1, 'and nothing new was started behind it');
+});
+
+// A brief from /new is the user's own words, typed on a page they have already
+// left. Following "Set it up in Settings" and coming back — a new page load —
+// must not lose them, so the brief is spent when it is sent, not when it is read.
+test('a brief survives the trip to Settings and is spent when it is sent', async () => {
+  const brief = { title: 'Session timer', description: 'Keep my session time' };
+  const stored = storage({ [BRIEF_KEY]: JSON.stringify(brief) });
+
+  // Arriving from /new with no key: nothing can be sent, and the page says where
+  // setup lives.
+  const before = await chat({ stored });
+  assert.match(before.byId('input').value, /Title: Session timer/, 'the brief is in the composer');
+  assert.equal(stored.has(BRIEF_KEY), true, 'and it waits in storage while the page has nothing to do with it');
+
+  // Set up in Settings, then back: a new page load over the same storage, which
+  // the brief survived. This time boot has a key, so it sends what it read.
+  const after = await chat({ stored, key: SAVED });
+  assert.match(after.byId('input').value, /What it should do: Keep my session time/,
+    'the draft is still there for the send that follows');
+  await flush();                       // the boot's send finishes its round trip
+  assert.match(prompts(after)[0].body.message, /Title: Session timer/);
+  assert.equal(stored.has(BRIEF_KEY), false, 'the brief is spent once its message is sent');
+});

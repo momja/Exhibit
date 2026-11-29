@@ -36,12 +36,19 @@
     </select>
     <p class="settings-copy settings-note" id="agent-thinking-help">Higher levels can take longer. Available levels depend on the model. Applies to new or resumed conversations.</p>
     <label class="settings-label" for="agent-secret">API key</label>
-    <input class="field" type="password" id="agent-secret" data-agent-settings-target="secret" placeholder="sk-…" autocomplete="off"
-           data-action="keydown->agent-settings#maskedKeydown paste->agent-settings#maskedPaste">
+    <div class="agent-secret-field">
+      <input class="field" type="password" id="agent-secret" data-agent-settings-target="secret" placeholder="sk-…" autocomplete="off"
+             data-action="keydown->agent-settings#maskedKeydown paste->agent-settings#maskedPaste">
+      {{/* The masked field is read-only, so nothing tapped or pressed in it opens
+           a phone's keyboard, and the backspace that clears the stand-in on a
+           desktop can arrive from Android as "Unidentified". Replacing the key
+           needs neither. */}}
+      <button class="btn btn-sec" type="button" id="agent-replace" data-agent-settings-target="replace" data-action="agent-settings#replaceKey" hidden><i class="ph ph-pencil-simple" aria-hidden="true"></i> Replace key</button>
+    </div>
     <div class="settings-foot">
       <button class="btn" type="submit" id="agent-save" data-agent-settings-target="save"><i class="ph ph-floppy-disk" aria-hidden="true"></i> Save agent settings</button>
       <button class="btn btn-danger btn-danger-soft" type="button" id="agent-remove" data-agent-settings-target="remove" data-action="agent-settings#remove" hidden><i class="ph ph-trash" aria-hidden="true"></i> Remove API key</button>
     </div>
   </form>
-  <p class="settings-status" id="agent-status" data-agent-settings-target="status" role="status" aria-live="polite" hidden></p>
+  <p class="settings-status is-empty" id="agent-status" data-agent-settings-target="status" role="status" aria-live="polite"></p>
 </section>{{end}}

@@ -130,6 +130,12 @@ main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
 .settings-status[hidden]{display:none}
 .settings-status.is-error{border-color:var(--color-danger);color:var(--color-danger-hover)}
 
+/* The agent section's status region is always in the accessibility tree, even
+ * when it has nothing to say: a live region unhidden in the same step as its
+ * text is not reliably announced. Empty means no chrome, not no element — so
+ * the box the page grew for a message appears only when there is one. */
+.settings-status.is-empty{margin-top:0;padding:0;border-color:transparent;background:none}
+
 @media (max-width:640px){
   main{padding:var(--page-top) var(--page-gutter)}
 }
@@ -184,6 +190,13 @@ main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
 .agent-settings-current{padding:var(--space-4) var(--space-5);border:1px solid var(--color-hairline);border-radius:var(--radius-md);background:var(--color-subtle);max-width:none}
 .agent-settings-current[hidden]{display:none}
 .agent-settings-form{margin-top:var(--space-6)}
+/* The masked key and the control that replaces it, side by side where there is
+ * room and stacked where there is not. .btn already carries the 44px control
+ * height, so Replace key is a full-size target on a phone — which is the whole
+ * point of it: a read-only field opens no keyboard there. */
+.agent-secret-field{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap}
+.agent-secret-field>.field{flex:1 1 220px}
+.agent-secret-field>.btn{flex:0 0 auto}
 /* The model suggestions are a datalist, and a datalist is never laid out. */
 #agent-model-suggestions{display:none}
 /* Every "/settings#agent" link on the other pages — the agent window's header,

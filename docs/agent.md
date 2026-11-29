@@ -406,6 +406,13 @@ widget branch so the path is covered end to end. Note the button's route is
 - Setup lives on **Settings → Agent** (`/settings#agent`, Exh-mwgn): provider,
   model, thinking level and key in one form. The agent window renders none of
   it; a missing key there is a message linking to that section.
+- The agent window does not keep its boot-time answer for the life of the page.
+  It re-reads the key status on `pageshow` and when the tab becomes visible
+  again, so an owner who set the key up in Settings — in this tab or another
+  one — does not have to reload to send. A change that arrives this way discards
+  a session the page had prepared under the old settings; a conversation already
+  on screen keeps the key it was started with and notes that the change applies
+  to new ones.
 - `PUT/GET/DELETE /api/agent/key` — one configured provider key per owner
   (`agent_keys` table). The key crosses the wire once on PUT, is sealed with
   AES-256-GCM (`internal/secrets`) under the server secret (`EXHIBIT_SECRET`
@@ -946,19 +953,22 @@ same argument that put the SSE credential in a single-use ticket instead of a
 URL (av-rgp1), applied to content rather than a secret. Same origin, same tab,
 so nothing else is needed to carry it.
 
-And it is consumed exactly once. `agent.js`'s boot reads it and removes it in
-the same breath; a brief left behind would open the *next* session on a stale
-description. It applies only in create mode — a modify session already has a
-subject. The answered fields are flattened into the opening message by
-`briefToMessage`, driven by the `BRIEF_FIELDS` list, so a field added to the
-form is one line here and nothing else.
+And it is consumed exactly once — when it is *sent*. Boot reads it without
+removing it, and the removal happens where the prompt is accepted; a brief left
+behind would open the *next* session on a stale description, and one removed on
+first read would be lost by a page that had not managed to send anything yet. It
+applies only in create mode — a modify session already has a subject. The
+answered fields are flattened into the opening message by `briefToMessage`,
+driven by the `BRIEF_FIELDS` list, so a field added to the form is one line here
+and nothing else.
 
 Clicking Start building sends it; the next page is not a second submit button.
-The text is put in the composer *before* it goes, which is what makes the no-key
-case behave. With no key stored, boot fills the composer and posts a message
-pointing at Settings → Agent (setup no longer opens on this page, Exh-mwgn), so
-the user gets their words back rather than watching them vanish with the page
-they typed them on.
+The text is put in the composer *before* it goes. With no key stored, boot fills
+the composer and posts a message pointing at Settings → Agent (setup no longer
+opens on this page, Exh-mwgn); the brief stays in `sessionStorage` while that is
+the case, so following the link, setting up in Settings and coming back — a
+reload or a back/forward-cache restore — finds the same draft waiting instead of
+an empty box where the user's words used to be.
 
 **Preview re-render (av-6m3e).** The preview pane is a server-rendered
 fragment, not DOM the page script assembles. `agent.tmpl`'s `agentPreview`

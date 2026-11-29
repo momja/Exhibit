@@ -30,17 +30,20 @@ const MODEL_SUGGESTIONS = {
 const MASKED_KEY = '••••••••';
 
 export default class AgentSettingsController extends Controller {
-  static targets = ['provider', 'model', 'suggestions', 'thinking', 'secret', 'current', 'status', 'save', 'remove'];
+  static targets = ['provider', 'model', 'suggestions', 'thinking', 'secret', 'replace', 'current', 'status', 'save', 'remove'];
 
   connect() { this.load(); }
 
   // One live region reports every outcome, so a refusal and a save cannot both
-  // be on screen saying different things.
+  // be on screen saying different things. It is rendered, and stays in the
+  // accessibility tree, whatever it currently says: a live region that is
+  // inserted — or unhidden — in the same step as its text is not reliably
+  // announced. Empty means no chrome (settings.css), not no element.
   say(text, isError = false) {
     const status = this.statusTarget;
     status.textContent = text;
     status.classList.toggle('is-error', isError);
-    status.hidden = !text;
+    status.classList.toggle('is-empty', !text);
   }
 
   async request(method, body) {
@@ -107,6 +110,7 @@ export default class AgentSettingsController extends Controller {
     secret.value = MASKED_KEY;
     secret.readOnly = true;
     secret.dataset.masked = 'true';
+    this.replaceTarget.hidden = false;
   }
 
   clearMaskedKey() {
@@ -114,6 +118,15 @@ export default class AgentSettingsController extends Controller {
     secret.value = '';
     secret.readOnly = false;
     secret.dataset.masked = 'false';
+    this.replaceTarget.hidden = true;
+  }
+
+  // The way to replace a stored key that works on a phone. A masked field is
+  // read-only, so tapping it opens no keyboard, and the keydown this class
+  // otherwise listens for arrives from Android as "Unidentified".
+  replaceKey() {
+    this.clearMaskedKey();
+    this.secretTarget.focus();
   }
 
   maskedKeydown(event) {

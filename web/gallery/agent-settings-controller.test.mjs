@@ -36,12 +36,14 @@ async function setup({ saved = SAVED, responses = [], confirm = true } = {}) {
       return Response.json({ ...saved, ...JSON.parse(options.body), configured: true });
     },
   }, {
-    // The template renders all three hidden; the miniature DOM would otherwise
-    // have them showing before the first answer arrived.
-    'agent-status': { hidden: true },
+    // The template renders these hidden, and the status region empty with its
+    // chrome suppressed; the miniature DOM would otherwise have them showing
+    // before the first answer arrived.
     'agent-current': { hidden: true },
     'agent-remove': { hidden: true },
+    'agent-replace': { hidden: true },
   });
+  page.byId('agent-status').classList.add('is-empty');
   const { default: AgentSettings } = await page.loadModule(script);
   const controller = Object.create(AgentSettings.prototype);
   const provider = page.byId('agent-provider');
@@ -61,6 +63,7 @@ async function setup({ saved = SAVED, responses = [], confirm = true } = {}) {
     suggestionsTarget: page.byId('agent-model-suggestions'),
     thinkingTarget: page.byId('agent-thinking'),
     secretTarget: page.byId('agent-secret'),
+    replaceTarget: page.byId('agent-replace'),
     currentTarget: page.byId('agent-current'),
     statusTarget: page.byId('agent-status'),
     saveTarget: page.byId('agent-save'),
@@ -89,7 +92,11 @@ test('load fills the saved provider, model, thinking level and a masked key', as
   assert.equal(page.byId('agent-current').hidden, false);
   assert.match(page.byId('agent-current').textContent, /Saved for Anthropic: claude-sonnet-4-5, key sk-…1234\./);
   assert.equal(page.byId('agent-remove').hidden, false, 'a stored key can be removed');
-  assert.equal(page.byId('agent-status').hidden, true, 'nothing to report on a clean load');
+  assert.equal(page.byId('agent-replace').hidden, false, 'and replaced without a keyboard');
+  assert.equal(page.byId('agent-status').classList.contains('is-empty'), true,
+    'nothing to report on a clean load: the region is empty, not missing');
+  assert.equal(page.byId('agent-status').hidden, false,
+    'and it stays in the accessibility tree, so a save is announced when it lands');
 });
 
 test('load with nothing stored asks for a key and offers no removal', async () => {
@@ -99,6 +106,7 @@ test('load with nothing stored asks for a key and offers no removal', async () =
   assert.equal(page.byId('agent-secret').dataset.masked, 'false');
   assert.match(page.byId('agent-current').textContent, /No API key saved yet/);
   assert.equal(page.byId('agent-remove').hidden, true);
+  assert.equal(page.byId('agent-replace').hidden, true, 'there is nothing to replace yet');
 });
 
 test('a first save requires the key itself', async () => {
@@ -109,7 +117,7 @@ test('a first save requires the key itself', async () => {
   await page.controller.save(submit);
 
   assert.deepEqual(page.calls, [], 'nothing is sent without a key to send');
-  assert.equal(page.byId('agent-status').hidden, false);
+  assert.equal(page.byId('agent-status').classList.contains('is-empty'), false);
   assert.equal(page.byId('agent-status').textContent, 'Enter the API key for OpenAI.');
   assert.equal(page.byId('agent-status').classList.contains('is-error'), true);
 });
@@ -192,6 +200,34 @@ test('the masked key cannot be edited in place, only cleared', async () => {
   assert.equal(page.byId('agent-secret').readOnly, false);
 });
 
+// The masked field is read-only, so a phone opens no keyboard for it, and the
+// Backspace this controller otherwise listens for arrives from Android as
+// "Unidentified". Replace key is the action that needs neither.
+test('Replace key clears the mask and puts the cursor in the field', async () => {
+  const page = await setup();
+  await page.controller.load();
+  assert.equal(page.byId('agent-secret').readOnly, true);
+
+  page.controller.replaceKey();
+
+  assert.equal(page.byId('agent-secret').value, '', 'the stand-in is gone');
+  assert.equal(page.byId('agent-secret').readOnly, false, 'so a keyboard opens for the new key');
+  assert.equal(page.byId('agent-secret').dataset.masked, 'false');
+  assert.equal(page.byId('agent-secret').focused, true, 'and the field is where typing goes');
+  assert.equal(page.byId('agent-replace').hidden, true, 'there is nothing left to replace');
+});
+
+test('Replace key sends the new secret on the next save', async () => {
+  const page = await setup();
+  await page.controller.load();
+  page.calls.length = 0;
+  page.controller.replaceKey();
+  page.byId('agent-secret').value = 'sk-replacement';
+  await page.controller.save(submit);
+
+  assert.equal(page.calls.find(call => call.method === 'PUT').body.api_key, 'sk-replacement');
+});
+
 test('a refused save keeps the form and shows the server wording', async () => {
   const page = await setup();
   await page.controller.load();
@@ -209,7 +245,7 @@ test('an unreachable server is reported as a retry, not as a silent failure', as
   const page = await setup({ responses: [Promise.reject(new Error('offline'))] });
   await page.controller.load();
   assert.equal(page.byId('agent-status').textContent, 'Could not reach the server. Try again.');
-  assert.equal(page.byId('agent-status').hidden, false);
+  assert.equal(page.byId('agent-status').classList.contains('is-empty'), false);
 });
 
 test('remove deletes the key, clears the form and says the agent is off', async () => {

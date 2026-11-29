@@ -87,15 +87,53 @@ function addMsg(cls, text) {
 // question nobody here can answer.
 const KEY_SETTINGS_URL = '/settings#agent';
 
+// What the key route last said about the stored settings, as one comparable
+// string. The page can be open while its owner is in Settings — in this tab
+// (the missing-key link, then Back) or in another one — so a re-check has to
+// tell "still what I already knew" from "someone changed this behind me".
+let keyStatusSignature = null;
+
+function keyStatusSignatureOf(saved) {
+  if (!BYOK) return 'platform';
+  return JSON.stringify([!!saved.configured, saved.provider || '',
+    saved.model || '', saved.thinking_level || '', saved.key_hint || '']);
+}
+
+// Reads the key route and reports whether there is a usable key. Called at boot
+// and again whenever the page may have missed a change: coming back from
+// Settings (pageshow, cached or reloaded) and the tab becoming visible again.
 async function refreshKeyStatus() {
-  if (!BYOK) {
-    keyConfigured = true;
-    return true;
+  let saved = {configured: true};
+  if (BYOK) {
+    try {
+      const response = await apiFetch('/api/agent/key');
+      const answer = await response.json().catch(() => ({}));
+      saved = response.ok ? answer : {};
+    } catch {
+      // Offline. What this page last knew still stands, and Send will retry.
+      return keyConfigured;
+    }
   }
-  const response = await apiFetch('/api/agent/key');
-  const status = await response.json().catch(() => ({}));
-  keyConfigured = !!(response.ok && status.configured);
+  keyConfigured = !!saved.configured;
+  const signature = keyStatusSignatureOf(saved);
+  const changed = keyStatusSignature !== null && signature !== keyStatusSignature;
+  keyStatusSignature = signature;
+  if (changed) keyStatusChanged();
   return keyConfigured;
+}
+
+// A key, provider, model or thinking level that changed while this page was
+// open belongs to the conversations started from now on: the session already on
+// screen was started with the old settings and stays as it is. A session that
+// is only *prepared* is a different matter — nothing has been said in it, and it
+// carries the settings that no longer apply — so it is discarded and the next
+// Send prepares one under the new settings.
+function keyStatusChanged() {
+  if (sessionId || observedSessionId) {
+    addMsg('sys', 'Your agent settings changed. They apply to new conversations.');
+    return;
+  }
+  invalidatePreparation();
 }
 
 // The missing-key state: a chat message with the way to fix it. It is a
@@ -172,9 +210,17 @@ function resetSession({keepObservedSession = false} = {}) {
   setStreaming(false);
 }
 window.addEventListener('pagehide', () => { leaving = true; resetSession({keepObservedSession: true}); });
-window.addEventListener('pageshow', (event) => {
+window.addEventListener('pageshow', async (event) => {
   leaving = false;
+  // A page restored from the back/forward cache, or reloaded after a trip to
+  // Settings, may have been away while the key was added.
+  await refreshKeyStatus();
   if (event.persisted && observedSessionId) return ensureSession();
+});
+// The same trip in another tab: Settings is a different page, so nothing this
+// one is looking at changes until it looks again.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') refreshKeyStatus();
 });
 
 async function ensureSession() {
@@ -548,7 +594,14 @@ async function send() {
     }
     return;
   }
-  if (!keyConfigured) { promptKeySetup(); return; }
+  if (!keyConfigured) {
+    // The key may have been added since this page last looked — in this tab on
+    // the way back from Settings, or in another one. Ask once before telling
+    // the person where setup lives.
+    await refreshKeyStatus();
+    if (!keyConfigured) { promptKeySetup(); return; }
+    if (sending || switchingConversation || leaving) return;
+  }
   const sendingAttempt = {};
   sending = sendingAttempt;
   typingPreparation.reset();
@@ -591,6 +644,9 @@ async function send() {
       method: 'POST',
       body: JSON.stringify({message: text, images, snippets})
     });
+    // The brief is spent when its message is accepted. Anything short of that
+    // leaves it in storage, so a refusal can be retried after setup.
+    if (r.ok) discardBrief();
     if (!r.ok && current === lifecycle) {
       const d = await r.json().catch(() => ({}));
       if (current === lifecycle) addMsg('err', d.error || 'The agent rejected the message.');
@@ -1067,18 +1123,25 @@ const BRIEF_FIELDS = [
   {key: 'description', label: 'What it should do'}
 ];
 
-// takeBrief reads the brief and removes it in the same breath: a brief is one
-// session's opening move, and one left behind would start the *next* session
-// on a stale description.
-function takeBrief() {
-  let raw = null;
+// readBrief reads the brief this tab is carrying, without spending it. A
+// brief is consumed when it is *sent*, not when it is read: boot runs again
+// whenever the person follows the missing-key link to Settings and comes back,
+// and a brief removed on first read would take their words with it.
+function readBrief() {
   try {
-    raw = sessionStorage.getItem(BRIEF_KEY);
-    if (raw) sessionStorage.removeItem(BRIEF_KEY);
+    const raw = sessionStorage.getItem(BRIEF_KEY);
+    return raw ? JSON.parse(raw) : null;
   } catch (e) {
-    return null;   // storage refused (private mode); the composer starts empty
+    return null;   // storage refused (private mode), or holds something else
   }
-  try { return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+}
+
+// discardBrief spends the brief. It runs where a prompt is accepted, not where
+// the brief is read: a page with no key has nothing to send yet, and its owner
+// is about to leave for Settings and come back. A brief left behind after that
+// would open the *next* session on a stale description.
+function discardBrief() {
+  try { sessionStorage.removeItem(BRIEF_KEY); } catch (e) { /* nothing stored */ }
 }
 
 // briefToMessage flattens the answers into the first chat message. Fields left
@@ -1100,14 +1163,13 @@ function briefToMessage(brief) {
     await ensureSession();
     return;
   }
-  const brief = takeBrief();
+  const brief = readBrief();
   // A brief only opens a *new* build. In modify mode the session already has a
   // subject, and a brief that somehow survived would ask for a second one.
   const opening = (!artifact && brief) ? briefToMessage(brief) : '';
   // Into the composer first, then sent. With no key configured the text stays
-  // there and the message says where setup lives (Exh-mwgn), so the brief can
-  // be sent after it — rather than watching what they typed on the last page
-  // disappear.
+  // there — and stays in storage, so the trip to Settings and back finds the
+  // same draft — and the message says where setup lives (Exh-mwgn).
   if (opening) { inputEl.value = opening; updateComposer(); }
   if (!configured) { promptKeySetup(opening ? 'Your brief is ready, but the agent needs your own API key.' : undefined); return; }
   if (opening) send();
