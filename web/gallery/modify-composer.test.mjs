@@ -450,7 +450,7 @@ test("a queued send clears the words and keeps its marks in the pen", async () =
   assert.equal(f.request.value, "", "the queued request took the words");
   assert.equal(f.chips().length, 1, "its mark stays for the send it still has to pass");
   assert.deepEqual(f.marks.removed, [], "the session removes a queued request's marks, not the composer");
-  assert.match(f.status.textContent, /Queued/i);
+  assert.equal(f.status.textContent, "", "the queue card says it is waiting; the field line stays quiet");
 });
 
 test("an accepted send clears the submitted marks and keeps a draft written since", async () => {

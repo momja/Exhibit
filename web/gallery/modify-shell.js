@@ -32,6 +32,7 @@ const PREVIEW_MAX_WIDTH_PX = 168;
 const PREVIEW_MAX_HEIGHT_PX = 120;
 const PREVIEW_GAP_PX = 4;
 const THUMBNAIL_RADIUS_PX = 14;
+const ABOVE_GAP_PX = 8;
 
 // The phone pull (design §1, "Phone pull"). One set of thresholds, named so a
 // device test can argue with a number rather than a literal.
@@ -69,6 +70,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   const elements = {
     bar: byId('#pip'),
+    above: byId('#modify-draft'),
     stage: byId('#modify-stage'),
     shelf: byId('#modify-preview-shelf'),
     conversation: byId('#modify-conversation'),
@@ -278,11 +280,19 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // The queue row floats over the bar rather than inside it (the conversation
   // shows it too, and the conversation hides the bar), so it needs the bar's
   // height to sit on top of it — including while the field is growing.
+  // The bar, and the lines that float directly over it (status, speech notice,
+  // listening caption), are measured so the queue card can sit above both
+  // rather than on top of whichever is showing.
   function measureBar() {
-    const rect = elements.bar?.getBoundingClientRect?.();
-    const height = Math.round(rect?.height ?? 0);
-    if (height > 0) root.style?.setProperty?.('--modify-bar-height', height + 'px');
-    else root.style?.removeProperty?.('--modify-bar-height');
+    setMeasured('--modify-bar-height', elements.bar, 0);
+    // With something showing over the bar, the card also keeps a gap above it.
+    setMeasured('--modify-above-height', elements.above, ABOVE_GAP_PX);
+  }
+
+  function setMeasured(property, element, gap) {
+    const height = Math.round(element?.getBoundingClientRect?.()?.height ?? 0);
+    if (height > 0) root.style?.setProperty?.(property, (height + gap) + 'px');
+    else root.style?.removeProperty?.(property);
   }
 
   // --------------------------------------------------------------- the glow
@@ -871,6 +881,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   if (typeof window.ResizeObserver === 'function') {
     const observer = new window.ResizeObserver(() => measureBar());
     if (elements.bar) observer.observe(elements.bar);
+    if (elements.above) observer.observe(elements.above);
     listeners.push(() => observer.disconnect?.());
   }
 

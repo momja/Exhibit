@@ -271,7 +271,7 @@
 .modify-grabber[aria-expanded="true"] {
   background: var(--color-accent-tint);
 }
-@media (max-width: 767px) {
+@media (max-width: 759px) {
   /* The bar spans the window on a phone, so the grabber's corner is reserved
      out of it: neither the artifact's bottom edge nor a bar action sits under
      the handle. */
@@ -619,7 +619,7 @@
   left: 12px;
   right: 12px;
   bottom: calc(var(--pip-gap, 12px) + env(safe-area-inset-bottom) + var(--modify-keyboard-lift, 0px)
-    + var(--modify-bar-height, 54px) + 8px);
+    + var(--modify-bar-height, 54px) + 8px + var(--modify-above-height, 0px));
   z-index: 36;
   display: flex;
   flex-direction: column;
@@ -642,10 +642,9 @@
     width: min(640px, 100%);
   }
 }
-/* The queue's slot floats in the pill's above-stack rather than in the old
-   draft area, so here it reads as a card. D's row styling still fits the
-   conversation, where the same row sits in the reply footer. */
-#modify-pill #modify-queue {
+/* On the artifact the queue row reads as a card over the bar. D's row styling
+   still fits the conversation, where the same row sits in the reply footer. */
+#modify-mode[data-surface="artifact"] .modify-draft #modify-queue {
   align-items: stretch;
   gap: 6px;
   padding: 10px 12px;

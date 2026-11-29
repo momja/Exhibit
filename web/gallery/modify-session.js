@@ -176,8 +176,8 @@ function spokenText(text, marks) {
 function buildModifyRequest(draft) {
   const text = String(draft?.text || '').trim();
   const marks = (Array.isArray(draft?.marks) ? draft.marks : []).filter(Boolean);
-  // Marks without words are not a request, and the field says so before this
-  // runs; this is the same refusal for anything that reaches the session first.
+  // Marks without words are not a request: the field keeps Send disabled until
+  // there are words, and this refuses anything that reaches the session anyway.
   if (!text) return { ok: false, reason: 'Type what should change.' };
   const detached = marks.find(mark => mark.detached);
   if (detached) {

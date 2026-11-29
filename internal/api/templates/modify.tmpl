@@ -30,9 +30,12 @@
 {{define "modifyPill"}}<div id="modify-pill" class="modify-pill" role="group" aria-label="Modify controls">
   <button type="button" class="modify-pill-btn" id="modify-done" aria-label="Done modifying" title="Done modifying"><i class="ph ph-x" aria-hidden="true"></i></button>
   <button type="button" class="modify-pill-btn" id="modify-pen-toggle" aria-pressed="false" aria-label="Pen" title="Pen"><i class="ph ph-pencil-simple-line" aria-hidden="true"></i></button>
-  {{/* The field. It is a form so that Enter sends, Shift+Enter is a newline and
-       nothing fires during IME composition without a key handler re-inventing
-       any of it; Send is its own submit button. The chips ride on their own
+  {{/* The field. It is a form so Send submits it; Enter sends through the
+       composer's own key handler (a textarea never submits on Enter), with
+       Shift+Enter a newline and nothing during IME composition. On a phone the
+       grid draws the words above ✕ and the pen, so reading order there differs
+       from focus order (✕, pen, then the field); that is accepted to keep one
+       markup for both layouts, with ✕ and the pen first. The chips ride on their own
        line above the text, so a mark's number is beside the sentence that names
        it, and Mic and Send stay inside the box where the writing happens.
 
@@ -62,7 +65,7 @@
        height the bar is measured by. The queued request has its own row over the
        bar, because the conversation shows it too. */}}
   <div id="modify-draft" class="modify-pill-above">
-    <p id="modify-draft-status" class="modify-draft-status"></p>
+    <p id="modify-draft-status" class="modify-draft-status" role="status"></p>
     <p id="modify-voice-disclosure" class="modify-voice-disclosure" hidden>Speech is recognized by your browser, which may send the audio to its speech service. Typing always works.</p>
   </div>
 </div>{{end}}

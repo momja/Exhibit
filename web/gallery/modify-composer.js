@@ -209,7 +209,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       // longer the person's next draft are cleared.
       clearWords(submitted);
       draftId = nextDraftId();
-      notice = 'Queued — it sends when this turn finishes.';
+      notice = '';   // the queue card over the bar says it is waiting
     } else {
       notice = result?.message || (result?.kind === 'held'
         ? 'Held until you review it — your draft is still here.'

@@ -222,16 +222,23 @@ test('Escape in the field keeps the words and blurs it; an empty field leaves Mo
   assert.equal(page.root.dataset.intent, 'use', 'nothing to keep, so Escape is the way out');
 });
 
-test('the queue row is told where the top of the bar is', async () => {
+test('the queue row is told where the top of the bar and its floating lines are', async () => {
   const page = await loadShell();
+  let barHeight = 56;
+  let aboveHeight = 0;
+  page.byId('pip').getBoundingClientRect = () => ({ height: barHeight, width: 300, top: 0, left: 0, right: 300, bottom: barHeight });
+  page.byId('modify-draft').getBoundingClientRect = () => ({ height: aboveHeight, width: 300, top: 0, left: 0, right: 300, bottom: aboveHeight });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  // The harness gives every element the same rect; the bar's height is what the
-  // queue row is positioned against.
-  assert.match(page.root.style.values['--modify-bar-height'], /^\d+px$/, 'measured, not guessed');
+  assert.equal(page.root.style.values['--modify-bar-height'], '56px', 'measured, not guessed');
+  assert.equal(page.root.style.values['--modify-above-height'], undefined, 'nothing floats over the bar yet');
+
+  barHeight = 104;
+  aboveHeight = 30;              // a status line appeared over the bar
   page.byId('modify-request').value = 'a longer change that makes the field grow';
   page.byId('modify-request').fire('input');
-  assert.match(page.root.style.values['--modify-bar-height'], /^\d+px$/,
-    'typing re-measures, so the row rises with the field');
+  assert.equal(page.root.style.values['--modify-bar-height'], '104px', 'typing re-measures, so the row rises with the field');
+  assert.equal(page.root.style.values['--modify-above-height'], '38px',
+    'and the queue card clears the line over the bar, with a gap');
 });
 
 test('the field is pointed at on a fine pointer and left alone on touch', async () => {

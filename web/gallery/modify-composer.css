@@ -250,12 +250,14 @@
 }
 
 .modify-chip [data-mark-remove] {
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	flex: none;
 	width: 26px;
 	height: 26px;
+	margin-left: 6px;
 	padding: 0;
 	border: 0;
 	border-radius: 50%;
@@ -265,6 +267,14 @@
 	font-size: 1rem;
 	line-height: 1;
 	cursor: pointer;
+}
+
+/* A thumb's worth of target for removal, reaching outward from the chip so it
+ * never overlaps the number beside it. */
+.modify-chip [data-mark-remove]::before {
+	content: "";
+	position: absolute;
+	inset: -9px -9px -9px -3px;
 }
 
 .modify-chip [data-mark-remove]:hover {
