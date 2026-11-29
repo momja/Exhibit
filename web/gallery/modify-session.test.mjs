@@ -174,7 +174,8 @@ async function harness(options = {}) {
     sendHidden: () => page.byId('modify-queue-send').hidden,
     remove: () => page.byId('modify-queue-remove').click(),
     restore: () => page.byId('modify-queue-restore').click(),
-    send: () => page.byId('modify-queue-send').click()
+    send: () => page.byId('modify-queue-send').click(),
+    sendHidden: () => page.byId('modify-queue-send').hidden
   };
   const stopHidden = () => page.byId('modify-stop').hidden;
   return {
@@ -582,11 +583,13 @@ test('Stop aborts the turn, waits for the settle and reports a stopped run', asy
   assert.equal(h.api.posts('/abort').length, 1);
   assert.match(h.queueRow.status(), /stopped this change/);
   assert.equal(h.lastRun().phase, 'working', 'Stop waits for the settle');
+  assert.equal(h.queueRow.sendHidden(), true, 'held, but Send waits for the turn still in flight');
 
   h.emit({ type: 'agent_settled' });
   await h.settle();
   assert.equal(h.finished[0].outcome, 'stopped');
   assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.sendHidden(), false, 'once it settles, the held request can be sent');
   assert.equal(h.api.prompts().length, 1);
   h.dispose();
 });

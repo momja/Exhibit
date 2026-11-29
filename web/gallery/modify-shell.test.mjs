@@ -335,8 +335,6 @@ test('a pending question forces the conversation, and the agent\'s surface close
   assert.equal(page.root.dataset.surface, 'conversation', 'the question opens the surface it is in');
   assert.equal(page.root.dataset.intent, 'use', 'without changing the intent the person chose');
   assert.equal(page.active(), page.byId('modify-conversation-heading'), 'and the question area takes focus');
-  assert.equal(page.byId('modify-status').textContent, 'Exhibit needs your answer',
-    'the page\'s one live region says why it moved');
 
   page.shell.setRun({ phase: 'idle' });
   assert.equal(page.root.dataset.surface, 'artifact', 'the answer returns to the artifact');

@@ -49,9 +49,6 @@ const REVEAL_MS = 450;
 const SETTLE_MS = 900;
 const PULSE_MS = 600;
 
-// The page's one live region, written when the agent's question takes the page.
-const QUESTION_ANNOUNCEMENT = 'Exhibit needs your answer';
-
 export function connectModifyShell({ root, services: initialServices = null }) {
   let services = initialServices || {};
   const state = { intent: 'use', surface: 'artifact', run: 'idle', pen: 'off' };
@@ -737,8 +734,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     else if (forcedByAgent) releaseForcedConversation();
   }
 
-  // The conversation's header says what the agent is doing in place of the
-  // page's notice, which the sheet covers. The notice stays the live region.
+  // The conversation's header shows what the agent is doing, for the eye. The
+  // notice stays the one live region, even where the phone sheet covers it.
   function conversationStatusFor(phase, stageLabel) {
     if (phase === 'asking') return 'Needs your answer';
     if (phase === 'sending') return 'Sending…';
@@ -756,9 +753,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     setPillMenuOpen(false);
     setComposerOpen(false);
     openConversation({ source: 'question' });
-    // The one live region says why the page moved; the conversation's own
-    // status line is not announced a second way.
-    if (elements.status) elements.status.textContent = QUESTION_ANNOUNCEMENT;
+    // Why the page moved is announced by the outcome notice, the page's one
+    // live region (modify-outcome.js presents it for the asking phase).
   }
 
   // Only a surface the agent opened closes itself again. A conversation the

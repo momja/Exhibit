@@ -458,12 +458,19 @@
 @media (prefers-reduced-motion: reduce) {
   .modify-conversation-dot { animation: none !important; }
 }
-/* The phone sheet covers the page's notices, so its header carries the status
-   instead (a live region of its own). The desktop dock covers nothing: the
-   notice, with Undo and Load update, stays where it is. */
+/* The phone sheet covers the page's notices, so its header shows the status
+   instead. The desktop dock covers nothing: the notice, with Undo and Load
+   update, stays where it is. */
 @media (max-width: 759px) {
+  /* Visually gone but still rendered, so it keeps announcing: the notice is
+     the page's one live region. */
   body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
-    display: none;
+    position: fixed;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 /* A short window shrinks the shelf before it shrinks anything else: the

@@ -165,7 +165,7 @@ test("a mark from a preview that has since reloaded is not sent", async () => {
     () => outcome.beforeSend({
       id: "d1", text: "", frameGeneration: 2, frameVersionSeq: 7, marks: [{ id: "m1" }]
     }),
-    /Mark it again: the preview reloaded/);
+    /Mark it again: it no longer points at what is on screen/);
 });
 
 test("a render pinned to an older version blocks the marked send even with no local save", async () => {
@@ -447,6 +447,17 @@ test("marks from before a reload ask to be made again, without calling the previ
   assert.equal(byId("modify-load-update").hidden, true, "the preview is current; there is nothing to load");
   await outcome.showResult(done({ stateChanged: true }));
   assert.equal(byId("modify-load-update").hidden, true, "and nothing later calls it stale either");
+});
+
+// One writer, one region: the question is announced where every other status
+// is, so a later "Working…" cannot overwrite it from a second writer.
+test("a question is announced in the notice while the agent waits", async () => {
+  const { outcome, byId } = await mount({});
+  outcome.setRun({ phase: "working" });
+  outcome.setRun({ phase: "asking", pending: ["q1"] });
+  assert.equal(byId("modify-status").textContent, "Exhibit needs your answer");
+  outcome.setRun({ phase: "working" });
+  assert.match(byId("modify-status").textContent, /^Working/);
 });
 
 // --- Undo ----------------------------------------------------------------

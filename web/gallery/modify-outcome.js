@@ -53,6 +53,7 @@ import { apiFetch } from './api-module.js';
 const SUCCESS_NOTICE_MS = 6000;
 
 const WORKING = 'Working…';
+const NEEDS_ANSWER = 'Exhibit needs your answer';
 const CHANGE_SAVED = 'Change saved';
 const NOTHING_SAVED = 'Finished without a save';
 const SOME_SAVED = 'Some changes were saved';
@@ -147,8 +148,13 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     armDismiss(view.dismissAfter || 0);
   }
 
-  function presentWorking(stageLabel) {
+  function presentWorking(stageLabel, phase) {
     const label = typeof stageLabel === 'string' ? stageLabel.trim() : '';
+    // A question moves the page into the conversation; this is what says why.
+    if (phase === 'asking') {
+      presentNotice({ text: NEEDS_ANSWER, tone: 'working', dismiss: false });
+      return;
+    }
     presentNotice({
       text: label ? WORKING + ' ' + label : WORKING,
       tone: 'working',
@@ -286,7 +292,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   function remarkMessage(remark) {
     const numbers = remark.map(mark => mark.number).filter(number => number != null);
     const which = numbers.length ? 'Mark ' + numbers.join(', ') + ' again' : 'Mark it again';
-    return which + ': the preview reloaded since you marked it. Your notes are kept.';
+    return which + ': it no longer points at what is on screen. Your notes are kept.';
   }
 
   // D's admission gate. Recording the baseline here is what makes Undo
@@ -323,7 +329,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
       // A new turn makes the previous turn's Undo unsafe, whatever the history
       // says: the head is about to move again.
       undoOffer = null;
-      presentWorking(run.stageLabel);
+      presentWorking(run.stageLabel, run.phase);
       return;
     }
     if (notice && !notice.hidden && notice.dataset?.tone === 'working') dismissNotice();
