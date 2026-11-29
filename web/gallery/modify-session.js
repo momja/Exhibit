@@ -465,7 +465,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function reportStartFailure(error) {
     startupFailure = error?.message || startupFailure;
     transcript.addError(startupFailure);
-    // A missing or refused key is set up in the workspace, not in this page.
+    // A missing or refused key is set up in Settings (Exh-mwgn), not here.
     if (error?.status === 412 && ui.workspace) ui.workspace.hidden = false;
     return startupFailure;
   }

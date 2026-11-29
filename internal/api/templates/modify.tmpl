@@ -107,8 +107,8 @@
       <button type="button" class="btn btn-sec" id="modify-stop" aria-label="Stop" title="Stop" hidden><i class="ph ph-stop" aria-hidden="true"></i> Stop</button>
     </form>
     {{/* Shown only when the agent cannot start for want of an API key: the key
-         is set up on the agent page. The conversation itself lives here. */}}
-    <a id="modify-workspace" class="modify-workspace" href="/agent?artifact={{.ID}}" hidden>Set up the agent’s API key <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
+         is set up in Settings (Exh-mwgn). The conversation itself lives here. */}}
+    <a id="modify-workspace" class="modify-workspace" href="/settings#agent" hidden>Set up your API key in Settings <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
   </div>
 </section>{{end}}
 
