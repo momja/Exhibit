@@ -44,7 +44,7 @@ func (ro *Router) importState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	err = ro.cfg.Store.ImportState(r.Context(), ownerIDFromCtx(r.Context()), id, state, r.URL.Query().Get("replace") == "true")
+	err = ro.stateStore.ImportState(r.Context(), ownerIDFromCtx(r.Context()), id, state, r.URL.Query().Get("replace") == "true")
 	if writeImportError(w, r, err) {
 		return
 	}

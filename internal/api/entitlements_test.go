@@ -111,7 +111,7 @@ func TestAMalformedDefaultIsAStartupError(t *testing.T) {
 // limits switched off it must not: a self-hosted instance pays nothing for a
 // feature it has not turned on, and has no failure mode from one either.
 type countingStore struct {
-	store.Store
+	Store
 	reads int
 }
 
@@ -185,7 +185,7 @@ func TestAStoredEntitlementOverridesTheDefaultFieldByField(t *testing.T) {
 // brokenUserStore is a store whose account read fails — the "database error"
 // half of what the ticket means by an entitlement that cannot be resolved.
 type brokenUserStore struct {
-	store.Store
+	Store
 }
 
 func (brokenUserStore) GetUser(context.Context, int64) (*store.User, error) {
@@ -198,7 +198,7 @@ func (brokenUserStore) GetUser(context.Context, int64) (*store.User, error) {
 // is the branch that decides what happens when a row arrives some way nobody
 // anticipated.
 type nonsenseUserStore struct {
-	store.Store
+	Store
 }
 
 func (nonsenseUserStore) GetUser(_ context.Context, id int64) (*store.User, error) {
@@ -206,7 +206,7 @@ func (nonsenseUserStore) GetUser(_ context.Context, id int64) (*store.User, erro
 }
 
 func TestAnUnresolvableEntitlementRefusesRatherThanAllows(t *testing.T) {
-	for name, broken := range map[string]store.Store{
+	for name, broken := range map[string]Store{
 		"a read that fails":         brokenUserStore{},
 		"a row that makes no sense": nonsenseUserStore{},
 	} {

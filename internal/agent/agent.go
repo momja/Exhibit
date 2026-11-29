@@ -115,10 +115,20 @@ var ErrInstanceSessionLimit = errors.New("this instance has reached its agent pr
 // what to do — close one, or wait for a running one to finish.
 var ErrSessionLimit = fmt.Errorf("this instance keeps at most %d agent conversations open per account, and all of yours are busy — close one or wait for a running one to finish", MaxOwnerSessions)
 
+// agentStore is the persistence surface used by the manager.
+type agentStore interface {
+	SaveTranscript(ctx context.Context, ownerID int64, t store.Transcript) error
+	GetTranscript(ctx context.Context, ownerID int64, artifactID, sessionID string) (*store.Transcript, error)
+	RecordAgentUsage(ctx context.Context, u store.AgentUsage) error
+	OwnerAgentSpend(ctx context.Context, ownerID int64, since time.Time) (store.UsageTotals, error)
+	SessionAgentSpend(ctx context.Context, ownerID int64, sessionID string) (store.UsageTotals, error)
+	InstanceAgentSpend(ctx context.Context, since time.Time) (store.UsageTotals, error)
+}
+
 // Manager owns all live sessions.
 type Manager struct {
 	cfg       Config
-	st        store.Store
+	st        agentStore
 	extPath   string
 	guardPath string
 
@@ -131,7 +141,7 @@ type Manager struct {
 
 // New materializes the extension and its relative imports
 // under cfg.WorkRoot and starts the idle reaper.
-func New(cfg Config, st store.Store) (*Manager, error) {
+func New(cfg Config, st agentStore) (*Manager, error) {
 	if cfg.Credentials == nil {
 		return nil, fmt.Errorf("agent manager needs a credential registry")
 	}

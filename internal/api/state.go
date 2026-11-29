@@ -38,7 +38,7 @@ func (ro *Router) getState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	state, err := ro.cfg.Store.GetStateAsViewer(r.Context(), stateViewer(r), artifactID)
+	state, err := ro.stateStore.GetStateAsViewer(r.Context(), stateViewer(r), artifactID)
 	if err != nil {
 		serverError(w, r, "get state", err)
 		return
@@ -118,7 +118,7 @@ func (ro *Router) setState(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 
-	if err := ro.cfg.Store.SetStateAsViewer(r.Context(), stateViewer(r), artifactID, key, req.Value, version...); err != nil {
+	if err := ro.stateStore.SetStateAsViewer(r.Context(), stateViewer(r), artifactID, key, req.Value, version...); err != nil {
 		writeArtifactError(w, r, "set state", err)
 		return
 	}
@@ -182,7 +182,7 @@ func (ro *Router) deleteState(w http.ResponseWriter, r *http.Request) {
 	// origin decisions, capability approvals all survive), and no other
 	// viewer's rows.
 	if !query.Has("key") {
-		if err := ro.cfg.Store.ClearStateAsViewer(r.Context(), viewer, artifactID, version...); err != nil {
+		if err := ro.stateStore.ClearStateAsViewer(r.Context(), viewer, artifactID, version...); err != nil {
 			writeArtifactError(w, r, "clear state", err)
 			return
 		}
@@ -192,7 +192,7 @@ func (ro *Router) deleteState(w http.ResponseWriter, r *http.Request) {
 	}
 
 	key := query.Get("key")
-	if err := ro.cfg.Store.DeleteStateAsViewer(r.Context(), viewer, artifactID, key, version...); err != nil {
+	if err := ro.stateStore.DeleteStateAsViewer(r.Context(), viewer, artifactID, key, version...); err != nil {
 		writeArtifactError(w, r, "delete state", err)
 		return
 	}

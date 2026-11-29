@@ -112,7 +112,7 @@ func serveInferenceBrowser(t *testing.T, ro *Router, hostDelay time.Duration) *h
 	t.Cleanup(app.Close)
 	t.Cleanup(frame.Close)
 	ro.cfg.AppOrigin, ro.cfg.RenderOrigin = app.URL, frame.URL
-	renderMux.Handle("/", ro.RenderHandler())
+	renderMux.Handle("/", ro.RenderHandler(testRenderStore(ro)))
 	appMux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if hostDelay > 0 && strings.HasSuffix(r.URL.Path, "/inference-host.js") {
 			time.Sleep(hostDelay)
@@ -335,7 +335,7 @@ send(tagged).then(function (answer) {
 	t.Cleanup(app.Close)
 	t.Cleanup(frame.Close)
 	ro.cfg.AppOrigin, ro.cfg.RenderOrigin = app.URL, frame.URL
-	renderMux.Handle("/", ro.RenderHandler())
+	renderMux.Handle("/", ro.RenderHandler(testRenderStore(ro)))
 	appMux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/inference") {
 			raw, _ := io.ReadAll(r.Body)
@@ -430,7 +430,7 @@ window.exhibit.ai.complete({ messages: [{ role: 'user', content: [
 	t.Cleanup(app.Close)
 	t.Cleanup(frame.Close)
 	ro.cfg.AppOrigin, ro.cfg.RenderOrigin = app.URL, frame.URL
-	renderMux.Handle("/", ro.RenderHandler())
+	renderMux.Handle("/", ro.RenderHandler(testRenderStore(ro)))
 	appMux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Set("Authorization", authHeader())
 		limited.ServeHTTP(w, r)

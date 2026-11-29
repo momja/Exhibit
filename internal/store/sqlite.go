@@ -22,6 +22,9 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
+var _ Store = (*SQLiteStore)(nil)
+var _ RenderStore = (*SQLiteStore)(nil)
+
 type SQLiteStore struct {
 	db *sql.DB
 

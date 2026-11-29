@@ -330,7 +330,7 @@ func seedOwnedArtifact(t *testing.T, ro *Router, owner int64, id, title, bodyMar
 	return id
 }
 
-func sessionCookieFor(t *testing.T, st store.Store, userID int64, id string) *http.Cookie {
+func sessionCookieFor(t *testing.T, st Store, userID int64, id string) *http.Cookie {
 	t.Helper()
 	require.NoError(t, st.CreateSession(context.Background(), &store.Session{
 		ID: id, UserID: userID, ExpiresAt: time.Now().Add(time.Hour),
@@ -708,7 +708,8 @@ func newPublicLoginRouter(t *testing.T, public PublicMode) *Router {
 	require.NoError(t, err)
 
 	return NewRouter(Config{
-		Store:        st,
+		Store: st,
+
 		Blob:         bl,
 		AppOrigin:    "https://app.test",
 		RenderOrigin: "https://render.test",

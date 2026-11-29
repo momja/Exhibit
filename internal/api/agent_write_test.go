@@ -191,7 +191,7 @@ func TestAgentWriteKeepsApprovedOriginsReachable(t *testing.T) {
 	tok := h.router.tokens.Mint(id, defaultOwnerID)
 	req := httptest.NewRequest("GET", "/a/"+id+"?"+rendertoken.Param+"="+tok, nil)
 	rr := httptest.NewRecorder()
-	h.router.RenderHandler().ServeHTTP(rr, req)
+	h.router.RenderHandler(testRenderStore(h.router)).ServeHTTP(rr, req)
 
 	require.Equal(t, http.StatusOK, rr.Code)
 	assert.Contains(t, rr.Header().Get("Content-Security-Policy"), origin)

@@ -4,8 +4,6 @@ import (
 	"context"
 	"testing"
 	"time"
-
-	"github.com/momja/Exhibit/internal/store"
 )
 
 func TestConnectionCacheMaintenanceRunsWithConnectorsDisabled(t *testing.T) {
@@ -24,7 +22,7 @@ func TestConnectionCacheMaintenanceRunsWithConnectorsDisabled(t *testing.T) {
 }
 
 type recordingConnectionCachePruner struct {
-	store.Store
+	Store
 	pruned chan time.Time
 }
 

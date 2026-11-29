@@ -69,7 +69,7 @@ func TestRealPiPreparedSourceLifecycle(t *testing.T) {
 	}))
 	defer provider.Close()
 	m.cfg.APIBaseURL, m.cfg.MockLLMURL = api.URL, provider.URL
-	require.NoError(t, m.st.PutArtifact(context.Background(), &store.Artifact{ID: "artifact", OwnerID: 7, Title: "T", SourceBlobID: "body", Tier: 1}))
+	require.NoError(t, m.st.(*store.SQLiteStore).PutArtifact(context.Background(), &store.Artifact{ID: "artifact", OwnerID: 7, Title: "T", SourceBlobID: "body", Tier: 1}))
 	create := func(resume string) *Session {
 		s, err := m.Create(context.Background(), CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test", ResumeSessionID: resume})
 		require.NoError(t, err)

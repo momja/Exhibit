@@ -315,9 +315,10 @@ func main() {
 		connectionService = connectors.New(*connectionConfig)
 	}
 	routerConfig := api.Config{
-		Relay:                   relayConfig,
-		Connections:             connectionService,
-		Store:                   st,
+		Relay:       relayConfig,
+		Connections: connectionService,
+		Store:       st,
+
 		Blob:                    bl,
 		AppOrigin:               appOrigin,
 		RenderOrigin:            renderOrigin,
@@ -369,7 +370,7 @@ func main() {
 		// answer every request with URLs nobody can reach while looking
 		// healthy. Passing the raw values makes an unset origin a startup
 		// failure instead.
-		h, err := api.NewHostDispatcher(router, router.RenderHandler(),
+		h, err := api.NewHostDispatcher(router, router.RenderHandler(st),
 			os.Getenv("APP_ORIGIN"), os.Getenv("RENDER_ORIGIN"))
 		if err != nil {
 			fatal("single listener", err)
@@ -387,7 +388,7 @@ func main() {
 
 	go func() {
 		slog.Info("render server listening", slog.String("addr", renderAddr))
-		if err := api.NewServer(renderAddr, router.RenderHandler()).ListenAndServe(); err != nil {
+		if err := api.NewServer(renderAddr, router.RenderHandler(st)).ListenAndServe(); err != nil {
 			fatal("render server", err)
 		}
 	}()

@@ -83,7 +83,7 @@ func TestRealPiThinkingLevelFromEnvironment(t *testing.T) {
 			opts := CreateOpts{OwnerID: 7, Provider: "anthropic", Model: "claude-sonnet-4-5", APIKey: "not-used"}
 			opts.ThinkingLevel, opts.PlatformPaid = tt.ownerLevel, tt.hosted
 			if tt.resume {
-				require.NoError(t, m.st.PutArtifact(t.Context(), &store.Artifact{
+				require.NoError(t, m.st.(*store.SQLiteStore).PutArtifact(t.Context(), &store.Artifact{
 					ID: "artifact", OwnerID: 7, Title: "Title", SourceBlobID: "body", Tier: 1,
 				}))
 				saved := strings.Join([]string{

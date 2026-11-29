@@ -135,7 +135,7 @@ func TestGalleryDefinitionKeepsItsOwnFiltersPathsAndEmptyState(t *testing.T) {
 	assert.NotContains(t, body, "/new")
 }
 
-type unavailableGalleryStore struct{ store.Store }
+type unavailableGalleryStore struct{ Store }
 
 func (s unavailableGalleryStore) ListViewerGallery(context.Context, store.ViewerID, store.ViewerGalleryOptions) ([]*store.SharedArtifact, error) {
 	return nil, errors.New("private database error")

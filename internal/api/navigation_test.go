@@ -159,7 +159,7 @@ func TestRevokedConnectionStillProtectsRenderNavigationAndSavedData(t *testing.T
 			req.Header.Set("Sec-Fetch-Dest", "iframe")
 		}
 		w := httptest.NewRecorder()
-		ro.RenderHandler().ServeHTTP(w, req)
+		ro.RenderHandler(testRenderStore(ro)).ServeHTTP(w, req)
 		if framed {
 			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			assert.Contains(t, w.Body.String(), "PRIVATE-RETAINED-5923")
@@ -193,7 +193,7 @@ func TestConnectedPrivateRenderRequiresTrustedFrameAndPublicShareIsExplicit(t *t
 			req.Header.Set("Sec-Fetch-Dest", dest)
 		}
 		w := httptest.NewRecorder()
-		ro.RenderHandler().ServeHTTP(w, req)
+		ro.RenderHandler(testRenderStore(ro)).ServeHTTP(w, req)
 		if dest == "iframe" {
 			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			assert.Contains(t, w.Body.String(), "PRIVATE-BALANCE-5932")

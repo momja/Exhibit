@@ -443,7 +443,7 @@ func TestDeleteAccountRevokesEveryShare(t *testing.T) {
 func (in deleteInstance) share(t *testing.T, shareID string) *httptest.ResponseRecorder {
 	t.Helper()
 	w := httptest.NewRecorder()
-	in.ro.RenderHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/s/"+shareID, nil))
+	in.ro.RenderHandler(testRenderStore(in.ro)).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/s/"+shareID, nil))
 	return w
 }
 
