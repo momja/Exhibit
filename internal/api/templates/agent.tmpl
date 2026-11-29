@@ -102,49 +102,6 @@
      sandbox and sits on the same app origin, so it has the trusted chrome the
      prompt needs — it simply never had the prompt. */}}
 {{template "networkPrompt"}}
-{{if .BYOK}}
-<dialog id="key-modal" class="modal-dialog key-dialog" aria-labelledby="key-title"
-  data-controller="modal">
-    <fieldset class="modal-fields">
-    <h2 id="key-title">Agent API key</h2>
-    <p>Your key is encrypted on the Exhibit server, used only by the agent, and never shown again.</p>
-    <div class="current-key" id="current-key" hidden></div>
-    <label for="key-provider">Provider</label>
-    <select id="key-provider">
-      <option value="anthropic">Anthropic</option>
-      <option value="openai">OpenAI</option>
-      <option value="google">Google Gemini</option>
-      <option value="openrouter">OpenRouter</option>
-      <option value="opencode-go">OpenCode Go</option>
-      {{if .MockEnabled}}<option value="exhibit-mock">Exhibit Mock (testing)</option>{{end}}
-    </select>
-    <label for="key-model">Model</label>
-    <input type="text" id="key-model" list="model-suggestions" placeholder="e.g. claude-sonnet-4-5">
-    <datalist id="model-suggestions"></datalist>
-    <label for="key-thinking">Thinking level</label>
-    <select id="key-thinking" aria-describedby="key-thinking-help">
-      <option value="">Use server default</option>
-      <option value="off">Off</option>
-      <option value="minimal">Minimal</option>
-      <option value="low">Low</option>
-      <option value="medium">Medium</option>
-      <option value="high">High</option>
-      <option value="xhigh">Extra high</option>
-      <option value="max">Max</option>
-    </select>
-    <p id="key-thinking-help">Higher levels can take longer. Available levels depend on the model. Applies to new or resumed conversations.</p>
-    <label for="key-secret">API key</label>
-    <input type="password" id="key-secret" autofocus placeholder="sk-…" autocomplete="off">
-    <div id="key-error" class="modal-error" hidden></div>
-    <div class="modal-actions">
-      <button type="button" class="btn btn-danger" id="key-delete" aria-label="Remove API key" title="Remove API key" hidden><i class="ph ph-trash" aria-hidden="true"></i> Remove API key</button>
-      <span class="spacer"></span>
-      <button type="button" class="btn btn-sec" id="key-cancel" data-modal-dismiss>Cancel</button>
-      <button type="button" class="btn" id="key-save"><i class="ph ph-floppy-disk" aria-hidden="true"></i> Save</button>
-    </div>
-    </fieldset>
-</dialog>
-{{end}}
 <script>
 const TOKEN = {{.Token}};
 {{/* READ_ONLY and TOKEN are one decision, made server-side per request
@@ -156,8 +113,10 @@ const TOKEN = {{.Token}};
      template text for the boolean, matching the other bootstrap flags:
      html/template's JS escaper pads a {{value}} boolean with spaces. */ -}}
 const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
-{{/* BYOK false is platform mode (av-siqf): the key markup above is absent, so
-     agent.js must not reach for it or ask the key route about it. */ -}}
+{{/* BYOK false is platform mode (av-siqf): the instance supplies the
+     credential, so agent.js must not ask the key route about one nobody can
+     enter. Setup itself lives in Settings → Agent (Exh-mwgn); this page only
+     reports a missing key and links there. */ -}}
 const BYOK = {{if .BYOK}}true{{else}}false{{end}};
 let artifact = {{.ArtifactJSON}};   // {id,title} when editing, else null
 </script>

@@ -85,12 +85,6 @@ func TestNetworkOriginBrowserKeepsApprovedStylesheetAlongsideConnections(t *test
 		callsBefore := stylesheetCalls.Load()
 		run(chromedp.Navigate(app.URL + path))
 		require.Eventually(t, func() bool { return stylesheetCalls.Load() > callsBefore }, 5*time.Second, 10*time.Millisecond)
-		if path == "/agent?artifact="+id {
-			// This fixture has no model API key; dismiss the agent's independent
-			// first-use dialog before interacting with the preview's notice.
-			run(chromedp.Poll[chromedp.Void](`document.getElementById('key-modal').open`),
-				chromedp.Click(chromedp.CSS(`#key-cancel`)))
-		}
 		check(`!document.getElementById('net-modal').open`)
 	}
 	after, err := ro.cfg.Store.ListOriginDecisions(t.Context(), 1, id)

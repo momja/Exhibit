@@ -257,7 +257,9 @@ func TestAgentPageServes(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code)
-	assert.True(t, strings.Contains(w.Body.String(), "Agent API key"))
+	assert.Contains(t, w.Body.String(), `href="/settings#agent"`,
+		"setup lives in Settings, and the agent page points at it (Exh-mwgn)")
+	assert.NotContains(t, w.Body.String(), `id="key-modal"`)
 	assert.Contains(t, w.Body.String(), `id="agent-layout"`)
 	assert.Contains(t, w.Body.String(), `id="agent-pane-resizer" role="separator" tabindex="0"`)
 	assert.Contains(t, w.Body.String(), `aria-controls="pane-chat"`)

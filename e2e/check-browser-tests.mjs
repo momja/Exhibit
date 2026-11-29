@@ -10,7 +10,7 @@ const required = new Set([
   'TestModalInterfaceBrowser',
   'TestShareModalBrowser',
   'TestShareModalTransactionsBrowser',
-  'TestAgentKeyModalBrowser',
+  'TestAgentSettingsBrowser',
   'TestAgentPanesBrowser',
   'TestAgentPreviewStampsMoveIndependentlyBrowser',
   'TestAgentPreviewStalePaneBeforeWidgetSaveBrowser',

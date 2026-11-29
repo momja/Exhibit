@@ -81,7 +81,8 @@ func TestNewPageCarriesTheAgentBriefForm(t *testing.T) {
 
 // The brief crosses to /agent in sessionStorage, never a query string: it is
 // the user's own content, and a URL is copied into this server's request log,
-// the operator's proxy log and browser history. agent.js consumes it once.
+// the operator's proxy log and browser history. agent.js consumes it once, when
+// its message is sent.
 func TestNewPageHandsTheBriefOverOutOfBandOfTheURL(t *testing.T) {
 	r := newTestRouter(t)
 	newJS := galleryAsset(t, r, "/assets/gallery/new.js")
@@ -94,21 +95,29 @@ func TestNewPageHandsTheBriefOverOutOfBandOfTheURL(t *testing.T) {
 
 	assert.Contains(t, agentJS, `const BRIEF_KEY = 'exhibit:agent-brief';`)
 	assert.Contains(t, agentJS, `sessionStorage.removeItem(BRIEF_KEY);`)
+	assert.Contains(t, agentJS, `function readBrief()`, "boot reads the brief without spending it")
 	// One entry per brief field, so a new field on the form is one line here.
 	assert.Contains(t, agentJS, `const BRIEF_FIELDS = [`)
 	assert.Contains(t, agentJS, `{key: 'description', label: 'What it should do'}`)
 }
 
-// Start building sends the brief. The next page is not a second submit button,
-// including on the no-key path: there the composer is filled, the key modal
-// opens, and saving a key spends the waiting brief.
+// Start building sends the brief. The next page is not a second submit button.
+// The no-key path cannot send from here any more — setup is in Settings
+// (Exh-mwgn) — so it fills the composer and says where the key goes. The brief
+// also stays in storage until it is actually sent, which is what lets the
+// person follow that link, set the key up and come back to the same draft; the
+// removal is therefore in the send, not in the boot that read it. A brief that
+// met no key is held, so the return fills the composer and waits for Send.
 func TestAgentPageSendsTheBriefItArrivesWith(t *testing.T) {
 	r := newTestRouter(t)
 	agentJS := galleryAsset(t, r, "/assets/gallery/agent.js")
 
-	assert.Contains(t, agentJS, `if (opening) send();`)
-	assert.Contains(t, agentJS, `briefAwaitingKey = !!opening;`)
-	assert.Contains(t, agentJS, `if (briefAwaitingKey) {`)
+	assert.Contains(t, agentJS, `if (opening && !brief.held) send();`, "a brief held by an earlier no-key load waits for Send")
+	assert.Contains(t, agentJS, `if (opening) holdBrief(brief);`)
+	assert.Contains(t, agentJS, `if (opening) { inputEl.value = opening; updateComposer(); }`)
+	assert.Contains(t, agentJS, `promptKeySetup(opening ?`)
+	assert.Contains(t, agentJS, `link.href = KEY_SETTINGS_URL;`)
+	assert.NotContains(t, agentJS, "briefAwaitingKey", "the page has no key dialog to spend a waiting brief")
 }
 
 // The ingest panel is the whole ingest form the gallery index used to carry:

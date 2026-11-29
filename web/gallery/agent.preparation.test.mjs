@@ -64,7 +64,7 @@ test('a provider authentication failure after source preparation appears once wh
   emit(page, {type: 'agent_settled'});
   assert.equal(page.byId('stop-btn').style.display, 'none');
   assert.equal(errors(page).length, 1);
-  assert.match(errors(page)[0].textContent, /provider rejected the API key.*key button above.*try again/);
+  assert.match(errors(page)[0].textContent, /provider rejected the API key.*in Settings.*try again/);
   await page.type('try again');
   assert.equal(page.byId('send-btn').disabled, false);
 });
@@ -76,7 +76,7 @@ test('expired and invalid API key errors explain how to recover without an HTTP 
     await page.window.send();
     emit(page, {type: 'agent_end', messages: [{role: 'assistant', stopReason: 'error', errorMessage}], willRetry: false});
     assert.equal(errors(page).length, 1);
-    assert.match(errors(page)[0].textContent, /provider rejected the API key.*key button above.*try again/);
+    assert.match(errors(page)[0].textContent, /provider rejected the API key.*in Settings.*try again/);
   }
 });
 
@@ -230,12 +230,15 @@ test('a failed preparation can be retried on Send', async () => {
   assert.equal(prompts(page).length, 1);
 });
 
-test('saving a different key discards pending startup and the next Send starts fresh', async () => {
+// Setup moved to Settings (Exh-mwgn), so a key change can no longer invalidate
+// anything from here — leaving the page is the remaining way to abandon a
+// preparation, and it must dispose of the session it had already started.
+test('leaving the page discards pending startup and the next Send starts fresh', async () => {
  let resolve; let starts = 0;
- const page=await boot(()=>++starts===1 ? new Promise(r=>{resolve=r;}) : json({id:'fresh'}), {byok:true});
+ const page=await boot(()=>++starts===1 ? new Promise(r=>{resolve=r;}) : json({id:'fresh'}));
  await page.type('hello');await page.tick(300);
- page.byId('key-provider').value='openai';page.byId('key-secret').value='new-key';
- await page.window.saveKey();
+ await page.dispatchOnWindow('pagehide');
+ await page.dispatchOnWindow('pageshow');
  resolve(json({id:'old-key'}));await flush();
  assert.equal(deletes(page)[0].path,'/api/agent/sessions/old-key');
  await page.window.send();
@@ -255,10 +258,11 @@ test('navigation during a History startup ignores its late response without dele
 
 
 test('old stream callbacks cannot close or reconnect a replacement session', async () => {
- let count=0;const page=await boot(()=>json({id:'s'+(++count)}), {byok:true});
+ let count=0;const page=await boot(()=>json({id:'s'+(++count)}));
  await page.type('first');await page.window.send();
  const old=page.streams[0];
- page.byId('key-provider').value='openai';page.byId('key-secret').value='new-key';await page.window.saveKey();
+ await page.dispatchOnWindow('pagehide');
+ await page.dispatchOnWindow('pageshow');
  await page.type('second');await page.window.send();
  old.onmessage({data:JSON.stringify({type:'exhibit_session_closed'})});old.onerror();
  await page.tick(1000);
@@ -407,16 +411,15 @@ test('invalidated History completion and finally cannot unlock a newer pending H
   assert.equal(prompts(page)[0].path, '/api/agent/sessions/new-conversation/prompt');
 });
 
-test('a key reset releases pending History and its late rejection cannot affect a newer resume', async () => {
+test('leaving the page releases pending History and its late rejection cannot affect a newer resume', async () => {
   let rejectOld;
   const page = await boot(body => body.resume_session_id === 'old-conversation'
-    ? new Promise((_resolve, reject) => { rejectOld = reject; }) : json({id: 'new-conversation'}), {byok:true});
+    ? new Promise((_resolve, reject) => { rejectOld = reject; }) : json({id: 'new-conversation'}));
   await page.type('preserved draft');
   const old = page.resume('old-conversation', 0);
   await flush();
-  page.byId('key-provider').value = 'openai';
-  page.byId('key-secret').value = 'new-key';
-  await page.window.saveKey();
+  await page.dispatchOnWindow('pagehide');
+  await page.dispatchOnWindow('pageshow');
   await old;
   await page.resume('new-conversation', 0);
   rejectOld(new Error('old network failure'));
@@ -427,14 +430,13 @@ test('a key reset releases pending History and its late rejection cannot affect 
   assert.equal(prompts(page)[0].path, '/api/agent/sessions/new-conversation/prompt');
 });
 
-for (const invalidation of ['navigation', 'key reset']) {
-  test(`a stalled prompt POST invalidated by ${invalidation} cannot hold or release a newer Send lock`, async () => {
+{
+  test('a stalled prompt POST invalidated by navigation cannot hold or release a newer Send lock', async () => {
     let finishOld;
     let finishNew;
     let sessionCount = 0;
     let promptCount = 0;
     const page = await boot(() => json({id: 'session-' + (++sessionCount)}), {
-      byok: true,
       prompt: () => ++promptCount === 1 ? new Promise(resolve => { finishOld = resolve; })
         : promptCount === 2 ? new Promise(resolve => { finishNew = resolve; }) : json({})
     });
@@ -443,14 +445,8 @@ for (const invalidation of ['navigation', 'key reset']) {
     await flush();
     assert.equal(prompts(page).length, 1);
     assert.equal(prompts(page)[0].path, '/api/agent/sessions/session-1/prompt');
-    if (invalidation === 'navigation') {
-      await page.dispatchOnWindow('pagehide');
-      await page.dispatchOnWindow('pageshow');
-    } else {
-      page.byId('key-provider').value = 'openai';
-      page.byId('key-secret').value = 'new-key';
-      await page.window.saveKey();
-    }
+    await page.dispatchOnWindow('pagehide');
+    await page.dispatchOnWindow('pageshow');
     await page.type('second accepted prompt');
     const newSend = page.window.send();
     await flush();
@@ -660,24 +656,17 @@ test('server session_closed during rollback releases its continuation and ignore
   assert.equal(restores(page).length, 1);
 });
 
-for (const invalidation of ['navigation', 'key reset']) {
-  test(`${invalidation} during rollback detaches the candidate without deleting a sidecar another tab could claim`, async () => {
+{
+  test('navigation during rollback detaches the candidate without deleting a sidecar another tab could claim', async () => {
     let finishRestore;
     const page = await boot(body => json({id: body.resume_session_id || 'fresh'}), {
-      byok: true,
       restore: () => new Promise(resolve => { finishRestore = resolve; })
     });
     await page.type('preserved draft');
     const old = page.resume('old-conversation', 2);
     await flush();
-    if (invalidation === 'navigation') {
-      await page.dispatchOnWindow('pagehide');
-      await page.dispatchOnWindow('pageshow');
-    } else {
-      page.byId('key-provider').value = 'openai';
-      page.byId('key-secret').value = 'new-key';
-      await page.window.saveKey();
-    }
+    await page.dispatchOnWindow('pagehide');
+    await page.dispatchOnWindow('pageshow');
     await old;
     assert.equal(deletes(page).length, 0);
     assert.equal(page.streams[0].closed, true);

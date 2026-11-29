@@ -261,7 +261,7 @@ func (ro *Router) widgetGenerateAvailability(r *http.Request) (bool, string) {
 	}
 	k, err := ro.cfg.Store.GetAgentKey(r.Context(), ownerIDFromCtx(r.Context()))
 	if err != nil || k == nil {
-		return false, "Add an agent API key to generate widgets."
+		return false, "Add an agent API key in Settings to generate widgets."
 	}
 	return true, ""
 }

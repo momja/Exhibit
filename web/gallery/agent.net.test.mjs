@@ -39,10 +39,7 @@ async function loadAgent({ responses = [], artifact = { id: ID, title: "Artifact
     CustomEvent: class { constructor(t, o) { this.type = t; Object.assign(this, o); } },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     alert: () => {}, confirm: () => true
-  }, {
-    "net-modal": { open: false },
-    "key-modal": { hidden: true }
-  });
+  }, { "net-modal": { open: false } });
   permissionDialog(page, 'net-modal');
   const bindings = await page.loadModule(path.join(ASSETS, 'agent.js'),
     ['ensureSession', 'handleAgentEvent']);

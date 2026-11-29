@@ -31,11 +31,11 @@ type agentPageData struct {
 	ArtifactJSON template.JS
 	MockEnabled  bool
 	AgentEnabled bool
-	// BYOK renders the key button and the key modal. False is platform mode
-	// (av-siqf): the instance supplies the credential, so the page carries no
-	// key control, no provider select and no model input — absent rather than
-	// disabled, since a disabled provider picker still names the providers and
-	// still poses a question the user cannot answer.
+	// BYOK renders the header's link to Settings → Agent, where the key,
+	// provider, model and thinking level are set up (Exh-mwgn). False is
+	// platform mode (av-siqf): the instance supplies the credential, so the
+	// page carries no setup link at all — absent rather than disabled, since a
+	// disabled link still poses a question the visitor cannot answer.
 	//
 	// It is deliberately not the same signal as AgentEnabled, which reports
 	// whether pi exists at all: an instance can have the agent disabled in

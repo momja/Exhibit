@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadPageScript, recordingApi, nativeDialog, permissionDialog } from "./testdom.mjs";
+import { loadPageScript, recordingApi, permissionDialog } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, "../../internal/api/assets/gallery");
@@ -27,8 +27,7 @@ async function loadAgent({ artifact = null } = {}) {
     CustomEvent: class { constructor(t, o) { this.type = t; Object.assign(this, o); } },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     alert: () => {}, confirm: () => true
-  }, { "net-modal": { hidden: true }, "key-modal": { hidden: true } });
-  nativeDialog(page, page.byId('key-modal'));
+  }, { "net-modal": { hidden: true } });
   permissionDialog(page, 'net-modal');
   const bindings = await page.loadModule(path.join(ASSETS, 'agent.js'),
     ['ensureSession', 'handleAgentEvent', 'refreshPreview', 'resumeConversation', 'setStreaming', 'viewingVersion']);
@@ -89,8 +88,7 @@ async function boot(responses) {
     CustomEvent: class { constructor(t, o) { this.type = t; Object.assign(this, o); } },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     alert: () => {}, confirm: () => true
-  }, { "net-modal": { hidden: true }, "key-modal": { hidden: true } });
-  nativeDialog(page, page.byId('key-modal'));
+  }, { "net-modal": { hidden: true } });
   permissionDialog(page, 'net-modal');
   const bindings = await page.loadModule(path.join(ASSETS, 'agent.js'),
     ['ensureSession', 'handleAgentEvent', 'refreshPreview', 'resumeConversation', 'setStreaming', 'viewingVersion']);
@@ -250,7 +248,12 @@ test("a refusal to start costs nothing: no rollback, and the pane stays for anot
   assert.equal(posts(page.api, "/restore").length, 0, "nothing was rolled back");
   assert.equal(page.byId("resume-status").textContent, "no API key configured");
   assert.equal(page.byId("pane-chat").classList.contains("history-open"), true);
-  assert.equal(page.byId("key-modal").open, true, "a missing key opens the key dialog");
+  // The setup that used to open in a dialog on this page now lives in
+  // Settings, so the refusal points there (Exh-mwgn).
+  const prompt = page.byId("messages").children.at(-1);
+  assert.match(prompt.textContent, /needs your own API key/);
+  assert.equal(prompt.children[0].textContent, "Set it up in Settings");
+  assert.equal(prompt.children[0].href, "/settings#agent");
 });
 
 test("a rollback that fails detaches its candidate and says the conversation was not continued", async () => {
