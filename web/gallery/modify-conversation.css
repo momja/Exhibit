@@ -1,0 +1,200 @@
+/* The Modify conversation transcript (Exh-64uv, package D).
+ * Served from the app origin at /assets/gallery/modify-conversation.css and
+ * loaded after tokens.css and components.css. Everything here is scoped to
+ * #modify-conversation: the agent page has its own transcript sheet
+ * (agent.css) and must not be restyled from the detail page. Colours come from
+ * the design tokens, so dark mode needs no second block. */
+
+#modify-conversation #messages{
+	display:flex;
+	flex-direction:column;
+	gap:var(--space-4);
+	padding:var(--space-6);
+	overflow-y:auto;
+	overscroll-behavior:contain;
+	font-size:var(--text-primary);
+	line-height:1.55;
+}
+
+/* Assistant text is full width and reads as the page, not as a card: it is the
+ * answer, and a box around it would compete with the artifact behind. */
+#modify-conversation .modify-message{
+	min-width:0;
+	max-width:100%;
+	overflow-wrap:anywhere;
+}
+#modify-conversation .modify-message-assistant{
+	align-self:stretch;
+	color:var(--color-ink);
+}
+/* The person's own words sit right, in one quiet bubble. */
+#modify-conversation .modify-message-user{
+	align-self:flex-end;
+	max-width:88%;
+	padding:9px 13px;
+	border-radius:var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
+	background:var(--color-accent-tint);
+	border:1px solid var(--color-accent-tint-border);
+	color:var(--color-accent-tint-ink);
+	white-space:pre-wrap;
+}
+/* A tool step is a status row, not a message: muted, small, no bubble. */
+#modify-conversation .modify-message-tool{
+	align-self:flex-start;
+	padding-left:14px;
+	font-size:var(--text-helper);
+	line-height:var(--line-helper);
+	color:var(--color-muted);
+}
+#modify-conversation .modify-message-tool::before{
+	content:"";
+	display:inline-block;
+	width:6px;
+	height:6px;
+	margin-right:8px;
+	border-radius:50%;
+	background:var(--color-border);
+	vertical-align:middle;
+}
+#modify-conversation .modify-message-tool.is-done::before{background:var(--color-success-tint-border)}
+#modify-conversation .modify-message-tool.is-failed{color:var(--color-danger-ink)}
+#modify-conversation .modify-message-tool.is-failed::before{background:var(--color-danger)}
+
+#modify-conversation .modify-message-notice{
+	align-self:center;
+	max-width:100%;
+	text-align:center;
+	font-size:var(--text-helper);
+	color:var(--color-muted);
+}
+#modify-conversation .modify-message-error{
+	align-self:center;
+	max-width:100%;
+	text-align:center;
+	font-size:var(--text-helper);
+	color:var(--color-danger-ink);
+}
+
+/* Markdown the server rendered for an assistant message (the same fragment the
+ * chat page draws), so its prose is readable at this width. */
+#modify-conversation .modify-message-assistant :is(p,ul,ol,blockquote,pre,table,hr){margin-block:0 var(--space-5)}
+#modify-conversation .modify-message-assistant :is(h1,h2,h3,h4,h5,h6){font-weight:650;line-height:1.3;margin-block:var(--space-6) var(--space-3)}
+#modify-conversation .modify-message-assistant h1{font-size:1.4em}
+#modify-conversation .modify-message-assistant h2{font-size:1.2em}
+#modify-conversation .modify-message-assistant :is(h3,h4,h5,h6){font-size:1.05em}
+#modify-conversation .modify-message-assistant [data-message-content]>:first-child{margin-top:0}
+#modify-conversation .modify-message-assistant [data-message-content]>:last-child{margin-bottom:0}
+#modify-conversation .modify-message-assistant :is(ul,ol){padding-left:22px}
+#modify-conversation .modify-message-assistant li+li{margin-top:var(--space-1)}
+#modify-conversation .modify-message-assistant blockquote{padding-left:var(--space-5);border-left:3px solid var(--color-border);color:var(--color-ink-mid)}
+#modify-conversation .modify-message-assistant code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.88em;padding:2px 4px;border-radius:4px;background:var(--color-subtle);white-space:break-spaces}
+#modify-conversation .modify-message-assistant pre{max-width:100%;overflow-x:auto;padding:var(--space-5);border-radius:var(--radius-md);background:var(--color-subtle);white-space:pre;overflow-wrap:normal}
+#modify-conversation .modify-message-assistant pre code{padding:0;background:transparent;white-space:pre}
+#modify-conversation .modify-message-assistant table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse}
+#modify-conversation .modify-message-assistant :is(th,td){border:1px solid var(--color-border);padding:6px 10px;text-align:left}
+#modify-conversation .modify-message-assistant a{color:var(--color-link);text-decoration:underline;text-underline-offset:2px}
+#modify-conversation .modify-message-assistant hr{border:0;border-top:1px solid var(--color-border)}
+
+/* Questions are siblings of the bubbles (agent-questions.js mounts them), so
+ * they need their own quiet frame here. Kept to layout and type: the choices,
+ * the written answer and Skip keep the same semantics as on the agent page. */
+#modify-conversation .agent-questions{
+	align-self:stretch;
+	margin-block:var(--space-2);
+	padding:var(--space-5);
+	border:1px solid var(--color-hairline-strong);
+	border-radius:var(--radius-lg);
+	background:var(--color-panel);
+	overflow-wrap:anywhere;
+}
+#modify-conversation .agent-questions fieldset{border:0;min-width:0;margin:0 0 var(--space-7)}
+#modify-conversation .agent-questions fieldset:last-of-type{margin-bottom:var(--space-5)}
+#modify-conversation .agent-questions legend{font-weight:600;padding:0;margin-bottom:var(--space-3);white-space:pre-wrap}
+#modify-conversation .question-options{display:grid;gap:var(--space-3)}
+#modify-conversation .question-option{
+	display:flex;align-items:center;justify-content:flex-start;width:100%;
+	min-height:var(--control-height);padding:var(--space-4) var(--space-5);
+	border:1px solid var(--color-border);border-radius:var(--radius-md);
+	background:var(--color-ground);color:inherit;font:inherit;text-align:left;cursor:pointer;
+}
+#modify-conversation .question-option:hover{border-color:var(--color-accent);background:var(--color-accent-tint)}
+#modify-conversation .question-option[aria-pressed="true"]{border-color:var(--color-accent);background:var(--color-accent-tint);color:var(--color-accent-tint-ink)}
+#modify-conversation .question-option:disabled{cursor:default}
+#modify-conversation .question-option-label{display:block;white-space:pre-wrap}
+#modify-conversation .question-option-description{display:block;color:var(--color-muted);font-size:var(--text-helper);margin-top:2px;white-space:pre-wrap}
+#modify-conversation .question-other{margin-top:var(--space-2)}
+#modify-conversation .question-other summary{width:fit-content;color:var(--color-link);font-size:var(--text-helper);cursor:pointer;padding-block:3px}
+#modify-conversation .agent-questions textarea{
+	display:block;width:100%;resize:vertical;min-height:39px;max-height:160px;
+	border:1px solid var(--color-field-border);border-radius:var(--radius-md);
+	padding:var(--space-3);font:inherit;font-size:var(--field-font-size);
+	background:var(--color-field);color:var(--color-ink);
+}
+#modify-conversation .question-write{display:flex;align-items:flex-end;gap:var(--space-3)}
+#modify-conversation .question-write textarea{flex:1;min-width:0}
+#modify-conversation .question-send{
+	width:var(--control-height);height:39px;border:0;border-radius:var(--radius-md);
+	background:transparent;color:var(--color-accent);font-size:1rem;cursor:pointer;
+}
+#modify-conversation .question-send:hover{background:var(--color-accent-tint)}
+#modify-conversation .agent-questions :is(input,textarea,button):focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
+#modify-conversation .question-status{font-size:var(--text-helper);color:var(--color-danger-ink);margin-top:var(--space-4)}
+#modify-conversation .question-status:empty{display:none}
+#modify-conversation .question-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-7)}
+#modify-conversation .question-skip,
+#modify-conversation .question-done,
+#modify-conversation #question-retry{
+	border:0;background:transparent;color:var(--color-muted);font:inherit;
+	font-size:var(--text-helper);cursor:pointer;padding:var(--space-3) 0;min-height:44px;
+}
+#modify-conversation .question-done{color:var(--color-accent)}
+#modify-conversation .question-skip:hover,
+#modify-conversation #question-retry:hover{color:var(--color-accent)}
+#modify-conversation .question-summary+.question-summary{margin-top:var(--space-6)}
+#modify-conversation .question-summary-prompt{font-weight:500;white-space:pre-wrap}
+#modify-conversation .question-summary-answer{color:var(--color-ink-soft);margin-top:var(--space-1);white-space:pre-wrap}
+#modify-conversation .question-skipped{color:var(--color-muted);font-size:var(--text-helper);margin-top:var(--space-3)}
+#modify-conversation #question-load-error{font-size:var(--text-helper);color:var(--color-danger-ink)}
+
+/* The reply control is pinned below the transcript: one line of explanation
+ * while it answers a question, a plain message box otherwise. */
+#modify-reply{display:flex;align-items:flex-end;gap:var(--space-3);padding:var(--space-5) var(--space-6);border-top:1px solid var(--color-hairline);background:var(--color-panel)}
+#modify-reply textarea{
+	flex:1;min-width:0;resize:none;border:1px solid var(--color-field-border);
+	border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);
+	font:inherit;font-size:var(--field-font-size);background:var(--color-field);color:var(--color-ink);
+}
+#modify-reply textarea:focus{border-color:var(--color-accent)}
+#modify-reply textarea:focus-visible{outline:2px solid var(--brand-blue);outline-offset:1px}
+#modify-reply :is(button,[type="submit"]){min-height:var(--control-height);min-width:44px}
+#modify-reply-status{font-size:var(--text-helper);color:var(--color-danger-ink)}
+
+/* Ask state: the reply box answers the pending request rather than queueing a
+ * new change, and says so. */
+#modify-conversation[data-run="asking"] #modify-reply textarea{border-color:var(--color-accent-tint-border);background:var(--color-accent-tint)}
+
+/* One queued/held request. The row is a status line with its three actions, so
+ * it reads the same in the composer and in the conversation. */
+#modify-queue{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-3);padding:var(--space-3) var(--space-6);border-top:1px solid var(--color-hairline);background:var(--color-subtle);font-size:var(--text-helper);color:var(--color-ink-soft)}
+#modify-queue.hidden,#modify-queue[hidden]{display:none}
+#modify-queue-status{flex:1;min-width:0;overflow-wrap:anywhere}
+#modify-queue button{
+	min-height:36px;padding:0 var(--space-4);border:1px solid var(--color-border);
+	border-radius:var(--radius-md);background:var(--color-panel);color:var(--color-ink-soft);
+	font:inherit;font-size:var(--text-helper);cursor:pointer;
+}
+#modify-queue button:hover{border-color:var(--color-accent);color:var(--color-accent)}
+#modify-queue button:focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
+#modify-queue[data-held="true"]{background:var(--color-warn-tint);color:var(--color-warn-ink)}
+
+/* Stopping is offered while a turn runs; it waits for the settle before another
+ * request is admitted. */
+#modify-stop{display:inline-flex;align-items:center;gap:var(--space-2);min-height:44px}
+#modify-workspace{display:inline-flex;align-items:center;gap:var(--space-2);font-size:var(--text-helper);color:var(--color-link);text-underline-offset:2px}
+
+@media(max-width:767px){
+	#modify-conversation #messages{padding:var(--space-5) var(--space-5) var(--space-6)}
+	#modify-conversation .modify-message-user{max-width:92%}
+	#modify-reply{padding:var(--space-4) var(--space-5)}
+	#modify-queue{padding:var(--space-3) var(--space-5)}
+}

@@ -1,0 +1,533 @@
+/* Package D's session: one startup, one prompt in flight, the single queued
+ * slot, questions and Stop (Exh-64uv, design §2 and §5).
+ *
+ * Drives the shipped module (web/gallery/modify-session.js) through
+ * web/gallery/testdom.mjs with a mocked credential client and a mocked
+ * EventSource, so the tests exercise the file a browser gets rather than a
+ * copy of its logic. Nothing here waits on a real timer: the module's
+ * setTimeout is a clock the test advances. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { loadPageScript } from './testdom.mjs';
+
+const modulePath = fileURLToPath(new URL('./modify-session.js', import.meta.url));
+
+const json = (status, body = {}) => ({ ok: status < 400, status, json: async () => body });
+
+function clock() {
+  const timers = new Map();
+  let serial = 0;
+  let now = 0;
+  const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); };
+  return {
+    setTimeout(fn, delay = 0) {
+      const id = ++serial;
+      timers.set(id, { fn, at: now + Math.max(0, delay) });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    async advance(milliseconds = 0) {
+      const target = now + milliseconds;
+      for (;;) {
+        const due = [...timers].filter(([, timer]) => timer.at <= target).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        now = due[1].at;
+        timers.delete(due[0]);
+        due[1].fn();
+        await flush();
+      }
+      now = target;
+      await flush();
+    },
+    pending: () => timers.size
+  };
+}
+
+// One mocked agent API: what the session creates, prompts, aborts and mints
+// tickets against. Every call is logged so a test can assert on the wire.
+function agentApi() {
+  const calls = [];
+  const overrides = {};
+  const answer = (name, call) => (overrides[name] || (() => json(200)))(call);
+  const apiFetch = async (path, options = {}) => {
+    const call = { path, method: options.method || 'GET', body: options.body };
+    calls.push(call);
+    if (call.method === 'POST' && path === '/api/agent/sessions') {
+      return (overrides.create || (() => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1' })))(call);
+    }
+    if (call.method === 'POST' && path.endsWith('/prompt')) return answer('prompt', call);
+    if (call.method === 'POST' && path.endsWith('/abort')) return answer('abort', call);
+    if (call.method === 'POST' && path.endsWith('/ticket')) {
+      return (overrides.ticket || (() => json(201, { sse_ticket: 'ticket-2' })))(call);
+    }
+    if (call.method === 'DELETE') return answer('close', call);
+    return json(200);
+  };
+  return {
+    apiFetch, calls,
+    set(name, handler) { overrides[name] = handler; },
+    posts: suffix => calls.filter(call => call.method === 'POST' && (!suffix || call.path.endsWith(suffix))),
+    prompts: () => calls.filter(call => call.method === 'POST' && call.path.endsWith('/prompt')),
+    promptBodies: () => calls.filter(call => call.method === 'POST' && call.path.endsWith('/prompt'))
+      .map(call => JSON.parse(call.body))
+  };
+}
+
+// A stand-in for api.js's ticket-bearing EventSource: one object per connect,
+// so a test can see every reconnection and deliver events to the current one.
+function eventStreams() {
+  const sources = [];
+  function apiEventSource(path, ticket) {
+    const source = {
+      path, ticket, closed: false,
+      close() { source.closed = true; },
+      open() { source.onopen?.(); },
+      deliver(event) { source.onmessage?.({ data: JSON.stringify(event) }); },
+      fail() { source.onerror?.(); }
+    };
+    sources.push(source);
+    return source;
+  }
+  return { apiEventSource, sources, latest: () => sources[sources.length - 1] };
+}
+
+// The conversation's reply control is a form with a textarea and a button. The
+// harness creates elements on demand rather than parsing A's markup, so the
+// test supplies the two lookups the module makes.
+function wireReply(page) {
+  const form = page.byId('modify-reply');
+  const input = page.byId('modify-reply-input');
+  const button = page.byId('modify-reply-send');
+  form.querySelector = selector => {
+    if (selector === 'textarea') return input;
+    if (selector.includes('button')) return button;
+    return null;
+  };
+  return { form, input, button };
+}
+
+async function harness(options = {}) {
+  const api = agentApi();
+  for (const [name, handler] of Object.entries(options.responses || {})) api.set(name, handler);
+  const streams = eventStreams();
+  const ticks = clock();
+  const runs = [];
+  const finished = [];
+  const ready = [];
+  const restored = [];
+  const swaps = [];
+  const workspaceLinks = [];
+  let finishedGate = null;
+
+  const page = loadPageScript([], {
+    apiFetch: api.apiFetch,
+    apiEventSource: streams.apiEventSource,
+    AbortController,
+    setTimeout: ticks.setTimeout,
+    clearTimeout: ticks.clearTimeout,
+    htmx: { swap(args) { swaps.push(args); } }
+  }, {
+    'question-load-error': { hidden: true },
+    'modify-queue': { hidden: true },
+    'modify-workspace': {
+      setAttribute(name, value) { if (name === 'href') workspaceLinks.push(value); }
+    }
+  });
+  const reply = wireReply(page);
+  const questionCards = new Map();
+  const byId = page.document.getElementById;
+  page.document.getElementById = id => questionCards.get(id) || byId(id);
+
+  const module = await page.loadModule(modulePath);
+  const session = module.connectModifySession({
+    root: page.byId('modify-mode'),
+    artifactId: 'art-1',
+    beforeSend: options.beforeSend || (async () => ({ headSeq: 7, frameCurrent: true })),
+    onRun: run => runs.push(run),
+    onFinished: result => {
+      finished.push(result);
+      return finishedGate ? finishedGate.promise : undefined;
+    },
+    onRestoreDraft: draft => { restored.push(draft); },
+    onQuestionReady: question => ready.push(question)
+  });
+
+  const settle = async () => { for (let i = 0; i < 5; i++) await ticks.advance(0); };
+  const stream = () => {
+    const source = streams.latest();
+    assert.ok(source, 'the session must be connected to a stream');
+    return source;
+  };
+  const emit = event => stream().deliver(event);
+  const echo = (text, timestamp = 1) => emit({
+    type: 'message_end',
+    message: { role: 'user', content: [{ type: 'text', text }], timestamp }
+  });
+  const queueRow = {
+    hidden: () => page.byId('modify-queue').hidden,
+    status: () => page.byId('modify-queue-status').textContent,
+    remove: () => page.byId('modify-queue-remove').click(),
+    restore: () => page.byId('modify-queue-restore').click(),
+    send: () => page.byId('modify-queue-send').click()
+  };
+  return {
+    page, api, streams, ticks, runs, finished, ready, restored, swaps, workspaceLinks,
+    session, settle,
+    reply, questionCards, queueRow, emit, echo, stream,
+    setFinishedGate(gate) { finishedGate = gate; },
+    lastRun: () => runs[runs.length - 1],
+    dispose: () => session.dispose()
+  };
+}
+
+function draft(text, marks = []) {
+  return { id: 'draft-1', text, marks, frameGeneration: 1, frameVersionSeq: 7 };
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise(yes => { resolve = yes; });
+  return { promise, resolve };
+}
+
+// --- one startup, one prompt in flight -------------------------------------
+
+test('Modify prepares one session and Send claims it instead of starting another', async () => {
+  const h = await harness();
+  assert.equal(await h.session.prepare(), true);
+  assert.equal(await h.session.prepare(), true, 'preparation is coalesced');
+  assert.equal(h.api.posts('/api/agent/sessions').length, 1);
+
+  const result = await h.session.submit(draft('Rename the heading to “To read”'));
+  assert.equal(result.kind, 'accepted');
+  assert.equal(h.api.posts('/api/agent/sessions').length, 1, 'Send claimed the prepared session');
+  assert.deepEqual(h.api.promptBodies(), [{ message: 'Rename the heading to “To read”', snippets: [] }]);
+  assert.equal(h.lastRun().phase, 'working');
+  assert.equal(h.lastRun().sessionId, 'session-1');
+  h.dispose();
+});
+
+test('a second Send waits in the one slot and a third is refused', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  const second = await h.session.submit(draft('Second change'));
+  assert.equal(second.kind, 'queued');
+  assert.equal(h.api.prompts().length, 1, 'no second prompt while the turn runs');
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.status(), 'Sends when this change settles.');
+
+  const third = await h.session.submit(draft('Third change'));
+  assert.equal(third.kind, 'rejected');
+  assert.match(third.message, /already waiting/);
+  assert.equal(h.api.prompts().length, 1);
+  h.dispose();
+});
+
+test('a clean settle advances the queued text-only change once the outcome is handled', async () => {
+  const h = await harness();
+  const gate = deferred();
+  h.setFinishedGate(gate);
+  await h.session.submit(draft('First change'));
+  await h.session.submit(draft('Second change'));
+
+  h.echo('First change');
+  h.emit({ type: 'agent_start' });
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].outcome, 'done');
+  assert.equal(h.finished[0].complete, true);
+  assert.equal(h.finished[0].startSeq, 7);
+  assert.equal(h.finished[0].draftId, 'draft-1');
+  assert.match(h.finished[0].anchor, /^modify-message-/);
+  assert.equal(h.api.prompts().length, 1, 'auto-admission waits for onFinished');
+
+  gate.resolve();
+  await h.settle();
+  assert.deepEqual(h.api.promptBodies().map(body => body.message), ['First change', 'Second change']);
+  assert.equal(h.queueRow.hidden(), true, 'the slot was consumed');
+  h.dispose();
+});
+
+test('the echoed prompt is drawn once, as the person wrote it', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Change the heading'));
+  h.echo('Change the heading\n\n(The user selected 1 element in the artifact preview — read it with get_selection.)');
+  h.echo('Change the heading\n\n(The user selected 1 element in the artifact preview — read it with get_selection.)');
+  await h.settle();
+  const bubbles = h.page.byId('messages').children.filter(node => node.classList?.contains('modify-message-user'));
+  assert.equal(bubbles.length, 1, 'a replayed echo is not drawn twice');
+  assert.equal(bubbles[0].textContent, 'Change the heading');
+  h.dispose();
+});
+
+// --- holding queued work ---------------------------------------------------
+
+test('a dropped stream holds the queue and reports the run as incomplete', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  await h.session.submit(draft('Second change'));
+  h.echo('First change');
+
+  h.stream().fail();
+  await h.settle();
+  assert.equal(h.queueRow.hidden(), false);
+  assert.match(h.queueRow.status(), /dropped/);
+  assert.equal(h.lastRun().phase, 'working', 'a lost connection is not an idle result');
+
+  // The reconnect replays the backlog: this turn has to prove itself again.
+  await h.ticks.advance(1000);
+  assert.equal(h.streams.sources.length, 2, 'a fresh ticket reconnects the stream');
+  h.echo('First change');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].complete, false);
+  assert.equal(h.api.prompts().length, 1, 'nothing is sent automatically after a gap');
+  assert.equal(h.queueRow.hidden(), false, 'the queued change is still waiting');
+  h.dispose();
+});
+
+test('an unmatched prompt makes the turn foreign: no Undo, no automatic send', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  await h.session.submit(draft('Second change'));
+  h.echo('Something another tab asked for');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].complete, false);
+  assert.equal(h.finished[0].outcome, 'done');
+  assert.equal(h.api.prompts().length, 1);
+  h.dispose();
+});
+
+test('a failed turn holds queued work for the person', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  await h.session.submit(draft('Second change'));
+  h.echo('First change');
+  h.emit({ type: 'agent_end', willRetry: false,
+    messages: [{ role: 'assistant', stopReason: 'error', errorMessage: 'provider exploded' }] });
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  assert.equal(h.finished[0].outcome, 'failed');
+  assert.equal(h.queueRow.hidden(), false);
+  assert.match(h.queueRow.status(), /did not finish cleanly/);
+  assert.equal(h.api.prompts().length, 1);
+  h.dispose();
+});
+
+test('a refused admission returns to idle with the draft kept', async () => {
+  const h = await harness({ responses: { prompt: () => json(502, { error: 'The agent is not running.' }) } });
+  const result = await h.session.submit(draft('First change'));
+  assert.equal(result.kind, 'rejected');
+  assert.equal(result.message, 'The agent is not running.');
+  assert.equal(h.lastRun().phase, 'idle');
+  h.dispose();
+});
+
+test('a POST whose answer was lost is held, never retried on its own', async () => {
+  const h = await harness({ responses: { prompt: () => { throw new Error('network down'); } } });
+  const result = await h.session.submit(draft('First change'));
+  assert.equal(result.kind, 'held');
+  assert.match(result.message, /may not have reached the agent/);
+  assert.equal(h.finished[0].outcome, 'unknown');
+  assert.equal(h.finished[0].complete, false);
+  assert.equal(h.queueRow.hidden(), false);
+  await h.settle();
+  assert.equal(h.api.prompts().length, 1, 'an unknown POST is never repeated');
+  h.dispose();
+});
+
+// --- marks and the admission gate ------------------------------------------
+
+test('a marked request whose frame moved on is held instead of sent', async () => {
+  const h = await harness();
+  const mark = { id: 'm1', number: 1, generation: 2, versionSeq: 5, gesture: 'arrow',
+    rect: { x: 4, y: 8, width: 40, height: 12 }, elements: [], detached: false, note: 'Rename this' };
+  const result = await h.session.submit(draft('', [mark]));
+  assert.equal(result.kind, 'held');
+  assert.match(result.message, /changed since you marked it/);
+  assert.equal(h.api.prompts().length, 0, 'stale marks are never resolved against new code');
+  h.dispose();
+});
+
+test('the prompt carries numbered notes and bounded selection snippets', async () => {
+  const h = await harness();
+  const mark = {
+    id: 'm2', number: 2, generation: 1, versionSeq: 7, gesture: 'arrow',
+    rect: { x: 1.4, y: 2.6, width: 30, height: 12 },
+    elements: [{ selector: '#heading', tag: 'h1', id: 'heading', classes: ['title'],
+      text: 'Up next', outerHTML: '<h1 id="heading">Up next</h1>',
+      rect: { x: 1, y: 2, width: 30, height: 12 }, coverage: 0.9, detached: false }],
+    note: 'Rename this to “To read”'
+  };
+  const result = await h.session.submit(draft('Keep the rest as it is.', [mark]));
+  assert.equal(result.kind, 'accepted');
+  const body = h.api.promptBodies()[0];
+  assert.equal(body.message, [
+    'Keep the rest as it is.',
+    'Mark 2: Rename this to “To read”',
+    'Marks refer to the numbered selections; read them with get_selection and prefer small targeted edits.'
+  ].join('\n'));
+  assert.equal(body.snippets.length, 1);
+  const snippet = JSON.parse(body.snippets[0]);
+  assert.equal(snippet.mark, 2);
+  assert.equal(snippet.gesture, 'arrow');
+  assert.deepEqual({ ...snippet.rect }, { x: 1, y: 3, width: 30, height: 12 });
+  assert.equal(snippet.elements[0].text, 'Up next');
+  assert.equal(snippet.elements[0].selector, '#heading');
+  h.dispose();
+});
+
+test('a request with no words is refused until it says what to change', async () => {
+  const h = await harness();
+  const empty = await h.session.submit(draft('   '));
+  assert.equal(empty.kind, 'rejected');
+  assert.match(empty.message, /Type what should change/);
+  const detached = await h.session.submit(draft('', [{ id: 'm1', number: 1, detached: true, note: 'x' }]));
+  assert.equal(detached.kind, 'rejected');
+  assert.match(detached.message, /no longer there/);
+  assert.equal(h.api.calls.length, 0, 'a refused draft spends nothing');
+  h.dispose();
+});
+
+// --- questions ------------------------------------------------------------
+
+test('a pending question pauses the run, and the reply goes through the question endpoint', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Change the heading'));
+  h.echo('Change the heading');
+
+  h.questionCards.set('agent-question-q1', { querySelector: selector => selector === '[data-question-form]' ? {} : null });
+  h.emit({ type: 'exhibit_questions', requestId: 'q1', pending: true });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'asking');
+  assert.deepEqual([...h.lastRun().pending], ['q1']);
+  assert.equal(h.ready.length, 1);
+  assert.deepEqual({ ...h.ready[0] }, { sessionId: 'session-1', requestId: 'q1',
+    focusTarget: '#agent-question-q1 legend' });
+
+  // agent-questions.js owns the answer endpoint: it answers the event with a
+  // promise for its own POST.
+  const asked = [];
+  h.page.document.addEventListener('exhibit:question-message', event => {
+    asked.push(event.detail);
+    event.detail.response = Promise.resolve(true);
+  });
+  const reply = await h.session.submit(draft('Use “To read”'));
+  assert.equal(reply.kind, 'accepted');
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].sessionId, 'session-1');
+  assert.equal(asked[0].requestId, 'q1');
+  assert.equal(asked[0].message, 'Use “To read”');
+  assert.deepEqual([...asked[0].images], []);
+  assert.deepEqual([...asked[0].snippets], [], 'a question reply carries no selection');
+  assert.equal(h.api.prompts().length, 1, 'a question reply is not a second prompt');
+
+  h.emit({ type: 'exhibit_questions', requestId: 'q1', pending: false });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'working');
+  h.dispose();
+});
+
+test('a resolved question returns the run to work even before its event arrives', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Change the heading'));
+  h.questionCards.set('agent-question-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'exhibit_questions', requestId: 'q1', pending: true });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'asking');
+  await h.page.document.dispatchEvent({ type: 'exhibit:question-resolved',
+    detail: { sessionId: 'session-1', requestId: 'q1' } });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'working');
+  h.dispose();
+});
+
+// --- Stop and the slot's own actions ---------------------------------------
+
+test('Stop aborts the turn, waits for the settle and reports a stopped run', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  await h.session.submit(draft('Second change'));
+  h.echo('First change');
+
+  await h.page.byId('modify-stop').click();
+  await h.settle();
+  assert.equal(h.api.posts('/abort').length, 1);
+  assert.match(h.queueRow.status(), /stopped this change/);
+  assert.equal(h.lastRun().phase, 'working', 'Stop waits for the settle');
+
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.equal(h.finished[0].outcome, 'stopped');
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.api.prompts().length, 1);
+  h.dispose();
+});
+
+test('a held request can be restored to the composer or removed', async () => {
+  const h = await harness({ responses: { prompt: () => { throw new Error('network down'); } } });
+  const held = await h.session.submit(draft('First change'));
+  assert.equal(held.kind, 'held');
+  await h.queueRow.restore();
+  await h.settle();
+  assert.equal(h.restored.length, 1);
+  assert.equal(h.restored[0].text, 'First change');
+  assert.equal(h.queueRow.hidden(), true, 'restoring clears the slot');
+
+  const again = await h.session.submit(draft('Second change'));
+  assert.equal(again.kind, 'held');
+  assert.equal(h.queueRow.hidden(), false);
+  await h.queueRow.remove();
+  await h.settle();
+  assert.equal(h.queueRow.hidden(), true, 'removing clears the slot');
+  assert.equal(h.restored.length, 1, 'removing does not restore a draft');
+  h.dispose();
+});
+
+test('the transcript draws the server’s Markdown and every tool step as one quiet row', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Change the heading'));
+  h.echo('Change the heading');
+  h.emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'Editing' },
+    exhibitMessageHTML: '<div><p>Editing</p></div>' });
+  assert.equal(h.swaps.length, 1);
+  assert.equal(h.swaps[0].text, '<div><p>Editing</p></div>');
+  assert.equal(h.swaps[0].swap, 'innerHTML settle:0');
+
+  h.emit({ type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'get_selection', args: {} });
+  h.emit({ type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'get_selection', args: {} });
+  h.emit({ type: 'tool_execution_end', toolCallId: 'call-1', isError: false });
+  const rows = h.page.byId('messages').children.filter(node => node.classList?.contains('modify-message-tool'));
+  assert.equal(rows.length, 1, 'a replayed tool call is one row');
+  assert.equal(rows[0].textContent, 'Reading selection');
+  assert.equal(rows[0].classList.contains('is-done'), true);
+
+  h.emit({ type: 'tool_execution_start', toolCallId: 'call-2', toolName: 'ask_user', args: {} });
+  assert.equal(h.page.byId('messages').children.length, 3, 'the question card is not a tool row');
+  h.dispose();
+});
+
+test('the workspace link follows the live session', async () => {
+  const h = await harness();
+  assert.deepEqual(h.workspaceLinks, ['/agent?artifact=art-1']);
+  await h.session.submit(draft('Change the heading'));
+  assert.equal(h.workspaceLinks[h.workspaceLinks.length - 1], '/agent?artifact=art-1&live=session-1');
+  h.dispose();
+});
+
+test('closing the page releases the session and stops reconnecting', async () => {
+  const h = await harness();
+  await h.session.prepare();
+  await h.page.dispatchOnWindow('pagehide');
+  assert.equal(h.api.calls.filter(call => call.method === 'DELETE').length, 1);
+  h.dispose();
+});
