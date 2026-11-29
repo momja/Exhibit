@@ -612,10 +612,16 @@ async function send() {
   typingPreparation.reset();
   const acceptedSnippets = pendingSnippets.slice();
   const current = lifecycle;
+  const settingsAtSend = keyStatusSignature;
   try {
-    if (!(await ensureSession())) return;
-    if (current !== lifecycle) {
-      if (!leaving) addMsg('sys', 'Your agent settings changed while sending. Your message is still here; send it again.');
+    if (!(await ensureSession()) || current !== lifecycle) {
+      // A settings change discards the session this Send was waiting for. The
+      // words are still in the composer; say why nothing went. Leaving the
+      // page, History and switching conversations also end the wait, and say
+      // nothing, because they are the person's own doing.
+      if (!leaving && keyStatusSignature !== settingsAtSend) {
+        addMsg('sys', 'Your agent settings changed while sending. Your message is still here; send it again.');
+      }
       return;
     }
     const acceptedSession = sessionId;
@@ -1153,10 +1159,11 @@ function discardBrief() {
   try { sessionStorage.removeItem(BRIEF_KEY); } catch (e) { /* nothing stored */ }
 }
 
-// holdBrief marks a brief that met a page with no key as one to fill in, never
-// to send by itself again: the person left for Settings, and whatever brings
-// them back (a reload, Back, a later visit in the same tab) must not spend
-// model calls they did not press Send for.
+// holdBrief marks a brief as one to fill in, never to send by itself again. A
+// brief is sent by itself once, by the first load that reads it; if that send
+// does not go through (no key, a refused start), whatever brings the person
+// back (a reload, Back, a later visit in the same tab) must not spend model
+// calls they did not press Send for.
 function holdBrief(brief) {
   try { sessionStorage.setItem(BRIEF_KEY, JSON.stringify({...brief, held: true})); } catch (e) { /* storage refused */ }
 }
@@ -1188,8 +1195,10 @@ function briefToMessage(brief) {
   // there and in storage, held: the trip to Settings and back finds the draft
   // in the composer, waiting for the person to press Send (Exh-mwgn).
   if (opening) { inputEl.value = opening; updateComposer(); }
+  // Whatever happens to this first send (no key, a refused start, a trip to
+  // Settings), a later load of this tab fills the brief in and waits for Send.
+  if (opening) holdBrief(brief);
   if (!configured) {
-    if (opening) holdBrief(brief);
     promptKeySetup(opening ? 'Your brief is ready, but the agent needs your own API key.' : undefined);
     return;
   }

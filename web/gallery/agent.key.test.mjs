@@ -38,9 +38,9 @@ function storage(initial = {}) {
 
 // The chat page, booted. `state.key` is what GET /api/agent/key answers from
 // now on, so a test changes it the way Settings would have.
-async function chat({ key = NO_KEY, artifact = null, stored = storage() } = {}) {
+async function chat({ key = NO_KEY, artifact = null, stored = storage(), startStatus = 0 } = {}) {
   const calls = [];
-  const state = { key };
+  const state = { key, startStatus };
   const timers = new Map();
   let timerId = 0;
   let sessionCount = 0;
@@ -53,7 +53,11 @@ async function chat({ key = NO_KEY, artifact = null, stored = storage() } = {}) 
       if (path === '/api/agent/key') {
         return state.refuse ? { ok: false, status: state.refuse, json: async () => ({}) } : ok(state.key);
       }
-      if (path === '/api/agent/sessions') return CREATED('s' + (++sessionCount));
+      if (path === '/api/agent/sessions') {
+        if (state.startStatus) return { ok: false, status: state.startStatus, json: async () => ({ error: 'refused' }) };
+        if (state.holdStart) await state.holdStart;
+        return CREATED('s' + (++sessionCount));
+      }
       return ok({});
     },
     apiEventSource: () => ({ close() {} }),
@@ -191,4 +195,39 @@ test('a key removed under an attached conversation says the agent has stopped', 
   assert.match(notes(page).at(-1).textContent, /Your API key was removed\./);
   assert.equal(notes(page).some(note => /apply to new conversations/.test(note.textContent)), false,
     'no promise that the conversation carries on');
+});
+
+// Review round 3: a Send that was waiting for its session when the settings
+// changed underneath it says so, instead of doing nothing.
+test('a send whose session is discarded by a settings change says to send again', async () => {
+  const page = await chat({ key: SAVED });
+  let release;
+  page.state.holdStart = new Promise(resolve => { release = resolve; });
+  await page.type('hello there');
+  const sending = page.window.send();
+  await flush();
+
+  page.state.key = { ...SAVED, model: 'claude-opus-4-8' };
+  await page.setVisibility('visible');
+  release();
+  await sending;
+  await flush();
+
+  assert.equal(prompts(page).length, 0, 'nothing was sent on the old settings');
+  assert.match(notes(page).at(-1).textContent, /changed while sending/);
+  assert.equal(page.byId('input').value, 'hello there', 'and the words are still there');
+});
+
+test('a brief whose first send was refused waits for Send on the next load', async () => {
+  const brief = { title: 'Session timer', description: 'Keep my session time' };
+  const stored = storage({ [BRIEF_KEY]: JSON.stringify(brief) });
+  const before = await chat({ stored, key: SAVED, startStatus: 412 });
+  await flush();
+  assert.equal(prompts(before).length, 0, 'the first load tried to start a session and was refused');
+  assert.equal(starts(before).length, 1);
+
+  const after = await chat({ stored, key: SAVED });
+  await flush();
+  assert.equal(prompts(after).length, 0, 'the reload fills the brief in but does not send it by itself');
+  assert.match(after.byId('input').value, /Title: Session timer/);
 });
