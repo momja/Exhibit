@@ -247,6 +247,66 @@ if (stateReloadBtn) {
   });
 }
 
+// Modify mode's preview refresh (Exh-64uv). A finished change turn reloads the
+// frame the person is looking at, and a state-only change asks for the resync
+// handshake above. Neither belongs to the Modify shell: this page is the only
+// one that knows OPEN_URL, when a new relay or connection policy is required,
+// and how to post a resync into the frame. So the shell asks through a document
+// event and this page puts the promise of an answer on it, which keeps one copy
+// of the reload rules rather than two that drift.
+//
+// The reply is always one of three words, so the caller can say what happened:
+//   requested         the frame is navigating, or the resync was sent
+//   new-tab-required  only a fresh top-level visit can get a new policy; the
+//                     caller offers that as a link and this visit, its frame and
+//                     its draft stay exactly as they are
+//   ignored           nothing here can do it
+const PREVIEW_RELOAD_TIMEOUT_MS = 4000;
+const STATE_RESYNC_RETRY_MS = 250;
+const STATE_RESYNC_RETRY_LIMIT = 8;
+
+// Reuses the /open route for the same reason the banner above does: the frame's
+// current src carries a render token minted when this page rendered. Settles on
+// the frame's own load event so the caller can wait for the new document before
+// enabling anything that depends on it, and on a timeout so a frame that never
+// reports still releases the caller.
+function reloadPreviewFrame() {
+  if (needsHostReload()) return Promise.resolve('new-tab-required');
+  const frame = document.querySelector('iframe');
+  if (!frame) return Promise.resolve('ignored');
+  return new Promise(function (resolve) {
+    let timer = null;
+    function settled() {
+      if (timer !== null) clearTimeout(timer);
+      frame.removeEventListener('load', settled);
+      resolve('requested');
+    }
+    frame.addEventListener('load', settled);
+    timer = setTimeout(settled, PREVIEW_RELOAD_TIMEOUT_MS);
+    frame.src = OPEN_URL + '?r=' + Date.now();
+  });
+}
+
+// A write in flight would be pushed back into the frame by the answer to this
+// request (see pendingStateWrites), so wait for it to drain rather than start a
+// resync whose result has to be thrown away.
+function requestStateResync(retries) {
+  if (pendingStateWrites > 0 && retries > 0) {
+    setTimeout(function () { requestStateResync(retries - 1); }, STATE_RESYNC_RETRY_MS);
+    return Promise.resolve('requested');
+  }
+  if (pendingStateWrites > 0) return Promise.resolve('ignored');
+  resyncState();
+  return Promise.resolve('requested');
+}
+
+document.addEventListener('exhibit:modify-preview-request', function (event) {
+  const detail = event.detail;
+  if (!detail || (detail.artifactId && detail.artifactId !== ID)) return;
+  if (detail.kind === 'source') detail.response = reloadPreviewFrame();
+  else if (detail.kind === 'state') detail.response = requestStateResync(STATE_RESYNC_RETRY_LIMIT);
+});
+
 // Unsupported-capability warning (av-yvtb): some browser capabilities can't work
 // inside the render frame's opaque-origin sandbox and fail silently rather than
 // throwing — e.g. a module worker (Worker({type:'module'}), as ffmpeg.wasm 0.12
