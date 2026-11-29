@@ -19,3 +19,9 @@ Remaining: internal/api still receives the composite store through Config.Store,
 
 internal/api depends on named narrow store interfaces; an automated test enforces no direct use of the composite outside NewRouter; RenderReader is unreachable from internal/api by type; go test ./... passes; no behaviour change.
 
+
+## Notes
+
+**2026-11-29T07:35:46Z**
+
+Non-blocking leftovers from PR #322 review: docs/architecture.md §3.3 says agentStore is 'seven-method' (it is six); stray blank lines after 'Store: st,' where 'Render:' was removed (cmd/server/main.go, api_test.go, auth_test.go, pagecredential_test.go, pageowner_test.go); extend internal/api/store_boundary_test.go to Router field types; add a test for the RenderHandler(nil) panic; pin agentStore's method set with a reflection test; consider guarding against .(store.RenderStore) assertions in non-test api code.

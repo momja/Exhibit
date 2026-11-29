@@ -1,6 +1,6 @@
 ---
 id: av-lfqf
-status: in_progress
+status: open
 deps: []
 links: [Exh-uelg]
 created: 2026-08-11T06:21:13Z
@@ -24,3 +24,9 @@ The escape hatches are a tell that the interface has grown past its original sco
 - No behavior change; this is a structural refactor only.
 - GetArtifactUnscoped / GetShareUnscoped's placement is reconsidered as part of the split (either they land on a render-specific narrow interface, or a documented reason is recorded for why they stay general).
 
+
+## Notes
+
+**2026-11-29T07:35:46Z**
+
+PR #322 merged (7487ed88): Store split into per-subsystem interfaces (store.Store composes them; compile-time assertions on *SQLiteStore); render takes store.RenderStore via RenderHandler(st), never held by the API router; TestStoreExcludesUnscopedMethods keeps Unscoped reads out of api.Store/api.Config; agent, inference setup, blob-size recording and API state handlers use narrow interfaces. Remaining acceptance (per-handler API narrowing + enforcement) continues in Exh-uelg.
