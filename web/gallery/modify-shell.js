@@ -476,7 +476,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // ---------------------------------------------------------------- intent
   let returnFocus = null;
 
-  function enterModify({ focusTarget = 'done' } = {}) {
+  // Entering lands on the pen, the first thing Modify is for; the field would
+  // raise a phone's keyboard over the artifact, and the exit is not a start.
+  function enterModify({ focusTarget = 'pen' } = {}) {
     if (state.intent === 'modify') return;
     const active = document.activeElement;
     returnFocus = active && active !== document.body ? active : null;
@@ -485,7 +487,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     glow.enter();
     // One bounded preparation, coalesced with the first mark, draft or Send.
     services.session?.prepare?.();
-    focus(focusTarget === 'done' ? elements.done : focusTarget);
+    focus(focusTarget === 'pen' ? elements.penToggle : focusTarget);
   }
 
   function exitModify() {

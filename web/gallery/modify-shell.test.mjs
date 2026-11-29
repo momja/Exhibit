@@ -182,7 +182,7 @@ test('Modify enters from the bar, from the menu and from ?modify=1', async () =>
   assert.equal(page.recorded.prepares, 1, 'entering prepares one session');
   assert.deepEqual(page.locks, [true], 'Modify owns the bar');
   assert.equal(JSON.stringify(page.recorded.layout.at(-1)), JSON.stringify({ intent: 'modify', surface: 'artifact', pen: 'off' }));
-  assert.equal(page.active(), page.byId('modify-done'), 'the way out is where focus lands');
+  assert.equal(page.active(), page.byId('modify-pen-toggle'), 'focus lands on the pen, the first thing Modify is for');
 
   const query = await loadShell({ search: '?modify=1' });
   assert.equal(query.root.dataset.intent, 'modify', 'the query enters on load');

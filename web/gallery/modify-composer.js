@@ -128,13 +128,6 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     micButton.setAttribute('title', speech.reason);
   }
 
-  // A phone's pill is a row of controls, and the field is what is left of it: the
-  // long hint would wrap inside a line a few characters wide. The short one says
-  // the same thing where there is no room to say it.
-  if (request && window.matchMedia?.('(max-width: 419px)')?.matches) {
-    request.setAttribute('placeholder', 'Change…');
-  }
-
   caption = buildCaption();
   if (caption && above) above.appendChild(caption.root);
   listen(caption?.stop, 'click', () => voice.stop());
@@ -327,9 +320,11 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   // upward rather than covering the artifact, and then the field scrolls.
   function autoGrow() {
     if (!request?.style) return;
+    // Measure from the natural height, not the last one set, or a field that
+    // was emptied would keep the height of the message that left it.
+    request.style.height = 'auto';
     const height = request.scrollHeight;
     if (!Number.isFinite(height) || height <= 0) return;
-    request.style.height = 'auto';
     const wanted = Math.min(height, AUTO_GROW_MAX_PX);
     request.style.height = wanted + 'px';
     request.style.overflowY = height > AUTO_GROW_MAX_PX ? 'auto' : 'hidden';

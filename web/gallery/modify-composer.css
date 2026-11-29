@@ -144,24 +144,58 @@
 	box-shadow: 0 0 0 2px var(--color-field);
 }
 
-/* A 320–420px window cannot hold four 44px controls and a line of text side by
- * side: the words would be a slot too narrow to read. There the field wraps, so
- * the message keeps the full width of the pill and the two controls that fill
- * and send it sit on a line of their own inside the same box. */
-@media (max-width: 419px) {
-	.modify-field-row {
-		flex-wrap: wrap;
+/* On a phone the bar is a message card: the words across the full width at
+ * the top, and one toolbar row under them, with leaving and the pen on the left
+ * and speaking and sending on the right, where a thumb finds them. The form
+ * and its two wrappers step out of the layout (display: contents) so their
+ * controls take places in the card's grid. Form association, Enter-to-send and
+ * the focus order are unchanged; only where things are drawn moves. */
+@media (max-width: 759px) {
+	#modify-mode[data-intent="modify"] #pip {
+		padding: 6px;
+		border-radius: 22px;
+	}
+
+	#modify-mode[data-intent="modify"] #modify-pill {
+		display: grid;
+		grid-template-columns: var(--modify-hit) var(--modify-hit) 1fr var(--modify-hit) var(--modify-hit);
+		grid-template-areas:
+			"notes notes notes notes notes"
+			"text  text  text  text  text"
+			"done  pen   .     mic   send";
 		align-items: center;
+		column-gap: 4px;
+		row-gap: 4px;
+	}
+
+	#modify-compose,
+	.modify-field-row,
+	.modify-field-actions {
+		display: contents;
+	}
+
+	#modify-notes {
+		grid-area: notes;
+		padding: 2px 4px 0;
 	}
 
 	#modify-request {
-		flex: 1 1 100%;
-		padding: 8px 0 6px;
+		grid-area: text;
+		padding: 10px 14px;
+		border: 1px solid var(--color-field-border);
+		border-radius: 16px;
+		background: var(--color-field);
 	}
 
-	.modify-field-actions {
-		margin-left: auto;
+	#modify-request:focus-visible {
+		border-color: var(--brand-blue);
+		box-shadow: 0 0 0 1px var(--brand-blue);
 	}
+
+	#modify-done { grid-area: done; }
+	#modify-pen-toggle { grid-area: pen; }
+	#modify-mic { grid-area: mic; }
+	#modify-send { grid-area: send; }
 }
 
 /* ---------------------------------------------------------------- the chips */

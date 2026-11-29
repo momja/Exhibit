@@ -313,6 +313,27 @@ test("a typed request sends the draft shape and is cleared only once it is accep
   assert.equal(f.sendButton.disabled, true, "nothing left to send");
 });
 
+// A textarea's scrollHeight is never less than the height it was given, so
+// growing has to start from 'auto' or an emptied field keeps its old size.
+test("the field shrinks back to one line once its message is sent", async () => {
+  const f = await fixture();
+  const LINE = 24;
+  Object.defineProperty(f.request, "scrollHeight", {
+    configurable: true,
+    get() {
+      const content = LINE * Math.max(1, f.request.value.split("\n").length);
+      const set = parseInt(f.request.style.height, 10);
+      return f.request.style.height === "auto" || !Number.isFinite(set) ? content : Math.max(set, content);
+    },
+  });
+  await f.cue("one\ntwo\nthree");
+  assert.equal(f.request.style.height, LINE * 3 + "px");
+
+  await f.pressSend();
+  assert.equal(f.request.value, "");
+  assert.equal(f.request.style.height, LINE + "px", "the field is one line again");
+});
+
 test("a rejected send keeps the draft and says why", async () => {
   const f = await fixture();
   f.setSubmit(async () => ({ kind: "rejected", message: "Could not start the agent." }));
