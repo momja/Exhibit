@@ -262,8 +262,9 @@ function buildModifyRequest(draft) {
     if (note) messageLines.push('Mark ' + markLabel(mark) + ': ' + note);
   }
   const { snippets, trimmed } = buildSnippets(carried);
-  if (trimmed) messageLines.push(TRIMMED_NOTE);
-  const message = messageLines.join('\n');
+  // The trimmed note is a paragraph of its own, the shape the server's notices
+  // take, so transcripts can show the person's words without it.
+  const message = messageLines.join('\n') + (trimmed ? '\n\n' + TRIMMED_NOTE : '');
   const images = buildImages(carried);
   return {
     ok: true,
@@ -739,6 +740,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }, wait);
   }
 
+  // A pending question belongs after the conversation that led to it. After an
+  // observer's reset the replay rebuilds that conversation below the surviving
+  // card (the questions module's, kept with any half-written answer), so each
+  // replayed event moves the card back to the end.
+  function keepQuestionsLast() {
+    const list = find('messages');
+    const cards = Array.from(list?.querySelectorAll?.('.agent-questions[data-pending="true"]') || []);
+    for (const card of cards) {
+      if (card.parentNode === list && list.lastElementChild !== card) list.appendChild(card);
+    }
+  }
+
   // What an observer's transcript is before any of its stream has been read.
   function resetObservedTranscript() {
     transcript.clear();
@@ -893,6 +906,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const userText = echo === null ? undefined : matchEcho(echo);
     document.dispatchEvent(new CustomEvent('exhibit:agent-event', { detail: { sessionId, event: ev } }));
     transcript.renderEvent(ev, { userText });
+    if (observing) keepQuestionsLast();
     bookkeep(ev);
     if (admitted && !admitted.finished) admitted.anchor = transcript.anchor() || admitted.anchor;
   }

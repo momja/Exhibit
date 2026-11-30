@@ -1408,3 +1408,26 @@ test('a watched echo shows the person’s words without the notes the model was 
   assert.equal(withoutHostNotes('Make it blue\n\n' + trimmed), 'Make it blue');
   assert.equal(withoutHostNotes('Keep (this) as it is'), 'Keep (this) as it is');
 });
+
+// What the person sees is the request this page really sends, less the notes:
+// built here rather than by hand, so a change to how the message is joined is
+// caught (review round 2: a single newline left the trimmed note in place).
+test('a trimmed request reads back as the person’s words alone', async () => {
+  const { withoutHostNotes } = await import('./modify-conversation.js');
+  const h = await harness();
+  const big = 'x'.repeat(1990);
+  const marks = Array.from({ length: 8 }, (_, i) => ({
+    id: 'm' + i, number: i + 1, generation: 1, versionSeq: 7, gesture: 'circle',
+    rect: { x: 0, y: 0, width: 10, height: 10 },
+    elements: Array.from({ length: 4 }, (_, j) => ({ selector: '#e' + i + j, tag: 'div', id: 'e' + i + j, classes: [],
+      text: big.slice(0, 190), outerHTML: '<div>' + big + '</div>', rect: { x: 0, y: 0, width: 10, height: 10 },
+      coverage: 0.5, detached: false })),
+    note: ''
+  }));
+  await h.session.submit(draft('Tidy these up', marks));
+  const sent = h.api.promptBodies()[0].message;
+  assert.match(sent, /trimmed/, 'the budget was exceeded, so the note is there for the model');
+  const notice = '(The user selected 8 elements in the artifact preview — read them with get_selection. The marks are numbered, so make small targeted edits.)';
+  assert.equal(withoutHostNotes(sent + '\n\n' + notice), 'Tidy these up');
+  h.dispose();
+});

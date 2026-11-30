@@ -256,7 +256,7 @@ function applyAgentAvailability() {
   for (const field of panel.querySelectorAll('.ingest-field input,.ingest-field textarea,.ingest-foot button')) {
     if (field.type === 'submit') { field.disabled = true; field.setAttribute('aria-disabled', 'true'); }
   }
-  showBuildError('Building with the agent is not available on this server. Add HTML or a page URL instead, or turn the agent on in Settings.');
+  showBuildError('Building with the agent is not available on this server. Add HTML or a page URL instead.');
 }
 
 document.getElementById('agent-panel').addEventListener('submit', startBuild);
