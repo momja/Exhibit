@@ -1,36 +1,34 @@
-/* The runtime network-permission prompt, shared by every page that embeds an
+/* The runtime network-permission prompt, shared by every surface that embeds an
  * artifact — served from the app origin at /assets/gallery/network-prompt.js
- * and loaded by detail.tmpl and agent.tmpl.
+ * and loaded by detail.tmpl.
  *
  * One definition on purpose (av-kmwj, av-6xvs), for the reason state-api.js
- * gives: this began as ~90 lines inside detail.js, and the agent page — which
- * embeds the same render document behind the same sandbox, on the same app
- * origin — simply had none of it, so an artifact reaching an unapproved origin
- * while being built there failed silently. Copying the block would have made
- * that two places to fix the next queueing or dedupe bug in.
+ * gives: this began as ~90 lines inside detail.js, and while the artifact page
+ * and the conversation both embed the same render document behind the same
+ * sandbox on the same app origin, copying the block would have made two places
+ * to fix the next queueing or dedupe bug in. The conversation moved onto the
+ * artifact page (Exh-xj41), so there is one surface left, but the split is what
+ * keeps the policy in one place.
  *
  * What it owns: the message listener, the report queue, the dialog wiring, the
  * host-ready handshake, the decision write, and the reload. What it does not
  * own is anything page-specific — the caller supplies those through the
- * options below, because the two pages differ in every one of them:
+ * options below:
  *
- *   frame()      - the artifact's iframe, resolved on each use. The agent
- *                  page's is replaced by an htmx swap after every save, so a
- *                  cached reference goes stale (see agent.js).
- *   artifactId() - the id, resolved on each use. On the agent page there is no
- *                  artifact until one is created, and it can change afterwards.
+ *   frame()      - the artifact's iframe, resolved on each use: a caller that
+ *                  ever replaces the frame must not hand over a cached node.
+ *   artifactId() - the id, resolved on each use rather than captured, so a
+ *                  caller whose artifact can change keeps working.
  *   reload()     - how to refetch the render document so a widened CSP applies.
  *                  A CSP is a response header fixed at load, so a new policy
- *                  needs a new document, and each page reaches one differently.
+ *                  needs a new document.
  *   readOnly()   - optional; true refuses the prompt outright.
  *   explain(o,d) - optional; where a refused report goes instead of the
  *                  dialog. A visitor who cannot record an answer is not asked,
  *                  but the block still has to be accounted for somewhere or
  *                  the artifact just quietly does nothing (av-awr4). Omitted,
- *                  a refused report is dropped, which is what the agent page
- *                  wants: its visitor is always the owner, so readOnly() there
- *                  means the credential is gone rather than that the artifact
- *                  belongs to somebody else.
+ *                  a refused report is dropped, which suits the owner, whose
+ *                  readOnly() can only mean the credential is gone.
  *
  * The dialog markup is the shared `networkPrompt` template partial, so the ids
  * below are the same wherever it renders. A page that omits the partial gets a
@@ -169,9 +167,8 @@ export const networkPrompt = {
       // The artifact's posture just changed, and the toolbar's capability
       // badge still describes the allowlist as it was at page load
       // (av-mf1x). Fire before the reload so the fragment re-fetch runs
-      // while the frame refetches. A page with no capability-cluster
-      // target — the agent page shares this module — hears nothing, which
-      // is correct: there is no badge there to refresh.
+      // while the frame refetches. A surface with no capability-cluster
+      // target hears nothing, which is correct: there is no badge to refresh.
       document.body.dispatchEvent(new CustomEvent('exhibit:capabilities-changed'));
       reload();
     });

@@ -72,3 +72,53 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     }
   };
 }
+
+/* Where a page load's entry goes (Exh-xj41).
+ *
+ * The old agent workspace was one page per job: /agent built, /agent?artifact=
+ * changed, /agent?...&conversation= read. Every one of those is now an address
+ * on the artifact page, and the difference between them is what happens once
+ * the page is up. The controller parses the query with parseModifyEntry and
+ * passes the result here, so the four destinations are decided in one place
+ * and tested without a browser.
+ *
+ * Two rules run through it:
+ *   - Reading and watching never prepare a session. `shell.enter({prepare:
+ *     false})` is how the shell enters Modify without the bounded startup that
+ *     writing needs, and a build handoff is prepared by its own send.
+ *   - Nothing here invents a session. A live link the server has not confirmed
+ *     is a transcript, and a failed attach falls back to reading what the run
+ *     left behind rather than starting a replacement.
+ *
+ * `build` is package A's startModifyBuild, injected rather than imported so this
+ * module stays testable with a stub and knows nothing about the storage key or
+ * the record shape the handoff uses.
+ */
+export async function enterModifyFromEntry({ root, artifactId, shell, services, history, build, entry }) {
+  const kind = entry?.kind || 'none';
+  if (kind === 'none') return;
+  if (kind === 'live') {
+    shell.enter({ prepare: false });
+    const attached = await services.session?.attachExisting?.(entry.sessionId);
+    if (attached?.kind === 'attached') {
+      shell.openConversation({ source: 'live' });
+      return;
+    }
+    // Settled, expired, or refused: the run's record is still worth reading.
+    history?.showTranscript?.(entry.sessionId);
+    return;
+  }
+  if (kind === 'conversation') {
+    shell.enter({ prepare: false });
+    history?.showTranscript?.(entry.sessionId);
+    return;
+  }
+  if (kind === 'build') {
+    // The brief's own send is what claims a session, so nothing prepares here.
+    shell.enter({ prepare: false });
+    await build?.({ root, artifactId, shell, composer: services.composer, build: true });
+    return;
+  }
+  // Bare ?modify=1 keeps its one bounded preparation: the person came to write.
+  shell.enter();
+}

@@ -8,7 +8,7 @@
 // Each .js file is syntax-checked (node --check) before copying, so a slip in
 // these hand-maintained scripts fails the asset build instead of surfacing as
 // a broken page at runtime.
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -39,6 +39,9 @@ const files = [
   "modify-composer.css", "modify-composer.js", "modify-voice.js",
   "modify-conversation.css", "modify-conversation.js", "modify-session.js",
   "modify-outcome.css", "modify-outcome.js",
+  // The build handoff (package A) and the History panel (package B) of
+  // Exh-xj41 arrive on their own branches; see `arriving` below.
+  "modify-build.js", "modify-history.js",
   // The owner's share panel (av-6xjd) — an island on the detail page, loaded
   // only where the panel renders, which is only for the artifact's owner.
   "share.js",
@@ -57,7 +60,11 @@ const files = [
   // per page, since settings.js drives the admin table /profile does not
   // have and profile.js (av-4wyq) drives a deletion /admin/users must not.
   "settings.css", "settings.js", "profile.js", "agent-grants.js", "agent-settings-controller.js",
-  "agent.css", "agent.js", "session-preparation.js", "agent-resize.js", "agent-questions.js", "message-actions.js",
+  // The conversation's shared pieces. agent.js, agent.css and agent-resize.js
+  // went with the agent workspace page (Exh-xj41): the conversation is on the
+  // artifact page now, and its transcript, questions and message actions are
+  // the parts still loaded there.
+  "session-preparation.js", "agent-questions.js", "message-actions.js",
   // The login page (av-q30x) works without script, being the one page a
   // not-yet-authenticated visitor has to be able to use. Its only script is
   // the descent module (Exh-vsw0), loaded on the one visit that animates; it
@@ -67,8 +74,17 @@ const files = [
   "login-descent.js",
 ];
 
+// Modules another Exh-xj41 package adds on its own branch. They are listed here
+// so the integration commit copies them without a second edit to this file, and
+// a branch that does not have them yet still builds its own assets.
+const arriving = new Set(["modify-build.js", "modify-history.js"]);
+
 for (const f of files) {
   const src = path.join(here, f);
+  if (!existsSync(src) && arriving.has(f)) {
+    console.log("Skipping " + f + ": another Exh-xj41 package lands it; integration copies it.");
+    continue;
+  }
   if (f.endsWith(".js")) {
     execFileSync(process.execPath, ["--check", src], { stdio: "inherit" });
   }

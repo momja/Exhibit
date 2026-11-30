@@ -81,15 +81,16 @@ func TestAgentConnectionRequestNoticeEscapesReasonAndLinksToConfiguration(t *tes
 	assert.NotContains(t, w.Body.String(), "<img")
 }
 
+// The platform-mode consent surface is the artifact page's runtime network
+// prompt: it is rendered for every visitor and opened only for the owner, while
+// the key prompt it used to sit beside is gone to Settings (Exh-mwgn). The
+// Modify panel's own notice slots are package B's markup; this asserts the
+// prompt and the absence of the retired key modal on the retained page.
 func TestAgentNetworkApprovalIsAvailableWithPlatformCredentials(t *testing.T) {
-	page, err := renderPage("agent", agentPageData{
-		ArtifactJSON: "null", AgentEnabled: true, BYOK: false,
-	})
+	page, err := renderDetailPage(&store.Artifact{ID: "platform-artifact", Title: "App"}, testRenderURLs("https://render.example.com"), testPageCreds, nil, detailNetworkPolicy{Modify: true})
 	require.NoError(t, err)
 	assert.Contains(t, page, `id="net-modal"`)
 	assert.NotContains(t, page, `id="key-modal"`)
-	assert.Contains(t, page, `id="agent-network-warnings"`)
-	assert.Contains(t, page, `id="agent-connection-requests"`)
 }
 
 // The two notices a change can need are in the Modify conversation, beside the

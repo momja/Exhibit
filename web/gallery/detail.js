@@ -109,8 +109,8 @@ window.addEventListener('message', function(e) {
   if (!d || d.__avState !== true || d.artifactId !== ID) return;
   const frame = document.querySelector('iframe');
   if (!frame || e.source !== frame.contentWindow) return;
-  // URL construction lives in state-api.js so this and agent.js share one
-  // definition — the ".." path-traversal bug (av-hh1o) had to be fixed in
+  // URL construction lives in state-api.js, the one definition the page's
+  // scripts share — the ".." path-traversal bug (av-hh1o) had to be fixed in
   // three copies of it.
   if (d.op === 'clear') {
     sendStateWrite(window.ExhibitState.deleteURL(ID), { method: 'DELETE' }, d.version);
@@ -987,8 +987,9 @@ function explainBlockedOrigin(origin) {
 }
 
 // Network permission prompt (av-kmwj): the dialog and its whole behaviour
-// live in network-prompt.js, shared with the agent chat page (av-6xvs). This
-// page only supplies the things the two surfaces differ in.
+// live in network-prompt.js (av-6xvs). This page — the only one that embeds a
+// render document now that the agent workspace is gone (Exh-xj41) — supplies
+// the page-specific pieces it takes as options.
 //
 // reload goes through the app origin's /open route rather than reusing the
 // frame's current src: that src carries a render token minted when this page

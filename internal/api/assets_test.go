@@ -210,7 +210,7 @@ func TestPagesReferenceOnlyVersionedAssets(t *testing.T) {
 	r := newTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Versioned", "body": "<p>x</p>", "network_allowlist": []string{}})
 
-	for _, path := range []string{"/", "/new", "/artifacts/" + id, "/artifacts/" + id + "/edit", "/agent", "/settings", "/nope"} {
+	for _, path := range []string{"/", "/new", "/artifacts/" + id, "/artifacts/" + id + "/edit", "/settings", "/nope"} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		page := w.Body.String()

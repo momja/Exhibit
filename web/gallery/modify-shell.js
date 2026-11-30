@@ -20,6 +20,12 @@
  *
  * The wiring module (modify-services.js) is what connects them, because each
  * wants a callback that points back at this shell — see attachServices.
+ *
+ * This module no longer reads the URL: how a page load arrived (Modify, a build
+ * handoff, a conversation to read, a run to watch) is decided by
+ * modify-shell-controller.js, which parses the query once, spends the transient
+ * flags and calls the module that owns the destination. `parseModifyEntry` and
+ * `modifyEntryURL` below are the whole contract for that (Exh-xj41).
  */
 
 // 760px is where a dock is worth more than the space it takes: below it the
@@ -49,6 +55,49 @@ const CLICK_SUPPRESSION_MS = 400;
 const REVEAL_MS = 450;
 const SETTLE_MS = 900;
 const PULSE_MS = 600;
+
+/* Where a page load goes, read once from the URL (Exh-xj41).
+ *
+ * The detail page is reachable at four addresses that mean "do something when
+ * you open": ?modify=1 (enter Modify), ?modify=1&build=1 (send a build brief
+ * stored in this tab), ?conversation=SID (read a saved conversation) and
+ * ?live=SID (watch a running one). This function turns the query into one of
+ * those decisions and nothing else — the controller is what calls the shell,
+ * the history panel or the session with it, because those are the modules that
+ * do the work.
+ *
+ * liveSession is the id the server put in data-modify-live-session after
+ * checking it belongs to this owner and this artifact. A `live` in the URL
+ * that the server did not confirm is not watched: it is read as the transcript
+ * of the same name, which is what a link to a settled, expired or fabricated
+ * run should fall back to. Canonical precedence: a confirmed live link wins
+ * over `conversation`, which wins over entering Modify, which wins over
+ * nothing.
+ */
+export function parseModifyEntry(search, { liveSession = '' } = {}) {
+  const params = new URLSearchParams(search || '');
+  const requestedLive = params.get('live') || '';
+  if (requestedLive && requestedLive === liveSession) return { kind: 'live', sessionId: requestedLive };
+  const conversation = params.get('conversation') || requestedLive;
+  if (conversation) return { kind: 'conversation', sessionId: conversation };
+  if (params.get('modify') !== '1') return { kind: 'none' };
+  if (params.get('build') === '1') return { kind: 'build' };
+  return { kind: 'modify' };
+}
+
+/* The address left after the transient entry flags are spent: `modify` and
+ * `build` describe how this load arrived, so keeping them would make a reload
+ * repeat the entry, while `conversation` and `live` name what is being read and
+ * stay bookmarkable. */
+export function modifyEntryURL(location, entry) {
+  const params = new URLSearchParams(location?.search || '');
+  params.delete('modify');
+  params.delete('build');
+  const query = params.toString();
+  const path = location?.pathname || '';
+  const hash = location?.hash || '';
+  return path + (query ? '?' + query : '') + hash;
+}
 
 export function connectModifyShell({ root, services: initialServices = null }) {
   let services = initialServices || {};
@@ -488,7 +537,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   // Entering lands on the pen, the first thing Modify is for; the field would
   // raise a phone's keyboard over the artifact, and the exit is not a start.
-  function enterModify({ focusTarget = 'pen' } = {}) {
+  //
+  // `prepare` is false for the entries that are about reading or watching: a
+  // conversation link, a live observation, and a build handoff (whose send is
+  // what claims a session). Starting a session is a bounded, visible cost, and
+  // none of those three asked for one (Exh-xj41).
+  function enterModify({ focusTarget = 'pen', prepare = true } = {}) {
     if (state.intent === 'modify') return;
     const active = document.activeElement;
     returnFocus = active && active !== document.body ? active : null;
@@ -496,7 +550,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     applyState();
     glow.enter();
     // One bounded preparation, coalesced with the first mark, draft or Send.
-    services.session?.prepare?.();
+    if (prepare) services.session?.prepare?.();
     focus(focusTarget === 'pen' ? elements.penToggle : focusTarget);
   }
 
@@ -905,23 +959,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     root.style?.setProperty?.('--modify-keyboard-lift', (typing ? inset : 0) + 'px');
   }
 
-  // ------------------------------------------------------------ ?modify=1
-  //
-  // Only this page renders the shell, so reaching here is the successful owner
-  // initialization the query waits for. The parameter is consumed so a reload
-  // in Use stays in Use.
-  function consumeEntryQuery() {
-    const location = window.location;
-    if (!location?.search) return false;
-    const params = new URLSearchParams(location.search);
-    if (params.get('modify') !== '1') return false;
-    params.delete('modify');
-    const query = params.toString();
-    const url = (location.pathname || '') + (query ? '?' + query : '') + (location.hash || '');
-    window.history?.replaceState?.(null, '', url);
-    return true;
-  }
-
   function scoreboard() {
     syncPenPressed();
     syncSurfaceExpanded();
@@ -931,22 +968,16 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   scoreboard();
 
-  // ?modify=1 enters now. Only this page renders the shell, so reaching here is
-  // the successful owner initialization the query waits for.
-  if (consumeEntryQuery()) enterModify();
-
   const shell = {
     // The four modules arrive after this shell, because each wants a callback
     // that points back at it (modify-services.js is what wires them).
     attachServices(next) {
       services = next || {};
       scoreboard();
-      if (state.intent === 'modify') {
-        glow.enter();
-        // ?modify=1 entered before any module existed, so entering could not
-        // prepare its one session. Do that now rather than on the first mark.
-        services.session?.prepare?.();
-      }
+      // Entry orchestration runs after this, so the light is normally lit by
+      // enter() itself; this keeps any other order honest without preparing a
+      // session that the entry did not ask for.
+      if (state.intent === 'modify') glow.enter();
       return shell;
     },
     setRun,

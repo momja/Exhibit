@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { loadPageScript } from './testdom.mjs';
 
 const SHELL_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'modify-shell.js');
+const SERVICES_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'modify-services.js');
 
 // The page's elements, built on demand. Only the ids and the four methods the
 // shell actually uses are modelled: querySelector by id, classList, dataset,
@@ -159,6 +160,7 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
 async function loadShell(options = {}, { attachLater = false } = {}) {
   const page = buildPage(options);
   const module = await page.harness.loadModule(SHELL_JS);
+  page.module = module;
   const shell = module.connectModifyShell({ root: page.root, services: attachLater ? null : page.services });
   if (attachLater) shell.attachServices(page.services);
   page.shell = shell;
@@ -172,7 +174,7 @@ function pull(grabber, { down, moves, up }) {
   grabber.fire('pointerup', { pointerId: 1, clientX: (moves.at(-1) || down).x, clientY: up.y, timeStamp: up.t });
 }
 
-test('Modify enters from the bar, from the menu and from ?modify=1', async () => {
+test('Modify enters from the bar and from the menu', async () => {
   const page = await loadShell();
   assert.equal(page.root.dataset.intent, 'use');
   assert.deepEqual(page.locks, [], 'Use dispatches nothing: the bar was never held');
@@ -184,12 +186,9 @@ test('Modify enters from the bar, from the menu and from ?modify=1', async () =>
   assert.equal(JSON.stringify(page.recorded.layout.at(-1)), JSON.stringify({ intent: 'modify', surface: 'artifact', pen: 'off' }));
   assert.equal(page.active(), page.byId('modify-pen-toggle'), 'focus lands on the pen, the first thing Modify is for');
 
-  const query = await loadShell({ search: '?modify=1' });
-  assert.equal(query.root.dataset.intent, 'modify', 'the query enters on load');
-  assert.equal(query.harness.window.location.search, '?modify=1', 'a page without a history keeps its URL');
-
-  const repeat = await loadShell({ search: '?foo=1' });
-  assert.equal(repeat.root.dataset.intent, 'use', 'only ?modify=1 enters');
+  await page.byId('modify-done').fire('click');
+  await page.root.querySelectorAll('[data-modify-enter]')[1].fire('click');
+  assert.equal(page.root.dataset.intent, 'modify', 'the menu entry is the same entry');
 });
 
 test('Done and Escape leave Modify and give focus back to the trigger', async () => {
@@ -515,12 +514,121 @@ test('the shell connects before its services and picks them up when they arrive'
   assert.equal(page.recorded.prepares, 1, 'and prepare is called through the attached module');
 });
 
-test('?modify=1 prepares its one session when the modules attach', async () => {
-  // The query enters before any module exists, so entering could not prepare: it
-  // happens when they arrive rather than on the first mark.
-  const page = await loadShell({ search: '?modify=1' }, { attachLater: true });
-  assert.equal(page.root.dataset.intent, 'modify');
-  assert.equal(page.recorded.prepares, 1, 'the entry the query asked for is prepared, once');
+test('entering to read or watch prepares nothing', async () => {
+  // A conversation link, a live observation and a build handoff all enter
+  // Modify without the bounded startup a write needs (Exh-xj41): none of them
+  // asked for a session, and a passive route that starts one is the defect the
+  // entry contract exists to prevent.
+  const page = await loadShell();
+  page.shell.enter({ prepare: false });
+  assert.equal(page.root.dataset.intent, 'modify', 'the surface is Modify\'s');
+  assert.equal(page.recorded.prepares, 0, 'nothing was prepared');
+
+  page.shell.exit();
+  page.shell.enter();
+  assert.equal(page.recorded.prepares, 1, 'a bare entry still prepares its one session');
+});
+
+test('the URL entry is one decision, and a live id is only live once the server confirms it', async () => {
+  const { parseModifyEntry } = (await loadShell()).module;
+  const cases = [
+    ['', {}, { kind: 'none' }],
+    ['?foo=1', {}, { kind: 'none' }],
+    ['?modify=1', {}, { kind: 'modify' }],
+    ['?modify=1&build=1', {}, { kind: 'build' }],
+    ['?build=1', {}, { kind: 'none' }, 'build alone enters nothing'],
+    ['?conversation=sess-1', {}, { kind: 'conversation', sessionId: 'sess-1' }],
+    ['?modify=1&conversation=sess-1', {}, { kind: 'conversation', sessionId: 'sess-1' }],
+    ['?modify=1&live=sess-1', { liveSession: 'sess-1' }, { kind: 'live', sessionId: 'sess-1' }],
+    // The server did not confirm it: an expired, settled or fabricated run is a
+    // transcript of the same name, which is what a finished run leaves behind.
+    ['?modify=1&live=sess-1', {}, { kind: 'conversation', sessionId: 'sess-1' }],
+    ['?modify=1&live=sess-1', { liveSession: 'other' }, { kind: 'conversation', sessionId: 'sess-1' }],
+    // A confirmed live link wins over a transcript, and `build` never overrides
+    // what the link is about.
+    ['?modify=1&live=l&conversation=c', { liveSession: 'l' }, { kind: 'live', sessionId: 'l' }],
+    ['?modify=1&live=l&conversation=c&build=1', { liveSession: 'l' }, { kind: 'live', sessionId: 'l' }],
+    ['?conversation=c&build=1', {}, { kind: 'conversation', sessionId: 'c' }],
+  ];
+  for (const [search, options, expected, why] of cases) {
+    // JSON rather than deepEqual: the entry object is built inside the page's
+    // realm, whose Object prototype is not this file's.
+    assert.equal(JSON.stringify(parseModifyEntry(search, options)), JSON.stringify(expected), why || search);
+  }
+});
+
+test('the transient entry flags are dropped and the conversation stays bookmarkable', async () => {
+  const { modifyEntryURL } = (await loadShell()).module;
+  const at = (search, hash = '') => ({ pathname: '/artifacts/one', search, hash });
+  assert.equal(modifyEntryURL(at('?modify=1'), {}), '/artifacts/one', 'a reload in Use stays in Use');
+  assert.equal(modifyEntryURL(at('?modify=1&build=1'), {}), '/artifacts/one', 'a build sends once');
+  assert.equal(modifyEntryURL(at('?modify=1&live=s'), {}), '/artifacts/one?live=s', 'a live link is bookmarkable');
+  assert.equal(modifyEntryURL(at('?conversation=s'), {}), '/artifacts/one?conversation=s');
+  assert.equal(modifyEntryURL(at('?conversation=s', '#turn-4'), {}), '/artifacts/one?conversation=s#turn-4',
+    'the fragment is not the entry and survives it');
+});
+
+// The entry dispatch: which module each address calls, in one place. The
+// modules are stubs, because what is asserted here is the wiring — the shell,
+// the history panel, the session and package A's build handoff are each
+// somebody else's behaviour.
+test('each entry address calls exactly the module that owns it', async () => {
+  const harness = loadPageScript([], {
+    innerWidth: 390, innerHeight: 700,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, visualViewport: null
+  });
+  const { enterModifyFromEntry } = await harness.loadModule(SERVICES_JS);
+
+  function stubs(attached = { kind: 'attached' }) {
+    const calls = { enter: [], open: [], transcript: [], attach: [], build: [] };
+    return {
+      calls,
+      shell: {
+        enter: options => calls.enter.push(options),
+        openConversation: options => calls.open.push(options)
+      },
+      services: { composer: { id: 'composer' }, session: { attachExisting: id => { calls.attach.push(id); return Promise.resolve(attached); } } },
+      history: { showTranscript: id => calls.transcript.push(id) },
+      build: brief => { calls.build.push(brief); return Promise.resolve(); }
+    };
+  }
+
+  for (const test of [
+    { entry: { kind: 'none' }, expect: s => assert.equal(s.calls.enter.length, 0, 'nothing to do on a plain load') },
+    { entry: { kind: 'modify' }, expect: s => {
+      assert.equal(s.calls.enter.length, 1, 'a bare entry enters Modify');
+      assert.equal(s.calls.enter[0], undefined, 'with the shell\'s default: prepare');
+      assert.equal(s.calls.transcript.length, 0);
+    } },
+    { entry: { kind: 'conversation', sessionId: 'sess-1' }, expect: s => {
+      assert.equal(JSON.stringify(s.calls.enter), JSON.stringify([{ prepare: false }]), 'reading prepares nothing');
+      assert.deepEqual(s.calls.transcript, ['sess-1']);
+      assert.equal(s.calls.attach.length, 0, 'a conversation is never attached as a live run');
+    } },
+    { entry: { kind: 'live', sessionId: 'sess-2' }, expect: s => {
+      assert.equal(JSON.stringify(s.calls.enter), JSON.stringify([{ prepare: false }]), 'watching prepares nothing');
+      assert.deepEqual(s.calls.attach, ['sess-2']);
+      assert.equal(JSON.stringify(s.calls.open), JSON.stringify([{ source: 'live' }]), 'a run that is there is what the surface shows');
+    } },
+    { entry: { kind: 'build' }, expect: s => {
+      assert.equal(JSON.stringify(s.calls.enter), JSON.stringify([{ prepare: false }]), 'the brief\'s own send claims the session');
+      assert.deepEqual(s.calls.build.map(brief => ({ ...brief, shell: brief.shell === s.shell, composer: brief.composer === s.services.composer })),
+        [{ root: 'root', artifactId: 'art-1', shell: true, composer: true, build: true }]);
+    } }
+  ]) {
+    const s = stubs();
+    await enterModifyFromEntry({ root: 'root', artifactId: 'art-1', entry: test.entry, ...s });
+    test.expect(s);
+  }
+
+  // A live link whose run is gone — settled, expired, or never there — reads
+  // the transcript instead of starting anything.
+  const fallback = stubs({ kind: 'missing' });
+  await enterModifyFromEntry({ root: 'root', artifactId: 'art-1', entry: { kind: 'live', sessionId: 'gone' }, ...fallback });
+  assert.deepEqual(fallback.calls.transcript, ['gone']);
+  assert.equal(fallback.calls.open.length, 0, 'no surface is claimed for a run that is not there');
+  assert.equal(JSON.stringify(fallback.calls.enter), JSON.stringify([{ prepare: false }]));
 });
 
 test('the shell forwards mark snapshots to the composer as the layout changes', async () => {

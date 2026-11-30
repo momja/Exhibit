@@ -100,54 +100,6 @@ func TestPlatformModeLeavesStoredKeysAlone(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `"provider":"anthropic"`)
 }
 
-// The page renders no key control at all — absent, not disabled — and names
-// neither the provider nor the model the instance runs.
-func TestPlatformModeAgentPageHasNoKeyUI(t *testing.T) {
-	r := newTestRouter(t)
-	enablePlatformMode(r)
-	r.cfg.MockEnabled = true // the provider select's mock option, if it rendered
-
-	req := httptest.NewRequest("GET", "/agent", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-	body := w.Body.String()
-
-	for _, absent := range []string{
-		"key-modal", "key-provider", "key-model", "key-secret", "key-thinking",
-		"Your key is encrypted on the Exhibit server",
-		"exhibit-mock", "platform-secret-key",
-		// Setup lives on Settings (Exh-mwgn) and platform mode has nothing to
-		// set up, so the page offers no way there either. (The AI banner's own
-		// link is a shared partial, hidden until a tool needs a key.)
-		"Agent settings",
-	} {
-		assert.NotContains(t, body, absent, "platform mode must not render %q", absent)
-	}
-	assert.Contains(t, body, "const BYOK = false", "page JS must know not to ask for a key")
-}
-
-// BYOK points at the setup surface instead of rendering it, so the assertions
-// above test the switch and not a typo in an element id. The controls
-// themselves are Settings' now (Exh-mwgn).
-func TestBYOKAgentPageLinksToAgentSettings(t *testing.T) {
-	r := newTestRouter(t)
-	r.cfg.MockEnabled = true
-
-	req := httptest.NewRequest("GET", "/agent", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-	body := w.Body.String()
-
-	for _, present := range []string{`href="/settings#agent"`, "Agent settings", "const BYOK = true"} {
-		assert.Contains(t, body, present)
-	}
-	for _, absent := range []string{"key-modal", "key-provider", "key-model", "key-secret", "key-thinking"} {
-		assert.NotContains(t, body, absent, "the agent window must not carry key setup: %q", absent)
-	}
-}
-
 // Availability is a separate signal from the credential, and it comes first:
 // with no pi binary this is a 503 in either mode, never a key error. That
 // ordering is what keeps "the agent is off on this server" from being reported

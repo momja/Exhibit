@@ -11,13 +11,15 @@ const required = new Set([
   'TestShareModalBrowser',
   'TestShareModalTransactionsBrowser',
   'TestAgentSettingsBrowser',
-  'TestAgentPanesBrowser',
-  'TestAgentPreviewStampsMoveIndependentlyBrowser',
-  'TestAgentPreviewStalePaneBeforeWidgetSaveBrowser',
-  'TestAgentPreviewSaveBurstsCoalesceBrowser',
-  'TestAgentPaneBreakpointFocusBrowser',
-  'TestAgentPaneInitialLayoutBrowser',
-  'TestAgentPaneRelayConsentBrowser',
+  // The agent workspace's split pane and its preview swap went with the page
+  // (Exh-xj41). What they covered — a stable frame, relay consent and reload
+  // policy, the composer at phone widths and enlarged text — is asserted on the
+  // artifact page that replaced them.
+  'TestDirectOpenModalBrowser',
+  'TestDirectOpenPendingBrowser',
+  'TestRelayBrowserBindsChannelsToDocumentsAndNeverRendersAPIBytes',
+  'TestMobileTargetsBrowser',
+  'TestEnlargedFieldsBrowser',
   'TestFilterModalBrowser',
   'TestAdminEntitlementModalBrowser',
   'TestEditorLeaveModalBrowser',
@@ -28,14 +30,13 @@ const required = new Set([
   'TestLinkModalBrowser',
   'TestMediaModalBrowser',
   'TestLocationModalBrowser',
-  'TestDirectOpenModalBrowser',
   'TestPermissionModalStackBrowser',
-  'TestDirectOpenPendingBrowser',
-  'TestDirectOpenPreviewSwapBrowser',
   'TestClerkPlaceholderBrowser',
   'TestClerkPlaceholderFailureBrowser',
   'TestClerkPlaceholderReconnectBrowser',
-  'TestEnlargedComposerNoticesBrowser',
+  // TestEnlargedComposerNoticesBrowser covered the composer's notice slots on
+  // the agent page; those slots are the Modify conversation's now (Exh-xj41,
+  // package B) and its own browser test is the replacement to name here.
 ]);
 for (const line of readFileSync(new URL('./artifacts/go-tests.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean)) {
   const event = JSON.parse(line);

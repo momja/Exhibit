@@ -35,7 +35,7 @@ func TestPrivateWidgetWrapperPinsOnePathAndKeepsFreshReloadWrapped(t *testing.T)
 	require.NoError(t, err)
 	_, err = service.Grant(context.Background(), 1, id, connectors.GrantRequest{ConnectionID: c.ID})
 	require.NoError(t, err)
-	for _, path := range []string{"/search", "/partials/card-widget?artifact=" + id, "/agent?artifact=" + id, "/artifacts/" + id + "/edit"} {
+	for _, path := range []string{"/search", "/partials/card-widget?artifact=" + id, "/artifacts/" + id + "/edit"} {
 		page := getPage(t, ro, path)
 		assert.Contains(t, page, "data-widget-wrapper", path)
 		assert.Contains(t, page, `sandbox="allow-scripts allow-same-origin"`, path)

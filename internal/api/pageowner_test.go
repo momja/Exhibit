@@ -115,10 +115,10 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 		ownPath: "/artifacts/{id}/open", foreignPath: "/artifacts/{id}/open"},
 	{route: "/artifacts/{artifactID}/widget/open", ownerScoped: true,
 		ownPath: "/artifacts/{id}/widget/open", foreignPath: "/artifacts/{id}/widget/open"},
-	{route: "/agent", ownerScoped: true,
-		ownPath: "/agent?artifact={id}", foreignPath: "/agent?artifact={id}"},
-	{route: "/partials/agent-preview", ownerScoped: true,
-		ownPath: "/partials/agent-preview?artifact={id}", foreignPath: "/partials/agent-preview?artifact={id}"},
+	// The retired agent workspace's address (Exh-xj41). A redirect reads nothing
+	// and grants nothing: the artifact page it names repeats every owner check,
+	// so there is no library data here to scope.
+	{route: "/agent", why: "a redirect to the artifact page; it reads no library data and the destination re-checks ownership (agent_redirect.go)"},
 	// The history pane (av-y7td): what was said in earlier conversations about
 	// an artifact, which is the owner's and nobody else's.
 	{route: "/partials/agent-history", ownerScoped: true,
@@ -535,8 +535,7 @@ func TestNoRenderURLOnASecondOwnersPageServesAnotherOwnersArtifactOrState(t *tes
 		"/artifacts/" + in.artifactOne,
 		"/artifacts/" + in.artifactOne + "/edit",
 		"/artifacts/" + in.artifactOne + "/open",
-		"/agent?artifact=" + in.artifactOne,
-		"/partials/agent-preview?artifact=" + in.artifactOne,
+		"/artifacts/" + in.artifactOne + "?modify=1&conversation=sess-1",
 		"/partials/card-widget?artifact=" + in.artifactOne,
 		"/partials/version-viewer?artifact=" + in.artifactOne + "&seq=1",
 	} {

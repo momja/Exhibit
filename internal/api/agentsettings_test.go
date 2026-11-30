@@ -53,22 +53,3 @@ func TestSettingsAgentSectionIsForBYOKOwnersOnly(t *testing.T) {
 	assert.NotContains(t, page, "Exhibit Mock")
 	assert.NotContains(t, page, `data-controller="agent-settings"`)
 }
-
-// The agent window carries no setup of its own any more: every control that
-// used to open the key dialog is gone, and the one affordance left is the way
-// to Settings.
-func TestAgentPageOffersNoSetupOfItsOwn(t *testing.T) {
-	r := newTestRouter(t)
-	r.cfg.Agent = &agent.Manager{}
-	r.cfg.MockEnabled = true
-
-	page := getPage(t, r, "/agent")
-	for _, absent := range []string{
-		`id="key-modal"`, `id="key-secret"`, `id="key-provider"`, `id="key-model"`, `id="key-thinking"`,
-		`id="key-save"`, `id="key-delete"`, "openKeyModal",
-	} {
-		assert.NotContains(t, page, absent, "the agent window must not render %q", absent)
-	}
-	assert.Contains(t, page, `href="/settings#agent"`, "setup is one link away")
-	assert.Contains(t, page, "Agent settings")
-}

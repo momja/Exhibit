@@ -134,9 +134,7 @@ func TestEveryEmbeddingSurfaceMintsItsFramesInOnePass(t *testing.T) {
 		{"gallery card", "/search", "http://render.test/w/" + id + "?t="},
 		{"artifact detail", "/artifacts/" + id, "http://render.test/a/" + id + "?t="},
 		{"edit page widget panel", "/artifacts/" + id + "/edit", "http://render.test/w/" + id + "?t="},
-		{"agent preview pane", "/agent?artifact=" + id, "http://render.test/a/" + id + "?t="},
 		{"card-widget fragment", "/partials/card-widget?artifact=" + id, "http://render.test/w/" + id + "?t="},
-		{"agent-preview fragment", "/partials/agent-preview?artifact=" + id, "http://render.test/a/" + id + "?t="},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Contains(t, getPage(t, r, tc.path), tc.wantFrame)

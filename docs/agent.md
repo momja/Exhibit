@@ -1,9 +1,10 @@
 # Exhibit — Agent Integration
 
 The build-and-modify-with-AI surface (epic `Exh-yvhp`, grown out of `av-q3wo`),
-and the main way artifacts are made. A chat page lets the user create new artifacts and modify existing
-ones through an LLM agent, using **their own API key**, with everything the
-agent saves flowing through the normal ingest path.
+and the main way artifacts are made. A conversation on the artifact page lets the
+user create new artifacts and modify existing ones through an LLM agent, using
+**their own API key**, with everything the agent saves flowing through the normal
+ingest path.
 
 ## How Pi fits the architecture
 
@@ -473,9 +474,8 @@ that control self-hosts, where BYOK gives it to them in full. Concretely:
   never reads `agent_keys` — an owner's stored key is neither read nor deleted,
   so turning the variable off restores their BYOK session with that key intact.
 - `GET`/`PUT`/`DELETE /api/agent/key` all `404`: the resource does not exist.
-- Settings renders no Agent section, and the agent page renders no setup link,
-  key button, provider `<select>` or model input — absent, not disabled — and
-  its bootstrap sets `BYOK = false` so the page never calls the key route.
+- Settings renders no Agent section, and the conversation renders no setup
+  link, key button, provider `<select>` or model input — absent, not disabled.
 - Pi's own identifiers are stripped from the event stream, and a stored
   conversation is served only as a projection that carries none (below).
 - Availability is a separate, unchanged signal: a missing `pi` binary still
@@ -665,7 +665,7 @@ behaving as it does in the pinned version.
   header-authenticated requests. Either credential resolves the same Principal
   an API-group request would carry, so this route applies the same owner
   authorization check as every other session route. Because a ticket is spent
-  on connect, the chat page drives its own reconnect (mint, then reconnect,
+  on connect, the conversation drives its own reconnect (mint, then reconnect,
   with backoff) instead of relying on EventSource's automatic retry; the
   session's bounded event backlog replays on subscribe. Events older than
   the replay budget are no longer available. An agent
@@ -697,7 +697,7 @@ behaving as it does in the pinned version.
   process is evicted and reaped before its slot is reused. Busy processes and
   other owners' processes are not evicted. If no slot can be reclaimed, the
   request returns 429 with a readable message. Widget generation counts too.
-  The chat page closes its session on `pagehide`.
+  The artifact page's conversation closes its session on `pagehide`.
 - Reading a conversation for persistence consumes at most 64 MiB plus one
   overflow byte. Files beyond that ceiling are refused even if their final
   entry is unfinished; within the ceiling, only complete lines are kept.
@@ -705,8 +705,8 @@ behaving as it does in the pinned version.
   `exhibit_artifact_saved` event; a `set_state`/`delete_state` call emits the
   analogous `exhibit_state_changed` event, and `set_widget`/`edit_widget` the
   `exhibit_widget_saved` one. All three name the session's own artifact, read
-  from the credential's scope rather than from the tool result. The chat UI
-  uses any of them to re-render the live preview (see below).
+  from the credential's scope rather than from the tool result. The artifact
+  page uses any of them to refresh its live frame (see below).
 
 ## Conversations (av-y7td)
 
@@ -796,8 +796,8 @@ session from a stored conversation instead of a blank one.
   is not there, is a 404 (the same answer for both); a conversation kept before
   session files existed is a 409 — it can be read and not continued.
 
-**Rolling back is the page's decision, not the endpoint's.** Resuming never
-changes the artifact. The chat page puts the choice to the person (below), then
+**Restoring is the page's decision, not the endpoint's.** Resuming never changes
+the artifact. The conversation puts the choice to the person (below), then
 starts the session, then — only if they chose to roll back — calls the ordinary
 `POST /api/artifacts/:id/versions/:seq/restore`. The session starts first so a
 refusal (no key, no agent) costs nothing: nothing has been rolled back yet.
@@ -809,196 +809,156 @@ result and stays one. Nothing a model can call writes it: the manager stores it,
 Pi alone writes it, and the session's scoped credential cannot reach the route
 (`Exh-v6v4` carries the note on keeping it that way).
 
-## Chat UI
+## The conversation on the artifact page
 
-`GET /agent` (create) and `GET /agent?artifact=<id>` (modify; also linked from
-the artifact detail toolbar as "Modify with agent"). Server-rendered like the
-gallery: chat + streaming on the left, sandboxed preview iframe (same
-`sandbox="allow-scripts"`, opaque origin, render-origin CSP) on the right. The
-page also hosts the same `__avState` bridge as the detail page, so artifact
-state written in the preview persists.
+The agent's UI is the conversation on an artifact's own page
+(`designs/modify-mode.md`), not a page of its own. `GET /agent` still exists as a
+redirect (`internal/api/agent_redirect.go`, Exh-xj41): bare, it sends a visitor
+to `/new`, where a build starts; naming an artifact, it redirects to
+`/artifacts/:id` with at most one conversation parameter. The canonical
+addresses are
 
-**A new conversation is the default.** Opening the page — on an artifact with a
-dozen conversations kept, or with none — starts nothing and continues nothing.
-Deliberate typing can prepare a fresh session; Send claims it or starts one
-(`POST /api/agent/sessions` with the artifact and no `resume_session_id`), whatever
-has been kept: the model is handed none of it and the "artifact may have changed"
-sentence is not sent, because there is nothing it remembers that could be stale. The
-same holds when a session ends under the page (idle, or the server restarted) — the
-next message starts a new one rather than quietly bringing the old one back. A
-conversation is continued from History alone, by choosing it and pressing the button;
-`resume_session_id` is sent from that one function (`resumeConversation`), and
-reading a conversation there starts nothing. A redesign of this pane keeps all of
-that: `agent.history.test.mjs` pins the page's side (open, first message, ended
-session) and `TestAChatOnAnArtifactThatHasHistoryStartsANewConversation` the
-server's, against a real Pi.
+- `/artifacts/:id?modify=1&conversation=<session>` — read a saved conversation,
+- `/artifacts/:id?modify=1&live=<session>` — watch one that is running.
 
-**History.** Once the page is about an artifact, a History pill floats at the
-upper right of the chat. Messages scroll beneath it without a fixed toolbar
-cutting off the conversation. A top inset inside the scrolling content keeps
-the first message clear of the button; it scrolls away with the messages.
-The button uses the shared panel, border, and shadow tokens in both themes.
-It opens a pane that takes the place of the messages and the composer — a
-conversation you are only reading must not sit above a box that would talk to
-the live one — listing the conversations kept with the artifact, each with its
-title, when it last ran, and the version it was last working against ("Based on
-v4 · current" while the artifact is still at it). Selecting one shows it
-read-only, in the same bubbles and tool chips the live chat draws. Both views
-are server-rendered fragments (`/partials/agent-history`,
-`/partials/agent-transcript`) swapped into `#history` by htmx; `agent.js` opens
-and closes the pane and runs the one thing a fragment cannot, which is
-continuing a conversation.
+Activity links to exactly those, `agent_redirect.go` translates the old
+`/agent?artifact=…&live|conversation|saved_session=…` onto them, and a
+conversation link is a link to *read*: opening one starts nothing. The redirect
+carries no authority — any id it names is checked again by the artifact page —
+and a malformed segment is refused rather than repaired.
 
-The floating control is shown on [desktop in light mode](screenshots/Exh-dwif/01-floating-history-light.png),
-[desktop in dark mode](screenshots/Exh-dwif/02-floating-history-dark.png), and
-[mobile](screenshots/Exh-dwif/03-floating-history-mobile.png). These screenshots
-use sample messages in the live page to show the scrolled layout.
+The page's entry is read once, from the URL, by `modify-shell-controller.js`:
+it parses the query, deletes the transient `modify`/`build` flags, and hands the
+one decision to the shell, the history panel, the session or the build handoff.
+Reading and watching enter with `prepare: false`, so they never start the
+bounded session preparation that writing does.
 
-**Message actions (Exh-ruds).** Each agent text bubble has an always-visible
-row of icons below it, starting with **Copy**. Action labels appear on hover or
-keyboard focus without shifting the other buttons. Copy preserves the exact text
-(including line breaks and Markdown), with a short success status or an actionable error. The
-Clipboard API is preferred; HTTP deployments use a temporary selection and
-`execCommand('copy')`, restoring focus and the previous selection afterward.
+### Build admission
 
-The `agentMessage` template partial owns the bubble, content slot, and action
-row. History renders it directly; live streaming clones the same server-rendered
-`<template>` shell and appends deltas only to `[data-message-content]`, since
-those deltas are browser-local state. `message-actions.js` is a native ES module
-with one delegated listener on `#pane-chat`, so history swaps and continuing a
-conversation need no rebinding. To add an action, add a `data-message-action`
-button to the partial and a matching entry in the module's `actions` map. Each
-entry supplies `run({ content, message, button })`, returning success text, and
-`failureMessage`; the listener handles pending state and accessible feedback.
-Actions that change persisted content should dispatch their change event and
-refresh the appropriate server-rendered partial through htmx.
+A build starts on `/new`: the form's title and description are posted with a
+placeholder artifact body (`POST /api/artifacts`), and the tab then navigates to
+`/artifacts/:id?modify=1&build=1` with the brief in `sessionStorage`
+(`exhibit:modify-build-brief`), never in the URL. The artifact exists before the
+agent does, so a failure, a question or the first turn all have a durable page,
+and a build that never runs leaves an ordinary artifact with an ordinary Delete.
+The placeholder consumes the record only when it matches the artifact, and only
+once: it is removed before the prompt is sent, so a reload cannot repeat it. The
+first prompt names the artifact and asks the agent to replace the placeholder
+with a complete self-contained HTML artifact using `write_artifact` on the
+current artifact. Refusal, a missing key and an ambiguous create each keep the
+brief visible rather than losing it, and an instance with no Pi disables Build
+while both import modes stay usable.
 
-**Continuing.** Under the transcript is a card that is the whole decision. If the
-artifact is still at the version the conversation was last working against, it is
-one button, *Continue this conversation*. If it has moved on, the card says which
+### Setup lives in Settings
+
+Key, provider, model and thinking level are account settings
+(`/settings#agent`, Exh-mwgn). Nothing in the conversation renders a key dialog:
+when a session cannot start for want of a key, the panel says so and links to
+Settings, and the draft stays where it is. In platform mode the instance
+supplies the credential, so there is nothing to set up and the page says nothing
+about keys at all.
+
+### A new conversation is the default
+
+Opening the artifact page starts nothing and continues nothing, whatever has
+been kept. Deliberate typing can prepare a fresh session; Send claims it or
+starts one (`POST /api/agent/sessions` with the artifact and no
+`resume_session_id`), and the model is handed none of the earlier conversations
+and none of the "artifact may have changed" sentence, because there is nothing
+it remembers that could be stale. The same holds when a session ends under the
+page (idle, or the server restarted): the next message starts a new one rather
+than quietly bringing the old one back. A conversation is continued from History
+alone; reading one there starts nothing.
+
+### History
+
+History lives in the conversation's header, on phones as well as desktops. The
+panel's scroll area switches between the current conversation, a list of the
+conversations kept with this artifact (each with its title, when it last ran,
+and the version it was last working against — "Based on v4 · current" while the
+artifact is still at it), and one of them read-only, in the same bubbles and tool
+chips the live conversation draws. Both views are server-rendered fragments
+(`/partials/agent-history`, `/partials/agent-transcript`) swapped in by htmx;
+`modify-history.js` opens and closes the views and runs the one thing a fragment
+cannot, which is continuing a conversation. The current conversation, the queue
+and the draft stay in memory while History is open. A pending question takes
+priority and brings the current conversation forward.
+
+### Continuing
+
+Under a stored transcript is a card that is the whole decision. If the artifact
+is still at the version the conversation was last working against, it is one
+button, *Continue this conversation*. If it has moved on, the card says which
 version the conversation was working against and which the artifact is at, and
 offers:
 
-- **View vN in the preview first** — a link above the buttons. It swaps that version,
-  running and with the data it had, into the preview pane beside the card, under a
-  bar saying it is a preview and that nothing done in it is saved, with *Back to
-  current*. It is how a person confirms the rollback is what they want: it shows the
-  same code and the same data the rollback would put back. It changes nothing — the
-  frame is the render surface's version document (`security.md` §1.9), and while it
-  shows there is no `#pv-frame` for the page's bridges to hear. You can use the tool
-  in it; if you do something it would have saved, a warning under the bar says that
-  changes are not saved while you preview vN and that rolling back to vN is what makes
-  it the active version. What you did there is discarded, not carried into the
-  rollback — the rollback puts back what vN left. It ends when the
-  conversation is continued, or on *Back to current*, or when an agent save
-  re-renders the pane.
-- **Roll back to vN and continue** — the primary button. It puts the artifact's
-  code and saved data back as vN left them (a restore, recorded as a new version,
-  so nothing is lost and it can be undone from the Versions list), then continues.
-  The card states this beside the button; nothing changes before the click.
-- **Continue without rolling back** — the escape, a plain secondary button and
-  never the primary one. The artifact is left as it is, and the agent re-reads it.
+- **Preview vN** — opens that version in the shared version viewer, running and
+  with the data it had, under a bar saying it is a preview and that nothing done
+  in it is saved. It is how a person confirms what restoring would put back, and
+  it changes nothing: nothing done in the preview is carried into the restore.
+- **Restore vN and continue** — the primary button. It starts the conversation
+  first and restores second, so a refusal (no key, no agent) leaves the artifact
+  alone; the restore puts the code and saved data back as vN left them, recorded
+  as a new version, and the live frame follows through the Modify preview
+  adapter. The card states this beside the button; nothing changes before the
+  click.
+- **Continue with current version** — the escape, a plain secondary button and
+  never the primary one. The artifact is left as it is, and the agent re-reads it
+  before changing anything.
 - **Cancel** — back to the list.
 
-`resumeConversation` starts the conversation first and rolls back second, so a
-refusal (no key, no agent) leaves the artifact alone, and a rollback that fails
-closes the session it started and says the conversation was not continued. It
-refuses to switch while the agent is mid-turn, replaces the page's chat with the
-conversation being continued, and re-renders the preview if it rolled back. A
-conversation that cannot be continued — kept before session files existed, or on
-an instance with no agent — shows a note where the card would be, not a missing
-button.
+A conversation that cannot be continued — kept before session files existed, or
+on an instance with no agent — shows a note where the card would be, not a
+missing button. Nothing switches while a turn is running, and a head that moved
+between showing the card and pressing the button reports **Artifact changed
+elsewhere** instead of restoring something the person did not choose.
 
-**Resizable chat (Exh-blsd).** On desktop, drag the chat panel's right edge to
-change its width. The edge uses a resize cursor without a visible grip or extra
-bar. Focus the edge and use Left/Right arrows
-(Shift for larger steps), or Home/End for the width limits. Double-click resets
-it to 460 pixels. The browser remembers the preferred width; smaller windows
-clamp it so both panes keep at least 280 pixels. Mobile retains the Chat/Preview
-tabs and hides the divider. The divider lives outside the preview partial, so
-resizing never reloads the artifact.
+### Watching a running conversation
 
-**Mobile pane switch.** At 640 CSS pixels and below, Chat and Preview are
-related tab panels. The row is normally 51px tall with 44px minimum targets;
-long labels and enlarged text grow the row instead of clipping. Left/Right
-wrap between tabs, Home/End select the first/last tab, and Tab enters the
-selected panel. Programmatic pane switches keep focus visible. Above that
-breakpoint, both panes are named regions and the tab strip is hidden. Switching
-panes does not recreate their content or preview frame. Inactive mobile panes
-stay laid out in the same grid cell, hidden and inert, to retain iframe scroll
-without exposing inactive controls. Pane, tab-strip and divider visibility changes
-together with roles, inertness and focus, so CSS cannot blur those focused controls
-before the handler captures them. A responsive CSS fallback supplies the initial
-mobile layout until the deferred module takes ownership of those transitions.
-`TestAgentPaneInitialLayoutBrowser` holds the module response to check that startup
-layout and focus-preserving handoff. `TestAgentPaneBreakpointFocusBrowser` deliberately
-delays the handler across rendered frames in both resize directions. `TestAgentPanesBrowser`
-covers the responsive geometry, keyboard focus, retained draft/scroll/frame
-state, htmx swaps, and short viewports in light and dark modes.
+A `live` link observes: `POST /api/agent/sessions` answers 200 with a fresh
+ticket for a session that is already running, and the page attaches to that
+stream instead of starting one. The detail handler exposes the id as
+`data-modify-live-session` only after `Manager.Get(owner, id)` and an exact
+`ArtifactID()` match, so a URL alone never makes a session live. An observer
+renders the stream read-only — no prompt, no queue, no Stop — but questions are
+theirs to answer, because answering a question is not sending a prompt. Leaving,
+losing the stream or timing out deletes nothing: the run belongs to the tab that
+started it. Reconnects rebuild the transcript from the retained events, and an
+expired or unknown live id falls back to the saved transcript of the same name
+(the run has settled, and the record is what is left of it).
 
-[Phone Chat](screenshots/Exh-a5ez/light-390-chat.png) ·
-[Dark Preview](screenshots/Exh-a5ez/dark-430-preview.png) ·
-[Enlarged labels](screenshots/Exh-a5ez/light-320-large-labels.png) ·
-[Desktop](screenshots/Exh-a5ez/desktop.png)
+### Message actions
 
-**The brief handoff (nw-d1dd).** A create session usually arrives from `/new`,
-whose Build-with-agent panel is now the page's default and is a *form* rather
-than a prompt box: a title and a description today, more answerable fields
-later. Two things about how it gets here.
+Each agent text bubble has an always-visible row of icons starting with **Copy**.
+Action labels appear on hover or keyboard focus without shifting the other
+buttons. Copy preserves the exact text, including line breaks and Markdown, with
+a short success status or an actionable error; the Clipboard API is preferred,
+and HTTP deployments fall back to a temporary selection and
+`execCommand('copy')`, restoring focus and the previous selection afterwards.
 
-It travels in `sessionStorage` under `exhibit:agent-brief`, never a query
-string. It is the user's own content, and a URL is copied into the service's
-request log, the operator's proxy access log and the browser's history — the
-same argument that put the SSE credential in a single-use ticket instead of a
-URL (av-rgp1), applied to content rather than a secret. Same origin, same tab,
-so nothing else is needed to carry it.
+The `agentMessage` template partial owns the bubble, content slot and action row.
+A stored transcript renders it directly; live text clones the same
+server-rendered `<template>` shell and appends deltas only to
+`[data-message-content]`, since those deltas are browser-local state.
+`message-actions.js` is a native ES module with one delegated listener, so a
+history swap or a continued conversation needs no rebinding. To add an action,
+add a `data-message-action` button to the partial and a matching entry in the
+module's `actions` map. Each entry supplies `run({ content, message, button })`,
+returning success text, and `failureMessage`; the listener handles pending state
+and accessible feedback.
 
-And it is consumed exactly once — when it is *sent*. Boot reads it without
-removing it, and the removal happens where the prompt is accepted; a brief left
-behind would open the *next* session on a stale description, and one removed on
-first read would be lost by a page that had not managed to send anything yet. It
-applies only in create mode — a modify session already has a subject. The
-answered fields are flattened into the opening message by `briefToMessage`,
-driven by the `BRIEF_FIELDS` list, so a field added to the form is one line here
-and nothing else.
+### Selection and images
 
-Clicking Start building sends it; the next page is not a second submit button.
-The text is put in the composer *before* it goes. With no key stored, boot fills
-the composer and posts a message pointing at Settings → Agent (setup no longer
-opens on this page, Exh-mwgn); the brief stays in `sessionStorage` while that is
-the case, marked as held, so following the link, setting up in Settings and
-coming back — a reload or a back/forward-cache restore — finds the draft in the
-composer instead of an empty box. A held brief is never sent by itself; the
-person presses Send. It is removed once a prompt carrying it is accepted.
-
-**Preview re-render (av-6m3e).** The preview pane is a server-rendered
-fragment, not DOM the page script assembles. `agent.tmpl`'s `agentPreview`
-partial renders the bar (title, Open/Details links, snippet button) and the
-frame well; `GET /partials/agent-preview?artifact=<id>` serves that same
-partial standalone. The pane carries the htmx wiring
-(`hx-get`/`hx-trigger="exhibit:artifact-saved from:body"`/`hx-swap="innerHTML"`),
-so a `create_artifact`/`write_artifact`/`edit_artifact` save travels
-`Session.noteArtifactSaved` → `exhibit_artifact_saved` over SSE → `agent.js`
-dispatches `exhibit:artifact-saved` → htmx fetches the fragment → the pane
-swaps. A `set_state`/`delete_state` call (av-lvi1) drives the identical
-`exhibit:artifact-saved` dispatch via `Session.noteStateChanged` →
-`exhibit_state_changed`, reusing the same swap rather than inventing a second
-refresh path — it's the only way the pane picks up state edits, since state is
-inlined into the document at render time and the running iframe has no other
-way to learn it changed. Two consequences to keep in mind when touching this
-page:
-
-- The fragment's iframe `src` carries a fresh per-render stamp. The render
-  document is `Cache-Control: no-store`, but the browser only reloads a frame
-  whose `src` actually changed — the stamp is what makes the new body appear.
-- Each swap creates a *new* iframe element, so `agent.js` resolves `#pv-frame`
-  on use (`previewFrame()`) rather than caching it; a cached reference would
-  break the `__avState` bridge and snippet mode after the first save. A swap
-  also drops snippet mode, since the picked document no longer exists.
-
-htmx is vendored from `web/htmx/` into the embedded assets and served from the
-app origin (`/assets/htmx/htmx.min.js`) — never a CDN, same rule as the
-Phosphor icons.
+Marks are the Modify pen's (`designs/modify-mode.md` §3): a point, region or
+arrow on the live artifact, resolved inside the sandbox to bounded structural
+descriptors, sent with the prompt as `snippets` and read by the agent through
+`get_selection`. A mark may carry a bounded raster of the element it names,
+captured by the render surface's own best-effort rasterizer and kept on the host
+until the prompt is admitted; images are sent as `images: [{data, mime_type}]`.
+`agentprompt.go` validates both routes (PNG/JPEG/GIF/WebP, at most 8, 5 MiB each
+and 16 MiB decoded in total), so an old client's attachment still works. There
+is no general file picker and no paste-to-attach flow: what a request is about is
+either said in words or marked on the artifact.
 
 ## Snippet mode (element → agent context)
 
@@ -1195,5 +1155,6 @@ render-surface capability any embedding host can drive, not agent code).
   already kept survive, and can be continued from History).
 - The snippet rasterizer is best-effort (bounded at 300 nodes / 2000px,
   degrades to descriptor-only on failure).
-- No runtime allowlist-approval prompt in the chat (the artifact page's
-  editor remains the approval surface; `exhibit-fr7` tracks the prompt).
+- No runtime allowlist-approval prompt in the conversation. The artifact page
+  hosts that prompt for the artifact's owner; the conversation shows the
+  informational network warnings and the account requests instead.

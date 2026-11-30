@@ -55,13 +55,18 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"agent-grants.test.mjs",
 		"tags.test.mjs",
 		"modal.test.mjs",
-		"agent.net.test.mjs",
 		"session-preparation.test.mjs",
-		"agent.preparation.test.mjs",
-		"agent.history.test.mjs",
-		"agent-resize.test.mjs",
 		"agent-questions.test.mjs",
 		"message-actions.test.mjs",
+		// Modify mode on the artifact page (Exh-64uv), which is where the
+		// conversation lives now that the agent workspace page is gone
+		// (Exh-xj41): the shell and its entry contract, the pen, the composer,
+		// the session and the outcome.
+		"modify-shell.test.mjs",
+		"modify-marks.test.mjs",
+		"modify-composer.test.mjs",
+		"modify-session.test.mjs",
+		"modify-outcome.test.mjs",
 		"components.popover.test.mjs",
 		"components.versionviewer.test.mjs",
 		"components.widgethealth.test.mjs",

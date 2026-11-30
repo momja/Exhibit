@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -250,7 +251,7 @@ func (ro *Router) serveGalleryPage(w http.ResponseWriter, r *http.Request, galle
 // store: ingest is entirely a client-side conversation with POST
 // /api/artifacts, so the page needs only the API token its script posts with.
 func (ro *Router) galleryNew(w http.ResponseWriter, r *http.Request) {
-	page, err := renderNewPage(ro.pageCredentials(r))
+	page, err := renderNewPage(ro.pageCredentials(r), ro.cfg.Agent == nil)
 	if err != nil {
 		serverError(w, r, "gallery new render", err)
 		return
@@ -322,9 +323,30 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 	// Modify needs an agent: without one there is no conversation to open, and
 	// the bar keeps the source editor's pencil (Exh-64uv). Ownership is decided
 	// again, with every other owner-only control, inside renderDetailPage.
-	page, err := renderDetailPage(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailNetworkPolicy{
-		Token: policy, Protected: protected, Modify: ro.cfg.Agent != nil,
-	})
+	modify := ro.cfg.Agent != nil
+	// A live link names a running session, and the shell may only observe one
+	// the server has already checked: same owner (Manager.Get is owner-scoped)
+	// and the same artifact (ArtifactID). An id that fails either test is not
+	// passed on as a session at all — the page reads the raw `live` as a
+	// transcript id instead, which is what a link to a settled or expired run
+	// should fall back to (Exh-xj41).
+	liveSession := ""
+	requestedLive := r.URL.Query().Get("live")
+	if modify && requestedLive != "" && !creds.ReadOnly {
+		if session := ro.cfg.Agent.Get(viewerID, requestedLive); session != nil && session.ArtifactID() == a.ID {
+			liveSession = session.ID
+		}
+	}
+	// An explicit conversation or live link still deserves its history shell on
+	// an instance with no agent: the transcript is stored, reading it starts
+	// nothing, and the alternative is a bookmark that silently does nothing.
+	// Continue stays unavailable there, because there is no process to continue
+	// with.
+	historyOnly := !creds.ReadOnly && !modify && (requestedLive != "" || r.URL.Query().Get("conversation") != "")
+	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
+		LiveSession: liveSession,
+		HistoryOnly: historyOnly,
+	}, detailNetworkPolicy{Token: policy, Protected: protected, Modify: modify})
 	if err != nil {
 		serverError(w, r, "gallery detail render", err)
 		return
@@ -387,7 +409,31 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 // openURL is the app-origin path that opens an artifact top-level on the render
 // origin. Pages link here instead of linking to RENDER_ORIGIN directly.
 func openURL(artifactID string) string {
-	return "/artifacts/" + artifactID + "/open"
+	return "/artifacts/" + pathEscapeID(artifactID) + "/open"
+}
+
+// pathEscapeID escapes one identifier for a URL path segment. Ids are UUIDs,
+// so this is belt-and-braces; it is here so that nothing builds a path by
+// concatenation and then has to remember whether that id was safe.
+func pathEscapeID(id string) string {
+	return url.PathEscape(id)
+}
+
+// artifactConversationURL is the canonical address of one conversation on its
+// artifact's page (Exh-xj41): the read-only transcript of a saved session, or a
+// live observation of a running one. Every producer — Activity, a legacy
+// /agent redirect, the Modify panel — spells it through this one function, so
+// a link cannot be live in one place and readable in another.
+func artifactConversationURL(artifactID, sessionID string, live bool) string {
+	parameter := "conversation"
+	if live {
+		parameter = "live"
+	}
+	// Written out rather than through url.Values: Encode sorts its keys, which
+	// would spell the entry flag second, and "modify=1" first is the reading the
+	// design documents and the shell's entry parser expects to only have to
+	// remove.
+	return "/artifacts/" + pathEscapeID(artifactID) + "?modify=1&" + parameter + "=" + url.QueryEscape(sessionID)
 }
 
 // openArtifact is the "Open in new tab" door: it mints a fresh render token and
@@ -1088,13 +1134,20 @@ type newPageData struct {
 	Header  appHeaderView
 	Favicon template.URL
 	pageCredentials
+	// AgentUnavailable is whether this instance has no agent at all, in which
+	// case "Build with agent" cannot run and says so rather than leading to a
+	// form whose submission is refused (Exh-xj41). Both import modes stay
+	// usable: a brief is a promise the agent will build when one exists, and
+	// nothing about importing needs it.
+	AgentUnavailable bool
 }
 
-func renderNewPage(creds pageCredentials) (string, error) {
+func renderNewPage(creds pageCredentials, agentUnavailable bool) (string, error) {
 	return renderPage("new", newPageData{
-		Header:          subpageHeader("Add artifact"),
-		Favicon:         template.URL(exhibitLogoDataURI),
-		pageCredentials: creds,
+		Header:           subpageHeader("Add artifact"),
+		Favicon:          template.URL(exhibitLogoDataURI),
+		AgentUnavailable: agentUnavailable,
+		pageCredentials:  creds,
 	})
 }
 
@@ -1127,6 +1180,17 @@ type detailPageData struct {
 	// for a recipient and on an instance with no agent, where every one of
 	// those controls would lead to a request the server refuses.
 	Modify bool
+	// ModifyLiveSession is a running session the server has confirmed belongs
+	// to this owner and this artifact (Exh-xj41). It is the only session
+	// identifier the shell is willing to observe as live: an id from the URL
+	// alone is just a transcript name. Empty means "not confirmed".
+	ModifyLiveSession string
+	// ModifyHistory is the read-only history shell an explicit conversation or
+	// live link gets on an instance with no agent (Exh-xj41): the transcript is
+	// stored and reading it starts nothing, so a bookmark should open it rather
+	// than do nothing. Agent inputs stay suppressed — there is no process to
+	// prompt and no session to continue.
+	ModifyHistory bool
 	// ViewerPreference scopes browser preferences to the visitor, including on
 	// shared artifacts. It grants no artifact authority and contains no token.
 	ViewerPreference string
@@ -1156,6 +1220,13 @@ type detailPageData struct {
 	PublicNavigation    bool
 }
 
+// ModifyChrome is whether this page renders the conversation furniture at all
+// (Exh-xj41): the owner's Modify mode, or the read-only history shell an
+// explicit conversation link opens on an instance with no agent. One accessor
+// rather than an `or` in five template guards, so the sheets, the scripts and
+// the markup cannot disagree about whether the conversation exists.
+func (data detailPageData) ModifyChrome() bool { return data.Modify || data.ModifyHistory }
+
 type detailNetworkPolicy struct {
 	Token     string
 	Protected bool
@@ -1170,6 +1241,17 @@ type detailNetworkPolicy struct {
 	Modify bool
 }
 
+// detailEntry is what a Modify or conversation deep link adds to a detail
+// render (Exh-xj41): a live session the server has already confirmed, and the
+// flag that asks for the read-only history shell on an instance with no agent.
+// A struct rather than more fields on detailNetworkPolicy, which stays about
+// network facts; renderDetailPage keeps its signature and passes the zero
+// entry, so every existing caller is unaffected.
+type detailEntry struct {
+	LiveSession string
+	HistoryOnly bool
+}
+
 // renderDetailPage builds the viewer page for whoever this request is.
 //
 // creds.ReadOnly is the single switch between the owner's page and a
@@ -1181,6 +1263,12 @@ type detailNetworkPolicy struct {
 // artifact running in the recipient's browser and exactly what the CSP-block
 // explanation refers back to. What goes is the link to change it.
 func renderDetailPage(a *store.Artifact, urls renderURLs, creds pageCredentials, share *sharePanelView, policies ...detailNetworkPolicy) (string, error) {
+	return renderDetailPageEntry(a, urls, creds, share, detailEntry{}, policies...)
+}
+
+// renderDetailPageEntry is renderDetailPage for a request that arrived through
+// a Modify or conversation link.
+func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredentials, share *sharePanelView, entry detailEntry, policies ...detailNetworkPolicy) (string, error) {
 	policy := detailNetworkPolicy{}
 	if len(policies) > 0 {
 		policy = policies[0]
@@ -1192,6 +1280,9 @@ func renderDetailPage(a *store.Artifact, urls renderURLs, creds pageCredentials,
 	// Modify is the owner's own chrome: a grant is read access to somebody
 	// else's tool, so a recipient gets none of it whatever the instance runs.
 	modify := policy.Modify && !creds.ReadOnly
+	// The history shell is the same owner-only chrome without the agent behind
+	// it: an explicit conversation or live link on an instance with no agent.
+	history := entry.HistoryOnly && !creds.ReadOnly
 	header := artifactHeader(a, creds.ReadOnly, share != nil, modify)
 	header.Floating.RelayEnabled = creds.RelayEnabled
 	header.Floating.ConnectionProtected = policy.Protected
@@ -1206,6 +1297,8 @@ func renderDetailPage(a *store.Artifact, urls renderURLs, creds pageCredentials,
 		Title:               a.Title,
 		VersionSeq:          a.VersionSeq,
 		Modify:              modify,
+		ModifyLiveSession:   entry.LiveSession,
+		ModifyHistory:       history,
 		FrameURL:            urls.artifact(a.ID),
 		ArtifactChannel:     urls.artifactChannel(a.ID),
 		OpenURL:             openURL(a.ID),

@@ -75,23 +75,6 @@ func profileHeader(clerk *clerkView) appHeaderView {
 	return header
 }
 
-// agentHeader is the agent window's bar. Its one action is the way to setup,
-// which lives on the Settings page (Exh-mwgn): the key, provider, model and
-// thinking controls used to open in a dialog here, and an account-level
-// choice belongs with the other account settings rather than inside one
-// conversation. Platform mode renders no action — the instance supplies the
-// credential, so there is nothing for the visitor to configure (av-siqf).
-func agentHeader(backURL string, byok bool) appHeaderView {
-	header := appHeaderView{
-		Title: "Agent", TitleIcon: "ph-robot",
-		Back: &appHeaderBack{URL: backURL, Label: "Back", CollapseLabel: true},
-	}
-	if byok {
-		header.Actions = []appHeaderAction{{Label: "Agent settings", Icon: "ph-gear", Href: "/settings#agent"}}
-	}
-	return header
-}
-
 func notFoundHeader() appHeaderView {
 	return appHeaderView{
 		Title: "Exhibit", Logo: template.HTML(exhibitLogoSVG),

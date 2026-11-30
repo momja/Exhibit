@@ -588,15 +588,17 @@ and account island mounted and uses the existing htmx history boundary.
   preserving its query; the old fragment endpoint uses the combined selection.
 - `/activity` lists owner-scoped version metadata (origin, description, sequence,
   timestamp) in 24-row pages without loading bodies or transcript files. Agent
-  changes link to `/agent?artifact=…&conversation=…`, which server-renders the
-  saved conversation in the history pane without starting/resuming a process.
-  Running-session snapshots come from the process manager and link with `live=…`;
-  the agent panel attaches to that session's existing SSE stream. Closing this
-  observer does not stop the original agent. Expired live links fall back to
-  saved history when available. Refresh reloads the activity region. Missing
-  conversations link to artifact history instead. Detailed saved-data and
-  account-change audit events are not stored today; the page labels that gap
-  with a Coming soon placeholder, never fabricated events.
+  changes link to `/artifacts/:id?modify=1&conversation=SESSION`
+  (`artifactConversationURL`), the canonical address of a saved conversation on
+  its artifact's page; the page renders a read-only history shell and starts or
+  resumes nothing. Running-session snapshots come from the process manager and
+  link with `live=SESSION`; that page attaches to the session's existing SSE
+  stream as an observer. Closing the observer does not stop the original agent.
+  Expired live links fall back to the saved transcript of the same name. Refresh
+  reloads the activity region. A run with no artifact yet is not listed, because
+  it has no page to link to. Detailed saved-data and account-change audit events
+  are not stored today; the page labels that gap with a Coming soon placeholder,
+  never fabricated events.
 
 Old `/?q=…`, tag, and collection bookmarks redirect to Search. The `/` keyboard
 shortcut opens Search from another destination and focuses its page-level field.
@@ -632,7 +634,7 @@ the existing htmx form (`artifact-duplication.md`).
 **Live widget bounds** (av-1a9m): `gallery-widgets.js` unloads widget documents
 beyond a 400px viewport buffer, keeping the server-created iframe node. Gallery
 cards only: `data-gallery-widget` must not appear on `/partials/card-widget`, so
-the edit and agent previews keep the shared partial's plain lifecycle. Re-entry
+the edit page's widget panel keeps the shared partial's plain lifecycle. Re-entry
 reattaches it via the owner-scoped `/artifacts/:id/widget/open`, which mints a fresh
 render token and redirects, so a card scrolled back to after ten minutes still
 loads. Initial loads keep their direct render URL.
@@ -701,16 +703,17 @@ The versions panel lists history with View and Restore; restore
 asks first and reloads.
 
 **Version viewer** (av-vw7r): `GET /partials/version-viewer` renders the
-`versionViewer` partial on the edit page and in the agent preview pane, minting the
-frame's token at swap time so a page open past ten minutes still works. Host bridges
+`versionViewer` partial on the edit page and in the Modify conversation's version
+preview, minting the frame's token at swap time so a page open past ten minutes still works. Host bridges
 listen only to `#pv-frame`, which the viewer frame is not, so a version frame is
 never heard except by `components.js` revealing the hidden "not saved" banner on
 `__avVersionUnsaved`. `Restorable` picks the verb (Restore vs Roll back).
 
 **Partial re-render with htmx** (`technical_stack.md` §9): fragment routes under
 `/partials/*` render the same named partial as the full page; a mutation dispatches
-a body event and the region refetches. Consumers: the agent preview pane, the
-widget panel (`/partials/card-widget`), the posture cluster
+a body event and the region refetches. Consumers: the Modify conversation's
+history and transcript fragments (`/partials/agent-history`,
+`/partials/agent-transcript`), the widget panel (`/partials/card-widget`), the posture cluster
 (`/partials/capability-cluster` on `exhibit:capabilities-changed`, av-mf1x, one
 `artifactPosture` fragment feeding two regions via `hx-select`), and the share
 panel.
@@ -737,9 +740,22 @@ queries derive these indicators from `share_grants` / `share_links` (Exh-grj9).
 **Card** (av-uvc6): `capabilityView.Compact` drops the "Sandboxed" label, so a
 private sandboxed artifact shows no marks.
 
-**`/new`** (av-qo0j, nw-d1dd): three ingest modes, Build with agent selected by
-default. The agent mode is a form of named fields. The brief crosses to `/agent` in
-`sessionStorage`, never a URL; `agent.js` reads and removes it once.
+**`/new`** (av-qo0j, nw-d1dd, Exh-xj41): three ingest modes, Build with agent
+selected by default. The agent mode is a form of named fields. A build creates the
+artifact first — `POST /api/artifacts` with a placeholder body — and then navigates
+to `/artifacts/:id?modify=1&build=1`, with the brief in `sessionStorage`
+(`exhibit:modify-build-brief`), never in a URL. The artifact page consumes the
+record once, before sending. On an instance with no Pi the Build action is
+disabled and both import modes stay usable.
+
+**The artifact page** is the one surface for using and changing an artifact
+(Exh-64uv, Exh-xj41): the live frame, the Modify chrome and the conversation are
+one page, and the `#modify-mode` controller owns the difference between them
+(`designs/modify-mode.md`). `GET /agent` remains only as a compatibility
+redirect (`internal/api/agent_redirect.go`): bare to `/new`, otherwise to
+`/artifacts/:id` with at most one `conversation` or `live` parameter. The
+redirect reads nothing and grants nothing — the artifact page repeats every
+owner check — and a malformed segment is a 404 rather than something repaired.
 
 **`notfound.tmpl`** answers every app-origin HTML 404, escaping the echoed path.
 `/api/*` keeps plain errors.
@@ -822,10 +838,11 @@ Full flow: `agent.md`.
 - **BYO key**: AES-256-GCM at rest (`internal/secrets`, `agent_keys`), passed via a
   minimal environment, shown masked.
 - **Where setup lives** (Exh-mwgn): the key, provider, model and thinking level are
-  a section on Settings (`/settings#agent`), BYOK-only. The agent window carries no
-  setup of its own: its missing-key state links there.
+  a section on Settings (`/settings#agent`), BYOK-only. The conversation carries no
+  setup of its own: its missing-key state, and the AI banner in the page's notices,
+  link there.
 - **Platform key** (av-siqf): `AGENT_API_KEY` makes `agentSessionOpts` ignore stored
-  keys. The key route 404s, Settings renders no Agent section, the agent window
+  keys. The key route 404s, Settings renders no Agent section, the conversation
   shows no key/provider/model controls and no link to them, and
   `internal/agent/redact.go` strips `api`/`provider`/`model` from broadcast and
   stored messages, keeping `usage` (av-2yws). Platform mode refuses to start with
@@ -837,10 +854,19 @@ Full flow: `agent.md`.
   `POST …/sessions/:id/ticket` for each reconnect). The token never appears in a
   URL. The TTL bounds when a connection may open, not how long it stays open.
   Redeeming sets the owner.
-- **Live preview**: `exhibit_artifact_saved` triggers an htmx swap of
-  `/partials/agent-preview`; `exhibit_widget_saved` is separate. Each render
-  stamps the frame URL (`cacheBust`), because a browser never re-requests a
-  stable `src`.
+- **Live preview** (Exh-64uv): the artifact page keeps one frame and never
+  reloads it as chrome. A body save refreshes it through the Modify preview
+  adapter — immediately while modifying, behind a deliberate **Load update**
+  while using — and the render stamp (`cacheBust`) is what makes the same `src`
+  mechanism reload at all. Widget-only saves refresh the card widget;
+  state-only changes use the existing state resync handshake. The agent
+  workspace's htmx preview pane (`/partials/agent-preview`) is gone with that
+  page (Exh-xj41).
+- **Observation** (Exh-xj41): `?modify=1&live=SESSION` attaches to a running
+  session read-only. The detail handler exposes the id only after
+  `Manager.Get(owner, id)` and an exact `ArtifactID()` match, so a URL cannot make
+  a session live; the observer answers questions, never prompts, queues or stops,
+  and deletes nothing on departure.
 - **Widget generation** (av-fafu): `POST …/widget/generate` starts a one-shot
   `WidgetOnly` session and returns its id without waiting.
 - **Guardrail** (av-gust): with `GUARDRAIL_*`, `ext/guard.ts` screens each user

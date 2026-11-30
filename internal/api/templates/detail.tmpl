@@ -15,8 +15,10 @@
 <link rel="stylesheet" href="{{asset "gallery/detail.css"}}">
 {{/* Modify mode's own sheet, linked only where its markup is rendered
      (Exh-64uv): it must not restyle the artifact page as it was, and a
-     recipient's page must stay byte-for-byte what it was. */}}
-{{if .Modify}}<link rel="stylesheet" href="{{asset "gallery/modify-shell.css"}}">
+     recipient's page must stay byte-for-byte what it was. The read-only
+     history shell an owner reaches from a conversation link uses the same
+     sheets, because it is the same conversation furniture (Exh-xj41). */}}
+{{if .ModifyChrome}}<link rel="stylesheet" href="{{asset "gallery/modify-shell.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/modify-composer.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/modify-conversation.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/modify-outcome.css"}}">{{end}}
@@ -26,7 +28,7 @@
      asset, never a CDN. Loaded only for the owner: a recipient's page has no
      share controls and cannot approve an origin, so nothing on it changes
      and it should not carry the library that refreshes them. */}}
-{{if or .Share .RelayEnabled .Modify}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
+{{if or .Share .RelayEnabled .ModifyChrome}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
 </head>
 <body class="pip-inset"{{if .RelayEnabled}} data-controller="relay-host" data-relay-host-artifact-id-value="{{.ID}}" data-relay-host-frame-selector-value=".panels > iframe" data-relay-host-policy-value="{{.RelayPolicy}}"{{end}}>
 {{/* Modify mode's root (Exh-64uv). It wraps the artifact bar, the stage and the
@@ -36,10 +38,15 @@
 
      The state attributes are the contract other packages read (design §5) and
      what the stylesheet keys off, so the pill and the surfaces can never
-     disagree with what the controller believes. */}}
-{{if .Modify}}<div id="modify-mode" data-controller="modify-shell" data-artifact-id="{{.ID}}" data-version-seq="{{.VersionSeq}}" data-intent="use" data-surface="artifact" data-run="idle" data-pen="off">{{end}}
+     disagree with what the controller believes.
+
+     A live session is named here only when the server has confirmed it belongs
+     to this owner and this artifact (Exh-xj41); data-modify-history marks the
+     read-only shell an explicit conversation link opens on an instance with no
+     agent. */}}
+{{if .ModifyChrome}}<div id="modify-mode" data-controller="modify-shell" data-artifact-id="{{.ID}}" data-version-seq="{{.VersionSeq}}"{{if .ModifyLiveSession}} data-modify-live-session="{{.ModifyLiveSession}}"{{end}}{{if .ModifyHistory}} data-modify-history="true"{{end}} data-intent="use" data-surface="artifact" data-run="idle" data-pen="off">{{end}}
 {{template "appHeader" .Header}}
-<div class="panels"{{if .Modify}} id="modify-stage"{{end}}>
+<div class="panels"{{if .ModifyChrome}} id="modify-stage"{{end}}>
   {{/* No allow="clipboard-*" delegation: the frame's opaque origin matches no
        Permissions-Policy allowlist, so the delegation was a no-op (av-hll6).
        Clipboard read/write is instead proxied through the host via the shim's
@@ -144,11 +151,11 @@
      line takes no room. */}}
 <div id="al-status" class="pip-status" role="status"></div>
 {{/* Modify's one status region, in the same stack as the banners above. */}}
-{{if .Modify}}{{template "modifyNotice" .}}{{end}}
+{{if .ModifyChrome}}{{template "modifyNotice" .}}{{end}}
 </div>
 {{/* The conversation, the composer, the queue row and the restore dialog, then
      the close of #modify-mode, opened above the bar. */}}
-{{if .Modify}}{{template "modifyShell" .}}</div>{{end}}
+{{if .ModifyChrome}}{{template "modifyShell" .}}</div>{{end}}
 
 {{/* The four capability dialogs below, and the network prompt at the end of
      this file, are rendered for every visitor and OPENED for the owner alone
@@ -320,10 +327,11 @@ let geolocationApproved = {{if .Capability.GeolocationApproved}}true{{else}}fals
      the guard is a courtesy rather than the control. */}}
 {{if .Share}}<script type="module" src="{{asset "gallery/share.js"}}"></script>{{end}}
 {{/* The question cards live in the conversation now, so the module that
-     fetches and submits them loads here too (Exh-64uv). message-actions.js does
-     not: it binds to the agent workspace's #pane-chat at load, so it stays on
-     the page that has one. */}}
-{{if .Modify}}<script type="module" src="{{asset "gallery/agent-questions.js"}}"></script>
+     fetches and submits them loads here too (Exh-64uv). message-actions.js is
+     not loaded yet: it still binds to the agent workspace's #pane-chat at
+     load, and that page is gone (Exh-xj41). Rebinding it to the conversation's
+     #messages is package B's, with the history panel's Copy row. */}}
+{{if .ModifyChrome}}<script type="module" src="{{asset "gallery/agent-questions.js"}}"></script>
 <script type="module" src="{{asset "gallery/modify-mode.js"}}"></script>{{end}}
 </body>
 </html>{{end}}
