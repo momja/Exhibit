@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -107,7 +109,8 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 	for _, width := range []int64{390, 1280} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			r := newTestRouter(t)
-			payloads := make(chan map[string]any, 2)
+			payloads := make(chan map[string]any, 4)
+			var buildCreates int32
 			app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				if req.Method == http.MethodPost && req.URL.Path == "/api/artifacts" {
 					var payload map[string]any
@@ -116,13 +119,35 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 						return
 					}
 					payloads <- payload
+					body, _ := payload["body"].(string)
+					if strings.Contains(body, "Waiting for its first build") {
+						// An agent build: refuse the first attempt, then create,
+						// so the test can show a definite refusal spending
+						// nothing and a second press creating exactly one item.
+						if atomic.AddInt32(&buildCreates, 1) == 1 {
+							http.Error(w, "Test build refusal", http.StatusBadRequest)
+							return
+						}
+						w.Header().Set("Content-Type", "application/json")
+						fmt.Fprint(w, `{"artifact":{"id":"new-build"}}`)
+						return
+					}
 					// Keep the form mounted to verify values survive a server refusal.
 					http.Error(w, "Test ingest refusal", http.StatusBadRequest)
 					return
 				}
-				if req.URL.Path == "/agent" {
-					w.Header().Set("Content-Type", "text/html; charset=utf-8")
-					fmt.Fprint(w, `<main id="agent-handoff">Agent handoff</main>`)
+				if strings.HasSuffix(req.URL.Path, "/gallery/modify-build.js") {
+					// The asset registry is the lead's to wire at integration;
+					// until it lists this module, serve the same source file the
+					// next build copies, so the hand-off can be driven here. The
+					// path is versioned (/assets/v/<hash>/…), hence the suffix.
+					module, err := os.ReadFile(filepath.Join("..", "..", "web", "gallery", "modify-build.js"))
+					if err != nil {
+						http.NotFound(w, req)
+						return
+					}
+					w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+					_, _ = w.Write(module)
 					return
 				}
 				r.ServeHTTP(w, req)
@@ -149,7 +174,7 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 			run(chromedp.EmulateViewport(width, 844), chromedp.Navigate(app.URL+"/new"))
 			check(`!document.querySelector('#agent-panel').hidden && !document.querySelector('.cm-editor') && document.querySelector('[data-mode="agent"]').getAttribute('aria-pressed') === 'true'`)
 			run(chromedp.Click(chromedp.CSS(`#agent-panel button[type="submit"]`)))
-			check(`location.pathname === '/new' && document.activeElement.id === 'agent-description' && !sessionStorage.getItem('exhibit:agent-brief')`)
+			check(`location.pathname === '/new' && document.activeElement.id === 'agent-description' && !sessionStorage.getItem('exhibit:modify-build-brief') && document.querySelector('#agent-description').value === ''`)
 			run(chromedp.SendKeys(chromedp.CSS(`#agent-title`), "Session timer"), chromedp.SendKeys(chromedp.CSS(`#agent-description`), "Keep my session time"),
 				chromedp.Focus(chromedp.CSS(`[data-mode="agent"]`)), chromedp.KeyEvent(kb.Tab))
 			check(`document.activeElement.dataset.mode === 'paste' && document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle === 'solid'`)
@@ -189,9 +214,47 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 				t.Fatal("URL did not submit")
 			}
 			run(chromedp.Click(chromedp.CSS(`[data-mode="agent"]`)))
-			_, err = chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS(`#agent-panel button[type="submit"]`)))
-			require.NoError(t, err)
-			check(`location.pathname === '/agent' && location.search === '' && JSON.parse(sessionStorage.getItem('exhibit:agent-brief')).description === 'Keep my session time' && JSON.parse(sessionStorage.getItem('exhibit:agent-brief')).title === 'Session timer'`)
+			// Build with agent creates the artifact here and hands its brief to
+			// the artifact page in Modify. A definite refusal spends nothing, so
+			// the brief and the form stay exactly as they were.
+			run(chromedp.Click(chromedp.CSS(`#agent-panel button[type="submit"]`)),
+				chromedp.Poll[chromedp.Void](`document.querySelector('#agent-status').textContent === 'Couldn’t create the artifact: Test build refusal'`))
+			check(`location.pathname === '/new' && !document.querySelector('#agent-panel button[type="submit"]').disabled && document.querySelector('#agent-description').value === 'Keep my session time' && !sessionStorage.getItem('exhibit:modify-build-brief')`)
+			select {
+			case payload := <-payloads:
+				require.Equal(t, "Session timer", payload["title"])
+				require.Contains(t, payload["body"], "Waiting for its first build.")
+				require.NotContains(t, payload["body"], "Keep my session time", "the brief never enters the artifact")
+			case <-ctx.Done():
+				t.Fatal("the build did not create an artifact")
+			}
+
+			// Two presses while the first is in flight are one create, and the
+			// brief travels in storage rather than in the URL.
+			run(chromedp.Evaluate[chromedp.Void](`(() => {
+				const build = document.querySelector('#agent-panel button[type="submit"]');
+				build.click();
+				build.click();
+			})()`))
+			// The create navigates; the poll starts a new evaluation on the page
+			// that replaced this one.
+			// The presses navigate; let that document replace this one before
+			// reading where the build went.
+			require.NoError(t, chromedp.Do(ctx, chromedp.Sleep(300*time.Millisecond)))
+			run(chromedp.Poll[chromedp.Void](`location.pathname === '/artifacts/new-build'`))
+			check(`location.search === '?modify=1&build=1' && !location.href.includes('Keep') && !location.href.includes('session')`)
+			check(`JSON.parse(sessionStorage.getItem('exhibit:modify-build-brief')).artifactId === 'new-build' && JSON.parse(sessionStorage.getItem('exhibit:modify-build-brief')).title === 'Session timer' && JSON.parse(sessionStorage.getItem('exhibit:modify-build-brief')).description === 'Keep my session time'`)
+			select {
+			case payload := <-payloads:
+				require.Equal(t, "Session timer", payload["title"])
+			case <-ctx.Done():
+				t.Fatal("the build did not create an artifact")
+			}
+			select {
+			case extra := <-payloads:
+				t.Fatalf("the build created a second artifact: %v", extra)
+			case <-time.After(300 * time.Millisecond):
+			}
 		})
 	}
 }

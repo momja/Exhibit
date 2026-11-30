@@ -1,4 +1,5 @@
 import { apiFetch } from './api-module.js';
+import { storeBuildBrief } from './modify-build.js';
 
 /* Add-artifact (ingest) page script. Served from the app origin at
  * /assets/gallery/new.js. The page's inline bootstrap <script> defines the
@@ -12,16 +13,19 @@ import { apiFetch } from './api-module.js';
  * explicit approval, then PATCH the approved allowlist.
  *
  * nw-d1dd added a third mode, agent, and made it the one the page opens on.
- * It shares the tile switch and nothing else: it submits a brief to the agent
- * surface rather than an artifact to the API, so it has its own panel, its own
- * footer and its own submit.
+ * It shares the tile switch and nothing else: it creates a placeholder artifact
+ * and hands a brief to that artifact's own page (Exh-xj41, build agent into
+ * Modify), so it has its own panel, its own footer and its own submit.
  */
 
 let currentMode = 'agent';
 window.pendingIngestArtifactId = '';
 let ingestPending = false;
+let buildPending = false;
+let buildAvailable = true;
 let createdArtifactId = '';
 let ingestComplete = false;
+let buildComplete = false;
 
 // The CodeMirror island mounts the first time Paste HTML is selected, not at
 // load. The page no longer opens on paste, and an editor mounted inside a
@@ -38,7 +42,7 @@ function mountEditor() {
 // The route tiles are the page's mode switch: which panel is on screen and,
 // for the two ingest modes, what that panel asks for.
 function setMode(mode) {
-  if (ingestPending || createdArtifactId) return;
+  if (ingestPending || buildPending || createdArtifactId) return;
   clearFeedback();
   currentMode = mode;
   document.querySelectorAll('.route[data-mode]').forEach(function(tile) {
@@ -64,41 +68,189 @@ function setMode(mode) {
   if (mode === 'paste') mountEditor();
 }
 
-// --- Agent brief -----------------------------------------------------------
-// The brief crosses to /agent in sessionStorage rather than in a query string.
-// These are the user's own words about what they are building, and a URL is
+// --- Build with agent ------------------------------------------------------
+// Build with agent creates the artifact first, then hands its brief to that
+// artifact's own page. Creating first is what gives a build a durable page: a
+// visible v1, quota usage and the ordinary Edit/Delete recovery exist before
+// the first turn, so a refusal, a question or a failure has somewhere to show
+// up (Exh-xj41).
+//
+// The brief crosses in tab-local storage rather than in the HTML or the URL.
+// These are the person's own words about what they are building, and a URL is
 // copied into this server's request log, the operator's proxy access log and
 // the browser's history — the same reasoning that keeps the SSE credential out
-// of a URL (av-rgp1), applied to content instead of a secret. Same origin,
-// same tab. agent.js sends it once, on the boot that reads it with a key
-// configured; with none it is held and only fills the composer later.
-const BRIEF_KEY = 'exhibit:agent-brief';
+// of a URL (av-rgp1), applied to content instead of a secret. Same origin, same
+// tab, and the artifact page removes the record before it submits, so a reload
+// cannot send the same brief twice.
+const BUILD_URL_FLAGS = '?modify=1&build=1';
+const BUILD_STORAGE_PROBE_KEY = 'exhibit:modify-build-probe';
 
-// startAgent collects the brief and hands off. It is the form's submit
-// handler, so the browser has already enforced `required` on the description
-// by the time it runs; the check below is what a submit triggered any other
-// way falls back on.
-function startAgent(event) {
+// The artifact a build starts from. It is deliberately fixed and
+// self-contained: it carries no part of the brief, it says plainly what it is
+// waiting for, and the host reports the progress, any setup step and any
+// failure on the artifact's page around it. The first build replaces it.
+const BUILD_PLACEHOLDER_BODY = [
+  '<!DOCTYPE html>',
+  '<html lang="en">',
+  '<head>',
+  '<meta charset="utf-8">',
+  '<meta name="viewport" content="width=device-width,initial-scale=1">',
+  '<title>Waiting for its first build</title>',
+  '<style>',
+  'html{color-scheme:light dark}',
+  'body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:Canvas;color:CanvasText;font:16px/1.6 system-ui,sans-serif}',
+  'main{max-width:34em}',
+  'h1{margin:0 0 8px;font-size:1.25rem}',
+  'p{margin:0;color:GrayText}',
+  '</style>',
+  '</head>',
+  '<body>',
+  '<main>',
+  '<h1>Waiting for its first build.</h1>',
+  '<p>This is a placeholder. Your first request replaces it with the artifact you described.</p>',
+  '</main>',
+  '</body>',
+  '</html>',
+  ''
+].join('\n');
+
+// Build with agent is the form's submit handler, so the browser has already
+// enforced `required` on the description by the time it runs; the check below
+// is what a submit triggered any other way falls back on.
+async function startBuild(event) {
   if (event) event.preventDefault();
-  const description = document.getElementById('agent-description');
+  if (buildPending || !buildAvailable || createdArtifactId) return;
   clearFeedback();
-  if (!description.value.trim()) { showFieldError(description, 'Describe what you want the artifact to do.'); return; }
-  const brief = {
-    title: document.getElementById('agent-title').value.trim(),
-    description: description.value.trim()
-  };
-  try {
-    sessionStorage.setItem(BRIEF_KEY, JSON.stringify(brief));
-  } catch (e) {
-    // Storage refused (private mode, blocked site data, quota). The agent page
-    // still opens; it opens with an empty composer instead of the brief. Clear
-    // the key on the way out: a brief an earlier hand-off left behind is the
-    // one agent.js would otherwise consume, so a failed write would start the
-    // session on somebody's previous description rather than on none.
-    try { sessionStorage.removeItem(BRIEF_KEY); } catch (e2) { /* nothing left to do */ }
+  const titleField = document.getElementById('agent-title');
+  const descriptionField = document.getElementById('agent-description');
+  const title = titleField.value.trim();
+  const description = descriptionField.value.trim();
+  if (!description) { showFieldError(descriptionField, 'Describe what you want the artifact to do.'); return; }
+
+  // Asked before anything is created: a brief that cannot be stored would leave
+  // an artifact nothing can build, so the check belongs before the POST rather
+  // than after it.
+  if (!buildStorageWorks()) {
+    showBuildError('This browser is blocking the storage that carries your brief to the new artifact. Allow site data for this site, then try again.');
+    return;
   }
-  location.href = '/agent';
+
+  setBuildStatus('Creating your artifact…', false);
+  lockBuild(true);
+  try {
+    let resp;
+    try {
+      resp = await apiFetch('/api/artifacts', {
+        method: 'POST',
+        body: JSON.stringify({ title: title || 'Untitled artifact', body: BUILD_PLACEHOLDER_BODY })
+      });
+    } catch (err) {
+      // Offline, DNS, a dropped connection: the artifact may or may not exist.
+      // Never create a second one on a guess.
+      showBuildError('Couldn’t reach the server, so the artifact may or may not have been created. Check Search before trying again.');
+      return;
+    }
+    if (!resp.ok) {
+      // A refusal is definite — nothing was created — so the brief stays where
+      // it is and the form stays usable.
+      showBuildError('Couldn’t create the artifact: ' + (await errorMessage(resp)));
+      return;
+    }
+    const id = await createdId(resp);
+    if (!id) {
+      showBuildError('The artifact was created, but the server’s answer could not be read. Check Search rather than creating it again.');
+      return;
+    }
+    // The artifact exists now: one id, one page, and no second create whatever
+    // happens to the hand-off below.
+    createdArtifactId = id;
+    try {
+      storeBuildBrief({ artifactId: id, title, description });
+    } catch (err) {
+      // The artifact is saved but the brief did not travel with it. Keep the
+      // brief on screen and offer the artifact — never a second create.
+      showBuildRecovery(id);
+      return;
+    }
+    setBuildStatus('Opening your artifact…', false);
+    buildComplete = true;
+    location.href = '/artifacts/' + encodeURIComponent(id) + BUILD_URL_FLAGS;
+  } finally {
+    lockBuild(false);
+  }
 }
+
+// The id of the artifact a create response names, or '' when the body does not
+// carry one. The API answers {artifact: {id, …}}; anything else is unreadable,
+// not a reason to try again.
+async function createdId(resp) {
+  try {
+    const data = await resp.json();
+    return data && data.artifact && data.artifact.id ? String(data.artifact.id) : '';
+  } catch (err) {
+    return '';
+  }
+}
+
+// A write/remove pair, because that is the whole question: this browser either
+// lets this tab keep a short record across a same-tab navigation or it does not.
+function buildStorageWorks() {
+  try {
+    sessionStorage.setItem(BUILD_STORAGE_PROBE_KEY, '1');
+    sessionStorage.removeItem(BUILD_STORAGE_PROBE_KEY);
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+function lockBuild(pending) {
+  buildPending = pending;
+  const panel = document.getElementById('agent-panel');
+  panel.setAttribute('aria-busy', String(pending));
+  for (const field of panel.querySelectorAll('.ingest-field input,.ingest-field textarea,.ingest-foot button')) {
+    field.disabled = pending || Boolean(createdArtifactId) || (field.type === 'submit' && !buildAvailable);
+  }
+}
+
+function setBuildStatus(text, error) {
+  const status = document.getElementById('agent-status');
+  status.classList.toggle('is-error', Boolean(error));
+  status.textContent = text;
+}
+
+function showBuildError(message) {
+  setBuildStatus(message, true);
+}
+
+// Created, but the hand-off did not land: the brief is still in the form, so
+// say so and open the new artifact for the person to paste it into.
+function showBuildRecovery(id) {
+  const status = document.getElementById('agent-status');
+  status.classList.remove('is-error');
+  status.textContent = 'The artifact is saved, but this browser would not store your brief for it. Copy your description, then open it in Modify. ';
+  const link = document.createElement('a');
+  link.href = '/artifacts/' + encodeURIComponent(id) + '?modify=1';
+  link.textContent = 'Open in Modify';
+  status.appendChild(link);
+}
+
+// A server with no agent can still take pasted HTML and page URLs, so only
+// Build is turned off — with a reason on screen, because a disabled button that
+// explains nothing reads as a broken page. The page's view says which server
+// this is; anything but "false" is an agent-capable server.
+function applyAgentAvailability() {
+  const panel = document.getElementById('agent-panel');
+  if (panel.dataset.agentAvailable !== 'false') return;
+  buildAvailable = false;
+  for (const field of panel.querySelectorAll('.ingest-field input,.ingest-field textarea,.ingest-foot button')) {
+    if (field.type === 'submit') { field.disabled = true; field.setAttribute('aria-disabled', 'true'); }
+  }
+  showBuildError('Building with the agent is not available on this server. Add HTML or a page URL instead, or turn the agent on in Settings.');
+}
+
+document.getElementById('agent-panel').addEventListener('submit', startBuild);
+applyAgentAvailability();
 
 // errorMessage extracts something readable from a failed response, whatever
 // shape it came in. JSON {error: …} is preferred; the API's http.Error path
@@ -135,9 +287,11 @@ function clearFeedback() {
   for (const field of document.querySelectorAll('[aria-invalid]')) field.removeAttribute('aria-invalid');
   sourceEditor?.setInvalid(false);
   for (const error of document.querySelectorAll('.field-error')) error.hidden = true;
-  const status = document.getElementById('status');
-  status.textContent = '';
-  status.classList.remove('is-error');
+  for (const id of ['status', 'agent-status']) {
+    const status = document.getElementById(id);
+    status.textContent = '';
+    status.classList.remove('is-error');
+  }
 }
 
 function showIngestError(message) {
@@ -354,8 +508,10 @@ function finishIngest(id) {
 
 // Back may restore this module and its completed-import lock from BFCache.
 // A fresh page starts another capture; unfinished network approval stays intact.
+// A brief that was already handed off comes back as a clean form rather than as
+// a locked one whose artifact already exists.
 window.addEventListener('pageshow', event => {
-  if (event.persisted && ingestComplete) location.reload();
+  if (event.persisted && (ingestComplete || buildComplete)) location.reload();
 });
 
 // Feature handlers stay local to this module. The network approval partial is
@@ -365,11 +521,10 @@ window.finishIngest = finishIngest;
 for (const route of document.querySelectorAll('.route[data-mode]')) {
   route.addEventListener('click', () => setMode(route.dataset.mode));
 }
-document.getElementById('agent-panel').addEventListener('submit', startAgent);
 document.getElementById('ingest-panel').addEventListener('submit', event => {
   event.preventDefault();
   ingest();
 });
 for (const field of document.querySelectorAll('#agent-description,#body,#url-input')) {
-  field.addEventListener('input', () => { if (!ingestPending && !createdArtifactId) clearFeedback(); });
+  field.addEventListener('input', () => { if (!ingestPending && !buildPending && !createdArtifactId) clearFeedback(); });
 }
