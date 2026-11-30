@@ -1,6 +1,6 @@
 ---
 id: Exh-un03
-status: closed
+status: open
 deps: []
 links: []
 created: 2026-07-11T05:02:09Z
@@ -9,11 +9,10 @@ priority: 2
 assignee: Max Omdal
 parent: Exh-avau
 ---
-# Static build manifest: schema + config loading
+# Define the static demo manifest and seed library
 
-Define the manifest file format consumed by the new static-build subcommand: output directory, base URL/path the static site will be served from, and site title/tagline. Per epic Design, this is build configuration only — not a per-artifact allow-list; scope is whole-library export (every artifact in the instance is built). Add a loader that parses and validates the manifest (clear errors on missing/malformed fields) as a standalone package other build-mode code can depend on.
+Keep a small versioned fixture library in the Exhibit repository using real artifact HTML, widget definitions, local assets, and explicitly approved synthetic or public sample state. Load it into a dedicated build-time Store/Blob, using existing import or seed code where practical. The manifest names the artifact IDs in gallery order and configures the site title, public base path and output directory. Start with three complementary examples and include one artifact with useful local interaction.
 
-## Acceptance Criteria
+## Acceptance
 
-A documented manifest format (e.g. YAML) exists with output dir, base URL/path, and site title/tagline fields. A Go package loads and validates a manifest file, returning clear errors for missing required fields or malformed values. Unit tests cover valid and invalid manifests.
-
+Reject duplicate or unknown IDs, missing widget or artifact inputs, invalid base paths, and missing assets with a useful error. Export only explicitly selected entries and their referenced assets. Build from a fresh checkout without a running instance or any production data or credentials.

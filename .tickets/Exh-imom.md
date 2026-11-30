@@ -1,6 +1,6 @@
 ---
 id: Exh-imom
-status: closed
+status: open
 deps: [Exh-pgtb]
 links: []
 created: 2026-07-11T05:02:26Z
@@ -9,11 +9,12 @@ priority: 2
 assignee: Max Omdal
 parent: Exh-avau
 ---
-# Static per-artifact render output (meta-tag CSP, read-only baked state)
+# Render static artifacts and widgets with approved sample data
 
-Reuse the render surface's document composition (storage shim injection + artifact body -- the same template/asset logic unblocked by epi-q0u2) to emit one static HTML file per artifact instead of a dynamic response. Two adaptations from the live render path per the epic's Design section: (1) CSP -- the live surface sets CSP via an HTTP header; static hosts generally can't set custom headers, so bake the same generated policy (derived from network_allowlist) into a <meta http-equiv="Content-Security-Policy"> tag in each document instead. (2) State -- the live shim inlines state at request time and bridges writes to the API; a static build has no API, so the shim still inlines each artifact's current state at build time (correct first read) but setItem becomes a no-op / memory-only for the page's lifetime -- no write-through attempted, no network call to a nonexistent API.
+Reuse live artifact and widget document composition and asset materialization. Emit separate static artifact and widget HTML, with asset URLs resolved within the bundle. Reuse CSP generation with a static profile that denies outbound traffic, supports the required packaged scripts and assets, and applies policy before artifact content. Preserve the live isolation boundary with opaque-origin sandboxed artifact and widget frames. Keep widget navigation in the gallery host so untrusted frame content does not decide where visitors go.
 
-## Acceptance Criteria
+Inline only fixture-approved sample state. Use an in-memory storage shim for the page lifetime, with no host state bridge or persistent write. Omit token bootstraps and APIs for relay, inference, device permissions, and live asset access. Reject fixtures that require these capabilities or external resources.
 
-Given an artifact from a real instance, the static build emits a single self-contained HTML file that: renders correctly with no server present; enforces the artifact's network_allowlist via a baked <meta> CSP tag equivalent in content to the live header-based policy; inlines the artifact's current state read-only (setItem does not throw or attempt network access, and does not silently pretend to persist). Verified against at least one tier-1 artifact with existing localStorage usage.
+## Acceptance
 
+An exported widget and its viewer render correctly on a plain static server. A sample artifact responds to local inputs and resets after reload. Verify in a browser that frames cannot access the gallery origin or navigate the hero, and that the output makes no external requests.

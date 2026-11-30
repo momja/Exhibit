@@ -1,7 +1,7 @@
 ---
 id: Exh-numw
-status: closed
-deps: [Exh-imom]
+status: open
+deps: [Exh-pgtb]
 links: []
 created: 2026-07-11T05:02:35Z
 type: task
@@ -9,11 +9,10 @@ priority: 2
 assignee: Max Omdal
 parent: Exh-avau
 ---
-# Static gallery index: browsable grid + tag/collection pages
+# Render the demo with Exhibit's gallery and viewer UI
 
-Emit a static equivalent of the live gallery index -- a browsable grid of artifacts with tag/collection groupings -- linking to each artifact's static page (Exh-imom). No live search (FTS5 is a runtime DB feature not available offline); browsing happens via the index and tag/collection listing pages themselves. Reuse the gallery template logic unblocked by epi-q0u2 rather than duplicating markup.
+Extract only the reusable seams needed from gallery.tmpl, gallerygrid.tmpl and detail.tmpl. Use existing card, widget and viewer styling and the applicable passive behavior. Pass resolved links, widget/document sources and UI capabilities through view models, so the shared partials work for both live routes and static paths. Current gallery card URLs and widget credential refresh are live-specific, and the recipient viewer can still write state. Give static pages explicit inputs and load only controllers that work without an API.
 
-## Acceptance Criteria
+## Acceptance
 
-The static build output includes an index page listing all built artifacts (grid, matching the live gallery's visual style) plus per-tag and per-collection listing pages, all linking to the correct static artifact pages. No broken links between index/listing pages and artifact pages.
-
+Hover, focus, tap and keyboard activation work with real widget cards. The host-owned card link opens the real viewer inside the embed and an accessible Gallery link returns to the gallery. Unavailable controls are absent, and browser checks report no API requests, broken links or script errors on the static path. Existing live gallery and viewer journeys still pass.
