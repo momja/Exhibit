@@ -192,3 +192,22 @@ func TestSessionContentsBoundaries(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, 991, reader.Len(), "only the budget and one overflow byte are read")
 }
+
+// A transcript shows what the person wrote. The selection and resume notices
+// the session appended for the model are its own instructions, and reading
+// them back as the person's words was a leak (Exh-xj41).
+func TestTranscriptUserTextOmitsTheSessionsNotices(t *testing.T) {
+	cases := map[string]string{
+		"Make it blue":                                                   "Make it blue",
+		"Make it blue\n\n" + selectionNotice(1):                          "Make it blue",
+		"Make it blue\n\n" + selectionNotice(3):                          "Make it blue",
+		"Make it blue\n\n" + resumedNotice:                               "Make it blue",
+		"Make it blue\n\n" + selectionNotice(2) + "\n\n" + resumedNotice: "Make it blue",
+		"Quote: (The user selected 1 element) is fine":                   "Quote: (The user selected 1 element) is fine",
+	}
+	for in, want := range cases {
+		if got := withoutHostNotices(in); got != want {
+			t.Errorf("withoutHostNotices(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

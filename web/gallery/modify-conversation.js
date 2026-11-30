@@ -64,6 +64,21 @@ function swapAssistantHTML(bubble, ev) {
 
 // The plain text of one Pi message: `content` is a string, or parts of which
 // only text parts are words (the saved transcript is read the same way).
+// The session appends fixed notes to a prompt for the model (a selection
+// notice, and a resume notice on a continued conversation). A tab that only has
+// the server's echo, such as one watching a live run, shows the person's words
+// without them. The server's transcripts strip the same two notes.
+const HOST_NOTES = [
+  /\n\n\(This conversation is being continued\.[^()]*\)\s*$/,
+  /\n\n\(The user selected \d+ elements? in the artifact preview — read (?:it|them) with get_selection\.\)\s*$/
+];
+
+export function withoutHostNotes(text) {
+  let out = String(text || '');
+  for (const note of HOST_NOTES) out = out.replace(note, '');
+  return out;
+}
+
 export function messageTextOf(message) {
   const content = message?.content;
   if (typeof content === 'string') return content;
@@ -118,7 +133,7 @@ export function createTranscript({ messages }) {
   }
 
   function echoUser(message, displayText) {
-    const text = messageTextOf(message);
+    const text = withoutHostNotes(messageTextOf(message));
     if (!text) return;
     const key = echoKey(message, text);
     if (echoedPrompts.has(key)) return;

@@ -1265,3 +1265,11 @@ test('a request with no rasters sends an empty image list', async () => {
   assert.deepEqual(h.api.promptBodies()[0].images, []);
   h.dispose();
 });
+
+test('a watched echo shows the person’s words without the session’s notes', async () => {
+  const { withoutHostNotes } = await import('./modify-conversation.js');
+  const resume = '(This conversation is being continued. The artifact may have changed since you last read it. Use the freshly prepared get_artifact tool result for this prompt; if none is available, call get_artifact before changing anything.)';
+  assert.equal(withoutHostNotes('Make it blue\n\n' + resume), 'Make it blue');
+  assert.equal(withoutHostNotes('Make it blue\n\n(The user selected 2 elements in the artifact preview — read them with get_selection.)\n\n' + resume), 'Make it blue');
+  assert.equal(withoutHostNotes('Keep (this) as it is'), 'Keep (this) as it is');
+});

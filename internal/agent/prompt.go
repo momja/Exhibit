@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"embed"
+	"regexp"
 	"strings"
 	"text/template"
 
@@ -158,3 +159,16 @@ func selectionNotice(n int) string {
 // It is fixed text, authored here, so it can sit in the user's message like the
 // selection notice does — nothing in it comes from the artifact.
 var resumedNotice = renderPrompt("resumed_notice", nil)
+
+// selectionNoticePattern matches selectionNotice for any count, so the person's
+// own words can be recovered from a prompt that carries one.
+var selectionNoticePattern = regexp.MustCompile(`\n\n\(The user selected \d+ elements? in the artifact preview — read (?:it|them) with get_selection\.\)$`)
+
+// withoutHostNotices returns what the person wrote, without the fixed notes
+// the session appended for the model (the selection notice and the resume
+// notice). They are instructions to the agent, not the person's message, and a
+// transcript that showed them would read as though the person had typed them.
+func withoutHostNotices(text string) string {
+	text = strings.TrimSuffix(text, "\n\n"+resumedNotice)
+	return selectionNoticePattern.ReplaceAllString(text, "")
+}

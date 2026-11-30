@@ -144,7 +144,7 @@ func project(msgs []piMessage) []TranscriptMessage {
 			}
 		case "user":
 			text, images := userContent(m.Content)
-			out = append(out, TranscriptMessage{Role: "user", Text: text, Images: images})
+			out = append(out, TranscriptMessage{Role: "user", Text: withoutHostNotices(text), Images: images})
 		case "assistant":
 			var blocks []piBlock
 			if json.Unmarshal(m.Content, &blocks) != nil {
