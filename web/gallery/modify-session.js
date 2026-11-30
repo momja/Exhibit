@@ -748,7 +748,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const list = find('messages');
     const cards = Array.from(list?.querySelectorAll?.('.agent-questions[data-pending="true"]') || []);
     for (const card of cards) {
-      if (card.parentNode === list && list.lastElementChild !== card) list.appendChild(card);
+      if (card.parentNode !== list || list.lastElementChild === card) continue;
+      // Moving a node takes focus out of it; an answer being typed keeps its
+      // focus and caret.
+      const active = document.activeElement;
+      const inside = active && card.contains?.(active);
+      const start = inside ? active.selectionStart : null;
+      const end = inside ? active.selectionEnd : null;
+      list.appendChild(card);
+      if (inside) {
+        active.focus?.({ preventScroll: true });
+        if (start != null) active.setSelectionRange?.(start, end);
+      }
     }
   }
 

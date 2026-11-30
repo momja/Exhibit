@@ -912,7 +912,7 @@ func (s *Session) Prompt(ctx context.Context, message string, images []ImageCont
 	s.mu.Unlock()
 	// The artifact versions the agent writes while answering this are labelled
 	// with it (api.versionProvenance reads it off the grant).
-	s.grant.SetPrompt(message)
+	s.grant.SetPrompt(withoutHostNotices(message))
 
 	if err := s.writeSelection(selection); err != nil {
 		return err
