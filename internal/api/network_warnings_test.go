@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/momja/Exhibit/internal/connectors"
@@ -89,4 +90,39 @@ func TestAgentNetworkApprovalIsAvailableWithPlatformCredentials(t *testing.T) {
 	assert.NotContains(t, page, `id="key-modal"`)
 	assert.Contains(t, page, `id="agent-network-warnings"`)
 	assert.Contains(t, page, `id="agent-connection-requests"`)
+}
+
+// The two notices a change can need are in the Modify conversation, beside the
+// reply control they belong to (Exh-xj41). What this pins is the wiring: fixed
+// artifact-scoped URLs, so the trigger and the target cannot drift apart, and
+// the save/request events that make either refetch.
+func TestNetworkWarningsAndConnectionRequestsSlotIntoTheModifyConversation(t *testing.T) {
+	r := newResumeRefusalRouter(t) // an owner page with an agent, so Modify renders
+	id := createArtifact(t, r, map[string]any{"title": "Proxy app", "body": `<script>fetch('https://corsproxy.io/', {mode:'no-cors'})</script>`})
+
+	page := getPage(t, r, "/artifacts/"+id)
+
+	assert.Contains(t, page, `id="agent-network-warnings" class="modify-notice-slot"
+             hx-get="/partials/network-warnings?artifact=`+id+`"
+             hx-trigger="load, exhibit:artifact-saved from:body, exhibit:network-warnings-changed from:body"
+             hx-swap="innerHTML" hx-sync="this:replace"`)
+	assert.Contains(t, page, `id="agent-connection-requests" class="modify-notice-slot"
+             hx-get="/partials/agent-connection-requests?artifact=`+id+`"
+             hx-trigger="load, exhibit:artifact-saved from:body, exhibit:connection-requested from:body, exhibit:connections-changed from:body"
+             hx-swap="innerHTML" hx-sync="this:replace"`)
+
+	// Inside the live conversation, after the transcript, so a notice never
+	// covers what is being read and is gone with the view History replaces.
+	assert.Less(t, strings.Index(page, `id="messages"`), strings.Index(page, `id="agent-network-warnings"`))
+	assert.Less(t, strings.Index(page, `id="agent-connection-requests"`), strings.Index(page, `id="history"`))
+	assert.Less(t, strings.Index(page, `id="agent-connection-requests"`), strings.Index(page, `id="modify-reply"`))
+
+	// A recipient gets the artifact, not the owner's conversation.
+	a := store.Artifact{ID: id, OwnerID: defaultOwnerID, Title: "Proxy app"}
+	recipientCreds := testPageCreds
+	recipientCreds.ReadOnly = true
+	recipient, err := renderDetailPage(&a, testRenderURLs("https://render.example.com"), recipientCreds, nil, detailNetworkPolicy{Modify: true})
+	require.NoError(t, err)
+	assert.NotContains(t, recipient, `id="agent-network-warnings"`)
+	assert.NotContains(t, recipient, `id="agent-connection-requests"`)
 }

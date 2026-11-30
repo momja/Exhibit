@@ -1,0 +1,507 @@
+/* Drive the shipped Modify History panel (Exh-xj41) over the small DOM in
+ * testdom.mjs.
+ *
+ * The module under test is the source file, not a built asset: History is a
+ * native ES module and imports the shared modal by relative path, so what runs
+ * here is exactly the file the page loads.
+ *
+ * Two things can go quietly wrong in a panel like this, and both are cheap to
+ * assert at this boundary and expensive to notice by hand: reading can start or
+ * restore something it should only ever look at, and an answer that arrives
+ * after the person moved on can change what they are looking at. So the fake
+ * session records every call, the fake htmx is the only thing that produces
+ * fragments, and several tests hold a request open on purpose.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadPageScript, nativeDialog } from './testdom.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const MODULE = path.join(here, 'modify-history.js');
+const ARTIFACT = 'art-1';
+
+// The two fragments this panel can show, and what the live page calls them.
+const LIST_URL = '/partials/agent-history?artifact=' + ARTIFACT;
+const transcriptUrl = sessionId => '/partials/agent-transcript?artifact=' + ARTIFACT + '&session=' + sessionId;
+
+// htmx as far as the panel is concerned: one request at a time, swapped into
+// #history, with the view element inside it saying what arrived. `fail` answers
+// as a fragment error does — nothing to read — which is what the retry exists
+// for. `hold` leaves a request open so a test can decide when it lands, and
+// finish() releases them in the order they were made.
+function fakeHtmx(page, { fail = false, hold = false } = {}) {
+  const calls = [];
+  const pending = [];
+  const state = { fail };
+  // testdom creates an element for any id a script looks up, so "the fragment
+  // did not arrive" is modelled where a browser models it: the view is absent.
+  const lookup = page.document.getElementById;
+  page.document.getElementById = id => (state.fail && id === 'history-view' ? null : lookup(id));
+  const htmx = {
+    calls,
+    fail(value = true) { state.fail = value; },
+    artifact(value) { state.artifact = value; },
+    finish() { pending.shift()?.(); },
+    async ajax(method, url, options = {}) {
+      calls.push({ method, url, target: options.target, swap: options.swap });
+      if (hold) await new Promise(resolve => pending.push(resolve));
+      if (state.fail) return;
+      const view = page.byId('history-view');
+      const transcript = url.includes('/agent-transcript?');
+      view.dataset.historyView = transcript ? 'transcript' : 'list';
+      view.dataset.historyArtifact = state.artifact || ARTIFACT;
+      if (transcript) view.dataset.historySession = new URL(url, 'http://exhibit.test').searchParams.get('session');
+      else delete view.dataset.historySession;
+    }
+  };
+  return htmx;
+}
+
+// The session is C's module; here it is a recorder, so "reading sent nothing"
+// is a fact a test can state rather than a promise.
+function fakeSession(result = { kind: 'continued' }) {
+  const calls = { resume: [], prepare: 0, submit: 0 };
+  return {
+    calls,
+    async resume(request) {
+      calls.resume.push(request);
+      return typeof result === 'function' ? result(request) : result;
+    },
+    prepare() { calls.prepare++; },
+    async submit() { calls.submit++; return { kind: 'accepted' }; }
+  };
+}
+
+function fakeShell() {
+  const calls = [];
+  return { calls, openConversation(options) { calls.push(options || {}); } };
+}
+
+async function fixture({ htmx = {}, session = fakeSession(), shell = fakeShell() } = {}) {
+  const timers = [];
+  const page = loadPageScript([], {
+    setTimeout: fn => { timers.push(fn); return timers.length; },
+    clearTimeout: () => {},
+    navigator: {},
+    htmx: null
+  });
+  const root = page.byId('modify-mode');
+  const history = page.byId('history');
+  const dialog = nativeDialog(page, page.byId('modify-version-dialog'));
+  const slot = page.byId('modify-version-viewer-slot');
+  slot.children = [];
+  slot.replaceChildren = (...children) => { slot.children = children; };
+
+  const records = fakeHtmx(page, htmx);
+  page.context.htmx = records;
+  page.window.htmx = records;
+
+  const module = await page.loadModule(MODULE);
+  const handle = module.connectModifyHistory({
+    root,
+    artifactId: ARTIFACT,
+    shell,
+    session
+  });
+  return { ...page, root, history, dialog, slot, records, handle, session, shell, timers };
+}
+
+const reading = page => page.root.dataset.modifyReadingHistory === 'true';
+const json = (status, body) => ({ ok: status < 400, status, json: async () => body });
+
+// --- reading the list --------------------------------------------------------
+
+test('History reads the conversations kept with the artifact and nothing else', async () => {
+  const page = await fixture();
+  const attributes = new Map();
+  page.byId('modify-history-open').setAttribute = (name, value) => attributes.set(name, value);
+
+  await page.byId('modify-history-open').click();
+
+  assert.deepEqual(page.records.calls.map(call => [call.method, call.url, call.target, call.swap]), [
+    ['GET', LIST_URL, '#history', 'innerHTML']
+  ]);
+  // The panel is open on the fragment, and the transcript's own view says so.
+  assert.equal(page.root.dataset.modifyHistoryView, 'list');
+  assert.equal(reading(page), true);
+  assert.equal(attributes.get('aria-expanded'), 'true', 'the control says the panel it owns is open');
+  // Opening the surface is a layout move, never preparation: reading a saved
+  // conversation starts no session, sends no prompt and restores nothing.
+  // The call came from another realm, so compare what it says rather than its
+  // prototype.
+  assert.deepEqual(JSON.parse(JSON.stringify(page.shell.calls)), [{ source: 'history' }]);
+  assert.deepEqual(page.session.calls, { resume: [], prepare: 0, submit: 0 });
+  // Focus lands where the new view begins.
+  assert.equal(page.byId('history-view').focused, true);
+});
+
+test('a saved conversation is fetched by artifact and session, read-only', async () => {
+  const page = await fixture();
+
+  await page.handle.showTranscript('sess-1');
+
+  assert.equal(page.records.calls.length, 1);
+  assert.equal(page.records.calls[0].url, transcriptUrl('sess-1'));
+  assert.equal(page.root.dataset.modifyHistoryView, 'transcript');
+  assert.equal(reading(page), true);
+  assert.equal(page.byId('history-view').dataset.historySession, 'sess-1');
+  assert.deepEqual(page.session.calls, { resume: [], prepare: 0, submit: 0 }, 'looking is not continuing');
+  assert.equal(page.byId('history-view').focused, true);
+});
+
+test('History without a session or an htmx never pretends to have read anything', async () => {
+  const page = await fixture();
+  assert.equal(await page.handle.showTranscript(''), false);
+  assert.equal(page.records.calls.length, 0);
+});
+
+test('the list hands back the conversation that was chosen, and the transcript hands back the list', async () => {
+  const page = await fixture();
+  await page.byId('modify-history-open').click();
+
+  // What a history item carries: the conversation it would open.
+  const item = { dataset: { historyTranscript: 'sess-7' } };
+  await page.history.click({ closest: selector => (selector === '[data-history-transcript]' ? item : null) });
+  assert.equal(page.records.calls.at(-1).url, transcriptUrl('sess-7'));
+  assert.equal(page.byId('history-view').dataset.historySession, 'sess-7');
+
+  // And what the transcript's own way back carries.
+  await page.history.click({ closest: selector => (selector === '[data-history-list]' ? {} : null) });
+  assert.equal(page.records.calls.at(-1).url, LIST_URL);
+  assert.equal(page.root.dataset.modifyHistoryView, 'list');
+});
+
+test('a fragment rendered for another artifact is not shown as this one', async () => {
+  const page = await fixture();
+  page.records.artifact('some-other-artifact');
+
+  await page.byId('modify-history-open').click();
+
+  assert.equal(page.byId('modify-history-feedback').hidden, false);
+  assert.equal(reading(page), true, 'the panel says what it is waiting for rather than showing another artifact');
+});
+
+// --- coming back -------------------------------------------------------------
+
+test('closing History hands the live conversation back exactly as it was left', async () => {
+  const page = await fixture();
+  page.byId('modify-request').value = 'rename the heading';
+  page.byId('messages').children = ['a bubble'];
+  page.byId('modify-draft').textContent = 'Waiting for you to confirm.';
+
+  await page.byId('modify-history-open').click();
+  assert.equal(reading(page), true);
+  // Held, not cleared: a draft, a queued request and the transcript are still
+  // there and simply take no input while a saved one is being read.
+  assert.equal(page.byId('modify-current-conversation').inert, true);
+  assert.equal(page.byId('modify-draft').inert, true);
+  assert.equal(page.byId('modify-send').inert, true);
+
+  await page.byId('modify-history-close').click();
+
+  assert.equal(page.root.dataset.modifyHistoryView, 'current');
+  assert.equal(reading(page), false);
+  assert.equal(page.byId('modify-current-conversation').inert, false);
+  assert.equal(page.byId('modify-draft').inert, false);
+  assert.equal(page.byId('modify-send').inert, false);
+  assert.equal(page.byId('modify-request').value, 'rename the heading');
+  assert.deepEqual(page.byId('messages').children, ['a bubble']);
+  assert.equal(page.byId('modify-draft').textContent, 'Waiting for you to confirm.');
+  // Focus goes back to the control that came back.
+  assert.equal(page.byId('modify-history-open').focused, true);
+  // No second request: the list is already in memory for the next look.
+  assert.equal(page.records.calls.length, 1);
+});
+
+test('a pending question brings the current conversation forward without losing the draft', async () => {
+  const page = await fixture();
+  page.byId('modify-request').value = 'make it blue';
+
+  await page.byId('modify-history-open').click();
+  assert.equal(reading(page), true);
+
+  // What the session does when a question arrives (Exh-xj41, package C).
+  page.handle.showCurrent();
+
+  assert.equal(reading(page), false);
+  assert.equal(page.byId('modify-request').value, 'make it blue');
+  assert.equal(page.byId('modify-current-conversation').inert, false);
+});
+
+// --- a fragment that does not arrive -----------------------------------------
+
+test('a fragment that does not arrive says so, and the retry asks for the same one again', async () => {
+  const page = await fixture({ htmx: { fail: true } });
+
+  await page.byId('modify-history-open').click();
+
+  assert.equal(page.byId('modify-history-feedback').hidden, false);
+  assert.equal(page.byId('modify-history-message').textContent, 'Could not load your earlier conversations.');
+  assert.equal(page.byId('modify-history-retry').hidden, false);
+  assert.equal(reading(page), true, 'the panel stays where it was asked to go');
+
+  await page.byId('modify-history-retry').click();
+
+  assert.equal(page.records.calls.length, 2);
+  assert.equal(page.records.calls[1].url, LIST_URL);
+});
+
+test('a saved conversation that does not arrive is retried as that conversation', async () => {
+  const page = await fixture();
+  await page.handle.showTranscript('sess-1');
+  // The next answer is a fragment error rather than a view.
+  page.records.fail();
+  await page.handle.showTranscript('sess-1');
+
+  assert.equal(page.byId('modify-history-feedback').hidden, false);
+  assert.equal(page.byId('modify-history-message').textContent, 'Could not load that conversation.');
+
+  await page.byId('modify-history-retry').click();
+
+  assert.equal(page.records.calls.at(-1).url, transcriptUrl('sess-1'));
+});
+
+// --- continuing a saved conversation -----------------------------------------
+
+// The card as the server renders it: the head it was drawn against, and the two
+// decisions it offers. A test builds it because testdom creates elements on
+// demand and cannot parse the fragment.
+function resumeCard(page, { session = 'sess-1', head = '2', rollback = '2' } = {}) {
+  const card = page.byId('resume-card');
+  card.dataset.headSeq = head;
+  const button = page.byId('resume-continue');
+  button.dataset.resume = session;
+  button.dataset.rollback = rollback;
+  button.disabled = false;
+  const messages = page.byId('history-messages');
+  const target = { closest: selector => (selector === '[data-resume]' ? button : null) };
+  button.closest = selector => (selector === '#resume-card' ? card : null);
+  // What a browser's document knows about the card, so "the buttons are locked"
+  // is a fact rather than something the harness cannot see.
+  page.document.querySelectorAll = selector => (selector === '#resume-card [data-resume]' ? [button] : []);
+  return { card, button, messages, target };
+}
+
+test('Continue delegates to the session with the head the card was shown and the messages on screen', async () => {
+  const page = await fixture();
+  const { card, button, messages, target } = resumeCard(page);
+  await page.handle.showTranscript('sess-1');
+
+  await page.history.click(target);
+
+  assert.equal(page.session.calls.resume.length, 1);
+  const request = page.session.calls.resume[0];
+  assert.equal(request.conversationId, 'sess-1');
+  assert.equal(request.rollbackTo, 2);
+  assert.equal(request.expectedHead, 2, 'the restore is decided against the head the person was shown');
+  assert.equal(request.historyMessages, messages, 'the server-rendered nodes are adopted, not re-fetched');
+  // A continued conversation is the current one again.
+  assert.equal(reading(page), false);
+  assert.equal(page.root.dataset.modifyHistoryView, 'current');
+  assert.equal(button.disabled, false);
+  assert.equal(card.dataset.headSeq, '2');
+});
+
+test('Continue with current version rolls nothing back', async () => {
+  const page = await fixture();
+  const { target } = resumeCard(page, { rollback: '0' });
+  await page.handle.showTranscript('sess-1');
+
+  await page.history.click(target);
+
+  assert.equal(page.session.calls.resume.length, 1);
+  assert.equal(page.session.calls.resume[0].rollbackTo, 0);
+  assert.equal(reading(page), false);
+});
+
+test('a second decision cannot be pressed while the first is unanswered', async () => {
+  let finish;
+  const session = fakeSession(() => new Promise(resolve => { finish = resolve; }));
+  const page = await fixture({ session });
+  const { button, target } = resumeCard(page);
+  await page.handle.showTranscript('sess-1');
+
+  const first = page.history.click(target);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(button.disabled, true, 'nothing else can be pressed until this answer is known');
+  await page.history.click(target);
+  assert.equal(session.calls.resume.length, 1);
+
+  finish({ kind: 'continued' });
+  await first;
+  assert.equal(button.disabled, false);
+});
+
+test('a stale head re-reads the choice against the new one before another restore', async () => {
+  const page = await fixture({ session: fakeSession({ kind: 'stale', message: 'The artifact changed while you were deciding.' }) });
+  const { target } = resumeCard(page);
+  await page.handle.showTranscript('sess-1');
+
+  await page.history.click(target);
+
+  // The same conversation, fetched again: the card must be decided against the
+  // head that is there now.
+  assert.equal(page.records.calls.length, 2);
+  assert.equal(page.records.calls[1].url, transcriptUrl('sess-1'));
+  assert.equal(page.byId('resume-status').textContent, 'The artifact changed while you were deciding.');
+  assert.equal(reading(page), true, 'History stays open on the choice');
+});
+
+test('an uncertain restore checks the artifact again and is never retried', async () => {
+  const page = await fixture({ session: fakeSession({ kind: 'uncertain' }) });
+  const { target } = resumeCard(page);
+  await page.handle.showTranscript('sess-1');
+
+  await page.history.click(target);
+
+  assert.equal(page.session.calls.resume.length, 1, 'no automatic second restore');
+  assert.equal(page.records.calls.length, 2, 'the head is read again before anything else is offered');
+  assert.equal(page.records.calls[1].url, transcriptUrl('sess-1'));
+  assert.match(page.byId('resume-status').textContent, /may not have completed/);
+});
+
+test('a refusal keeps History open and says why, with the choice still usable', async () => {
+  const page = await fixture({ session: fakeSession({ kind: 'rejected', message: 'Set up your API key in Settings first.' }) });
+  const { button, target } = resumeCard(page);
+  await page.handle.showTranscript('sess-1');
+
+  await page.history.click(target);
+
+  assert.equal(page.byId('resume-status').textContent, 'Set up your API key in Settings first.');
+  assert.equal(reading(page), true);
+  assert.equal(button.disabled, false);
+  assert.equal(page.records.calls.length, 1, 'a refusal changes nothing, so nothing is re-read');
+});
+
+test('a session that throws is treated as an answer that was lost', async () => {
+  const page = await fixture({
+    session: { calls: { resume: [], prepare: 0, submit: 0 }, async resume() { throw new Error('connection lost'); } }
+  });
+  const { target } = resumeCard(page);
+  await page.handle.showTranscript('sess-1');
+
+  await page.history.click(target);
+
+  assert.equal(page.records.calls.length, 2, 'where the artifact is gets checked again');
+  assert.match(page.byId('resume-status').textContent, /may not have completed/);
+});
+
+test('a conversation this page cannot continue says so instead of guessing', async () => {
+  const page = await fixture({ session: { calls: {} } });
+  const { target } = resumeCard(page);
+  await page.handle.showTranscript('sess-1');
+
+  await page.history.click(target);
+
+  assert.equal(page.byId('resume-status').textContent, 'This conversation cannot be continued on this page.');
+  assert.equal(reading(page), true);
+});
+
+// --- late answers ------------------------------------------------------------
+
+test('an answer that lands after History closed changes nothing', async () => {
+  const page = await fixture({ htmx: { hold: true } });
+  const opened = page.byId('modify-history-open').click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(reading(page), true);
+
+  page.handle.showCurrent();
+  assert.equal(reading(page), false);
+
+  page.records.finish();
+  await opened;
+
+  assert.equal(reading(page), false, 'a late swap cannot reopen the panel');
+  assert.equal(page.root.dataset.modifyHistoryView, 'current');
+});
+
+test('a slow answer for an abandoned view cannot replace the one being read', async () => {
+  const page = await fixture({ htmx: { hold: true } });
+  const abandoned = page.handle.showTranscript('sess-old');
+  await new Promise(resolve => setTimeout(resolve, 0));
+
+  // The person moved on before the first answer landed.
+  const current = page.handle.showTranscript('sess-new');
+  page.records.finish();
+  await abandoned;
+  page.records.finish();
+  await current;
+
+  assert.equal(page.byId('history-view').dataset.historySession, 'sess-new');
+  assert.equal(page.root.dataset.modifyHistoryView, 'transcript');
+});
+
+// --- looking at an earlier version -------------------------------------------
+
+test('Preview vN opens the page modal, and closing it goes back to Preview', async () => {
+  const page = await fixture();
+  await page.handle.showTranscript('sess-1');
+  const preview = page.byId('resume-preview');
+  const target = { closest: selector => (selector === '[data-history-preview]' ? preview : null) };
+
+  await page.history.click(target);
+
+  assert.equal(page.dialog.open, true);
+  assert.equal(reading(page), true, 'looking at a version does not leave the conversation being read');
+
+  page.slot.children = ['a version frame'];
+  const close = { closest: selector => (selector === '[data-action="close-version-viewer"]' ? {} : null) };
+  await page.slot.dispatchEvent({ type: 'click', target: close });
+  page.dialog.dispatchEvent({ type: 'modal:closed' });
+
+  assert.equal(page.dialog.open, false, 'closing discards the preview');
+  assert.deepEqual(page.slot.children, [], 'and its frame with it');
+});
+
+test('a late version swap cannot leave a frame running behind a closed modal', async () => {
+  const page = await fixture();
+
+  page.slot.children = ['a version frame'];
+  await page.slot.dispatchEvent({ type: 'htmx:after:swap', target: page.slot });
+
+  assert.deepEqual(page.slot.children, [], 'nothing was being looked at, so nothing stays loaded');
+});
+
+// --- copy --------------------------------------------------------------------
+
+test('Copy on a saved message copies its Markdown source', async () => {
+  const page = await fixture();
+  const copied = [];
+  page.context.navigator.clipboard = { writeText: async text => copied.push(text) };
+  const source = { dataset: { messageSource: '## Heading\n\nSome **text**.' } };
+  const content = { textContent: 'Heading Some text.', querySelector: selector => (selector === '[data-message-source]' ? source : null) };
+  const status = { textContent: '' };
+  const message = {
+    querySelector: selector => (selector === '[data-message-content]' ? content
+      : selector === '.message-action-status' ? status : null)
+  };
+  const button = {
+    dataset: { messageAction: 'copy' },
+    closest: selector => (selector === '.agent-message' ? message : null)
+  };
+
+  await page.history.click({ closest: selector => (selector === '[data-message-action]' ? button : null) });
+
+  assert.deepEqual(copied, ['## Heading\n\nSome **text**.'], 'the source is copied, not the rendered text');
+  assert.equal(status.textContent, 'Copied');
+});
+
+// --- disposal ----------------------------------------------------------------
+
+test('dispose takes the panel apart and leaves the conversation usable', async () => {
+  const page = await fixture();
+  await page.byId('modify-history-open').click();
+  assert.equal(reading(page), true);
+
+  page.handle.dispose();
+
+  assert.equal(reading(page), false);
+  assert.equal(page.root.dataset.modifyHistoryView, undefined);
+  assert.equal(page.byId('modify-current-conversation').inert, false);
+  assert.equal(page.byId('history').listenerCount('click'), 0);
+  assert.equal(page.byId('modify-history-open').listenerCount('click'), 0);
+  // A disposed panel does not open a modal for a stale click either.
+  assert.equal(await page.handle.showTranscript('sess-1'), false);
+});

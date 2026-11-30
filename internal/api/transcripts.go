@@ -10,10 +10,10 @@ import (
 )
 
 // Agent conversations kept with an artifact (av-y7td), read two ways: as JSON
-// for a client, and as the two fragments the chat page swaps into its history
-// pane. Both are built from the same store reads and the same projection
-// (agent.Messages), so what the page shows and what the API returns cannot
-// disagree about what was said.
+// for a client, and as the two fragments Modify's History panel swaps into
+// #history (Exh-xj41). Both are built from the same store reads and the same
+// projection (agent.Messages), so what the page shows and what the API returns
+// cannot disagree about what was said.
 //
 // What leaves the server is the projection and never the stored file. The file
 // is Pi's: it holds the system prompt, every tool result in full, and the model
@@ -141,8 +141,8 @@ type agentTranscriptData struct {
 	AgentEnabled bool
 }
 
-// agentHistoryPartial lists the conversations kept with an artifact, for the
-// chat page's history pane. Like the other fragments it renders the template
+// agentHistoryPartial lists the conversations kept with an artifact, newest
+// first, for the History panel. Like the other fragments it renders the template
 // partial the page would have, owner-scoped through the same store reads as the
 // JSON route; an artifact that is not the owner's is the 404 a missing one is.
 func (ro *Router) agentHistoryPartial(w http.ResponseWriter, r *http.Request) {
@@ -168,7 +168,9 @@ func (ro *Router) agentHistoryPartial(w http.ResponseWriter, r *http.Request) {
 	ro.writeFragment(w, r, "agentHistory", data)
 }
 
-// agentTranscriptPartial shows one stored conversation read-only.
+// agentTranscriptPartial shows one stored conversation read-only: the same
+// bubbles the live transcript draws, plus the card that decides how it
+// continues (agent-conversation.tmpl).
 func (ro *Router) agentTranscriptPartial(w http.ResponseWriter, r *http.Request) {
 	ownerID := ownerIDFromCtx(r.Context())
 	q := r.URL.Query()
