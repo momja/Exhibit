@@ -343,6 +343,26 @@ test("a rejected send keeps the draft and says why", async () => {
   assert.equal(f.status.textContent, "Could not start the agent.");
 });
 
+// New's build hand-off submits the brief it restored on the artifact page's
+// behalf (Exh-xj41), so the send has to answer with the admission decision and
+// not only act on it.
+test("sendDraft answers with the admission decision", async () => {
+  const f = await fixture();
+  await f.cue("Build a session timer");
+  f.setSubmit(async () => ({ kind: "queued" }));
+  assert.equal((await f.composer.sendDraft()).kind, "queued");
+
+  await f.cue("And a break timer");
+  f.setSubmit(async () => ({ kind: "rejected", message: "No API key is set up yet." }));
+  const refused = await f.composer.sendDraft();
+  assert.equal(refused.kind, "rejected");
+  assert.equal(refused.message, "No API key is set up yet.");
+  assert.equal(f.request.value, "And a break timer", "a refusal leaves the words where they were");
+
+  await f.cue("");
+  assert.equal((await f.composer.sendDraft()).kind, "skipped", "an empty field has nothing to admit");
+});
+
 test("a held send is recoverable: the words stay", async () => {
   const f = await fixture();
   f.setMarks({ marks: [mark("m1", 1)] });

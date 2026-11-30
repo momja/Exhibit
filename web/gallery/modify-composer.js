@@ -178,10 +178,13 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   // --------------------------------------------------------------- sending
 
+  // The answer is the admission decision, which every caller but Send itself
+  // ignores. New's build hand-off is that caller: it submits the brief once and
+  // has to know whether it was accepted, queued, held or refused (modify-build.js).
   async function sendDraft() {
     if (!sendable()) {
       paint();
-      return;
+      return { kind: 'skipped', message: 'There is nothing to send yet.' };
     }
     cancelSendWindow('');
     // Freeze first, while the words are still where the person said them.
@@ -196,7 +199,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     } catch {
       result = { kind: 'rejected', message: 'Could not send — try again.' };
     }
-    if (disposed) return;
+    if (disposed) return { kind: 'rejected', message: 'Could not send — try again.' };
     sending = false;
     if (result?.kind === 'accepted') {
       clearAccepted(submitted);
@@ -216,6 +219,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
         : 'Could not send — try again.');
     }
     paint();
+    return result;
   }
 
   // Clear only what the send carried away: text that is still exactly what was
@@ -576,5 +580,5 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     caption?.root.remove?.();
   }
 
-  return { setLayout, setMarks, setRun, restoreDraft, dispose };
+  return { setLayout, setMarks, setRun, restoreDraft, sendDraft, dispose };
 }
