@@ -1,6 +1,8 @@
-// Message actions share one delegated listener, including history swapped by
-// htmx and messages moved into the live chat when a conversation is continued.
-// Add a handler here and a data-message-action button in agentMessage to extend.
+// Message actions share one delegated listener on the document, so a message
+// counts wherever it is: streamed into Modify's conversation, swapped into
+// History by htmx, or seeded into the live transcript when a conversation is
+// continued (Exh-xj41). Add a handler here and a data-message-action button in
+// agentMessage to extend.
 const actions = {
   copy: {
     failureMessage: 'Could not copy. Select the text and copy manually.',
@@ -36,8 +38,8 @@ const actions = {
 };
 
 const statusTimers = new WeakMap();
-document.getElementById('pane-chat').addEventListener('click', async event => {
-  const button = event.target.closest('[data-message-action]');
+document.addEventListener('click', async event => {
+  const button = event.target?.closest?.('[data-message-action]');
   if (!button || button.disabled) return;
   if (!Object.hasOwn(actions, button.dataset.messageAction)) return;
   const action = actions[button.dataset.messageAction];

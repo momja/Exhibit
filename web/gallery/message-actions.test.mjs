@@ -19,7 +19,7 @@ async function fixture(clipboard) {
   const icon = { closest: () => button };
   await page.loadModule(script);
   return { ...page, content, status, button, icon, timers,
-    click: () => page.byId('pane-chat').click(icon) };
+    click: () => page.document.dispatchEvent({ type: 'click', target: icon }) };
 }
 
 test('copies only the selected message text, preserving whitespace and literal markup', async () => {

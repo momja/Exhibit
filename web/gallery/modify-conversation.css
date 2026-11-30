@@ -199,9 +199,6 @@
 	#modify-queue{padding:var(--space-3) var(--space-5)}
 }
 
-/* The agent workspace's copy action needs its own script, which this page does
-   not load; a message here is selectable text instead. */
-#modify-conversation #messages .message-actions{display:none}
 
 /* A conversation with nothing in it yet says what will appear there. */
 #modify-conversation #messages:empty::before{content:"Changes you send appear here, with what Exhibit did about each one.";display:block;margin:var(--space-6) auto;max-width:28ch;text-align:center;color:var(--color-muted);font-size:var(--text-helper);line-height:var(--line-helper)}
@@ -377,11 +374,10 @@
 #modify-conversation #history .tool-chip.done{color:var(--color-success);border-color:var(--color-success-tint-border);background:var(--color-success-tint)}
 #modify-conversation #history .tool-chip.fail{color:var(--color-danger-ink);border-color:var(--color-danger-tint-border);background:var(--color-danger-soft)}
 
-/* Copy, on a saved message only: the panel's own module handles the one action
- * the fragment carries, and the live transcript stays selectable text (its rows
- * are drawn while a turn runs and would offer a copy of half an answer). */
-#modify-conversation #history .message-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-1);margin-top:var(--space-1)}
-#modify-conversation #history .message-action{
+/* Copy on every assistant message, live or saved (message-actions.js): a copy
+ * taken while a reply streams reads what is there at that moment. */
+#modify-conversation :is(#messages,#history) .message-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-1);margin-top:var(--space-1)}
+#modify-conversation :is(#messages,#history) .message-action{
 	position:relative;
 	display:inline-flex;
 	align-items:center;
@@ -397,14 +393,14 @@
 	font-size:var(--text-helper);
 	cursor:pointer;
 }
-@media(hover:hover){#modify-conversation #history .message-action:hover{background:var(--color-ground);color:var(--color-ink)}}
-#modify-conversation #history .message-action:focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
-#modify-conversation #history .message-action i{font-size:1rem}
-#modify-conversation #history .message-action-label{position:absolute;bottom:calc(100% + 4px);left:0;z-index:1;padding:var(--space-1) var(--space-3);border-radius:var(--radius-sm);background:var(--color-ink);color:var(--color-panel);white-space:nowrap;pointer-events:none;display:none}
-@media(hover:hover){#modify-conversation #history .message-action:hover .message-action-label{display:block}}
-#modify-conversation #history .message-action:focus-visible .message-action-label{display:block}
-#modify-conversation #history .message-action-status{font-size:var(--text-helper);color:var(--color-muted);padding:0 var(--space-1)}
-@media(pointer:coarse){#modify-conversation #history .message-action{min-width:44px;min-height:44px}}
+@media(hover:hover){#modify-conversation :is(#messages,#history) .message-action:hover{background:var(--color-ground);color:var(--color-ink)}}
+#modify-conversation :is(#messages,#history) .message-action:focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
+#modify-conversation :is(#messages,#history) .message-action i{font-size:1rem}
+#modify-conversation :is(#messages,#history) .message-action-label{position:absolute;bottom:calc(100% + 4px);left:0;z-index:1;padding:var(--space-1) var(--space-3);border-radius:var(--radius-sm);background:var(--color-ink);color:var(--color-panel);white-space:nowrap;pointer-events:none;display:none}
+@media(hover:hover){#modify-conversation :is(#messages,#history) .message-action:hover .message-action-label{display:block}}
+#modify-conversation :is(#messages,#history) .message-action:focus-visible .message-action-label{display:block}
+#modify-conversation :is(#messages,#history) .message-action-status{font-size:var(--text-helper);color:var(--color-muted);padding:0 var(--space-1)}
+@media(pointer:coarse){#modify-conversation :is(#messages,#history) .message-action{min-width:44px;min-height:44px}}
 
 /* Continuing a saved conversation: the card is the one place the artifact's code
  * and saved data can be put back, so it sits at the end of what is being read —

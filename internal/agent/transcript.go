@@ -204,7 +204,7 @@ func userContent(raw json.RawMessage) (string, int) {
 }
 
 // toolLabel says what a tool call did, in the words the live chat uses for it
-// (web/gallery/agent.js toolLabel). Arguments are read for a title or a key and
+// (web/gallery/modify-conversation.js toolStatusLabel). Arguments are read for a title or a key and
 // nothing else: the rest of a call — an artifact's whole source, say — is not
 // something to publish to read a conversation.
 func toolLabel(name string, args map[string]any) string {

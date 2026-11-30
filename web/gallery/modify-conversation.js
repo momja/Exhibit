@@ -11,7 +11,7 @@
  * stable classes.
  *
  * Assistant text is only ever the authenticated server's `exhibitMessageHTML`,
- * handed to htmx exactly as the chat page does (web/gallery/agent.js). Every
+ * handed to htmx, so the server's renderer is the only one. Every
  * other string here — prompts, tool labels, notices — reaches the DOM through
  * textContent, so neither model output nor artifact data can become markup.
  */
@@ -63,7 +63,7 @@ function swapAssistantHTML(bubble, ev) {
 }
 
 // The plain text of one Pi message: `content` is a string, or parts of which
-// only text parts are words (web/gallery/agent.js reads it the same way).
+// only text parts are words (the saved transcript is read the same way).
 export function messageTextOf(message) {
   const content = message?.content;
   if (typeof content === 'string') return content;

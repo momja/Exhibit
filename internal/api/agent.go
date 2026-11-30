@@ -414,7 +414,7 @@ func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {
 // The alternative shape — answer 204 unconditionally and close only what the
 // caller owns — is equally silent about whose session exists, but it would give
 // this route a refusal rule of its own; one rule for all four is worth more than
-// an idempotent DELETE to a caller (`resetSession` in agent.js) that discards
+// an idempotent DELETE to a caller (the Modify session's release on page exit) that discards
 // the status either way.
 func (ro *Router) closeAgentSession(w http.ResponseWriter, r *http.Request) {
 	s := ro.agentSession(w, r)

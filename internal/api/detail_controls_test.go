@@ -184,8 +184,8 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 	// The page loads what the conversation needs, and only on this page.
 	assert.Contains(t, page, `<link rel="stylesheet" href="`+assetURL("gallery/modify-shell.css")+`">`)
 	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/agent-questions.js")+`"></script>`)
-	assert.NotContains(t, page, assetURL("gallery/message-actions.js"),
-		"message-actions.js binds to the agent page's #pane-chat at load; it cannot run here")
+	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/message-actions.js")+`"></script>`,
+		"Copy on a conversation message, live or saved, is message-actions.js's delegated listener")
 
 	// The root wraps the bar, the stage and the notices, and the conversation is
 	// inside it. That is what lets one controller own intent and layout together.

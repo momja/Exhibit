@@ -326,12 +326,10 @@ let geolocationApproved = {{if .Capability.GeolocationApproved}}true{{else}}fals
      everything by id inside #share-panel and tolerates the panel's absence, so
      the guard is a courtesy rather than the control. */}}
 {{if .Share}}<script type="module" src="{{asset "gallery/share.js"}}"></script>{{end}}
-{{/* The question cards live in the conversation now, so the module that
-     fetches and submits them loads here too (Exh-64uv). message-actions.js is
-     not loaded yet: it still binds to the agent workspace's #pane-chat at
-     load, and that page is gone (Exh-xj41). Rebinding it to the conversation's
-     #messages is package B's, with the history panel's Copy row. */}}
+{{/* The question cards and the messages' Copy action live in the conversation
+     now, so the modules for both load here (Exh-64uv, Exh-xj41). */}}
 {{if .ModifyChrome}}<script type="module" src="{{asset "gallery/agent-questions.js"}}"></script>
+<script type="module" src="{{asset "gallery/message-actions.js"}}"></script>
 <script type="module" src="{{asset "gallery/modify-mode.js"}}"></script>{{end}}
 </body>
 </html>{{end}}

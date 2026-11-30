@@ -464,30 +464,6 @@ test('a late version swap cannot leave a frame running behind a closed modal', a
   assert.deepEqual(page.slot.children, [], 'nothing was being looked at, so nothing stays loaded');
 });
 
-// --- copy --------------------------------------------------------------------
-
-test('Copy on a saved message copies its Markdown source', async () => {
-  const page = await fixture();
-  const copied = [];
-  page.context.navigator.clipboard = { writeText: async text => copied.push(text) };
-  const source = { dataset: { messageSource: '## Heading\n\nSome **text**.' } };
-  const content = { textContent: 'Heading Some text.', querySelector: selector => (selector === '[data-message-source]' ? source : null) };
-  const status = { textContent: '' };
-  const message = {
-    querySelector: selector => (selector === '[data-message-content]' ? content
-      : selector === '.message-action-status' ? status : null)
-  };
-  const button = {
-    dataset: { messageAction: 'copy' },
-    closest: selector => (selector === '.agent-message' ? message : null)
-  };
-
-  await page.history.click({ closest: selector => (selector === '[data-message-action]' ? button : null) });
-
-  assert.deepEqual(copied, ['## Heading\n\nSome **text**.'], 'the source is copied, not the rendered text');
-  assert.equal(status.textContent, 'Copied');
-});
-
 // --- disposal ----------------------------------------------------------------
 
 test('dispose takes the panel apart and leaves the conversation usable', async () => {

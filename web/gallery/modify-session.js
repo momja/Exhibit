@@ -10,9 +10,9 @@
  * stream, a Stop, a POST whose answer was lost, a prompt this page did not send
  * — holds the slot for the person (design §0.1, §2).
  *
- * The stream is the existing agent session SSE, consumed exactly as
- * web/gallery/agent.js consumes it: a single-use ticket per connection, a fresh
- * ticket per reconnect, exponential backoff. Nothing here needs new events.
+ * The stream is the existing agent session SSE: a single-use ticket per
+ * connection, a fresh ticket per reconnect, exponential backoff. Nothing here
+ * needs new events.
  *
  * Two shapes leave this module:
  *   onRun({phase, sessionId, queued, pending, stageLabel?})   — A's run state

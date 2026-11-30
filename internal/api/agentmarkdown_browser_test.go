@@ -126,6 +126,7 @@ func TestModifyMarkdownBrowser(t *testing.T) {
 	const messages = `#modify-conversation #messages`
 	run(chromedp.EmulateViewport(1366, 900), chromedp.Navigate(srv.URL+"/artifacts/"+id+"?modify=1"),
 		chromedp.Poll[chromedp.Void](`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`),
+		chromedp.Evaluate[chromedp.Void](`Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: async text => {window.copied = text}}})`),
 		chromedp.Evaluate[chromedp.Void](`(() => {
 			const field = document.querySelector('#modify-request');
 			field.value = 'Show **Markdown** and <b>HTML</b> examples.';
@@ -146,6 +147,9 @@ func TestModifyMarkdownBrowser(t *testing.T) {
 	events <- markdownWireEvent("text_end", markdownBrowserOverview, 0)
 	run(chromedp.Poll[chromedp.Void](`document.querySelector('` + messages + ` pre code')?.textContent.includes('localStorage')`))
 	check(`document.querySelectorAll('` + messages + ` input[type=checkbox]').length === 2 && document.querySelector('` + messages + ` input[type=checkbox]').disabled`)
+	// Copy on a live message takes its Markdown source, not the rendered text.
+	run(chromedp.Click(chromedp.CSS(messages+` [data-message-action=copy]`)), chromedp.Poll[chromedp.Void](`window.copied != null`))
+	check(fmt.Sprintf(`window.copied === %q`, markdownBrowserOverview))
 	check(`Array.from(document.querySelectorAll('` + messages + ` .modify-message-user')).some(m => m.textContent === 'Show **Markdown** and <b>HTML</b> examples.') && !document.querySelector('` + messages + ` .modify-message-user b')`)
 	run(chromedp.EmulateViewport(390, 844))
 	check(`document.documentElement.scrollWidth <= innerWidth`)

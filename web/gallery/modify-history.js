@@ -35,9 +35,6 @@ const HISTORY_LIST_PATH = '/partials/agent-history?artifact=';
 const TRANSCRIPT_PATH = '/partials/agent-transcript?artifact=';
 const VIEW_SELECTOR = 'history-view';
 const HISTORY_TARGET = '#history';
-const COPY_COPIED = 'Copied';
-const COPY_FAILED = 'Could not copy. Select the text and copy manually.';
-const COPY_STATUS_MS = 2000;
 
 export function connectModifyHistory({ root, artifactId, shell = null, session = null }) {
   const byId = id => document.getElementById(id);
@@ -57,7 +54,6 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   const versionModal = elements.dialog ? modalFor(elements.dialog) : null;
   const state = { view: 'current', session: null, last: null, request: 0, busy: false, disposed: false };
   const listeners = [];
-  const timers = new Set();
 
   function listen(target, type, handler, options) {
     if (!target?.addEventListener) return;
@@ -303,51 +299,6 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     return Boolean(elements.dialog?.open);
   }
 
-  // ---------------------------------------------------------------- copy
-  //
-  // A saved conversation is text a person may want: its assistant messages carry
-  // the Copy row the shared template draws, and the Markdown source is on the
-  // same node. The workspace's message-actions.js binds to that page's #pane-chat
-  // and never runs here, so this panel handles the one action its own fragment
-  // carries. (If a single root-agnostic binding replaces it later, delete this.)
-
-  async function copyMessage(button) {
-    const message = button.closest?.('.agent-message');
-    const content = message?.querySelector?.('[data-message-content]');
-    const status = message?.querySelector?.('.message-action-status');
-    const text = content?.querySelector?.('[data-message-source]')?.dataset?.messageSource ?? content?.textContent ?? '';
-    try {
-      await writeClipboard(text);
-    } catch {
-      if (status) status.textContent = COPY_FAILED;
-      return;
-    }
-    if (!status) return;
-    status.textContent = COPY_COPIED;
-    const timer = setTimeout(() => {
-      timers.delete(timer);
-      if (status.textContent === COPY_COPIED) status.textContent = '';
-    }, COPY_STATUS_MS);
-    timers.add(timer);
-  }
-
-  async function writeClipboard(text) {
-    if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text);
-    // Self-hosted HTTP origins may lack the secure-context Clipboard API.
-    const field = document.createElement('textarea');
-    field.value = text;
-    field.setAttribute('readonly', '');
-    field.style.position = 'fixed';
-    field.style.opacity = '0';
-    document.body.appendChild(field);
-    try {
-      field.select();
-      if (!document.execCommand('copy')) throw new Error('Copy unavailable');
-    } finally {
-      field.remove();
-    }
-  }
-
   // ------------------------------------------------------------------ views
 
   function showCurrent({ focus: restoreFocus = false } = {}) {
@@ -396,8 +347,6 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
       openVersionPreview(target.closest('[data-history-preview]'));
       return;
     }
-    const copy = target?.closest?.('[data-message-action]');
-    if (copy) await copyMessage(copy);
   });
 
   listen(elements.slot, 'click', event => {
@@ -432,8 +381,6 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     state.disposed = true;
     for (const off of listeners) off();
     listeners.length = 0;
-    for (const timer of timers) clearTimeout(timer);
-    timers.clear();
     closeVersionPreview();
     clearVersionPreview();
     if (root?.dataset) {
