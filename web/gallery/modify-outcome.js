@@ -17,7 +17,7 @@ import { apiFetch } from './api-module.js';
  * The shell (package A) owns the markup and calls:
  *
  *   connectModifyOutcome({root, frame, artifactId, marks, openConversation})
- *     -> {beforeSend, setRun, showResult, dispose}
+ *     -> {beforeSend, setRun, showResult, refreshExternalChange, dispose}
  *
  * Hooks this module drives. Each may be absent while the shell is integrated;
  * anything missing is tolerated rather than thrown over, because the notice is
@@ -223,6 +223,18 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     // Not marking, or no adapter on this page to do it: leave the person the
     // action rather than claiming the frame caught up.
     offerLoadUpdate();
+  }
+
+  // A change this page did not send: a version History restored, or a save
+  // observed while watching somebody else's run (Exh-xj41). It catches the frame
+  // up by the same policy a save follows and takes away any Undo offer, because
+  // the head Undo was checked against is no longer the head. It says nothing
+  // about a turn: attributing an observed save to this page is exactly what the
+  // run accounting must not do.
+  async function refreshExternalChange() {
+    undoOffer = null;
+    showWhen(undoButton, false);
+    await catchUpWithSavedChange();
   }
 
   // --- reads ---------------------------------------------------------------
@@ -581,5 +593,5 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     if (undoDialog?.open) undoModal?.close();
   }
 
-  return { beforeSend, setRun, showResult, dispose };
+  return { beforeSend, setRun, showResult, refreshExternalChange, dispose };
 }

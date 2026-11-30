@@ -72,7 +72,7 @@ export function messageTextOf(message) {
 }
 
 const NO_TRANSCRIPT = {
-  renderEvent() {}, addNotice() {}, addError() {}, clear() {},
+  renderEvent() {}, addNotice() {}, addError() {}, clear() {}, seed() {},
   anchor: () => null, dispose() {}
 };
 
@@ -238,11 +238,29 @@ export function createTranscript({ messages }) {
     anchor = null;
   }
 
+  // Continuing a kept conversation starts from the messages the server already
+  // rendered for History. They are the authenticated render of what was
+  // persisted — escaped and sanitised there — so the transcript clones them
+  // rather than rebuilding bubbles from strings this module was handed.
+  function seed(container) {
+    const nodes = container?.children ? [...container.children] : [];
+    sealAssistant();
+    for (const node of nodes) {
+      const clone = node.cloneNode?.(true);
+      if (!clone) continue;
+      shells.add(clone);
+      anchor = clone.id || anchor;
+      messages.appendChild(clone);
+    }
+    messages.scrollTop = messages.scrollHeight;
+  }
+
   return {
     renderEvent,
     addNotice: text => append('notice', text),
     addError: text => append('error', text),
     clear,
+    seed,
     anchor: () => anchor,
     dispose() { shells.clear(); toolRows.clear(); echoedPrompts.clear(); }
   };
