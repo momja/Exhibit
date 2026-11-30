@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/momja/Exhibit/internal/agent"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -69,7 +70,8 @@ func TestNewPageCarriesTheAgentBriefForm(t *testing.T) {
 	r := newTestRouter(t)
 	page := getPage(t, r, "/new")
 
-	assert.Contains(t, page, `<form class="card ingest-panel" id="agent-panel" novalidate>`)
+	assert.Contains(t, page, `<form class="card ingest-panel" id="agent-panel" novalidate`,
+		"the brief is a form; which server this is rides on the same element")
 	assert.Contains(t, page, `<input class="field" type="text" id="agent-title" name="title"`)
 	assert.Contains(t, page, `<textarea id="agent-description" name="description" required`)
 	assert.Contains(t, page, `<button class="btn" type="submit"><i class="ph ph-robot" aria-hidden="true"></i> Start building</button>`)
@@ -128,17 +130,21 @@ func TestNewPageCreatesAPlaceholderArtifactBeforeHandingOff(t *testing.T) {
 
 // Building is the one route a server without an agent cannot offer, and a
 // disabled control that says nothing reads as a broken page: the page's view
-// marks the server on the form and the script explains it there. Paste and URL
-// stay usable either way.
+// records which server this is on the form, and new.js turns Build off and
+// explains it there. Paste HTML and page URLs stay usable either way.
 func TestNewPageGatesBuildOnAgentAvailability(t *testing.T) {
-	r := newTestRouter(t)
-	page := getPage(t, r, "/new")
-	newJS := galleryAsset(t, r, "/assets/gallery/new.js")
-
+	// newTestRouter is an instance with no agent at all: cfg.Agent is nil.
+	plain := newTestRouter(t)
+	page := getPage(t, plain, "/new")
+	assert.Contains(t, page, `<form class="card ingest-panel" id="agent-panel" novalidate data-agent-available="false">`,
+		"a server with no agent says so, rather than offering a Build that would be refused")
 	assert.Contains(t, page, `id="agent-status" role="status" aria-live="polite" aria-atomic="true"`)
-	assert.Contains(t, newJS, `if (panel.dataset.agentAvailable !== 'false') return;`)
-	assert.Contains(t, newJS, `Building with the agent is not available on this server.`)
-	assert.Contains(t, newJS, `if (field.type === 'submit') { field.disabled = true; field.setAttribute('aria-disabled', 'true'); }`)
+
+	// Anything but "false" is an agent-capable server, so one with an agent says
+	// nothing at all rather than saying "true".
+	running := newTestRouter(t)
+	running.cfg.Agent = &agent.Manager{}
+	assert.NotContains(t, getPage(t, running, "/new"), "data-agent-available")
 }
 
 // A definite refusal is not a reason to lose the brief, and an ambiguous one is

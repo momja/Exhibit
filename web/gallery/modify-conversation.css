@@ -257,6 +257,20 @@
    and comes back with it. */
 #modify-mode[data-modify-reading-history="true"] #modify-queue-row{display:none}
 
+/* --- reading with no agent behind the page (Exh-xj41) -----------------------
+ * An explicit conversation or live link on an instance with no agent gets the
+ * transcript and nothing that would send: the reply form, the composer's field
+ * and Send, and Stop would each answer a request the server has no process to
+ * run.
+ *
+ * The root says which page this is (data-modify-history). It is a property of
+ * the render rather than of a view — there is no conversation to switch back to
+ * — so the rule does not wait for data-modify-reading-history. modify-services.js
+ * refuses a send on the same attribute, because a hidden control is not a guard.
+ */
+#modify-mode[data-modify-history="true"] .modify-conversation-foot,
+#modify-mode[data-modify-history="true"] #modify-pill .modify-field{display:none}
+
 #modify-conversation #history{
 	display:flex;
 	flex-direction:column;

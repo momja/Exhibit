@@ -204,12 +204,22 @@ function buildStorageWorks() {
   }
 }
 
+// A brief that is on its way, or one that has nowhere to go, is locked — but not
+// the same way. While the create is in flight the fields are disabled. Once the
+// artifact exists and the hand-off did not land, the brief on screen is the thing
+// to copy, and a disabled field cannot be selected or copied in some browsers: so
+// the fields there are read-only instead (Exh-xj41).
 function lockBuild(pending) {
   buildPending = pending;
   const panel = document.getElementById('agent-panel');
   panel.setAttribute('aria-busy', String(pending));
-  for (const field of panel.querySelectorAll('.ingest-field input,.ingest-field textarea,.ingest-foot button')) {
-    field.disabled = pending || Boolean(createdArtifactId) || (field.type === 'submit' && !buildAvailable);
+  const created = Boolean(createdArtifactId);
+  for (const field of panel.querySelectorAll('.ingest-field input,.ingest-field textarea')) {
+    field.disabled = pending;
+    field.readOnly = created;
+  }
+  for (const button of panel.querySelectorAll('.ingest-foot button')) {
+    button.disabled = pending || created || (button.type === 'submit' && !buildAvailable);
   }
 }
 

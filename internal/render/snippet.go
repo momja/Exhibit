@@ -78,34 +78,43 @@ const snippetTemplate = `<script>
     };
   }
 
-  // Rasterize the element inside the sandbox: clone it, freeze computed
-  // styles inline (bounded), wrap in an SVG foreignObject, draw to canvas.
+  // frozenClone copies the element with each source node's computed style
+  // written inline (bounded), so the copy draws away from this document and its
+  // stylesheets. Scripts are emptied: a picture is a picture, not a re-run of the
+  // artifact. The picker's screenshot and a mark's picture are the same drawing
+  // job at two budgets, so both use this one walk (Exh-xj41).
+  var MAX_FROZEN_NODES = 300;
+  function frozenClone(elm) {
+    var clone = elm.cloneNode(true);
+    var srcWalk = [elm], dstWalk = [clone], count = 0;
+    while (srcWalk.length && count < MAX_FROZEN_NODES) {
+      var s = srcWalk.pop(), d = dstWalk.pop();
+      count++;
+      if (d.tagName === 'SCRIPT') { d.textContent = ''; continue; }
+      var cs = getComputedStyle(s);
+      var styleStr = '';
+      for (var i = 0; i < cs.length; i++) {
+        var p = cs[i];
+        styleStr += p + ':' + cs.getPropertyValue(p).replace(/"/g, "'") + ';';
+      }
+      d.setAttribute('style', styleStr);
+      for (var c = 0; c < s.children.length && c < d.children.length; c++) {
+        srcWalk.push(s.children[c]);
+        dstWalk.push(d.children[c]);
+      }
+    }
+    return clone;
+  }
+
+  // Rasterize the element inside the sandbox: clone it with its styles frozen,
+  // wrap in an SVG foreignObject, draw to canvas.
   // Best-effort — on any failure the capture proceeds without an image.
   function rasterize(elm, done) {
     try {
-      var MAX_NODES = 300;
       var rect = elm.getBoundingClientRect();
       var w = Math.max(1, Math.ceil(rect.width)), h = Math.max(1, Math.ceil(rect.height));
       if (w > 2000 || h > 2000) { done(null); return; }
-      var clone = elm.cloneNode(true);
-      var srcWalk = [elm], dstWalk = [clone], count = 0;
-      while (srcWalk.length && count < MAX_NODES) {
-        var s = srcWalk.pop(), d = dstWalk.pop();
-        count++;
-        if (d.tagName === 'SCRIPT') { d.textContent = ''; continue; }
-        var cs = getComputedStyle(s);
-        var styleStr = '';
-        for (var i = 0; i < cs.length; i++) {
-          var p = cs[i];
-          styleStr += p + ':' + cs.getPropertyValue(p).replace(/"/g, "'") + ';';
-        }
-        d.setAttribute('style', styleStr);
-        for (var c = 0; c < s.children.length && c < d.children.length; c++) {
-          srcWalk.push(s.children[c]);
-          dstWalk.push(d.children[c]);
-        }
-      }
-      var xml = new XMLSerializer().serializeToString(clone);
+      var xml = new XMLSerializer().serializeToString(frozenClone(elm));
       var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
         '<foreignObject width="100%%" height="100%%"><div xmlns="http://www.w3.org/1999/xhtml">' +
         xml + '</div></foreignObject></svg>';
@@ -384,41 +393,16 @@ const modifyCaptureTemplate = `
   // never fits is dropped rather than sent. The host applies the same bound to
   // what arrives, so this one is a courtesy, not the guard.
   //
-  // The drawing below is the picker's best-effort idea — a freeze-styled clone
-  // in an SVG foreignObject, drawn to a canvas — to a second budget: the picker
-  // rasterizes once at device scale, while a mark starts from the sharpest scale
-  // that is also cheap to draw and then shrinks until its picture fits.
+  // The drawing is the picker's own: frozenClone above, in an SVG foreignObject,
+  // drawn to a canvas. What differs is the second budget — the picker rasterizes
+  // once at device scale, while a mark starts from the sharpest scale that is also
+  // cheap to draw and then shrinks until its picture fits.
   var MAX_IMAGE_BASE64 = 1500000;
-  var MAX_PICTURE_NODES = 300;
   var MAX_PICTURE_PX = 2000;
   // Device pixels on a picture's longer side. A 2,000px element at twice its own
   // size would be a 4,000px canvas: hundreds of milliseconds of PNG encoding on
   // a phone for detail nothing downstream can keep.
   var MAX_PICTURE_EDGE = 1200;
-
-  // frozenClone copies the element with each source node's computed style
-  // written inline, so the copy draws away from this document and its sheets.
-  function frozenClone(elm) {
-    var clone = elm.cloneNode(true);
-    var srcWalk = [elm], dstWalk = [clone], count = 0;
-    while (srcWalk.length && count < MAX_PICTURE_NODES) {
-      var s = srcWalk.pop(), d = dstWalk.pop();
-      count++;
-      if (d.tagName === 'SCRIPT') { d.textContent = ''; continue; }
-      var cs = getComputedStyle(s);
-      var styleStr = '';
-      for (var i = 0; i < cs.length; i++) {
-        var p = cs[i];
-        styleStr += p + ':' + cs.getPropertyValue(p).replace(/"/g, "'") + ';';
-      }
-      d.setAttribute('style', styleStr);
-      for (var c = 0; c < s.children.length && c < d.children.length; c++) {
-        srcWalk.push(s.children[c]);
-        dstWalk.push(d.children[c]);
-      }
-    }
-    return clone;
-  }
 
   // pictureOf is an element as a document an image can draw, at its own CSS
   // size, or null for an element past the rasterizer's long-standing 2,000px

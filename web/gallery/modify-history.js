@@ -69,8 +69,9 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   //
   // One root attribute pair says it, and the stylesheet does the rest: the live
   // conversation and the reply controls give way to the fragment, and the two
-  // header controls swap places. data-modify-reading-history is also the flag
-  // the session reads to refuse a send while a saved conversation is being read.
+  // header controls swap places. data-modify-reading-history is also what
+  // modify-services.js reads to bring the current conversation back before a
+  // send, so the words the send carries are not posted from behind a transcript.
 
   function apply() {
     const reading = state.view !== 'current';
@@ -155,15 +156,57 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
 
   // ------------------------------------------------------------------- loading
 
+  // The view a URL asks for, as the fragment itself names it.
+  function requestedView(url) {
+    const parsed = new URL(url, 'http://exhibit.test');
+    const transcript = parsed.pathname.endsWith('/agent-transcript');
+    return {
+      kind: transcript ? 'transcript' : 'list',
+      session: transcript ? parsed.searchParams.get('session') : null
+    };
+  }
+
   async function requestFragment(url) {
     const htmx = globalThis.htmx;
     if (!htmx?.ajax) return false;
+    const wanted = requestedView(url);
     try {
       await htmx.ajax('GET', url, { target: HISTORY_TARGET, swap: 'innerHTML' });
     } catch {
       return false;
     }
-    return Boolean(byId(VIEW_SELECTOR));
+    // A request that failed swaps nothing, so whatever view is still in the panel
+    // is the one from before. Arrival is the fragment naming the conversation
+    // that was asked for, not merely a view being there.
+    const arrived = readView();
+    return Boolean(arrived && arrived.kind === wanted.kind && arrived.session === wanted.session);
+  }
+
+  // A conversation is written down just after its run settles, so a transcript
+  // asked for in that moment can answer 404 — the row is not there yet. Asking
+  // again a moment later is the whole fix, and it is bounded: three tries over
+  // about three seconds, then the panel says it could not be read (Exh-xj41).
+  //
+  // The conversation list is rows that already exist, so it fails at once.
+  const TRANSCRIPT_TRIES = 3;
+  const TRANSCRIPT_RETRY_MS = 1000;
+
+  function wait(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  // Reads one view, and for a transcript keeps asking while the answer is nothing
+  // and the person is still waiting for that conversation. A newer request (or a
+  // closed panel) ends the retries: its answer is no longer wanted.
+  async function requestView(url, { retrying, request }) {
+    const tries = retrying ? TRANSCRIPT_TRIES : 1;
+    for (let attempt = 1; attempt <= tries; attempt++) {
+      if (await requestFragment(url)) return true;
+      if (attempt === tries || state.disposed || request !== state.request) return false;
+      await wait(TRANSCRIPT_RETRY_MS * attempt);
+      if (state.disposed || request !== state.request) return false;
+    }
+    return false;
   }
 
   async function load(url, next) {
@@ -176,7 +219,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     // Reading opens the panel and asks for nothing else: no preparation, no
     // session start, no ticket. The shell only moves the surface.
     shell?.openConversation?.({ source: 'history' });
-    const arrived = await requestFragment(url);
+    const arrived = await requestView(url, { retrying: next.kind === 'transcript', request });
     if (state.disposed || request !== state.request) return false;
     return arrived ? syncView() : showFailure();
   }

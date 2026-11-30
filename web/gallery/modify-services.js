@@ -12,6 +12,23 @@ import { connectModifyOutcome } from './modify-outcome.js';
  *                    ▲                              │
  *                    └──────── run, questions ──────┘──onFinished──► outcome
  */
+
+// A conversation link on an instance with no agent renders the transcript and
+// nothing that would send (Exh-xj41): there is no process to prompt. The
+// stylesheet hides the reply form, the composer's field and Send, and Stop; this
+// is the refusal that holds if any of them is reachable another way, such as by
+// a page script or a keyboard before the sheet has loaded.
+export const NO_AGENT_REFUSAL = 'This server has no agent, so this conversation is read-only.';
+
+// The refusal a send earns on a page with no agent behind it, or null when this
+// page can send. `root` is #modify-mode, whose data-modify-history comes from the
+// server's render.
+export function noAgentRefusal(root) {
+  return root?.dataset?.modifyHistory === 'true'
+    ? { kind: 'rejected', message: NO_AGENT_REFUSAL }
+    : null;
+}
+
 export function createModifyServices({ root, frame, artifactId, shell }) {
   let markCount = 0;
   const marks = connectModifyMarks({
@@ -68,6 +85,9 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     setPen: enabled => shell.setPen(enabled),
     // Sending from History returns to the conversation the send belongs to.
     submit: draft => {
+      // Nothing is sent on a page with no agent behind it (Exh-xj41).
+      const refused = noAgentRefusal(root);
+      if (refused) return refused;
       if (root.dataset?.modifyReadingHistory === 'true') history?.showCurrent?.();
       return session.submit(draft);
     },

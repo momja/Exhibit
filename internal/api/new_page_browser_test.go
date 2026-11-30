@@ -16,6 +16,7 @@ import (
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
 	"github.com/stretchr/testify/require"
@@ -23,6 +24,9 @@ import (
 
 func TestNewPageChooserBrowser(t *testing.T) {
 	r := newTestRouter(t)
+	// An agent-capable instance: these tests drive the brief, and Build is the
+	// control a server without an agent deliberately turns off (Exh-xj41).
+	r.cfg.Agent = &agent.Manager{}
 	app := httptest.NewServer(r)
 	defer app.Close()
 	r.cfg.AppOrigin = app.URL
@@ -109,6 +113,9 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 	for _, width := range []int64{390, 1280} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			r := newTestRouter(t)
+			// Build has to be live for this test: it drives the brief's create and
+			// hand-off, which a server with no agent turns off (Exh-xj41).
+			r.cfg.Agent = &agent.Manager{}
 			payloads := make(chan map[string]any, 4)
 			var buildCreates int32
 			app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

@@ -408,7 +408,7 @@ test('a marked request whose frame moved on is held instead of sent', async () =
   h.dispose();
 });
 
-test('the prompt is the words, the selection notice and the bounded snippets', async () => {
+test('the prompt is the words and the bounded snippets, never an instruction of this page’s own', async () => {
   const h = await harness();
   const mark = {
     id: 'm2', number: 2, generation: 1, versionSeq: 7, gesture: 'arrow',
@@ -421,11 +421,14 @@ test('the prompt is the words, the selection notice and the bounded snippets', a
   const result = await h.session.submit(draft('Keep the rest as it is.', [mark]));
   assert.equal(result.kind, 'accepted');
   const body = h.api.promptBodies()[0];
-  assert.equal(body.message, [
-    'Keep the rest as it is.',
-    'Marks refer to the numbered selections; read them with get_selection and prefer small targeted edits.'
-  ].join('\n'), 'a mark with no note is context, not a line of its own');
+  assert.equal(body.message, 'Keep the rest as it is.',
+    'a mark with no note is context, not a line of its own — and not a line of this page’s either');
   assert.doesNotMatch(body.message, /Mark 2:/);
+  // The model is still told the marks are numbered and that the edit should be
+  // surgical; the server says it in its selection notice, which it strips again
+  // on the way back out (Exh-xj41). An instruction composed here would travel as
+  // the person’s own words.
+  assert.doesNotMatch(body.message, /get_selection|numbered/);
   assert.equal(body.snippets.length, 1);
   const snippet = JSON.parse(body.snippets[0]);
   assert.equal(snippet.mark, 2);
@@ -436,23 +439,21 @@ test('the prompt is the words, the selection notice and the bounded snippets', a
   h.dispose();
 });
 
-test('a note a mark still carries is listed, and words alone cite no selection', async () => {
+test('a note a mark still carries is listed, and words alone carry nothing else', async () => {
   const h = await harness();
   const noted = { id: 'm4', number: 4, generation: 1, versionSeq: 7, gesture: 'point',
     rect: { x: 1, y: 2, width: 3, height: 4 }, elements: [], detached: false, note: 'Rename this' };
   await h.session.submit(draft('Fix the heading', [noted]));
   assert.equal(h.api.promptBodies()[0].message, [
     'Fix the heading',
-    'Mark 4: Rename this',
-    'Marks refer to the numbered selections; read them with get_selection and prefer small targeted edits.'
+    'Mark 4: Rename this'
   ].join('\n'));
 
   h.dispose();
 
   const words = await harness();
   await words.session.submit(draft('Make the headings match'));
-  assert.doesNotMatch(words.api.promptBodies()[0].message, /get_selection/,
-    'a request with no marks asks for no selection');
+  assert.equal(words.api.promptBodies()[0].message, 'Make the headings match');
   words.dispose();
 });
 
@@ -841,6 +842,53 @@ test('a reconnect keeps watching the same run instead of taking it over', async 
   h.dispose();
 });
 
+// The retained backlog is the whole of what a watching tab shows, so a reconnect
+// replays every turn it already drew. The transcript is rebuilt from that replay
+// rather than added to — otherwise every bubble and every notice appears twice
+// (Exh-xj41).
+const watchedReply = {
+  type: 'message_update',
+  assistantMessageEvent: { type: 'text_delta', delta: 'Editing' },
+  exhibitMessageHTML: '<div><p>Editing</p></div>'
+};
+
+test('a watching page rebuilt from the replay holds one copy of what it already showed', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
+  await h.session.attachExisting('session-9');
+
+  const replay = () => {
+    h.echo('An earlier request', 9);
+    h.emit(watchedReply);
+    h.emit({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated' });
+  };
+  replay();
+  await h.settle();
+
+  const of = kind => h.page.byId('messages').children.filter(node => node.classList?.contains('modify-message-' + kind));
+  const notices = () => of('notice').map(node => node.textContent);
+  assert.equal(of('user').length, 1);
+  assert.equal(of('assistant').length, 1);
+  assert.deepEqual(notices(), [
+    'Watching a conversation another tab is running. You can answer Exhibit’s questions here.',
+    'Saved a change to the artifact.'
+  ]);
+
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  replay();
+  await h.settle();
+
+  assert.equal(of('user').length, 1, 'the replayed prompt is still one bubble');
+  assert.equal(of('assistant').length, 1, 'and the replayed reply is one reply');
+  assert.deepEqual(notices().slice(0, 1),
+    ['Watching a conversation another tab is running. You can answer Exhibit’s questions here.'],
+    'the notice that says this page is watching survives the reset');
+  assert.equal(notices().length, 2, 'the replayed save notice is not a second copy');
+  h.dispose();
+});
+
 test('the agent’s question is answerable while watching, through the question endpoint', async () => {
   const h = await harness();
   h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
@@ -997,6 +1045,77 @@ test('a conversation another tab is already running opens as an observer', async
   h.dispose();
 });
 
+// One conversation in place of another (Exh-xj41). The page used to close its own
+// chat when it moved on, and the page's own session is still its to close: a
+// session left behind would sit until the idle reaper took it. What the page was
+// only watching belongs to whoever is running it, and the candidate being
+// continued may already be another tab's — neither is ever deleted.
+test('continuing another conversation closes the session this page owned', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  h.echo('First change');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  h.api.set('create', () => json(201, { id: 'session-2', sse_ticket: 'ticket-2' }));
+
+  const result = await h.session.resume({
+    conversationId: 'kept-1', historyMessages: historyBox(['Earlier words'])
+  });
+
+  assert.equal(result.kind, 'continued');
+  assert.deepEqual(h.api.deletes().map(call => call.path), ['/api/agent/sessions/session-1'],
+    'the page’s own finished conversation is closed as the page moves on');
+  assert.equal(h.lastRun().sessionId, 'session-2');
+  h.dispose();
+});
+
+test('watching another conversation closes the session this page owned, not the watched one', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  h.echo('First change');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  h.api.set('create', () => json(200, { id: 'someone-else', sse_ticket: 'ticket-2' }));
+
+  const result = await h.session.resume({ conversationId: 'kept-1' });
+
+  assert.equal(result.kind, 'observing');
+  assert.deepEqual(h.api.deletes().map(call => call.path), ['/api/agent/sessions/session-1']);
+  h.dispose();
+});
+
+test('continuing from a watched conversation never deletes what it was watching', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
+  await h.session.attachExisting('session-9');
+  h.api.set('create', () => json(201, { id: 'session-2', sse_ticket: 'ticket-2' }));
+
+  const result = await h.session.resume({
+    conversationId: 'kept-1', historyMessages: historyBox(['Earlier words'])
+  });
+
+  assert.equal(result.kind, 'continued');
+  assert.deepEqual(h.api.deletes(), [], 'a watched session is somebody else’s to close');
+  h.dispose();
+});
+
+// A startup this page began for a conversation nobody sent into is not needed
+// once another conversation is in place.
+test('adopting another conversation discards a startup nobody sent into', async () => {
+  const h = await harness();
+  await h.session.prepare();
+  h.api.set('create', () => json(201, { id: 'session-2', sse_ticket: 'ticket-2' }));
+
+  const result = await h.session.resume({
+    conversationId: 'kept-1', historyMessages: historyBox(['Earlier words'])
+  });
+
+  assert.equal(result.kind, 'continued');
+  assert.deepEqual(h.api.deletes().map(call => call.path), ['/api/agent/sessions/session-1'],
+    'the unused startup is closed rather than left for the idle reaper');
+  h.dispose();
+});
+
 // The conversation already on this page can still go back a version: the
 // restore is about the artifact, not about which conversation is open.
 test('a rollback inside the current conversation restores without a new session', async () => {
@@ -1087,6 +1206,9 @@ test('a head that moved since the choice is stale, and nothing is restored', asy
 
   assert.equal(result.kind, 'stale');
   assert.match(result.message, /changed since you chose/);
+  // The choice is re-read in place, so the words say to choose again rather than
+  // sending the person back to a panel they never left (Exh-xj41).
+  assert.match(result.message, /Choose again/);
   assert.deepEqual(h.api.restores(), []);
   assert.equal(h.streams.sources.length, 0, 'the page stays on History');
   assert.deepEqual(h.api.deletes(), [], 'the resumable candidate another tab may hold is never deleted');
@@ -1138,6 +1260,9 @@ test('a restore whose answer was lost is reported as uncertain and never retried
   assert.equal(result.kind, 'uncertain');
   assert.match(result.message, /may not have finished/);
   assert.equal(h.api.restores().length, 1, 'an unknown restore is never repeated automatically');
+  // The head may have moved even though the answer did not come back, so the
+  // frame is caught up from what the server actually has (Exh-xj41).
+  assert.equal(h.externalChanges.length, 1, 'an uncertain restore still refreshes the frame');
   h.dispose();
 });
 
@@ -1266,10 +1391,20 @@ test('a request with no rasters sends an empty image list', async () => {
   h.dispose();
 });
 
-test('a watched echo shows the person’s words without the session’s notes', async () => {
+test('a watched echo shows the person’s words without the notes the model was given', async () => {
   const { withoutHostNotes } = await import('./modify-conversation.js');
   const resume = '(This conversation is being continued. The artifact may have changed since you last read it. Use the freshly prepared get_artifact tool result for this prompt; if none is available, call get_artifact before changing anything.)';
+  const notice = '(The user selected 2 elements in the artifact preview — read them with get_selection. The marks are numbered, so make small targeted edits.)';
+  const earlierNotice = '(The user selected 2 elements in the artifact preview — read them with get_selection.)';
+  const trimmed = '(Some marked context was trimmed to fit this request.)';
+
   assert.equal(withoutHostNotes('Make it blue\n\n' + resume), 'Make it blue');
-  assert.equal(withoutHostNotes('Make it blue\n\n(The user selected 2 elements in the artifact preview — read them with get_selection.)\n\n' + resume), 'Make it blue');
+  assert.equal(withoutHostNotes('Make it blue\n\n' + notice + '\n\n' + resume), 'Make it blue');
+  assert.equal(withoutHostNotes('Make it blue\n\n' + earlierNotice), 'Make it blue',
+    'a conversation kept before the notice gained its second sentence reads the same');
+  // The page’s own note sits in the message the person sent, ahead of the
+  // server’s notice, and both come off.
+  assert.equal(withoutHostNotes('Make it blue\n\n' + trimmed + '\n\n' + notice), 'Make it blue');
+  assert.equal(withoutHostNotes('Make it blue\n\n' + trimmed), 'Make it blue');
   assert.equal(withoutHostNotes('Keep (this) as it is'), 'Keep (this) as it is');
 });

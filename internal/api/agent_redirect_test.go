@@ -102,11 +102,11 @@ func TestLegacyAgentRedirect(t *testing.T) {
 // belongs to this artifact and this owner. Everything else — an expired run, a
 // fabricated id, another artifact's session — is a transcript name.
 //
-// No session exists in this fixture, so what is asserted here is the refusal
+// This fixture has no session at all, so what is asserted here is the refusal
 // half for all of those at once: the page never puts an unconfirmed id into
 // data-modify-live-session, which is the only channel the shell trusts. The
-// confirmed half needs a running pi sidecar and is exercised by the Activity
-// live-link browser journey.
+// confirmed half needs a running pi sidecar and is
+// TestModifyDeepLinkExposesAConfirmedLiveSession below.
 func TestModifyDeepLinkExposesOnlyAServerConfirmedLiveSession(t *testing.T) {
 	r := newTestRouter(t)
 	r.cfg.Agent = &agent.Manager{}
@@ -133,6 +133,30 @@ func TestModifyDeepLinkExposesOnlyAServerConfirmedLiveSession(t *testing.T) {
 	assert.NotContains(t, body, "data-modify-live-session")
 	assert.NotContains(t, body, "data-modify-history")
 	assert.NotContains(t, body, `id="modify-conversation"`)
+}
+
+// The confirmed half: a session the manager knows, owned by this visitor, bound
+// to this artifact, is handed to the shell as the live conversation. The same
+// owner and the same manager is not enough — the session must belong to the
+// artifact the link is about, or a link would observe somebody else's run.
+func TestModifyDeepLinkExposesAConfirmedLiveSession(t *testing.T) {
+	h := newPiHarness(t)
+	r := h.router
+	live := createArtifact(t, r, map[string]any{"title": "Live", "body": counterBody})
+	other := createArtifact(t, r, map[string]any{"title": "Other", "body": counterBody})
+	// A started session is resident in the manager without ever being prompted:
+	// that is the state a live link finds its run in.
+	session := startSessionFor(t, r, live)
+
+	page := getPage(t, r, "/artifacts/"+live+"?modify=1&live="+session)
+	assert.Contains(t, page, `data-modify-live-session="`+session+`"`,
+		"the server confirmed the run, so the shell may watch it")
+
+	// Same owner, same manager, different artifact: not this page's run.
+	elsewhere := getPage(t, r, "/artifacts/"+other+"?modify=1&live="+session)
+	assert.NotContains(t, elsewhere, "data-modify-live-session",
+		"a session bound to another artifact is not a live conversation here")
+	assert.Contains(t, elsewhere, `id="modify-mode"`, "the owner still gets the conversation")
 }
 
 // An explicit conversation link still opens its transcript on an instance with

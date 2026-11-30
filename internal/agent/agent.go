@@ -967,7 +967,10 @@ func (s *Session) promptLanded(message string) {
 	}
 	s.claimPreparationLocked()
 	if s.title == "" {
-		s.title = ConversationTitle(message)
+		// The person's words name the conversation. The notes the session and the
+		// host page append for the model are not what they said, so they are
+		// stripped here as they are from a transcript (Exh-xj41).
+		s.title = ConversationTitle(withoutHostNotices(message))
 	}
 	s.resumeNotice = ""
 }

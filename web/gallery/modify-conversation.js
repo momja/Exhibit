@@ -64,18 +64,31 @@ function swapAssistantHTML(bubble, ev) {
 
 // The plain text of one Pi message: `content` is a string, or parts of which
 // only text parts are words (the saved transcript is read the same way).
-// The session appends fixed notes to a prompt for the model (a selection
-// notice, and a resume notice on a continued conversation). A tab that only has
-// the server's echo, such as one watching a live run, shows the person's words
-// without them. The server's transcripts strip the same two notes.
+//
+// The session appends fixed notes to a prompt for the model — a selection notice,
+// and a resume notice on a continued conversation — and this page appends one of
+// its own when a marked request had to leave some context out. A tab that only
+// has the server's echo, such as one watching a live run, shows the person's
+// words without any of them. The server's transcripts and titles strip the same
+// notes (internal/agent/prompt.go).
+//
+// The selection notice's second sentence about numbered marks is optional because
+// a conversation kept before it existed still ends at "get_selection.". A note
+// and a notice can sit on top of one another (the page's note precedes the
+// server's), so they are stripped until nothing more comes off.
 const HOST_NOTES = [
   /\n\n\(This conversation is being continued\.[^()]*\)\s*$/,
-  /\n\n\(The user selected \d+ elements? in the artifact preview — read (?:it|them) with get_selection\.\)\s*$/
+  /\n\n\(The user selected \d+ elements? in the artifact preview — read (?:it|them) with get_selection(?:\. The marks are numbered, so make small targeted edits)?\.\)\s*$/,
+  /\n\n\(Some marked context was trimmed to fit this request\.\)\s*$/
 ];
 
 export function withoutHostNotes(text) {
   let out = String(text || '');
-  for (const note of HOST_NOTES) out = out.replace(note, '');
+  for (let pass = 0; pass <= HOST_NOTES.length; pass++) {
+    const before = out;
+    for (const note of HOST_NOTES) out = out.replace(note, '');
+    if (out === before) break;
+  }
   return out;
 }
 

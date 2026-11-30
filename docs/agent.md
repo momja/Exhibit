@@ -273,9 +273,12 @@ not change tool parameters, prompt wording, or owner/artifact scope.
 - Elements picked in the preview are untrusted too. The prompt request carries
   them as their own `snippets` field, never concatenated into `message`; the
   session writes them to `selection.json` in its work directory (replaced, or
-  removed when the prompt selected nothing), appends one fixed sentence to the
-  prompt saying elements were selected, and the model reads them with
-  `get_selection`. Page JS composes no envelope at all.
+  removed when the prompt selected nothing), appends one fixed notice to the
+  prompt saying elements were selected, that the marks are numbered, and that
+  the change should be targeted, and the model reads them with `get_selection`.
+  Page JS composes no envelope at all — including that instruction, which reaches
+  the model from the server so a transcript or a conversation title reads back
+  only what the person wrote.
 
 ## Questions in the chat
 

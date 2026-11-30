@@ -68,8 +68,10 @@ const CLASS_MAX_CHARACTERS = 80;
 const MAX_CLASSES = 8;
 const TAG_MAX_CHARACTERS = 40;
 const ID_MAX_CHARACTERS = 120;
-const SELECTION_INSTRUCTION =
-  'Marks refer to the numbered selections; read them with get_selection and prefer small targeted edits.';
+// The one note a marked request may carry beyond the person's words: some of the
+// marks did not fit the snippet budget, and the model should know that the
+// picture it has is partial. It is not the person's sentence — transcripts strip
+// it, server and page alike.
 const TRIMMED_NOTE = '(Some marked context was trimmed to fit this request.)';
 
 const EVENTS_RETRY_MS = 1000;
@@ -89,7 +91,7 @@ const SHARED_BUSY = 'That conversation is still running in another tab. Stop it 
 const SWITCH_BUSY = 'Finish or stop the change in flight before continuing another conversation.';
 const SLOT_BUSY = 'Remove or restore the waiting change before continuing another conversation.';
 const ASKING_BUSY = 'Answer or skip Exhibit’s question before continuing another conversation.';
-const STALE_CHOICE = 'The artifact changed since you chose that version. Open History again to choose.';
+const STALE_CHOICE = 'The artifact changed since you chose that version. Choose again.';
 const RESTORE_UNCERTAIN = 'The restore may not have finished. Check the artifact’s version before trying again.';
 const CREATE_UNCERTAIN = 'Could not tell whether that conversation started. Check before trying again.';
 const OBSERVER_LOST = 'Lost the connection to this conversation.';
@@ -221,8 +223,7 @@ function buildSnippets(marks) {
 }
 
 // What the person sees in their own bubble: their words, and a note only if a
-// mark carries one (the compact field has none — a mark is context). Not the
-// host-generated instruction the model needs.
+// mark carries one (the compact field has none — a mark is context).
 function spokenText(text, marks) {
   const lines = [];
   if (text) lines.push(text);
@@ -237,9 +238,12 @@ function spokenText(text, marks) {
 // can act on. Refusal keeps the draft; nothing is sent on a guess.
 //
 // The words are the request. Marks are context the person pointed at, so they
-// are carried beside the text rather than as lines of their own: a marked draft
-// with no note per mark is the ordinary case, and the fixed line tells the agent
-// where their geometry lives.
+// are carried beside the text rather than as lines of their own. Nothing here
+// says what a mark means to the model: the server appends its own selection
+// notice to a prompt that carries one, and that is where the model is told the
+// marks are numbered (Exh-xj41). An instruction composed here would travel as
+// the person's own message — it was, and every transcript, observer tab and
+// conversation title read it back as something they had typed.
 function buildModifyRequest(draft) {
   const text = String(draft?.text || '').trim();
   const marks = (Array.isArray(draft?.marks) ? draft.marks : []).filter(Boolean);
@@ -257,7 +261,6 @@ function buildModifyRequest(draft) {
     const note = String(mark.note || '').trim();
     if (note) messageLines.push('Mark ' + markLabel(mark) + ': ' + note);
   }
-  if (carried.length) messageLines.push(SELECTION_INSTRUCTION);
   const { snippets, trimmed } = buildSnippets(carried);
   if (trimmed) messageLines.push(TRIMMED_NOTE);
   const message = messageLines.join('\n');
@@ -724,9 +727,22 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         return;
       }
       const data = await response.json().catch(() => ({}));
-      if (data.sse_ticket) connectEvents(data.sse_ticket);
-      else reconnectEvents();
+      if (data.sse_ticket) {
+        // A watched run's stream replays its retained backlog on reconnect, and
+        // the observed transcript has no other record of what it already showed:
+        // rebuilding on top of it would draw every bubble and every notice twice.
+        // The replay *is* the observed transcript, so it starts again from the
+        // notice that says what this page is doing (Exh-xj41).
+        if (observing) resetObservedTranscript();
+        connectEvents(data.sse_ticket);
+      } else reconnectEvents();
     }, wait);
+  }
+
+  // What an observer's transcript is before any of its stream has been read.
+  function resetObservedTranscript() {
+    transcript.clear();
+    transcript.addNotice(OBSERVING_NOTICE);
   }
 
   function adoptSession(started) {
@@ -765,6 +781,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // rich enough to rebuild a turn; nothing is created, prompted or deleted.
   function adoptObserved(id, ticket) {
     const previous = sessionId;
+    const owned = previous && !observing;
     closeEvents();
     leaveObservation();
     sessionId = id;
@@ -772,10 +789,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     observerEnded = null;
     watchedEnded = null;
     clearQuestions();
-    transcript.clear();
-    transcript.addNotice(OBSERVING_NOTICE);
+    resetObservedTranscript();
     document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
       { detail: { sessionId, previousSessionId: previous } }));
+    releasePrevious(previous, owned);
     renderControls();
     connectEvents(ticket);
     publishRun();
@@ -787,6 +804,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // cloned rather than rebuilt, and the new turn appends to them.
   function adoptResumed(started, historyMessages) {
     const previous = sessionId;
+    const owned = previous && !observing;
     closeEvents();
     leaveObservation();
     sessionId = started.id;
@@ -795,9 +813,23 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     transcript.seed(historyMessages);
     document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
       { detail: { sessionId, previousSessionId: previous } }));
+    releasePrevious(previous, owned);
     renderControls();
     connectEvents(started.sse_ticket);
     publishRun();
+  }
+
+  // One conversation in place of another: a startup this page began for a
+  // conversation nobody sent into is no longer needed, and a session this page
+  // owned is closed the way the page used to close its own chat when it moved on
+  // (Exh-xj41). What this page was only *watching* is somebody else's, and the
+  // candidate that was just adopted is the one being continued — neither is ever
+  // deleted here.
+  function releasePrevious(previous, owned) {
+    preparation.discard();
+    // A resume can hand back the session this page was already in, so the
+    // adopted id itself is never closed.
+    if (owned && previous && previous !== sessionId) closeSession(previous);
   }
 
   // Stop watching, keeping what the transcript has and offering the kept
@@ -1265,6 +1297,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     try {
       response = await apiFetch(artifactPath() + '/versions/' + seq + '/restore', { method: 'POST' });
     } catch {
+      // The answer was lost, so the head may or may not have moved. The frame is
+      // caught up from the head the server actually has — the outcome service
+      // re-reads the version before it touches the artifact (Exh-xj41) — and the
+      // restore itself is never repeated here.
+      if (typeof onExternalChange === 'function') onExternalChange();
       return { kind: 'uncertain', message: RESTORE_UNCERTAIN };
     }
     if (response.ok) return null;

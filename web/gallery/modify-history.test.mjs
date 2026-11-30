@@ -34,7 +34,7 @@ const transcriptUrl = sessionId => '/partials/agent-transcript?artifact=' + ARTI
 function fakeHtmx(page, { fail = false, hold = false } = {}) {
   const calls = [];
   const pending = [];
-  const state = { fail };
+  const state = { fail, failuresLeft: 0 };
   // testdom creates an element for any id a script looks up, so "the fragment
   // did not arrive" is modelled where a browser models it: the view is absent.
   const lookup = page.document.getElementById;
@@ -42,11 +42,15 @@ function fakeHtmx(page, { fail = false, hold = false } = {}) {
   const htmx = {
     calls,
     fail(value = true) { state.fail = value; },
+    // The next `times` answers are 404s, as a conversation that has not been
+    // persisted yet answers.
+    failNext(times) { state.failuresLeft = times; },
     artifact(value) { state.artifact = value; },
     finish() { pending.shift()?.(); },
     async ajax(method, url, options = {}) {
       calls.push({ method, url, target: options.target, swap: options.swap });
       if (hold) await new Promise(resolve => pending.push(resolve));
+      if (state.failuresLeft > 0) { state.failuresLeft--; return; }
       if (state.fail) return;
       const view = page.byId('history-view');
       const transcript = url.includes('/agent-transcript?');
@@ -105,7 +109,29 @@ async function fixture({ htmx = {}, session = fakeSession(), shell = fakeShell()
     shell,
     session
   });
-  return { ...page, root, history, dialog, slot, records, handle, session, shell, timers };
+
+  // A transcript that has not been written down yet is asked for again after a
+  // wait, and the test supplies the clock: every round runs whatever timer the
+  // panel has asked for, so the retries elapse at once instead of being waited
+  // on. Bounded, because a panel that retried forever would otherwise hang the
+  // test rather than fail it.
+  const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+  const runClock = async promise => {
+    let settled = false;
+    Promise.resolve(promise).then(() => { settled = true; }, () => { settled = true; });
+    for (let round = 0; round < 20 && !settled; round++) {
+      if (timers.length) {
+        timers.shift()();
+        await settle();
+        continue;
+      }
+      await settle();
+      if (!settled && !timers.length) await new Promise(resolve => setImmediate(resolve));
+    }
+    return promise;
+  };
+
+  return { ...page, root, history, dialog, slot, records, handle, session, shell, timers, runClock };
 }
 
 const reading = page => page.root.dataset.modifyReadingHistory === 'true';
@@ -251,16 +277,61 @@ test('a fragment that does not arrive says so, and the retry asks for the same o
 test('a saved conversation that does not arrive is retried as that conversation', async () => {
   const page = await fixture();
   await page.handle.showTranscript('sess-1');
-  // The next answer is a fragment error rather than a view.
+  // The next answers are fragment errors rather than a view, until the panel
+  // gives up.
   page.records.fail();
-  await page.handle.showTranscript('sess-1');
+  await page.runClock(page.handle.showTranscript('sess-1'));
 
   assert.equal(page.byId('modify-history-feedback').hidden, false);
   assert.equal(page.byId('modify-history-message').textContent, 'Could not load that conversation.');
 
-  await page.byId('modify-history-retry').click();
+  await page.runClock(page.byId('modify-history-retry').click());
 
   assert.equal(page.records.calls.at(-1).url, transcriptUrl('sess-1'));
+});
+
+// A conversation is written down just after its run settles, so the transcript a
+// person asks for in that moment can answer 404 for a second or two. Asking again
+// is the fix; giving up at once was the bug (Exh-xj41).
+test('a transcript that is not written down yet is asked for again instead of being given up on', async () => {
+  const page = await fixture();
+  // Twice 404, then the row is there.
+  page.records.failNext(2);
+
+  const arrived = await page.runClock(page.handle.showTranscript('sess-1'));
+
+  assert.equal(arrived, true);
+  assert.equal(page.records.calls.length, 3, 'three tries: the first, then two more');
+  assert.equal(page.records.calls.every(call => call.url === transcriptUrl('sess-1')), true);
+  assert.equal(page.byId('modify-history-feedback').hidden, true, 'and nothing is said about a failure that did not happen');
+  assert.equal(page.root.dataset.modifyHistoryView, 'transcript', 'the conversation is on screen');
+  assert.equal(reading(page), true);
+});
+
+test('a transcript that never arrives is given up on after three tries', async () => {
+  const page = await fixture();
+  page.records.fail();
+
+  const arrived = await page.runClock(page.handle.showTranscript('sess-1'));
+
+  assert.equal(arrived, false);
+  assert.equal(page.records.calls.length, 3, 'bounded: three tries over about three seconds');
+  assert.equal(page.byId('modify-history-message').textContent, 'Could not load that conversation.');
+  assert.equal(page.byId('modify-history-retry').hidden, false, 'with the one action that can ask again');
+});
+
+// A newer request ends the older one's retries: an answer nobody is waiting for
+// must not decide what the panel shows.
+test('a newer view stops a transcript that was still being asked for', async () => {
+  const page = await fixture();
+  page.records.failNext(1);
+
+  const retrying = page.handle.showTranscript('sess-1');
+  await page.runClock(page.handle.showList());
+  assert.equal(await page.runClock(retrying), false);
+
+  assert.equal(page.records.calls.at(-1).url, LIST_URL, 'the list was the last thing asked for');
+  assert.equal(page.root.dataset.modifyHistoryView, 'list', 'and the list is what is showing');
 });
 
 // --- continuing a saved conversation -----------------------------------------

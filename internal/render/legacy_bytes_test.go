@@ -22,6 +22,13 @@ import (
 // picture of the mark's main element (Exh-xj41). The mark bridge is spliced into
 // the picker only on the owner's own artifact render, so the other documents are
 // unchanged by it.
+//
+// The three documents that carry the picker — the owner's artifact, a version
+// view and a shared artifact — moved once more when the picker's frozen-style
+// clone and the mark picture's were merged into one function (Exh-xj41): the
+// shared walk lives in the picker, so every document with the picker has it.
+// The widget and the shared widget are unframed and carry no picker, which is
+// why their bytes are exactly where they were.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -37,11 +44,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "248af6ffe6d2f4af32b7579a0159ff1bb86630de276381cc09ebf265673786dc",
+		"artifact-and-direct-open": "b755b21175918b94a0a3840cf56a81e7710310e5fe681784ce3a80ed3aa3eb3d",
 		"widget":                   "f6c61534b9c32d02bc90adeb38a3c9402ba95e06f1eb60ea9cd3211604280893",
 		"share-widget":             "f073709dfcc88b981565a63fd47a10604f6d5a4bfe2d6e88536428cf48c2ea36",
-		"share":                    "8a66190e1b669c866d8e5c4f2048cae48830a2e3551a15fc7f93c5d6ddf96d9c",
-		"version":                  "6dde3469940d39a8473a262befffecfb980e8c6716aef50407c1fe3074886526",
+		"share":                    "c6edb17829cf6802fb6e5277aacf2691e004a298ca6034409d93f1830cf67136",
+		"version":                  "0159ea741269e9f780cc26b8ac7056816aeb349250d3f4ee42227fa08a866cfc",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)

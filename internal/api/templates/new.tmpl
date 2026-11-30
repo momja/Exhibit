@@ -69,8 +69,13 @@
      be the chat box moved up a page.
 
      It is a real <form>, so the browser does the empty-description check and
-     Enter in the title submits; startBuild takes over from there. */}}
-<form class="card ingest-panel" id="agent-panel" novalidate>
+     Enter in the title submits; startBuild takes over from there.
+
+     data-agent-available is the one fact the form carries about the server:
+     "false" on an instance with no agent, absent otherwise. new.js reads it and
+     turns Build off with a reason, because a disabled control that explains
+     nothing reads as a broken page and the two import routes still work. */}}
+<form class="card ingest-panel" id="agent-panel" novalidate{{if .AgentUnavailable}} data-agent-available="false"{{end}}>
   <div class="ingest-field">
     <label class="ingest-label" for="agent-title">Title <span class="ingest-label-opt">optional</span></label>
     <input class="field" type="text" id="agent-title" name="title" placeholder="Session timer">
@@ -87,8 +92,7 @@
   <div id="agent-status" role="status" aria-live="polite" aria-atomic="true"></div>
 
   {{/* Turned off on a server with no agent: new.js disables this submit and
-       says why, because pasted HTML and page URLs still work there. The page's
-       view marks the server on the form's data-agent-available. */}}
+       says why, because pasted HTML and page URLs still work there. */}}
   <div class="ingest-foot">
     <span class="spacer"></span>
     <a class="btn btn-sec" href="/">Cancel</a>

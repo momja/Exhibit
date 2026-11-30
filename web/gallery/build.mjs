@@ -73,9 +73,6 @@ const files = [
   "login-descent.js",
 ];
 
-// Modules another Exh-xj41 package adds on its own branch. They are listed here
-// so the integration commit copies them without a second edit to this file, and
-// a branch that does not have them yet still builds its own assets.
 for (const f of files) {
   const src = path.join(here, f);
   if (f.endsWith(".js")) {
