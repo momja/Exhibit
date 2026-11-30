@@ -321,9 +321,10 @@ test('an under-threshold pull springs back and leaves the artifact', async () =>
   const page = await loadShell();
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   const grabber = page.byId('modify-grabber');
+  const modifying = page.byId('modify-stage').style.transform;
   pull(grabber, { down: { y: 700, t: 1000 }, moves: [{ x: 20, y: 660, t: 1100 }], up: { y: 660, t: 1600 } });
   assert.equal(page.root.dataset.surface, 'artifact', 'a slow 40px pull is not enough');
-  assert.equal(page.byId('modify-stage').style.transform, '', 'the stage springs back to where it was');
+  assert.equal(page.byId('modify-stage').style.transform, modifying, 'the stage springs back to where it was');
 });
 
 test('a fast flick of 36px is enough', async () => {
@@ -342,13 +343,14 @@ test('a sideways press is not a pull and does not take the artifact', async () =
   const page = await loadShell();
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   const grabber = page.byId('modify-grabber');
+  const modifying = page.byId('modify-stage').style.transform;
   pull(grabber, {
     down: { y: 700, t: 1000 },
     moves: [{ x: 90, y: 690, t: 1010 }, { x: 90, y: 520, t: 1060 }],
     up: { y: 520, t: 1100 }
   });
   assert.equal(page.root.dataset.surface, 'artifact', 'lateral travel cancels the gesture');
-  assert.equal(page.byId('modify-stage').style.transform, '', 'and the stage never left its place');
+  assert.equal(page.byId('modify-stage').style.transform, modifying, 'and the stage never left its place');
 
   // A downward drag is scrolling, not the conversation.
   pull(grabber, {
@@ -500,7 +502,10 @@ test('a wide window docks the conversation and leaves the artifact interactive',
   await page.byId('modify-conversation-open').fire('click');
   const stage = page.byId('modify-stage');
   assert.equal(stage.getAttribute('inert'), null, 'the dock leaves the tool usable');
-  assert.equal(stage.style.transform, '', 'reflowed beside the dock at full size, never scaled into a letterbox');
+  // Reflowed beside the dock, then set back only by Modify's small inset:
+  // never scaled down into a letterbox.
+  const scale = Number(/scale\(([\d.]+)\)/.exec(stage.style.transform)?.[1] ?? 1);
+  assert.ok(scale > 0.95, 'the artifact keeps nearly its full size beside the dock, got ' + scale);
 });
 
 test('the shell connects before its services and picks them up when they arrive', async () => {
@@ -652,4 +657,19 @@ test('disposing removes every listener and releases the bar', async () => {
   assert.equal((page.documentListeners.keydown || []).length, 0);
   assert.equal(page.locks.at(-1), false, 'the bar is handed back');
   assert.equal(page.root.dataset.intent, undefined);
+});
+
+// The artifact is set back a little on every width while modifying, with its
+// corners rounded at the size they are seen, so the light has a margin to sit
+// in around it (review on device, Exh-64uv).
+test('Modify sets the artifact back slightly, phone and desktop alike', async () => {
+  for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    const page = await loadShell(size);
+    const stage = page.byId('modify-stage');
+    assert.equal(stage.style.transform || '', '', 'Use is full size');
+    await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+    const scale = Number(/scale\(([\d.]+)\)/.exec(stage.style.transform)?.[1]);
+    assert.ok(scale > 0.9 && scale < 1, 'set back slightly at ' + size.width + 'px, got ' + scale);
+    assert.match(stage.style.borderRadius, /px$/, 'with rounded corners');
+  }
 });

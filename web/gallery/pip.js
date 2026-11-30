@@ -76,7 +76,10 @@ export function connectFloatingHeader(root) {
   function tellFrame(ask) {
     const frame = artifactFrame();
     if (!frame || !frame.contentWindow) return;
-    const height = { __avBarHeight: overlay ? reserve : 0 };
+    // While Modify owns the bar it says how much of the set-back artifact its
+    // taller bar covers (modifyCover); otherwise the band's own height.
+    const covered = barLocked && modifyCover !== null ? modifyCover : reserve;
+    const height = { __avBarHeight: overlay ? covered : 0 };
     frame.contentWindow.postMessage(ask === true ? { ...height, ask: true } : height, '*');
   }
 
@@ -86,6 +89,12 @@ export function connectFloatingHeader(root) {
   // person's hands mid-mark. It keeps listening to the frame and reconciles the
   // moment the mode ends.
   let barLocked = false;
+  let modifyCover = null;
+  listen(document, 'exhibit:modify-bar-cover', function (e) {
+    const height = e.detail?.height;
+    modifyCover = Number.isFinite(height) ? height : null;
+    tellFrame();
+  });
 
   // ask: the frame answers with its mode (on connect, in case the frame
   // announced it before this listener existed).

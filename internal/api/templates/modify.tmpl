@@ -81,9 +81,14 @@
      siblings of the iframe and never its parents, so no layout of the artifact
      is disturbed by them and the frame keeps its node, its src and its browsing
      context through every transition. */}}
-{{define "modifyStageLayers"}}<div id="modify-glow" class="modify-glow" aria-hidden="true"><canvas class="modify-glow-wide"></canvas><canvas class="modify-glow-mid"></canvas><canvas class="modify-glow-line"></canvas></div>
-<svg id="modify-ink" class="modify-layer modify-ink" width="100%" height="100%" aria-hidden="true" focusable="false"></svg>
+{{define "modifyStageLayers"}}<svg id="modify-ink" class="modify-layer modify-ink" width="100%" height="100%" aria-hidden="true" focusable="false"></svg>
 <div id="modify-pen" class="modify-layer modify-pen" aria-hidden="true"></div>{{end}}
+
+{{/* The edge light sits outside the stage, not over it: the artifact is inset a
+     little in Modify, and the light is drawn in that margin, around the
+     artifact and never across it. The shell keeps its box on the stage's own
+     (untransformed) box. */}}
+{{define "modifyGlow"}}<div id="modify-glow" class="modify-glow" aria-hidden="true"><canvas class="modify-glow-wide"></canvas><canvas class="modify-glow-mid"></canvas><canvas class="modify-glow-line"></canvas></div>{{end}}
 
 {{/* Progress and outcome, in the page's notice stack beside the existing
      banners (design §2, "Progress and outcomes"). One status region for the

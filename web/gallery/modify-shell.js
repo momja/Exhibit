@@ -32,7 +32,18 @@
 // conversation is a sheet, even with a mouse attached (design §1).
 const DOCK_MIN_WIDTH_PX = 760;
 // The bench of light around the artifact on a wide screen, in CSS pixels.
+// Modify sets the artifact a little back from its edges at every width, so the
+// light has a margin to sit in around it rather than across it.
 const BENCH_INSET_PX = 12;
+const PHONE_INSET_PX = 9;
+// The artifact's corner while it is set back, at the size it is seen.
+const STAGE_RADIUS_PX = 16;
+// The light hugs the artifact's edge from outside, this far out.
+const GLOW_GAP_PX = 2;
+// Longest surface move (modify-shell.css --modify-surface-motion) plus a frame.
+const SURFACE_SETTLE_MS = 500;
+// The air between the artifact's bottom edge and Modify's bar.
+const BAR_CLEARANCE_GAP_PX = 8;
 // The scaled preview's ceiling, and the gap it keeps from the shelf's edges.
 const PREVIEW_MAX_WIDTH_PX = 168;
 const PREVIEW_MAX_HEIGHT_PX = 120;
@@ -121,6 +132,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     bar: byId('#pip'),
     above: byId('#modify-draft'),
     stage: byId('#modify-stage'),
+    glow: byId('#modify-glow'),
     shelf: byId('#modify-preview-shelf'),
     conversation: byId('#modify-conversation'),
     conversationHeading: byId('#modify-conversation-heading'),
@@ -158,7 +170,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   //
   // Three independent values (design §1) written to the root's data attributes,
   // which is what the stylesheet keys off. Only this module writes them.
+  let laidOutSurface = null;
+  let settleTimer = 0;
   function applyState() {
+    // A change of surface moves the artifact; its light waits until it lands.
+    if (laidOutSurface !== null && laidOutSurface !== state.surface) settleGlow();
+    laidOutSurface = state.surface;
     root.dataset.intent = state.intent;
     root.dataset.surface = state.surface;
     root.dataset.run = state.run;
@@ -211,6 +228,63 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       width: stage?.offsetWidth || size.width || 1,
       height: stage?.offsetHeight || size.height || 1
     };
+  }
+
+  // Whether the artifact sits in the bar's band (the default) rather than
+  // running under the bar (the exhibit-bar overlay opt-in).
+  function inBand() {
+    return document.body?.classList?.contains?.('pip-inset') !== false;
+  }
+
+  // Where Modify's bar begins, measured from the stage's top, at rest: taken
+  // while the field holds one line, so a longer message growing the bar does
+  // not resize the artifact under the person's hands.
+  let restingClearance = null;
+  function measureClearance() {
+    if (state.intent !== 'modify' || (elements.request && elements.request.value !== '')) return;
+    const bar = elements.bar?.getBoundingClientRect?.();
+    if (!bar || !bar.height) return;
+    restingClearance = Math.round(bar.top - stageFrame().top - BAR_CLEARANCE_GAP_PX);
+  }
+
+  // An overlay artifact keeps the bar's height in var(--exhibit-bar) to keep
+  // its own controls clear. In Modify the bar is taller and the artifact is set
+  // back, so it is told how much of it the bar covers now, in its own pixels.
+  let reportedCover = null;
+  function reportBarCover(box, size) {
+    let cover = null;
+    if (state.intent === 'modify' && state.surface === 'artifact' && !inBand()) {
+      const bar = elements.bar?.getBoundingClientRect?.();
+      const scale = size.width > 0 ? box.width / size.width : 1;
+      if (bar && bar.height && scale > 0) {
+        const barTop = bar.top - stageFrame().top;
+        cover = Math.max(0, Math.round((box.y + box.height - barTop + BAR_CLEARANCE_GAP_PX) / scale));
+      }
+    }
+    if (cover === reportedCover) return;
+    reportedCover = cover;
+    document.dispatchEvent(new CustomEvent('exhibit:modify-bar-cover', { detail: { height: cover } }));
+  }
+
+  function settleGlow() {
+    elements.glow?.classList?.add('modify-glow-settling');
+    clearTimeout(settleTimer);
+    // The stage's transitionend lays out again and shows the light; this is
+    // the fallback for a move that ends without one (reduced motion, no change).
+    settleTimer = setTimeout(showGlow, SURFACE_SETTLE_MS);
+  }
+
+  function showGlow() {
+    clearTimeout(settleTimer);
+    elements.glow?.classList?.remove('modify-glow-settling');
+  }
+
+  // The stage's own box, before any transform: the light is laid over the same
+  // area, outside it in the page, and the artifact's box is relative to it.
+  function stageFrame() {
+    const stage = elements.stage;
+    const size = stageSize();
+    return { left: stage?.offsetLeft || 0, top: stage?.offsetTop || 0, width: size.width, height: size.height };
   }
 
   function fitInto(space, size) {
@@ -275,18 +349,26 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   function artifactBox(size) {
     const wide = viewport().width >= DOCK_MIN_WIDTH_PX;
-    if (state.surface === 'conversation') {
-      // The dock reflows the stage in CSS; only the phone draws a thumbnail.
-      if (wide) return { x: 0, y: 0, width: size.width, height: size.height };
-      return conversationBox(size);
-    }
-    if (wide && state.intent === 'modify') {
+    // The phone's conversation draws the artifact as a thumbnail in its shelf.
+    if (state.surface === 'conversation' && !wide) return conversationBox(size);
+    // Modifying, the artifact is set back a little on every side (the dock
+    // reflows the stage in CSS first, so this insets what is left of it).
+    if (state.intent === 'modify' || state.surface === 'conversation') {
+      const inset = wide ? BENCH_INSET_PX : PHONE_INSET_PX;
       const { width, height } = size;
+      // An artifact in the bar's band ends above it; Modify's bar is taller, so
+      // the artifact is fitted above that instead and nothing of it is covered.
+      // An overlay artifact runs under the bar by design and is told how much
+      // of it the bar covers (barCover) rather than being shrunk to clear it.
+      let bottom = height - inset;
+      if (state.intent === 'modify' && state.surface === 'artifact' && inBand() && restingClearance !== null) {
+        bottom = Math.min(bottom, restingClearance);
+      }
       return fitInto({
-        x: BENCH_INSET_PX,
-        y: BENCH_INSET_PX,
-        width: Math.max(1, width - 2 * BENCH_INSET_PX),
-        height: Math.max(1, height - 2 * BENCH_INSET_PX)
+        x: inset,
+        y: inset,
+        width: Math.max(1, width - 2 * inset),
+        height: Math.max(1, bottom - inset)
       }, size);
     }
     return { x: 0, y: 0, width: size.width, height: size.height };
@@ -310,7 +392,11 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     setInert(stage, isThumbnail());
     stage.classList?.toggle('modify-thumbnail', isThumbnail());
     // The stage is scaled, so its corners are drawn at the size they will be seen.
-    if (stage.style) stage.style.borderRadius = isThumbnail() ? `${round(THUMBNAIL_RADIUS_PX / scale)}px` : '';
+    const corner = isThumbnail() ? THUMBNAIL_RADIUS_PX : STAGE_RADIUS_PX;
+    if (stage.style) {
+      stage.style.borderRadius = identity ? '' : `${round(corner / scale)}px`;
+      stage.style.overflow = identity ? '' : 'hidden';
+    }
   }
 
   function setInert(element, inert) {
@@ -321,8 +407,11 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   function layout() {
     if (!elements.stage) return;
     const size = stageSize();
-    drawStage(artifactBox(size), size);
-    glow.measure(size);
+    measureClearance();
+    const box = artifactBox(size);
+    drawStage(box, size);
+    reportBarCover(box, size);
+    glow.surround(stageFrame(), box, isThumbnail() ? THUMBNAIL_RADIUS_PX : STAGE_RADIUS_PX);
     measureBar();
   }
 
@@ -371,9 +460,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // Pastels wash out over an artifact; the same hues, deeper.
     const palette = ['150,90,240', '236,110,200', '96,120,255', '255,72,110', '255,150,64', '170,96,255'];
     const layers = [
-      { width: 24, alpha: 0.85, speed: 0.05, phase: 0 },
-      { width: 10, alpha: 0.9, speed: -0.035, phase: 2.1 },
-      { width: 2.6, alpha: 1, speed: 0.025, phase: 4.2 }
+      { width: 14, alpha: 0.7, speed: 0.05, phase: 0 },
+      { width: 6, alpha: 0.85, speed: -0.035, phase: 2.1 },
+      { width: 1.6, alpha: 1, speed: 0.025, phase: 4.2 }
     ];
     let lit = false;
     let working = false;
@@ -381,6 +470,22 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     let enteredAt = 0;
     let pulsedAt = 0;
     let frame = 0;
+
+    // The light's canvas covers the stage's area (frame, page coordinates) and
+    // draws around the artifact's box inside it (target, relative to frame).
+    let target = null;
+    let corner = 16;
+    function surround(area, box, radius) {
+      target = box;
+      corner = radius;
+      if (container?.style && area) {
+        container.style.left = round(area.left) + 'px';
+        container.style.top = round(area.top) + 'px';
+        container.style.width = round(area.width) + 'px';
+        container.style.height = round(area.height) + 'px';
+      }
+      measure(area || stageSize());
+    }
 
     function measure(size = stageSize()) {
       if (!draws || !size.width) return;
@@ -396,37 +501,58 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
     // From the bottom centre outwards, leftward first or rightward first, so the
     // light grows up both sides and meets at the top.
-    function perimeter(context, width, height, radius, leftFirst) {
-      const centre = width / 2;
-      const bottom = height;
+    function perimeter(context, rect, radius, leftFirst) {
+      const { x, y } = rect;
+      const right = x + rect.width;
+      const bottom = y + rect.height;
+      const centre = x + rect.width / 2;
       context.beginPath();
       context.moveTo(centre, bottom);
       if (leftFirst) {
-        context.lineTo(radius, bottom);
-        context.arcTo(0, bottom, 0, bottom - radius, radius);
-        context.lineTo(0, radius);
-        context.arcTo(0, 0, radius, 0, radius);
-        context.lineTo(width - radius, 0);
-        context.arcTo(width, 0, width, radius, radius);
-        context.lineTo(width, bottom - radius);
-        context.arcTo(width, bottom, width - radius, bottom, radius);
+        context.lineTo(x + radius, bottom);
+        context.arcTo(x, bottom, x, bottom - radius, radius);
+        context.lineTo(x, y + radius);
+        context.arcTo(x, y, x + radius, y, radius);
+        context.lineTo(right - radius, y);
+        context.arcTo(right, y, right, y + radius, radius);
+        context.lineTo(right, bottom - radius);
+        context.arcTo(right, bottom, right - radius, bottom, radius);
       } else {
-        context.lineTo(width - radius, bottom);
-        context.arcTo(width, bottom, width, bottom - radius, radius);
-        context.lineTo(width, radius);
-        context.arcTo(width, 0, width - radius, 0, radius);
-        context.lineTo(radius, 0);
-        context.arcTo(0, 0, 0, radius, radius);
-        context.lineTo(0, bottom - radius);
-        context.arcTo(0, bottom, radius, bottom, radius);
+        context.lineTo(right - radius, bottom);
+        context.arcTo(right, bottom, right, bottom - radius, radius);
+        context.lineTo(right, y + radius);
+        context.arcTo(right, y, right - radius, y, radius);
+        context.lineTo(x + radius, y);
+        context.arcTo(x, y, x, y + radius, radius);
+        context.lineTo(x, bottom - radius);
+        context.arcTo(x, bottom, x + radius, bottom, radius);
       }
       context.lineTo(centre, bottom);
     }
 
+    // Everything but the artifact: the light may bloom outward, never inward
+    // across what the person is looking at.
+    function clipOutside(context, size, rect, radius) {
+      context.beginPath();
+      context.rect(0, 0, size.width, size.height);
+      context.moveTo(rect.x + radius, rect.y);
+      context.arcTo(rect.x + rect.width, rect.y, rect.x + rect.width, rect.y + rect.height, radius);
+      context.arcTo(rect.x + rect.width, rect.y + rect.height, rect.x, rect.y + rect.height, radius);
+      context.arcTo(rect.x, rect.y + rect.height, rect.x, rect.y, radius);
+      context.arcTo(rect.x, rect.y, rect.x + rect.width, rect.y, radius);
+      context.closePath();
+      context.clip?.('evenodd');
+    }
+
     function draw(now) {
       const size = stageSize();
-      const radius = Math.min(28, Math.max(8, size.height / 8));
-      const perimeterLength = 2 * (size.width + size.height) - 8 * radius + 2 * Math.PI * radius;
+      const box = target || { x: 0, y: 0, width: size.width, height: size.height };
+      // The line runs just outside the artifact's edge, its corners following
+      // the artifact's own.
+      const rect = { x: box.x - GLOW_GAP_PX, y: box.y - GLOW_GAP_PX,
+        width: box.width + 2 * GLOW_GAP_PX, height: box.height + 2 * GLOW_GAP_PX };
+      const radius = Math.min(corner + GLOW_GAP_PX, rect.width / 2, rect.height / 2);
+      const perimeterLength = 2 * (rect.width + rect.height) - 8 * radius + 2 * Math.PI * radius;
       const elapsed = enteredAt ? now - enteredAt : SETTLE_MS;
       const reveal = 1 - Math.pow(1 - clamp(elapsed / REVEAL_MS, 0, 1), 3);
       // A capture's pulse is the same swell the entrance uses, briefly, so a
@@ -443,10 +569,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         context.setTransform?.(1, 0, 0, 1, 0, 0);
         context.clearRect(0, 0, canvases[index].width || size.width, canvases[index].height || size.height);
         context.restore?.();
+        context.save?.();
+        clipOutside(context, size, box, Math.max(0, radius - GLOW_GAP_PX));
         const gradient = context.createConicGradient(
           (now / 1000) * layer.speed * flow * Math.PI * 2 + layer.phase,
-          size.width / 2,
-          size.height / 2
+          rect.x + rect.width / 2,
+          rect.y + rect.height / 2
         );
         const stops = palette.length;
         for (let stop = 0; stop <= stops; stop++) {
@@ -462,15 +590,16 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         context.lineWidth = layer.width * swell * (1 + 0.12 * Math.sin((now / 1000) * 1.4 * flow + index * 2));
         if (reveal < 1) {
           context.setLineDash([Math.max(0.1, (reveal * perimeterLength) / 2), perimeterLength]);
-          perimeter(context, size.width, size.height, radius, true);
+          perimeter(context, rect, radius, true);
           context.stroke();
-          perimeter(context, size.width, size.height, radius, false);
+          perimeter(context, rect, radius, false);
           context.stroke();
           context.setLineDash([]);
         } else {
-          perimeter(context, size.width, size.height, radius, true);
+          perimeter(context, rect, radius, true);
           context.stroke();
         }
+        context.restore?.();
       });
     }
 
@@ -497,6 +626,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
     return {
       measure,
+      surround,
       enter() {
         lit = true;
         enteredAt = clock();
@@ -918,7 +1048,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // The desktop dock reflows the stage by transition; the glow measures again
   // once the stage has its new size.
   listen(elements.stage, 'transitionend', (event) => {
-    if (event.target === elements.stage) layout();
+    if (event.target !== elements.stage) return;
+    layout();
+    showGlow();
   });
   listen(document, 'visibilitychange', () => {
     const hidden = document.visibilityState === 'hidden';

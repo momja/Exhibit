@@ -15,6 +15,9 @@
 
 #modify-mode {
   --modify-motion: 280ms;
+  /* Opening and closing the conversation moves the whole artifact, so it
+     takes a beat longer than the controls do. */
+  --modify-surface-motion: 440ms;
   --modify-ease: cubic-bezier(.32, .72, 0, 1);
   /* The keyboard's height above the layout viewport, measured by the shell
      through visualViewport. --modify-keyboard is how much the reply row in the
@@ -162,7 +165,7 @@
  * the artifact fires and unsaved work survives every transition.
  */
 #modify-stage {
-  transition: transform var(--modify-motion) var(--modify-ease);
+  transition: transform var(--modify-surface-motion) var(--modify-ease);
   will-change: transform;
 }
 #modify-mode.modify-pulling #modify-stage {
@@ -178,14 +181,26 @@
   pointer-events: none;
 }
 
-#modify-glow,
 .modify-layer {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
+/* The light is laid over the stage's own area (the shell keeps its box on the
+   stage's untransformed one) and draws only in the margin around the artifact.
+   While the artifact is moving between places it steps aside, and comes back
+   around it once it has arrived. */
 #modify-glow {
+  position: fixed;
+  left: 0;
+  top: 0;
   z-index: 2;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+#modify-glow.modify-glow-settling {
+  opacity: 0;
+  transition-duration: 80ms;
 }
 .modify-glow canvas {
   position: absolute;
@@ -596,7 +611,7 @@
      narrower window, which every page already handles. */
   #modify-mode[data-surface="conversation"] #modify-stage {
     right: clamp(320px, 32vw, 440px);
-    transition: right var(--modify-motion) var(--modify-ease);
+    transition: right var(--modify-surface-motion) var(--modify-ease);
   }
   /* The heading is not a card on the dock's own panel. */
   .modify-conversation-title {

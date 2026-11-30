@@ -59,6 +59,7 @@
        transition. */}}
   {{if .Modify}}{{template "modifyStageLayers"}}{{end}}
 </div>
+{{if .Modify}}{{template "modifyGlow"}}{{end}}
 {{/* The page's notices: the three banners below and the status line. They are
      messages to read and often act on, so they stay until dealt with rather
      than timing out, and they float over the top of the artifact, away from
