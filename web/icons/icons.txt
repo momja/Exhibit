@@ -101,3 +101,4 @@ ph-pencil-simple-line
 ph-chat-circle-text
 ph-chats-circle
 ph-arrows-out-simple
+ph-caret-left

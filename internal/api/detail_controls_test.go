@@ -124,7 +124,7 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 
 	// The stage and its layers, with the frame still a direct child of .panels.
 	assert.Contains(t, page, `<div class="panels" id="modify-stage">`)
-	for _, hook := range []string{`id="modify-glow"`, `id="modify-ink"`, `id="modify-pen"`, `id="modify-preview-shelf"`} {
+	for _, hook := range []string{`id="modify-glow"`, `id="modify-ink"`, `id="modify-pen"`, `id="modify-float"`} {
 		assert.Contains(t, page, hook)
 	}
 	assert.Contains(t, page, `sandbox="allow-scripts allow-forms"`, "the frame itself is untouched: a direct child of the stage")

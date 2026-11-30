@@ -28,11 +28,9 @@
   --modify-keyboard-lift: 0px;
   /* The bar's height, measured by the shell: the queue row above it follows. */
   --modify-bar-height: 54px;
-  /* The phone preview's ceiling, and the gap it keeps from its shelf's edges.
-     modify-shell.js draws the scaled frame inside these numbers. */
-  --modify-preview-max-width: 168px;
-  --modify-preview-max-height: 120px;
-  --modify-preview-gap: 4px;
+  /* The conversation's reading column on a wide window; modify-shell.js sizes
+     the floating picture to the margin beside it (READING_COLUMN_PX). */
+  --modify-column: 640px;
   --modify-hit: 44px;
 }
 
@@ -172,7 +170,7 @@
   transition: none;
   will-change: auto;
 }
-/* A thumbnail is a picture of the artifact: the shelf's own button is the way
+/* A thumbnail is a picture of the artifact: the handle laid over it is the way
    back, and nothing inside it can be tabbed to or clicked. */
 #modify-stage.modify-thumbnail {
   border-radius: var(--radius-lg);
@@ -266,11 +264,38 @@
 .modify-grabber .ph {
   font-size: 1rem;
 }
+/* A short bar along the top edge: the platform's mark for "this pulls". */
+.modify-grabber::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 14px;
+  height: 3px;
+  translate: -50% 0;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: .35;
+}
+.modify-grabber .modify-grabber-close,
+.modify-grabber[aria-expanded="true"] .modify-grabber-open,
+.modify-grabber[aria-expanded="true"]::before {
+  display: none;
+}
+.modify-grabber[aria-expanded="true"] .modify-grabber-close {
+  display: inline;
+}
 /* Modify shows it, and so does Use while the agent is working or waiting on
    an answer: the conversation is then worth a pull from wherever you are. */
 #modify-mode[data-intent="modify"][data-surface="artifact"] .modify-grabber,
 #modify-mode[data-intent="use"][data-surface="artifact"]:not([data-run="idle"]) .modify-grabber {
   display: flex;
+}
+/* Open, it stays where it was, beside the reply row, and is the way back: the
+   thumb that opened the conversation closes it without reaching for the top. */
+#modify-mode[data-surface="conversation"] .modify-grabber {
+  display: flex;
+  bottom: calc(10px + env(safe-area-inset-bottom) + var(--modify-keyboard, 0px));
 }
 /* The conversation owns the screen: the bar's pill would sit over the reply
    control, and the sheet already carries the mode's own way out. The band it
@@ -296,9 +321,10 @@
 }
 
 /* --- the conversation -----------------------------------------------------
- * A sheet that fills a phone and a dock on a wide window. Its header stays
- * transparent so the scaled frame, drawn behind it in the shelf, is the live
- * preview: the artifact is never copied, moved or reloaded to make it.
+ * It owns the whole window at every width and reads in one column, and the
+ * artifact floats over it as a live picture (the floating picture, below). No
+ * shelf and no dock: the space a reserved thumbnail or a fixed-width panel used
+ * to hold is the conversation's, and the picture goes wherever it is put.
  */
 .modify-conversation {
   position: fixed;
@@ -307,34 +333,36 @@
   display: none;
   flex-direction: column;
   min-height: 0;
+  background: var(--color-panel);
 }
 #modify-mode[data-surface="conversation"] .modify-conversation {
   display: flex;
 }
-/* One measurement of the sheet's shelf, taken while a pull is deciding where to
-   land: it has to lay out to be measured, and must not be seen or touched. */
+/* One measurement of the header and reply row, taken while a pull is deciding
+   where the picture lands: it has to lay out to be measured, and must not be
+   seen or touched. */
 #modify-mode.modify-measuring .modify-conversation {
   display: flex;
   visibility: hidden;
   pointer-events: none;
 }
 
+/* One quiet row: the title and its status on the left, History and the way
+   out on the right. Nothing in it is a card, so it is chrome, not content. */
 .modify-conversation-head {
   position: relative;
   z-index: 2;
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+  align-items: center;
+  gap: 8px;
+  padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
   flex: 0 0 auto;
+  border-bottom: 1px solid var(--color-hairline);
+  background: var(--color-panel);
 }
 .modify-conversation-title {
+  flex: 1 1 auto;
   min-width: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--color-hairline-strong);
-  border-radius: var(--radius-lg);
-  background: var(--color-panel);
-  box-shadow: var(--shadow-card);
 }
 .modify-conversation-title h2 {
   margin: 0;
@@ -344,11 +372,13 @@
   color: var(--color-ink);
 }
 .modify-conversation-sub {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   font-size: var(--text-helper);
   line-height: var(--line-helper);
   color: var(--color-muted);
-  max-width: 46ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .modify-conversation-close {
   flex: 0 0 auto;
@@ -357,62 +387,16 @@
   justify-content: center;
   width: var(--modify-hit);
   height: var(--modify-hit);
-  margin-left: auto;
-  border: 1px solid var(--color-hairline-strong);
+  border: 0;
   border-radius: 50%;
-  background: var(--color-panel);
+  background: transparent;
   color: var(--color-ink);
-  box-shadow: var(--shadow-card);
+  font-size: 1.125rem;
   cursor: pointer;
 }
 .modify-conversation-close:hover,
 .modify-conversation-close:focus-visible {
   background: var(--color-hover-fill);
-}
-
-/* The shelf: reserved space in the header, never overlapping the question,
-   the transcript or the reply. The frame is drawn over it by transform. */
-.modify-preview-shelf {
-  position: relative;
-  flex: 0 0 auto;
-  width: calc(var(--modify-preview-max-width) + 2 * var(--modify-preview-gap));
-  height: calc(var(--modify-preview-max-height) + 2 * var(--modify-preview-gap));
-  order: 1;
-}
-/* The whole live thumbnail is the way back: a transparent button over the
-   scaled frame, with a small expand badge in its corner saying so. */
-.modify-shelf-return {
-  position: absolute;
-  inset: var(--modify-preview-gap);
-  z-index: 2;
-  padding: 0;
-  border: 0;
-  border-radius: 14px;
-  background: transparent;
-  color: var(--color-ink);
-  cursor: pointer;
-  transition: transform 160ms var(--modify-ease);
-}
-.modify-shelf-return:active {
-  transform: scale(.97);
-}
-.modify-shelf-return:focus-visible {
-  outline: 2px solid var(--color-focus, var(--color-ink));
-  outline-offset: 2px;
-}
-.modify-shelf-badge {
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--color-panel) 88%, transparent);
-  box-shadow: var(--shadow-card);
-  font-size: .875rem;
 }
 .modify-conversation-dot {
   display: inline-block;
@@ -437,57 +421,38 @@
 @media (prefers-reduced-motion: reduce) {
   .modify-conversation-dot { animation: none !important; }
 }
-/* The phone sheet covers the page's notices, so its header shows the status
-   instead. The desktop dock covers nothing: the notice, with Undo and Load
-   update, stays where it is. */
-@media (max-width: 759px) {
-  /* Visually gone but still rendered, so it keeps announcing: the notice is
-     the page's one live region. */
-  body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
-    position: fixed;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-/* A short window shrinks the shelf before it shrinks anything else: the
-   preview is the first thing to give up room. */
-@media (max-height: 520px) {
-  .modify-preview-shelf {
-    width: 132px;
-    height: 96px;
-  }
-}
-/* On a phone the preview is a portrait picture of the phone-shaped artifact,
-   like a picture-in-picture window, and the thumbnail is the way back, so the
-   close button gives up its place. */
-@media (max-width: 759px) {
-  .modify-preview-shelf {
-    width: 96px;
-    height: 184px;
-  }
-  .modify-conversation-close {
-    display: none;
-  }
-  .modify-conversation-title {
-    flex: 1 1 auto;
-    align-self: flex-start;
-  }
+/* The conversation covers the page's notices, so its header shows the status
+   instead. Visually gone but still rendered, so it keeps announcing: the
+   notice is the page's one live region. */
+body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
+/* The transcript and the reply row share one reading column, centred on a
+   wide window. The transcript is anchored to the reply, as a conversation is:
+   the newest words sit just above where the next ones are typed, and an empty
+   conversation's invitation sits there too rather than at the top of a void. */
 .modify-transcript {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
+  padding: calc(12px + var(--modify-float-clearance-top, 0px)) max(12px, calc((100% - var(--modify-column)) / 2)) calc(12px + var(--modify-float-clearance, 0px));
   overflow-y: auto;
+  transition: padding var(--modify-surface-motion) var(--modify-ease);
   overscroll-behavior: contain;
-  background: var(--color-panel);
-  border-top: 1px solid var(--color-hairline);
+}
+.modify-current-conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: auto;
 }
 .modify-messages {
   display: flex;
@@ -536,14 +501,48 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 12px calc(10px + env(safe-area-inset-bottom) + var(--modify-keyboard, 0px));
+  padding: 10px max(12px, calc((100% - var(--modify-column)) / 2)) calc(10px + env(safe-area-inset-bottom) + var(--modify-keyboard, 0px));
   background: var(--color-panel);
-  border-top: 1px solid var(--color-hairline);
 }
 .modify-reply {
   display: flex;
   align-items: flex-end;
   gap: 8px;
+}
+/* On a phone the reply row starts after the grabber that sits beside it. With
+   no reply row (reading History, or a page with no agent) the transcript
+   itself ends above the grabber instead. */
+@media (max-width: 759px) {
+  .modify-conversation-foot {
+    padding-left: calc(max(16px, env(safe-area-inset-left) + 8px) + 56px);
+  }
+  #modify-mode:is([data-modify-reading-history="true"], [data-modify-history="true"]) .modify-transcript {
+    padding-bottom: calc(12px + 56px + env(safe-area-inset-bottom) + var(--modify-float-clearance, 0px));
+  }
+}
+.modify-draft-carry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin: 0;
+  color: var(--color-ink-mid);
+  font-size: var(--text-helper);
+  line-height: var(--line-helper);
+}
+.modify-draft-carry .ph {
+  color: var(--color-muted);
+}
+.modify-draft-carry-return {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .modify-reply textarea {
   flex: 1 1 auto;
@@ -576,50 +575,99 @@
   color: var(--color-link-hover);
 }
 
-/* A wide window docks the conversation on the right instead of covering the
-   artifact: the frame stays interactive in the space that is left. */
-@media (min-width: 760px) {
-  .modify-conversation {
-    inset: 0 0 0 auto;
-    width: clamp(320px, 32vw, 440px);
-    background: var(--color-panel);
-    border-left: 1px solid var(--color-hairline-strong);
-    box-shadow: var(--shadow-sheet);
-  }
-  /* One measurement of the sheet's shelf, taken while a pull is deciding where to
-   land: it has to lay out to be measured, and must not be seen or touched. */
-#modify-mode.modify-measuring .modify-conversation {
-  display: flex;
-  visibility: hidden;
-  pointer-events: none;
+/* --- the floating picture -------------------------------------------------
+ * While the conversation is open the stage is drawn small, in a corner of the
+ * area the header and reply row leave free, and above the conversation. The
+ * glow follows it; the handle (#modify-float) is laid exactly over it and is
+ * the only thing there to press, because the picture itself is inert.
+ */
+#modify-mode[data-surface="conversation"] #modify-stage {
+  z-index: 22;
+}
+#modify-mode[data-surface="conversation"] #modify-glow {
+  z-index: 21;
+}
+/* A drag draws the picture under the finger, frame by frame. */
+#modify-mode.modify-float-dragging #modify-stage {
+  transition: none;
+}
+#modify-glow.modify-glow-tucked,
+#modify-mode.modify-float-dragging #modify-glow {
+  opacity: 0;
 }
 
-.modify-conversation-head {
-    padding: 12px;
-    background: var(--color-panel);
-  }
-  /* In the dock the header is opaque, so the shelf's space is just space: the
-     scaled preview is drawn to the left of the dock, not over it. */
-  .modify-preview-shelf {
-    display: none;
-  }
-  .modify-transcript {
-    border-top: 1px solid var(--color-hairline);
-  }
-  /* The artifact reflows into the space the dock leaves, at full size and still
-     usable, rather than being scaled into a letterbox. Its document only sees a
-     narrower window, which every page already handles. */
-  #modify-mode[data-surface="conversation"] #modify-stage {
-    right: clamp(320px, 32vw, 440px);
-    transition: right var(--modify-surface-motion) var(--modify-ease);
-  }
-  /* The heading is not a card on the dock's own panel. */
-  .modify-conversation-title {
-    border: 0;
-    box-shadow: none;
-    background: none;
-    padding: 6px 4px;
-  }
+.modify-float {
+  position: fixed;
+  z-index: 23;
+  display: none;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--color-ink);
+  cursor: grab;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: left var(--modify-surface-motion) var(--modify-ease),
+    top var(--modify-surface-motion) var(--modify-ease),
+    width var(--modify-surface-motion) var(--modify-ease),
+    height var(--modify-surface-motion) var(--modify-ease);
+}
+#modify-mode[data-surface="conversation"] .modify-float {
+  display: block;
+}
+#modify-mode.modify-float-dragging .modify-float {
+  cursor: grabbing;
+  transition: none;
+}
+/* A small expand badge says the picture is the way back. */
+.modify-float-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-panel) 88%, transparent);
+  box-shadow: var(--shadow-card);
+  font-size: .875rem;
+  transition: opacity 160ms ease;
+}
+/* Tucked, the sliver that shows carries a caret pointing back on screen. */
+.modify-float-tab {
+  position: absolute;
+  top: 50%;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 56px;
+  translate: 0 -50%;
+  background: color-mix(in srgb, var(--color-panel) 82%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-card);
+  font-size: 1rem;
+}
+.modify-float[data-tucked] .modify-float-badge {
+  opacity: 0;
+}
+.modify-float[data-tucked] .modify-float-tab {
+  display: inline-flex;
+}
+.modify-float[data-tucked="right"] .modify-float-tab {
+  left: 0;
+  border-radius: 14px 0 0 14px;
+}
+.modify-float[data-tucked="left"] .modify-float-tab {
+  right: 0;
+  border-radius: 0 14px 14px 0;
+}
+.modify-float[data-tucked="left"] .modify-float-tab .ph {
+  rotate: 180deg;
 }
 
 /* --- the queue ------------------------------------------------------------
@@ -767,6 +815,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   #modify-stage,
+  .modify-float,
   .modify-grabber,
   .modify-pill-btn {
     transition: none;

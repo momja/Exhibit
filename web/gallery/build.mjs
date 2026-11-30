@@ -40,7 +40,7 @@ const files = [
   "modify-conversation.css", "modify-conversation.js", "modify-session.js",
   "modify-outcome.css", "modify-outcome.js",
   // The build handoff from /new and the History panel (Exh-xj41).
-  "modify-build.js", "modify-history.js",
+  "modify-build.js", "modify-history.js", "modify-float.js",
   // The owner's share panel (av-6xjd) — an island on the detail page, loaded
   // only where the panel renders, which is only for the artifact's owner.
   "share.js",
