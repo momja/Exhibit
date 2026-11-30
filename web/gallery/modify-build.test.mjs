@@ -12,7 +12,7 @@ import { loadPageScript } from "./testdom.mjs";
 
 const modulePath = fileURLToPath(new URL("./modify-build.js", import.meta.url));
 const KEY = "exhibit:modify-build-brief";
-const INSTRUCTION = "Build the requested artifact by replacing this placeholder with a complete self-contained HTML artifact. Use write_artifact on the current artifact.";
+const INSTRUCTION = "Build this tool, replacing the placeholder page.";
 
 // A sessionStorage stand-in: a Map that can be told to refuse writes, refuse
 // reads, or vanish, because a browser can do all three.

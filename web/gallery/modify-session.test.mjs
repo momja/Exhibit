@@ -970,6 +970,20 @@ test('continuing creates the resumed session, seeds History’s transcript and s
   h.dispose();
 });
 
+// History's "Continue this conversation" sends rollbackTo: 0, which means no
+// version to go back to; a restore of version 0 was posted once (Exh-xj41).
+test('continuing without a rollback never restores, even when History says 0', async () => {
+  const h = await harness();
+  h.api.set('create', () => json(201, { id: 'session-2', artifact_id: 'art-1', sse_ticket: 'ticket-2' }));
+  const result = await h.session.resume({
+    conversationId: 'session-1', rollbackTo: 0, expectedHead: 3,
+    historyMessages: historyBox(['Earlier words'])
+  });
+  assert.equal(result.kind, 'continued');
+  assert.deepEqual(h.api.restores(), [], 'no restore');
+  h.dispose();
+});
+
 test('a conversation another tab is already running opens as an observer', async () => {
   const h = await harness({ responses: { create: () => json(200, { id: 'session-1', sse_ticket: 'ticket-1' }) } });
 

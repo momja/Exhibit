@@ -16,10 +16,11 @@
 
 const BUILD_BRIEF_KEY = 'exhibit:modify-build-brief';
 
-// The first prompt an artifact built this way travels with. The artifact is a
-// placeholder that says so, and this says what replaces it; the title and the
-// person's own description follow it verbatim, as data.
-const BUILD_INSTRUCTION = 'Build the requested artifact by replacing this placeholder with a complete self-contained HTML artifact. Use write_artifact on the current artifact.';
+// The first prompt an artifact built this way travels with. It is shown as the
+// person's own message and names the conversation in History, so it is said in
+// their words: what to build, then the title and description verbatim. The
+// agent already knows the artifact is a placeholder to replace.
+const BUILD_INSTRUCTION = 'Build this tool, replacing the placeholder page.';
 
 // storeBuildBrief writes the hand-off record for one created artifact. It is
 // the only writer of the key, and it may throw: the browser can refuse

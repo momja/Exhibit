@@ -1184,7 +1184,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (pendingQuestions.size) return rejectedSwitch(ASKING_BUSY);
     const target = String(conversationId || '').trim();
     if (!target) return rejectedSwitch('That conversation could not be found.');
-    const rollback = Number.isFinite(rollbackTo) ? rollbackTo : null;
+    // Versions start at 1; the History card spells "no rollback" as 0, so only
+    // a positive sequence is a version to restore.
+    const rollback = Number.isInteger(rollbackTo) && rollbackTo > 0 ? rollbackTo : null;
 
     switching = true;
     try {

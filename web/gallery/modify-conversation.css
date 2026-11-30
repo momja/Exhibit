@@ -536,3 +536,7 @@
 	#modify-version-dialog .modal-body{padding:var(--space-3)}
 	#modify-version-dialog .version-viewer-body{height:clamp(200px,52vh,420px)}
 }
+
+/* Reading History, the back button says where you are; the current
+   conversation's title and status would read as a second, stale heading. */
+#modify-mode[data-modify-reading-history="true"] .modify-conversation-title{display:none}
