@@ -230,17 +230,15 @@ func newStrangerSession(t *testing.T, in grantedInstance) *http.Cookie {
 func TestAGrantReachesTheViewerPageAndNoOtherAppRoute(t *testing.T) {
 	in := newGrantedInstance(t)
 
-	// The other app-origin pages that name an artifact. Two of them 404 outright
-	// and the agent page answers 200 with nothing of the artifact in it — it
-	// resolves the id it was handed and renders an empty session when it cannot,
-	// which is that page's own behaviour and not this ticket's to change. What
-	// both shapes have to agree on is the only thing asserted: none of the
-	// owner's artifact comes back.
+	// The other app-origin addresses that name an artifact. Two of them 404
+	// outright, and the retired agent workspace's address (Exh-xj41) answers a
+	// redirect that reads nothing at all — the artifact page it names does the
+	// owner check. What every shape has to agree on is the only thing asserted:
+	// none of the owner's artifact comes back.
 	for _, path := range []string{
 		"/artifacts/" + in.granted + "/edit",
 		"/agent?artifact=" + in.granted,
 		"/partials/card-widget?artifact=" + in.granted,
-		"/partials/agent-preview?artifact=" + in.granted,
 	} {
 		w := in.get(t, path, in.cookieTwo)
 		body := responseText(w)

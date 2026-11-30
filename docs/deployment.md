@@ -811,7 +811,7 @@ token and consent POSTs also enforce a 64 KiB body cap (`413` on overrun), even
 when the global upload limit is higher. The 5-minute timeout is what a 32 MiB
 upload needs on a slow (~1 Mbit/s) uplink. Responses have
 no time limit, because the AI agent streams its replies over a connection that
-stays open as long as the chat page does.
+stays open as long as the artifact page's conversation does.
 
 ### 5.1 One port, two hostnames
 

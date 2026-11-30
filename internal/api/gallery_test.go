@@ -460,36 +460,28 @@ func TestDetailPagePromptsForBlockedNetworkOrigins(t *testing.T) {
 		"decisions go through the per-origin route, not a whole-allowlist PATCH")
 }
 
-// av-6xvs: the agent chat page embeds the same render document behind the same
-// sandbox on the same app origin, so it has the trusted chrome the prompt needs
-// — and it had none of the prompt. An artifact reaching an unapproved origin
-// while being built there failed silently.
-//
-// The two pages now share one dialog and one module, which is what this pins:
-// the same partial and the same script on both, so the next fix to either
-// cannot land on one surface and miss the other.
-func TestAgentPageHostsTheNetworkPrompt(t *testing.T) {
+// av-6xvs: the artifact page embeds the render document behind the sandbox on
+// the app origin, so it has the trusted chrome the runtime network prompt needs.
+// The agent workspace's preview pane used to host the same dialog; it is gone
+// (Exh-xj41), leaving the page that was always the render's own home as the one
+// surface that has to install and render it.
+func TestArtifactPageHostsTheNetworkPrompt(t *testing.T) {
 	r := newTestRouter(t)
-	req := httptest.NewRequest("GET", "/agent", nil)
-	req.Header.Set("Authorization", authHeader())
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-	page := w.Body.String()
+	id := createArtifact(t, r, map[string]any{"title": "Prompt host", "body": "<h1>Prompt host</h1>", "network_allowlist": []string{}})
+	page := getPage(t, r, "/artifacts/"+id)
 
 	assert.Contains(t, page, `id="net-modal"`)
 	assert.Contains(t, page, `id="net-allow"`)
 	assert.Contains(t, page, `id="net-once"`)
 	assert.Contains(t, page, `id="net-never"`)
 	assert.Contains(t, page, `<code id="net-origin"></code>`)
-	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/agent.js")+`"></script>`)
 
-	agentJS, err := embeddedAssets.ReadFile("assets/gallery/agent.js")
+	detailJS, err := embeddedAssets.ReadFile("assets/gallery/detail.js")
 	require.NoError(t, err)
-	assert.Contains(t, string(agentJS), "networkPrompt.install",
-		"the agent page must install the prompt, not merely render its markup")
-	assert.Contains(t, string(agentJS), "networkPrompt.announceTo",
-		"each swapped-in preview frame must be told the host is listening")
+	assert.Contains(t, string(detailJS), "networkPrompt.install(",
+		"the page must install the prompt, not merely render its markup")
+	assert.Contains(t, string(detailJS), "networkPrompt.announceTo(",
+		"the page tells the frame the host is listening")
 }
 
 // allowDecisions builds the allow-decision rows the edit page reads for its

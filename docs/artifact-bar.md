@@ -139,8 +139,8 @@ covers the other.
 
 **Where the script is injected**: framed, host-present, non-widget renders —
 the same condition as the capability bridges. Widgets, anonymous `/s/` shares
-and top-level renders get none of it. Version views and the agent preview also
-receive it; their hosts do not listen, so it is inert there. Gating it to the
+and top-level renders get none of it. Version views also receive it; their host
+does not listen, so it is inert there. Gating it to the
 detail frame would need a new render flag and is not worth one.
 
 The prototype's message names (`__avScroll`, `__avBar: true`) are consolidated

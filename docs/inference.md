@@ -125,9 +125,9 @@ is refused without the dialog returning; reloading asks again.
 
 ## Where people see it
 
-- **Artifact page / agent preview / version preview**: the prompt above; a
-  banner when the owner has not allowed AI (recipient), when there is no key
-  (link to add one) or when the allowance is spent (with its reset date).
+- **Artifact page and version preview**: the prompt above; a banner when the
+  owner has not allowed AI (recipient), when there is no key (a link to Settings)
+  or when the allowance is spent (with its reset date).
 - **Edit → Permissions**: an AI row beside Downloads … Location, shown when
   the instance offers AI.
 - **Posture receipt and gallery card**: a sparkle glyph and "AI — Can send

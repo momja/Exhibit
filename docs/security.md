@@ -205,8 +205,8 @@ av-c5aq):
 Where a token is minted matters for both cost and staleness:
 
 - **Frames** — gallery card tiles, the detail page's viewer, the edit page's
-  widget panel, the agent preview pane, and the `/partials/*` fragments — get
-  their token minted **during the page render**, in memory, with the key already
+  widget panel, and the `/partials/*` fragments — get their token minted
+  **during the page render**, in memory, with the key already
   loaded. A gallery of forty cards costs forty HMACs and no extra I/O.
 - **Links** ("Open in new tab") carry **no token at all**. They point at the app
   origin's `/artifacts/:id/open`, which mints and redirects at click time. A
@@ -683,11 +683,12 @@ performed. Nothing about the document's principal would refuse it. So:
    resync, because a snapshot is how the data *was* and a resync is the host posting
    in how it *is*. Honest: the document does not claim to save, and it says so when
    it declines to (below).
-2. **The host does not hear it.** The chat page's bridges listen to `#pv-frame` and
-   nothing else, and the version viewer's frame is a different element carrying no
-   such id (the partial's comment and a test hold that line). While a version
-   shows there is no artifact frame, so a message its code sends — including a
-   `__avState` message forged by hand, which no shim flag can stop — is not heard.
+2. **The host does not hear it.** The page's bridges listen to the element with
+   id `pv-frame` and nothing else, and the version viewer's frame is a different
+   element carrying no such id (the partial's comment and a test hold that line).
+   While a version shows there is no artifact frame, so a message its code sends
+   — including a `__avState` message forged by hand, which no shim flag can stop
+   — is not heard.
    The edit page has no artifact bridge at all. This is structural, not a flag a
    handler must remember to check, and it is the half that makes the claim true of
    hostile code.
@@ -1019,17 +1020,15 @@ Five properties of the reporter are load-bearing:
   blocked request and its redirect chain are visible at all. Whether silence
   is the right answer, or whether a non-deciding notice pointing back at
   app-origin chrome would be worth the habit it teaches, is av-tan0.
-- **The agent chat page hosts it too** (av-6xvs). Its preview pane is on the
-  app origin under our own template with the artifact in the same sandboxed
-  cross-origin frame, which is the whole precondition — it simply had none of
-  the prompt, so an artifact reaching an unapproved origin while being built
-  there failed silently. Both pages now install one module
-  (`network-prompt.js`) over one dialog partial, so a later fix to either
-  cannot land on one surface and miss the other. Its remaining gap is the
-  *other* bridges: downloads, clipboard, external links, camera/microphone
-  and location are still absent there, and each is a distinct capability
-  with its own approval, so they belong together in one piece of work rather
-  than arriving one at a time.
+- **Every embedding surface shares one module** (av-6xvs, Exh-xj41). The
+  conversation and the artifact viewer are the same page now, on the app origin,
+  with the artifact in the same sandboxed cross-origin frame — the whole
+  precondition for the prompt. It installs one module (`network-prompt.js`) over
+  one dialog partial, so a later fix cannot land on one surface and miss the
+  other. The workspace page that used to be the second surface is gone; its
+  preview pane never had the *other* bridges (downloads, clipboard, external
+  links, camera/microphone, location), and those live only on the artifact page,
+  each with its own approval.
 
 ## 3. Vendoring: snapshot on import, never live-linked
 

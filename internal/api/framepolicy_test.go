@@ -30,8 +30,6 @@ func TestRelayPageFramePoliciesAllowOnlyTheirArtifactDocuments(t *testing.T) {
 		path, expected string
 	}{
 		{"/artifacts/" + id, relayFramePolicy(ro.cfg.RenderOrigin, id, ro.cfg.AppOrigin)},
-		{"/agent?artifact=" + id, relayFramePolicy(ro.cfg.RenderOrigin, id)},
-		{"/agent", relayFramePolicy(ro.cfg.RenderOrigin, "")},
 	} {
 		response := doJSON(t, ro, http.MethodGet, test.path, nil)
 		require.Equal(t, http.StatusOK, response.Code)

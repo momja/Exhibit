@@ -340,7 +340,7 @@ func TestEditorLeaveModalBrowser(t *testing.T) {
 
 // Real viewer bootstrap for the permission consumers. Messages retain the
 // current sandbox frame identity; only transport delays are stubbed per case.
-func newPermissionViewer(t *testing.T, width int64, agent bool) (modalBrowser, string) {
+func newPermissionViewer(t *testing.T, width int64) (modalBrowser, string) {
 	t.Helper()
 	ro := newTestRouter(t)
 	id := createArtifact(t, ro, map[string]any{"title": "Permission sample", "body": `<!doctype html><h1>Permission sample</h1><script>addEventListener('message',event=>{if(event.data.__modalTestPing)parent.postMessage({__modalTestPong:true},'*');if(event.data.__avClipboardResult || event.data.__avMediaResult || event.data.__avGeolocationResult)parent.postMessage({__modalTestReply:event.data},'*')})</script>`})
@@ -351,26 +351,17 @@ func newPermissionViewer(t *testing.T, width int64, agent bool) (modalBrowser, s
 	t.Cleanup(render.Close)
 	ro.cfg.RenderOrigin = render.URL
 	b := newModalBrowser(t, width)
-	path := "/artifacts/" + id
-	if agent {
-		path = "/agent?artifact=" + id
-	}
-	b.run(chromedp.Navigate(app.URL + path))
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
 	b.wait(`document.querySelector('iframe')`)
-	if agent {
-		// Setup lives in Settings now (Exh-mwgn), so the page opens on the chat
-		// with the preview one tab away.
-		b.eval(`document.getElementById('tab-preview').click()`)
-	}
 	b.eval(fmt.Sprintf(`window.permissionReplies=[];addEventListener('message',event=>{if(event.source===document.querySelector('iframe').contentWindow){if(event.data.__modalTestReply)permissionReplies.push(event.data.__modalTestReply);if(event.data.__modalTestPong)window.permissionPong=true}});window.permissionReport=data=>window.dispatchEvent(new MessageEvent('message',{source:document.querySelector('iframe').contentWindow,data:{artifactId:%q,...data}}))`, id))
 	return b, id
 }
 
 func TestNetworkModalBrowser(t *testing.T) {
-	for _, agent := range []bool{false, true} {
+	{
 		for _, width := range []int64{1280, 390} {
-			t.Run(fmt.Sprintf("agent=%t/%d", agent, width), func(t *testing.T) {
-				b, _ := newPermissionViewer(t, width, agent)
+			t.Run(fmt.Sprintf("%d", width), func(t *testing.T) {
+				b, _ := newPermissionViewer(t, width)
 				report := `permissionReport({__avNetwork:true,origin:'https://first.example.test',directive:'connect-src'})`
 				b.dialogCycle("#net-modal", report, "#net-once")
 				b.eval(report)
@@ -393,7 +384,7 @@ func TestNetworkModalBrowser(t *testing.T) {
 func TestDownloadModalBrowser(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			b, _ := newPermissionViewer(t, width, false)
+			b, _ := newPermissionViewer(t, width)
 			report := `permissionReport({__avDownload:true,filename:'report.csv',mime:'text/csv',bytes:new ArrayBuffer(3)})`
 			b.dialogCycle("#dl-modal", report, "#dl-block")
 			b.eval(report)
@@ -425,7 +416,7 @@ func TestDownloadModalBrowser(t *testing.T) {
 func TestClipboardModalBrowser(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			b, _ := newPermissionViewer(t, width, false)
+			b, _ := newPermissionViewer(t, width)
 			report := `permissionReport({__avClipboard:true,id:'first',op:'read'})`
 			b.dialogCycle("#clip-modal", report, "#clip-block")
 			b.eval(report)
@@ -456,7 +447,7 @@ func TestClipboardModalBrowser(t *testing.T) {
 func TestLinkModalBrowser(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			b, _ := newPermissionViewer(t, width, false)
+			b, _ := newPermissionViewer(t, width)
 			report := `permissionReport({__avNavigate:true,url:'https://example.test/report'})`
 			b.dialogCycle("#link-modal", report, "#link-block")
 			b.eval(report)
@@ -486,7 +477,7 @@ func TestLinkModalBrowser(t *testing.T) {
 func TestMediaModalBrowser(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			b, _ := newPermissionViewer(t, width, false)
+			b, _ := newPermissionViewer(t, width)
 			report := `permissionReport({__avMedia:true,id:'camera',video:true,audio:false})`
 			b.dialogCycle("#media-modal", report, "#media-block")
 			b.eval(report)
@@ -516,7 +507,7 @@ func TestMediaModalBrowser(t *testing.T) {
 func TestLocationModalBrowser(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			b, _ := newPermissionViewer(t, width, false)
+			b, _ := newPermissionViewer(t, width)
 			report := `permissionReport({__avGeolocation:true,id:1})`
 			b.dialogCycle("#geo-modal", report, "#geo-block")
 			b.eval(report)
@@ -540,15 +531,11 @@ func TestLocationModalBrowser(t *testing.T) {
 }
 
 func TestDirectOpenModalBrowser(t *testing.T) {
-	for _, agent := range []bool{false, true} {
+	{
 		for _, width := range []int64{1280, 390} {
-			t.Run(fmt.Sprintf("agent=%t/%d", agent, width), func(t *testing.T) {
-				b, _ := newPermissionViewer(t, width, agent)
-				trigger := "#direct-open-toolbar"
-				if agent {
-					trigger = "#pv-open"
-				}
-				open := `document.querySelector('` + trigger + `').click()`
+			t.Run(fmt.Sprintf("%d", width), func(t *testing.T) {
+				b, _ := newPermissionViewer(t, width)
+				open := `document.querySelector('#direct-open-toolbar').click()`
 				b.dialogCycle("#direct-open-modal", open, "#direct-open-cancel")
 				b.eval(open)
 				checkModalVisuals(t, b.ctx, "#direct-open-modal")
@@ -574,7 +561,7 @@ func TestDirectOpenModalBrowser(t *testing.T) {
 }
 
 func TestPermissionModalStackBrowser(t *testing.T) {
-	b, _ := newPermissionViewer(t, 390, false)
+	b, _ := newPermissionViewer(t, 390)
 	b.eval(`permissionReport({__avDownload:true,filename:'queued.txt',bytes:new ArrayBuffer(1)});permissionReport({__avClipboard:true,id:'top',op:'read'})`)
 	b.wait(`document.getElementById('dl-modal').open && document.getElementById('clip-modal').open`)
 	b.run(chromedp.KeyEvent(kb.Escape))
@@ -594,7 +581,7 @@ func TestPermissionModalStackBrowser(t *testing.T) {
 }
 
 func TestDirectOpenPendingBrowser(t *testing.T) {
-	b, _ := newPermissionViewer(t, 390, false)
+	b, _ := newPermissionViewer(t, 390)
 	b.eval(`window.directResults=[];window.tabs=[];window.open=()=>{const tab={opener:window,location:null,closed:false,close(){this.closed=true}};tabs.push(tab);return tab};document.dispatchEvent(new CustomEvent('exhibit:open-directly',{detail:{trigger:document.getElementById('pip-more'),approve:()=>new Promise(resolve=>window.approveDirect=resolve),resolve:value=>directResults.push(value)}}))`)
 	b.wait(`document.getElementById('direct-open-modal').open`)
 	b.eval(`document.getElementById('direct-open-remember').checked=true`)
@@ -618,17 +605,9 @@ func TestDirectOpenPendingBrowser(t *testing.T) {
 
 }
 
-func TestDirectOpenPreviewSwapBrowser(t *testing.T) {
-	b, _ := newPermissionViewer(t, 390, true)
-	b.eval(`window.oldOpen=document.getElementById('pv-open');oldOpen.click();document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'))`)
-	b.wait(`!oldOpen.isConnected && document.getElementById('pv-open')`)
-	b.run(chromedp.KeyEvent(kb.Escape))
-	b.check(`document.activeElement===document.getElementById('pv-open')`)
-	// Create a different preview through the real API and htmx partial path.
-	b.eval(`(async()=>{const response=await window.apiFetch('/api/artifacts',{method:'POST',body:JSON.stringify({title:'New preview',body:'<h1>New preview</h1>'})});const data=await response.json();artifact=data.artifact;window.nextArtifact=artifact;document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'))})()`)
-	b.wait(`window.nextArtifact && document.getElementById('pv-open').dataset.directOpenArtifact===nextArtifact.id`)
-	b.eval(`window.tabs=[];window.open=()=>{const tab={opener:window,closed:false,location:null,close(){this.closed=true}};tabs.push(tab);return tab};document.getElementById('pv-open').click()`)
-	b.run(chromedp.Click(chromedp.CSS(`#direct-open-confirm`)))
-	b.wait(`tabs.length===1`)
-	b.check(`tabs[0].location==='/artifacts/'+nextArtifact.id+'/open?direct=1' && tabs[0].opener===null`)
-}
+// TestDirectOpenPreviewSwapBrowser has no surface left: the agent preview pane,
+// its htmx fragment and its per-render stamping went with the workspace page
+// (Exh-xj41). What it protected — a frame that stays the same node across a
+// permission flow, and a direct-open URL that mints when confirmed — is
+// asserted on the artifact page by TestDirectOpenModalBrowser and the relay
+// suites.

@@ -175,9 +175,8 @@ func TestTranscriptFragmentShowsTheConversationReadOnly(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(frag, `data-message-action="copy"`), "only agent text receives an action row")
 	assert.Contains(t, frag, `aria-label="Message actions"`)
 	assert.Contains(t, frag, `role="status"`)
-	page := getPage(t, r, "/agent?artifact="+id)
+	page := getPage(t, r, "/artifacts/"+id+"?modify=1&conversation=sess-1")
 	assert.Contains(t, page, `<template id="agent-message-template"><div class="agent-message" data-agent-message>`)
-	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/message-actions.js")+`"></script>`)
 	assert.Equal(t, 1, strings.Count(page, `data-message-action="copy"`), "the live template carries the same action row")
 	// Nothing in it talks to the live session.
 	assert.NotContains(t, frag, "composer")
@@ -204,25 +203,6 @@ func TestHistoryFragmentsAnswerNotFound(t *testing.T) {
 		r.ServeHTTP(w, req)
 		assert.Equal(t, http.StatusNotFound, w.Code, path)
 		assert.Contains(t, w.Body.String(), `class="frag-error"`, path)
-	}
-}
-
-// The history button is the chat's own control, and there is nothing to have a
-// history of until the page is about an artifact — so it is rendered hidden, and
-// agent.js reveals it.
-func TestAgentPageCarriesTheHistoryPane(t *testing.T) {
-	r := newTestRouter(t)
-	page := getPage(t, r, "/agent")
-
-	assert.Contains(t, page, `id="history-btn" hidden`)
-	assert.Contains(t, page, `hx-get="/partials/agent-history"`)
-	assert.Contains(t, page, `hx-vals='js:{artifact: previewArtifactId()}'`)
-	assert.Contains(t, page, `<div id="history"></div>`)
-
-	js, err := embeddedAssets.ReadFile("assets/gallery/agent.js")
-	require.NoError(t, err)
-	for _, want := range []string{"function openHistory()", "function closeHistory()", "function syncHistoryButton()"} {
-		assert.True(t, strings.Contains(string(js), want), want)
 	}
 }
 
@@ -280,9 +260,8 @@ func TestTheCardPutsTheRollbackToThePersonAndKeepsTheEscapeSecondary(t *testing.
 	assert.Contains(t, frag, `hx-get="/partials/agent-history?artifact=`+id+`"`)
 	// Nothing about the decision is hidden away in script: it is all here to read.
 	assert.Contains(t, frag, `role="status"`)
-	page := getPage(t, r, "/agent?artifact="+id)
+	page := getPage(t, r, "/artifacts/"+id+"?modify=1&conversation=sess-1")
 	assert.Contains(t, page, `<template id="agent-message-template"><div class="agent-message" data-agent-message>`)
-	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/message-actions.js")+`"></script>`)
 	assert.Equal(t, 1, strings.Count(page, `data-message-action="copy"`), "the live template carries the same action row")
 }
 

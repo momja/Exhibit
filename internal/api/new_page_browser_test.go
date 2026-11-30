@@ -120,11 +120,6 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 					http.Error(w, "Test ingest refusal", http.StatusBadRequest)
 					return
 				}
-				if req.URL.Path == "/agent" {
-					w.Header().Set("Content-Type", "text/html; charset=utf-8")
-					fmt.Fprint(w, `<main id="agent-handoff">Agent handoff</main>`)
-					return
-				}
 				r.ServeHTTP(w, req)
 			}))
 			defer app.Close()
@@ -188,10 +183,10 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("URL did not submit")
 			}
-			run(chromedp.Click(chromedp.CSS(`[data-mode="agent"]`)))
-			_, err = chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS(`#agent-panel button[type="submit"]`)))
-			require.NoError(t, err)
-			check(`location.pathname === '/agent' && location.search === '' && JSON.parse(sessionStorage.getItem('exhibit:agent-brief')).description === 'Keep my session time' && JSON.parse(sessionStorage.getItem('exhibit:agent-brief')).title === 'Session timer'`)
+			// The build handoff is asserted by the Modify build journey
+			// (Exh-xj41, package A): it creates the placeholder artifact first and
+			// navigates to /artifacts/:id?modify=1&build=1, so the agent page this
+			// step used to land on no longer exists.
 		})
 	}
 }

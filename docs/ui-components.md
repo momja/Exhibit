@@ -100,7 +100,6 @@ and floating-header interactions and disconnect/reconnect.
 [Editor](screenshots/Exh-arf2/editor-desktop.png) ·
 [Accounts](screenshots/Exh-arf2/admin-desktop.png) ·
 [Add artifact](screenshots/Exh-arf2/new-desktop.png) ·
-[Agent](screenshots/Exh-arf2/agent-desktop.png) ·
 [Not found](screenshots/Exh-arf2/notfound-desktop.png) ·
 [Viewer](screenshots/Exh-arf2/viewer-desktop.png) ·
 [Sign in](screenshots/Exh-arf2/login-desktop.png)
@@ -680,7 +679,8 @@ The browser measures that the three labels need more than the default 374px
 content area and fit the wide frame's 434px content area.
 [Actions at 390×240](screenshots/Exh-yrgf/short-actions/390.png)
 
-Runtime network prompts are one imported ES module used by detail and agent.
+Runtime network prompts are one imported ES module, installed by the artifact
+page — the one surface that embeds a render document (Exh-xj41).
 `modal:closed` advances exactly one queued report, so a late block reply cannot
 consume the next origin. Allow clears the old queue and refreshes capabilities
 before reloading the current frame. Reports retain their artifact and frame
@@ -761,7 +761,7 @@ and the successful continuation through direct-open.
 [Location desktop](screenshots/Exh-7hh4/1280.png) ·
 [Location phone](screenshots/Exh-7hh4/390.png)
 
-Direct-open uses the shared handle for both viewer and agent. The feature
+Direct-open uses the shared handle on the artifact page. The feature
 retains viewer/artifact-scoped preferences, synchronous blank-tab claiming,
 opener severance, blocked-popup retry, approval callbacks and exactly-once
 promise settlement. Cancellation/disconnection closes unused placeholders. Its

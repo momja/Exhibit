@@ -110,10 +110,10 @@ out from under either editor:
 
 ![The edit page's widget panel](screenshots/av-fafu/04-generate-widget.png)
 
-The agent's preview pane carries the tile above the live artifact, so a
-`set_widget` call lands somewhere the user is already watching:
-
-![The agent surface's widget strip](screenshots/av-fafu/03-agent-widget-strip.png)
+The artifact page's conversation refreshes the same tile through
+`/partials/card-widget` after a `set_widget` save, so the change lands somewhere
+the person is already looking (Exh-xj41; the agent workspace's own widget strip
+went with that page).
 
 ## Why these shapes
 
@@ -176,7 +176,7 @@ viewport and removes frames outside that buffer. The card and monogram remain;
 returning reattaches the same server-created iframe node and reloads the widget
 with current saved state. Widgets are read-only, so no persisted edits are lost.
 Nearby frames are not restarted when more cards arrive. This lifecycle is local
-to each gallery; the edit and agent previews are unchanged.
+to each gallery; the edit page's widget panel is unchanged.
 
 Initial frame requests still use the render URL minted with the card. Once a
 frame has been unloaded, its next load uses `/artifacts/:id/widget/open` on the

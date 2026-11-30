@@ -52,7 +52,6 @@ func pwaHeadPages(artifactID string) map[string]string {
 		"add artifact":  "/new",
 		"detail":        "/artifacts/" + artifactID,
 		"edit":          "/artifacts/" + artifactID + "/edit",
-		"agent":         "/agent",
 		"not found":     "/artifacts/does-not-exist",
 	}
 }

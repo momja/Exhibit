@@ -1,8 +1,8 @@
 /* The Modify conversation transcript (Exh-64uv, package D).
  * Served from the app origin at /assets/gallery/modify-conversation.css and
  * loaded after tokens.css and components.css. Everything here is scoped to
- * #modify-conversation: the agent page has its own transcript sheet
- * (agent.css) and must not be restyled from the detail page. Colours come from
+ * #modify-conversation, so no other sheet can restyle the conversation from
+ * the page around it. Colours come from
  * the design tokens, so dark mode needs no second block. */
 
 #modify-conversation #messages{
