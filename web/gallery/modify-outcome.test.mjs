@@ -715,6 +715,54 @@ test("a failed restore keeps the dialog open with something to read", async () =
   assert.equal(byId("modify-undo-status").textContent, "Couldn’t restore that version. Try again.");
 });
 
+// --- a change this page did not send (Exh-xj41) ---------------------------
+
+// A restore History made, or a save observed in another tab's run, is still a
+// new document. It follows the same refresh policy as a save and it takes away
+// the Undo checked against the old head; it never claims to be a turn of ours.
+test("an external change catches the frame up and posts no outcome of its own", async () => {
+  const { outcome, byId, requests, api } = await mount({
+    intent: "modify",
+    adapter: () => "requested",
+    routes: [
+      route(HEAD_URL, artifactAt(7)),
+      route(VERSIONS_URL, versionsOf({ seq: 7 }, { seq: 8, current: true }))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  assert.equal(byId("modify-undo").hidden, false, "the turn's own Undo is offered");
+
+  await outcome.refreshExternalChange();
+
+  assert.deepEqual(requests.map(request => request.kind), ["source", "source"],
+    "the saved document reloaded, and the externally changed one did too");
+  assert.equal(byId("modify-undo").hidden, true, "an Undo checked against the old head is gone");
+  assert.equal(byId("modify-status").textContent, "Change saved",
+    "the notice still says what this page's turn did");
+  assert.deepEqual(api.calls.map(call => call.path), [HEAD_URL, VERSIONS_URL],
+    "an observed change is never attributed to this session's versions");
+});
+
+test("an external change in Use offers the update instead of taking unsaved work", async () => {
+  const { outcome, byId, requests } = await mount({ intent: "use" });
+
+  await outcome.refreshExternalChange();
+
+  assert.deepEqual(requests, [], "the person is using the artifact; nothing navigates under them");
+  assert.equal(byId("modify-load-update").hidden, false);
+});
+
+test("an external change with no adapter still leaves the action that fixes the frame", async () => {
+  const { outcome, byId } = await mount({ intent: "modify", adapter: () => "ignored" });
+
+  await outcome.refreshExternalChange();
+
+  assert.equal(byId("modify-load-update").hidden, false);
+  assert.deepEqual(byId("modify-load-update").textContent, "Load update");
+});
+
 // --- teardown ------------------------------------------------------------
 
 test("dispose takes every listener and timer with it", async () => {
