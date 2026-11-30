@@ -204,6 +204,12 @@ const snippetTemplate = `<script>
 // under the mark, paints transient pointer-transparent outlines over those
 // nodes, and reports a captured node that leaves the document.
 //
+// A point or region reply also carries a bounded picture of the mark's main
+// element (Exh-xj41, docs/designs/remove-agent-page.md §0 item 3, package E),
+// drawn the picker's way but to a prompt's image budget. The host re-validates
+// it and keeps it on the mark; a picture that fails or does not fit costs the
+// reply its image, never its descriptors.
+//
 // It is read-only by construction. The host sends a viewport point or box and a
 // correlation id, and this document's own hit testing answers: it never clicks,
 // focuses, scrolls, types or runs an artifact handler, it reads no input value,
@@ -371,6 +377,116 @@ const modifyCaptureTemplate = `
     return null;
   }
 
+  // ---------------------------------------------------------------- pictures
+  // A mark's picture shares one prompt with up to seven others (5 MiB each,
+  // 16 MiB total, §5 C), so its base64 is bounded well below that: the element
+  // is drawn at decreasing scales until the encoded PNG fits, and a picture that
+  // never fits is dropped rather than sent. The host applies the same bound to
+  // what arrives, so this one is a courtesy, not the guard.
+  //
+  // The drawing below is the picker's best-effort idea — a freeze-styled clone
+  // in an SVG foreignObject, drawn to a canvas — to a second budget: the picker
+  // rasterizes once at device scale, while a mark starts from the sharpest scale
+  // that is also cheap to draw and then shrinks until its picture fits.
+  var MAX_IMAGE_BASE64 = 1500000;
+  var MAX_PICTURE_NODES = 300;
+  var MAX_PICTURE_PX = 2000;
+  // Device pixels on a picture's longer side. A 2,000px element at twice its own
+  // size would be a 4,000px canvas: hundreds of milliseconds of PNG encoding on
+  // a phone for detail nothing downstream can keep.
+  var MAX_PICTURE_EDGE = 1200;
+
+  // frozenClone copies the element with each source node's computed style
+  // written inline, so the copy draws away from this document and its sheets.
+  function frozenClone(elm) {
+    var clone = elm.cloneNode(true);
+    var srcWalk = [elm], dstWalk = [clone], count = 0;
+    while (srcWalk.length && count < MAX_PICTURE_NODES) {
+      var s = srcWalk.pop(), d = dstWalk.pop();
+      count++;
+      if (d.tagName === 'SCRIPT') { d.textContent = ''; continue; }
+      var cs = getComputedStyle(s);
+      var styleStr = '';
+      for (var i = 0; i < cs.length; i++) {
+        var p = cs[i];
+        styleStr += p + ':' + cs.getPropertyValue(p).replace(/"/g, "'") + ';';
+      }
+      d.setAttribute('style', styleStr);
+      for (var c = 0; c < s.children.length && c < d.children.length; c++) {
+        srcWalk.push(s.children[c]);
+        dstWalk.push(d.children[c]);
+      }
+    }
+    return clone;
+  }
+
+  // pictureOf is an element as a document an image can draw, at its own CSS
+  // size, or null for an element past the rasterizer's long-standing 2,000px
+  // cap: a thing that large is a page, not the part of it a mark named.
+  function pictureOf(elm) {
+    var rect = elm.getBoundingClientRect();
+    var w = Math.max(1, Math.ceil(rect.width)), h = Math.max(1, Math.ceil(rect.height));
+    if (w > MAX_PICTURE_PX || h > MAX_PICTURE_PX) return null;
+    var xml = new XMLSerializer().serializeToString(frozenClone(elm));
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
+      '<foreignObject width="100%%" height="100%%"><div xmlns="http://www.w3.org/1999/xhtml">' +
+      xml + '</div></foreignObject></svg>';
+    return { width: w, height: h, src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) };
+  }
+
+  // drawPicture paints a loaded picture at scale and encodes it as PNG base64.
+  function drawPicture(img, picture, scale) {
+    var canvas = document.createElement('canvas');
+    canvas.width = picture.width * scale;
+    canvas.height = picture.height * scale;
+    var ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+    ctx.drawImage(img, 0, 0);
+    return { data: canvas.toDataURL('image/png').split(',')[1], mimeType: 'image/png' };
+  }
+
+  function rasterizeMark(node, done) {
+    try {
+      var picture = pictureOf(node);
+      if (!picture) { done(null); return; }
+      var img = new Image();
+      img.onload = function() {
+        var start = Math.min(2, window.devicePixelRatio || 1,
+          MAX_PICTURE_EDGE / picture.width, MAX_PICTURE_EDGE / picture.height);
+        for (var scale = start; scale >= 0.25; scale = scale / 2) {
+          var image = null;
+          try { image = drawPicture(img, picture, scale); } catch (e) { image = null; }
+          if (image && image.data.length <= MAX_IMAGE_BASE64) { done(image); return; }
+        }
+        done(null);
+      };
+      img.onerror = function() { done(null); };
+      img.src = picture.src;
+    } catch (e) { done(null); }
+  }
+
+  // The host settles a query as a region without descriptors about 750 ms after
+  // asking, so a reply never waits longer than this for a picture: a picture
+  // that is slow to draw costs the reply its image, not its answer.
+  var PICTURE_TIMEOUT_MS = 400;
+
+  // answerWith posts a query's reply, carrying a picture of the mark's main
+  // element when this document can draw one quickly. The picture is optional by
+  // construction: it never blocks a reply that has none to give.
+  function answerWith(node, reply) {
+    if (!node) { post(reply); return; }
+    var answered = false;
+    var timer = setTimeout(function() { finishReply(null); }, PICTURE_TIMEOUT_MS);
+    function finishReply(image) {
+      if (answered) return;
+      answered = true;
+      clearTimeout(timer);
+      if (image) reply.image = image;
+      post(reply);
+    }
+    rasterizeMark(node, finishReply);
+  }
+
   function remember(requestId, nodes) {
     if (!watcher) startWatching();
     if (!captures[requestId]) captureIds.push(requestId);
@@ -493,7 +609,8 @@ const modifyCaptureTemplate = `
         reply.elements = [modifyDescriptor(node, region || { x: tip.x, y: tip.y, width: 1, height: 1 })];
         remember(requestId, [node]);
       }
-      post(reply);
+      // A point names one element: the thing under the tip is what it pictures.
+      answerWith(node, reply);
       return;
     }
     if (query.kind === 'region') {
@@ -509,7 +626,9 @@ const modifyCaptureTemplate = `
         reply.elements.push(modifyDescriptor(hits[i].node, clipped));
       }
       if (nodes.length) remember(requestId, nodes);
-      post(reply);
+      // rankHits puts the thing the person marked first (a row over its list, a
+      // word over its paragraph), so the picture is of that element.
+      answerWith(nodes.length ? hits[0].node : null, reply);
     }
   }
 

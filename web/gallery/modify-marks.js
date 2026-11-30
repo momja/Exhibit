@@ -7,7 +7,12 @@
  * of the frame protocol: one bounded query per mark, correlated by a fresh
  * request id, answered only by the mounted frame from its opaque origin. The
  * reply is untrusted artifact data. It can describe a mark and nothing else: it
- * never starts a session, opens a question, changes a URL or submits an edit.
+ * never starts a session, opens a question, changes a URL or submits an edit. A
+ * reply may also carry a bounded PNG of the element it named (Exh-xj41,
+ * docs/designs/remove-agent-page.md §0 item 3, package E). The host validates
+ * that picture's type and size and keeps it on the mark as opaque data — it is
+ * never parsed and never enters the page — so a later prompt can attach it as
+ * context for what the mark pointed at.
  *
  * The pen layer (#modify-pen) sits over the stage and takes the pointer only
  * while the pen is on, so Use keeps working exactly as it did. A tap in pen mode
@@ -28,6 +33,12 @@ import {
 // Eight unsent marks is what the prompt contract carries (§3), so the pen stops
 // there rather than accepting a mark it would have to drop at Send.
 const MAX_MARKS = 8;
+// A mark's picture is PNG, and the frame already keeps its base64 under this
+// bound before sending (internal/render/snippet.go). The same number here is the
+// guard rather than the courtesy: a reply from a frame that overshoots loses its
+// picture instead of handing Send an image the prompt budget cannot carry.
+const MAX_IMAGE_BASE64 = 1500000;
+const IMAGE_MIME_TYPE = 'image/png';
 // One active gesture, plus the version query and a little slack.
 const MAX_PENDING = 4;
 // A frame's reply names at most this many targets per mark (§3).
@@ -76,6 +87,7 @@ export function connectModifyMarks({ root, frame, onChange }) {
       resolving: gesture !== null || group !== null || [...pending.values()].some(request => request.gesture !== 'info'),
       marks: marks.map(mark => ({
         ...mark,
+        image: mark.image ? { ...mark.image } : null,
         elements: mark.elements.map(element => ({ ...element, classes: [...element.classes] }))
       }))
     };
@@ -183,10 +195,10 @@ export function connectModifyMarks({ root, frame, onChange }) {
       emit();
       return;
     }
-    addMark(requestId, request, [], request.rect, versionSeq);
+    addMark(requestId, request, [], request.rect, versionSeq, null);
   }
 
-  function addMark(id, request, elements, rect, reportedVersion) {
+  function addMark(id, request, elements, rect, reportedVersion, image) {
     if (marks.length >= MAX_MARKS) {
       notifyFull();
       drawInk();
@@ -201,6 +213,9 @@ export function connectModifyMarks({ root, frame, onChange }) {
       gesture: request.gesture,
       rect,
       elements,
+      // The frame's picture of the mark's main element, or null when it had
+      // none to give. It rides the mark to Send so a prompt can carry it.
+      image,
       detached: false
     });
     markStrokes.set(id, request.strokes || []);
@@ -242,7 +257,7 @@ export function connectModifyMarks({ root, frame, onChange }) {
       return;
     }
     const rect = readRect(data.rect) || request.rect;
-    addMark(data.requestId, request, readElements(data.elements), rect, reported !== null ? reported : versionSeq);
+    addMark(data.requestId, request, readElements(data.elements), rect, reported !== null ? reported : versionSeq, readImage(data.image));
   }
 
   function acceptDetached(data) {
@@ -287,6 +302,17 @@ export function connectModifyMarks({ root, frame, onChange }) {
       });
     }
     return kept;
+  }
+
+  // A picture is optional context, so anything that does not arrive whole is
+  // dropped rather than repaired: no mark with half an image, no image the
+  // prompt budget cannot carry.
+  function readImage(image) {
+    if (!image || typeof image !== 'object') return null;
+    if (image.mimeType !== IMAGE_MIME_TYPE) return null;
+    const data = image.data;
+    if (typeof data !== 'string' || !data.length || data.length > MAX_IMAGE_BASE64) return null;
+    return { data, mimeType: IMAGE_MIME_TYPE };
   }
 
   function readString(value, max) {

@@ -18,7 +18,10 @@ import (
 // The artifact and version goldens were re-measured again when framed renders
 // gained the artifact bar script (Exh-i8q4); widget and share bytes did not move.
 // The artifact golden moved once more when the picker gained Modify's mark
-// query bridge (Exh-64uv); version, widget and share renders carry no picker.
+// query bridge (Exh-64uv), and again when that bridge learned to carry a bounded
+// picture of the mark's main element (Exh-xj41). The mark bridge is spliced into
+// the picker only on the owner's own artifact render, so the other documents are
+// unchanged by it.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -34,7 +37,7 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "0c586b5fb26b324f96e22b917d9e1a9403694e695940a2b8892a2bfe75619e0d",
+		"artifact-and-direct-open": "248af6ffe6d2f4af32b7579a0159ff1bb86630de276381cc09ebf265673786dc",
 		"widget":                   "f6c61534b9c32d02bc90adeb38a3c9402ba95e06f1eb60ea9cd3211604280893",
 		"share-widget":             "f073709dfcc88b981565a63fd47a10604f6d5a4bfe2d6e88536428cf48c2ea36",
 		"share":                    "8a66190e1b669c866d8e5c4f2048cae48830a2e3551a15fc7f93c5d6ddf96d9c",

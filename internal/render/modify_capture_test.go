@@ -127,6 +127,64 @@ func TestModifyCaptureIsWithheldFromAGrantRecipient(t *testing.T) {
 	}
 }
 
+// A point or region reply carries a bounded picture of the mark's main element
+// (Exh-xj41, docs/designs/remove-agent-page.md §0 item 3, package E). The frame
+// draws the element the reply already ranks first, the picker's way, and keeps
+// the result small enough to ride one prompt.
+func TestModifyCaptureCarriesABoundedMarkPicture(t *testing.T) {
+	doc := injectPreamble("<head></head>", "abc", "https://app.test", nil, originPolicy{}, false, false, false, nil, 5)
+	for _, want := range []string{
+		"function pictureOf(elm)",
+		"function drawPicture(img, picture, scale)",
+		"function rasterizeMark(node, done)",
+		"var MAX_IMAGE_BASE64 = 1500000;",
+		"answerWith(node, reply)",
+		"answerWith(nodes.length ? hits[0].node : null, reply)",
+		"reply.image = image;",
+		"mimeType: 'image/png'",
+		"var PICTURE_TIMEOUT_MS = 400;",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Fatalf("a mark's reply must be able to carry a picture, missing %q", want)
+		}
+	}
+	// Only the element a reply already names is drawn, and only for point and
+	// region queries: the version probe and the highlight messages are unchanged.
+	if strings.Count(doc, "rasterizeMark(") != 2 { // definition plus its one caller
+		t.Fatalf("only a mark answer may rasterize: %s", doc)
+	}
+	capture := doc[strings.Index(doc, "var MODIFY_VERSION_SEQ"):]
+	for _, unwanted := range []string{"image/jpeg", "image/webp", "image/gif"} {
+		if strings.Contains(capture, unwanted) {
+			t.Fatalf("the capture bridge must carry only a PNG of the element it named, found %q: %s", unwanted, capture)
+		}
+	}
+}
+
+// The picture is a shared budget, not a free one: the rasterizer keeps its
+// long-standing 2,000px-a-side cap, and the modify path downscales until the
+// encoded PNG fits rather than sending a large one.
+func TestModifyCaptureBoundsThePicture(t *testing.T) {
+	doc := injectPreamble("<head></head>", "abc", "https://app.test", nil, originPolicy{}, false, false, false, nil, 5)
+	drawable := doc[strings.Index(doc, "function pictureOf(elm)"):]
+	if !strings.Contains(doc, "var MAX_PICTURE_PX = 2000;") {
+		t.Fatalf("a picture keeps the rasterizer's 2,000px-a-side cap: %s", drawable)
+	}
+	if !strings.Contains(drawable, "if (w > MAX_PICTURE_PX || h > MAX_PICTURE_PX) return null;") {
+		t.Fatalf("a picture must skip an element past that cap: %s", drawable)
+	}
+	picture := doc[strings.Index(doc, "function rasterizeMark(node, done)"):]
+	if !strings.Contains(picture, "scale = scale / 2") {
+		t.Fatalf("a picture that does not fit must be attempted smaller: %s", picture)
+	}
+	if !strings.Contains(picture, "if (image && image.data.length <= MAX_IMAGE_BASE64)") {
+		t.Fatalf("a picture must be measured before it is sent: %s", picture)
+	}
+	if !strings.Contains(picture, "done(null)") {
+		t.Fatalf("a picture that fails or never fits is dropped, not forced: %s", picture)
+	}
+}
+
 // The old picker's own cases are untouched: activate, deactivate and the
 // screenshot capture still exist beside the new branch, and the new branch does
 // not take over the message router.

@@ -188,6 +188,7 @@ test('a mark carries what the frame reported, and its own number', async () => {
     gesture: 'point',
     rect: { x: 170, y: 150, width: 40, height: 20 },
     elements: [{ selector: 'h2#up', tag: 'h2', id: 'up', classes: ['title'], text: 'Up next', outerHTML: '<h2 id="up">Up next</h2>', rect: { x: 170, y: 150, width: 40, height: 20 }, coverage: 0.94 }],
+    image: null,
     detached: false
   });
   // The snapshot the change callback saw is the snapshot getState reports.
@@ -235,6 +236,65 @@ test('no hit leaves a region-only mark', async () => {
   const [mark] = marks.marks.getState().marks;
   assert.deepEqual(plain(mark.elements), []);
   assert.deepEqual(plain(mark.rect), { x: 90, y: 90, width: 30, height: 12 });
+  assert.equal(mark.image, null);
+});
+
+// The frame's picture of the mark's main element (Exh-xj41,
+// docs/designs/remove-agent-page.md §0 item 3, package E) is context for Send,
+// never something the page shows. It is kept whole or dropped whole: a mark
+// with a half-valid picture would be worse than one with none.
+test('a mark keeps the picture the frame sent, as opaque data', async () => {
+  const marks = await fixture();
+  await marks.tap(hostOf(point(100, 100)).x, hostOf(point(100, 100)).y);
+  const image = { data: 'iVBORw0KGgoAAAANSUhEUg==', mimeType: 'image/png' };
+  await marks.answer(marks.lastQuery().requestId, {
+    versionSeq: 2,
+    rect: { x: 90, y: 90, width: 10, height: 10 },
+    image
+  });
+
+  const [mark] = marks.marks.getState().marks;
+  assert.deepEqual(plain(mark.image), image);
+  // The snapshot is the mark's own copy, so the reply's object cannot reach in
+  // later and change what a draft already carries.
+  image.data = 'tampered';
+  assert.deepEqual(plain(marks.marks.getState().marks[0].image), { data: 'iVBORw0KGgoAAAANSUhEUg==', mimeType: 'image/png' });
+});
+
+test('bounded input: a picture that is not a small PNG is dropped', async () => {
+  const marks = await fixture();
+  const host = hostOf(point(100, 100));
+  const overBudget = 'A'.repeat(1500001);
+  const rejected = [
+    { data: 'AAAA', mimeType: 'image/jpeg' },
+    { data: 'AAAA', mimeType: 'image/png; charset=utf-8' },
+    { data: '', mimeType: 'image/png' },
+    { data: 'AAAA' },
+    { data: 42, mimeType: 'image/png' },
+    { data: overBudget, mimeType: 'image/png' },
+    'not an object',
+    null
+  ];
+  for (const image of rejected) {
+    await marks.tap(host.x, host.y);
+    await marks.answer(marks.lastQuery().requestId, { versionSeq: 2, rect: { x: 90, y: 90, width: 10, height: 10 }, image });
+  }
+
+  const state = marks.marks.getState();
+  assert.equal(state.marks.length, rejected.length, 'a rejected picture must not cost the mark');
+  assert.deepEqual(plain(state.marks.map(mark => mark.image)), rejected.map(() => null));
+});
+
+test('a picture at the budget is kept', async () => {
+  const marks = await fixture();
+  await marks.tap(hostOf(point(100, 100)).x, hostOf(point(100, 100)).y);
+  await marks.answer(marks.lastQuery().requestId, {
+    versionSeq: 2,
+    rect: { x: 90, y: 90, width: 10, height: 10 },
+    image: { data: 'A'.repeat(1500000), mimeType: 'image/png' }
+  });
+
+  assert.equal(marks.marks.getState().marks[0].image.data.length, 1500000);
 });
 
 test('a frame that never answers leaves the mark where it was drawn', async () => {
