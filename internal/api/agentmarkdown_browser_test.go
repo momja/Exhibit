@@ -169,8 +169,14 @@ func TestAgentMarkdownBrowser(t *testing.T) {
 	capture("04-mobile-edge-cases.png")
 	run(chromedp.EmulateViewport(1366, 900), chromedp.Evaluate[chromedp.Void](`document.querySelector('#messages .agent-message:last-child').scrollIntoView({block:'start'})`))
 	capture("05-desktop-edge-cases.png")
-	// Real htmx history swaps and continuation preserve both markup and source.
-	run(chromedp.Click(chromedp.CSS(`#history-btn`)), chromedp.WaitVisible(chromedp.CSS(`.history-item`)), chromedp.Click(chromedp.CSS(`.history-item`)), chromedp.WaitVisible(chromedp.CSS(`#history-messages table`)))
+	// Real htmx swaps of the saved-conversation fragment preserve both markup
+	// and source. Which control asks for it is the page's business — it is
+	// Modify's own panel now (Exh-xj41) — so the swap is issued directly and
+	// what is checked is the fragment: the same inert Markdown the live
+	// transcript rendered.
+	run(chromedp.Click(chromedp.CSS(`#history-btn`)), chromedp.WaitVisible(chromedp.CSS(`.history-item`)),
+		chromedp.Evaluate[chromedp.Void](fmt.Sprintf(`htmx.ajax('GET', '/partials/agent-transcript?artifact=%s&session=markdown', {target:'#history', swap:'innerHTML'})`, id)),
+		chromedp.WaitVisible(chromedp.CSS(`#history-messages table`)))
 	check(`document.querySelectorAll('#history-messages .agent-message').length === 2 && !window.pwned`)
 	check(`!document.querySelector('#history-messages img') && document.querySelector('#history-messages').textContent.includes('Book cover')`)
 	require.Zero(t, imageRequests.Load(), "Markdown images must never trigger automatic requests")
@@ -190,4 +196,142 @@ func TestAgentMarkdownBrowser(t *testing.T) {
 	require.Contains(t, active, `data-message-action="copy"`)
 	run(chromedp.Evaluate[chromedp.Void](`Array.from(document.querySelectorAll('#messages .agent-message')).at(-1).scrollIntoView({block:'start'})`))
 	capture("06-narrow-mobile-resumed.png")
+}
+
+// The saved-conversation half of the Markdown work, on the page that owns it now
+// (Exh-xj41): the artifact detail page in Modify, whose History panel reads the
+// same fragment. What this pins is everything a browser can see and a template
+// test cannot — that the saved Markdown is inert inside the panel, that it stays
+// inside a 320px phone, that Copy is actually offered on a saved message, that
+// looking at an earlier version runs in the page's own modal with the sandbox it
+// always had, and that none of it touches the live frame the person is working
+// in.
+//
+// The panel's own switching is a page module's (modify-history.js, exercised in
+// Node); here the fragment is swapped into #history and the root is put in its
+// reading state directly, which is exactly what that module does with them.
+func TestTranscriptBrowserInModify(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	ctx, cancel, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+
+	router := newTestRouter(t)
+	enablePlatformMode(router)
+	router.cfg.Agent = &agent.Manager{}
+	id := createArtifact(t, router, map[string]any{"title": "Reading list", "body": "<html><body>Reading list</body></html>"})
+	var transcript strings.Builder
+	transcript.WriteString("{\"type\":\"session\",\"version\":3,\"id\":\"markdown\",\"cwd\":\"/\"}\n")
+	for i, message := range []map[string]any{
+		{"role": "user", "content": "Show **Markdown** and <b>HTML</b> examples."},
+		{"role": "assistant", "content": []map[string]string{{"type": "text", "text": markdownBrowserEdges}}},
+	} {
+		line, err := json.Marshal(map[string]any{"type": "message", "id": fmt.Sprint(i), "message": message})
+		require.NoError(t, err)
+		transcript.Write(line)
+		transcript.WriteByte('\n')
+	}
+	keepConversation(t, router, id, "markdown", "Markdown examples", transcript.String())
+	// The conversation was kept against v1; the artifact has moved on, so the
+	// card offers both the version preview and the two ways to continue.
+	patchArtifact(t, router, id, map[string]any{"body": "<html><body>Reading list, second draft</body></html>"})
+	handler, _ := agentBrowserStream(router, "markdown")
+	srv := httptest.NewServer(handler)
+	defer func() {
+		cancel()
+		srv.CloseClientConnections()
+		srv.Close()
+	}()
+
+	run := func(actions ...chromedp.Action[chromedp.Void]) {
+		t.Helper()
+		require.NoError(t, chromedp.Do(ctx, actions...))
+	}
+	check := func(expression string) {
+		t.Helper()
+		ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](expression))
+		require.NoError(t, err)
+		require.True(t, ok, expression)
+	}
+	capture := func(name string) {
+		if dir := os.Getenv("AGENT_MARKDOWN_SCREENSHOT_DIR"); dir != "" {
+			require.NoError(t, os.MkdirAll(dir, 0755))
+			shot, err := chromedp.Run(ctx, chromedp.Screenshot(chromedp.CSS(`body`)))
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(filepath.Join(dir, name), shot, 0644))
+		}
+	}
+
+	// The detail page in Modify, with the conversation open and History reading
+	// the saved one.
+	readHistory := fmt.Sprintf(`(async () => {
+		htmx.ajax('GET', '/partials/agent-transcript?artifact=%s&session=markdown', {target: '#history', swap: 'innerHTML'});
+		await new Promise(resolve => document.getElementById('history').addEventListener('htmx:after:swap', resolve, {once: true}));
+	})()`, id)
+	run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(srv.URL+"/artifacts/"+id),
+		chromedp.Poll[chromedp.Void](`typeof window.showPane !== 'function' && document.getElementById('modify-mode') != null`),
+		chromedp.Evaluate[chromedp.Void](`window.liveFrame = document.querySelector('#modify-stage > iframe'); document.getElementById('modify-enter').click();`),
+		chromedp.Poll[chromedp.Void](`document.getElementById('modify-mode').dataset.intent === 'modify'`),
+		chromedp.Evaluate[chromedp.Void](`document.getElementById('modify-conversation-open').click()`),
+		chromedp.Poll[chromedp.Void](`document.getElementById('modify-mode').dataset.surface === 'conversation'`))
+	// History is offered on a phone, in the conversation's header.
+	check(`document.getElementById('modify-history-open').getClientRects().length === 1`)
+	run(chromedp.Evaluate[chromedp.Void](`document.getElementById('modify-mode').dataset.modifyReadingHistory = 'true'; document.getElementById('modify-mode').dataset.modifyHistoryView = 'transcript';`),
+		chromedp.Evaluate[chromedp.Void](readHistory),
+		chromedp.WaitVisible(chromedp.CSS(`#history-messages table`)))
+	// ...and the way back to the live conversation takes its place, at a size a
+	// thumb can hit.
+	check(`document.getElementById('modify-history-close').getClientRects().length === 1 && document.getElementById('modify-history-close').getBoundingClientRect().height >= 44`)
+
+	// The saved conversation is on screen; the live one is out of the way but
+	// still there, and the frame in it is the same node it was before.
+	check(`getComputedStyle(document.getElementById('history')).display !== 'none' && getComputedStyle(document.getElementById('modify-current-conversation')).display === 'none'`)
+	check(`window.liveFrame === document.querySelector('#modify-stage > iframe') && document.getElementById('messages') != null`)
+	// Same inert Markdown the live transcript renders: no script, no image, no
+	// htmx attribute that could fetch anything.
+	check(`document.querySelectorAll('#history-messages table').length === 1 && document.querySelectorAll('#history-messages script, #history-messages img, #history-messages iframe, #history-messages [hx-get]').length === 0`)
+	// Copy is offered on a saved message — the panel's own action, styled where
+	// the live transcript deliberately hides it.
+	check(`document.querySelectorAll('#history-messages [data-message-action="copy"]').length === 1 && getComputedStyle(document.querySelector('#history-messages .message-actions')).display !== 'none'`)
+	// The card that continues it says which head it was drawn against, and offers
+	// the version preview beside the decision.
+	check(`document.getElementById('resume-card').dataset.headSeq === '2' && document.querySelector('[data-history-preview]').dataset.historyPreview === '1'`)
+	// Nothing widened the page: the saved conversation's own Markdown scrolls
+	// inside it, never beside it.
+	check(`document.documentElement.scrollWidth <= innerWidth && document.getElementById('history-messages').scrollWidth <= document.getElementById('history-messages').clientWidth`)
+	capture("07-phone-saved-conversation.png")
+
+	run(chromedp.EmulateViewport(320, 740))
+	check(`document.documentElement.scrollWidth <= innerWidth && document.getElementById('history-messages').scrollWidth <= document.getElementById('history-messages').clientWidth`)
+	check(`document.getElementById('modify-history-close').getClientRects().length === 1`)
+	// A line too long for the phone scrolls inside its code block, and a table
+	// wider than the phone scrolls inside its own message, rather than widening
+	// the panel or splitting its headings.
+	check(`document.querySelector('#history-messages pre').scrollWidth > document.querySelector('#history-messages pre').clientWidth`)
+	check(`document.querySelector('#history-messages table').scrollWidth > document.querySelector('#history-messages table').clientWidth`)
+	capture("08-narrow-saved-conversation.png")
+
+	// Looking at the version the conversation would return to: the app's own
+	// version-viewer fragment in the page's modal, sandboxed, writing nothing,
+	// with the live frame untouched behind it.
+	run(chromedp.EmulateViewport(390, 844),
+		chromedp.Evaluate[chromedp.Void](fmt.Sprintf(`(async () => {
+			document.getElementById('modify-version-dialog').showModal();
+			htmx.ajax('GET', '/partials/version-viewer?artifact=%s&seq=1', {target: '#modify-version-viewer-slot', swap: 'innerHTML'});
+			await new Promise(resolve => document.getElementById('modify-version-viewer-slot').addEventListener('htmx:after:swap', resolve, {once: true}));
+		})()`, id)),
+		chromedp.WaitVisible(chromedp.CSS(`#modify-version-viewer-slot .version-viewer-frame`)))
+	check(`document.getElementById('modify-version-dialog').open && document.querySelector('#modify-version-viewer-slot .version-viewer-frame').getAttribute('sandbox') === 'allow-scripts allow-forms'`)
+	check(`document.querySelector('#modify-version-viewer-slot .version-viewer-frame').id !== 'pv-frame' && window.liveFrame === document.querySelector('#modify-stage > iframe')`)
+	check(`document.getElementById('modify-version-dialog').getBoundingClientRect().width <= innerWidth`)
+	check(`document.querySelector('#modify-version-viewer-slot').textContent.includes('nothing you do here is saved')`)
+	capture("09-phone-version-preview.png")
+
+	// The dialog closes through the shared modal controller, and the artifact the
+	// person was working in is still the same document behind it.
+	run(chromedp.Evaluate[chromedp.Void](`document.querySelector('#modify-version-dialog .modal-header [data-modal-dismiss]').click()`))
+	check(`!document.getElementById('modify-version-dialog').open && window.liveFrame === document.querySelector('#modify-stage > iframe')`)
 }

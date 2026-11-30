@@ -13,7 +13,13 @@
      (the request and its marks), modify-session.js (runs, transcript and
      questions) and modify-outcome.js (progress, refresh and Undo). This file is
      only markup, so the five can be wired in one place without any of them
-     owning the page's structure. */}}
+     owning the page's structure.
+
+     History (Exh-xj41) is the sixth: modify-history.js reads the conversations
+     kept with this artifact into #history, and decides which of the panel's two
+     views is showing. Its fragments are shared with the rest of the app
+     (agent-conversation.tmpl), so the list, a saved conversation and the card
+     that continues one have a single definition. */}}
 
 {{/* The pill that replaces the artifact bar's controls while Modify is open
      (design §1). It lives inside #pip, which is what pip.js measures and what
@@ -114,16 +120,66 @@
     <div id="modify-preview-shelf" class="modify-preview-shelf">
       <button type="button" id="modify-shelf-return" class="modify-shelf-return" aria-label="Back to {{.Title}}" title="Back to artifact"><span class="modify-shelf-badge"><i class="ph ph-arrows-out-simple" aria-hidden="true"></i></span></button>
     </div>
+    {{/* History (Exh-xj41): the conversations kept with this artifact, read
+         without starting, prompting or restoring anything. The two buttons swap
+         places from the root's data-modify-reading-history, so which view is
+         showing is never a class a script has to remember to remove. Reading is
+         not leaving: the live transcript stays in memory behind this.
+
+         History is offered on a phone too. There it is the word that gives way
+         at the narrowest width, never the button. */}}
+    <button type="button" id="modify-history-open" class="modify-history-open" aria-label="History" title="Earlier conversations" aria-controls="history" aria-expanded="false"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i><span class="modify-history-open-label">History</span></button>
+    <button type="button" id="modify-history-close" class="modify-history-close" aria-label="Back to the current conversation" title="Back to the current conversation" aria-controls="history"><i class="ph ph-arrow-left" aria-hidden="true"></i><span class="modify-history-close-label">Conversation</span></button>
     <button type="button" id="modify-conversation-close" class="modify-conversation-close" aria-label="Close conversation" title="Close conversation" aria-controls="modify-conversation"><i class="ph ph-x" aria-hidden="true"></i></button>
   </header>
   <div class="modify-transcript">
-    <template id="agent-message-template">{{template "agentMessage" ""}}</template>
-    <template id="modify-user-message"><div class="modify-message modify-message-user" data-message-content></div></template>
-    <template id="modify-tool-message"><div class="modify-tool" data-message-content></div></template>
-    <div id="messages" class="modify-messages" role="log" aria-label="Conversation"></div>
-    <div id="question-load-error" role="status" hidden>Could not load the questions. <button type="button" id="question-retry">Try again</button></div>
+    {{/* The live conversation, and the panel's one scroll area with it. While
+         History is open this is hidden and inert rather than emptied: a draft,
+         a queued request, a pending question and the answers already given are
+         all still here when the person comes back. */}}
+    <div id="modify-current-conversation" class="modify-current-conversation">
+      <template id="agent-message-template">{{template "agentMessage" ""}}</template>
+      <template id="modify-user-message"><div class="modify-message modify-message-user" data-message-content></div></template>
+      <template id="modify-tool-message"><div class="modify-tool" data-message-content></div></template>
+      <div id="messages" class="modify-messages" role="log" aria-label="Conversation"></div>
+      <div id="question-load-error" role="status" hidden>Could not load the questions. <button type="button" id="question-retry">Try again</button></div>
+      {{/* What the artifact's own source asks the network for, and what the
+           agent asked to connect, kept beside the reply control: both are about
+           the change being made, and both are refreshed from the route that
+           already answers them. Fixed artifact-scoped URLs, so the trigger and
+           the target cannot drift apart, and hx-sync because a save can fire
+           more than one trigger at once.
+
+           Informational only: nothing here approves anything, and the runtime
+           prompt inside the artifact frame still owns per-site decisions. */}}
+      <div class="modify-notices">
+        <div id="agent-network-warnings" class="modify-notice-slot"
+             hx-get="/partials/network-warnings?artifact={{.ID | urlquery}}"
+             hx-trigger="load, exhibit:artifact-saved from:body, exhibit:network-warnings-changed from:body"
+             hx-swap="innerHTML" hx-sync="this:replace"></div>
+        <div id="agent-connection-requests" class="modify-notice-slot"
+             hx-get="/partials/agent-connection-requests?artifact={{.ID | urlquery}}"
+             hx-trigger="load, exhibit:artifact-saved from:body, exhibit:connection-requested from:body, exhibit:connections-changed from:body"
+             hx-swap="innerHTML" hx-sync="this:replace"></div>
+      </div>
+    </div>
+    {{/* History's views are server-rendered fragments swapped into this one
+         element (agent-conversation.tmpl): the list, or one saved
+         conversation read-only with the card that decides how it continues. */}}
+    <div id="history" class="modify-history"></div>
+    {{/* History's own feedback: a fragment that could not be fetched says so
+         here, with the retry that asks again, rather than leaving the previous
+         view on screen looking current. */}}
+    <p id="modify-history-feedback" class="modify-history-feedback" role="status" hidden><span id="modify-history-message"></span> <button type="button" class="modify-history-retry" id="modify-history-retry" hidden>Try again</button></p>
   </div>
   <div class="modify-conversation-foot">
+    {{/* A build handed over from New (Exh-xj41, package A) reports here: what
+         it refused, and the way to review the request that would not send.
+         The words are the build's; nothing here starts anything. */}}
+    <div id="modify-build-status" class="modify-build-status" role="status" hidden><span id="modify-build-message"></span> <button type="button" class="btn btn-sm btn-sec" id="modify-build-review" hidden>Review request</button></div>
+    {{/* Offered by the session when an observed conversation's stream ends
+         (Exh-xj41, package C): what it watched is now the saved transcript. */}}
+    <button type="button" class="modify-view-saved" id="modify-view-saved-conversation" hidden>View saved conversation</button>
     <form id="modify-reply" class="modify-reply" autocomplete="off">
       <label class="sr-only" for="modify-reply-text">Reply to Exhibit</label>
       <textarea id="modify-reply-text" rows="1" placeholder="Reply…"></textarea>
@@ -171,6 +227,21 @@
   </div>
 </dialog>{{end}}
 
+{{/* An earlier version, looked at before deciding to return to one (Exh-xj41).
+     The card in a saved conversation says Preview vN; htmx swaps the existing
+     versionViewer fragment into this dialog's slot, and the shared modal
+     controller opens the dialog and hands focus back to that button on close.
+
+     The frame in the fragment is the render surface's version document, not
+     this page's live artifact frame: it has its own id, its own sandbox and its
+     own token, and nothing done in it is saved. The live frame behind the
+     dialog is untouched — its node, its src and its browsing context — so
+     closing this costs no reload of what the person was working in. */}}
+{{define "modifyVersionDialog"}}<dialog id="modify-version-dialog" class="modal-dialog modal-sheet modify-version-dialog" aria-labelledby="modify-version-dialog-title" data-controller="modal">
+  <div class="modal-header"><h2 id="modify-version-dialog-title">Earlier version</h2>{{template "modalClose"}}</div>
+  <div class="modal-body" id="modify-version-viewer-slot"></div>
+</dialog>{{end}}
+
 {{/* Everything Modify adds below the notices. The pill (with its field and the
      status above it) and the stage layers are rendered elsewhere — inside the bar
      and inside the stage — because they belong to those boxes; these are the
@@ -181,4 +252,4 @@
      can reach it too (the pill is hidden there). The shell measures the bar into
      --modify-bar-height so the row follows a field that grew. */}}
 <div id="modify-queue-row" class="modify-draft">{{template "modifyQueue" .}}</div>
-{{template "modifyUndoDialog" .}}{{end}}
+{{template "modifyUndoDialog" .}}{{template "modifyVersionDialog" .}}{{end}}
