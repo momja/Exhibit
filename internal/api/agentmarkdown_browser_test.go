@@ -85,7 +85,13 @@ func agentBrowserStream(router *Router, session string) (http.Handler, chan []by
 	return mux, events
 }
 
-func TestAgentMarkdownBrowser(t *testing.T) {
+// The live half of the Markdown work, on the surface that streams it now
+// (Exh-xj41): Modify's conversation on the artifact page. A streamed reply
+// renders as Markdown while it arrives, executable-looking HTML stays inert, a
+// remote image never fires a request, a long fence and a wide table scroll inside
+// themselves, and the person's own words are never treated as markup. The saved
+// half is TestTranscriptBrowserInModify below.
+func TestModifyMarkdownBrowser(t *testing.T) {
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())
@@ -117,85 +123,51 @@ func TestAgentMarkdownBrowser(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, ok, expression)
 	}
-	capture := func(name string) {
-		if dir := os.Getenv("AGENT_MARKDOWN_SCREENSHOT_DIR"); dir != "" {
-			require.NoError(t, os.MkdirAll(dir, 0755))
-			shot, err := chromedp.Run(ctx, chromedp.Screenshot(chromedp.CSS(`body`)))
-			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(filepath.Join(dir, name), shot, 0644))
-		}
-	}
-	run(chromedp.EmulateViewport(1366, 900), chromedp.Navigate(srv.URL+"/agent?artifact="+id),
-		chromedp.Poll[chromedp.Void](`typeof window.send === 'function'`),
-		chromedp.Evaluate[chromedp.Void](`Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: async text => {window.copied = text}}})`),
-		chromedp.SendKeys(chromedp.CSS(`#input`), "Show **Markdown** and <b>HTML</b> examples."),
-		chromedp.Click(chromedp.CSS(`#send-btn`)))
+	const messages = `#modify-conversation #messages`
+	run(chromedp.EmulateViewport(1366, 900), chromedp.Navigate(srv.URL+"/artifacts/"+id+"?modify=1"),
+		chromedp.Poll[chromedp.Void](`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`),
+		chromedp.Evaluate[chromedp.Void](`(() => {
+			const field = document.querySelector('#modify-request');
+			field.value = 'Show **Markdown** and <b>HTML</b> examples.';
+			field.dispatchEvent(new Event('input', {bubbles: true}));
+			document.querySelector('#modify-send').click();
+		})()`),
+		chromedp.Poll[chromedp.Void](`document.querySelector('#modify-mode').dataset.run === 'working'`),
+		chromedp.Click(chromedp.CSS(`#modify-conversation-open`)),
+		chromedp.Poll[chromedp.Void](`document.querySelector('#modify-mode').dataset.surface === 'conversation'`))
+	// Modify draws the person's words from the server's echo of the prompt, never
+	// optimistically, so the stream starts with that echo.
+	events <- []byte(`{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"Show **Markdown** and <b>HTML</b> examples."}],"timestamp":1}}`)
 	events <- []byte(`{"type":"agent_start"}`)
 	events <- markdownWireEvent("text_delta", "## Your reading list is ready\n\nUse **ta", 0)
-	run(chromedp.Poll[chromedp.Void](`document.querySelector('#messages h2')?.textContent === 'Your reading list is ready'`))
-	check(`document.querySelector('#messages .assistant').textContent.includes('**ta')`)
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('` + messages + ` h2')?.textContent === 'Your reading list is ready'`))
 	events <- markdownWireEvent("text_delta", "gs**", 0)
-	run(chromedp.Poll[chromedp.Void](`document.querySelector('#messages strong')?.textContent === 'tags'`))
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('` + messages + ` strong')?.textContent === 'tags'`))
 	events <- markdownWireEvent("text_end", markdownBrowserOverview, 0)
-	run(chromedp.Poll[chromedp.Void](`document.querySelector('#messages pre code')?.textContent.includes('localStorage')`))
-	check(`document.querySelectorAll('#messages input[type=checkbox]').length === 2 && document.querySelector('#messages input[type=checkbox]').disabled`)
-	check(`document.querySelector('#messages .user').textContent === 'Show **Markdown** and <b>HTML</b> examples.' && !document.querySelector('#messages .user b')`)
-	check(`getComputedStyle(document.querySelector('#messages .assistant')).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(document.querySelector('#messages .assistant')).padding === '0px'`)
-	run(chromedp.Click(chromedp.CSS(`#messages [data-message-action=copy]`)), chromedp.Poll[chromedp.Void](`window.copied != null`))
-	check(fmt.Sprintf(`window.copied === %q`, markdownBrowserOverview))
-	capture("01-desktop-markdown.png")
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('` + messages + ` pre code')?.textContent.includes('localStorage')`))
+	check(`document.querySelectorAll('` + messages + ` input[type=checkbox]').length === 2 && document.querySelector('` + messages + ` input[type=checkbox]').disabled`)
+	check(`Array.from(document.querySelectorAll('` + messages + ` .modify-message-user')).some(m => m.textContent === 'Show **Markdown** and <b>HTML</b> examples.') && !document.querySelector('` + messages + ` .modify-message-user b')`)
 	run(chromedp.EmulateViewport(390, 844))
-	check(`document.documentElement.scrollWidth <= innerWidth && document.querySelector('#messages').scrollWidth <= document.querySelector('#messages').clientWidth`)
-	capture("02-mobile-markdown.png")
-	// An open fence containing executable-looking HTML must remain inert, while
-	// its long line scrolls inside the code block instead of widening the pane.
+	check(`document.documentElement.scrollWidth <= innerWidth`)
+	// An open fence holding executable-looking HTML stays inert, and its long
+	// line scrolls inside the block instead of widening the panel.
 	events <- markdownWireEvent("text_delta", markdownBrowserFence, 1)
-	run(chromedp.Poll[chromedp.Void](`document.querySelectorAll('#messages pre').length === 2`),
-		chromedp.Evaluate[chromedp.Void](`document.querySelector('#messages .agent-message:last-child').scrollIntoView({block:'start'})`))
-	check(`!window.pwned && document.querySelectorAll('#messages script, #messages iframe, #messages style').length === 0`)
-	check(`document.querySelector('#messages .agent-message:last-child pre').scrollWidth > document.querySelector('#messages .agent-message:last-child pre').clientWidth`)
-	capture("03-mobile-streaming-fence.png")
+	run(chromedp.Poll[chromedp.Void](`document.querySelectorAll('` + messages + ` pre').length === 2`))
+	check(`!window.pwned && document.querySelectorAll('` + messages + ` script, ` + messages + ` iframe, ` + messages + ` style').length === 0`)
+	check(`Array.from(document.querySelectorAll('` + messages + ` pre')).at(-1).scrollWidth > Array.from(document.querySelectorAll('` + messages + ` pre')).at(-1).clientWidth`)
 	events <- markdownWireEvent("text_end", liveEdges, 1)
 	events <- []byte(`{"type":"agent_settled"}`)
-	run(chromedp.Poll[chromedp.Void](`document.querySelector('#messages table') != null`),
-		chromedp.Evaluate[chromedp.Void](`document.querySelector('#messages .agent-message:last-child').scrollIntoView({block:'start'})`))
-	check(`!window.pwned && document.querySelectorAll('#messages script, #messages iframe, #messages style, #messages [hx-get], #messages img').length === 0`)
-	check(`document.querySelector('#messages .agent-message:last-child').textContent.includes('Book cover') && document.querySelector('#messages .agent-message:last-child').textContent.includes('Network probe')`)
-	check(`!Array.from(document.querySelectorAll('#messages a')).some(a => a.textContent === 'Unsafe link')`)
-	run(chromedp.Evaluate[chromedp.Void](`window.pageMarker = 'still here'; Array.from(document.querySelectorAll('#messages p')).find(p => p.textContent.includes('Unsafe link')).click()`))
-	check(`window.pageMarker === 'still here' && document.querySelector('#messages table') != null`)
-	check(`document.documentElement.scrollWidth <= innerWidth && document.querySelector('#messages').scrollWidth <= document.querySelector('#messages').clientWidth`)
-	check(`document.querySelector('#messages table').scrollWidth > document.querySelector('#messages table').clientWidth`)
-	capture("04-mobile-edge-cases.png")
-	run(chromedp.EmulateViewport(1366, 900), chromedp.Evaluate[chromedp.Void](`document.querySelector('#messages .agent-message:last-child').scrollIntoView({block:'start'})`))
-	capture("05-desktop-edge-cases.png")
-	// Real htmx swaps of the saved-conversation fragment preserve both markup
-	// and source. Which control asks for it is the page's business — it is
-	// Modify's own panel now (Exh-xj41) — so the swap is issued directly and
-	// what is checked is the fragment: the same inert Markdown the live
-	// transcript rendered.
-	run(chromedp.Click(chromedp.CSS(`#history-btn`)), chromedp.WaitVisible(chromedp.CSS(`.history-item`)),
-		chromedp.Evaluate[chromedp.Void](fmt.Sprintf(`htmx.ajax('GET', '/partials/agent-transcript?artifact=%s&session=markdown', {target:'#history', swap:'innerHTML'})`, id)),
-		chromedp.WaitVisible(chromedp.CSS(`#history-messages table`)))
-	check(`document.querySelectorAll('#history-messages .agent-message').length === 2 && !window.pwned`)
-	check(`!document.querySelector('#history-messages img') && document.querySelector('#history-messages').textContent.includes('Book cover')`)
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('` + messages + ` table') != null`))
+	check(`!window.pwned && document.querySelectorAll('` + messages + ` script, ` + messages + ` iframe, ` + messages + ` style, ` + messages + ` [hx-get], ` + messages + ` img').length === 0`)
+	check(`document.querySelector('` + messages + `').textContent.includes('Book cover') && document.querySelector('` + messages + `').textContent.includes('Network probe')`)
+	check(`!Array.from(document.querySelectorAll('` + messages + ` a')).some(a => a.textContent === 'Unsafe link')`)
+	run(chromedp.Evaluate[chromedp.Void](`window.pageMarker = 'still here'; Array.from(document.querySelectorAll('` + messages + ` p')).find(p => p.textContent.includes('Unsafe link')).click()`))
+	check(`window.pageMarker === 'still here'`)
+	check(`document.documentElement.scrollWidth <= innerWidth`)
+	check(`document.querySelector('` + messages + ` table').scrollWidth > document.querySelector('` + messages + ` table').clientWidth`)
+	run(chromedp.EmulateViewport(320, 740))
+	check(`document.documentElement.scrollWidth <= innerWidth`)
 	require.Zero(t, imageRequests.Load(), "Markdown images must never trigger automatic requests")
-	run(chromedp.Click(chromedp.CSS(`#history-messages [data-message-action=copy]`)))
-	check(fmt.Sprintf(`window.copied === %q`, markdownBrowserOverview))
-	run(chromedp.Click(chromedp.CSS(`[data-resume=markdown]`)), chromedp.Poll[chromedp.Void](`!document.querySelector('#pane-chat').classList.contains('history-open') && document.querySelector('#messages table') != null`),
-		chromedp.EmulateViewport(320, 740))
-	check(`document.documentElement.scrollWidth <= innerWidth && document.querySelector('#messages').scrollWidth <= document.querySelector('#messages').clientWidth`)
-	// Insecure/self-hosted clipboard fallback copies source and restores focus.
-	run(chromedp.Evaluate[chromedp.Void](`Object.defineProperty(navigator, 'clipboard', {configurable:true, value:undefined}); document.execCommand = () => { const field = document.querySelector('textarea[readonly]'); window.copied = field.value.slice(field.selectionStart, field.selectionEnd); return true; }; document.querySelector('#messages [data-message-action=copy]').focus(); document.activeElement.click()`),
-		chromedp.Poll[chromedp.Void](`document.querySelector('#messages .message-action-status').textContent === 'Copied'`))
-	copied, err := chromedp.Run(ctx, chromedp.Evaluate[string](`window.copied ?? 'missing'`))
-	require.NoError(t, err)
-	require.Equal(t, markdownBrowserOverview, copied)
-	active, err := chromedp.Run(ctx, chromedp.Evaluate[string](`document.activeElement.outerHTML`))
-	require.NoError(t, err)
-	require.Contains(t, active, `data-message-action="copy"`)
-	run(chromedp.Evaluate[chromedp.Void](`Array.from(document.querySelectorAll('#messages .agent-message')).at(-1).scrollIntoView({block:'start'})`))
-	capture("06-narrow-mobile-resumed.png")
 }
 
 // The saved-conversation half of the Markdown work, on the page that owns it now

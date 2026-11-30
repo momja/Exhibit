@@ -34,9 +34,11 @@ const required = new Set([
   'TestClerkPlaceholderBrowser',
   'TestClerkPlaceholderFailureBrowser',
   'TestClerkPlaceholderReconnectBrowser',
-  // TestEnlargedComposerNoticesBrowser covered the composer's notice slots on
-  // the agent page; those slots are the Modify conversation's now (Exh-xj41,
-  // package B) and its own browser test is the replacement to name here.
+  // The agent conversation lives in Modify on the artifact page (Exh-xj41):
+  // its streamed Markdown, its saved transcripts in History with the version
+  // preview, and the notice slots beside them.
+  'TestModifyMarkdownBrowser',
+  'TestTranscriptBrowserInModify',
 ]);
 for (const line of readFileSync(new URL('./artifacts/go-tests.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean)) {
   const event = JSON.parse(line);

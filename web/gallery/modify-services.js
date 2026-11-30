@@ -34,6 +34,9 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     openConversation: options => shell.openConversation(options)
   });
   let composer = null;
+  // History connects after the services (it needs the session), so the
+  // callbacks below reach it through this slot; attachHistory fills it.
+  let history = null;
   const session = connectModifySession({
     root,
     artifactId,
@@ -41,7 +44,16 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     onRun: run => shell.setRun(run),
     onFinished: result => outcome.showResult(result),
     onRestoreDraft: draft => composer?.restoreDraft(draft),
-    onQuestionReady: ready => shell.questionReady(ready),
+    // A question brings the current conversation forward first, even out of
+    // History, so its focus lands on something visible.
+    onQuestionReady: ready => {
+      history?.showCurrent?.();
+      shell.questionReady(ready);
+    },
+    // A watched run that ended leaves its saved conversation to read.
+    onObserverEnded: sessionId => history?.showTranscript?.(sessionId),
+    // A restore or a watched save moved the artifact under this page.
+    onExternalChange: () => outcome.refreshExternalChange(),
     // A queued request keeps its marks in the pen while it waits, because a
     // marked send has to re-check them against the head before it goes. When it
     // leaves the queue — sent, or removed — it gives them up, and the composer
@@ -54,7 +66,11 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     root,
     marks,
     setPen: enabled => shell.setPen(enabled),
-    submit: draft => session.submit(draft),
+    // Sending from History returns to the conversation the send belongs to.
+    submit: draft => {
+      if (root.dataset?.modifyReadingHistory === 'true') history?.showCurrent?.();
+      return session.submit(draft);
+    },
     // A chip names a mark so a sentence can point at it: the shell's light and
     // the chip's own gesture both say which one.
     pulseMark: () => shell.pulseMark(),
@@ -64,6 +80,7 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
   });
   return {
     marks, composer, session, outcome,
+    attachHistory(connected) { history = connected; },
     dispose() {
       composer.dispose();
       session.dispose();
