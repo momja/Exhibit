@@ -1292,3 +1292,78 @@ test('opening "Something else" keeps the question and its field in view together
   page.shell.setRun({ phase: 'asking', pending: true });
   assert.equal(page.byId('modify-conversation-status').textContent, 'Answer needed');
 });
+
+test('the question follows a keyboard that arrives in stages, and stops when the field lets go', async () => {
+  const timers = [];
+  const page = await loadShell({ timers });
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-conversation-open').fire('click');
+  const resize = [];
+  page.harness.window.visualViewport = {
+    addEventListener(type, fn) { if (type === 'resize') resize.push(fn); },
+    removeEventListener(type, fn) { const at = resize.indexOf(fn); if (at >= 0) resize.splice(at, 1); }
+  };
+  let brought = 0;
+  const fieldset = { scrollIntoView() { brought += 1; }, getBoundingClientRect: () => ({ height: 120 }) };
+  const blur = [];
+  const field = {
+    matches: (selector) => selector === '.agent-questions textarea',
+    closest: () => fieldset,
+    addEventListener(type, fn) { if (type === 'blur') blur.push(fn); },
+    removeEventListener(type, fn) { const at = blur.indexOf(fn); if (at >= 0) blur.splice(at, 1); }
+  };
+  page.byId('modify-transcript').fire('focusin', { target: field });
+  const first = brought;
+  resize[0]();                       // 640 → 560
+  resize[0]();                       // 560 → 360: still listening
+  assert.equal(brought, first + 2, 'each step of the keyboard is followed');
+  runTimers(timers);                 // it has been still: one last look, then stop
+  assert.equal(resize.length, 0, 'no longer listening once it has landed');
+  assert.equal(blur.length, 0);
+
+  page.byId('modify-transcript').fire('focusin', { target: field });
+  assert.equal(resize.length, 1);
+  blur[0]();                         // the field lets go before the keyboard lands
+  assert.equal(resize.length, 0, 'following stops with the focus');
+});
+
+test('following the keyboard: a new question takes over, a closing one lets go, and the limit ends it', async () => {
+  const timers = [];
+  const page = await loadShell({ timers });
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-conversation-open').fire('click');
+  const resize = [];
+  page.harness.window.visualViewport = {
+    addEventListener(type, fn) { if (type === 'resize') resize.push(fn); },
+    removeEventListener(type, fn) { const at = resize.indexOf(fn); if (at >= 0) resize.splice(at, 1); }
+  };
+  let brought = 0;
+  const fieldset = { scrollIntoView() { brought += 1; }, getBoundingClientRect: () => ({ height: 120 }) };
+  const textarea = { scrollIntoView() {}, addEventListener() {}, removeEventListener() {} };
+  const other = (open) => ({ open, matches: (selector) => selector === 'details.question-other', closest: () => fieldset, querySelector: () => textarea });
+  const transcript = page.byId('modify-transcript');
+
+  transcript.fire('toggle', { target: other(true) });
+  const first = resize[0];
+  transcript.fire('focusin', { target: { ...textarea, matches: (selector) => selector === '.agent-questions textarea', closest: () => fieldset } });
+  assert.equal(resize.length, 1, 'the second takes over from the first');
+  assert.notEqual(resize[0], first);
+
+  transcript.fire('toggle', { target: other(false) });
+  assert.equal(resize.length, 0, 'closing Something else lets go');
+
+  // A keyboard that never settles is let go of at the limit, with a last look
+  // because it did resize; with no resize at all (a desktop) there is none.
+  transcript.fire('toggle', { target: other(true) });
+  resize[0]();
+  const before = brought;
+  const limit = timers.filter((timer) => !timer.cleared && timer.ms === 1500).at(-1);
+  limit.callback();
+  assert.equal(resize.length, 0);
+  assert.equal(brought, before + 1);
+  transcript.fire('toggle', { target: other(true) });
+  const quiet = brought;
+  timers.filter((timer) => !timer.cleared && timer.ms === 1500).at(-1).callback();
+  assert.equal(brought, quiet, 'a desktop that never resized is not pulled back');
+  assert.equal(resize.length, 0);
+});

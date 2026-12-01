@@ -650,13 +650,18 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     button.style.top = `${round(box.y + TUCK_BUTTON_INSET_PX)}px`;
   }
 
-  const KEYBOARD_SETTLE_MS = 600;
-  // Into view now, and again when the on-screen keyboard has finished
-  // resizing the visual viewport (or after a beat, where nothing resizes):
-  // the question with its field when they fit together, and a question too
-  // tall to fit above the keyboard gives way to its field, which is where
-  // the person is typing.
+  const KEYBOARD_SETTLE_MS = 350;   // quiet after the last resize: it has landed
+  const KEYBOARD_FOLLOW_MS = 1500;  // the longest a keyboard takes to arrive
+  let stopFollowing = null;
+  // Into view now, and again on every step of the on-screen keyboard's
+  // arrival (it can resize the visual viewport more than once), with a last
+  // look once it has been still for a moment: the question with its field
+  // when they fit together, and a question too tall to fit above the
+  // keyboard gives way to its field, which is where the person is typing.
+  // Following stops when the field loses focus, the card closes, another
+  // question takes over, or the keyboard has had all the time it needs.
   function keepInView(element, field = null) {
+    stopFollowing?.();
     const bring = () => {
       const room = elements.transcript?.clientHeight ?? Infinity;
       const tall = field && (element?.getBoundingClientRect?.()?.height ?? 0) > room;
@@ -665,13 +670,27 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     window.requestAnimationFrame?.(bring);
     const visual = window.visualViewport;
     if (!visual?.addEventListener) return;
-    const once = () => {
-      visual.removeEventListener('resize', once);
-      clearTimeout(fallback);
+    let settle = 0;
+    let resized = false;
+    const onResize = () => {
+      resized = true;
       bring();
+      clearTimeout(settle);
+      settle = setTimeout(() => { bring(); stop(); }, KEYBOARD_SETTLE_MS);
     };
-    const fallback = setTimeout(once, KEYBOARD_SETTLE_MS);
-    visual.addEventListener('resize', once);
+    const stop = () => {
+      visual.removeEventListener('resize', onResize);
+      field?.removeEventListener?.('blur', stop);
+      clearTimeout(settle);
+      clearTimeout(limit);
+      if (stopFollowing === stop) stopFollowing = null;
+    };
+    // Where no keyboard ever resized anything (a desktop), the limit only lets
+    // go: the person may have scrolled away since, and is not pulled back.
+    const limit = setTimeout(() => { if (resized) bring(); stop(); }, KEYBOARD_FOLLOW_MS);
+    visual.addEventListener('resize', onResize);
+    field?.addEventListener?.('blur', stop);
+    stopFollowing = stop;
   }
 
   function setNoticeActionsInert(inert) {
@@ -1621,7 +1640,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // can read what they are answering while they type it.
   listen(elements.transcript, 'toggle', (event) => {
     const other = event.target;
-    if (!other?.open || !other.matches?.('details.question-other')) return;
+    if (!other?.matches?.('details.question-other')) return;
+    if (!other.open) { stopFollowing?.(); return; }
     keepInView(other.closest?.('fieldset') || other, other.querySelector?.('textarea'));
   }, true);
   // A question asked as words alone has no "Something else" to open: its
@@ -1861,6 +1881,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     showGlow();
     setNoticeActionsInert(false);
     if (peekFrame) window.cancelAnimationFrame?.(peekFrame);
+    stopFollowing?.();
     clearTimeout(peekReturnTimer);
     clearTimeout(quickTimer);
     root.classList?.remove('modify-float-quick');

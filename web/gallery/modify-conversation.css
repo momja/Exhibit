@@ -240,13 +240,13 @@
 #modify-mode[data-modify-reading-history="true"] #modify-conversation .modify-history-open{display:none}
 #modify-mode[data-modify-reading-history="true"] #modify-conversation .modify-history-close{display:inline-flex}
 
-/* The narrowest phones give up the word, never the button: History is reachable
-   at 320px as much as anywhere else. */
+/* The narrowest phones give up History's word, never the button: History is
+   reachable at 320px as much as anywhere else. The way back keeps its words
+   ("Current chat"), because beside the list's own "History" a bare arrow
+   would not say which of the two it goes back to. */
 @media(max-width:359px){
-	#modify-conversation .modify-history-open-label,
-	#modify-conversation .modify-history-close-label{display:none}
-	#modify-conversation .modify-history-open,
-	#modify-conversation .modify-history-close{padding:0 var(--space-3);width:var(--modify-hit);justify-content:center}
+	#modify-conversation .modify-history-open-label{display:none}
+	#modify-conversation .modify-history-open{padding:0 var(--space-3);width:var(--modify-hit);justify-content:center}
 }
 
 /* One view at a time. */
@@ -551,6 +551,6 @@
 	#modify-version-dialog .version-viewer-body{height:clamp(200px,52vh,420px)}
 }
 
-/* Reading History, the back button says where you are; the current
+/* Reading History, the back button says where it goes back to ("Current chat"); the current
    conversation's title and status would read as a second, stale heading. */
 #modify-mode[data-modify-reading-history="true"] .modify-conversation-title{display:none}

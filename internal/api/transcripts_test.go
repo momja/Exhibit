@@ -322,7 +322,7 @@ func TestTranscriptHistoryPanelIsInTheOwnersModifyPage(t *testing.T) {
 	// phone as much as on a window: the control is markup and the stylesheet
 	// decides which of the pair is showing.
 	assert.Contains(t, page, `id="modify-history-open" class="modify-history-open" aria-label="History" title="Earlier conversations" aria-controls="history" aria-expanded="false"`)
-	assert.Contains(t, page, `id="modify-history-close" class="modify-history-close" aria-label="Back to the current conversation" title="Back to the current conversation" aria-controls="history"`)
+	assert.Contains(t, page, `id="modify-history-close" class="modify-history-close" aria-label="Back to current chat" title="Back to current chat" aria-controls="history"`)
 
 	// A fragment that could not be fetched says so, and offers the request again.
 	assert.Contains(t, page, `id="modify-history-feedback" class="modify-history-feedback" role="status" hidden`)
