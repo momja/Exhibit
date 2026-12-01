@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -246,8 +247,8 @@ func TestTheFragmentRendersTheSameListTheFullPageDoes(t *testing.T) {
 	for _, html := range []string{page, fragment} {
 		require.Contains(t, html, "Public link")
 		require.Contains(t, html, `id="share-add-form"`)
-		assert.Less(t, strings.Index(html, "Public link"), strings.Index(html, `id="share-add-form"`),
-			"the public link appears above the people list on initial render and after refresh")
+		assert.Less(t, strings.Index(html, `id="share-recipient-url"`), strings.Index(html, "<h3>Public link</h3>"),
+			"people and their link appear above public sharing on initial render and after refresh")
 	}
 	assert.Contains(t, page, `id="share-add-form" method="post" action="/api/shares"`)
 	assert.Contains(t, page, `id="share-close" data-modal-dismiss>Done</button>`)
@@ -265,6 +266,35 @@ func TestTheFragmentRendersTheSameListTheFullPageDoes(t *testing.T) {
 		assert.Contains(t, fragment, marker)
 		assert.Contains(t, page, marker)
 	}
+}
+
+func TestRecipientLinkUsesTheSignedInArtifactURL(t *testing.T) {
+	in := newGrantedInstance(t)
+	path := "/artifacts/" + in.granted
+	recipientURL := in.ro.cfg.AppOrigin + path
+	partial := "/partials/share-panel?artifact=" + in.granted
+
+	unshared := in.get(t, "/partials/share-panel?artifact="+in.artifactTwo, in.cookieTwo)
+	require.Equal(t, http.StatusOK, unshared.Code)
+	assert.NotContains(t, unshared.Body.String(), `id="share-recipient-url"`)
+
+	for _, route := range []string{path, partial} {
+		response := in.get(t, route, in.cookieOne)
+		require.Equal(t, http.StatusOK, response.Code)
+		assert.Contains(t, response.Body.String(), `id="share-recipient-url" value="`+recipientURL+`"`)
+		assert.Contains(t, response.Body.String(), `id="share-recipient-url-share"`)
+		assert.NotContains(t, response.Body.String(), `id="share-link-url"`)
+	}
+
+	anonymous := in.get(t, path, nil)
+	require.Equal(t, http.StatusFound, anonymous.Code)
+	assert.Contains(t, anonymous.Header().Get("Location"), "/auth/login?next=%2Fartifacts%2F"+in.granted)
+	assert.Equal(t, http.StatusOK, in.get(t, path, in.cookieTwo).Code)
+
+	revoke := deleteGrantAs(in.ro, fmt.Sprintf("/api/artifacts/%s/grants?recipient=%d", in.granted, in.ownerTwo), in.cookieOne)
+	require.Equal(t, http.StatusNoContent, revoke.Code)
+	assert.Equal(t, http.StatusNotFound, in.get(t, path, in.cookieTwo).Code)
+	assert.NotContains(t, in.get(t, partial, in.cookieOne).Body.String(), `id="share-recipient-url"`)
 }
 
 // The server renders the saved choice and both static explanations.
