@@ -178,10 +178,12 @@
     {{/* Offered by the session when an observed conversation's stream ends
          (Exh-xj41, package C): what it watched is now the saved transcript. */}}
     <button type="button" class="modify-view-saved" id="modify-view-saved-conversation" hidden>View saved conversation</button>
-    {{/* A change started on the artifact stays there, with its marks: this
-         says so and is the way back to finish it, rather than a second field
-         quietly starting over (Exh-xj41). The shell fills it. */}}
-    <p id="modify-draft-carry" class="modify-draft-carry" hidden><i class="ph ph-paint-brush-household" aria-hidden="true"></i><span id="modify-draft-carry-text"></span> <button type="button" class="modify-draft-carry-return" id="modify-draft-carry-return">Finish it on the artifact</button></p>
+    {{/* The reply is the same draft as the artifact's field (Exh-xj41): typed
+         in either place, sent from either, with the same marks. Marks are made
+         on the artifact, so the line says how many go with this change and is
+         the way back to them. The shell fills it, and the status under it. */}}
+    <p id="modify-draft-carry" class="modify-draft-carry" hidden><i class="ph ph-paint-brush-household" aria-hidden="true"></i><span id="modify-draft-carry-text"></span> <button type="button" class="modify-draft-carry-return" id="modify-draft-carry-return">Review marks</button></p>
+    <p id="modify-reply-status" class="modify-reply-status" role="status"></p>
     <form id="modify-reply" class="modify-reply" autocomplete="off">
       <label class="sr-only" for="modify-reply-text">Reply to Exhibit</label>
       <textarea id="modify-reply-text" rows="1" placeholder="Describe the change…"></textarea>
@@ -200,8 +202,10 @@
      thing to press. A tap returns to the artifact, a drag moves it to another
      corner, a release against a side edge tucks it away with a sliver left
      showing, and the arrow keys do the same. It sits outside the conversation
-     because the picture is drawn above the conversation, and so must it be. */}}
-{{define "modifyFloat"}}<button type="button" id="modify-float" class="modify-float" aria-label="Back to {{.Title}}" aria-describedby="modify-float-hint" aria-controls="modify-conversation" data-label-open="Back to {{.Title}}" data-label-tucked="Show {{.Title}}"><span class="modify-float-badge" aria-hidden="true"><i class="ph ph-arrows-out-simple"></i></span><span class="modify-float-tab" aria-hidden="true"><i class="ph ph-caret-left"></i></span></button><span id="modify-float-hint" class="sr-only">Drag or use the arrow keys to move it to another corner, or against a side to tuck it away.</span>{{end}}
+     because the picture is drawn above the conversation, and so must it be.
+     #modify-float-tuck is the visible way to put it away, beside the picture
+     on its inner side, for anyone who would not think to throw it. */}}
+{{define "modifyFloat"}}<button type="button" id="modify-float" class="modify-float" aria-label="Back to {{.Title}}" aria-describedby="modify-float-hint" aria-controls="modify-conversation" data-label-open="Back to {{.Title}}" data-label-tucked="Show {{.Title}}"><span class="modify-float-badge" aria-hidden="true"><i class="ph ph-arrows-out-simple"></i></span><span class="modify-float-tab" aria-hidden="true"><i class="ph ph-caret-left"></i></span></button><span id="modify-float-hint" class="sr-only">Drag or use the arrow keys to move it to another corner, or against a side to tuck it away.</span><button type="button" id="modify-float-tuck" class="modify-float-tuck" aria-label="Tuck {{.Title}} away" title="Tuck away"><i class="ph ph-caret-left" aria-hidden="true"></i></button>{{end}}
 
 {{/* The conversation's handle, in the host's chrome at the bottom left, aligned
      with the artifact bar and clear of the home indicator (design §1, "Phone
@@ -209,12 +213,14 @@
      edge stays free for the system's own gestures, and nothing else on the page
      claims a touch move. The glyph is the conversation itself: an up chevron
      beside Done read as a control for the pill rather than for the transcript.
-     A short bar along its top edge is the platform's own "pull me" mark.
+     A small caret over the glyph says which way it pulls. Open, it shows the
+     same expand glyph as the floating picture's badge: both bring the artifact
+     back.
 
      It stays where it is while the conversation is open, beside the reply, and
      is then the way back (Exh-xj41): one control in one place opens and closes
      the conversation, and it is always under the thumb. */}}
-{{define "modifyGrabber"}}<button type="button" id="modify-grabber" class="modify-grabber" aria-label="Open conversation" aria-controls="modify-conversation" aria-expanded="false" title="Conversation" data-label-closed="Open conversation" data-label-open="Back to {{.Title}}"><i class="ph ph-chats-circle modify-grabber-open" aria-hidden="true"></i><i class="ph ph-caret-down modify-grabber-close" aria-hidden="true"></i></button>{{end}}
+{{define "modifyGrabber"}}<button type="button" id="modify-grabber" class="modify-grabber" aria-label="Open conversation" aria-controls="modify-conversation" aria-expanded="false" title="Conversation" data-label-closed="Open conversation" data-label-open="Back to {{.Title}}"><span class="modify-grabber-open" aria-hidden="true"><i class="ph ph-caret-up modify-grabber-cue"></i><i class="ph ph-chats-circle"></i></span><span class="modify-grabber-close" aria-hidden="true"><i class="ph ph-arrows-out-simple"></i></span></button>{{end}}
 
 {{/* The queued request's single slot, reachable from both the composer and the
      conversation (D owns it). Rendered once, above the bar, so it is in the same

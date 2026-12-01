@@ -264,26 +264,25 @@
 .modify-grabber .ph {
   font-size: 1rem;
 }
-/* A short bar along the top edge: the platform's mark for "this pulls". */
-.modify-grabber::before {
-  content: "";
-  position: absolute;
-  top: 5px;
-  left: 50%;
-  width: 14px;
-  height: 3px;
-  translate: -50% 0;
-  border-radius: 2px;
-  background: currentColor;
-  opacity: .35;
+/* Closed: a small caret over the conversation glyph says it pulls up.
+   Open: the floating picture's own expand glyph, because it does the same. */
+.modify-grabber-open {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+}
+.modify-grabber .modify-grabber-cue {
+  margin-bottom: -2px;
+  font-size: .625rem;
+  opacity: .7;
 }
 .modify-grabber .modify-grabber-close,
-.modify-grabber[aria-expanded="true"] .modify-grabber-open,
-.modify-grabber[aria-expanded="true"]::before {
+.modify-grabber[aria-expanded="true"] .modify-grabber-open {
   display: none;
 }
 .modify-grabber[aria-expanded="true"] .modify-grabber-close {
-  display: inline;
+  display: inline-flex;
 }
 /* Modify shows it, and so does Use while the agent is working or waiting on
    an answer: the conversation is then worth a pull from wherever you are. */
@@ -443,10 +442,17 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: calc(12px + var(--modify-float-clearance-top, 0px)) max(12px, calc((100% - var(--modify-column)) / 2)) calc(12px + var(--modify-float-clearance, 0px));
+  padding: 12px max(12px, calc((100% - var(--modify-column)) / 2));
   overflow-y: auto;
-  transition: padding var(--modify-surface-motion) var(--modify-ease);
   overscroll-behavior: contain;
+}
+/* The sliver of a tucked picture (28px, modify-float.js TUCK_PEEK_PX) has a
+   gutter of its own, so the column's lines end before it. */
+#modify-mode[data-float-tucked="right"] .modify-transcript {
+  padding-right: max(36px, calc((100% - var(--modify-column)) / 2));
+}
+#modify-mode[data-float-tucked="left"] .modify-transcript {
+  padding-left: max(36px, calc((100% - var(--modify-column)) / 2));
 }
 .modify-current-conversation {
   display: flex;
@@ -510,14 +516,14 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   gap: 8px;
 }
 /* On a phone the reply row starts after the grabber that sits beside it. With
-   no reply row (reading History, or a page with no agent) the transcript
-   itself ends above the grabber instead. */
+   no reply row (reading History, or a page with no agent) the conversation
+   keeps the reply row's band for the grabber alone, so nothing scrolls under it. */
 @media (max-width: 759px) {
   .modify-conversation-foot {
     padding-left: calc(max(16px, env(safe-area-inset-left) + 8px) + 56px);
   }
-  #modify-mode:is([data-modify-reading-history="true"], [data-modify-history="true"]) .modify-transcript {
-    padding-bottom: calc(12px + 56px + env(safe-area-inset-bottom) + var(--modify-float-clearance, 0px));
+  #modify-mode:is([data-modify-reading-history="true"], [data-modify-history="true"]) .modify-conversation {
+    padding-bottom: calc(10px + 44px + 10px + env(safe-area-inset-bottom));
   }
 }
 .modify-draft-carry {
@@ -529,6 +535,22 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   color: var(--color-ink-mid);
   font-size: var(--text-helper);
   line-height: var(--line-helper);
+}
+/* Never display:none — a live region that appears with its words in it is
+   not reliably announced — so an empty one simply gives back the row's gap. */
+.modify-reply-status:empty {
+  margin-top: -6px;
+}
+.modify-reply-status {
+  margin: 0;
+  color: var(--color-danger-ink);
+  font-size: var(--text-helper);
+  line-height: var(--line-helper);
+}
+/* The invitation to describe a change is for an empty conversation with an
+   empty field: once there is a draft, it has been answered. */
+#modify-conversation:has(#modify-reply-text:not(:placeholder-shown)) #messages:empty::before {
+  display: none;
 }
 .modify-draft-carry .ph {
   color: var(--color-muted);
@@ -667,6 +689,48 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   border-radius: 0 14px 14px 0;
 }
 .modify-float[data-tucked="left"] .modify-float-tab .ph {
+  rotate: 180deg;
+}
+/* The tab's touch target reaches inward past the sliver, so it is never only
+   the screen's edge (where the system's own gestures live) that answers. */
+.modify-float[data-tucked]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  height: 56px;
+  width: 16px;
+  translate: 0 -50%;
+}
+.modify-float[data-tucked="right"]::after {
+  left: -16px;
+}
+.modify-float[data-tucked="left"]::after {
+  right: -16px;
+}
+
+.modify-float-tuck {
+  position: fixed;
+  z-index: 24;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-panel) 88%, transparent);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-card);
+  font-size: .875rem;
+  cursor: pointer;
+  transition: left var(--modify-surface-motion) var(--modify-ease),
+    top var(--modify-surface-motion) var(--modify-ease);
+}
+#modify-mode[data-surface="conversation"] .modify-float-tuck {
+  display: inline-flex;
+}
+.modify-float-tuck[data-edge="right"] .ph {
   rotate: 180deg;
 }
 
@@ -816,6 +880,7 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 @media (prefers-reduced-motion: reduce) {
   #modify-stage,
   .modify-float,
+  .modify-float-tuck,
   .modify-grabber,
   .modify-pill-btn {
     transition: none;

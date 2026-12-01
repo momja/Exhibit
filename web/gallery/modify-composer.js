@@ -558,6 +558,9 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     voiceNotice = '';
     autoGrow();
     paint();
+    // The conversation's reply is the same draft (Exh-xj41) and follows the
+    // field's input events, so a restore is announced the way typing is.
+    if (typeof Event === 'function') request?.dispatchEvent?.(new Event('input', { bubbles: true }));
     return true;
   }
 

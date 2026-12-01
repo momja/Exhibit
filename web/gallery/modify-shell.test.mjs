@@ -21,7 +21,7 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
   storage ??= null;
   const elements = new Map();
   const documentListeners = {};
-  const recorded = { enabled: [], visible: [], layout: [], marks: [], run: [], prepares: 0, removed: [], cleared: 0 };
+  const recorded = { sent: [], enabled: [], visible: [], layout: [], marks: [], run: [], prepares: 0, removed: [], cleared: 0 };
   let activeElement = null;
 
   function element(id) {
@@ -159,6 +159,12 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
     clear() { recorded.cleared += 1; }
   };
   const composer = {
+    sendDraft: async () => {
+      const text = page.byId('modify-request').value;
+      recorded.sent.push(text);
+      page.byId('modify-request').value = '';
+      return { kind: 'accepted' };
+    },
     setLayout(layout) { recorded.layout.push(layout); },
     setMarks(snapshot) { recorded.marks.push(snapshot); },
     setRun(run) { recorded.run.push(run); }
@@ -839,50 +845,6 @@ test('a question lifts a bottom-corner picture clear of it, and it goes back aft
   assert.deepEqual(JSON.parse(page.stored.get('exhibit:modify-float') || '{}'), { mode: 'corner', corner: 'bl' });
 });
 
-test('the reply asks for what it is for, and names a change started on the artifact', async () => {
-  const page = await loadShell();
-  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  page.byId('modify-request').value = 'Make the start button green';
-  await page.byId('modify-conversation-open').fire('click');
-  const reply = page.byId('modify-reply-text');
-  assert.equal(reply.getAttribute('placeholder'), 'Describe the change…');
-  assert.equal(page.byId('modify-draft-carry').hidden, false);
-  assert.match(page.byId('modify-draft-carry-text').textContent, /“Make the start button green” with 2 marks/);
-  page.shell.setRun({ phase: 'asking', pending: true });
-  assert.equal(reply.getAttribute('placeholder'), 'Answer Exhibit…');
-  page.shell.setRun({ phase: 'idle' });
-  page.byId('messages').children.push({});
-  page.shell.setRun({ phase: 'idle' });
-  assert.equal(reply.getAttribute('placeholder'), 'Reply…');
-
-  await page.byId('modify-draft-carry-return').fire('click');
-  assert.equal(page.root.dataset.surface, 'artifact');
-  assert.equal(page.active(), page.byId('modify-grabber'), 'on touch, not the field: the keyboard would cover the marks');
-
-  const fine = await loadShell({ finePointer: true });
-  await fine.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  fine.byId('modify-request').value = 'Make it green';
-  await fine.byId('modify-conversation-open').fire('click');
-  await fine.byId('modify-draft-carry-return').fire('click');
-  assert.equal(fine.active(), fine.byId('modify-request'), 'with a fine pointer, back to the field that holds it');
-});
-
-test('a picture docked low over the column keeps the newest turn clear of it', async () => {
-  const page = await loadShell();
-  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  await page.byId('modify-conversation-open').fire('click');
-  assert.equal(page.root.style.values['--modify-float-clearance'], undefined, 'a top corner reserves nothing below');
-  const high = drawn(page.byId('modify-stage'));
-  const picture = 390 * high.scale * (630 / 390);
-  assert.equal(page.root.style.values['--modify-float-clearance-top'], `${Math.round(high.y + picture - 56)}px`, 'but keeps its own corner free');
-  page.byId('modify-float').fire('keydown', { key: 'ArrowDown' });
-  const box = drawn(page.byId('modify-stage'));
-  assert.equal(page.root.style.values['--modify-float-clearance'], `${Math.round(700 - 80 - box.y)}px`);
-  assert.equal(page.root.style.values['--modify-float-clearance-top'], undefined);
-  await page.shell.closeConversation();
-  assert.equal(page.root.style.values['--modify-float-clearance'], undefined);
-});
-
 test('a mouse that leaves the picture before the slop still ends the press there', async () => {
   const page = await loadShell();
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
@@ -1020,4 +982,182 @@ test('a forced question on a wide window gives focus back to the Conversation bu
   page.shell.setRun({ phase: 'working' });
   assert.equal(page.root.dataset.surface, 'artifact');
   assert.equal(page.active(), page.byId('modify-conversation-open'), 'not the grabber a wide window hides');
+});
+
+test('the reply is the artifact\'s draft, sent with its marks, and steps aside for a question', async () => {
+  const page = await loadShell();
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  const request = page.byId('modify-request');
+  const reply = page.byId('modify-reply-text');
+  request.value = 'Make the start button green';
+  await page.byId('modify-conversation-open').fire('click');
+  assert.equal(reply.value, 'Make the start button green', 'the same change, carried over');
+  assert.equal(reply.getAttribute('placeholder'), 'Describe the change…');
+  assert.equal(page.byId('modify-draft-carry').hidden, false);
+  assert.equal(page.byId('modify-draft-carry-text').textContent, '2 marks on the artifact go with this change.');
+
+  reply.value = 'Make the start button dark green';
+  reply.fire('input');
+  assert.equal(request.value, 'Make the start button dark green', 'and carried back');
+
+  page.shell.setRun({ phase: 'asking', pending: true });
+  assert.equal(reply.value, '', 'a question gets an empty field of its own');
+  assert.equal(reply.getAttribute('placeholder'), 'Answer Exhibit…');
+  reply.value = 'Later';
+  reply.fire('input');
+  assert.equal(request.value, 'Make the start button dark green', 'an answer is not the draft');
+  page.shell.setRun({ phase: 'working' });
+  assert.equal(reply.value, 'Make the start button dark green', 'and the draft comes back after');
+
+  let stopped = false;
+  page.byId('modify-reply').fire('submit', { stopImmediatePropagation() { stopped = true; } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(stopped, true, 'the session\'s own reply path never sees it');
+  assert.deepEqual(page.recorded.sent, ['Make the start button dark green'], 'sent the way the artifact sends, with its marks');
+  assert.equal(reply.value, '', 'and both fields are clear');
+
+  page.byId('messages').children.push({});
+  page.shell.setRun({ phase: 'idle' });
+  assert.equal(reply.getAttribute('placeholder'), 'Reply…');
+  await page.byId('modify-draft-carry-return').fire('click');
+  assert.equal(page.root.dataset.surface, 'artifact');
+  assert.equal(page.active(), page.byId('modify-pen-toggle'), 'Review marks goes to the pen');
+});
+
+test('a question answered in the reply goes to the session, not the composer', async () => {
+  const page = await loadShell();
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-conversation-open').fire('click');
+  page.shell.setRun({ phase: 'asking', pending: true });
+  let stopped = false;
+  page.byId('modify-reply').fire('submit', { stopImmediatePropagation() { stopped = true; } });
+  assert.equal(stopped, false);
+  assert.deepEqual(page.recorded.sent, []);
+});
+
+// A transcript whose only content is one control at `rect`, measured where a
+// browser would draw it.
+function transcriptWith(page, rect) {
+  const transcript = page.byId('modify-transcript');
+  transcript.rect = { left: 0, top: 56, width: 390, height: 564, right: 390, bottom: 620 };
+  transcript.scrollTop = 0;
+  const content = { nodeType: 1, matches: () => true, getBoundingClientRect: () => content.rect, rect };
+  // A walker over the one node, asking the filter as a browser's would.
+  page.harness.document.createTreeWalker = (_root, _show, filter) => {
+    let done = false;
+    return { nextNode() {
+      if (done) return null;
+      done = true;
+      return filter.acceptNode(content) === 1 ? content : null;
+    } };
+  };
+  page.harness.document.createRange = () => ({});
+  return { transcript, content };
+}
+
+test('the picture steps aside for words under it, and comes back when its corner is clear', async () => {
+  const page = await loadShell();
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  const { transcript, content } = transcriptWith(page, { left: 300, top: 100, width: 80, height: 40, right: 380, bottom: 140 });
+  page.harness.window.requestAnimationFrame = (callback) => { callback(0); return 7; };
+  await page.byId('modify-conversation-open').fire('click');
+  const handle = page.byId('modify-float');
+  assert.equal(handle.dataset.tucked, 'right', 'a button under the top-right corner: it peeks instead');
+  assert.equal(handle.getAttribute('aria-label'), 'Show Tea timer');
+  assert.equal(page.stored.get('exhibit:modify-float'), undefined, 'and nothing about where it was put changes');
+
+  content.rect = { left: 20, top: 500, width: 80, height: 40, right: 100, bottom: 540 };
+  transcript.fire('scroll');
+  assert.equal(handle.dataset.tucked, undefined, 'the corner is clear: back it comes');
+
+  content.rect = { left: 300, top: 100, width: 80, height: 40, right: 380, bottom: 140 };
+  transcript.fire('scroll');
+  assert.equal(handle.dataset.tucked, 'right');
+  handle.fire('click');
+  assert.equal(page.root.dataset.surface, 'conversation', 'a tap on the peek brings the picture, not the artifact');
+  assert.equal(handle.dataset.tucked, undefined, 'held over the words on purpose');
+  transcript.scrollTop = 20;
+  transcript.fire('scroll');
+  assert.equal(handle.dataset.tucked, undefined, 'a nudge keeps the hold');
+  transcript.scrollTop = 120;
+  transcript.fire('scroll');
+  assert.equal(handle.dataset.tucked, undefined, 'the transcript scrolling itself is not the person');
+  transcript.fire('wheel');
+  transcript.scrollTop = 220;
+  transcript.fire('scroll');
+  assert.equal(handle.dataset.tucked, 'right', 'reading on lets it step aside again');
+});
+
+test('the tuck button puts the picture away on its own side', async () => {
+  const page = await loadShell();
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-conversation-open').fire('click');
+  const tuck = page.byId('modify-float-tuck');
+  assert.equal(tuck.hidden, false);
+  assert.equal(tuck.dataset.edge, 'right');
+  tuck.fire('click');
+  assert.equal(page.byId('modify-float').dataset.tucked, 'right');
+  assert.equal(tuck.hidden, true, 'nothing to tuck once it is away');
+  assert.equal(page.active(), page.byId('modify-float'), 'focus follows the picture');
+});
+
+test('a draft restored from the queue shows in the reply and is not overwritten by it', async () => {
+  const page = await loadShell();
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-conversation-open').fire('click');
+  const request = page.byId('modify-request');
+  const reply = page.byId('modify-reply-text');
+  // The composer writes the field directly and says so with an input event.
+  request.value = 'Make the ring blue';
+  request.fire('input');
+  assert.equal(reply.value, 'Make the ring blue');
+  // Even without the event, a draft that moved underneath is kept.
+  request.value = 'Make the ring teal';
+  reply.value = 'Make the ring blue!';
+  reply.fire('input');
+  assert.equal(request.value, 'Make the ring teal', 'the newer draft is not overwritten');
+  assert.equal(reply.value, 'Make the ring teal', 'and the reply shows it');
+});
+
+test('a reply the composer skips while a change is queued says why', async () => {
+  const page = await loadShell();
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-conversation-open').fire('click');
+  page.services.composer.sendDraft = async () => ({ kind: 'skipped', message: 'There is nothing to send yet.' });
+  page.shell.setRun({ phase: 'working', queued: true });
+  const reply = page.byId('modify-reply-text');
+  reply.value = 'And make it bigger';
+  reply.fire('input');
+  page.byId('modify-reply').fire('submit');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(page.byId('modify-reply-status').textContent, /already waiting/);
+  reply.fire('input');
+  assert.equal(page.byId('modify-reply-status').textContent, '', 'typing clears it');
+});
+
+test('a wrapper shorter than what it holds is never a reason to skip what is under the picture', async () => {
+  const page = await loadShell();
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  const transcript = page.byId('modify-transcript');
+  transcript.rect = { left: 0, top: 56, width: 390, height: 564, right: 390, bottom: 620 };
+  // A History wrapper drawn above the picture whose view spills down past it,
+  // and a line of that view under the picture's corner.
+  const wrapper = { nodeType: 1, matches: () => false, scrollHeight: 2000, getBoundingClientRect: () => ({ left: 0, top: -700, width: 390, height: 640, right: 390, bottom: -60 }) };
+  const line = { nodeType: 1, matches: () => true, scrollHeight: 0, getBoundingClientRect: () => ({ left: 300, top: 100, width: 80, height: 20, right: 380, bottom: 120 }) };
+  page.harness.document.createTreeWalker = (_root, _show, filter) => {
+    const queue = [wrapper];
+    return { nextNode() {
+      while (queue.length) {
+        const node = queue.shift();
+        const verdict = filter.acceptNode(node);
+        if (node === wrapper && verdict === 1) queue.push(line);   // its subtree, unless rejected
+        if (verdict === 1) return node;
+      }
+      return null;
+    } };
+  };
+  page.harness.document.createRange = () => ({});
+  page.harness.window.requestAnimationFrame = (callback) => { callback(0); return 7; };
+  await page.byId('modify-conversation-open').fire('click');
+  assert.equal(page.byId('modify-float').dataset.tucked, 'right');
 });

@@ -152,7 +152,11 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     conversationOpen: byId('#modify-conversation-open'),
     conversationClose: byId('#modify-conversation-close'),
     float: byId('#modify-float'),
+    floatTuck: byId('#modify-float-tuck'),
+    transcript: byId('.modify-transcript'),
     reply: byId('#modify-reply-text'),
+    replyForm: byId('#modify-reply'),
+    replyStatus: byId('#modify-reply-status'),
     messages: byId('#messages'),
     draftCarry: byId('#modify-draft-carry'),
     draftCarryText: byId('#modify-draft-carry-text'),
@@ -193,7 +197,11 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   function applyState() {
     // Whatever takes the conversation away mid-drag (a question settling, a
     // close) takes the drag with it: the picture it was moving is gone.
-    if (state.surface !== 'conversation') dropFloatDrag();
+    if (state.surface !== 'conversation') {
+      dropFloatDrag();
+      peek = false;
+      peekHold = null;
+    }
     // A change of surface moves the artifact; its light waits until it lands.
     if (laidOutSurface !== null && laidOutSurface !== state.surface) settleGlow();
     laidOutSurface = state.surface;
@@ -352,10 +360,10 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     return { x: margin, y: top, width: Math.max(1, size.width - 2 * margin), height: Math.max(1, bottom - top) };
   }
 
-  function floatBox(size) {
+  function floatBox(size, shown = shownPlacement()) {
     const area = floatArea();
     const picture = floatSize(size, viewport(), READING_COLUMN_PX, area);
-    return placementBox(shownPlacement(), picture, area, viewport());
+    return placementBox(shown, picture, area, viewport());
   }
 
   // While the agent waits on an answer, the question arrives just above the
@@ -363,11 +371,106 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // corner on its side until the question is settled, without forgetting
   // where it was put. It stays in view (the question is about the artifact),
   // and a tucked picture stays tucked.
-  function shownPlacement() {
-    if (state.run === 'asking' && placement.mode === 'corner' && placement.corner[0] === 'b') {
-      return { mode: 'corner', corner: 't' + placement.corner[1] };
+  //
+  // And whenever something to read or press is under the picture's corner,
+  // it steps aside to a peeking tab on its side (see `peek`), coming back as
+  // soon as the corner is clear. It is never left sitting on the words.
+  function shownPlacement({ peeking = peek } = {}) {
+    if (placement.mode !== 'corner') return placement;
+    let corner = placement.corner;
+    if (state.run === 'asking' && corner[0] === 'b') corner = 't' + corner[1];
+    if (peeking) return { mode: 'tucked', edge: corner[1] === 'l' ? 'left' : 'right', yFraction: corner[0] === 't' ? 0 : 1 };
+    return { mode: 'corner', corner };
+  }
+
+  // ----------------------------------------------------------- stepping aside
+  //
+  // `peek` is true while the transcript has text or a control under the
+  // picture's corner. It is never stored: the corner the person chose is still
+  // the corner, and the picture returns to it on its own. A tap on the peeking
+  // tab brings it back over the words on purpose, and that holds until the
+  // person next scrolls the transcript a little way.
+  let peek = false;
+  let peekHold = null;            // the scrollTop the person brought it back at
+  const PEEK_HOLD_SCROLL_PX = 48;
+
+  // Where the picture would be if nothing were under it.
+  function cornerBox() {
+    return floatBox(stageSize(), shownPlacement({ peeking: false }));
+  }
+
+  function evaluatePeek() {
+    let next = false;
+    if (state.surface === 'conversation' && !floatDrag && placement.mode === 'corner' && peekHold === null) {
+      next = contentUnder(cornerBox());
     }
-    return placement;
+    if (next === peek) return;
+    peek = next;
+    if (state.surface === 'conversation') layout();
+  }
+
+  // Whether anything the person reads or presses in the transcript lies under
+  // `box`: a line of text or a control, measured where the browser drew it.
+  // Empty space, the column's own padding and its wrappers do not count. A
+  // branch that lies wholly above or below the box is skipped unread, so a
+  // long conversation costs the few messages near the picture, not all of it.
+  const READABLE_OR_PRESSABLE = 'button, a[href], input, select, textarea, img, svg, canvas, video, [role="button"]';
+  function contentUnder(box) {
+    const scroller = elements.transcript;
+    const view = scroller?.getBoundingClientRect?.();
+    if (!view || !view.height || typeof document.createTreeWalker !== 'function') return false;
+    const area = {
+      left: Math.max(box.x, view.left),
+      top: Math.max(box.y, view.top),
+      right: Math.min(box.x + box.width, view.right),
+      bottom: Math.min(box.y + box.height, view.bottom)
+    };
+    if (area.right <= area.left || area.bottom <= area.top) return false;
+    const overlaps = (rect) => rect.width > 0 && rect.height > 0
+      && rect.left < area.right && rect.right > area.left && rect.top < area.bottom && rect.bottom > area.top;
+    const ELEMENT = 1;
+    const walker = document.createTreeWalker(scroller, 1 | 4 /* SHOW_ELEMENT | SHOW_TEXT */, {
+      acceptNode(node) {
+        if (node.nodeType !== ELEMENT) return 1;                      // FILTER_ACCEPT
+        const rect = node.getBoundingClientRect();
+        // Only a box that holds everything inside it says where its children
+        // are: one with no size (display: contents) or whose content spills
+        // past it (a wrapper shorter than its view) is never a reason to skip.
+        const contained = (rect.width > 0 || rect.height > 0) && (node.scrollHeight ?? 0) <= rect.height + 1;
+        return contained && (rect.bottom <= area.top || rect.top >= area.bottom) ? 2 : 1;  // REJECT : ACCEPT
+      }
+    });
+    const range = document.createRange();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.nodeType === ELEMENT) {
+        if (node.matches?.(READABLE_OR_PRESSABLE) && overlaps(node.getBoundingClientRect())) return true;
+        continue;
+      }
+      if (!node.nodeValue.trim()) continue;
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) if (overlaps(rect)) return true;
+    }
+    return false;
+  }
+
+  // Scrolling and streaming are frequent; the question is asked once a frame.
+  let peekFrame = 0;
+  function schedulePeek() {
+    if (peekFrame) return;
+    if (typeof window.requestAnimationFrame !== 'function') { evaluatePeek(); return; }
+    let ran = false;
+    const frame = window.requestAnimationFrame(() => {
+      ran = true;
+      peekFrame = 0;
+      evaluatePeek();
+    });
+    if (!ran) peekFrame = frame;
+  }
+
+  function holdPicture() {
+    peek = false;
+    peekHold = elements.transcript?.scrollTop ?? 0;
+    layout();
   }
 
   // Where the artifact is drawn on the conversation surface: its picture, or
@@ -458,40 +561,32 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const tucked = isTucked();
     if (tucked) handle.dataset.tucked = shownPlacement().edge;
     else delete handle.dataset.tucked;
+    // A tucked or peeking picture's sliver gets a gutter of its own on that
+    // side of the transcript, so not even its edge sits on the words.
+    if (tucked) root.dataset.floatTucked = shownPlacement().edge;
+    else delete root.dataset.floatTucked;
     const label = tucked ? handle.dataset.labelTucked : handle.dataset.labelOpen;
     if (label) handle.setAttribute('aria-label', label);
+    placeTuck(box, shown && !tucked && !floatDrag);
   }
 
-  // The transcript keeps the picture's corner free at whichever end it docks,
-  // over the reading column. It is anchored to the reply row, so a short
-  // conversation's top is empty anyway and a reservation there costs nothing,
-  // while a long one only begins below the picture when scrolled back to its
-  // start; at the bottom it is the newest turn that stays clear. A picture in
-  // the margin beside the column, or tucked away, reserves nothing.
-  function reserveUnderPicture(box) {
-    let top = 0;
-    let bottom = 0;
-    const shown = shownPlacement();
-    if (isThumbnail() && !floatDrag && shown.mode === 'corner') {
-      const width = viewport().width;
-      const columnLeft = Math.max(FLOAT_MARGIN_PX, (width - READING_COLUMN_PX) / 2);
-      if (box.x < width - columnLeft && box.x + box.width > columnLeft) {
-        if (shown.corner[0] === 'b') {
-          const foot = elements.conversationFoot?.getBoundingClientRect?.();
-          bottom = Math.round((foot && foot.height ? foot.top : viewport().height) - box.y);
-        } else {
-          const head = elements.conversationHead?.getBoundingClientRect?.();
-          top = Math.round(box.y + box.height - (head && head.height ? head.bottom : 0));
-        }
-      }
-    }
-    setClearance('--modify-float-clearance', bottom);
-    setClearance('--modify-float-clearance-top', top);
-  }
-
-  function setClearance(property, value) {
-    if (value > 0) root.style?.setProperty?.(property, value + 'px');
-    else root.style?.removeProperty?.(property);
+  // The tuck button sits inside the picture's top corner on its inner side,
+  // its caret pointing at the edge the picture will go to.
+  const TUCK_BUTTON_PX = 32;
+  const TUCK_BUTTON_INSET_PX = 6;
+  function placeTuck(box, visible) {
+    const button = elements.floatTuck;
+    if (!button?.style) return;
+    // Hiding the focused control would drop focus to the page: the picture,
+    // which the button belongs to, takes it.
+    if (!visible && document.activeElement === button) focus(elements.float);
+    button.hidden = !visible;
+    if (!visible) return;
+    const right = shownPlacement().corner?.[1] !== 'l';
+    button.dataset.edge = right ? 'right' : 'left';
+    const x = right ? box.x + TUCK_BUTTON_INSET_PX : box.x + box.width - TUCK_BUTTON_INSET_PX - TUCK_BUTTON_PX;
+    button.style.left = `${round(x)}px`;
+    button.style.top = `${round(box.y + TUCK_BUTTON_INSET_PX)}px`;
   }
 
   function setNoticeActionsInert(inert) {
@@ -530,7 +625,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     setNoticeActionsInert(isThumbnail());
     drawStage(box, size);
     reportBarCover(box, size);
-    reserveUnderPicture(box);
     glow.surround(stageFrame(), box, isThumbnail() ? THUMBNAIL_RADIUS_PX : STAGE_RADIUS_PX);
     elements.glow?.classList?.toggle('modify-glow-tucked', isTucked());
     measureBar();
@@ -856,8 +950,10 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     state.surface = 'conversation';
     // The expanded state and the reply row's own lines first, so the layout
     // measures the reply row at the height it opens with.
+    copyDraftToReply();
     syncSurfaceExpanded();
     applyState();
+    evaluatePeek();
     // "See what changed" names the turn it is about; the conversation opens at
     // it rather than at the newest message the person has not read yet.
     scrollToAnchor(anchor);
@@ -901,25 +997,104 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   }
 
   // The reply field asks for what it is for at this moment: the first change,
-  // a follow-up, or an answer to the agent's question. And a change already
-  // started on the artifact is named here, with the way back to finish it.
+  // a follow-up, or an answer to the agent's question.
+  //
+  // Outside a question it is the same draft as the artifact's own field: one
+  // change, typed in either place, carried both ways, and sent with whatever
+  // marks it has from either place. A question has its own answer: the draft
+  // steps out of the field while the agent waits, so a follow-up typed before
+  // the question can never be sent as its answer, and comes back after.
+  let answering = false;
+  // The draft as last carried between the two fields. A draft that has moved
+  // since without passing through here (restored from the queue, cleared by a
+  // send) is the newer one, and is carried over before anything is copied
+  // back on top of it.
+  let carriedDraft = '';
   function syncReplyPrompt() {
-    if (elements.reply?.setAttribute) {
+    const reply = elements.reply;
+    const asking = state.run === 'asking';
+    if (reply) {
+      if (asking !== answering) {
+        answering = asking;
+        reply.value = asking ? '' : (carriedDraft = sharedDraft());
+      }
       const started = (elements.messages?.children?.length ?? 0) > 0;
-      const prompt = state.run === 'asking' ? 'Answer Exhibit…' : started ? 'Reply…' : 'Describe the change…';
-      elements.reply.setAttribute('placeholder', prompt);
+      const prompt = asking ? 'Answer Exhibit…' : started ? 'Reply…' : 'Describe the change…';
+      reply.setAttribute?.('placeholder', prompt);
     }
-    const draft = String(elements.request?.value ?? '').trim();
     const marks = services.marks?.getState?.()?.marks?.length ?? 0;
-    const carry = state.surface === 'conversation' && state.intent === 'modify' && (draft !== '' || marks > 0);
+    const carry = state.surface === 'conversation' && !asking && marks > 0 && sharesDraft();
     if (elements.draftCarry) elements.draftCarry.hidden = !carry;
     if (carry && elements.draftCarryText) {
-      const words = draft.length > 48 ? draft.slice(0, 47).trimEnd() + '…' : draft;
-      const marked = marks ? `${marks} ${marks === 1 ? 'mark' : 'marks'}` : '';
-      elements.draftCarryText.textContent = words
-        ? `Your change on the artifact: “${words}”${marked ? ` with ${marked}` : ''}.`
-        : `You have ${marked} on the artifact.`;
+      elements.draftCarryText.textContent = `${marks} ${marks === 1 ? 'mark' : 'marks'} on the artifact ${marks === 1 ? 'goes' : 'go'} with this change.`;
     }
+  }
+
+  // The conversation shares the artifact's draft wherever there is one to
+  // share: a page with an agent, and the composer that sends it.
+  function sharesDraft() {
+    return Boolean(elements.request && typeof services.composer?.sendDraft === 'function');
+  }
+
+  function sharedDraft() {
+    return sharesDraft() ? String(elements.request.value ?? '') : '';
+  }
+
+  function copyReplyToDraft() {
+    if (answering || !sharesDraft() || !elements.reply) return;
+    if (sharedDraft() !== carriedDraft) {
+      copyDraftToReply();
+      return;
+    }
+    if (sharedDraft() === elements.reply.value) return;
+    elements.request.value = carriedDraft = elements.reply.value;
+    if (typeof Event === 'function') elements.request.dispatchEvent?.(new Event('input', { bubbles: true }));
+  }
+
+  function copyDraftToReply() {
+    if (answering || !sharesDraft() || !elements.reply) return;
+    elements.reply.value = carriedDraft = sharedDraft();
+  }
+
+  // A change sent from the conversation goes the way a change sent from the
+  // artifact does — the composer's send, with its marks, its queue slot and
+  // its admission answer — so the two places can never send different things.
+  let replySending = false;
+  async function sendSharedDraft() {
+    if (replySending) return;
+    copyReplyToDraft();
+    replySending = true;
+    setReplyStatus('');
+    let result;
+    try {
+      result = await services.composer.sendDraft();
+    } catch {
+      result = { kind: 'rejected', message: 'Could not send — try again.' };
+    } finally {
+      replySending = false;
+    }
+    copyDraftToReply();
+    syncReplyPrompt();
+    if (!result || result.kind === 'accepted' || result.kind === 'queued') return;
+    if (result.kind === 'skipped') {
+      // Skipped with words to send means the one slot is taken or a send is
+      // still in flight: the composer's own line saying so is on the artifact.
+      if (sharedDraft().trim() === '') return;
+      setReplyStatus(runQueued && state.run !== 'idle'
+        ? 'One change is already waiting. This one can go once it has.'
+        : 'Still sending the last change. Try again in a moment.');
+      return;
+    }
+    setReplyStatus(result.message || 'Could not send — try again.');
+  }
+
+  // Always present and only ever empty or not, so its words are announced.
+  function setReplyStatus(text) {
+    if (elements.replyStatus) elements.replyStatus.textContent = text;
+  }
+
+  function replyGoesToComposer() {
+    return !answering && state.run !== 'asking' && sharesDraft();
   }
 
   // ------------------------------------------------------------- the field
@@ -1067,8 +1242,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // A press that travels past the slop is a drag: the picture follows the
   // finger, and the release throws it into a corner or, against a side, tucks
   // it away. A press that does not travel is a tap, which the click handles.
+  // Where the person puts it is where it stays, words under it or not, until
+  // they next scroll.
   function setPlacement(next) {
     placement = next;
+    peek = false;
+    peekHold = elements.transcript?.scrollTop ?? 0;
     savePlacement();
     if (state.surface === 'conversation') {
       settleGlow();
@@ -1163,8 +1342,10 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   //
   // D's onRun is the one source of this: the shell owns the layout and the
   // light, and passes the state on to C and E unchanged.
+  let runQueued = false;
   function setRun(next = {}) {
     const phase = next.phase || 'idle';
+    runQueued = Boolean(next.queued);
     state.run = phase;
     root.dataset.run = phase;
     glow.setWorking(phase === 'working' || phase === 'sending' || phase === 'asking');
@@ -1175,7 +1356,10 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     else if (forcedByAgent) releaseForcedConversation();
     syncReplyPrompt();
     // The picture keeps clear of a question while there is one (shownPlacement).
-    if (state.surface === 'conversation' && !floatDrag) layout();
+    if (state.surface === 'conversation' && !floatDrag) {
+      layout();
+      schedulePeek();
+    }
   }
 
   // The conversation's header shows what the agent is doing, for the eye. The
@@ -1231,7 +1415,15 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const asked = typeof request.focusTarget === 'string'
       ? (document.getElementById?.(request.focusTarget) || root.querySelector?.(request.focusTarget))
       : request.focusTarget;
-    if (asked) { focusReadingTarget(asked); return; }
+    if (asked) {
+      // The question, its choices and its answer are brought into view whole
+      // where they fit: focus alone does not scroll (it is asked not to, so the
+      // page itself never jumps), and the transcript is where it was.
+      const card = asked.closest?.('[data-question-form]') || asked;
+      card.scrollIntoView?.({ block: 'nearest' });
+      focusReadingTarget(asked);
+      return;
+    }
     // A form that failed to load offers its retry control instead; with neither,
     // the conversation's heading announces what the surface is for.
     const failed = elements.questionLoadError && !elements.questionLoadError.hidden;
@@ -1270,7 +1462,28 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
     // Tucked, a press brings the picture back; docked, it brings the artifact.
     if (placement.mode === 'tucked') setPlacement(untuck(placement));
+    else if (peek) holdPicture();
     else closeConversation();
+  });
+  // The visible way to put the picture away, for anyone who would not think
+  // to throw it at the edge: it tucks against the side it is docked on.
+  listen(elements.floatTuck, 'click', () => {
+    const shown = shownPlacement();
+    const edge = shown.mode === 'tucked' ? shown.edge : shown.corner[1] === 'l' ? 'left' : 'right';
+    setPlacement({ mode: 'tucked', edge, yFraction: shown.mode === 'corner' && shown.corner[0] === 'b' ? 1 : 0 });
+    focus(elements.float);
+  });
+  // A hold lasts until the person scrolls; a transcript scrolling itself (to
+  // follow a stream, or to a turn) is not them, so only a scroll that follows
+  // their own wheel, touch or key releases it.
+  let scrolledByPersonAt = -Infinity;
+  for (const type of ['wheel', 'touchmove', 'keydown', 'pointerdown']) {
+    listen(elements.transcript, type, () => { scrolledByPersonAt = Date.now(); }, { passive: true });
+  }
+  listen(elements.transcript, 'scroll', () => {
+    const moved = Math.abs((elements.transcript?.scrollTop ?? 0) - (peekHold ?? 0));
+    if (peekHold !== null && moved > PEEK_HOLD_SCROLL_PX && Date.now() - scrolledByPersonAt < 1000) peekHold = null;
+    schedulePeek();
   });
   listen(elements.float, 'keydown', (event) => {
     // The keys move the picture from where it is drawn, which while a question
@@ -1278,7 +1491,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const next = arrowMove(shownPlacement(), event.key);
     if (!next) return;
     event.preventDefault?.();
-    setPlacement(next);
+    // Out of a peek, the key that brings it back holds it over the words.
+    if (peek && next.mode === 'corner') holdPicture();
+    else setPlacement(next);
   });
 
   listen(elements.grabber, 'pointerdown', startPull);
@@ -1298,9 +1513,40 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   });
   listen(elements.draftCarryReturn, 'click', () => {
     closeConversation({ restoreFocus: false });
-    // The field, on a fine pointer; on touch the keyboard would cover the marks.
-    focus(finePointer() ? elements.request : elements.grabber);
+    // Back to the marks: the pen, where they are made and removed.
+    focus(elements.penToggle || elements.grabber);
   });
+  listen(elements.reply, 'input', () => {
+    copyReplyToDraft();
+    setReplyStatus('');
+  });
+  // And the other way: a draft restored from the queue, or typed on the
+  // artifact, shows in the reply while the conversation is open.
+  listen(elements.request, 'input', () => {
+    if (state.surface === 'conversation') copyDraftToReply();
+  });
+  // Ahead of the session's own reply handlers (capture on their form): outside
+  // a question, the reply is the shared draft and goes through the composer.
+  listen(elements.replyForm, 'submit', (event) => {
+    if (!replyGoesToComposer()) return;
+    event.preventDefault?.();
+    event.stopImmediatePropagation?.();
+    sendSharedDraft();
+  }, true);
+  listen(elements.replyForm, 'keydown', (event) => {
+    if (event.target !== elements.reply || event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    if (!replyGoesToComposer()) return;
+    event.preventDefault?.();
+    event.stopImmediatePropagation?.();
+    sendSharedDraft();
+  }, true);
+  listen(elements.replyForm, 'click', (event) => {
+    const button = event.target?.closest?.('button');
+    if (!button || button.type !== 'submit' || !replyGoesToComposer()) return;
+    event.preventDefault?.();
+    event.stopImmediatePropagation?.();
+    sendSharedDraft();
+  }, true);
   // A tap, Enter or Space all arrive here as a click; the grabber keeps its
   // native button semantics so none of them needs re-implementing.
 
@@ -1353,10 +1599,15 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   listen(elements.request, 'blur', applyKeyboardInset);
   // Typing makes the field taller, which moves the queue row with it.
   listen(elements.request, 'input', measureBar);
-  // The first message turns "Describe the change" into "Reply".
-  if (typeof window.MutationObserver === 'function' && elements.messages) {
-    const watcher = new window.MutationObserver(() => syncReplyPrompt());
-    watcher.observe(elements.messages, { childList: true });
+  // The first message turns "Describe the change" into "Reply", and anything
+  // that changes what the transcript shows (a message, streamed words, a
+  // History view) may put words under the picture or take them away.
+  if (typeof window.MutationObserver === 'function' && elements.transcript) {
+    const watcher = new window.MutationObserver(() => {
+      syncReplyPrompt();
+      schedulePeek();
+    });
+    watcher.observe(elements.transcript, { childList: true, subtree: true, characterData: true });
     listeners.push(() => watcher.disconnect?.());
   }
   if (typeof window.ResizeObserver === 'function') {
@@ -1368,7 +1619,10 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // row, which other modules grow and shrink (a build status, a draft note,
     // a reply that wraps): the picture follows them.
     const bounds = new window.ResizeObserver(() => {
-      if (state.surface === 'conversation' && !floatDrag) layout();
+      if (state.surface === 'conversation' && !floatDrag) {
+        layout();
+        schedulePeek();
+      }
     });
     if (elements.conversationHead) bounds.observe(elements.conversationHead);
     if (elements.conversationFoot) bounds.observe(elements.conversationFoot);
@@ -1446,11 +1700,10 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     dropFloatDrag();
     showGlow();
     setNoticeActionsInert(false);
-    root.style?.removeProperty?.('--modify-float-clearance');
-    root.style?.removeProperty?.('--modify-float-clearance-top');
+    if (peekFrame) window.cancelAnimationFrame?.(peekFrame);
     const wasLocked = barLocked;
     barLocked = false;
     if (wasLocked) document.dispatchEvent(new CustomEvent('exhibit:modify-bar-lock', { detail: { locked: false } }));
-    for (const key of ['intent', 'surface', 'run', 'pen']) delete root.dataset[key];
+    for (const key of ['intent', 'surface', 'run', 'pen', 'floatTucked']) delete root.dataset[key];
   }
 }
