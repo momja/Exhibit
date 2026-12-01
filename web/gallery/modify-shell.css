@@ -446,13 +446,14 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-/* The sliver of a tucked picture (28px, modify-float.js TUCK_PEEK_PX) has a
-   gutter of its own, so the column's lines end before it. */
-#modify-mode[data-float-tucked="right"] .modify-transcript {
-  padding-right: max(36px, calc((100% - var(--modify-column)) / 2));
+/* The picture's side of the transcript keeps a gutter for its tab (32px,
+   modify-float.js TUCK_PEEK_PX) whether it is showing, peeking or tucked, so
+   the column's lines end before it and never rewrap when it steps aside. */
+#modify-mode[data-float-side="right"] .modify-transcript {
+  padding-right: max(40px, calc((100% - var(--modify-column)) / 2));
 }
-#modify-mode[data-float-tucked="left"] .modify-transcript {
-  padding-left: max(36px, calc((100% - var(--modify-column)) / 2));
+#modify-mode[data-float-side="left"] .modify-transcript {
+  padding-left: max(40px, calc((100% - var(--modify-column)) / 2));
 }
 .modify-current-conversation {
   display: flex;
@@ -512,8 +513,55 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 }
 .modify-reply {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
+}
+/* The reply's name is for screen readers until it answers a question; then
+   it is shown above the field, a line of its own, so an answer keeps its
+   label once its placeholder has gone. */
+.modify-reply-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#modify-mode[data-run="asking"] .modify-reply-label {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  flex: 1 0 100%;
+  color: var(--color-ink-mid);
+  font-size: var(--text-helper);
+  font-weight: 600;
+}
+.modify-reply textarea {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* Stop sits in the header beside the status; on a phone it is the glyph. */
+.modify-stop {
+  flex: 0 0 auto;
+}
+@media (max-width: 759px) {
+  .modify-stop-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .modify-stop {
+    width: var(--modify-hit);
+    justify-content: center;
+    padding: 0;
+  }
 }
 /* On a phone the reply row starts after the grabber that sits beside it. With
    no reply row (reading History, or a page with no agent) the conversation
@@ -609,6 +657,13 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 #modify-mode[data-surface="conversation"] #modify-glow {
   z-index: 21;
 }
+/* Stepping aside for the words is quick: it is getting out of the way, not a
+   change of surface (the conversation's own 440ms is kept for that). */
+#modify-mode.modify-float-quick #modify-stage,
+#modify-mode.modify-float-quick .modify-float,
+#modify-mode.modify-float-quick .modify-float-tuck {
+  transition-duration: 200ms;
+}
 /* A drag draws the picture under the finger, frame by frame. */
 #modify-mode.modify-float-dragging #modify-stage {
   transition: none;
@@ -663,10 +718,12 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   position: absolute;
   top: 50%;
   display: none;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 56px;
+  gap: 6px;
+  width: 32px;
+  height: 64px;
   translate: 0 -50%;
   background: color-mix(in srgb, var(--color-panel) 82%, transparent);
   -webkit-backdrop-filter: blur(8px);
@@ -691,21 +748,29 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 .modify-float[data-tucked="left"] .modify-float-tab .ph {
   rotate: 180deg;
 }
-/* The tab's touch target reaches inward past the sliver, so it is never only
-   the screen's edge (where the system's own gestures live) that answers. */
+/* The tab's touch target reaches 8px inward of the sliver (40px in all, the
+   gutter's width), so it is never only the screen's edge (where the system's
+   own gestures live) that answers, and still never covers a word. */
 .modify-float[data-tucked]::after {
   content: "";
   position: absolute;
   top: 50%;
-  height: 56px;
-  width: 16px;
+  height: 64px;
+  width: 8px;
   translate: 0 -50%;
 }
 .modify-float[data-tucked="right"]::after {
-  left: -16px;
+  left: -8px;
 }
 .modify-float[data-tucked="left"]::after {
-  right: -16px;
+  right: -8px;
+}
+/* The artifact's own icon names what the tab brings back. */
+.modify-float-tab-icon {
+  pointer-events: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
 }
 
 .modify-float-tuck {

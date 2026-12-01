@@ -22,7 +22,7 @@ export const TUCK_ZONE_PX = 24;
 
 // How much of a tucked artifact stays on screen: enough to see it is there and
 // to grab, not enough to read.
-export const TUCK_PEEK_PX = 28;
+export const TUCK_PEEK_PX = 32;
 
 // A throw lands where its centre would be this long after release, so a flick
 // toward a corner reaches it while a slow drop lands where it was dropped.

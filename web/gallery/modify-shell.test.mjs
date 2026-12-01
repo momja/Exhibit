@@ -17,7 +17,7 @@ const SERVICES_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mod
 // The page's elements, built on demand. Only the ids and the four methods the
 // shell actually uses are modelled: querySelector by id, classList, dataset,
 // attributes, listeners and the shape of a rect.
-function buildPage({ width = 390, height = 700, search = '', finePointer = false, storage = {}, observers = null } = {}) {
+function buildPage({ width = 390, height = 700, search = '', finePointer = false, storage = {}, observers = null, timers = null } = {}) {
   storage ??= null;
   const elements = new Map();
   const documentListeners = {};
@@ -91,6 +91,13 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
 
   const root = {
     dataset: {},
+    classList: {
+      set: new Set(),
+      add(...names) { names.forEach((name) => this.set.add(name)); },
+      remove(...names) { names.forEach((name) => this.set.delete(name)); },
+      contains(name) { return this.set.has(name); },
+      toggle(name, on) { if (on === undefined ? !this.set.has(name) : on) this.add(name); else this.remove(name); }
+    },
     style: {
       values: {},
       setProperty(key, value) { this.values[key] = value; },
@@ -118,7 +125,13 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
     observe(target) { this.targets.push(target); }
     disconnect() { this.targets = []; }
   } : undefined;
+  // When a test asks, timers wait in a list for it to run them, in order.
+  const manualTimers = timers ? {
+    setTimeout(callback, ms) { timers.push({ callback, ms, cleared: false }); return timers.length; },
+    clearTimeout(id) { if (timers[id - 1]) timers[id - 1].cleared = true; }
+  } : {};
   const harness = loadPageScript([], {
+    ...manualTimers,
     ...(ResizeObserver ? { ResizeObserver } : {}),
     Date: PageDate,
     localStorage: storage === null
@@ -613,7 +626,7 @@ test('a release against a side tucks the picture away, and a tap brings it back'
   const stage = page.byId('modify-stage');
   drag(handle, { from: { x: 320, y: 150 }, to: { x: 385, y: 300 } });
   const tucked = drawn(stage);
-  assert.equal(tucked.x, 390 - 28, 'a sliver stays on screen');
+  assert.equal(tucked.x, 390 - 32, 'a sliver stays on screen');
   assert.equal(handle.dataset.tucked, 'right');
   assert.equal(handle.getAttribute('aria-label'), 'Show Tea timer');
   assert.equal(page.byId('modify-glow').classList.contains('modify-glow-tucked'), true);
@@ -1002,7 +1015,7 @@ test('the reply is the artifact\'s draft, sent with its marks, and steps aside f
 
   page.shell.setRun({ phase: 'asking', pending: true });
   assert.equal(reply.value, '', 'a question gets an empty field of its own');
-  assert.equal(reply.getAttribute('placeholder'), 'Answer Exhibit…');
+  assert.equal(reply.getAttribute('placeholder'), 'Type your answer…');
   reply.value = 'Later';
   reply.fire('input');
   assert.equal(request.value, 'Make the start button dark green', 'an answer is not the draft');
@@ -1056,7 +1069,8 @@ function transcriptWith(page, rect) {
 }
 
 test('the picture steps aside for words under it, and comes back when its corner is clear', async () => {
-  const page = await loadShell();
+  const timers = [];
+  const page = await loadShell({ timers });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   const { transcript, content } = transcriptWith(page, { left: 300, top: 100, width: 80, height: 40, right: 380, bottom: 140 });
   page.harness.window.requestAnimationFrame = (callback) => { callback(0); return 7; };
@@ -1068,7 +1082,10 @@ test('the picture steps aside for words under it, and comes back when its corner
 
   content.rect = { left: 20, top: 500, width: 80, height: 40, right: 100, bottom: 540 };
   transcript.fire('scroll');
-  assert.equal(handle.dataset.tucked, undefined, 'the corner is clear: back it comes');
+  assert.equal(handle.dataset.tucked, 'right', 'not while the page is still moving');
+  page.advance(300);
+  runTimers(timers);
+  assert.equal(handle.dataset.tucked, undefined, 'the corner is clear and the reading has settled: back it comes');
 
   content.rect = { left: 300, top: 100, width: 80, height: 40, right: 380, bottom: 140 };
   transcript.fire('scroll');
@@ -1082,10 +1099,10 @@ test('the picture steps aside for words under it, and comes back when its corner
   transcript.scrollTop = 120;
   transcript.fire('scroll');
   assert.equal(handle.dataset.tucked, undefined, 'the transcript scrolling itself is not the person');
+  transcript.scrollHeight = 3000;
+  transcript.clientHeight = 560;
   transcript.fire('wheel');
-  transcript.scrollTop = 220;
-  transcript.fire('scroll');
-  assert.equal(handle.dataset.tucked, 'right', 'reading on lets it step aside again');
+  assert.equal(handle.dataset.tucked, 'right', 'the person reading on lets it step aside at once');
 });
 
 test('the tuck button puts the picture away on its own side', async () => {
@@ -1161,3 +1178,40 @@ test('a wrapper shorter than what it holds is never a reason to skip what is und
   await page.byId('modify-conversation-open').fire('click');
   assert.equal(page.byId('modify-float').dataset.tucked, 'right');
 });
+
+test('the picture steps aside as soon as reading resumes, and keeps the column\'s width while it does', async () => {
+  const timers = [];
+  const page = await loadShell({ timers });
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  const { transcript } = transcriptWith(page, { left: 20, top: 500, width: 80, height: 40, right: 100, bottom: 540 });
+  transcript.scrollHeight = 3000;
+  transcript.clientHeight = 560;
+  page.harness.window.requestAnimationFrame = (callback) => { callback(0); return 7; };
+  await page.byId('modify-conversation-open').fire('click');
+  const handle = page.byId('modify-float');
+  assert.equal(handle.dataset.tucked, undefined, 'its corner is clear');
+  assert.equal(page.root.dataset.floatSide, 'right', 'the gutter is on its side already');
+  transcript.fire('keydown', { key: 'PageDown' });
+  assert.equal(handle.dataset.tucked, 'right', 'out of the way before the words arrive');
+  assert.equal(page.root.classList.contains('modify-float-quick'), true, 'and quickly');
+  assert.equal(page.root.dataset.floatSide, 'right', 'the same gutter: nothing rewraps');
+  // At the end of the transcript the key moves nothing and no scroll follows:
+  // it still comes back by itself once the reading would have settled.
+  page.advance(300);
+  runTimers(timers);
+  assert.equal(handle.dataset.tucked, undefined, 'back once reading stops, with the corner clear');
+
+  // Typing in a question's field, or Space on a choice, is not reading.
+  const field = { closest: (selector) => (selector.includes('textarea') ? field : null) };
+  transcript.fire('keydown', { key: 'End', target: field });
+  assert.equal(handle.dataset.tucked, undefined, 'a key typed into a field');
+  const choice = { closest: (selector) => (selector.includes('button') ? choice : null) };
+  transcript.fire('keydown', { key: ' ', target: choice });
+  assert.equal(handle.dataset.tucked, undefined, 'Space on a choice');
+});
+
+// Runs every pending timer once, as the page's own clock would by then.
+function runTimers(timers) {
+  const due = timers.splice(0).filter((timer) => !timer.cleared);
+  for (const timer of due) timer.callback();
+}

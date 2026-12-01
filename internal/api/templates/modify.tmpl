@@ -126,6 +126,10 @@
 
          History is offered on a phone too. There it is the word that gives way
          at the narrowest width, never the button. */}}
+    {{/* Stop belongs with the run it stops, beside the status in the header,
+         rather than in the reply row, where it took the width an answer needs
+         on a phone (Exh-xj41). The session shows and hides it. */}}
+    <button type="button" class="btn btn-sec modify-stop" id="modify-stop" aria-label="Stop" title="Stop" hidden><i class="ph ph-stop" aria-hidden="true"></i><span class="modify-stop-label">Stop</span></button>
     <button type="button" id="modify-history-open" class="modify-history-open" aria-label="History" title="Earlier conversations" aria-controls="history" aria-expanded="false"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i><span class="modify-history-open-label">History</span></button>
     <button type="button" id="modify-history-close" class="modify-history-close" aria-label="Back to the current conversation" title="Back to the current conversation" aria-controls="history"><i class="ph ph-arrow-left" aria-hidden="true"></i><span class="modify-history-close-label">Conversation</span></button>
     <button type="button" id="modify-conversation-close" class="modify-conversation-close" aria-label="Close conversation" title="Close conversation" aria-controls="modify-conversation"><i class="ph ph-x" aria-hidden="true"></i></button>
@@ -185,10 +189,9 @@
     <p id="modify-draft-carry" class="modify-draft-carry" hidden><i class="ph ph-paint-brush-household" aria-hidden="true"></i><span id="modify-draft-carry-text"></span> <button type="button" class="modify-draft-carry-return" id="modify-draft-carry-return">Review marks</button></p>
     <p id="modify-reply-status" class="modify-reply-status" role="status"></p>
     <form id="modify-reply" class="modify-reply" autocomplete="off">
-      <label class="sr-only" for="modify-reply-text">Reply to Exhibit</label>
+      <label class="modify-reply-label" id="modify-reply-label" for="modify-reply-text">Reply to Exhibit</label>
       <textarea id="modify-reply-text" rows="1" placeholder="Describe the change…"></textarea>
       <button type="submit" class="btn" aria-label="Send reply" title="Send reply"><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
-      <button type="button" class="btn btn-sec" id="modify-stop" aria-label="Stop" title="Stop" hidden><i class="ph ph-stop" aria-hidden="true"></i> Stop</button>
     </form>
     {{/* Shown only when the agent cannot start for want of an API key: the key
          is set up in Settings (Exh-mwgn). The conversation itself lives here. */}}
@@ -205,7 +208,7 @@
      because the picture is drawn above the conversation, and so must it be.
      #modify-float-tuck is the visible way to put it away, beside the picture
      on its inner side, for anyone who would not think to throw it. */}}
-{{define "modifyFloat"}}<button type="button" id="modify-float" class="modify-float" aria-label="Back to {{.Title}}" aria-describedby="modify-float-hint" aria-controls="modify-conversation" data-label-open="Back to {{.Title}}" data-label-tucked="Show {{.Title}}"><span class="modify-float-badge" aria-hidden="true"><i class="ph ph-arrows-out-simple"></i></span><span class="modify-float-tab" aria-hidden="true"><i class="ph ph-caret-left"></i></span></button><span id="modify-float-hint" class="sr-only">Drag or use the arrow keys to move it to another corner, or against a side to tuck it away.</span><button type="button" id="modify-float-tuck" class="modify-float-tuck" aria-label="Tuck {{.Title}} away" title="Tuck away"><i class="ph ph-caret-left" aria-hidden="true"></i></button>{{end}}
+{{define "modifyFloat"}}<button type="button" id="modify-float" class="modify-float" aria-label="Back to {{.Title}}" aria-describedby="modify-float-hint" aria-controls="modify-conversation" data-label-open="Back to {{.Title}}" data-label-tucked="Show {{.Title}}"><span class="modify-float-badge" aria-hidden="true"><i class="ph ph-arrows-out-simple"></i></span><span class="modify-float-tab" aria-hidden="true"><img class="modify-float-tab-icon" src="{{.Favicon}}" alt="" width="16" height="16" draggable="false"><i class="ph ph-caret-left"></i></span></button><span id="modify-float-hint" class="sr-only">Drag or use the arrow keys to move it to another corner, or against a side to tuck it away.</span><button type="button" id="modify-float-tuck" class="modify-float-tuck" aria-label="Tuck {{.Title}} away" title="Tuck away"><i class="ph ph-caret-left" aria-hidden="true"></i></button>{{end}}
 
 {{/* The conversation's handle, in the host's chrome at the bottom left, aligned
      with the artifact bar and clear of the home indicator (design §1, "Phone

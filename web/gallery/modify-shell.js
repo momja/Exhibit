@@ -157,6 +157,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     reply: byId('#modify-reply-text'),
     replyForm: byId('#modify-reply'),
     replyStatus: byId('#modify-reply-status'),
+    replyLabel: byId('#modify-reply-label'),
     messages: byId('#messages'),
     draftCarry: byId('#modify-draft-carry'),
     draftCarryText: byId('#modify-draft-carry-text'),
@@ -393,6 +394,11 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   let peek = false;
   let peekHold = null;            // the scrollTop the person brought it back at
   const PEEK_HOLD_SCROLL_PX = 48;
+  const PEEK_RETURN_SETTLE_MS = 260;
+  const PEEK_MOTION_MS = 200;     // modify-shell.css .modify-float-quick
+  let lastTranscriptScroll = -Infinity;
+  let peekReturnTimer = 0;
+  let quickTimer = 0;
 
   // Where the picture would be if nothing were under it.
   function cornerBox() {
@@ -405,8 +411,48 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       next = contentUnder(cornerBox());
     }
     if (next === peek) return;
+    // It steps aside at once, but comes back only once the reading has
+    // settled, so a picture never pops in and out under a moving page.
+    if (!next && Date.now() - lastTranscriptScroll < PEEK_RETURN_SETTLE_MS) {
+      clearTimeout(peekReturnTimer);
+      peekReturnTimer = setTimeout(schedulePeek, PEEK_RETURN_SETTLE_MS);
+      return;
+    }
+    setPeek(next);
+  }
+
+  // Stepping aside is quicker than opening the conversation: it is getting out
+  // of the way of the reading, not a change of surface.
+  //
+  // Only for moves made while reading: the conversation's own opening keeps
+  // its 440ms even if words are under the corner as it arrives.
+  function setPeek(next, { quick = Date.now() - lastTranscriptScroll < PEEK_RETURN_SETTLE_MS * 2 } = {}) {
     peek = next;
-    if (state.surface === 'conversation') layout();
+    if (state.surface !== 'conversation') return;
+    if (quick) {
+      root.classList?.add('modify-float-quick');
+      clearTimeout(quickTimer);
+      quickTimer = setTimeout(() => root.classList?.remove('modify-float-quick'), PEEK_MOTION_MS + 60);
+    }
+    layout();
+  }
+
+  // Reading resumes: the picture steps aside before the words reach it, and
+  // the corner is looked at again once the scrolling stops.
+  //
+  // That includes a picture the person brought back over the words: they
+  // looked, and reading again is them saying they are done looking.
+  function readingResumed() {
+    if (peek || placement.mode !== 'corner' || state.surface !== 'conversation' || floatDrag) return;
+    peekHold = null;
+    const scroller = elements.transcript;
+    if (!scroller || (scroller.scrollHeight ?? 0) <= (scroller.clientHeight ?? 0)) return;
+    lastTranscriptScroll = Date.now();
+    setPeek(true, { quick: true });
+    // A gesture that moves nothing (at the end of the transcript) is followed
+    // by no scroll, so the corner is looked at again once it would have settled.
+    clearTimeout(peekReturnTimer);
+    peekReturnTimer = setTimeout(schedulePeek, PEEK_RETURN_SETTLE_MS);
   }
 
   // Whether anything the person reads or presses in the transcript lies under
@@ -561,13 +607,18 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const tucked = isTucked();
     if (tucked) handle.dataset.tucked = shownPlacement().edge;
     else delete handle.dataset.tucked;
-    // A tucked or peeking picture's sliver gets a gutter of its own on that
-    // side of the transcript, so not even its edge sits on the words.
-    if (tucked) root.dataset.floatTucked = shownPlacement().edge;
-    else delete root.dataset.floatTucked;
+    // The picture's side of a narrow transcript keeps a gutter for its tab,
+    // whether it is showing, peeking or tucked, so stepping aside never
+    // rewraps the words being read; only moving it across changes the side.
+    if (shown) root.dataset.floatSide = sideOf(shownPlacement());
+    else delete root.dataset.floatSide;
     const label = tucked ? handle.dataset.labelTucked : handle.dataset.labelOpen;
     if (label) handle.setAttribute('aria-label', label);
     placeTuck(box, shown && !tucked && !floatDrag);
+  }
+
+  function sideOf(shownAt) {
+    return shownAt.mode === 'tucked' ? shownAt.edge : shownAt.corner[1] === 'l' ? 'left' : 'right';
   }
 
   // The tuck button sits inside the picture's top corner on its inner side,
@@ -953,6 +1004,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     copyDraftToReply();
     syncSurfaceExpanded();
     applyState();
+    // Measured once it is on screen: a hidden field has no height to fit.
+    fitReply();
     evaluatePeek();
     // "See what changed" names the turn it is about; the conversation opens at
     // it rather than at the newest message the person has not read yet.
@@ -1017,11 +1070,15 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       if (asking !== answering) {
         answering = asking;
         reply.value = asking ? '' : (carriedDraft = sharedDraft());
+        fitReply();
       }
       const started = (elements.messages?.children?.length ?? 0) > 0;
-      const prompt = asking ? 'Answer Exhibit…' : started ? 'Reply…' : 'Describe the change…';
+      const prompt = asking ? 'Type your answer…' : started ? 'Reply…' : 'Describe the change…';
       reply.setAttribute?.('placeholder', prompt);
     }
+    // Shown only while answering (modify-shell.css): an answer keeps its name
+    // once its placeholder has gone, and says whose question it answers.
+    if (elements.replyLabel) elements.replyLabel.textContent = asking ? 'Your answer to Exhibit' : 'Reply to Exhibit';
     const marks = services.marks?.getState?.()?.marks?.length ?? 0;
     const carry = state.surface === 'conversation' && !asking && marks > 0 && sharesDraft();
     if (elements.draftCarry) elements.draftCarry.hidden = !carry;
@@ -1054,6 +1111,16 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   function copyDraftToReply() {
     if (answering || !sharesDraft() || !elements.reply) return;
     elements.reply.value = carriedDraft = sharedDraft();
+    fitReply();
+  }
+
+  // The reply grows with what is in it, up to a few lines (its max-height),
+  // so a change can be read over before it is sent.
+  function fitReply() {
+    const reply = elements.reply;
+    if (!reply?.style || typeof reply.scrollHeight !== 'number') return;
+    reply.style.height = 'auto';
+    reply.style.height = `${reply.scrollHeight + 2}px`;
   }
 
   // A change sent from the conversation goes the way a change sent from the
@@ -1477,10 +1544,24 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // follow a stream, or to a turn) is not them, so only a scroll that follows
   // their own wheel, touch or key releases it.
   let scrolledByPersonAt = -Infinity;
+  const SCROLL_KEYS = ['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End', ' '];
+  function scrollKey(event) {
+    if (event.defaultPrevented || !SCROLL_KEYS.includes(event.key)) return false;
+    const target = event.target;
+    if (target?.closest?.('input, textarea, select, [contenteditable]')) return false;
+    if (event.key === ' ' && target?.closest?.('button, a[href], summary')) return false;
+    return true;
+  }
   for (const type of ['wheel', 'touchmove', 'keydown', 'pointerdown']) {
-    listen(elements.transcript, type, () => { scrolledByPersonAt = Date.now(); }, { passive: true });
+    listen(elements.transcript, type, (event) => {
+      scrolledByPersonAt = Date.now();
+      // A wheel, a swipe or a scrolling key is reading; a press is not, and
+      // neither is a key typed into a question's field or pressed on a control.
+      if (type === 'wheel' || type === 'touchmove' || (type === 'keydown' && scrollKey(event))) readingResumed();
+    }, { passive: true });
   }
   listen(elements.transcript, 'scroll', () => {
+    lastTranscriptScroll = Date.now();
     const moved = Math.abs((elements.transcript?.scrollTop ?? 0) - (peekHold ?? 0));
     if (peekHold !== null && moved > PEEK_HOLD_SCROLL_PX && Date.now() - scrolledByPersonAt < 1000) peekHold = null;
     schedulePeek();
@@ -1519,6 +1600,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   listen(elements.reply, 'input', () => {
     copyReplyToDraft();
     setReplyStatus('');
+    fitReply();
   });
   // And the other way: a draft restored from the queue, or typed on the
   // artifact, shows in the reply while the conversation is open.
@@ -1701,9 +1783,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     showGlow();
     setNoticeActionsInert(false);
     if (peekFrame) window.cancelAnimationFrame?.(peekFrame);
+    clearTimeout(peekReturnTimer);
+    clearTimeout(quickTimer);
+    root.classList?.remove('modify-float-quick');
     const wasLocked = barLocked;
     barLocked = false;
     if (wasLocked) document.dispatchEvent(new CustomEvent('exhibit:modify-bar-lock', { detail: { locked: false } }));
-    for (const key of ['intent', 'surface', 'run', 'pen', 'floatTucked']) delete root.dataset[key];
+    for (const key of ['intent', 'surface', 'run', 'pen', 'floatSide']) delete root.dataset[key];
   }
 }
