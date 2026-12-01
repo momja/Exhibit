@@ -1264,3 +1264,31 @@ test('a wide picture beside the column stays put when reading resumes', async ()
   transcript.fire('wheel');
   assert.equal(page.byId('modify-float').dataset.tucked, undefined, 'it never meets the words, so it does not move');
 });
+
+test('opening "Something else" keeps the question and its field in view together', async () => {
+  const page = await loadShell();
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-conversation-open').fire('click');
+  page.harness.window.requestAnimationFrame = (callback) => { callback(0); return 7; };
+  const fieldset = { scrolledTo: null, scrollIntoView(options) { this.scrolledTo = options.block; } };
+  const other = { open: true, matches: (selector) => selector === 'details.question-other', closest: () => fieldset };
+  page.byId('modify-transcript').fire('toggle', { target: other });
+  assert.equal(fieldset.scrolledTo, 'nearest', 'the whole question, not just its field');
+  fieldset.scrolledTo = null;
+  page.byId('modify-transcript').fire('toggle', { target: { ...other, open: false } });
+  assert.equal(fieldset.scrolledTo, null, 'closing it moves nothing');
+  // A question asked as words alone: its field taking focus is the moment.
+  const free = { scrolledTo: null, scrollIntoView(options) { this.scrolledTo = options.block; } };
+  page.byId('modify-transcript').fire('focusin', { target: { matches: (selector) => selector === '.agent-questions textarea', closest: () => free } });
+  assert.equal(free.scrolledTo, 'nearest');
+  // A question too tall to fit above the keyboard gives way to its field.
+  page.byId('modify-transcript').clientHeight = 200;
+  const tallField = { scrolledTo: null, scrollIntoView(options) { this.scrolledTo = options.block; }, matches: (selector) => selector === '.agent-questions textarea' };
+  const tall = { scrolledTo: null, scrollIntoView(options) { this.scrolledTo = options.block; }, getBoundingClientRect: () => ({ height: 480 }) };
+  tallField.closest = () => tall;
+  page.byId('modify-transcript').fire('focusin', { target: tallField });
+  assert.equal(tall.scrolledTo, null);
+  assert.equal(tallField.scrolledTo, 'nearest');
+  page.shell.setRun({ phase: 'asking', pending: true });
+  assert.equal(page.byId('modify-conversation-status').textContent, 'Answer needed');
+});

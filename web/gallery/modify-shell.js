@@ -650,6 +650,30 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     button.style.top = `${round(box.y + TUCK_BUTTON_INSET_PX)}px`;
   }
 
+  const KEYBOARD_SETTLE_MS = 600;
+  // Into view now, and again when the on-screen keyboard has finished
+  // resizing the visual viewport (or after a beat, where nothing resizes):
+  // the question with its field when they fit together, and a question too
+  // tall to fit above the keyboard gives way to its field, which is where
+  // the person is typing.
+  function keepInView(element, field = null) {
+    const bring = () => {
+      const room = elements.transcript?.clientHeight ?? Infinity;
+      const tall = field && (element?.getBoundingClientRect?.()?.height ?? 0) > room;
+      (tall ? field : element)?.scrollIntoView?.({ block: 'nearest' });
+    };
+    window.requestAnimationFrame?.(bring);
+    const visual = window.visualViewport;
+    if (!visual?.addEventListener) return;
+    const once = () => {
+      visual.removeEventListener('resize', once);
+      clearTimeout(fallback);
+      bring();
+    };
+    const fallback = setTimeout(once, KEYBOARD_SETTLE_MS);
+    visual.addEventListener('resize', once);
+  }
+
   function setNoticeActionsInert(inert) {
     const actions = document.querySelector?.('#modify-notice .modify-notice-actions');
     if (actions) setInert(actions, inert);
@@ -1457,7 +1481,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // The conversation's header shows what the agent is doing, for the eye. The
   // notice stays the one live region, even where the phone sheet covers it.
   function conversationStatusFor(phase, stageLabel) {
-    if (phase === 'asking') return 'Needs your answer';
+    if (phase === 'asking') return 'Answer needed';
     if (phase === 'sending') return 'Sending…';
     if (phase === 'working') return stageLabel || 'Working…';
     return 'Ready for the next change';
@@ -1590,6 +1614,22 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const moved = Math.abs((elements.transcript?.scrollTop ?? 0) - (peekHold ?? 0));
     if (peekHold !== null && moved > PEEK_HOLD_SCROLL_PX && Date.now() - scrolledByPersonAt < 1000) peekHold = null;
     schedulePeek();
+  });
+  // Writing an answer of one's own: on a narrow window the preset choices
+  // fold away (modify-shell.css), and once the keyboard has resized the page
+  // the question and its field are brought into view together, so the person
+  // can read what they are answering while they type it.
+  listen(elements.transcript, 'toggle', (event) => {
+    const other = event.target;
+    if (!other?.open || !other.matches?.('details.question-other')) return;
+    keepInView(other.closest?.('fieldset') || other, other.querySelector?.('textarea'));
+  }, true);
+  // A question asked as words alone has no "Something else" to open: its
+  // field taking focus (and so the keyboard) is the same moment.
+  listen(elements.transcript, 'focusin', (event) => {
+    const field = event.target;
+    if (!field?.matches?.('.agent-questions textarea')) return;
+    keepInView(field.closest?.('fieldset') || field, field);
   });
   listen(elements.float, 'keydown', (event) => {
     // Page keys on the picture are reading: they scroll the transcript, and

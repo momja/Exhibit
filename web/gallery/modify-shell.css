@@ -553,6 +553,25 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 #modify-mode[data-answer-in="card"] :is(#modify-reply, #modify-draft-carry) {
   display: none;
 }
+/* Writing one's own answer on a narrow window: the presets fold away so the
+   question and the field sit together above the keyboard, and the summary
+   says how to get them back. A wide window keeps everything in view. */
+#modify-conversation .question-other-open {
+  display: none;
+}
+@media (max-width: 759px), (max-height: 560px) {
+  #modify-conversation fieldset:has(> details.question-other[open]) > :is(.question-options, .question-done) {
+    display: none;
+  }
+  /* Under the same :has() as the folding, so a browser without it never
+     offers "Show choices" over choices it is still showing. */
+  #modify-conversation fieldset:has(> details.question-other[open]) .question-other-closed {
+    display: none;
+  }
+  #modify-conversation fieldset:has(> details.question-other[open]) .question-other-open {
+    display: inline;
+  }
+}
 #modify-mode[data-answer-in="card"] .agent-questions textarea {
   max-height: min(160px, calc((100dvh - var(--modify-keyboard, 0px)) * .25));
 }
