@@ -1215,3 +1215,52 @@ function runTimers(timers) {
   const due = timers.splice(0).filter((timer) => !timer.cleared);
   for (const timer of due) timer.callback();
 }
+
+test('a question shown as its card is answered there alone', async () => {
+  const page = await loadShell();
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-conversation-open').fire('click');
+  const transcript = page.byId('modify-transcript');
+  let card = null;
+  transcript.querySelector = (selector) => (selector.includes('[data-question-form]') ? card : null);
+  page.shell.setRun({ phase: 'asking', pending: true });
+  assert.equal(page.root.dataset.answerIn, undefined, 'until the card is there, the reply answers');
+  card = {};
+  page.shell.setRun({ phase: 'asking', pending: true });
+  assert.equal(page.root.dataset.answerIn, 'card', 'then only the card does');
+  card = null;
+  page.shell.setRun({ phase: 'working' });
+  assert.equal(page.root.dataset.answerIn, undefined);
+});
+
+test('Page Down on the picture reads on in the transcript', async () => {
+  const page = await loadShell();
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  const { transcript } = transcriptWith(page, { left: 20, top: 500, width: 80, height: 40, right: 100, bottom: 540 });
+  transcript.scrollHeight = 3000;
+  transcript.clientHeight = 500;
+  let scrolled = 0;
+  transcript.scrollBy = ({ top }) => { scrolled += top; };
+  transcript.hasAttribute = (name) => transcript.getAttribute(name) !== null;
+  page.harness.window.requestAnimationFrame = (callback) => { callback(0); return 7; };
+  await page.byId('modify-conversation-open').fire('click');
+  const handle = page.byId('modify-float');
+  handle.fire('keydown', { key: 'PageDown' });
+  assert.equal(scrolled, 450, 'a page of the transcript');
+  assert.equal(page.active(), transcript, 'and the next key reads on from there');
+  assert.equal(transcript.getAttribute('tabindex'), '-1');
+  assert.equal(handle.dataset.tucked, 'right', 'the picture steps aside for it');
+});
+
+test('a wide picture beside the column stays put when reading resumes', async () => {
+  const page = await loadShell({ width: 1280, height: 800 });
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  const { transcript } = transcriptWith(page, { left: 320, top: 100, width: 640, height: 40, right: 960, bottom: 140 });
+  transcript.rect = { left: 0, top: 56, width: 1280, height: 664, right: 1280, bottom: 720 };
+  transcript.scrollHeight = 3000;
+  transcript.clientHeight = 660;
+  page.harness.window.requestAnimationFrame = (callback) => { callback(0); return 7; };
+  await page.byId('modify-conversation-open').fire('click');
+  transcript.fire('wheel');
+  assert.equal(page.byId('modify-float').dataset.tucked, undefined, 'it never meets the words, so it does not move');
+});

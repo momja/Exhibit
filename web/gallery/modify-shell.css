@@ -543,6 +543,18 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 .modify-reply textarea {
   flex: 1 1 0;
   min-width: 0;
+  /* It grows, but never past a quarter of what the keyboard leaves visible:
+     a long answer scrolls inside the field instead of pushing the question
+     out of view. */
+  max-height: min(8em, calc((100dvh - var(--modify-keyboard, 0px)) * .25));
+}
+/* A question shown as its card is answered in the card (modify-shell.js
+   questionCardOpen): the reply row and its draft line step out of the way. */
+#modify-mode[data-answer-in="card"] :is(#modify-reply, #modify-draft-carry) {
+  display: none;
+}
+#modify-mode[data-answer-in="card"] .agent-questions textarea {
+  max-height: min(160px, calc((100dvh - var(--modify-keyboard, 0px)) * .25));
 }
 /* Stop sits in the header beside the status; on a phone it is the glyph. */
 .modify-stop {
@@ -572,6 +584,11 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   }
   #modify-mode:is([data-modify-reading-history="true"], [data-modify-history="true"]) .modify-conversation {
     padding-bottom: calc(10px + 44px + 10px + env(safe-area-inset-bottom));
+  }
+  /* A question answered in its card hides the reply row; its band stays,
+     for the grabber, so the card's own controls never sit under it. */
+  #modify-mode[data-answer-in="card"] .modify-conversation-foot {
+    min-height: calc(10px + 44px + 10px + env(safe-area-inset-bottom) + var(--modify-keyboard, 0px));
   }
 }
 .modify-draft-carry {

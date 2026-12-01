@@ -400,6 +400,13 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   let peekReturnTimer = 0;
   let quickTimer = 0;
 
+  // Whether a box reaches over the reading column's span.
+  function overColumn(box) {
+    const width = viewport().width;
+    const columnLeft = Math.max(FLOAT_MARGIN_PX, (width - READING_COLUMN_PX) / 2);
+    return box.x < width - columnLeft && box.x + box.width > columnLeft;
+  }
+
   // Where the picture would be if nothing were under it.
   function cornerBox() {
     return floatBox(stageSize(), shownPlacement({ peeking: false }));
@@ -445,6 +452,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   function readingResumed() {
     if (peek || placement.mode !== 'corner' || state.surface !== 'conversation' || floatDrag) return;
     peekHold = null;
+    // A picture in the margin beside the column can never meet the words:
+    // it stays put rather than moving for nothing.
+    if (!overColumn(cornerBox())) return;
     const scroller = elements.transcript;
     if (!scroller || (scroller.scrollHeight ?? 0) <= (scroller.clientHeight ?? 0)) return;
     lastTranscriptScroll = Date.now();
@@ -1076,6 +1086,17 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       const prompt = asking ? 'Type your answer…' : started ? 'Reply…' : 'Describe the change…';
       reply.setAttribute?.('placeholder', prompt);
     }
+    // A question that has its card on screen is answered there, with the
+    // card's own choices, field and Send: one place to answer, not two. The
+    // reply row steps out of the way until it is settled (modify-shell.css),
+    // and stays the way to answer only if the card could not be shown.
+    if (asking && questionCardOpen()) {
+      // Anything the reply row last said is about the reply row, now gone.
+      if (root.dataset.answerIn !== 'card') setReplyStatus('');
+      root.dataset.answerIn = 'card';
+    } else {
+      delete root.dataset.answerIn;
+    }
     // Shown only while answering (modify-shell.css): an answer keeps its name
     // once its placeholder has gone, and says whose question it answers.
     if (elements.replyLabel) elements.replyLabel.textContent = asking ? 'Your answer to Exhibit' : 'Reply to Exhibit';
@@ -1085,6 +1106,10 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     if (carry && elements.draftCarryText) {
       elements.draftCarryText.textContent = `${marks} ${marks === 1 ? 'mark' : 'marks'} on the artifact ${marks === 1 ? 'goes' : 'go'} with this change.`;
     }
+  }
+
+  function questionCardOpen() {
+    return Boolean(elements.transcript?.querySelector?.('[data-request-id][data-pending="true"] [data-question-form]'));
   }
 
   // The conversation shares the artifact's draft wherever there is one to
@@ -1567,6 +1592,19 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     schedulePeek();
   });
   listen(elements.float, 'keydown', (event) => {
+    // Page keys on the picture are reading: they scroll the transcript, and
+    // focus goes with them so the next one does too. Arrows stay its own.
+    if (event.key === 'PageDown' || event.key === 'PageUp') {
+      const scroller = elements.transcript;
+      if (!scroller) return;
+      event.preventDefault?.();
+      if (!scroller.hasAttribute?.('tabindex')) scroller.setAttribute?.('tabindex', '-1');
+      focus(scroller);
+      readingResumed();
+      const page = Math.max(40, (scroller.clientHeight ?? 0) * 0.9);
+      scroller.scrollBy?.({ top: event.key === 'PageDown' ? page : -page });
+      return;
+    }
     // The keys move the picture from where it is drawn, which while a question
     // is up may be above where it was put.
     const next = arrowMove(shownPlacement(), event.key);
@@ -1789,6 +1827,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const wasLocked = barLocked;
     barLocked = false;
     if (wasLocked) document.dispatchEvent(new CustomEvent('exhibit:modify-bar-lock', { detail: { locked: false } }));
-    for (const key of ['intent', 'surface', 'run', 'pen', 'floatSide']) delete root.dataset[key];
+    for (const key of ['intent', 'surface', 'run', 'pen', 'floatSide', 'answerIn']) delete root.dataset[key];
   }
 }
