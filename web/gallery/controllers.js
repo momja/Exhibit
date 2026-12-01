@@ -1,3 +1,4 @@
+import ArtifactExportController from './artifact-export-controller.js';
 import ArtifactStarsController from './artifact-stars-controller.js';
 // One application per document. ES modules run once, including when multiple
 // page scripts import this entry point. Register new shared controllers here.
@@ -44,6 +45,7 @@ application.register('relay-host', RelayHostController);
 application.register('connections', ConnectionsController);
 
 application.register('artifact-stars', ArtifactStarsController);
+application.register('artifact-export', ArtifactExportController);
 
 import CopyFieldController from './copy-field-controller.js';
 application.register('copy-field', CopyFieldController);

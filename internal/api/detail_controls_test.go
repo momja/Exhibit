@@ -40,7 +40,7 @@ func TestDetailPageCarriesFloatingControls(t *testing.T) {
 	assert.Contains(t, page, `<div class="pip" id="pip" role="group" aria-label="Artifact controls">`,
 		"a labelled group, not a toolbar: there is no roving focus")
 	assert.Contains(t, page, `<body class="pip-inset"`, "the band is reserved from the first paint")
-	assert.Contains(t, page, `data-controller="floating-header"`)
+	assert.Contains(t, page, `data-controller="floating-header artifact-export"`)
 	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/controllers.js")+`"></script>`)
 	assert.Contains(t, page, `<h1 class="pip-info-title font-headline" id="pip-info-title">Pill Tool</h1>`)
 	assert.NotContains(t, page, `class="pip-title-text"`)
@@ -74,7 +74,7 @@ func TestDetailPageMenuFollowsReadOnly(t *testing.T) {
 	a := &store.Artifact{ID: "abc123", OwnerID: 1, Title: "Menu Tool", Tier: store.Tier1, CreatedAt: time.Now(), SourceURL: "https://example.com/tool"}
 	owner, err := renderDetailPage(a, testRenderURLs("https://render.example.com"), testPageCreds, nil)
 	require.NoError(t, err)
-	for _, item := range []string{`href="/artifacts/abc123/edit"`, `href="/agent?artifact=abc123"`, `href="/api/artifacts/abc123/export"`, `onclick="refetchSource()"`} {
+	for _, item := range []string{`href="/artifacts/abc123/edit"`, `href="/agent?artifact=abc123"`, `href="/api/artifacts/abc123/export"`, `id="artifact-export-dialog"`, `onclick="refetchSource()"`} {
 		assert.Contains(t, owner, item)
 	}
 
@@ -84,7 +84,7 @@ func TestDetailPageMenuFollowsReadOnly(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, recipient, `id="pip-menu"`)
 	assert.Contains(t, recipient, ` Open in new tab</button>`)
-	for _, item := range []string{`href="/artifacts/abc123/edit"`, `href="/agent?artifact=abc123"`, `/export"`, `refetchSource()`, `id="share-open"`, `id="pip-hide"`} {
+	for _, item := range []string{`href="/artifacts/abc123/edit"`, `href="/agent?artifact=abc123"`, `/export"`, `id="artifact-export-dialog"`, `refetchSource()`, `id="share-open"`, `id="pip-hide"`} {
 		assert.NotContains(t, recipient, item)
 	}
 }
