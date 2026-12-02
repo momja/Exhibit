@@ -552,3 +552,45 @@ test('dispose takes the panel apart and leaves the conversation usable', async (
   // A disposed panel does not open a modal for a stale click either.
   assert.equal(await page.handle.showTranscript('sess-1'), false);
 });
+
+// History and the live conversation share one scroll area, so where each is
+// read from is the panel's to keep.
+test('History reads from its start, and the live conversation comes back where it was left', async () => {
+  const page = await fixture();
+  const area = { scrollTop: 640, scrollHeight: 2000 };
+  page.history.closest = selector => (selector === '.modify-transcript' ? area : null);
+
+  await page.byId('modify-history-open').click();
+  assert.equal(area.scrollTop, 0, 'the list starts at the top');
+  area.scrollTop = 300;
+  await page.handle.showTranscript('sess-1');
+  assert.equal(area.scrollTop, 0, 'so does a saved conversation');
+
+  await page.byId('modify-history-close').click();
+  assert.equal(area.scrollTop, 640, 'the live conversation is where it was left');
+});
+
+test('a choice re-read against a new head keeps its place at the card', async () => {
+  const page = await fixture({ session: fakeSession({ kind: 'stale', message: 'The artifact changed while you were deciding.' }) });
+  const area = { scrollTop: 0, scrollHeight: 2000 };
+  page.history.closest = selector => (selector === '.modify-transcript' ? area : null);
+  const { target } = resumeCard(page);
+  await page.handle.showTranscript('sess-1');
+  area.scrollTop = 1500;
+
+  await page.history.click(target);
+  assert.equal(page.records.calls.length, 2);
+  assert.equal(area.scrollTop, 1500, 'the same conversation again does not jump to its start');
+});
+
+test('a continued conversation is read from its newest turn', async () => {
+  const page = await fixture();
+  const area = { scrollTop: 640, scrollHeight: 2000 };
+  page.history.closest = selector => (selector === '.modify-transcript' ? area : null);
+  const { target } = resumeCard(page);
+  await page.handle.showTranscript('sess-1');
+
+  await page.history.click(target);
+  assert.equal(reading(page), false);
+  assert.equal(area.scrollTop, 2000);
+});

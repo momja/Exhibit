@@ -52,7 +52,11 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     slot: byId('modify-version-viewer-slot')
   };
   const versionModal = elements.dialog ? modalFor(elements.dialog) : null;
-  const state = { view: 'current', session: null, last: null, request: 0, busy: false, disposed: false };
+  // shown is the view last put on screen, so a reload of the same one keeps its
+  // place; liveScroll is where the live conversation was left, since History
+  // and it share one scroll area.
+  const state = { view: 'current', session: null, last: null, shown: null, liveScroll: null, request: 0, busy: false, disposed: false };
+  const scroller = () => elements.history?.closest?.('.modify-transcript') || null;
   const listeners = [];
 
   function listen(target, type, handler, options) {
@@ -117,6 +121,14 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     apply();
     setFeedback('');
     focus(byId(VIEW_SELECTOR));
+    // A list or a saved conversation is read from its start, not from wherever
+    // the live transcript had been scrolled to. The same one arriving again (a
+    // choice re-read after the artifact moved) keeps its place: its card and
+    // warning are at the end, where the person was.
+    const same = state.shown?.kind === found.kind && state.shown?.session === found.session;
+    state.shown = { kind: found.kind, session: found.session };
+    const area = scroller();
+    if (area && !same) area.scrollTop = 0;
     return true;
   }
 
@@ -211,6 +223,12 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
 
   async function load(url, next) {
     const request = ++state.request;
+    // A conversation that is not laid out (the person is on the artifact) has
+    // no place to keep; it comes back at its newest turn instead.
+    if (state.view === 'current') {
+      const area = scroller();
+      state.liveScroll = area && area.clientHeight !== 0 ? area.scrollTop : null;
+    }
     state.view = next.kind;
     state.session = next.session ?? null;
     state.last = { kind: next.kind, session: next.session ?? null };
@@ -250,9 +268,10 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
       case 'continued':
       case 'observing':
         // The live transcript has been adopted; it is the current conversation
-        // again, and History's own control is where focus goes back to.
+        // again, read from its newest turn, and History's own control is where
+        // focus goes back to.
         unlock();
-        showCurrent();
+        showCurrent({ toNewest: true });
         focus(elements.open);
         return true;
       case 'stale':
@@ -344,12 +363,18 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
 
   // ------------------------------------------------------------------ views
 
-  function showCurrent({ focus: restoreFocus = false } = {}) {
+  function showCurrent({ focus: restoreFocus = false, toNewest = false } = {}) {
     if (state.view === 'current') return false;
     state.view = 'current';
+    state.shown = null;
     // Anything still in flight no longer decides anything about this panel.
     state.request++;
     apply();
+    // Back where it was left, or at its newest turn when it has just become a
+    // different conversation.
+    const area = scroller();
+    if (area) area.scrollTop = toNewest || state.liveScroll == null ? area.scrollHeight ?? 0 : state.liveScroll;
+    state.liveScroll = null;
     setFeedback('');
     if (restoreFocus) focus(elements.open);
     return true;

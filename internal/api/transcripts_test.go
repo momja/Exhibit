@@ -318,11 +318,11 @@ func TestTranscriptHistoryPanelIsInTheOwnersModifyPage(t *testing.T) {
 	assert.Contains(t, page, `<div id="history" class="modify-history"></div>`)
 	assert.Less(t, strings.Index(page, `id="modify-current-conversation"`), strings.Index(page, `id="history"`))
 
-	// History is opened from the conversation's header and closed from it, on a
+	// History floats over the top of the conversation, opened and closed there, on a
 	// phone as much as on a window: the control is markup and the stylesheet
 	// decides which of the pair is showing.
-	assert.Contains(t, page, `id="modify-history-open" class="modify-history-open" aria-label="History" title="Earlier conversations" aria-controls="history" aria-expanded="false"`)
-	assert.Contains(t, page, `id="modify-history-close" class="modify-history-close" aria-label="Back to current chat" title="Back to current chat" aria-controls="history"`)
+	assert.Contains(t, page, `id="modify-history-open" class="modify-history-open modify-float-btn" aria-label="History" title="Earlier conversations" aria-controls="history" aria-expanded="false"`)
+	assert.Contains(t, page, `id="modify-history-close" class="modify-history-close modify-float-btn" aria-label="Back to current chat" title="Back to current chat" aria-controls="history"`)
 
 	// A fragment that could not be fetched says so, and offers the request again.
 	assert.Contains(t, page, `id="modify-history-feedback" class="modify-history-feedback" role="status" hidden`)

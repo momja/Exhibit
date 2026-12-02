@@ -346,7 +346,7 @@ test('the pen is a toggle that starts off and arms capture only in Modify', asyn
   assert.equal(page.recorded.enabled.at(-1), false);
 });
 
-test('a tap on the grabber opens the conversation, and closing returns to the artifact', async () => {
+test('a tap on the grabber opens the conversation, and the picture returns to the artifact', async () => {
   const page = await loadShell();
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-grabber').fire('click');
@@ -354,10 +354,20 @@ test('a tap on the grabber opens the conversation, and closing returns to the ar
   assert.equal(page.byId('modify-grabber').getAttribute('aria-expanded'), 'true');
   assert.equal(page.recorded.visible.at(-1), false, 'marks are not visible over the transcript');
 
-  await page.byId('modify-conversation-close').fire('click');
+  await page.byId('modify-float').fire('click');
   assert.equal(page.root.dataset.surface, 'artifact');
   assert.equal(page.byId('modify-grabber').getAttribute('aria-expanded'), 'false');
   assert.equal(page.active(), page.byId('modify-grabber'), 'focus comes back to the handle');
+});
+
+test("the conversation's X leaves Modify altogether, like Done", async () => {
+  const page = await loadShell();
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-grabber').fire('click');
+  assert.equal(page.root.dataset.surface, 'conversation');
+  await page.byId('modify-conversation-close').fire('click');
+  assert.equal(page.root.dataset.surface, 'artifact');
+  assert.equal(page.root.dataset.intent, 'use');
 });
 
 test('a pull past 96px opens the conversation, with the frame never moved', async () => {
@@ -845,7 +855,7 @@ test('the light runs while it can be seen, and stops while the picture is tucked
   runFrame(5000);
   assert.equal(pending().length, 1, 'it keeps running long after the entrance has settled');
   await page.byId('modify-conversation-open').fire('click');
-  page.byId('modify-float-tuck').fire('click');
+  page.byId('modify-float').fire('keydown', { key: 'ArrowRight' });
   assert.equal(page.byId('modify-float').dataset.tucked, 'right');
   assert.equal(pending().length, 0, 'tucked away, nothing is drawn');
   page.byId('modify-float').fire('click');
@@ -856,7 +866,7 @@ test('a wide window gives focus back to the Conversation button it was opened fr
   const page = await loadShell({ width: 1280, height: 800 });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
-  await page.byId('modify-conversation-close').fire('click');
+  await page.byId('modify-float').fire('click');
   assert.equal(page.active(), page.byId('modify-conversation-open'));
 });
 
@@ -1120,19 +1130,6 @@ test('the picture steps aside for words under it, and comes back when its corner
   transcript.clientHeight = 560;
   transcript.fire('wheel');
   assert.equal(handle.dataset.tucked, 'right', 'the person reading on lets it step aside at once');
-});
-
-test('the tuck button puts the picture away on its own side', async () => {
-  const page = await loadShell();
-  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  await page.byId('modify-conversation-open').fire('click');
-  const tuck = page.byId('modify-float-tuck');
-  assert.equal(tuck.hidden, false);
-  assert.equal(tuck.dataset.edge, 'right');
-  tuck.fire('click');
-  assert.equal(page.byId('modify-float').dataset.tucked, 'right');
-  assert.equal(tuck.hidden, true, 'nothing to tuck once it is away');
-  assert.equal(page.active(), page.byId('modify-float'), 'focus follows the picture');
 });
 
 test('a draft restored from the queue shows in the reply and is not overwritten by it', async () => {

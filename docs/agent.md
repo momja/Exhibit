@@ -875,7 +875,7 @@ alone; reading one there starts nothing.
 
 ### History
 
-History lives in the conversation's header, on phones as well as desktops. The
+History is a button floating at the top left of the conversation, on phones as well as desktops. The
 panel's scroll area switches between the current conversation, a list of the
 conversations kept with this artifact (each with its title, when it last ran,
 and the version it was last working against — "Based on v4 · current" while the

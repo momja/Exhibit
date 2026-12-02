@@ -152,7 +152,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     conversationOpen: byId('#modify-conversation-open'),
     conversationClose: byId('#modify-conversation-close'),
     float: byId('#modify-float'),
-    floatTuck: byId('#modify-float-tuck'),
     transcript: byId('.modify-transcript'),
     reply: byId('#modify-reply-text'),
     replyForm: byId('#modify-reply'),
@@ -612,8 +611,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   // The handle is laid exactly over the picture, so pressing what you see is
   // pressing the button; tucked, it says it brings the artifact back. It moves
-  // the way the picture does, by transform on the same curve, so the two (and
-  // the tuck button riding on them) travel as one in a drag and a snap alike.
+  // the way the picture does, by transform on the same curve, so the two
+  // travel as one in a drag and a snap alike.
   function placeHandle(box) {
     const handle = elements.float;
     if (!handle?.style) return;
@@ -631,38 +630,10 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     else delete root.dataset.floatSide;
     const label = tucked ? handle.dataset.labelTucked : handle.dataset.labelOpen;
     if (label) handle.setAttribute('aria-label', label);
-    placeTuck(box, shown && !tucked);
   }
 
   function sideOf(shownAt) {
     return shownAt.mode === 'tucked' ? shownAt.edge : shownAt.corner[1] === 'l' ? 'left' : 'right';
-  }
-
-  // The tuck button sits inside the picture's top corner on its inner side,
-  // its caret pointing at the edge the picture will go to.
-  const TUCK_BUTTON_PX = 32;
-  const TUCK_BUTTON_INSET_PX = 6;
-  function placeTuck(box, visible) {
-    const button = elements.floatTuck;
-    if (!button?.style) return;
-    // Hiding the focused control would drop focus to the page: the picture,
-    // which the button belongs to, takes it.
-    if (!visible && document.activeElement === button) focus(elements.float);
-    const appearing = visible && button.hidden;
-    button.hidden = !visible;
-    if (!visible) return;
-    const right = shownPlacement().corner?.[1] !== 'l';
-    button.dataset.edge = right ? 'right' : 'left';
-    const x = right ? box.x + TUCK_BUTTON_INSET_PX : box.x + box.width - TUCK_BUTTON_INSET_PX - TUCK_BUTTON_PX;
-    // Coming back (from tucked, or with the conversation), it is put in place
-    // rather than slid there from wherever it was last; CSS fades it in once
-    // the picture has arrived.
-    if (appearing) button.style.transition = 'none';
-    button.style.transform = `translate(${round(x)}px, ${round(box.y + TUCK_BUTTON_INSET_PX)}px)`;
-    if (appearing) {
-      void button.offsetWidth;
-      button.style.transition = '';
-    }
   }
 
   const KEYBOARD_SETTLE_MS = 350;   // quiet after the last resize: it has landed
@@ -678,7 +649,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   function keepInView(element, field = null) {
     stopFollowing?.();
     const bring = () => {
-      const room = elements.transcript?.clientHeight ?? Infinity;
+      // The floating controls cover the top of the transcript's box.
+      const covered = elements.conversationHead?.getBoundingClientRect?.()?.height ?? 0;
+      const room = (elements.transcript?.clientHeight ?? Infinity) - covered;
       const tall = field && (element?.getBoundingClientRect?.()?.height ?? 0) > room;
       (tall ? field : element)?.scrollIntoView?.({ block: 'nearest' });
     };
@@ -1633,7 +1606,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   listen(elements.done, 'click', () => exitModify());
   listen(elements.penToggle, 'click', () => setPen(state.pen !== 'on'));
   listen(elements.conversationOpen, 'click', () => openConversation({ source: 'manual' }));
-  listen(elements.conversationClose, 'click', () => closeConversation());
+  // The conversation's X is Done, not a way back to the artifact: the picture
+  // is that, and one X meaning two things in two places was a trap.
+  listen(elements.conversationClose, 'click', () => exitModify());
   listen(elements.float, 'pointerdown', startFloatDrag);
   listen(elements.float, 'pointermove', moveFloatDrag);
   listen(elements.float, 'pointerup', endFloatDrag);
@@ -1649,14 +1624,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     if (placement.mode === 'tucked') setPlacement(untuck(placement));
     else if (peek) holdPicture();
     else closeConversation();
-  });
-  // The visible way to put the picture away, for anyone who would not think
-  // to throw it at the edge: it tucks against the side it is docked on.
-  listen(elements.floatTuck, 'click', () => {
-    const shown = shownPlacement();
-    const edge = shown.mode === 'tucked' ? shown.edge : shown.corner[1] === 'l' ? 'left' : 'right';
-    setPlacement({ mode: 'tucked', edge, yFraction: shown.mode === 'corner' && shown.corner[0] === 'b' ? 1 : 0 });
-    focus(elements.float);
   });
   // A hold lasts until the person scrolls; a transcript scrolling itself (to
   // follow a stream, or to a turn) is not them, so only a scroll that follows
@@ -1736,8 +1703,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       event.stopPropagation?.();
       return;
     }
-    // It opens the conversation; open, the grabber is gone and the picture and
-    // the header's close are the ways back.
+    // It opens the conversation; open, the grabber is gone and the picture is
+    // the way back.
     openConversation({ source: 'manual' });
   });
   listen(elements.draftCarryReturn, 'click', () => {

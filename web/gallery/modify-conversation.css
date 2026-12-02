@@ -191,9 +191,6 @@
 #modify-queue button:focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
 #modify-queue[data-held="true"]{background:var(--color-warn-tint);color:var(--color-warn-ink)}
 
-/* Stopping is offered while a turn runs; it waits for the settle before another
- * request is admitted. */
-#modify-stop{display:inline-flex;align-items:center;gap:var(--space-2);min-height:44px}
 #modify-workspace{display:inline-flex;align-items:center;gap:var(--space-2);font-size:var(--text-helper);color:var(--color-link);text-underline-offset:2px}
 
 @media(max-width:767px){
@@ -214,41 +211,13 @@
  * control, the queue row and the notices step aside for the fragments and the
  * card that decides how a saved conversation continues.
  */
-#modify-conversation .modify-history-open,
-#modify-conversation .modify-history-close{
-	flex:0 0 auto;
-	display:inline-flex;
-	align-items:center;
-	gap:var(--space-2);
-	min-height:var(--modify-hit);
-	padding:0 var(--space-4);
-	border:1px solid var(--color-hairline-strong);
-	border-radius:var(--radius-lg);
-	background:var(--color-panel);
-	color:var(--color-ink);
-	box-shadow:var(--shadow-card);
-	font:inherit;
-	font-size:var(--text-helper);
-	line-height:1;
-	white-space:nowrap;
-	cursor:pointer;
-}
-#modify-conversation .modify-history-open:hover,
-#modify-conversation .modify-history-close:hover{background:var(--color-hover-fill)}
-#modify-conversation :is(.modify-history-open,.modify-history-close):focus-visible{outline:2px solid var(--color-focus,var(--brand-blue));outline-offset:2px}
-/* The pair is one control seen from two sides. */
-#modify-conversation .modify-history-close{display:none}
+/* The pair is one control seen from two sides: a round History button, and
+   while a saved conversation is read, the way back with its words ("Current
+   chat"), because a bare arrow would not say which of the two it goes to. */
+#modify-conversation .modify-history-close{display:none;padding:0 var(--space-4) 0 var(--space-3);font-size:var(--text-helper)}
+#modify-conversation .modify-history-close .ph{font-size:1.125rem}
 #modify-mode[data-modify-reading-history="true"] #modify-conversation .modify-history-open{display:none}
 #modify-mode[data-modify-reading-history="true"] #modify-conversation .modify-history-close{display:inline-flex}
-
-/* The narrowest phones give up History's word, never the button: History is
-   reachable at 320px as much as anywhere else. The way back keeps its words
-   ("Current chat"), because beside the list's own "History" a bare arrow
-   would not say which of the two it goes back to. */
-@media(max-width:359px){
-	#modify-conversation .modify-history-open-label{display:none}
-	#modify-conversation .modify-history-open{padding:0 var(--space-3);width:var(--modify-hit);justify-content:center}
-}
 
 /* One view at a time. */
 #modify-mode:not([data-modify-reading-history="true"]) #modify-conversation #history{display:none}
@@ -552,6 +521,7 @@
 	#modify-version-dialog .version-viewer-body{height:clamp(200px,52vh,420px)}
 }
 
-/* Reading History, the back button says where it goes back to ("Current chat"); the current
-   conversation's title and status would read as a second, stale heading. */
-#modify-mode[data-modify-reading-history="true"] .modify-conversation-title{display:none}
+/* Reading History, the back button says where it goes back to ("Current chat"); the run's
+   status would read as a caption on the saved conversation. Stop stays: a run can still be
+   stopped from here. */
+#modify-mode[data-modify-reading-history="true"] .modify-conversation-sub{display:none}
