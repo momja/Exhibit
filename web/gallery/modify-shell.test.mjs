@@ -17,7 +17,7 @@ const SERVICES_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mod
 // The page's elements, built on demand. Only the ids and the four methods the
 // shell actually uses are modelled: querySelector by id, classList, dataset,
 // attributes, listeners and the shape of a rect.
-function buildPage({ width = 390, height = 700, search = '', finePointer = false, storage = {}, observers = null, timers = null } = {}) {
+function buildPage({ width = 390, height = 700, search = '', finePointer = false, storage = {}, observers = null, timers = null, frames = null } = {}) {
   storage ??= null;
   const elements = new Map();
   const documentListeners = {};
@@ -63,7 +63,8 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
       releasePointerCapture() { el.captured = null; },
       contains(other) { return other === el; },
       querySelector(selector) {
-        if (selector.startsWith('.')) return null;        // no canvases: the static glow
+        // No canvases (the static glow) unless a test is watching the light's frames.
+        if (selector.startsWith('.')) return frames && selector.startsWith('.modify-glow-') ? fakeCanvas() : null;
         return page.byId(selector.slice(1));
       },
       querySelectorAll() { return []; },
@@ -74,6 +75,16 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
     };
     elements.set(id, el);
     return el;
+  }
+
+  // A canvas whose 2D context accepts every drawing call and draws nothing.
+  function fakeCanvas() {
+    const context = new Proxy({}, {
+      get: (target, name) => name in target ? target[name]
+        : name === 'createConicGradient' ? () => ({ addColorStop() {} }) : () => {},
+      set: (target, name, value) => { target[name] = value; return true; }
+    });
+    return { width: 0, height: 0, getContext: () => context };
   }
 
   const page = { byId: (id) => elements.get(id) || element(id) };
@@ -145,8 +156,9 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
     // Only the pointer query has an answer a test can change; the glow's
     // reduced-motion query stays false, so the glow draws nothing here either way.
     matchMedia: (query) => ({ matches: query.includes('pointer: fine') ? finePointer : false }),
-    requestAnimationFrame: () => 1,
-    cancelAnimationFrame: () => {},
+    // A test watching the light gets the frames it asks for, to run by hand.
+    requestAnimationFrame: frames ? (callback) => frames.push({ callback, cancelled: false }) : () => 1,
+    cancelAnimationFrame: frames ? (id) => { if (frames[id - 1]) frames[id - 1].cancelled = true; } : () => {},
     visualViewport: null,
     addEventListener(type, fn) { (windowListeners[type] ||= []).push(fn); },
     removeEventListener(type, fn) { windowListeners[type] = (windowListeners[type] || []).filter((other) => other !== fn); }
@@ -819,6 +831,25 @@ test('Modify sets the artifact back slightly, phone and desktop alike', async ()
     assert.ok(scale > 0.9 && scale < 1, 'set back slightly at ' + size.width + 'px, got ' + scale);
     assert.match(stage.style.borderRadius, /px$/, 'with rounded corners');
   }
+});
+
+test('the light runs while it can be seen, and stops while the picture is tucked away', async () => {
+  const frames = [];
+  const page = await loadShell({ frames });
+  const pending = () => frames.filter((entry) => !entry.cancelled && !entry.ran);
+  const runFrame = (at) => { const entry = pending().at(-1); entry.ran = true; entry.callback(at); };
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  assert.equal(pending().length, 1, 'entering lights it');
+  runFrame(16);
+  runFrame(1000);
+  runFrame(5000);
+  assert.equal(pending().length, 1, 'it keeps running long after the entrance has settled');
+  await page.byId('modify-conversation-open').fire('click');
+  page.byId('modify-float-tuck').fire('click');
+  assert.equal(page.byId('modify-float').dataset.tucked, 'right');
+  assert.equal(pending().length, 0, 'tucked away, nothing is drawn');
+  page.byId('modify-float').fire('click');
+  assert.equal(pending().length, 1, 'and it runs again once the picture is back');
 });
 
 test('a wide window gives focus back to the Conversation button it was opened from', async () => {

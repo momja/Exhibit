@@ -296,6 +296,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     document.dispatchEvent(new CustomEvent('exhibit:modify-bar-cover', { detail: { height: cover } }));
   }
 
+  // The light stops drawing while the stylesheet has it faded out for a
+  // tucked or dragged picture, and starts again where it left off.
+  function syncGlowSeen() {
+    glow.setUnseen(isTucked() || Boolean(root.classList?.contains?.('modify-float-dragging')));
+  }
+
   function settleGlow() {
     elements.glow?.classList?.add('modify-glow-settling');
     clearTimeout(settleTimer);
@@ -738,6 +744,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     setNoticeActionsInert(isThumbnail());
     drawStage(box, size);
     reportBarCover(box, size);
+    syncGlowSeen();
     glow.surround(stageFrame(), box, isThumbnail() ? THUMBNAIL_RADIUS_PX : STAGE_RADIUS_PX);
     elements.glow?.classList?.toggle('modify-glow-tucked', isTucked());
     measureBar();
@@ -763,11 +770,13 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   // --------------------------------------------------------------- the glow
   //
-  // The Siri-style edge light, ported from the design prototype: a rounded
-  // stroke drawn three times — a wide bloom, a glow and a crisp line — each a
-  // conic gradient whose stops wander while its brightness travels, at a
-  // different speed per layer, so colour flows rather than spins. It enters
-  // from the bottom edge up both sides to meet at the top, swells, and settles.
+  // The Siri-style edge light: a thin line just outside the artifact's edge,
+  // with a little light bleeding outward from it (two faint, wider strokes
+  // under it, which fall off like a blur without a filter, and never cross
+  // inward over the artifact). All three share one conic gradient that runs
+  // around the edge the whole time Modify is lit, faster while the agent works,
+  // its stops wandering and its brightness travelling so the colour flows. It
+  // enters from the bottom edge up both sides to meet at the top.
   //
   // Under prefers-reduced-motion, and where a canvas is unavailable, the light
   // is a static edge drawn by the stylesheet instead: motion supplements the
@@ -787,17 +796,34 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
     // Pastels wash out over an artifact; the same hues, deeper.
     const palette = ['150,90,240', '236,110,200', '96,120,255', '255,72,110', '255,150,64', '170,96,255'];
+    // Widths straddle the line, which runs GLOW_GAP_PX outside the artifact, so
+    // the visible bleed is about half of each beyond it: a few pixels at most.
     const layers = [
-      { width: 14, alpha: 0.7, speed: 0.05, phase: 0 },
-      { width: 6, alpha: 0.85, speed: -0.035, phase: 2.1 },
-      { width: 1.6, alpha: 1, speed: 0.025, phase: 4.2 }
+      { width: 9, alpha: 0.16 },
+      { width: 4.5, alpha: 0.38 },
+      { width: 1.5, alpha: 1 }
     ];
+    // One lap of the colour around the edge every RUN_LAP_S seconds.
+    const RUN_LAP_S = 6;
     let lit = false;
     let working = false;
     let hidden = false;
+    // Lit but not seen: the picture is tucked away or being dragged, and the
+    // stylesheet has faded the light out. Nothing is drawn until it is back.
+    let unseen = false;
     let enteredAt = 0;
-    let pulsedAt = 0;
+    let pulsedAt = -Infinity;
     let frame = 0;
+    // How far the colour has run, in seconds at the idle pace. It accumulates,
+    // so a change of pace (the agent starting or finishing) changes the speed
+    // from where the colour is instead of jumping it to wherever the new speed
+    // times the clock would put it.
+    let run = 0;
+    let lastTick = 0;
+    let lastDraw = -Infinity;
+    // Idle, the light is a slow drift that 30 frames a second draws as well as
+    // 120; the entrance, a pulse and a working agent get every frame.
+    const IDLE_FRAME_MS = 30;
 
     // The light's canvas covers the stage's area (frame, page coordinates) and
     // draws around the artifact's box inside it (target, relative to frame).
@@ -823,8 +849,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         canvas.height = Math.round(size.height * ratio);
       });
       contexts.forEach((context) => context.setTransform?.(ratio, 0, 0, ratio, 0, 0));
-      // Resizing a canvas blanks it; a settled glow is redrawn once at the new size.
-      if (lit && !hidden) draw(clock());
+      // Resizing a canvas blanks it; redraw at once rather than leave a blank frame.
+      if (lit && !hidden && !unseen) draw(clock());
     }
 
     // From the bottom centre outwards, leftward first or rightward first, so the
@@ -886,8 +912,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       // A capture's pulse is the same swell the entrance uses, briefly, so a
       // mark registers in the light as well as in the ink.
       const pulse = Math.max(0, 1 - (now - pulsedAt) / PULSE_MS);
-      const swell = 1 + 0.55 * Math.max(0, 1 - elapsed / SETTLE_MS) + 0.5 * pulse + (working ? 0.4 : 0);
-      const flow = 1 + (working ? 1.6 : 0);
+      const swell = 1 + 0.3 * Math.max(0, 1 - elapsed / SETTLE_MS) + 0.35 * pulse + (working ? 0.15 : 0);
       layers.forEach((layer, index) => {
         const context = contexts[index];
         if (!context) return;
@@ -900,22 +925,22 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         context.save?.();
         clipOutside(context, size, box, Math.max(0, radius - GLOW_GAP_PX));
         const gradient = context.createConicGradient(
-          (now / 1000) * layer.speed * flow * Math.PI * 2 + layer.phase,
+          (run / RUN_LAP_S) * Math.PI * 2,
           rect.x + rect.width / 2,
           rect.y + rect.height / 2
         );
         const stops = palette.length;
         for (let stop = 0; stop <= stops; stop++) {
-          const jitter = stop > 0 && stop < stops ? (0.35 / stops) * Math.sin((now / 1000) * (0.5 + 0.13 * stop) * flow + stop * 1.9 + index) : 0;
+          const jitter = stop > 0 && stop < stops ? (0.35 / stops) * Math.sin(run * (0.5 + 0.13 * stop) + stop * 1.9) : 0;
           // The last stop is the first one again, so the gradient has no seam.
-          const alpha = 0.5 + 0.5 * Math.sin((now / 1000) * 0.8 * flow + (stop % stops) * 1.7 + index * 1.3);
+          const alpha = 0.55 + 0.45 * Math.sin(run * 0.8 + (stop % stops) * 1.7);
           gradient.addColorStop(clamp(stop / stops + jitter, 0, 1), `rgba(${palette[stop % stops]},${alpha.toFixed(3)})`);
         }
         context.strokeStyle = gradient;
         context.globalAlpha = layer.alpha;
         context.lineCap = 'round';
         context.lineJoin = 'round';
-        context.lineWidth = layer.width * swell * (1 + 0.12 * Math.sin((now / 1000) * 1.4 * flow + index * 2));
+        context.lineWidth = layer.width * swell;
         if (reveal < 1) {
           context.setLineDash([Math.max(0.1, (reveal * perimeterLength) / 2), perimeterLength]);
           perimeter(context, rect, radius, true);
@@ -938,18 +963,32 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
     function tick(now) {
       frame = 0;
-      draw(now);
-      // The entrance animates; after it the light is a quiet, still glow until
-      // something is actually happening. A hidden page animates nothing.
-      const pulsing = pulsedAt && now - pulsedAt < PULSE_MS;
-      if (lit && !hidden && (working || pulsing || (enteredAt && now - enteredAt < SETTLE_MS))) {
-        frame = window.requestAnimationFrame(tick);
+      // A long gap (the first frame, a page coming back) counts as one short
+      // step, so the colour carries on rather than leaping ahead.
+      const step = lastTick ? Math.min(now - lastTick, 100) : 0;
+      lastTick = now;
+      run += (step / 1000) * (working ? 2.2 : 1);
+      const busy = working || now - pulsedAt < PULSE_MS || (enteredAt && now - enteredAt < SETTLE_MS);
+      if (busy || now - lastDraw >= IDLE_FRAME_MS) {
+        lastDraw = now;
+        draw(now);
       }
+      // The light runs for as long as Modify is lit and it can be seen. A
+      // hidden page animates nothing, and reduced motion never gets here (the
+      // stylesheet's still edge).
+      if (lit && !hidden && !unseen) frame = window.requestAnimationFrame(tick);
+      else lastTick = 0;
     }
 
     function schedule() {
-      if (!draws || frame || !lit || hidden) return;
+      if (!draws || frame || !lit || hidden || unseen) return;
       frame = window.requestAnimationFrame(tick);
+    }
+
+    function stop() {
+      if (frame) window.cancelAnimationFrame?.(frame);
+      frame = 0;
+      lastTick = 0;
     }
 
     return {
@@ -964,8 +1003,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       exit() {
         lit = false;
         enteredAt = 0;
-        if (frame) window.cancelAnimationFrame?.(frame);
-        frame = 0;
+        stop();
         clear();
       },
       setWorking(next) {
@@ -980,13 +1018,16 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       },
       setHidden(next) {
         hidden = next;
-        if (hidden) {
-          if (frame) window.cancelAnimationFrame?.(frame);
-          frame = 0;
-        } else {
-          schedule();
-        }
-      }
+        if (hidden) stop();
+        else schedule();
+      },
+      setUnseen(next) {
+        if (next === unseen) return;
+        unseen = next;
+        if (unseen) stop();
+        else schedule();
+      },
+      isRunning: () => Boolean(frame)
     };
   }
 
@@ -1428,6 +1469,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     if (!drag.box) {
       if (Math.hypot(dx, dy) < DRAG_SLOP_PX) return;
       root.classList?.add('modify-float-dragging');
+      syncGlowSeen();
       settleGlow();
     }
     event.preventDefault?.();
@@ -1440,6 +1482,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     if (!drag || event.pointerId !== drag.id) return;
     floatDrag = null;
     root.classList?.remove('modify-float-dragging');
+    syncGlowSeen();
     try { elements.float?.releasePointerCapture?.(drag.id); } catch { /* never captured */ }
     if (!drag.box) return;                         // a tap: the click decides
     suppressClickUntil = Date.now() + CLICK_SUPPRESSION_MS;
@@ -1472,6 +1515,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     if (!drag) return;
     floatDrag = null;
     root.classList?.remove('modify-float-dragging');
+    syncGlowSeen();
     try { elements.float?.releasePointerCapture?.(drag.id); } catch { /* never captured */ }
   }
 

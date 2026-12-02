@@ -467,7 +467,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (sendWindow !== null) return 'Sending in a second — Cancel to keep it.';
     if (voiceNotice) return voiceNotice;
     if (!captionState.listening) return '';
-    return captionState.text ? captionState.text : 'Listening… say what should change.';
+    return captionState.text ? captionState.text : 'Listening';
   }
 
   function renderCaption() {

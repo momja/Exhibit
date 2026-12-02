@@ -631,7 +631,6 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 .modify-reply textarea {
   flex: 1 1 auto;
   min-height: var(--modify-hit);
-  max-height: 8em;
   padding: 10px 12px;
   border: 1px solid var(--color-field-border);
   border-radius: var(--radius-lg);
