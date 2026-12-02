@@ -50,7 +50,7 @@
      docs/artifact-bar.md). Its popups stay outside the bar. The bar is a
      labelled group, not a toolbar: a toolbar promises one Tab stop with arrow
      keys between its controls, and these are ordinary Tab stops. */}}
-{{define "floatingAppHeader"}}<header class="app-header-floating" data-app-header data-controller="floating-header">
+{{define "floatingAppHeader"}}<header class="app-header-floating" data-app-header data-controller="floating-header{{if not .ReadOnly}} artifact-export{{end}}">
 <div class="pip" id="pip" role="group" aria-label="Artifact controls">
   <a class="pip-btn" href="/" aria-label="Starred" title="Starred"><i class="ph ph-star" aria-hidden="true"></i></a>
   <span class="pip-sep"></span>
@@ -75,7 +75,7 @@
        target cannot disagree about who is an owner. */}}
   {{if not .ReadOnly}}<a class="pip-btn pip-edit" href="/artifacts/{{.ID}}/edit" aria-label="Edit artifact" title="Edit artifact"><i class="ph ph-pencil-simple" aria-hidden="true"></i></a>{{end}}
   {{if .CanShare}}<button type="button" class="pip-btn" id="share-open" aria-label="Share" title="Share"><i class="ph ph-share-network" aria-hidden="true"></i></button>{{end}}
-  <button type="button" class="pip-btn" id="pip-more" aria-label="More actions" title="More" aria-expanded="false" aria-controls="pip-menu"><i class="ph ph-dots-three-vertical" aria-hidden="true"></i></button>
+  <button type="button" class="pip-btn" id="pip-more" data-artifact-export-target="menu" aria-label="More actions" title="More" aria-expanded="false" aria-controls="pip-menu"><i class="ph ph-dots-three-vertical" aria-hidden="true"></i></button>
 </div>
 {{/* The info card: facts about the artifact, opened from the posture button. The
      receipt stays for everyone, and the link to change it does not. What this
@@ -116,16 +116,29 @@
   {{if not .ReadOnly}}
   <a href="/artifacts/{{.ID}}/edit"><i class="ph ph-pencil-simple" aria-hidden="true"></i> Edit</a>
   <a href="/agent?artifact={{.ID}}"><i class="ph ph-robot" aria-hidden="true"></i> Edit with agent</a>
-  {{/* The portable copy (av-vnkt): one file with every stored payload folded
-       back in, depending on no origin and no running instance. A plain link,
-       because the response is an attachment — no JS, and it works from the
-       page a visitor is already on. */}}
-  <a href="/api/artifacts/{{.ID}}/export" download title="Downloads this artifact and its assets, without saved data or connected accounts. AI features are turned off in downloaded copies."><i class="ph ph-download-simple" aria-hidden="true"></i> <span>Download HTML<small class="action-menu-help">Includes assets. No saved data, account access or AI.</small></span></a>
+  <a href="/api/artifacts/{{.ID}}/export" download title="Downloads this artifact and its assets, without saved data or connected accounts. AI features are turned off in downloaded copies." data-artifact-export-target="download"><i class="ph ph-download-simple" aria-hidden="true"></i> <span>Download HTML<small class="action-menu-help">Includes assets. No saved data, account access or AI.</small></span></a>
+  <button type="button" hidden data-artifact-export-target="open" data-action="artifact-export#open" aria-haspopup="dialog"><i class="ph ph-share-network" aria-hidden="true"></i> <span>Save or share HTML<small class="action-menu-help">Includes assets. No saved data, account access or AI.</small></span></button>
   {{if .SourceURL}}<button type="button" onclick="refetchSource()"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i> Update from source</button>{{end}}
   {{end}}
 </div>
 
+{{if not .ReadOnly}}{{template "artifactExportDialog"}}{{end}}
 </header>{{end}}
+
+{{define "artifactExportDialog"}}<dialog id="artifact-export-dialog" class="modal-dialog" aria-labelledby="artifact-export-title"
+  data-controller="modal" data-artifact-export-target="dialog" data-action="modal:closed->artifact-export#reset">
+  <h2 id="artifact-export-title">Save or share HTML</h2>
+  <p role="status" data-artifact-export-target="status"></p>
+  <div hidden data-artifact-export-target="fallback">
+    <p>Copy the artifact address and paste it into Safari. Open More actions and choose Download HTML.</p>
+    <label for="artifact-export-address">Artifact address</label>
+    <input type="text" id="artifact-export-address" readonly data-artifact-export-target="address">
+  </div>
+  <div class="modal-actions">
+    <button type="button" class="btn btn-sec" autofocus data-modal-dismiss>Close</button>
+    <button type="button" class="btn" data-artifact-export-target="shareButton" data-action="artifact-export#share" disabled>Open share sheet</button>
+  </div>
+</dialog>{{end}}
 
 {{define "copyField"}}<div class="copy-field" data-controller="copy-field">
   <label class="copy-field-label{{if .HideLabel}} sr-only{{end}}" for="{{.ID}}">{{.Label}}</label>
