@@ -605,13 +605,14 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   }
 
   // The handle is laid exactly over the picture, so pressing what you see is
-  // pressing the button; tucked, it says it brings the artifact back.
+  // pressing the button; tucked, it says it brings the artifact back. It moves
+  // the way the picture does, by transform on the same curve, so the two (and
+  // the tuck button riding on them) travel as one in a drag and a snap alike.
   function placeHandle(box) {
     const handle = elements.float;
     if (!handle?.style) return;
     const shown = isThumbnail();
-    handle.style.left = shown ? `${round(box.x)}px` : '';
-    handle.style.top = shown ? `${round(box.y)}px` : '';
+    handle.style.transform = shown ? `translate(${round(box.x)}px, ${round(box.y)}px)` : '';
     handle.style.width = shown ? `${round(box.width)}px` : '';
     handle.style.height = shown ? `${round(box.height)}px` : '';
     const tucked = isTucked();
@@ -624,7 +625,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     else delete root.dataset.floatSide;
     const label = tucked ? handle.dataset.labelTucked : handle.dataset.labelOpen;
     if (label) handle.setAttribute('aria-label', label);
-    placeTuck(box, shown && !tucked && !floatDrag);
+    placeTuck(box, shown && !tucked);
   }
 
   function sideOf(shownAt) {
@@ -641,13 +642,21 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // Hiding the focused control would drop focus to the page: the picture,
     // which the button belongs to, takes it.
     if (!visible && document.activeElement === button) focus(elements.float);
+    const appearing = visible && button.hidden;
     button.hidden = !visible;
     if (!visible) return;
     const right = shownPlacement().corner?.[1] !== 'l';
     button.dataset.edge = right ? 'right' : 'left';
     const x = right ? box.x + TUCK_BUTTON_INSET_PX : box.x + box.width - TUCK_BUTTON_INSET_PX - TUCK_BUTTON_PX;
-    button.style.left = `${round(x)}px`;
-    button.style.top = `${round(box.y + TUCK_BUTTON_INSET_PX)}px`;
+    // Coming back (from tucked, or with the conversation), it is put in place
+    // rather than slid there from wherever it was last; CSS fades it in once
+    // the picture has arrived.
+    if (appearing) button.style.transition = 'none';
+    button.style.transform = `translate(${round(x)}px, ${round(box.y + TUCK_BUTTON_INSET_PX)}px)`;
+    if (appearing) {
+      void button.offsetWidth;
+      button.style.transition = '';
+    }
   }
 
   const KEYBOARD_SETTLE_MS = 350;   // quiet after the last resize: it has landed
@@ -1096,9 +1105,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     for (const control of [elements.conversationOpen, elements.grabber]) {
       control?.setAttribute('aria-expanded', String(open));
     }
-    // The grabber stays put and becomes the way back, so it says so.
-    const label = open ? elements.grabber?.dataset?.labelOpen : elements.grabber?.dataset?.labelClosed;
-    if (label) elements.grabber.setAttribute('aria-label', label);
     syncReplyPrompt();
   }
 
@@ -1503,7 +1509,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     if (phase === 'asking') return 'Answer needed';
     if (phase === 'sending') return 'Sending…';
     if (phase === 'working') return stageLabel || 'Working…';
-    return 'Ready for the next change';
+    return '';
   }
 
   // The agent needs an answer: the surface opens itself, the gesture in flight
@@ -1686,9 +1692,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       event.stopPropagation?.();
       return;
     }
-    // One control, one place: it opens the conversation and, open, closes it.
-    if (state.surface === 'conversation') closeConversation();
-    else openConversation({ source: 'manual' });
+    // It opens the conversation; open, the grabber is gone and the picture and
+    // the header's close are the ways back.
+    openConversation({ source: 'manual' });
   });
   listen(elements.draftCarryReturn, 'click', () => {
     closeConversation({ restoreFocus: false });

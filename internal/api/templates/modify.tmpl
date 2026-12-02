@@ -116,7 +116,7 @@
   <header class="modify-conversation-head">
     <div class="modify-conversation-title">
       <h2 id="modify-conversation-heading" tabindex="-1">Conversation</h2>
-      <p class="modify-conversation-sub"><span class="modify-conversation-dot" aria-hidden="true"></span><span id="modify-conversation-status">Ready for the next change</span></p>
+      <p class="modify-conversation-sub"><span class="modify-conversation-dot" aria-hidden="true"></span><span id="modify-conversation-status"></span></p>
     </div>
     {{/* History (Exh-xj41): the conversations kept with this artifact, read
          without starting, prompting or restoring anything. The two buttons swap
@@ -223,7 +223,7 @@
      It stays where it is while the conversation is open, beside the reply, and
      is then the way back (Exh-xj41): one control in one place opens and closes
      the conversation, and it is always under the thumb. */}}
-{{define "modifyGrabber"}}<button type="button" id="modify-grabber" class="modify-grabber" aria-label="Open conversation" aria-controls="modify-conversation" aria-expanded="false" title="Conversation" data-label-closed="Open conversation" data-label-open="Back to {{.Title}}"><span class="modify-grabber-open" aria-hidden="true"><i class="ph ph-caret-up modify-grabber-cue"></i><i class="ph ph-chats-circle"></i></span><span class="modify-grabber-close" aria-hidden="true"><i class="ph ph-arrows-out-simple"></i></span></button>{{end}}
+{{define "modifyGrabber"}}<button type="button" id="modify-grabber" class="modify-grabber" aria-label="Open conversation" aria-controls="modify-conversation" aria-expanded="false" title="Conversation"><span class="modify-grabber-open" aria-hidden="true"><i class="ph ph-caret-up modify-grabber-cue"></i><i class="ph ph-chats-circle"></i></span></button>{{end}}
 
 {{/* The queued request's single slot, reachable from both the composer and the
      conversation (D owns it). Rendered once, above the bar, so it is in the same

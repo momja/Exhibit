@@ -486,6 +486,17 @@ test('a mark keeps its ink coordinates while the stage moves', async () => {
   assert.deepEqual(plain(marks.marks.getState().marks[0].rect), { x: 30, y: 190, width: 140, height: 20 });
 });
 
+test('ink lands under the finger on a scaled stage', async () => {
+  // The ink is inside the stage, so the stage's transform scales it: its own
+  // width is the frame's layout width while its box on screen is the stage's.
+  const marks = await fixture();
+  marks.ink.clientWidth = FRAME_LAYOUT.width;
+  const at = { x: STAGE.left + 50, y: STAGE.top + 80 };
+  await marks.draw([at, { x: at.x + 20, y: at.y }, { x: at.x + 40, y: at.y }]);
+  const d = marks.ink.children[0].children[0].getAttribute('d');
+  assert.match(d, new RegExp('^M' + 50 / SCALE + ' ' + 80 / SCALE + ' '), 'host pixels are divided by the stage scale');
+});
+
 test('eight marks is the pen\u2019s limit', async () => {
   const marks = await fixture();
   const notifications = [];

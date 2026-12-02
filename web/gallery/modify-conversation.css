@@ -200,9 +200,6 @@
 }
 
 
-/* A conversation with nothing in it yet says what will appear there. */
-#modify-conversation #messages:empty::before{content:"Changes you send appear here, with what Exhibit did about each one.";display:block;margin:var(--space-6) auto;max-width:28ch;text-align:center;color:var(--color-muted);font-size:var(--text-helper);line-height:var(--line-helper)}
-
 /* --- history, and the conversation that stays behind it (Exh-xj41) ----------
  * The panel has two views and one scroll area. Which is showing is the root's
  * data-modify-reading-history, so the live conversation is hidden (not emptied)

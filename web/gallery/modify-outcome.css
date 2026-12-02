@@ -137,3 +137,32 @@
 /* The sentence keeps its own line-height of space before the actions start. */
 #modify-notice .banner-body{flex:1 1 auto;min-width:0;padding-inline-end:var(--space-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #modify-notice #modify-status{min-width:0}
+
+/* A narrow phone cannot fit the message and its actions on one line, and a
+ * pill that wraps gets lopsided, with the actions hanging under a round end.
+ * There it is a two-row card instead: the message with its dismiss on the
+ * first row, and the actions under the message, aligned with its words. */
+@media (max-width:479px){
+	#modify-notice{
+		width:auto;
+		max-width:none;
+		align-items:center;
+		row-gap:0;
+		padding-block:var(--space-6) var(--space-1);
+		padding-inline:var(--space-5) 48px;
+		border-radius:var(--radius-lg);
+	}
+	.pip-notices>#modify-notice{position:relative;align-self:stretch}
+	#modify-notice .banner-body{padding-inline-end:0}
+	#modify-notice .modify-notice-actions{
+		flex:1 0 100%;
+		gap:0;
+		margin:0;
+		padding-inline-start:calc(1rem + var(--space-2));
+		justify-content:flex-start;
+	}
+	#modify-notice .modify-notice-actions .banner-action{padding:0 var(--space-3)}
+	#modify-notice .modify-notice-actions .banner-action:not([hidden]){margin-inline-start:calc(-1 * var(--space-3))}
+	#modify-notice .modify-notice-actions .banner-action:not([hidden])~.banner-action{margin-inline-start:0}
+	#modify-notice #modify-dismiss{position:absolute;top:calc(var(--space-6) + .675em - var(--control-height) / 2);inset-inline-end:var(--space-1);width:var(--control-height);height:var(--control-height)}
+}

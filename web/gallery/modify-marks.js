@@ -411,10 +411,21 @@ export function connectModifyMarks({ root, frame, onChange }) {
   }
 
   // ---------------------------------------------------------------------- ink
+  // The ink is drawn inside the stage, so the stage's transform (the inset
+  // around the artifact while modifying) scales it too: a host pixel is 1/scale
+  // of the ink's own units. Drawing in host pixels put the ink short of the
+  // finger by the inset, more the further it was from the stage's corner.
   function inkOrigin() {
-    if (!ink || typeof ink.getBoundingClientRect !== 'function') return { left: 0, top: 0 };
+    if (!ink || typeof ink.getBoundingClientRect !== 'function') return { left: 0, top: 0, scale: 1 };
     const rect = ink.getBoundingClientRect();
-    return { left: rect.left, top: rect.top };
+    const own = ink.clientWidth || 0;
+    const scale = own > 0 && rect.width > 0 ? rect.width / own : 1;
+    return { left: rect.left, top: rect.top, scale };
+  }
+
+  function inkPoint(host, origin) {
+    const scale = origin.scale || 1;
+    return { x: (host.x - origin.left) / scale, y: (host.y - origin.top) / scale };
   }
 
   function svgElement(tag, attributes) {
@@ -443,8 +454,8 @@ export function connectModifyMarks({ root, frame, onChange }) {
   function pathData(points, viewport, origin) {
     const commands = [];
     for (const point of points) {
-      const host = frameToHostPoint(point, viewport);
-      commands.push(`${commands.length ? 'L' : 'M'}${round(host.x - origin.left)} ${round(host.y - origin.top)}`);
+      const at = inkPoint(frameToHostPoint(point, viewport), origin);
+      commands.push(`${commands.length ? 'L' : 'M'}${round(at.x)} ${round(at.y)}`);
     }
     return commands.join(' ');
   }
@@ -459,8 +470,7 @@ export function connectModifyMarks({ root, frame, onChange }) {
     const probes = mark.rect ? sampleRegionPoints(mark.rect) : [];
     const onScreen = probes.find(point => point.x >= 0 && point.y >= 0 && point.x <= viewport.frameWidth && point.y <= viewport.frameHeight);
     const frame = onScreen || { x: mark.rect ? mark.rect.x : 0, y: mark.rect ? mark.rect.y : 0 };
-    const host = frameToHostPoint(frame, viewport);
-    return { x: host.x - origin.left, y: host.y - origin.top };
+    return inkPoint(frameToHostPoint(frame, viewport), origin);
   }
 
   function badge(mark, viewport, origin) {

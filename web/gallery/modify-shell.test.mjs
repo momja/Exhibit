@@ -584,14 +584,13 @@ test('the handle is laid exactly over the picture and is the way back', async ()
   await page.byId('modify-conversation-open').fire('click');
   const handle = page.byId('modify-float');
   const box = drawn(page.byId('modify-stage'));
-  assert.equal(handle.style.left, `${box.x}px`);
-  assert.equal(handle.style.top, `${box.y}px`);
+  assert.equal(handle.style.transform, `translate(${box.x}px, ${box.y}px)`);
   assert.equal(handle.getAttribute('aria-label'), 'Back to Tea timer');
   // Default corner: top right, below the header, inside the margin.
   assert.ok(box.y >= 56 + 12 - 0.5 && box.y <= 56 + 12 + 0.5, 'top corner, got ' + box.y);
   handle.fire('click');
   assert.equal(page.root.dataset.surface, 'artifact');
-  assert.equal(handle.style.left, '', 'the handle leaves with the picture');
+  assert.equal(handle.style.transform, '', 'the handle leaves with the picture');
 });
 
 test('a throw docks the picture in the corner it is carried toward, and is remembered', async () => {
@@ -820,19 +819,6 @@ test('Modify sets the artifact back slightly, phone and desktop alike', async ()
     assert.ok(scale > 0.9 && scale < 1, 'set back slightly at ' + size.width + 'px, got ' + scale);
     assert.match(stage.style.borderRadius, /px$/, 'with rounded corners');
   }
-});
-
-test('the grabber stays put in the conversation and is the way back', async () => {
-  const page = await loadShell();
-  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  const grabber = page.byId('modify-grabber');
-  grabber.dataset = { labelClosed: 'Open conversation', labelOpen: 'Back to Tea timer' };
-  await grabber.fire('click');
-  assert.equal(page.root.dataset.surface, 'conversation');
-  assert.equal(grabber.getAttribute('aria-label'), 'Back to Tea timer');
-  await grabber.fire('click');
-  assert.equal(page.root.dataset.surface, 'artifact');
-  assert.equal(grabber.getAttribute('aria-label'), 'Open conversation');
 });
 
 test('a wide window gives focus back to the Conversation button it was opened from', async () => {
@@ -1291,6 +1277,8 @@ test('opening "Something else" keeps the question and its field in view together
   assert.equal(tallField.scrolledTo, 'nearest');
   page.shell.setRun({ phase: 'asking', pending: true });
   assert.equal(page.byId('modify-conversation-status').textContent, 'Answer needed');
+  page.shell.setRun({ phase: 'idle' });
+  assert.equal(page.byId('modify-conversation-status').textContent, '', 'idle says nothing');
 });
 
 test('the question follows a keyboard that arrives in stages, and stops when the field lets go', async () => {
