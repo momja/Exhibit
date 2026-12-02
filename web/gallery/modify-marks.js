@@ -50,6 +50,16 @@ const MOUSE_SLOP_PX = 4;
 // How long a chip's outline stays on its own before the whole set comes back.
 const HIGHLIGHT_MS = 1200;
 
+export function retainPoint(stroke, point) {
+  // Thin the whole history evenly so the end of a slow ring or arrow still
+  // makes it into a stroke after the point budget fills.
+  if (stroke.points.length >= MAX_STROKE_POINTS) {
+    stroke.points = stroke.points.filter((_, index) => index % 2 === 0);
+    stroke.stride *= 2;
+  }
+  stroke.points.push(point);
+}
+
 export function connectModifyMarks({ root, frame, onChange }) {
   const doc = root.ownerDocument || document;
   const pen = root.querySelector('#modify-pen');
@@ -358,16 +368,6 @@ export function connectModifyMarks({ root, frame, onChange }) {
     gesture.sample++;
     if (gesture.sample % gesture.stride === 0) retainPoint(gesture, point);
     updatePreview();
-  }
-
-  function retainPoint(stroke, point) {
-    // Thin the whole history evenly so the end of a slow ring or arrow still
-    // makes it into a stroke after the point budget fills.
-    if (stroke.points.length >= MAX_STROKE_POINTS) {
-      stroke.points = stroke.points.filter((_, index) => index % 2 === 0);
-      stroke.stride *= 2;
-    }
-    stroke.points.push(point);
   }
 
   function onPointerUp(event) {

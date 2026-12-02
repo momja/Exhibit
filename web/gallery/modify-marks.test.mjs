@@ -246,6 +246,28 @@ test('a circle asks about its region, clipped to the artifact viewport', async (
   assert.ok(rect.x + rect.width <= FRAME_LAYOUT.width);
 });
 
+test('nearby rings drawn in quick succession send separate outline queries', async () => {
+  const marks = await fixture();
+  // Start the second ring near the first one and hold it past the grouping
+  // window. A slow next stroke can still join a shaft, but each ring is a mark.
+  await marks.draw(circlePoints(100, 160, 30).map(hostOf));
+  await marks.clock.advance(100);
+  const ring = circlePoints(195, 160, 30).map(({ x, y }) => hostOf(point(390 - x, y)));
+  await marks.pointer('pointerdown', ring[0].x, ring[0].y);
+  await marks.clock.advance(300);
+  for (const p of ring.slice(1, -1)) await marks.pointer('pointermove', p.x, p.y);
+  await marks.pointer('pointerup', ring.at(-1).x, ring.at(-1).y);
+  await marks.clock.advance(260);
+
+  const captures = marks.captures();
+  assert.equal(captures.length, 2);
+  assert.notEqual(captures[0].requestId, captures[1].requestId);
+  assert.ok(captures.every(({ query }) => query.kind === 'region' && query.outline.length <= 64));
+  assert.ok(captures[0].query.rect.x + captures[0].query.rect.width < captures[1].query.rect.x);
+  for (const { requestId, query } of captures) await marks.answer(requestId, { versionSeq: 2, rect: query.rect });
+  assert.deepEqual(plain(marks.marks.getState().marks.map(mark => [mark.number, mark.gesture])), [[1, 'circle'], [2, 'circle']]);
+});
+
 test('a long open ring keeps its end within the outline point budget', async () => {
   const marks = await fixture();
   const center = point(194, 390);

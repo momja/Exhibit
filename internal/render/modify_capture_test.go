@@ -135,7 +135,7 @@ func TestModifyCaptureCarriesABoundedMarkPicture(t *testing.T) {
 	doc := injectPreamble("<head></head>", "abc", "https://app.test", nil, originPolicy{}, false, false, false, nil, 5)
 	for _, want := range []string{
 		"function pictureOf(elm)",
-		"function drawPicture(img, picture, scale)",
+		"function drawPicture(source, picture, scale)",
 		"function rasterizeMark(node, done)",
 		"var MAX_IMAGE_BASE64 = 1500000;",
 		"answerWith(node, reply)",

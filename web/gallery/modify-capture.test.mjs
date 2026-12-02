@@ -16,7 +16,7 @@ function box(x, y, width, height) {
   return { x, y, width, height, left: x, top: y, right: x + width, bottom: y + height };
 }
 
-function scene() {
+function scene(populate) {
   const nodes = [];
   function element(id, rect, parentElement, tagName = 'DIV') {
     const node = {
@@ -32,16 +32,19 @@ function scene() {
   }
   const documentElement = element('root', box(0, 0, 450, 400));
   const body = element('body', box(0, 0, 450, 400), documentElement);
-  const wrapper = element('wrapper', box(15, 12, 415, 300), body);
-  const row = element('row', box(40, 80, 320, 50), wrapper);
-  for (let i = 0; i < 4; i++) {
-    const card = element(`card-${i + 1}`, box(56 + 76 * i, 91, 60, 28), row, i === 0 ? 'BUTTON' : 'ARTICLE');
-    element(i === 0 ? 'label' : `label-${i + 1}`, box(68 + 76 * i + (i > 1 ? 11 : 0), 100, 26, 10), card, 'SPAN');
+  if (populate) populate((id, rect, parent = body, tag) => element(id, rect, parent, tag));
+  else {
+    const wrapper = element('wrapper', box(15, 12, 415, 300), body);
+    const row = element('row', box(40, 80, 320, 50), wrapper);
+    for (let i = 0; i < 4; i++) {
+      const card = element(`card-${i + 1}`, box(56 + 76 * i, 91, 60, 28), row, i === 0 ? 'BUTTON' : 'ARTICLE');
+      element(i === 0 ? 'label' : `label-${i + 1}`, box(68 + 76 * i + (i > 1 ? 11 : 0), 100, 26, 10), card, 'SPAN');
+    }
+    element('small', box(40, 180, 18, 18), wrapper, 'BUTTON');
+    element('lower', box(100, 245, 50, 25), wrapper, 'BUTTON');
   }
-  element('small', box(40, 180, 18, 18), wrapper, 'BUTTON');
-  element('lower', box(100, 245, 50, 25), wrapper, 'BUTTON');
   const replies = [], handlers = [];
-  let hitTests = 0;
+  let hitTests = 0, pictureSource;
   const parent = { postMessage: (reply, targetOrigin) => {
     assert.equal(targetOrigin, origin);
     replies.push(JSON.parse(JSON.stringify(reply)));
@@ -49,6 +52,13 @@ function scene() {
   const window = { parent, innerWidth: 450, innerHeight: 400, addEventListener: (_, handler) => handlers.push(handler) };
   const document = {
     body, documentElement,
+    createElement(tag) {
+      assert.equal(tag, 'canvas');
+      return {
+        getContext: () => ({ drawImage: source => { pictureSource = source.id; } }),
+        toDataURL: () => 'data:image/png;base64,canvas-picture',
+      };
+    },
     elementFromPoint(x, y) {
       hitTests++;
       return nodes.find(node => {
@@ -59,6 +69,7 @@ function scene() {
   };
   runInNewContext(script, { window, document, setTimeout, clearTimeout });
   return {
+    get pictureSource() { return pictureSource; },
     capture(rect, outline, { from = parent, at = origin } = {}) {
       const query = { kind: 'region', rect };
       if (outline !== undefined) query.outline = outline;
@@ -113,6 +124,67 @@ test('small targets tolerate a clipped edge when the ring covers their center an
   const reply = scene().capture(box(29, 173, 24, 32), polygon([30, 175], [50.3, 175], [50.3, 203], [30, 203]));
   assert.deepEqual(targets(reply), ['small']);
   assert.ok(reply.elements[0].coverage > 0.5 && reply.elements[0].coverage < 0.6);
+});
+
+function ellipse(x, y, rx, ry, turns = 1) {
+  return Array.from({ length: 64 }, (_, i) => {
+    const angle = 0.3 + 2 * Math.PI * turns * i / 63;
+    return { x: x + rx * Math.cos(angle), y: y + ry * Math.sin(angle) };
+  });
+}
+
+test('lasso falls back to the deepest containing element with actual outline coverage', () => {
+  const frame = scene(add => {
+    const wrapper = add('article', box(5, 5, 440, 390));
+    add('heading', box(16, 30, 368, 40), wrapper, 'H1');
+    add('chart', box(10, 85, 380, 300), wrapper, 'CANVAS');
+  });
+  for (const ry of [16, 28]) {
+    const heading = frame.capture(box(20, 50 - ry, 100, 2 * ry), ellipse(70, 50, 50, ry));
+    assert.deepEqual(targets(heading), ['heading']);
+    const expected = ry === 16 ? 0.17 : 0.25;
+    assert.ok(Math.abs(heading.elements[0].coverage - expected) <= 0.015);
+  }
+  const chart = frame.capture(box(140, 180, 120, 100), ellipse(200, 230, 60, 50));
+  assert.deepEqual(targets(chart), ['chart']);
+  assert.equal(chart.elements[0].coverage, 0.08);
+  assert.equal(frame.pictureSource, 'chart');
+  assert.deepEqual(chart.image, { data: 'canvas-picture', mimeType: 'image/png' });
+});
+
+test('lasso keeps the interior filled after 1.6 or 2 turns', () => {
+  for (const turns of [1, 1.6, 2]) {
+    const reply = scene().capture(box(43, 79, 86, 52), ellipse(86, 105, 43, 26, turns));
+    assert.deepEqual(targets(reply), ['card-1']);
+    assert.equal(reply.elements[0].coverage, 1);
+  }
+});
+
+test('loose elliptical rings name a whole card over its title and text', () => {
+  const frame = scene(add => {
+    const card = add('card', box(100, 140, 200, 120), undefined, 'ARTICLE');
+    add('title', box(112, 152, 176, 24), card, 'H3');
+    add('text', box(112, 186, 176, 60), card, 'P');
+  });
+  for (const margin of [1.1, 1.2, 1.35]) {
+    const rx = 142 * margin, ry = 86 * margin;
+    const reply = frame.capture(box(200 - rx, 200 - ry, 2 * rx, 2 * ry), ellipse(200, 200, rx, ry));
+    assert.deepEqual(targets(reply), ['card']);
+    assert.equal(reply.elements[0].coverage, 1);
+  }
+});
+
+test('a dense grid of sampled leaves leaves room to find their container', () => {
+  const frame = scene(add => {
+    const grid = add('grid', box(40, 60, 260, 260));
+    for (let row = 0; row < 13; row++) {
+      for (let column = 0; column < 13; column++) {
+        add(`cell-${row}-${column}`, box(40 + column * 20, 60 + row * 20, 20, 20), grid);
+      }
+    }
+  });
+  const reply = frame.capture(box(40, 60, 260, 260), polygon([40, 60], [300, 60], [300, 320], [40, 320]));
+  assert.deepEqual(targets(reply), ['grid']);
 });
 
 test('lasso accepts bounded offscreen vertices and restricts its capture to the viewport', () => {

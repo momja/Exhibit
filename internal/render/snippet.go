@@ -221,8 +221,8 @@ const snippetTemplate = `<script>
 //
 // It is read-only by construction. The host sends viewport geometry and a
 // correlation id. This document's own hit testing answers without interacting
-// with the artifact or inspecting input values. It is idle until a query arrives. What leaves the frame is data the host
-// treats as untrusted — a reply can describe a mark and nothing else, so it
+// with the artifact or inspecting input values. It is idle until a query
+// arrives. The host treats the reply as untrusted data describing a mark. It
 // cannot open a question, start a session, change a URL or submit an edit.
 //
 // %s is the sequence of the document this bridge lives in, so a mark made
@@ -385,14 +385,17 @@ const modifyCaptureTemplate = `
     return polygon;
   }
 
-  // Even-odd fill closes an open stroke and tolerates a crossing at its seam.
+  // Close the gap and count signed crossings. Repeating a loop in the same
+  // direction keeps its interior filled.
   function insideOutline(x, y, polygon) {
-    var inside = false;
+    var winding = 0;
     for (var i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
       var a = polygon[j], b = polygon[i];
-      if ((a.y > y) !== (b.y > y) && x < a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)) inside = !inside;
+      if ((a.y > y) !== (b.y > y) && x < a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)) {
+        winding += b.y > a.y ? 1 : -1;
+      }
     }
-    return inside;
+    return winding !== 0;
   }
 
   function areaOf(rect) {
@@ -416,7 +419,42 @@ const modifyCaptureTemplate = `
   var LASSO_PROBE_STEPS = 13;
   var LASSO_COVERAGE_STEPS = 12;
   var MAX_LASSO_CANDIDATES = 128;
-  var MAX_LASSO_ANCESTORS = 6;
+  var LASSO_ANCESTOR_RESERVE = 32;
+  var MAX_LASSO_ANCESTOR_DEPTH = 6;
+  var LASSO_MIN_COVERAGE = 0.60;
+  var LASSO_SMALL_TARGET_PX = 28;
+  var LASSO_SMALL_MIN_COVERAGE = 0.54;
+  // Allow thin corner slivers left by an oval or lost to the sampling grid.
+  var LASSO_NEARLY_WHOLE = 0.98;
+  // An ellipse may clip a wide row's corners and still mostly be about the row.
+  // In that case, require the row to fill half the ring and add meaningful area.
+  var LASSO_TIGHT_RING_SHARE = 0.50;
+  var LASSO_MIN_CONTAINER_GROWTH = 1.20;
+  // A word-sized ring may overhang the top and bottom of a line box.
+  var LASSO_FALLBACK_RING_SHARE = 0.75;
+
+  function lassoCandidates(counts) {
+    var ancestorVotes = new Map();
+    counts.forEach(function(count, node) {
+      var parent = node.parentElement;
+      for (var depth = 0; depth < MAX_LASSO_ANCESTOR_DEPTH && !isSurface(parent); depth++) {
+        ancestorVotes.set(parent, (ancestorVotes.get(parent) || 0) + count);
+        parent = parent.parentElement;
+      }
+    });
+    // A shared ancestor can describe a dense grid even when no probe hits
+    // its own background. Keep the most-supported ancestors first.
+    var candidates = new Map();
+    var ancestors = Array.from(ancestorVotes).sort(function(a, b) { return b[1] - a[1]; });
+    ancestors.slice(0, LASSO_ANCESTOR_RESERVE).forEach(function(entry) {
+      candidates.set(entry[0], counts.get(entry[0]) || 0);
+    });
+    var leaves = Array.from(counts).sort(function(a, b) { return b[1] - a[1]; });
+    for (var i = 0; i < leaves.length && candidates.size < MAX_LASSO_CANDIDATES; i++) {
+      candidates.set(leaves[i][0], leaves[i][1]);
+    }
+    return candidates;
+  }
 
   // Probe density follows the drawn bounds, but the work never grows with the
   // viewport or the artifact's DOM. The outline is intersected with the clipped
@@ -432,88 +470,69 @@ const modifyCaptureTemplate = `
         if (!insideOutline(x, y, polygon)) continue;
         insideCount++;
         var node = hitAt(x, y);
-        if (!node) continue;
-        if (counts.has(node) || counts.size < MAX_LASSO_CANDIDATES) {
-          counts.set(node, (counts.get(node) || 0) + 1);
-        }
+        if (node) counts.set(node, (counts.get(node) || 0) + 1);
       }
     }
+    if (!counts.size) return [];
     var ringArea = areaOf(bounds) * insideCount / (LASSO_PROBE_STEPS * LASSO_PROBE_STEPS);
-    // Reserve the budget for visible hits first, then consider their containers
-    // even when a child covers every pixel the probes landed on.
-    Array.from(counts.keys()).forEach(function(node) {
-      var parent = node.parentElement;
-      for (var depth = 0; depth < MAX_LASSO_ANCESTORS && counts.size < MAX_LASSO_CANDIDATES && !isSurface(parent); depth++) {
-        if (!counts.has(parent)) counts.set(parent, 0);
-        parent = parent.parentElement;
-      }
-    });
-
-    var hits = [];
-    counts.forEach(function(count, node) {
+    var hits = [], fallback = null;
+    lassoCandidates(counts).forEach(function(count, node) {
       var visible = clipRect(node.getBoundingClientRect());
       if (!visible) return;
       var area = areaOf(visible);
       var overlap = intersectBoxes(bounds, visible);
-      var centerX = visible.x + visible.width / 2, centerY = visible.y + visible.height / 2;
-      // The center and a strict majority keep a clipped small control from
-      // disappearing without admitting elements that just touch the outline.
-      var small = Math.max(visible.width, visible.height) <= 28 && insideOutline(centerX, centerY, polygon);
-      var threshold = small ? 0.54 : 0.6;
-      if (!overlap || areaOf(overlap) / area < threshold) return;
-      var fraction = outlineCoverage(visible, bounds, polygon);
-      if (fraction < threshold) return;
-      hits.push({ node: node, count: count, area: area, coverage: fraction, ringShare: fraction * area / ringArea });
+      if (!overlap) return;
+      var containsWidth = visible.x <= bounds.x && visible.x + visible.width >= bounds.x + bounds.width;
+      var containsHeight = visible.y <= bounds.y && visible.y + visible.height >= bounds.y + bounds.height;
+      var mayContainRing = (containsWidth || containsHeight) && areaOf(overlap) >= ringArea * LASSO_FALLBACK_RING_SHARE;
+      var small = Math.max(visible.width, visible.height) <= LASSO_SMALL_TARGET_PX &&
+        insideOutline(visible.x + visible.width / 2, visible.y + visible.height / 2, polygon);
+      var threshold = small ? LASSO_SMALL_MIN_COVERAGE : LASSO_MIN_COVERAGE;
+      if (!mayContainRing && areaOf(overlap) / area < threshold) return;
+      var filled = outlineAreaInBox(overlap, polygon);
+      var hit = { node: node, count: count, rect: visible, area: area, coverage: filled / area };
+      if (hit.coverage >= threshold) hits.push(hit);
+      else if (mayContainRing && ((containsWidth && containsHeight) || filled >= ringArea * LASSO_FALLBACK_RING_SHARE)) {
+        // Keep the ring as the region and the deepest enclosing element as
+        // context, with the fraction the ring actually covers.
+        if (!fallback || fallback.node.contains(node) ||
+            (!node.contains(fallback.node) && area < fallback.area)) fallback = hit;
+      }
     });
-    return rankLassoHits(hits);
+    if (hits.length) return rankLassoHits(hits, ringArea);
+    return fallback ? [fallback] : [];
   }
 
-  function outlineCoverage(rect, bounds, polygon) {
+  // Sample the overlap so a small ring inside a large canvas still measures
+  // its own area. A grid spread over the whole canvas can miss the ring entirely.
+  function outlineAreaInBox(rect, polygon) {
     var inside = 0;
     for (var row = 0; row < LASSO_COVERAGE_STEPS; row++) {
       for (var column = 0; column < LASSO_COVERAGE_STEPS; column++) {
         var x = rect.x + rect.width * (column + 0.5) / LASSO_COVERAGE_STEPS;
         var y = rect.y + rect.height * (row + 0.5) / LASSO_COVERAGE_STEPS;
-        if (x < bounds.x || x >= bounds.x + bounds.width || y < bounds.y || y >= bounds.y + bounds.height) continue;
         if (insideOutline(x, y, polygon)) inside++;
       }
     }
-    return inside / (LASSO_COVERAGE_STEPS * LASSO_COVERAGE_STEPS);
+    return areaOf(rect) * inside / (LASSO_COVERAGE_STEPS * LASSO_COVERAGE_STEPS);
   }
 
-  function rankLassoHits(hits) {
-    // Several contained siblings can fill a lasso together even when each
-    // occupies only a portion of it, as with two cards and the gap between.
-    var siblingGroups = new Map();
-    hits.forEach(function(hit) {
-      if (hit.ringShare < 0.18) return;
-      var parent = hit.node.parentElement;
-      var group = siblingGroups.get(parent) || { count: 0, share: 0 };
-      group.count++;
-      group.share += hit.ringShare;
-      siblingGroups.set(parent, group);
-    });
-
-    // Prefer children unless a parent adds meaningful area and fits the
-    // lasso. Controls stand for their labels even inside a loose ring.
-    var containers = new Set();
-    var leaves = new Set();
-    hits.forEach(function(hit) {
-      var largestChild = 0;
-      hits.forEach(function(other) {
-        if (hit !== other && hit.node.contains(other.node)) largestChild = Math.max(largestChild, other.area);
+  function rankLassoHits(hits, ringArea) {
+    var selected = hits.filter(function(hit) {
+      var descendants = hits.filter(function(other) { return other !== hit && hit.node.contains(other.node); });
+      if (!descendants.length) return true;
+      // Avoid subsuming a hit on a descendant that visually overflows its box.
+      if (!descendants.every(function(other) {
+        var r = hit.rect, d = other.rect;
+        return d.x >= r.x && d.y >= r.y && d.x + d.width <= r.x + r.width && d.y + d.height <= r.y + r.height;
+      })) return false;
+      if (hit.coverage >= LASSO_NEARLY_WHOLE || /^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(hit.node.tagName)) return true;
+      return hit.coverage * hit.area >= LASSO_TIGHT_RING_SHARE * ringArea && descendants.every(function(other) {
+        return hit.area >= LASSO_MIN_CONTAINER_GROWTH * other.area;
       });
-      var group = siblingGroups.get(hit.node.parentElement);
-      var fits = hit.ringShare >= 0.5 || (hit.ringShare >= 0.18 && group.count > 1 && group.share >= 0.4);
-      if (!largestChild) leaves.add(hit);
-      else if (/^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(hit.node.tagName) ||
-               (fits && hit.area >= 1.2 * largestChild)) containers.add(hit);
     });
-    var enclosing = Array.from(containers);
-    return hits.filter(function(hit) {
-      return (leaves.has(hit) || containers.has(hit)) && !enclosing.some(function(other) {
-        return other !== hit && other.node.contains(hit.node);
-      });
+    return selected.filter(function(hit) {
+      return !selected.some(function(other) { return other !== hit && other.node.contains(hit.node); });
     }).sort(function(a, b) {
       return b.coverage - a.coverage || b.count - a.count || a.area - b.area;
     }).slice(0, MAX_ELEMENTS);
@@ -537,8 +556,8 @@ const modifyCaptureTemplate = `
   // never fits is dropped rather than sent. The host applies the same bound to
   // what arrives, so this one is a courtesy, not the guard.
   //
-  // The drawing is the picker's own: frozenClone above, in an SVG foreignObject,
-  // drawn to a canvas. What differs is the second budget — the picker rasterizes
+  // DOM elements use the picker's frozenClone in an SVG foreignObject. A
+  // canvas target can supply its pixels directly. The picker rasterizes
   // once at device scale, while a mark starts from the sharpest scale that is also
   // cheap to draw and then shrinks until its picture fits.
   var MAX_IMAGE_BASE64 = 1500000;
@@ -555,7 +574,15 @@ const modifyCaptureTemplate = `
     var rect = elm.getBoundingClientRect();
     var w = Math.max(1, Math.ceil(rect.width)), h = Math.max(1, Math.ceil(rect.height));
     if (w > MAX_PICTURE_PX || h > MAX_PICTURE_PX) return null;
-    var xml = new XMLSerializer().serializeToString(frozenClone(elm));
+    // Cloning a canvas copies its attributes but loses its painted pixels.
+    if (elm.tagName === 'CANVAS') return { width: w, height: h, source: elm };
+    var clone = frozenClone(elm);
+    // The picture starts at the element's own origin. An absolute inset in
+    // artifact coordinates can otherwise place the whole clone off the image.
+    clone.style.setProperty('position', 'relative');
+    clone.style.setProperty('inset', 'auto');
+    clone.style.setProperty('margin', '0');
+    var xml = new XMLSerializer().serializeToString(clone);
     var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
       '<foreignObject width="100%%" height="100%%"><div xmlns="http://www.w3.org/1999/xhtml">' +
       xml + '</div></foreignObject></svg>';
@@ -563,13 +590,12 @@ const modifyCaptureTemplate = `
   }
 
   // drawPicture paints a loaded picture at scale and encodes it as PNG base64.
-  function drawPicture(img, picture, scale) {
+  function drawPicture(source, picture, scale) {
     var canvas = document.createElement('canvas');
     canvas.width = picture.width * scale;
     canvas.height = picture.height * scale;
     var ctx = canvas.getContext('2d');
-    ctx.scale(scale, scale);
-    ctx.drawImage(img, 0, 0);
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
     return { data: canvas.toDataURL('image/png').split(',')[1], mimeType: 'image/png' };
   }
 
@@ -577,17 +603,19 @@ const modifyCaptureTemplate = `
     try {
       var picture = pictureOf(node);
       if (!picture) { done(null); return; }
-      var img = new Image();
-      img.onload = function() {
+      var draw = function(source) {
         var start = Math.min(2, window.devicePixelRatio || 1,
           MAX_PICTURE_EDGE / picture.width, MAX_PICTURE_EDGE / picture.height);
         for (var scale = start; scale >= 0.25; scale = scale / 2) {
           var image = null;
-          try { image = drawPicture(img, picture, scale); } catch (e) { image = null; }
+          try { image = drawPicture(source, picture, scale); } catch (e) { image = null; }
           if (image && image.data.length <= MAX_IMAGE_BASE64) { done(image); return; }
         }
         done(null);
       };
+      if (picture.source) { draw(picture.source); return; }
+      var img = new Image();
+      img.onload = function() { draw(img); };
       img.onerror = function() { done(null); };
       img.src = picture.src;
     } catch (e) { done(null); }
@@ -755,8 +783,7 @@ const modifyCaptureTemplate = `
         reply.elements.push(modifyDescriptor(hits[i].node, clipped, hits[i].coverage));
       }
       if (nodes.length) remember(requestId, nodes);
-      // rankHits puts the thing the person marked first (a row over its list, a
-      // word over its paragraph), so the picture is of that element.
+      // rankLassoHits and rankHits put the primary target first for the picture.
       answerWith(nodes.length ? hits[0].node : null, reply);
     }
   }

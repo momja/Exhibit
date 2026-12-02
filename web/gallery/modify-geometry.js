@@ -13,8 +13,8 @@
  * CSS pixels, so the same pair of conversions carries a stroke back out.
  */
 
-// Two strokes this close together in time are one mark: an X is two strokes, a
-// circle drawn twice is one enclosure.
+// Nearby strokes can form an X or an arrow with a separate head. Each
+// enclosure is one continuous stroke, even when the ink goes around twice.
 export const GROUP_WINDOW_MS = 260;
 
 // ...and only when they come this close in space. Two marks on opposite sides of
@@ -76,7 +76,11 @@ export function strokeLength(points) {
 export function joinsGroup(group, stroke, gapMs) {
   if (!group) return false;
   if (!(gapMs >= 0) || gapMs > GROUP_WINDOW_MS) return false;
-  return intersects(padRect(group.box, GROUP_REACH_PX), stroke.box);
+  if (!intersects(padRect(group.box, GROUP_REACH_PX), stroke.box)) return false;
+  // A pending pointer press only has a box. Once the stroke is complete, two
+  // enclosures are distinct targets even if the second started near the first.
+  return !stroke.points || group.strokes.length !== 1 ||
+    !enclosureOutline(group.strokes[0].points) || !enclosureOutline(stroke.points);
 }
 
 export function addStrokeToGroup(group, stroke) {
@@ -96,10 +100,11 @@ export function classifyStrokes(strokes) {
     const [tip] = strokes[0].points;
     return { gesture: 'point', tip: { x: tip.x, y: tip.y } };
   }
-  const paths = strokes.map(stroke => simplifyStroke(stroke.points));
-  if (paths.length === 1 && encloses(sampleStroke(paths[0], 48))) {
-    return { gesture: 'circle', outline: sampleStroke(strokes[0].points, 64) };
+  if (strokes.length === 1) {
+    const outline = enclosureOutline(strokes[0].points);
+    if (outline) return { gesture: 'circle', outline };
   }
+  const paths = strokes.map(stroke => simplifyStroke(stroke.points));
   const arrow = paths.length === 1 ? singleArrow(paths[0]) : groupedArrow(paths);
   if (arrow) return { gesture: 'arrow', tip: arrow.tip, tail: arrow.tail };
   return { gesture: isStrike(paths) ? 'strike' : 'stroke' };
@@ -140,10 +145,14 @@ function sampleStroke(points, count) {
 
 // Small moves perpendicular to a segment mostly measure finger jitter. Keep
 // the original vertices that break away so the tip and the head survive.
-function simplifyStroke(points) {
+const STROKE_JITTER_RATIO = 0.031;
+
+function simplifyStroke(points, tolerance) {
   if (points.length < 3) return points;
-  const box = boundsOf(points);
-  const tolerance = Math.max(1.2, 0.031 * Math.max(box.width, box.height));
+  if (tolerance === undefined) {
+    const box = boundsOf(points);
+    tolerance = Math.max(1.2, STROKE_JITTER_RATIO * Math.max(box.width, box.height));
+  }
   const kept = [points[0]];
   function split(first, last) {
     const a = points[first], b = points[last];
@@ -170,21 +179,69 @@ function simplifyStroke(points) {
   return kept;
 }
 
+// A quarter-turn gap on a circle takes about 30% of the remaining ink
+// to close. A long gap in screen pixels needs a stronger fit in the
+// normalized box, as when it crosses the long axis of a narrow enclosure.
+const MAX_LOOP_GAP_TO_INK = 0.38;
+const LONG_SCREEN_GAP_TO_INK = 0.42;
+const MAX_NORMALIZED_LONG_GAP_TO_INK = 0.275;
+// Signed area cancels retraces and figure eights. Comparing it with ink
+// length also discounts the alternating backtracking of a scrub.
+const MIN_LOOP_AREA_PER_INK = 0.133;
+const OPEN_LOOP_AREA_PER_INK = 0.175;
+const NEARLY_CLOSED_GAP_TO_INK = 0.23;
+const MAX_WEAK_LOOP_GAP_TO_INK = 0.36;
+const MAX_WEAK_NORMALIZED_GAP_TO_INK = 0.22;
+const MIN_LOOP_AREA_SHARE = 0.46;
+const MIN_LOOP_THICKNESS_PX = 5;
+const MIN_LOOP_ASPECT = 0.055;
+
+function enclosureOutline(points) {
+  const outline = sampleStroke(points, 64);
+  return encloses(outline) ? outline : null;
+}
+
 function encloses(points) {
   if (points.length < 3) return false;
-  const start = points[0];
-  const gap = distance(start, points.at(-1));
-  const length = strokeLength(points);
-  if (gap > 0.36 * length) return false;
-
-  // Close the gap for the area measurement. A loop can have a hook or an
-  // overshoot, but it encloses much more area per unit of ink than a reversal.
-  let doubleArea = 0;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1], b = points[i];
-    doubleArea += (a.x - start.x) * (b.y - start.y) - (a.y - start.y) * (b.x - start.x);
+  const center = points.reduce((sum, p) => ({ x: sum.x + p.x, y: sum.y + p.y }), { x: 0, y: 0 });
+  center.x /= points.length;
+  center.y /= points.length;
+  let xx = 0, xy = 0, yy = 0;
+  for (const p of points) {
+    const x = p.x - center.x, y = p.y - center.y;
+    xx += x * x;
+    xy += x * y;
+    yy += y * y;
   }
-  return Math.abs(doubleArea) > 0.054 * (length + gap) ** 2;
+  const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
+  const axis = { x: Math.cos(angle), y: Math.sin(angle) };
+  const normal = { x: -axis.y, y: axis.x };
+  const aligned = points.map(p => ({ x: along(p, center, axis), y: along(p, center, normal) }));
+  const { width, height } = boundsOf(aligned);
+  if (height < Math.max(MIN_LOOP_THICKNESS_PX, width * MIN_LOOP_ASPECT)) return false;
+
+  // Measure in a unit box so a ring around a short row is judged like a round
+  // one. Simplify after scaling to discount jitter without erasing its thin side.
+  const unit = aligned.map(p => ({ x: p.x / width, y: p.y / height }));
+  const path = simplifyStroke(unit, STROKE_JITTER_RATIO);
+  const gap = distance(path[0], path.at(-1));
+  const length = strokeLength(path);
+  const unscaledGap = distance(points[0], points.at(-1)) / strokeLength(points);
+  const normalizedGap = gap / length;
+  if (normalizedGap > MAX_LOOP_GAP_TO_INK ||
+      (unscaledGap > LONG_SCREEN_GAP_TO_INK && normalizedGap > MAX_NORMALIZED_LONG_GAP_TO_INK)) return false;
+  let doubleArea = 0;
+  for (let i = 0, j = path.length - 1; i < path.length; j = i++) {
+    doubleArea += path[j].x * path[i].y - path[j].y * path[i].x;
+  }
+  const area = Math.abs(doubleArea) / 2;
+  if (area < MIN_LOOP_AREA_SHARE) return false;
+  const areaPerInk = area / (length + gap);
+  // Weaker area evidence needs closer ends to distinguish a ring from a
+  // curved arrow with a continuous V head.
+  const endsAreClose = unscaledGap <= NEARLY_CLOSED_GAP_TO_INK ||
+    (normalizedGap <= MAX_WEAK_NORMALIZED_GAP_TO_INK && unscaledGap <= MAX_WEAK_LOOP_GAP_TO_INK);
+  return areaPerInk >= OPEN_LOOP_AREA_PER_INK || (areaPerInk >= MIN_LOOP_AREA_PER_INK && endsAreClose);
 }
 
 function along(point, origin, axis) {
@@ -216,6 +273,15 @@ function singleArrow(points) {
   return (backward?.quality || 0) > (forward?.quality || 0) ? backward : forward;
 }
 
+// Measure the initial turn across roughly one tenth of the shaft. The barb
+// should reverse along the shaft immediately and stay near its tip.
+const BARB_LOOKAHEAD = 0.095;
+const MIN_BARB_REVERSE = 0.17;
+const MAX_HEAD_REACH_BACK = 0.60;
+const MIN_BARB_SIDE_REACH = 0.032;
+// A continuous V may trace one barb out and back before drawing the other.
+const MAX_CONTINUOUS_HEAD_INK = 1.9;
+
 function arrowInOrder(points) {
   const tail = points[0];
   const lengths = arcLengths(points);
@@ -226,20 +292,23 @@ function arrowInOrder(points) {
     const tip = points[i];
     const shaft = lengths[i], head = total - shaft;
     const chord = distance(tail, tip);
-    if (chord < 10 || head < 0.09 * chord || head > 1.5 * chord) continue;
+    if (chord < 10 || head < 0.09 * chord || head > MAX_CONTINUOUS_HEAD_INK * chord) continue;
 
     const axis = axisFrom(tail, tip, chord);
     if (!shaftFollowsAxis(points, i, tail, axis, chord)) continue;
     const projections = points.slice(i).map(point => along(point, tip, axis));
-    if (Math.max(...projections) > 0.045 * chord || Math.min(...projections) > -0.08 * chord) continue;
+    const back = Math.min(...projections);
+    if (Math.max(...projections) > 0.045 * chord || back > -0.08 * chord || back < -MAX_HEAD_REACH_BACK * chord) continue;
+    const normal = { x: -axis.y, y: axis.x };
+    if (!points.slice(i + 1).some(point => Math.abs(along(point, tip, normal)) > MIN_BARB_SIDE_REACH * chord)) continue;
     // A barb immediately moves back along the shaft axis. A smooth bend only
     // turns back later, and a zigzag's earlier reversals use up too much ink.
-    const at = shaft + Math.min(head, 0.095 * chord);
+    const at = shaft + Math.min(head, BARB_LOOKAHEAD * chord);
     next = Math.max(next, i + 1);
     while (next < points.length - 1 && lengths[next] < at) next++;
     const barb = atLength(points, lengths, next, at);
     const reverse = -along(barb, tip, axis) / (at - shaft);
-    if (reverse < 0.17) continue;
+    if (reverse < MIN_BARB_REVERSE) continue;
     const quality = chord / shaft + reverse;
     if (!best || quality > best.quality) best = { tip, tail, quality };
   }
@@ -247,24 +316,30 @@ function arrowInOrder(points) {
 }
 
 function groupedArrow(paths) {
-  const [shaft, ...heads] = paths
-    .map(points => ({ points, length: strokeLength(points) }))
-    .sort((a, b) => b.length - a.length);
-  const ends = [shaft.points[0], shaft.points.at(-1)];
-  const chord = distance(...ends);
-  if (chord < 10) return null;
-  for (const tip of ends) {
-    const tail = tip === ends[0] ? ends[1] : ends[0];
-    const axis = axisFrom(tail, tip, chord);
-    const points = tip === ends[0] ? [...shaft.points].reverse() : shaft.points;
-    if (!shaftFollowsAxis(points, points.length - 1, tail, axis, chord)) continue;
-    if (heads.every(head => isArrowHead(head, tip, axis, chord))) return { tip, tail };
+  const strokes = paths.map(points => ({ points, length: strokeLength(points) }))
+    .sort((a, b) => distance(b.points[0], b.points.at(-1)) - distance(a.points[0], a.points.at(-1)));
+  for (const shaft of strokes) {
+    const ends = [shaft.points[0], shaft.points.at(-1)];
+    const chord = distance(...ends);
+    if (chord < 10) continue;
+    for (const tip of ends) {
+      const tail = tip === ends[0] ? ends[1] : ends[0];
+      const axis = axisFrom(tail, tip, chord);
+      const points = tip === ends[0] ? [...shaft.points].reverse() : shaft.points;
+      if (!shaftFollowsAxis(points, points.length - 1, tail, axis, chord)) continue;
+      if (strokes.every(head => head === shaft || isArrowHead(head, tip, axis, chord))) return { tip, tail };
+    }
   }
   return null;
 }
 
+// A broad V can use more ink than the shaft. Limit both its total ink and how
+// far it reaches behind the tip so crossing lines do not become arrowheads.
+const MAX_GROUPED_HEAD_INK = 1.32;
+const MAX_HEAD_TIP_GAP = 0.17;
+
 function isArrowHead(head, tip, axis, chord) {
-  if (head.length > 1.03 * chord) return false;
+  if (head.length > MAX_GROUPED_HEAD_INK * chord) return false;
   let near = Infinity, front = -Infinity, back = Infinity;
   for (const point of sampleStroke(head.points, 16)) {
     near = Math.min(near, distance(tip, point));
@@ -272,8 +347,8 @@ function isArrowHead(head, tip, axis, chord) {
     front = Math.max(front, projection);
     back = Math.min(back, projection);
   }
-  return near <= Math.max(2, 0.17 * chord) && front < 0.16 * chord &&
-    back > -0.58 * chord && back < -0.065 * chord && head.length > 0.06 * chord;
+  return near <= Math.max(2, MAX_HEAD_TIP_GAP * chord) && front < 0.16 * chord &&
+    back > -MAX_HEAD_REACH_BACK * chord && back < -0.065 * chord && head.length > 0.06 * chord;
 }
 
 function isStrike(paths) {
