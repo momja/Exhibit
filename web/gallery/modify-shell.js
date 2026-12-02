@@ -123,6 +123,7 @@ export function modifyEntryURL(location, entry) {
 
 export function connectModifyShell({ root, services: initialServices = null }) {
   let services = initialServices || {};
+  let history = null;
   const state = { intent: 'use', surface: 'artifact', run: 'idle', pen: 'off' };
 
   const listeners = [];
@@ -1032,6 +1033,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     state.pen = 'off';
     syncPenPressed();
     if (state.surface === 'conversation') {
+      leaveHistory();
       state.surface = 'artifact';
       forcedByAgent = false;
       forcedReturnFocus = null;
@@ -1095,8 +1097,16 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     target?.scrollIntoView?.({ block: 'start' });
   }
 
+  // Reading History is somewhere inside the conversation, not a place the page
+  // stays: leaving the panel leaves it too, or the pill's Send and the draft it
+  // holds inert would still be inert out on the artifact.
+  function leaveHistory() {
+    history?.showCurrent?.();
+  }
+
   function closeConversation({ restoreFocus = true } = {}) {
     if (state.surface !== 'conversation') return;
+    leaveHistory();
     state.surface = 'artifact';
     forcedByAgent = false;
     applyState();
@@ -1861,6 +1871,11 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   scoreboard();
 
   const shell = {
+    // History arrives last, wanting the shell to open the panel for it.
+    attachHistory(next) {
+      history = next || null;
+      return shell;
+    },
     // The four modules arrive after this shell, because each wants a callback
     // that points back at it (modify-services.js is what wires them).
     attachServices(next) {

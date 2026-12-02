@@ -1383,3 +1383,16 @@ test('following the keyboard: a new question takes over, a closing one lets go, 
   assert.equal(brought, quiet, 'a desktop that never resized is not pulled back');
   assert.equal(resize.length, 0);
 });
+
+test('leaving the conversation while History is open goes back to the current one', async () => {
+  const page = await loadShell();
+  const calls = [];
+  page.shell.attachHistory({ showCurrent: () => calls.push('current') });
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-grabber').fire('click');
+  await page.byId('modify-float').fire('click');
+  assert.equal(calls.length, 1, 'back to the artifact');
+  await page.byId('modify-grabber').fire('click');
+  await page.byId('modify-conversation-close').fire('click');
+  assert.equal(calls.length, 2, 'and out of Modify');
+});

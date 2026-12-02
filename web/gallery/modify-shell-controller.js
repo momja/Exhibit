@@ -46,6 +46,7 @@ export default class extends Controller {
       session: this.services.session
     });
     this.services.attachHistory(this.history);
+    this.shell.attachHistory(this.history);
     this.enterFromLocation();
   }
 
