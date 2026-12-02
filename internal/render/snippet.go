@@ -409,6 +409,11 @@ const modifyCaptureTemplate = `
     return width > 0 && height > 0 ? { x: x, y: y, width: width, height: height } : null;
   }
 
+  function boxContains(outer, inner) {
+    return inner.x >= outer.x && inner.y >= outer.y &&
+      inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+  }
+
   function outlineBounds(polygon) {
     var xs = polygon.map(function(p) { return p.x; });
     var ys = polygon.map(function(p) { return p.y; });
@@ -424,14 +429,23 @@ const modifyCaptureTemplate = `
   var LASSO_MIN_COVERAGE = 0.60;
   var LASSO_SMALL_TARGET_PX = 28;
   var LASSO_SMALL_MIN_COVERAGE = 0.54;
-  // Allow thin corner slivers left by an oval or lost to the sampling grid.
-  var LASSO_NEARLY_WHOLE = 0.98;
-  // An ellipse may clip a wide row's corners and still mostly be about the row.
-  // In that case, require the row to fill half the ring and add meaningful area.
-  var LASSO_TIGHT_RING_SHARE = 0.50;
-  var LASSO_MIN_CONTAINER_GROWTH = 1.20;
-  // A word-sized ring may overhang the top and bottom of a line box.
-  var LASSO_FALLBACK_RING_SHARE = 0.75;
+  // An oval can leave off the corners of a whole row, card or grid.
+  var LASSO_CONTAINER_COVERAGE = 0.80;
+  var LASSO_CORNER_START = 0.125;
+  var LASSO_CORNER_RADIUS_SQUARED = 0.85;
+  var MAX_LASSO_CHILD_CHECKS = 384;
+  // A word-sized ring can overhang a line box. Ignore incidental touches,
+  // such as a line barely crossing its edge.
+  var LASSO_FALLBACK_PROBE_SHARE = 0.25;
+  // Root boxes can start below collapsed margins or small sticky headers.
+  var LASSO_VIEWPORT_SIZE = 0.90;
+  var LASSO_VIEWPORT_MIN_FALLBACK_COVERAGE = 0.10;
+
+  function lassoThreshold(rect, polygon) {
+    var small = Math.max(rect.width, rect.height) <= LASSO_SMALL_TARGET_PX &&
+      insideOutline(rect.x + rect.width / 2, rect.y + rect.height / 2, polygon);
+    return small ? LASSO_SMALL_MIN_COVERAGE : LASSO_MIN_COVERAGE;
+  }
 
   function lassoCandidates(counts) {
     var ancestorVotes = new Map();
@@ -474,33 +488,33 @@ const modifyCaptureTemplate = `
       }
     }
     if (!counts.size) return [];
-    var ringArea = areaOf(bounds) * insideCount / (LASSO_PROBE_STEPS * LASSO_PROBE_STEPS);
-    var hits = [], fallback = null;
+    var hits = [], probeHits = [], containingHits = [];
     lassoCandidates(counts).forEach(function(count, node) {
       var visible = clipRect(node.getBoundingClientRect());
       if (!visible) return;
       var area = areaOf(visible);
       var overlap = intersectBoxes(bounds, visible);
       if (!overlap) return;
-      var containsWidth = visible.x <= bounds.x && visible.x + visible.width >= bounds.x + bounds.width;
-      var containsHeight = visible.y <= bounds.y && visible.y + visible.height >= bounds.y + bounds.height;
-      var mayContainRing = (containsWidth || containsHeight) && areaOf(overlap) >= ringArea * LASSO_FALLBACK_RING_SHARE;
-      var small = Math.max(visible.width, visible.height) <= LASSO_SMALL_TARGET_PX &&
-        insideOutline(visible.x + visible.width / 2, visible.y + visible.height / 2, polygon);
-      var threshold = small ? LASSO_SMALL_MIN_COVERAGE : LASSO_MIN_COVERAGE;
-      if (!mayContainRing && areaOf(overlap) / area < threshold) return;
-      var filled = outlineAreaInBox(overlap, polygon);
-      var hit = { node: node, count: count, rect: visible, area: area, coverage: filled / area };
-      if (hit.coverage >= threshold) hits.push(hit);
-      else if (mayContainRing && ((containsWidth && containsHeight) || filled >= ringArea * LASSO_FALLBACK_RING_SHARE)) {
-        // Keep the ring as the region and the deepest enclosing element as
-        // context, with the fraction the ring actually covers.
-        if (!fallback || fallback.node.contains(node) ||
-            (!node.contains(fallback.node) && area < fallback.area)) fallback = hit;
+      var containsRing = boxContains(visible, bounds);
+      var enoughProbes = count >= LASSO_FALLBACK_PROBE_SHARE * insideCount;
+      var threshold = lassoThreshold(visible, polygon);
+      if (!containsRing && !enoughProbes && areaOf(overlap) < threshold * area) return;
+      var fraction = outlineAreaInBox(overlap, polygon) / area;
+      var hit = { node: node, count: count, rect: visible, area: area, coverage: fraction };
+      if (fraction >= threshold) {
+        hits.push(hit);
+        return;
       }
+      // Blank space in an app root is useful as a region without a page picture.
+      if (fraction < LASSO_VIEWPORT_MIN_FALLBACK_COVERAGE &&
+          visible.width >= LASSO_VIEWPORT_SIZE * window.innerWidth &&
+          visible.height >= LASSO_VIEWPORT_SIZE * window.innerHeight) return;
+      if (enoughProbes) probeHits.push(hit);
+      if (containsRing) containingHits.push(hit);
     });
-    if (hits.length) return rankLassoHits(hits, ringArea);
-    return fallback ? [fallback] : [];
+    if (hits.length) return rankLassoHits(hits, bounds, polygon);
+    if (probeHits.length) return rankHits(probeHits);
+    return rankHits(containingHits).slice(0, 1);
   }
 
   // Sample the overlap so a small ring inside a large canvas still measures
@@ -517,19 +531,50 @@ const modifyCaptureTemplate = `
     return areaOf(rect) * inside / (LASSO_COVERAGE_STEPS * LASSO_COVERAGE_STEPS);
   }
 
-  function rankLassoHits(hits, ringArea) {
+  function isLassoCornerClip(child, container, bounds, polygon) {
+    var midX = container.x + container.width / 2;
+    var midY = container.y + container.height / 2;
+    var x = child.x + child.width / 2;
+    var y = child.y + child.height / 2;
+    // An oval can miss a corner even when it spans both sides. A deep notch
+    // inside an oval with the same bounds still counts as an omitted child.
+    var dx = (2 * (x - bounds.x) / bounds.width) - 1;
+    var dy = (2 * (y - bounds.y) / bounds.height) - 1;
+    return Math.abs(x - midX) > LASSO_CORNER_START * container.width &&
+      Math.abs(y - midY) > LASSO_CORNER_START * container.height &&
+      dx * dx + dy * dy >= LASSO_CORNER_RADIUS_SQUARED &&
+      insideOutline(x, midY, polygon) && insideOutline(midX, y, polygon);
+  }
+
+  function rankLassoHits(hits, bounds, polygon) {
+    var enclosed = new Set(hits.map(function(hit) { return hit.node; }));
+    var childChecks = 0;
     var selected = hits.filter(function(hit) {
       var descendants = hits.filter(function(other) { return other !== hit && hit.node.contains(other.node); });
       if (!descendants.length) return true;
       // Avoid subsuming a hit on a descendant that visually overflows its box.
-      if (!descendants.every(function(other) {
-        var r = hit.rect, d = other.rect;
-        return d.x >= r.x && d.y >= r.y && d.x + d.width <= r.x + r.width && d.y + d.height <= r.y + r.height;
-      })) return false;
-      if (hit.coverage >= LASSO_NEARLY_WHOLE || /^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(hit.node.tagName)) return true;
-      return hit.coverage * hit.area >= LASSO_TIGHT_RING_SHARE * ringArea && descendants.every(function(other) {
-        return hit.area >= LASSO_MIN_CONTAINER_GROWTH * other.area;
-      });
+      if (!descendants.every(function(other) { return boxContains(hit.rect, other.rect); })) return false;
+      if (/^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(hit.node.tagName)) return true;
+      if (hit.coverage < LASSO_CONTAINER_COVERAGE) return false;
+
+      // Some excluded siblings never receive an in-ring probe. Check direct
+      // children as well, with a shared budget so dense artifacts stay bounded.
+      var children = hit.node.children;
+      for (var i = 0; children && i < children.length; i++) {
+        if (++childChecks > MAX_LASSO_CHILD_CHECKS) return false;
+        var child = children[i];
+        if (enclosed.has(child)) continue;
+        var rect = child.getBoundingClientRect();
+        var visible = clipRect(rect);
+        if (!visible || areaOf(visible) < areaOf(rect) / 2) continue;
+        if (isLassoCornerClip(visible, hit.rect, bounds, polygon)) continue;
+        var overlap = intersectBoxes(bounds, visible);
+        if (overlap && outlineAreaInBox(overlap, polygon) >= lassoThreshold(visible, polygon) * areaOf(visible)) continue;
+        var style = getComputedStyle(child);
+        if (style.visibility !== 'visible' || Number(style.opacity) === 0) continue;
+        return false;
+      }
+      return true;
     });
     return selected.filter(function(hit) {
       return !selected.some(function(other) { return other !== hit && other.node.contains(hit.node); });

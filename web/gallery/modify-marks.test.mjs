@@ -268,6 +268,18 @@ test('nearby rings drawn in quick succession send separate outline queries', asy
   assert.deepEqual(plain(marks.marks.getState().marks.map(mark => [mark.number, mark.gesture])), [[1, 'circle'], [2, 'circle']]);
 });
 
+test('a ring drawn next to a two-stroke arrow sends its own query', async () => {
+  const marks = await fixture();
+  const arrow = [[point(40, 200), point(160, 200)], [point(136, 182), point(160, 200), point(138, 218)]];
+  for (const stroke of arrow) await marks.draw(stroke.map(hostOf));
+  await marks.clock.advance(100);
+  await marks.draw(circlePoints(160, 175, 25).map(hostOf));
+  await marks.clock.advance(260);
+
+  assert.deepEqual(marks.captures().map(({ query }) => query.kind), ['point', 'region']);
+  assert.ok(marks.lastQuery().query.outline.length >= 3);
+});
+
 test('a long open ring keeps its end within the outline point budget', async () => {
   const marks = await fixture();
   const center = point(194, 390);

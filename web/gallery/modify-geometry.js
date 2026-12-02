@@ -77,10 +77,11 @@ export function joinsGroup(group, stroke, gapMs) {
   if (!group) return false;
   if (!(gapMs >= 0) || gapMs > GROUP_WINDOW_MS) return false;
   if (!intersects(padRect(group.box, GROUP_REACH_PX), stroke.box)) return false;
-  // A pending pointer press only has a box. Once the stroke is complete, two
-  // enclosures are distinct targets even if the second started near the first.
-  return !stroke.points || group.strokes.length !== 1 ||
-    !enclosureOutline(group.strokes[0].points) || !enclosureOutline(stroke.points);
+  // A pending pointer press only has a box. Once the ink is complete, a
+  // standalone enclosure gets its own target even beside a multi-stroke mark.
+  if (!stroke.points) return true;
+  if (enclosureOutline(stroke.points)) return false;
+  return group.strokes.length !== 1 || !enclosureOutline(group.strokes[0].points);
 }
 
 export function addStrokeToGroup(group, stroke) {
@@ -254,12 +255,17 @@ function axisFrom(tail, tip, chord) {
 
 // A curved shaft can bow out, but it still makes steady progress towards its
 // tip. A loop or an earlier barb doubles back along that same axis.
+const MIN_ARROW_SHAFT_PX = 10;
+const MAX_SHAFT_BACKTRACK = 0.13;
+const MAX_SHAFT_BOW = 0.34;
+
 function shaftFollowsAxis(points, end, tail, axis, chord) {
   let furthest = 0;
   const normal = { x: -axis.y, y: axis.x };
   for (let i = 1; i < end; i++) {
     const progress = along(points[i], tail, axis);
-    if (progress < furthest - 0.13 * chord || Math.abs(along(points[i], tail, normal)) > 0.34 * chord) return false;
+    if (progress < furthest - MAX_SHAFT_BACKTRACK * chord ||
+        Math.abs(along(points[i], tail, normal)) > MAX_SHAFT_BOW * chord) return false;
     furthest = Math.max(furthest, progress);
   }
   return true;
@@ -281,6 +287,11 @@ const MAX_HEAD_REACH_BACK = 0.60;
 const MIN_BARB_SIDE_REACH = 0.032;
 // A continuous V may trace one barb out and back before drawing the other.
 const MAX_CONTINUOUS_HEAD_INK = 1.9;
+const MIN_CONTINUOUS_HEAD_INK = 0.09;
+const MIN_CONTINUOUS_HEAD_REACH_BACK = 0.08;
+// In a continuous stroke the turn marks the tip. A separately drawn head can
+// land a little farther forward when the finger returns to the glass.
+const MAX_CONTINUOUS_HEAD_OVERSHOOT = 0.045;
 
 function arrowInOrder(points) {
   const tail = points[0];
@@ -292,13 +303,14 @@ function arrowInOrder(points) {
     const tip = points[i];
     const shaft = lengths[i], head = total - shaft;
     const chord = distance(tail, tip);
-    if (chord < 10 || head < 0.09 * chord || head > MAX_CONTINUOUS_HEAD_INK * chord) continue;
+    if (chord < MIN_ARROW_SHAFT_PX || head < MIN_CONTINUOUS_HEAD_INK * chord || head > MAX_CONTINUOUS_HEAD_INK * chord) continue;
 
     const axis = axisFrom(tail, tip, chord);
     if (!shaftFollowsAxis(points, i, tail, axis, chord)) continue;
     const projections = points.slice(i).map(point => along(point, tip, axis));
     const back = Math.min(...projections);
-    if (Math.max(...projections) > 0.045 * chord || back > -0.08 * chord || back < -MAX_HEAD_REACH_BACK * chord) continue;
+    if (Math.max(...projections) > MAX_CONTINUOUS_HEAD_OVERSHOOT * chord ||
+        back > -MIN_CONTINUOUS_HEAD_REACH_BACK * chord || back < -MAX_HEAD_REACH_BACK * chord) continue;
     const normal = { x: -axis.y, y: axis.x };
     if (!points.slice(i + 1).some(point => Math.abs(along(point, tip, normal)) > MIN_BARB_SIDE_REACH * chord)) continue;
     // A barb immediately moves back along the shaft axis. A smooth bend only
@@ -321,7 +333,7 @@ function groupedArrow(paths) {
   for (const shaft of strokes) {
     const ends = [shaft.points[0], shaft.points.at(-1)];
     const chord = distance(...ends);
-    if (chord < 10) continue;
+    if (chord < MIN_ARROW_SHAFT_PX) continue;
     for (const tip of ends) {
       const tail = tip === ends[0] ? ends[1] : ends[0];
       const axis = axisFrom(tail, tip, chord);
@@ -337,18 +349,22 @@ function groupedArrow(paths) {
 // far it reaches behind the tip so crossing lines do not become arrowheads.
 const MAX_GROUPED_HEAD_INK = 1.32;
 const MAX_HEAD_TIP_GAP = 0.17;
+const MAX_GROUPED_HEAD_OVERSHOOT = 0.16;
+const MIN_GROUPED_HEAD_REACH_BACK = 0.065;
+const MIN_GROUPED_HEAD_INK = 0.06;
+const ARROW_HEAD_SAMPLES = 16;
 
 function isArrowHead(head, tip, axis, chord) {
   if (head.length > MAX_GROUPED_HEAD_INK * chord) return false;
   let near = Infinity, front = -Infinity, back = Infinity;
-  for (const point of sampleStroke(head.points, 16)) {
+  for (const point of sampleStroke(head.points, ARROW_HEAD_SAMPLES)) {
     near = Math.min(near, distance(tip, point));
     const projection = along(point, tip, axis);
     front = Math.max(front, projection);
     back = Math.min(back, projection);
   }
-  return near <= Math.max(2, MAX_HEAD_TIP_GAP * chord) && front < 0.16 * chord &&
-    back > -MAX_HEAD_REACH_BACK * chord && back < -0.065 * chord && head.length > 0.06 * chord;
+  return near <= Math.max(2, MAX_HEAD_TIP_GAP * chord) && front < MAX_GROUPED_HEAD_OVERSHOOT * chord &&
+    back > -MAX_HEAD_REACH_BACK * chord && back < -MIN_GROUPED_HEAD_REACH_BACK * chord && head.length > MIN_GROUPED_HEAD_INK * chord;
 }
 
 function isStrike(paths) {
@@ -360,20 +376,24 @@ function isStrike(paths) {
   return strokeLength(points) < 1.4 * chord && Math.min(box.width, box.height) < 0.28 * Math.max(box.width, box.height);
 }
 
+// Two straight-ish strokes must meet well away from their ends (a V or L)
+// and at a clear angle. The normalized determinant is the sine of that angle.
+const MAX_CROSS_INK_RATIO = 1.35;
+const MIN_CROSS_ANGLE_SINE = 0.35;
+const CROSS_END_MARGIN = 0.15;
+
 function crossed(a, b) {
-  // A cross has two straight-ish strokes that meet in their interiors. Its
-  // slope changes as the person rotates the mark, but its intersection stays.
   if (a.length < 2 || b.length < 2) return false;
   const da = { x: a.at(-1).x - a[0].x, y: a.at(-1).y - a[0].y };
   const db = { x: b.at(-1).x - b[0].x, y: b.at(-1).y - b[0].y };
   const lenA = Math.hypot(da.x, da.y), lenB = Math.hypot(db.x, db.y);
-  if (strokeLength(a) > 1.35 * lenA || strokeLength(b) > 1.35 * lenB) return false;
+  if (strokeLength(a) > MAX_CROSS_INK_RATIO * lenA || strokeLength(b) > MAX_CROSS_INK_RATIO * lenB) return false;
   const determinant = da.x * db.y - da.y * db.x;
-  if (Math.abs(determinant) <= 0.35 * lenA * lenB) return false;
+  if (Math.abs(determinant) <= MIN_CROSS_ANGLE_SINE * lenA * lenB) return false;
   const dx = b[0].x - a[0].x, dy = b[0].y - a[0].y;
   const t = (dx * db.y - dy * db.x) / determinant;
   const u = (dx * da.y - dy * da.x) / determinant;
-  return t > 0.15 && t < 0.85 && u > 0.15 && u < 0.85;
+  return [t, u].every(progress => progress > CROSS_END_MARGIN && progress < 1 - CROSS_END_MARGIN);
 }
 
 // The probe grid a region capture uses: a bounded number of points spread inside

@@ -16,22 +16,23 @@ function box(x, y, width, height) {
   return { x, y, width, height, left: x, top: y, right: x + width, bottom: y + height };
 }
 
-function scene(populate) {
+function scene(populate, { width = 450, height = 400 } = {}) {
   const nodes = [];
   function element(id, rect, parentElement, tagName = 'DIV') {
     const node = {
-      id, nodeType: 1, tagName, parentElement, classList: [], textContent: id,
+      id, nodeType: 1, tagName, parentElement, children: [], classList: [], textContent: id,
       getBoundingClientRect: () => rect,
       contains(other) {
         for (; other; other = other.parentElement) if (other === node) return true;
         return false;
       },
     };
+    parentElement?.children.push(node);
     nodes.unshift(node);
     return node;
   }
-  const documentElement = element('root', box(0, 0, 450, 400));
-  const body = element('body', box(0, 0, 450, 400), documentElement);
+  const documentElement = element('root', box(0, 0, width, height));
+  const body = element('body', box(0, 0, width, height), documentElement);
   if (populate) populate((id, rect, parent = body, tag) => element(id, rect, parent, tag));
   else {
     const wrapper = element('wrapper', box(15, 12, 415, 300), body);
@@ -49,7 +50,7 @@ function scene(populate) {
     assert.equal(targetOrigin, origin);
     replies.push(JSON.parse(JSON.stringify(reply)));
   } };
-  const window = { parent, innerWidth: 450, innerHeight: 400, addEventListener: (_, handler) => handlers.push(handler) };
+  const window = { parent, innerWidth: width, innerHeight: height, addEventListener: (_, handler) => handlers.push(handler) };
   const document = {
     body, documentElement,
     createElement(tag) {
@@ -62,12 +63,14 @@ function scene(populate) {
     elementFromPoint(x, y) {
       hitTests++;
       return nodes.find(node => {
+        if (node.visibility === 'hidden') return false;
         const r = node.getBoundingClientRect();
         return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
       });
     },
   };
-  runInNewContext(script, { window, document, setTimeout, clearTimeout });
+  const getComputedStyle = node => ({ visibility: node.visibility ?? 'visible', opacity: '1' });
+  runInNewContext(script, { window, document, getComputedStyle, setTimeout, clearTimeout });
   return {
     get pictureSource() { return pictureSource; },
     capture(rect, outline, { from = parent, at = origin } = {}) {
@@ -133,7 +136,130 @@ function ellipse(x, y, rx, ry, turns = 1) {
   });
 }
 
-test('lasso falls back to the deepest containing element with actual outline coverage', () => {
+function captureEllipse(frame, x, y, rx, ry) {
+  return frame.capture(box(x - rx, y - ry, 2 * rx, 2 * ry), ellipse(x, y, rx, ry));
+}
+
+const partialWrappers = [
+  { count: 3, selected: 2, tag: 'ARTICLE', parent: box(20, 300, 360, 100),
+    child: i => box(28 + 118 * i, 308, 108, 84), ring: [141, 350, 132, 62] },
+  { count: 3, selected: 2, tag: 'LI', parent: box(20, 200, 360, 180),
+    child: i => box(20, 200 + 60 * i, 360, 60), ring: [200, 260, 195, 70] },
+  ...[[4, 3, 1.25], [5, 4, 1.1]].map(([count, selected, margin]) => {
+    const width = (352 - 6 * (count - 1)) / count;
+    const half = (width * selected + 6 * (selected - 1)) / 2;
+    return { count, selected, tag: 'BUTTON', parent: box(20, 300, 360, 60),
+      child: i => box(24 + i * (width + 6), 308, width, 44),
+      ring: [24 + half, 330, half * margin, 22 * margin * 1.15] };
+  }),
+];
+
+for (const { count, selected, tag, parent, child, ring } of partialWrappers) {
+  test('lasso names ' + selected + ' of ' + count + ' ' + tag + ' children inside a partial wrapper', () => {
+    const frame = scene(add => {
+      const wrapper = add('wrapper', parent);
+      for (let i = 0; i < count; i++) add('item-' + i, child(i), wrapper, tag);
+    }, { width: 400, height: 800 });
+    const expected = Array.from({ length: selected }, (_, i) => 'item-' + i);
+    assert.deepEqual(targets(captureEllipse(frame, ...ring)), expected);
+  });
+}
+
+test('lasso names the image or the whole figure according to whether the caption is enclosed', () => {
+  const frame = scene(add => {
+    const figure = add('figure', box(60, 200, 280, 260), undefined, 'FIGURE');
+    add('image', box(70, 210, 260, 170), figure, 'IMG');
+    add('caption', box(70, 392, 260, 56), figure, 'FIGCAPTION');
+  }, { width: 400, height: 800 });
+  assert.deepEqual(targets(captureEllipse(frame, 200, 295, 168, 112)), ['image']);
+  assert.deepEqual(targets(captureEllipse(frame, 200, 330, 200, 182)), ['figure']);
+});
+
+test('a nearly enclosed wrapper loses when a visible child is left out', () => {
+  const rowWith = omitted => scene(add => {
+    const row = add('row', box(20, 100, 360, 60));
+    add('chosen', box(27, 108, 260, 44), row, 'BUTTON');
+    if (omitted) add('omitted', box(340, 108, 32, 44), row, 'BUTTON').visibility = omitted;
+  });
+  const whole = captureEllipse(rowWith(false), 169, 130, 170, 96);
+  assert.deepEqual(targets(whole), ['row']);
+  assert.ok(whole.elements[0].coverage >= 0.8);
+  assert.deepEqual(targets(captureEllipse(rowWith('visible'), 169, 130, 170, 96)), ['chosen']);
+  assert.deepEqual(targets(captureEllipse(rowWith('hidden'), 169, 130, 170, 96)), ['row']);
+});
+
+test('a notch that leaves out a child near a corner keeps the wrapper from winning', () => {
+  const frame = scene(add => {
+    const wrapper = add('wrapper', box(40, 40, 320, 320));
+    add('chosen', box(60, 70, 160, 80), wrapper);
+    add('omitted', box(265, 260, 30, 30), wrapper);
+  });
+  const notch = polygon([40, 40], [360, 40], [360, 360], [305, 360], [305, 245],
+    [255, 245], [255, 360], [40, 360]);
+  assert.deepEqual(targets(frame.capture(box(40, 40, 320, 320), notch)), ['chosen']);
+});
+
+test('an ellipse around a dense grid can clip its corners and still name the grid', () => {
+  const frame = scene(add => {
+    const grid = add('grid', box(0, 0, 390, 780));
+    for (let row = 0; row < 20; row++) {
+      for (let column = 0; column < 14; column++) {
+        add('cell-' + row + '-' + column, box(5 + 27 * column, 5 + 38 * row, 26, 37), grid);
+      }
+    }
+  }, { width: 400, height: 800 });
+  const reply = captureEllipse(frame, 200, 390, 199, 389);
+  assert.deepEqual(targets(reply), ['grid']);
+  assert.ok(reply.elements[0].coverage >= 0.8 && reply.elements[0].coverage < 0.85);
+});
+
+test('a finger-sized ring names a thin line with or without a wrapper', () => {
+  for (const wrapped of [false, true]) {
+    for (const height of [20, 24, 28]) {
+      const frame = scene(add => {
+        const wrapper = wrapped ? add('main', box(0, 0, 450, 400), undefined, 'MAIN') : undefined;
+        add('line', box(16, 200, 368, height), wrapper, 'P');
+      });
+      for (const ry of [22, 28, 34]) {
+        const reply = captureEllipse(frame, 110, 200 + height / 2, 45, ry);
+        assert.deepEqual(targets(reply), ['line'], height + 'px line, ' + 2 * ry + 'px ring, wrapped=' + wrapped);
+        assert.ok(reply.elements[0].coverage < 0.3);
+      }
+    }
+  }
+});
+
+test('the lasso fallback can name both sections where the ring crosses a boundary', () => {
+  const frame = scene(add => {
+    const main = add('main', box(0, 0, 450, 400), undefined, 'MAIN');
+    add('top', box(0, 35, 450, 165), main, 'SECTION');
+    add('bottom', box(0, 200, 450, 165), main, 'SECTION');
+  });
+  assert.deepEqual(targets(captureEllipse(frame, 200, 200, 80, 70)), ['bottom', 'top']);
+});
+
+test('the lasso keeps the deepest containing element when probes are split among its children', () => {
+  const frame = scene(add => {
+    const wrapper = add('wrapper', box(20, 60, 410, 280));
+    const card = add('card', box(60, 100, 280, 220), wrapper, 'ARTICLE');
+    for (let i = 0; i < 14; i++) add('strip-' + i, box(60 + 20 * i, 100, 20, 220), card);
+  });
+  assert.deepEqual(targets(captureEllipse(frame, 200, 200, 80, 40)), ['card']);
+});
+
+test('a ring in blank space inside a viewport-sized app root stays region-only', () => {
+  for (const top of [0, 28]) {
+    const frame = scene(add => {
+      const root = add('app', box(0, top, 450, 400));
+      add('title', box(20, top + 20, 360, 40), root, 'H1');
+    });
+    const reply = captureEllipse(frame, 200, 230, 60, 50);
+    assert.deepEqual(targets(reply), []);
+    assert.ok(!reply.image);
+  }
+});
+
+test('lasso names a heading or chart under the ring with actual outline coverage', () => {
   const frame = scene(add => {
     const wrapper = add('article', box(5, 5, 440, 390));
     add('heading', box(16, 30, 368, 40), wrapper, 'H1');

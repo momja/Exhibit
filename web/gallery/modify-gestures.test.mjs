@@ -6,7 +6,7 @@ import { loadPageScript } from './testdom.mjs';
 const page = loadPageScript([]);
 const load = name => page.loadModule(fileURLToPath(new URL(name, import.meta.url)));
 const geometry = await load('./modify-geometry.js');
-const { retainPoint } = await load('./modify-marks.js');
+const { sampleStrokeMove, sampleStrokeEnd } = await load('./modify-marks.js');
 const TAU = 2 * Math.PI;
 const VARIANTS = {
   arrow: ['hook', 'continuous V', 'separate V', 'two barbs', 'wide V'],
@@ -16,11 +16,25 @@ const VARIANTS = {
   stroke: ['zigzag', 'wave', 'checkmark', 'L', 'plain line', 'scrub', 'scribble'],
 };
 
-// Held-out strokes use a different cadence, a later shaft bend, a different
-// rounded-rectangle exponent and wobble, and a narrower range of tap offsets.
+// Change the drawing space as well as the seed so the held-out split probes
+// different pen cadences, proportions and amounts of noise.
 const SPLITS = {
-  train: { seed: 0x85a31b27, cadence: 1, bend: 1, corner: [0.22, 0.42], harmonics: 5, tap: 1 },
-  'held-out': { seed: 0xe718ab43, cadence: 1.4, bend: 1.6, corner: [0.43, 0.65], harmonics: 3, tap: 0.6 },
+  train: {
+    seed: 0x85a31b27, cadence: 1, bend: 1, tap: 1,
+    scale: [16, 720], denseScale: [380, 800], jitter: [0.004, 0.038], maxJitter: 5,
+    aspect: [0.42, 1], flatAspect: [0.08, 0.4], corner: [0.22, 0.42], harmonics: 5,
+    sweep: [0.75, 1.02], overshoot: [1.02, 1.48], turns: [1.5, 2],
+    headBack: [0.12, 0.35], headSide: [0.08, 0.23], wideBack: [0.29, 0.41], wideSide: [0.33, 0.45],
+    waveCycles: 2, zigzagTeeth: 4, scrubRise: 0.035, scribblePhase: 0,
+  },
+  'held-out': {
+    seed: 0xe718ab43, cadence: 1.4, bend: 1.6, tap: 0.6,
+    scale: [20, 960], denseScale: [460, 980], jitter: [0.006, 0.042], maxJitter: 6,
+    aspect: [0.48, 1.16], flatAspect: [0.09, 0.32], corner: [0.43, 0.65], harmonics: 3,
+    sweep: [0.76, 1.04], overshoot: [1.08, 1.47], turns: [1.57, 2.13],
+    headBack: [0.15, 0.38], headSide: [0.10, 0.26], wideBack: [0.26, 0.43], wideSide: [0.35, 0.44],
+    waveCycles: 1.5, zigzagTeeth: 5, scrubRise: 0.046, scribblePhase: 0.34,
+  },
 };
 
 function random(seed) {
@@ -31,15 +45,9 @@ function random(seed) {
 }
 
 function retainStroke(points) {
-  const retained = { points: [points[0]], stride: 1 };
-  let last = points[0], sample = 0;
-  for (const point of points.slice(1, -1)) {
-    if (geometry.distance(point, last) < 2) continue;
-    last = point;
-    if (++sample % retained.stride === 0) retainPoint(retained, point);
-  }
-  const end = points.at(-1);
-  if (geometry.distance(end, retained.points.at(-1)) >= 2) retainPoint(retained, end);
+  const retained = { points: [points[0]], last: points[0], sample: 0, stride: 1 };
+  for (const point of points.slice(1, -1)) sampleStrokeMove(retained, point);
+  sampleStrokeEnd(retained, points.at(-1));
   return retained;
 }
 
@@ -50,10 +58,11 @@ function* corpus(profile, perVariant = 160) {
     for (const variant of variants) {
       for (let i = 0; i < perVariant; i++) {
         const dense = label !== 'point' && i % 4 === 0;
-        const scale = dense ? between(380, 800) : 16 * (720 / 16) ** roll();
+        const [minScale, maxScale] = profile.scale;
+        const scale = dense ? between(...profile.denseScale) : minScale * (maxScale / minScale) ** roll();
         const theta = between(0, TAU), phase = between(0, TAU);
         const offsetX = between(-10, 500), offsetY = between(-10, 800);
-        const noise = Math.min(5, scale * between(0.004, 0.038));
+        const noise = Math.min(profile.maxJitter, scale * between(...profile.jitter));
         const direction = roll() < 0.5 ? -1 : 1;
         const samples = (count, fn) => {
           const steps = Math.max(2, Math.round(count * profile.cadence * (dense ? 9 : 1)));
@@ -66,9 +75,10 @@ function* corpus(profile, perVariant = 160) {
         const path = (vertices, count) => vertices.slice(1).flatMap((end, j) => line(vertices[j], end, count).slice(j ? 1 : 0));
         let strokes, arrowTip, angle = theta;
         if (label === 'circle') {
-          const end = variant === 'multiple turns' ? between(1.5, 2)
-            : variant === 'overshoot' ? between(1.02, 1.48) : between(0.75, 1.02);
-          const aspect = variant === 'flat loop' ? between(0.08, 0.4) : between(0.42, 1);
+          const sweep = variant === 'multiple turns' ? profile.turns
+            : variant === 'overshoot' ? profile.overshoot : profile.sweep;
+          const end = between(...sweep);
+          const aspect = between(...(variant === 'flat loop' ? profile.flatAspect : profile.aspect));
           const power = variant === 'rounded rectangle' ? between(...profile.corner) : 1;
           const wobble = between(0, 0.09);
           const ring = samples(85, t => {
@@ -88,8 +98,8 @@ function* corpus(profile, perVariant = 160) {
           const curve = between(-0.26, 0.26);
           const shaft = samples(50, t => [t, curve * Math.sin(Math.PI * t ** profile.bend)]);
           const tip = [1, 0];
-          const back = () => variant === 'wide V' ? between(0.29, 0.41) : between(0.12, 0.35);
-          const side = () => variant === 'wide V' ? between(0.33, 0.45) : between(0.08, 0.23);
+          const back = () => between(...(variant === 'wide V' ? profile.wideBack : profile.headBack));
+          const side = () => between(...(variant === 'wide V' ? profile.wideSide : profile.headSide));
           const upper = [1 - back(), -side()], lower = [1 - back(), side()];
           if (variant === 'hook' || variant === 'continuous V') {
             const head = variant === 'hook' ? [tip, upper] : [tip, upper, tip, lower];
@@ -120,12 +130,17 @@ function* corpus(profile, perVariant = 160) {
           strokes = [path([[0, 0], [0, 0.7], [between(0.6, 0.8), 0.7]])];
         } else if (variant === 'scrub') {
           const reach = between(0.87, 1);
-          strokes = [path([[0, 0], [1, 0], [1 - reach, 0.035], [reach, 0.07], [0, 0.105]])];
+          const rise = profile.scrubRise;
+          strokes = [path([[0, 0], [1, 0], [1 - reach, rise], [reach, 2 * rise], [0, 3 * rise]])];
         } else if (variant === 'scribble') {
-          strokes = [samples(70, t => [0.49 * Math.sin(TAU * t), 0.31 * Math.sin(2 * TAU * t)])];
+          strokes = [samples(70, t => [0.49 * Math.sin(TAU * t), 0.31 * Math.sin(2 * TAU * t + profile.scribblePhase)])];
         } else {
-          strokes = [samples(50, t => [t, 0.24 * (variant === 'wave'
-            ? Math.sin(2 * TAU * t) : 2 * Math.abs(4 * t - Math.round(4 * t)) - 0.5)])];
+          strokes = [samples(50, t => {
+            const tooth = profile.zigzagTeeth * t;
+            const y = variant === 'wave' ? Math.sin(profile.waveCycles * TAU * t)
+              : 2 * Math.abs(tooth - Math.round(tooth)) - 0.5;
+            return [t, 0.24 * y];
+          })];
         }
         const transform = ([x, y]) => ({
           x: offsetX + scale * (Math.cos(angle) * x - Math.sin(angle) * y),
@@ -141,7 +156,7 @@ function* corpus(profile, perVariant = 160) {
               y: point.y + jitter * (0.6 * Math.cos(j / 7 + phase) + between(-0.4, 0.4)),
             };
           });
-          const retained = dense ? retainStroke(points) : { points, stride: 1 };
+          const retained = retainStroke(points);
           thinned ||= retained.stride > 1;
           return geometry.strokeOf(retained.points);
         });
@@ -173,8 +188,10 @@ for (const [split, profile] of Object.entries(SPLITS)) {
     for (const [label, { passed, total, mistakes }] of [...classes, ...variants]) {
       t.diagnostic(`${label}: ${passed}/${total} (${(100 * passed / total).toFixed(2)}%) ${JSON.stringify(mistakes)}`);
     }
-    for (const [label, { passed, total }] of classes) {
-      assert.ok(passed / total >= 0.97, `${label} accuracy was ${passed}/${total}`);
+    for (const [group, minimum] of [[classes, 0.97], [variants, 0.93]]) {
+      for (const [label, { passed, total }] of group) {
+        assert.ok(passed / total >= minimum, `${label} accuracy was ${passed}/${total}, need ${minimum * 100}%`);
+      }
     }
   });
 }

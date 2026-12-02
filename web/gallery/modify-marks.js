@@ -26,7 +26,7 @@
  */
 import {
   GROUP_WINDOW_MS, MAX_STROKE_POINTS, QUERY_TIMEOUT_MS, TAP_SLOP_PX,
-  addStrokeToGroup, boundsOf, classifyStrokes, frameToHostPoint, hostToFramePoint,
+  addStrokeToGroup, boundsOf, classifyStrokes, distance, frameToHostPoint, hostToFramePoint,
   joinsGroup, padRect, sampleRegionPoints, strokeOf, viewportOf, clampRectToViewport
 } from './modify-geometry.js';
 
@@ -50,7 +50,10 @@ const MOUSE_SLOP_PX = 4;
 // How long a chip's outline stays on its own before the whole set comes back.
 const HIGHLIGHT_MS = 1200;
 
-export function retainPoint(stroke, point) {
+// Discard sub-pixel noise and avoid filling the history on slow movement.
+const STROKE_POINT_SPACING_PX = 2;
+
+function retainPoint(stroke, point) {
   // Thin the whole history evenly so the end of a slow ring or arrow still
   // makes it into a stroke after the point budget fills.
   if (stroke.points.length >= MAX_STROKE_POINTS) {
@@ -58,6 +61,17 @@ export function retainPoint(stroke, point) {
     stroke.stride *= 2;
   }
   stroke.points.push(point);
+}
+
+export function sampleStrokeMove(stroke, point) {
+  if (distance(point, stroke.last) < STROKE_POINT_SPACING_PX) return false;
+  stroke.last = point;
+  if (++stroke.sample % stroke.stride === 0) retainPoint(stroke, point);
+  return true;
+}
+
+export function sampleStrokeEnd(stroke, point) {
+  if (distance(point, stroke.points.at(-1)) >= STROKE_POINT_SPACING_PX) retainPoint(stroke, point);
 }
 
 export function connectModifyMarks({ root, frame, onChange }) {
@@ -362,11 +376,8 @@ export function connectModifyMarks({ root, frame, onChange }) {
     if (!gesture || event.pointerId !== gesture.pointerId) return;
     const viewport = gesture.viewport;
     const point = hostToFramePoint(pointerPoint(event), viewport);
-    if (Math.hypot(point.x - gesture.last.x, point.y - gesture.last.y) < 2) return;
-    if (!gesture.moved && Math.hypot(point.x - gesture.start.x, point.y - gesture.start.y) > gesture.slop) gesture.moved = true;
-    gesture.last = point;
-    gesture.sample++;
-    if (gesture.sample % gesture.stride === 0) retainPoint(gesture, point);
+    if (!sampleStrokeMove(gesture, point)) return;
+    if (!gesture.moved && distance(point, gesture.start) > gesture.slop) gesture.moved = true;
     updatePreview();
   }
 
@@ -378,15 +389,14 @@ export function connectModifyMarks({ root, frame, onChange }) {
     // A fast stroke can deliver its whole travel in the release, so the release
     // is the last chance to notice that this was a stroke and not a tap.
     const end = hostToFramePoint(pointerPoint(event), finished.viewport);
-    if (Math.hypot(end.x - finished.start.x, end.y - finished.start.y) > finished.slop) finished.moved = true;
+    if (distance(end, finished.start) > finished.slop) finished.moved = true;
     if (!finished.moved) {
       if (group && finished.continuedGroup === group) resolveGroup();
       drawInk();
       startQuery([strokeOf(finished.points.slice(0, 1))], boundsOf(finished.points));
       return;
     }
-    const last = finished.points[finished.points.length - 1];
-    if (Math.hypot(end.x - last.x, end.y - last.y) >= 2) retainPoint(finished, end);
+    sampleStrokeEnd(finished, end);
     captureStroke(strokeOf(finished.points), finished.startedAt);
   }
 
