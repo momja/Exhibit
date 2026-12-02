@@ -18,7 +18,7 @@ import (
 // The script's trailing %s is the modify-mark bridge (Exh-64uv,
 // docs/designs/modify-mode.md §3, §5 B), present only where Modify can exist —
 // see snippetScript. It is a second, read-only branch beside the picker: the
-// owner's detail page sends a point or a box with a correlation id and hears
+// owner's detail page sends a point or a region with a correlation id and hears
 // back what is under it, so the host can turn a red mark into a description of
 // the artifact rather than a screenshot of it.
 const snippetTemplate = `<script>
@@ -219,10 +219,9 @@ const snippetTemplate = `<script>
 // it and keeps it on the mark; a picture that fails or does not fit costs the
 // reply its image, never its descriptors.
 //
-// It is read-only by construction. The host sends a viewport point or box and a
-// correlation id, and this document's own hit testing answers: it never clicks,
-// focuses, scrolls, types or runs an artifact handler, it reads no input value,
-// and it is idle until a query arrives. What leaves the frame is data the host
+// It is read-only by construction. The host sends viewport geometry and a
+// correlation id. This document's own hit testing answers without interacting
+// with the artifact or inspecting input values. It is idle until a query arrives. What leaves the frame is data the host
 // treats as untrusted — a reply can describe a mark and nothing else, so it
 // cannot open a question, start a session, change a URL or submit an edit.
 //
@@ -311,7 +310,7 @@ const modifyCaptureTemplate = `
   // A modify descriptor is the picker's descriptor bounded to those budgets,
   // plus the two things the host ranks a mark's targets by: the element's
   // viewport rect and how much of it the mark covers.
-  function modifyDescriptor(node, rect) {
+  function modifyDescriptor(node, rect, fraction) {
     var base = descriptorFor(node);
     var r = node.getBoundingClientRect();
     var classes = [];
@@ -324,7 +323,7 @@ const modifyCaptureTemplate = `
       text: base.text,
       outerHTML: base.outerHTML,
       rect: { x: r.left, y: r.top, width: r.width, height: r.height },
-      coverage: coverage(node, rect)
+      coverage: fraction === undefined ? coverage(node, rect) : Math.round(fraction * 100) / 100
     };
   }
 
@@ -373,6 +372,151 @@ const modifyCaptureTemplate = `
       }
     }
     return tally(counts);
+  }
+
+  function cleanOutline(points) {
+    if (!Array.isArray(points) || points.length < 3 || points.length > 64) return null;
+    var polygon = [];
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      if (!p || !boundedNumber(p.x, 100000) || !boundedNumber(p.y, 100000)) return null;
+      polygon.push({ x: p.x, y: p.y });
+    }
+    return polygon;
+  }
+
+  // Even-odd fill closes an open stroke and tolerates a crossing at its seam.
+  function insideOutline(x, y, polygon) {
+    var inside = false;
+    for (var i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      var a = polygon[j], b = polygon[i];
+      if ((a.y > y) !== (b.y > y) && x < a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)) inside = !inside;
+    }
+    return inside;
+  }
+
+  function areaOf(rect) {
+    return rect.width * rect.height;
+  }
+
+  function intersectBoxes(a, b) {
+    var x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
+    var width = Math.min(a.x + a.width, b.x + b.width) - x;
+    var height = Math.min(a.y + a.height, b.y + b.height) - y;
+    return width > 0 && height > 0 ? { x: x, y: y, width: width, height: height } : null;
+  }
+
+  function outlineBounds(polygon) {
+    var xs = polygon.map(function(p) { return p.x; });
+    var ys = polygon.map(function(p) { return p.y; });
+    var x = Math.min.apply(null, xs), y = Math.min.apply(null, ys);
+    return { x: x, y: y, width: Math.max.apply(null, xs) - x, height: Math.max.apply(null, ys) - y };
+  }
+
+  var LASSO_PROBE_STEPS = 13;
+  var LASSO_COVERAGE_STEPS = 12;
+  var MAX_LASSO_CANDIDATES = 128;
+  var MAX_LASSO_ANCESTORS = 6;
+
+  // Probe density follows the drawn bounds, but the work never grows with the
+  // viewport or the artifact's DOM. The outline is intersected with the clipped
+  // query at sampling time so offscreen vertices keep their original edges.
+  function lassoHits(rect, polygon) {
+    var bounds = intersectBoxes(rect, outlineBounds(polygon));
+    if (!bounds) return [];
+    var counts = new Map(), insideCount = 0;
+    for (var row = 0; row < LASSO_PROBE_STEPS; row++) {
+      for (var column = 0; column < LASSO_PROBE_STEPS; column++) {
+        var x = bounds.x + bounds.width * (column + 0.5) / LASSO_PROBE_STEPS;
+        var y = bounds.y + bounds.height * (row + 0.5) / LASSO_PROBE_STEPS;
+        if (!insideOutline(x, y, polygon)) continue;
+        insideCount++;
+        var node = hitAt(x, y);
+        if (!node) continue;
+        if (counts.has(node) || counts.size < MAX_LASSO_CANDIDATES) {
+          counts.set(node, (counts.get(node) || 0) + 1);
+        }
+      }
+    }
+    var ringArea = areaOf(bounds) * insideCount / (LASSO_PROBE_STEPS * LASSO_PROBE_STEPS);
+    // Reserve the budget for visible hits first, then consider their containers
+    // even when a child covers every pixel the probes landed on.
+    Array.from(counts.keys()).forEach(function(node) {
+      var parent = node.parentElement;
+      for (var depth = 0; depth < MAX_LASSO_ANCESTORS && counts.size < MAX_LASSO_CANDIDATES && !isSurface(parent); depth++) {
+        if (!counts.has(parent)) counts.set(parent, 0);
+        parent = parent.parentElement;
+      }
+    });
+
+    var hits = [];
+    counts.forEach(function(count, node) {
+      var visible = clipRect(node.getBoundingClientRect());
+      if (!visible) return;
+      var area = areaOf(visible);
+      var overlap = intersectBoxes(bounds, visible);
+      var centerX = visible.x + visible.width / 2, centerY = visible.y + visible.height / 2;
+      // The center and a strict majority keep a clipped small control from
+      // disappearing without admitting elements that just touch the outline.
+      var small = Math.max(visible.width, visible.height) <= 28 && insideOutline(centerX, centerY, polygon);
+      var threshold = small ? 0.54 : 0.6;
+      if (!overlap || areaOf(overlap) / area < threshold) return;
+      var fraction = outlineCoverage(visible, bounds, polygon);
+      if (fraction < threshold) return;
+      hits.push({ node: node, count: count, area: area, coverage: fraction, ringShare: fraction * area / ringArea });
+    });
+    return rankLassoHits(hits);
+  }
+
+  function outlineCoverage(rect, bounds, polygon) {
+    var inside = 0;
+    for (var row = 0; row < LASSO_COVERAGE_STEPS; row++) {
+      for (var column = 0; column < LASSO_COVERAGE_STEPS; column++) {
+        var x = rect.x + rect.width * (column + 0.5) / LASSO_COVERAGE_STEPS;
+        var y = rect.y + rect.height * (row + 0.5) / LASSO_COVERAGE_STEPS;
+        if (x < bounds.x || x >= bounds.x + bounds.width || y < bounds.y || y >= bounds.y + bounds.height) continue;
+        if (insideOutline(x, y, polygon)) inside++;
+      }
+    }
+    return inside / (LASSO_COVERAGE_STEPS * LASSO_COVERAGE_STEPS);
+  }
+
+  function rankLassoHits(hits) {
+    // Several contained siblings can fill a lasso together even when each
+    // occupies only a portion of it, as with two cards and the gap between.
+    var siblingGroups = new Map();
+    hits.forEach(function(hit) {
+      if (hit.ringShare < 0.18) return;
+      var parent = hit.node.parentElement;
+      var group = siblingGroups.get(parent) || { count: 0, share: 0 };
+      group.count++;
+      group.share += hit.ringShare;
+      siblingGroups.set(parent, group);
+    });
+
+    // Prefer children unless a parent adds meaningful area and fits the
+    // lasso. Controls stand for their labels even inside a loose ring.
+    var containers = new Set();
+    var leaves = new Set();
+    hits.forEach(function(hit) {
+      var largestChild = 0;
+      hits.forEach(function(other) {
+        if (hit !== other && hit.node.contains(other.node)) largestChild = Math.max(largestChild, other.area);
+      });
+      var group = siblingGroups.get(hit.node.parentElement);
+      var fits = hit.ringShare >= 0.5 || (hit.ringShare >= 0.18 && group.count > 1 && group.share >= 0.4);
+      if (!largestChild) leaves.add(hit);
+      else if (/^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(hit.node.tagName) ||
+               (fits && hit.area >= 1.2 * largestChild)) containers.add(hit);
+    });
+    var enclosing = Array.from(containers);
+    return hits.filter(function(hit) {
+      return (leaves.has(hit) || containers.has(hit)) && !enclosing.some(function(other) {
+        return other !== hit && other.node.contains(hit.node);
+      });
+    }).sort(function(a, b) {
+      return b.coverage - a.coverage || b.count - a.count || a.area - b.area;
+    }).slice(0, MAX_ELEMENTS);
   }
 
   // An arrow stops short of what it means and a tap lands near the middle of a
@@ -601,13 +745,14 @@ const modifyCaptureTemplate = `
       var rect = cleanRect(query.rect);
       var clipped = rect ? clipRect(rect) : null;
       if (!clipped) return;
-      var hits = regionHits(clipped);
+      var polygon = cleanOutline(query.outline);
+      var hits = query.outline === undefined ? regionHits(clipped) : (polygon ? lassoHits(clipped, polygon) : []);
       var nodes = [];
       reply.rect = clipped;
       reply.elements = [];
       for (var i = 0; i < hits.length; i++) {
         nodes.push(hits[i].node);
-        reply.elements.push(modifyDescriptor(hits[i].node, clipped));
+        reply.elements.push(modifyDescriptor(hits[i].node, clipped, hits[i].coverage));
       }
       if (nodes.length) remember(requestId, nodes);
       // rankHits puts the thing the person marked first (a row over its list, a

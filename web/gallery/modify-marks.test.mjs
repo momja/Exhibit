@@ -33,18 +33,19 @@ const SCALE = STAGE.width / FRAME_LAYOUT.width;
 // determinism.
 function fakeClock() {
   const timers = new Map();
-  let nextId = 1;
+  let nextId = 1, now = 0;
   return {
+    now: () => now,
     setTimeout(fn, delay = 0) {
       const id = nextId++;
-      timers.set(id, { fn, due: delay });
+      timers.set(id, { fn, due: now + delay });
       return id;
     },
     clearTimeout(id) { timers.delete(id); },
     async advance(by) {
+      now += by;
       for (const [id, timer] of [...timers]) {
-        if (timer.due > by) continue;
-        timers.delete(id);
+        if (timer.due > now || !timers.delete(id)) continue;
         await timer.fn();
       }
     },
@@ -71,7 +72,8 @@ async function fixture({ visible = true, enabled = true } = {}) {
   const clock = fakeClock();
   const page = loadPageScript([], {
     setTimeout: clock.setTimeout,
-    clearTimeout: clock.clearTimeout
+    clearTimeout: clock.clearTimeout,
+    Date: { now: clock.now }
   });
   page.document.createElementNS = (namespace, tag) => inkNode(tag);
 
@@ -207,24 +209,57 @@ test('an arrow asks about its tip, not its box', async () => {
   assert.equal(query.query.kind, 'point');
   assert.equal(query.query.tip.x, 160);
   assert.equal(query.query.tip.y, 200);
+  assert.equal(query.query.outline, undefined);
 
   assert.equal(marks.captures().length, 1, 'both strokes are one mark, so only one query went out');
 });
 
+test('a slow arrow head can join a shaft when it starts within the grouping window', async () => {
+  const marks = await fixture();
+  await marks.draw([hostOf(point(40, 200)), hostOf(point(160, 200))]);
+  await marks.clock.advance(100);
+  const start = hostOf(point(136, 184)), tip = hostOf(point(160, 200)), end = hostOf(point(138, 217));
+  await marks.pointer('pointerdown', start.x, start.y);
+  await marks.clock.advance(300);
+  assert.equal(marks.captures().length, 0);
+  await marks.pointer('pointermove', tip.x, tip.y);
+  await marks.pointer('pointerup', end.x, end.y);
+  await marks.clock.advance(260);
+  assert.equal(marks.captures().length, 1);
+  assert.equal(marks.lastQuery().query.kind, 'point');
+  assert.deepEqual(plain(marks.lastQuery().query.tip), point(160, 200));
+});
+
 test('a circle asks about its region, clipped to the artifact viewport', async () => {
   const marks = await fixture();
-  // Centre left of the stage's right edge, radius 40, so the box reaches x=220
-  // and has to be clipped back to the 390 px document.
   await marks.draw(circlePoints(140, 160, 40).map(hostOf));
   await marks.clock.advance(260);
 
   const query = marks.lastQuery();
   assert.equal(query.query.kind, 'region');
+  assert.ok(query.query.outline.length >= 3 && query.query.outline.length <= 64);
+  assert.deepEqual(plain(query.query.outline[0]), point(180, 160));
   const rect = query.query.rect;
   assert.ok(rect.width > 60 && rect.height > 60, `expected the enclosure, got ${JSON.stringify(rect)}`);
   assert.equal(rect.x, 96);
   assert.equal(rect.y, 116);
   assert.ok(rect.x + rect.width <= FRAME_LAYOUT.width);
+});
+
+test('a long open ring keeps its end within the outline point budget', async () => {
+  const marks = await fixture();
+  const center = point(194, 390);
+  const ring = Array.from({ length: 225 }, (_, i) => {
+    const angle = 1.8 * Math.PI * i / 224;
+    return point(center.x + 162 * Math.cos(angle), center.y + 170 * Math.sin(angle));
+  });
+  await marks.draw(ring.map(hostOf));
+  await marks.clock.advance(260);
+
+  const { kind, outline } = marks.lastQuery().query;
+  assert.equal(kind, 'region');
+  assert.ok(outline.length <= 64);
+  assert.ok(marks.geometry.distance(outline.at(-1), ring.at(-1)) < 0.001);
 });
 
 test('no hit leaves a region-only mark', async () => {

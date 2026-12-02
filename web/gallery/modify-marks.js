@@ -145,6 +145,7 @@ export function connectModifyMarks({ root, frame, onChange }) {
     const query = verdict.gesture === 'point' || verdict.gesture === 'arrow'
       ? { kind: 'point', tip: { x: verdict.tip.x, y: verdict.tip.y }, rect }
       : { kind: 'region', rect };
+    if (verdict.outline) query.outline = verdict.outline;
     const requestId = freshRequestId();
     const timer = setTimeout(() => expireQuery(requestId), QUERY_TIMEOUT_MS);
     pending.set(requestId, { generation, gesture: verdict.gesture, strokes, rect, timer });
@@ -334,7 +335,16 @@ export function connectModifyMarks({ root, frame, onChange }) {
     }
     const viewport = measureViewport();
     const start = hostToFramePoint(pointerPoint(event), viewport);
-    gesture = { pointerId: event.pointerId, viewport, start, points: [start], moved: false, slop: event.pointerType === 'mouse' ? MOUSE_SLOP_PX : TAP_SLOP_PX };
+    const startedAt = Date.now();
+    const continuesGroup = group && joinsGroup(group, { box: boundsOf([start]) }, startedAt - group.endedAt);
+    // The pause is measured between strokes. Drawing the next barb can take
+    // longer than that pause without making it a separate mark.
+    if (continuesGroup) clearTimeout(group.timer);
+    gesture = {
+      pointerId: event.pointerId, viewport, start, last: start, points: [start], sample: 0, stride: 1,
+      startedAt, continuedGroup: continuesGroup ? group : null,
+      moved: false, slop: event.pointerType === 'mouse' ? MOUSE_SLOP_PX : TAP_SLOP_PX
+    };
     emit();
   }
 
@@ -342,12 +352,22 @@ export function connectModifyMarks({ root, frame, onChange }) {
     if (!gesture || event.pointerId !== gesture.pointerId) return;
     const viewport = gesture.viewport;
     const point = hostToFramePoint(pointerPoint(event), viewport);
-    const last = gesture.points[gesture.points.length - 1];
-    if (Math.hypot(point.x - last.x, point.y - last.y) < 2) return;
+    if (Math.hypot(point.x - gesture.last.x, point.y - gesture.last.y) < 2) return;
     if (!gesture.moved && Math.hypot(point.x - gesture.start.x, point.y - gesture.start.y) > gesture.slop) gesture.moved = true;
-    if (gesture.points.length >= MAX_STROKE_POINTS) return;
-    gesture.points.push(point);
+    gesture.last = point;
+    gesture.sample++;
+    if (gesture.sample % gesture.stride === 0) retainPoint(gesture, point);
     updatePreview();
+  }
+
+  function retainPoint(stroke, point) {
+    // Thin the whole history evenly so the end of a slow ring or arrow still
+    // makes it into a stroke after the point budget fills.
+    if (stroke.points.length >= MAX_STROKE_POINTS) {
+      stroke.points = stroke.points.filter((_, index) => index % 2 === 0);
+      stroke.stride *= 2;
+    }
+    stroke.points.push(point);
   }
 
   function onPointerUp(event) {
@@ -360,20 +380,26 @@ export function connectModifyMarks({ root, frame, onChange }) {
     const end = hostToFramePoint(pointerPoint(event), finished.viewport);
     if (Math.hypot(end.x - finished.start.x, end.y - finished.start.y) > finished.slop) finished.moved = true;
     if (!finished.moved) {
+      if (group && finished.continuedGroup === group) resolveGroup();
       drawInk();
       startQuery([strokeOf(finished.points.slice(0, 1))], boundsOf(finished.points));
       return;
     }
     const last = finished.points[finished.points.length - 1];
-    if (finished.points.length < MAX_STROKE_POINTS && Math.hypot(end.x - last.x, end.y - last.y) >= 2) finished.points.push(end);
-    captureStroke(strokeOf(finished.points));
+    if (Math.hypot(end.x - last.x, end.y - last.y) >= 2) retainPoint(finished, end);
+    captureStroke(strokeOf(finished.points), finished.startedAt);
   }
 
   function cancelGesture() {
     const cancelled = gesture;
     gesture = null;
     setPreview(null);
-    if (cancelled) releasePointer(cancelled.pointerId);
+    if (cancelled) {
+      releasePointer(cancelled.pointerId);
+      if (group && cancelled.continuedGroup === group) {
+        group.timer = setTimeout(resolveGroup, Math.max(0, group.endedAt + GROUP_WINDOW_MS - Date.now()));
+      }
+    }
     drawInk();
     if (cancelled) emit();
   }
@@ -388,10 +414,10 @@ export function connectModifyMarks({ root, frame, onChange }) {
   }
 
   // ---------------------------------------------------------------- grouping
-  function captureStroke(stroke) {
+  function captureStroke(stroke, startedAt) {
     const now = Date.now();
     clearTimeout(group && group.timer);
-    if (group && joinsGroup(group, stroke, now - group.endedAt)) {
+    if (group && joinsGroup(group, stroke, startedAt - group.endedAt)) {
       group = { ...addStrokeToGroup(group, stroke), timer: 0, endedAt: now };
     } else {
       resolveGroup();
@@ -525,7 +551,8 @@ export function connectModifyMarks({ root, frame, onChange }) {
 
   function updatePreview() {
     if (!gesture) return setPreview(null);
-    setPreview(gesture.points, gesture.viewport, inkOrigin());
+    const { points, last, viewport } = gesture;
+    setPreview(points.at(-1) === last ? points : [...points, last], viewport, inkOrigin());
   }
 
   function showHighlights() {
