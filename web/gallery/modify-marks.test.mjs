@@ -230,6 +230,32 @@ test('a slow arrow head can join a shaft when it starts within the grouping wind
   assert.deepEqual(plain(marks.lastQuery().query.tip), point(160, 200));
 });
 
+test('a closed triangle drawn over the shaft end sends one arrow-tip query', async () => {
+  const marks = await fixture();
+  const shaft = [point(40, 200), point(150, 200)];
+  const head = [point(150, 200), point(150, 176), point(180, 200), point(150, 224), point(150, 200)];
+  await marks.draw(shaft.map(hostOf));
+  await marks.clock.advance(100);
+  await marks.draw(head.map(hostOf));
+  await marks.clock.advance(260);
+
+  const captures = marks.captures();
+  assert.equal(captures.length, 1);
+  assert.equal(captures[0].query.kind, 'point');
+  assert.deepEqual(plain(captures[0].query.tip), point(180, 200));
+});
+
+test('a round loop touching a line still sends its own region query', async () => {
+  const marks = await fixture();
+  await marks.draw([point(40, 200), point(150, 200)].map(hostOf));
+  await marks.clock.advance(100);
+  await marks.draw(circlePoints(172, 200, 22).map(hostOf));
+  await marks.clock.advance(260);
+
+  assert.deepEqual(marks.captures().map(({ query }) => query.kind), ['region', 'region']);
+  assert.ok(marks.lastQuery().query.outline.length >= 3);
+});
+
 test('a circle asks about its region, clipped to the artifact viewport', async () => {
   const marks = await fixture();
   await marks.draw(circlePoints(140, 160, 40).map(hostOf));

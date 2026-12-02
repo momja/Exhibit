@@ -13,8 +13,8 @@
  * CSS pixels, so the same pair of conversions carries a stroke back out.
  */
 
-// Nearby strokes can form an X or an arrow with a separate head. Each
-// enclosure is one continuous stroke, even when the ink goes around twice.
+// Nearby strokes can form an X or an arrow with a separate head, including a
+// closed triangle. A standalone enclosure is one continuous stroke.
 export const GROUP_WINDOW_MS = 260;
 
 // ...and only when they come this close in space. Two marks on opposite sides of
@@ -80,7 +80,9 @@ export function joinsGroup(group, stroke, gapMs) {
   // A pending pointer press only has a box. Once the ink is complete, a
   // standalone enclosure gets its own target even beside a multi-stroke mark.
   if (!stroke.points) return true;
-  if (enclosureOutline(stroke.points)) return false;
+  if (enclosureOutline(stroke.points)) {
+    return group.strokes.length === 1 && !!closedHeadArrow(simplifyStroke(group.strokes[0].points), stroke.points);
+  }
   return group.strokes.length !== 1 || !enclosureOutline(group.strokes[0].points);
 }
 
@@ -106,7 +108,8 @@ export function classifyStrokes(strokes) {
     if (outline) return { gesture: 'circle', outline };
   }
   const paths = strokes.map(stroke => simplifyStroke(stroke.points));
-  const arrow = paths.length === 1 ? singleArrow(paths[0]) : groupedArrow(paths);
+  const closedHead = paths.length === 2 && closedHeadArrow(paths[0], strokes[1].points);
+  const arrow = closedHead || (paths.length === 1 ? singleArrow(paths[0]) : groupedArrow(paths));
   if (arrow) return { gesture: 'arrow', tip: arrow.tip, tail: arrow.tail };
   return { gesture: isStrike(paths) ? 'strike' : 'stroke' };
 }
@@ -325,6 +328,62 @@ function arrowInOrder(points) {
     if (!best || quality > best.quality) best = { tip, tail, quality };
   }
   return best;
+}
+
+// A closed head can start along any edge and the shaft can end at its base
+// rather than its point. Allow finger jitter while keeping the three corners.
+const TRIANGLE_CLOSURE_RATIO = 0.12;
+const TRIANGLE_JITTER_RATIO = 0.13;
+const TRIANGLE_JITTER_PX = 3.5;
+const TRIANGLE_MIN_SIDE = 0.04;
+const TRIANGLE_MAX_SHAFT_GAP = 0.08;
+const TRIANGLE_MAX_TIP_OVERSHOOT = 0.60;
+
+function closedHeadArrow(shaftPath, head) {
+  if (head.length < 4) return null;
+  const box = boundsOf(head);
+  const size = Math.max(box.width, box.height);
+  if (distance(head[0], head.at(-1)) > Math.max(3, TRIANGLE_CLOSURE_RATIO * size)) return null;
+  const ends = [shaftPath[0], shaftPath.at(-1)];
+  const chord = distance(...ends);
+  if (chord < MIN_ARROW_SHAFT_PX) return null;
+  for (const shaftEnd of ends) {
+    const tail = shaftEnd === ends[0] ? ends[1] : ends[0];
+    const axis = axisFrom(tail, shaftEnd, chord);
+    const path = shaftEnd === ends[0] ? [...shaftPath].reverse() : shaftPath;
+    if (!shaftFollowsAxis(path, path.length - 1, tail, axis, chord)) continue;
+    const tip = triangleTip(head, shaftEnd, axis, chord, size);
+    if (tip) return { tip, tail };
+  }
+  return null;
+}
+
+function triangleTip(head, shaftEnd, axis, chord, size) {
+  const loop = head.slice(0, -1);
+  let apexIndex = 0;
+  for (let i = 1; i < loop.length; i++) {
+    if (along(loop[i], loop[apexIndex], axis) > 0) apexIndex = i;
+  }
+  const apex = loop[apexIndex];
+  const reach = along(apex, shaftEnd, axis);
+  const gap = Math.max(3, TRIANGLE_MAX_SHAFT_GAP * chord);
+  if (reach < -gap || reach > TRIANGLE_MAX_TIP_OVERSHOOT * chord) return null;
+
+  const closed = [...loop.slice(apexIndex), ...loop.slice(0, apexIndex), apex];
+  const corners = simplifyStroke(closed, Math.max(TRIANGLE_JITTER_PX, TRIANGLE_JITTER_RATIO * size));
+  if (corners.length !== 4) return null;
+  const normal = { x: -axis.y, y: axis.x };
+  const sides = corners.slice(1, 3).map(point => along(point, shaftEnd, normal));
+  if (Math.min(...sides) > -TRIANGLE_MIN_SIDE * chord || Math.max(...sides) < TRIANGLE_MIN_SIDE * chord) return null;
+  if (corners.slice(1, 3).some(point => along(point, apex, axis) > -MIN_GROUPED_HEAD_REACH_BACK * chord ||
+    along(point, shaftEnd, axis) < -MAX_HEAD_REACH_BACK * chord)) return null;
+
+  // The shaft must enter the head or end close to one of its edges.
+  const distances = corners.slice(0, 3).map((point, i) => {
+    const edge = axisFrom(point, corners[i + 1], distance(point, corners[i + 1]));
+    return along(shaftEnd, point, { x: -edge.y, y: edge.x });
+  });
+  return distances.every(d => d >= -gap) || distances.every(d => d <= gap) ? apex : null;
 }
 
 function groupedArrow(paths) {

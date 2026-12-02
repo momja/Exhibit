@@ -63,7 +63,7 @@ function scene(populate, { width = 450, height = 400 } = {}) {
     elementFromPoint(x, y) {
       hitTests++;
       return nodes.find(node => {
-        if (node.visibility === 'hidden') return false;
+        if (node.visibility === 'hidden' || node.clippedByScroller) return false;
         const r = node.getBoundingClientRect();
         return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
       });
@@ -164,6 +164,67 @@ for (const { count, selected, tag, parent, child, ring } of partialWrappers) {
     assert.deepEqual(targets(captureEllipse(frame, ...ring)), expected);
   });
 }
+
+test('lasso around four of five rows rejects both tbody and table', () => {
+  const frame = scene(add => {
+    const table = add('table', box(10, 200, 380, 160), undefined, 'TABLE');
+    const body = add('tbody', box(10, 200, 380, 160), table, 'TBODY');
+    for (let i = 0; i < 5; i++) add('row-' + i, box(10, 200 + 32 * i, 380, 32), body, 'TR');
+  }, { width: 400, height: 800 });
+  assert.deepEqual(targets(captureEllipse(frame, 200, 264, 224, 90)), ['row-0', 'row-1', 'row-2', 'row-3']);
+});
+
+test('lasso around part of a button row also rejects a second wrapper', () => {
+  const frame = scene(add => {
+    const section = add('section', box(20, 300, 360, 60), undefined, 'SECTION');
+    const row = add('row', box(20, 300, 360, 60), section);
+    const width = (352 - 6 * 5) / 6;
+    for (let i = 0; i < 6; i++) add('button-' + i, box(24 + i * (width + 6), 308, width, 44), row, 'BUTTON');
+  }, { width: 400, height: 800 });
+  const half = ((352 - 6 * 5) * 5 / 6 + 6 * 4) / 2;
+  const selected = targets(captureEllipse(frame, 24 + half, 330, half * 1.25, 33));
+  assert.equal(selected.length, 4);
+  assert.ok(selected.every(id => /^button-[0-4]$/.test(id)), selected.join(', '));
+});
+
+test('lasso prefers a button even if its badge extends past its bounds', () => {
+  const frame = scene(add => {
+    const button = add('button', box(150, 180, 100, 48), undefined, 'BUTTON');
+    add('badge', box(240, 172, 18, 18), button, 'SPAN');
+  });
+  for (const [rx, ry] of [[68, 40], [75, 42]]) {
+    assert.deepEqual(targets(captureEllipse(frame, 204, 202, rx, ry)), ['button']);
+  }
+});
+
+test('lasso prefers a card with a little corner overflow', () => {
+  const frame = scene(add => {
+    const card = add('card', box(60, 200, 280, 140), undefined, 'ARTICLE');
+    add('title', box(76, 216, 200, 24), card, 'H3');
+    add('text', box(76, 250, 248, 70), card, 'P');
+    add('badge', box(326, 190, 26, 22), card, 'SPAN');
+  });
+  assert.deepEqual(targets(captureEllipse(frame, 204, 265, 185, 102)), ['card']);
+});
+
+test('lasso around a scroll panel ignores rows clipped by the scroll edge', () => {
+  const frame = scene(add => {
+    const panel = add('panel', box(20, 100, 360, 240));
+    for (let i = 0; i < 9; i++) {
+      const row = add('row-' + i, box(20, 100 + 48 * i, 360, 48), panel);
+      row.clippedByScroller = i >= 5;
+    }
+  }, { width: 400, height: 800 });
+  assert.deepEqual(targets(captureEllipse(frame, 200, 220, 205, 140)), ['panel']);
+});
+
+test('lasso around a dense list still names the list when child checks run out', () => {
+  const frame = scene(add => {
+    const list = add('list', box(20, 100, 360, 600), undefined, 'UL');
+    for (let i = 0; i < 400; i++) add('item-' + i, box(20, 100 + 1.5 * i, 360, 1.5), list, 'LI');
+  }, { width: 400, height: 800 });
+  assert.deepEqual(targets(captureEllipse(frame, 200, 400, 215, 350)), ['list']);
+});
 
 test('lasso names the image or the whole figure according to whether the caption is enclosed', () => {
   const frame = scene(add => {

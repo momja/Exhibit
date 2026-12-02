@@ -84,7 +84,7 @@ const snippetTemplate = `<script>
   // artifact. The picker's screenshot and a mark's picture are the same drawing
   // job at two budgets, so both use this one walk (Exh-xj41).
   var MAX_FROZEN_NODES = 300;
-  function frozenClone(elm) {
+  function frozenClone(elm, freezeCanvas) {
     var clone = elm.cloneNode(true);
     var srcWalk = [elm], dstWalk = [clone], count = 0;
     while (srcWalk.length && count < MAX_FROZEN_NODES) {
@@ -98,6 +98,7 @@ const snippetTemplate = `<script>
         styleStr += p + ':' + cs.getPropertyValue(p).replace(/"/g, "'") + ';';
       }
       d.setAttribute('style', styleStr);
+      if (freezeCanvas && d.tagName === 'CANVAS' && freezeCanvas(s, d)) continue;
       for (var c = 0; c < s.children.length && c < d.children.length; c++) {
         srcWalk.push(s.children[c]);
         dstWalk.push(d.children[c]);
@@ -434,6 +435,8 @@ const modifyCaptureTemplate = `
   var LASSO_CORNER_START = 0.125;
   var LASSO_CORNER_RADIUS_SQUARED = 0.85;
   var MAX_LASSO_CHILD_CHECKS = 384;
+  // A corner badge can straddle a card's edge while belonging to the card.
+  var LASSO_OVERFLOW_PX = 16;
   // A word-sized ring can overhang a line box. Ignore incidental touches,
   // such as a line barely crossing its edge.
   var LASSO_FALLBACK_PROBE_SHARE = 0.25;
@@ -546,35 +549,57 @@ const modifyCaptureTemplate = `
       insideOutline(x, midY, polygon) && insideOutline(midX, y, polygon);
   }
 
+  function omitsVisibleChild(hit, enclosed, bounds, polygon, budget) {
+    var children = hit.node.children;
+    for (var i = 0; children && i < children.length && budget.remaining > 0; i++) {
+      budget.remaining--;
+      var child = children[i];
+      if (enclosed.has(child)) continue;
+      var rect = child.getBoundingClientRect();
+      var visible = intersectBoxes(hit.rect, rect);
+      if (!visible || areaOf(visible) < areaOf(rect) / 2) continue;
+      if (isLassoCornerClip(visible, hit.rect, bounds, polygon)) continue;
+      var overlap = intersectBoxes(bounds, visible);
+      if (overlap && outlineAreaInBox(overlap, polygon) >= lassoThreshold(visible, polygon) * areaOf(visible)) continue;
+      var style = getComputedStyle(child);
+      if (style.visibility === 'visible' && Number(style.opacity) !== 0) return true;
+    }
+    // Exhaustion is not evidence of omission. Otherwise a dense list always
+    // loses to a few of its sampled rows, even when the ring covers it all.
+    return false;
+  }
+
   function rankLassoHits(hits, bounds, polygon) {
     var enclosed = new Set(hits.map(function(hit) { return hit.node; }));
-    var childChecks = 0;
-    var selected = hits.filter(function(hit) {
-      var descendants = hits.filter(function(other) { return other !== hit && hit.node.contains(other.node); });
-      if (!descendants.length) return true;
-      // Avoid subsuming a hit on a descendant that visually overflows its box.
-      if (!descendants.every(function(other) { return boxContains(hit.rect, other.rect); })) return false;
-      if (/^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(hit.node.tagName)) return true;
-      if (hit.coverage < LASSO_CONTAINER_COVERAGE) return false;
-
-      // Some excluded siblings never receive an in-ring probe. Check direct
-      // children as well, with a shared budget so dense artifacts stay bounded.
-      var children = hit.node.children;
-      for (var i = 0; children && i < children.length; i++) {
-        if (++childChecks > MAX_LASSO_CHILD_CHECKS) return false;
-        var child = children[i];
-        if (enclosed.has(child)) continue;
-        var rect = child.getBoundingClientRect();
-        var visible = clipRect(rect);
-        if (!visible || areaOf(visible) < areaOf(rect) / 2) continue;
-        if (isLassoCornerClip(visible, hit.rect, bounds, polygon)) continue;
-        var overlap = intersectBoxes(bounds, visible);
-        if (overlap && outlineAreaInBox(overlap, polygon) >= lassoThreshold(visible, polygon) * areaOf(visible)) continue;
-        var style = getComputedStyle(child);
-        if (style.visibility !== 'visible' || Number(style.opacity) === 0) continue;
-        return false;
+    var budget = { remaining: MAX_LASSO_CHILD_CHECKS };
+    var omitted = new Set();
+    // Ancestors have strictly more enclosed descendants. Check the deepest
+    // hits first so a second wrapper cannot hide an omission inside the first.
+    var nested = hits.map(function(hit) {
+      return {
+        hit: hit,
+        descendants: hits.filter(function(other) { return other !== hit && hit.node.contains(other.node); })
+      };
+    }).sort(function(a, b) { return a.descendants.length - b.descendants.length; });
+    var selected = [];
+    nested.forEach(function(entry) {
+      var hit = entry.hit, descendants = entry.descendants;
+      if (descendants.some(function(other) { return omitted.has(other.node); })) {
+        omitted.add(hit.node);
+        return;
       }
-      return true;
+      if (!descendants.length || /^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(hit.node.tagName)) {
+        selected.push(hit);
+        return;
+      }
+      if (omitsVisibleChild(hit, enclosed, bounds, polygon, budget)) {
+        omitted.add(hit.node);
+        return;
+      }
+      if (hit.coverage < LASSO_CONTAINER_COVERAGE) return;
+      var pad = LASSO_OVERFLOW_PX, rect = hit.rect;
+      var outer = { x: rect.x - pad, y: rect.y - pad, width: rect.width + 2 * pad, height: rect.height + 2 * pad };
+      if (descendants.every(function(other) { return boxContains(outer, other.rect); })) selected.push(hit);
     });
     return selected.filter(function(hit) {
       return !selected.some(function(other) { return other !== hit && other.node.contains(hit.node); });
@@ -612,6 +637,26 @@ const modifyCaptureTemplate = `
   // a phone for detail nothing downstream can keep.
   var MAX_PICTURE_EDGE = 1200;
 
+  function freezeCanvasPixels(source, clone, budget) {
+    var pixels = source.width * source.height;
+    if (!pixels || source.width > MAX_PICTURE_PX || source.height > MAX_PICTURE_PX ||
+        pixels > budget.pixels || budget.bytes <= 0) return false;
+    budget.pixels -= pixels;
+    var url;
+    try { url = source.toDataURL('image/png'); } catch (e) { return false; }
+    // A tainted or oversized chart can stay blank while the rest of its card
+    // still draws. Bound the total embedded data across all charts.
+    if (typeof url !== 'string' || url.length > budget.bytes || url.indexOf('data:image/png;base64,') !== 0) return false;
+    budget.bytes -= url.length;
+    var image = document.createElement('img');
+    image.setAttribute('style', clone.getAttribute('style'));
+    image.setAttribute('width', source.width);
+    image.setAttribute('height', source.height);
+    image.setAttribute('src', url);
+    clone.replaceWith(image);
+    return true;
+  }
+
   // pictureOf is an element as a document an image can draw, at its own CSS
   // size, or null for an element past the rasterizer's long-standing 2,000px
   // cap: a thing that large is a page, not the part of it a mark named.
@@ -621,7 +666,8 @@ const modifyCaptureTemplate = `
     if (w > MAX_PICTURE_PX || h > MAX_PICTURE_PX) return null;
     // Cloning a canvas copies its attributes but loses its painted pixels.
     if (elm.tagName === 'CANVAS') return { width: w, height: h, source: elm };
-    var clone = frozenClone(elm);
+    var budget = { pixels: MAX_PICTURE_PX * MAX_PICTURE_PX, bytes: MAX_IMAGE_BASE64 };
+    var clone = frozenClone(elm, function(source, canvas) { return freezeCanvasPixels(source, canvas, budget); });
     // The picture starts at the element's own origin. An absolute inset in
     // artifact coordinates can otherwise place the whole clone off the image.
     clone.style.setProperty('position', 'relative');
