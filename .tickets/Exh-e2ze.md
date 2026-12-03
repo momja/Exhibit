@@ -1,6 +1,6 @@
 ---
 id: Exh-e2ze
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-02T07:55:59Z
@@ -26,4 +26,3 @@ Make readiness explicit: disable the composer until boot has read the key status
 - Tapping Send immediately after DOMContentLoaded either sends once the status resolves, or the control is visibly disabled until then.
 - No silent drop; no key dialog when a key is configured.
 - A message queued during boot is not sent twice.
-
