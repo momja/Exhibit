@@ -697,9 +697,26 @@ behaving as it does in the pinned version.
   The chat sends this ID and its last processed SSE `id:` as `since` on
   the ticket and stream requests. The server uses earlier retained deltas
   to restore an open Markdown block and sends only newer transcript events.
-  A cursor older than the bounded backlog receives `exhibit_stream_gap` before
-  the retained suffix. When History or Activity attaches to a process, it
-  starts with the transcript that process loaded, followed by its stream.
+  A new attachment (History's live session response or Activity's ticket
+  request without `since`) receives `transcript_html` and
+  `transcript_since` from the same snapshot. Install the HTML and open the
+  stream with that value as `since` and the response's `stream_id`.
+  With full replay available, the prefix is what the process started with
+  and its cursor is zero, preserving live-only notes from replay. Once
+  replay trims the opening events, the prefix includes the most recent
+  durable settlement with a known boundary. At settlement the Pi extension
+  announces the exact byte length of its session file. The server saves only
+  that prefix and publishes its projected rows and the settlement's SSE
+  sequence together after the save succeeds. Only the latest such projection
+  is retained alongside the starting transcript, each bounded by the session
+  file limit.
+  If retention has run past the supplied cursor, the stream emits
+  `exhibit_stream_gap` before the suffix. This includes a new attachment
+  whose in-flight updates have already expired. The gap warns about missing
+  live updates and leaves the installed transcript prefix and tool chips in
+  place, so a retained tool completion can update its existing chip. An
+  existing page reconnects from its own cursor without installing new
+  transcript HTML, preserving local echo.
   An agent session's own scoped credential is accepted for neither path.
 
 - `internal/agent` tracks streaming state (prompts sent mid-stream become Pi

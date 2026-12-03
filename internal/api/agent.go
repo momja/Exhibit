@@ -284,7 +284,7 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 	ro.writeSessionResponse(w, r, http.StatusCreated, s, opts, false)
 }
 
-// The ticket and starting transcript ride along with the id, so the page can
+// The ticket and transcript prefix ride along with the id, so the page can
 // install the baseline before replay without a separate request.
 func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, status int, s *agent.Session, opts agent.CreateOpts, attached bool) {
 	resp, err := ro.streamResponse(s, opts.ResumeSessionID != "" || attached)
@@ -312,11 +312,13 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 func (ro *Router) streamResponse(s *agent.Session, includeBaseline bool) (map[string]any, error) {
 	resp := map[string]any{"stream_id": s.StreamID}
 	if includeBaseline {
-		transcript, err := renderPage("agentTranscriptRows", s.TranscriptBaseline())
+		snapshot := s.AttachmentSnapshot()
+		transcript, err := renderPage("agentTranscriptRows", snapshot.Messages)
 		if err != nil {
 			return nil, err
 		}
 		resp["transcript_html"] = transcript
+		resp["transcript_since"] = snapshot.Since
 	}
 	ticket, err := ro.sseTickets.Issue(s.ID, s.OwnerID)
 	if err != nil {

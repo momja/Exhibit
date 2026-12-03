@@ -140,17 +140,17 @@ func TestAConversationIsNamedForItsFirstPromptThatReachedTheAgent(t *testing.T) 
 func TestReadSessionFileReturnsOnlyWholeLines(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "session.jsonl")
 
-	got, err := readSessionFile(path)
+	got, err := readSessionFile(path, 0)
 	require.NoError(t, err)
 	assert.Equal(t, "", got, "no file yet is nothing, not a failure")
 
 	require.NoError(t, os.WriteFile(path, []byte(`{"a":1}`+"\n"+`{"b":`), 0o600))
-	got, err = readSessionFile(path)
+	got, err = readSessionFile(path, 0)
 	require.NoError(t, err)
 	assert.Equal(t, `{"a":1}`+"\n", got)
 
 	require.NoError(t, os.WriteFile(path, []byte(`{"only":"a fragment"`), 0o600))
-	got, err = readSessionFile(path)
+	got, err = readSessionFile(path, 0)
 	require.NoError(t, err)
 	assert.Equal(t, "", got)
 }

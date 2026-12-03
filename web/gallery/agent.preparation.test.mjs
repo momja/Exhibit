@@ -1009,6 +1009,41 @@ test('History attaches to a live process from its opening transcript and renders
   assert.equal(deletes(page).length, 0, 'leaving this attachment preserves the other tab’s session');
 });
 
+test('Activity keeps the settled prefix when in-flight updates have expired', async () => {
+  const transcript = '<div>Settled messages</div>';
+  const page = await boot(() => { throw new Error('must not start'); }, {
+    chatData: {agentLiveSession: 'running-chat'},
+    ticket: () => json({sse_ticket: 'viewer-ticket', stream_id: 'running-process',
+      transcript_html: transcript, transcript_since: 5}),
+  });
+  const stream = page.streams[0];
+  assert.equal(stream.path, '/api/agent/sessions/running-chat/events?since=5&stream_id=running-process');
+  const deliver = (id, event) => stream.onmessage({data: JSON.stringify(event), lastEventId: String(id)});
+  deliver(4, {type: 'message_end', message: {role: 'user', content: 'Already in the prefix'}});
+  deliver(7, {type: 'exhibit_stream_gap'});
+  deliver(8, {type: 'message_update', assistantMessageEvent: {type: 'text_delta', delta: 'Available reply'}});
+  const messages = page.byId('messages');
+  assert.equal(messages.innerHTML, transcript);
+  assert.deepEqual(messages.children.map(row => row.textContent), [
+    'Some earlier live updates are no longer available.', 'Available reply',
+  ]);
+});
+
+test('a retained tool completion updates the original chip across a replay gap', async () => {
+  const page = await boot(() => json({id: 'running-chat'}));
+  await page.type('Edit the artifact');
+  await page.window.send();
+  emit(page, {type: 'tool_execution_start', toolName: 'edit_artifact', toolCallId: 'edit-1'});
+  const messages = page.byId('messages');
+  const chip = messages.children.at(-1);
+  assert.equal(chip.className, 'tool-chip');
+
+  emit(page, {type: 'exhibit_stream_gap'});
+  emit(page, {type: 'tool_execution_end', toolCallId: 'edit-1'});
+  assert.equal(chip.className, 'tool-chip done');
+  assert.deepEqual(messages.children.filter(row => row.className.includes('tool-chip')), [chip]);
+});
+
 test('continuing the active conversation from History keeps its existing rows and cursor', async () => {
   const page = await boot(body => json({id: 'active', stream_id: 'process-1',
     attached_live: !!body.resume_session_id, transcript_html: '<div>Server baseline</div>'}), {

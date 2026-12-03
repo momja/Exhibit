@@ -318,12 +318,12 @@ function invalidatePreparation() {
   preparation.discard();
   if (switchingConversation) cancelHistoryContinuation(switchingConversation);
 }
-function setSession(id, nextStreamId = null) {
+function setSession(id, nextStreamId = null, transcriptSince = 0) {
   if (id === sessionId && nextStreamId === streamId) return;
   const previousSessionId = sessionId;
   sessionId = id;
   streamId = nextStreamId;
-  lastSequence = 0;
+  lastSequence = transcriptSince;
   clearStreamRows();
   pendingQuestions.clear();
   document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed', {detail: {sessionId: id, previousSessionId}}));
@@ -356,7 +356,7 @@ async function ensureSession() {
     // Boot and Send may both be waiting for the same Activity connection.
     if (sessionId === d.id) return true;
     observingSession = !!d.observed;
-    setSession(d.id, d.stream_id);
+    setSession(d.id, d.stream_id, d.transcript_since);
     if (observingSession) messagesEl.innerHTML = d.transcript_html || '';
     connectEvents(d.sse_ticket);
     return true;
@@ -375,8 +375,8 @@ async function ensureSession() {
 //
 // Because a ticket is spent on connect, EventSource's own automatic retry
 // cannot reconnect us: it would replay a URL whose ticket is already gone. So
-// we drive reconnection ourselves, minting a ticket per attempt. The session's
-// backlog replay makes that lossless.
+// we drive reconnection ourselves, minting a ticket per attempt. The session
+// replays the events it still retains.
 const EVENTS_RETRY_MS = 1000;
 const EVENTS_RETRY_MAX_MS = 15000;
 const TICKET_REFRESH_TIMEOUT_MS = 10000;
@@ -491,8 +491,10 @@ function handleAgentEvent(ev) {
     case 'exhibit_stream_gap':
       // The incomplete block may reappear as a full text_end in the suffix.
       curAssistantEl?.closest('[data-agent-message]')?.remove();
-      clearStreamRows();
-      addMsg('sys', 'Some live updates expired while disconnected.');
+      curAssistantEl = null;
+      removeThinking();
+      // A retained tool_execution_end can still complete a chip on screen.
+      addMsg('sys', 'Some earlier live updates are no longer available.');
       break;
     case 'message_end':
       if (observingSession && ev.message?.role === 'user') {
@@ -1032,7 +1034,7 @@ async function resumeConversation(conversationId, rollbackTo) {
       }
       observingSession = !!started.attached_live;
       observedSessionId = null;
-      setSession(started.id, started.stream_id);
+      setSession(started.id, started.stream_id, started.transcript_since);
       attempt.installing = true;
       connectEvents(started.sse_ticket);
     }
@@ -1064,7 +1066,7 @@ async function resumeConversation(conversationId, rollbackTo) {
       attempt.restore.release();
     }
 
-    // The process baseline excludes every event this stream can replay.
+    // The transcript prefix covers only events at or before transcript_since.
     // Continuing the page's own session preserves its existing rows and cursor.
     if (changedStream) messagesEl.innerHTML = started.transcript_html || '';
     if (rollbackTo || !started.attached_live) {

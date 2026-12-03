@@ -36,6 +36,7 @@
  * pipeline (key entry → spawn → tool calls → ingest → SSE) can run
  * without real provider credentials.
  */
+import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -248,7 +249,17 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 	// The one-shot widget action has no chat surface to answer a dialog.
-	if (process.env.EXHIBIT_WIDGET_ONLY !== "1") registerQuestions(pi);
+	if (process.env.EXHIBIT_WIDGET_ONLY !== "1") {
+		registerQuestions(pi);
+		pi.on("agent_settled", (_event, ctx) => {
+			// Pi has appended the settled messages and will emit its RPC
+			// agent_settled next. Capture the file length here because a
+			// later prompt may append before Go reads the notification.
+			const file = ctx.sessionManager.getSessionFile();
+			const info = file && statSync(file, { throwIfNoEntry: false });
+			if (info && info.size > 0) ctx.ui.notify(`exhibit_transcript_size:${info.size}`, "info");
+		});
+	}
 	if (process.env.EXHIBIT_CONNECTIONS_ENABLED === "1" && process.env.EXHIBIT_WIDGET_ONLY !== "1") {
 		registerAPIConnectors(pi, api, requireBoundArtifact);
 		pi.registerTool({
