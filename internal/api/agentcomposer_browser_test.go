@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -89,6 +90,108 @@ func TestAgentComposerEnterBrowser(t *testing.T) {
 	check(`document.querySelector('#input').value === '' &&
 		document.querySelectorAll('.msg.user').length === 1 &&
 		document.querySelector('.msg.user').textContent === 'Please update the timer\nAdd a reset button'`)
+}
+
+func TestAgentComposerReadinessBrowser(t *testing.T) {
+	for _, mode := range []string{"byok-configured", "byok-pending-brief", "platform"} {
+		t.Run(mode, func(t *testing.T) {
+			ro := newTestRouter(t)
+			ro.cfg.Agent = &agent.Manager{}
+			if mode == "platform" {
+				enablePlatformMode(ro)
+			}
+			if mode == "byok-configured" {
+				require.Equal(t, http.StatusOK, doJSON(t, ro, "PUT", "/api/agent/key", map[string]string{
+					"provider": "anthropic", "api_key": "fixture-key",
+				}).Code)
+			}
+			handler, _ := agentBrowserStream(ro, "readiness")
+			keyReady := make(chan struct{})
+			var keyReads, starts, prompts atomic.Int64
+			promptText := make(chan string, 1)
+			app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/agent/key":
+					keyReads.Add(1)
+					select {
+					case <-keyReady:
+					case <-r.Context().Done():
+						return
+					}
+				case "POST /api/agent/sessions":
+					starts.Add(1)
+				case "POST /api/agent/sessions/readiness/prompt":
+					if prompts.Add(1) == 1 {
+						var request struct{ Message string }
+						_ = json.NewDecoder(r.Body).Decode(&request)
+						promptText <- request.Message
+					}
+				}
+				handler.ServeHTTP(w, r)
+			}))
+			defer func() {
+				app.CloseClientConnections()
+				app.Close()
+			}()
+			width := int64(390)
+			if mode == "platform" {
+				width = 1280
+			}
+			b := newModalBrowser(t, width)
+			if mode == "byok-pending-brief" {
+				b.run(chromedp.Navigate(app.URL + "/new"))
+				b.eval(`sessionStorage.setItem('exhibit:agent-brief', JSON.stringify({title: 'Reading list'}))`)
+			}
+			b.run(chromedp.Navigate(app.URL + "/agent"))
+			b.wait(`typeof window.send === 'function'`)
+			draft := "Build a reading list"
+			if mode != "platform" {
+				b.run(chromedp.Click(chromedp.CSS("#input")), chromedp.KeyEvent(draft),
+					chromedp.KeyEvent(kb.Enter), chromedp.Click(chromedp.CSS("#send-btn")))
+				b.check(`!document.getElementById('key-modal').open`)
+				b.check(`document.getElementById('input').disabled && document.getElementById('send-btn').disabled`)
+				require.Zero(t, starts.Load())
+				require.Zero(t, prompts.Load())
+				if mode == "byok-configured" {
+					b.capture("Exh-e2ze/waiting-for-key-status", width)
+				}
+			}
+			close(keyReady)
+			b.wait(`!document.getElementById('input').disabled`)
+			if mode == "byok-pending-brief" {
+				b.wait(`document.getElementById('key-modal').open`)
+				draft = "Build a self-contained tool.\n\nTitle: Reading list"
+				b.check(fmt.Sprintf(`document.getElementById('input').value === %q`, draft))
+				require.Zero(t, prompts.Load())
+				b.run(chromedp.Click(chromedp.CSS("#key-cancel")))
+				b.wait(`!document.getElementById('key-modal').open`)
+				b.check(fmt.Sprintf(`document.getElementById('input').value === %q`, draft))
+				require.Zero(t, prompts.Load())
+				b.run(chromedp.Click(chromedp.CSS("#key-btn")), chromedp.SendKeys(chromedp.CSS("#key-secret"), "fixture-key"),
+					chromedp.Click(chromedp.CSS("#key-save")))
+			} else {
+				b.run(chromedp.SendKeys(chromedp.CSS("#input"), draft))
+				b.check(`!document.getElementById('send-btn').disabled && !document.getElementById('key-modal')?.open`)
+				// Click and Enter in the same turn, while session startup is pending.
+				b.eval(`document.getElementById('send-btn').click()
+					document.getElementById('input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'}))`)
+			}
+			select {
+			case message := <-promptText:
+				require.Equal(t, draft, message)
+			case <-time.After(5 * time.Second):
+				t.Fatal("the composer did not POST its prompt")
+			}
+			b.check(`document.querySelectorAll('#messages .msg.user').length === 1 &&
+				document.getElementById('input').value === '' && !document.getElementById('key-modal')?.open`)
+			require.EqualValues(t, 1, starts.Load())
+			require.EqualValues(t, 1, prompts.Load())
+			if mode == "platform" {
+				require.Zero(t, keyReads.Load())
+			}
+			b.capture("Exh-e2ze/"+mode+"-sent", width)
+		})
+	}
 }
 
 // Exercise the actual composer while a controllable session stream displays

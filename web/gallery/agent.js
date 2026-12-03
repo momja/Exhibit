@@ -35,6 +35,7 @@ let eventSource = null;
 let streaming = false;
 const pendingQuestions = new Set();
 let sendingQuestionMessage = false;
+let keyStatusReady = false;
 let keyConfigured = false;
 let configuredProvider = null;   // provider the stored key currently belongs to, or null
 let configuredThinkingLevel = ''; // empty follows the server baseline
@@ -107,6 +108,7 @@ async function refreshKeyStatus() {
     return true;
   }
   const r = await apiFetch('/api/agent/key');
+  if (!r.ok) throw new Error('Could not read the agent API key status.');
   const d = await r.json();
   keyConfigured = !!d.configured;
   configuredProvider = keyConfigured ? d.provider : null;
@@ -684,7 +686,7 @@ async function stopAgent() {
 
 // --- Sending ---------------------------------------------------------------
 async function send() {
-  if (sendingQuestionMessage) return;
+  if (!keyStatusReady || sendingQuestionMessage) return;
   const text = inputEl.value.trim();
   if (!text || sending || switchingConversation || leaving) return;
   if (pendingQuestions.size) {
@@ -782,8 +784,8 @@ inputEl.addEventListener('keydown', (e) => {
 });
 function updateComposer() {
   const waiting = pendingQuestions.size > 0;
-  inputEl.disabled = false;
-  document.getElementById('send-btn').disabled = sendingQuestionMessage || !inputEl.value.trim();
+  inputEl.disabled = !keyStatusReady;
+  document.getElementById('send-btn').disabled = !keyStatusReady || sendingQuestionMessage || !inputEl.value.trim();
   document.getElementById('hint').hidden = waiting;
   inputEl.style.height = 'auto';
   inputEl.style.height = Math.min(inputEl.scrollHeight, 140) + 'px';
@@ -1256,7 +1258,15 @@ function briefToMessage(brief) {
 // --- Boot -------------------------------------------------------------------
 (async function boot() {
   syncHistoryButton();
-  const configured = await refreshKeyStatus();
+  let configured;
+  try {
+    configured = await refreshKeyStatus();
+  } catch {
+    addMsg('err', 'Could not check the agent API key. Reload to try again.');
+    return;
+  }
+  keyStatusReady = true;
+  updateComposer();
   if (chatEl.dataset?.agentConversation === 'true') return;
   if (observedSessionId) {
     await ensureSession();
