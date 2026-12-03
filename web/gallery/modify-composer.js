@@ -190,6 +190,10 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     // Freeze first, while the words are still where the person said them.
     voice.stop();
     const submitted = draft();
+    // The marks belong to this send until it says otherwise, so undo cannot take
+    // one back from under a request that is already carrying it.
+    const carried = submitted.marks.map(mark => mark.id);
+    marks.hold?.(carried);
     sending = true;
     notice = '';
     paint();
@@ -201,6 +205,9 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     }
     if (disposed) return { kind: 'rejected', message: 'Could not send — try again.' };
     sending = false;
+    // A queued request keeps holding its marks until it leaves the queue (the
+    // session gives them up then); a refused or held one hands them back.
+    if (result?.kind !== 'accepted' && result?.kind !== 'queued') marks.release?.(carried);
     if (result?.kind === 'accepted') {
       clearAccepted(submitted);
       draftId = nextDraftId();
@@ -552,6 +559,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     // this composer itself lost (a held request, a failure, a surface swap).
     if (!draftIsEmpty() && incoming.id !== draftId) return false;
     voice.cancel();
+    // The draft is the person's again, and so are the marks it was holding.
+    marks.release?.((Array.isArray(incoming.marks) ? incoming.marks : []).map(mark => mark?.id));
     if (request) request.value = incoming.text ?? '';
     draftId = incoming.id ?? nextDraftId();
     notice = '';

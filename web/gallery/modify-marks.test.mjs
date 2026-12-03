@@ -555,6 +555,122 @@ test('remove and clear drop marks and their highlights', async () => {
   assert.deepEqual(plain(marks.highlights().at(-1).requestIds), []);
 });
 
+const answered = (marks, requestId, y = 90) =>
+  marks.answer(requestId, { versionSeq: 2, rect: { x: 90, y, width: 10, height: 10 } });
+
+test('undo takes back the newest mark, then the one before', async () => {
+  const marks = await fixture();
+  const host = hostOf(point(100, 100));
+  for (let i = 0; i < 2; i++) {
+    await marks.tap(host.x, host.y + i);
+    await answered(marks, marks.lastQuery().requestId);
+  }
+  const [first] = marks.marks.getState().marks;
+  assert.equal(marks.marks.undo(), true);
+  assert.deepEqual(plain(marks.marks.getState().marks.map(mark => mark.id)), [first.id]);
+  assert.deepEqual(plain(marks.highlights().at(-1).requestIds), [first.id]);
+  assert.equal(marks.marks.undo(), true);
+  assert.deepEqual(plain(marks.marks.getState().marks), []);
+  assert.equal(marks.marks.undo(), false, 'nothing left to take back');
+});
+
+test('undo goes by when a mark was drawn, not when the frame answered for it', async () => {
+  const marks = await fixture();
+  const host = hostOf(point(100, 100));
+  await marks.tap(host.x, host.y);
+  const slow = marks.lastQuery().requestId;
+  await marks.tap(host.x, host.y + 40);
+  await answered(marks, marks.lastQuery().requestId, 130);
+  const [second] = marks.marks.getState().marks;
+  assert.equal(marks.marks.undo(), true);
+  assert.equal(marks.marks.getState().marks.length, 0, 'the later drawing went, though it was answered first');
+  assert.equal(marks.marks.getState().resolving, true, 'the slow one is still on its way');
+  await answered(marks, slow);
+  assert.equal(marks.marks.getState().marks.length, 1);
+  assert.notEqual(marks.marks.getState().marks[0].id, second.id);
+});
+
+test('undo with `after` takes only drawing newer than that reading', async () => {
+  const marks = await fixture();
+  const host = hostOf(point(100, 100));
+  await marks.tap(host.x, host.y);
+  await answered(marks, marks.lastQuery().requestId);
+  const typedAt = marks.marks.getState().drawnStrokes;
+  assert.equal(typedAt, 1);
+  assert.equal(marks.marks.undo({ after: typedAt }), false, 'nothing drawn since');
+  await marks.tap(host.x, host.y + 40);
+  await answered(marks, marks.lastQuery().requestId, 130);
+  const [, second] = marks.marks.getState().marks;
+  marks.marks.remove(second.id);
+  assert.equal(marks.marks.undo({ after: typedAt }), false, 'what was drawn since is already gone');
+  assert.equal(marks.marks.getState().marks.length, 1, 'and the older mark stays');
+});
+
+test('undo leaves a mark a send is holding, until the send lets it go', async () => {
+  const marks = await fixture();
+  const host = hostOf(point(100, 100));
+  await marks.tap(host.x, host.y);
+  await answered(marks, marks.lastQuery().requestId);
+  const [mark] = marks.marks.getState().marks;
+  marks.marks.hold([mark.id]);
+  assert.equal(marks.marks.undo(), false, 'the only mark is carried by a send');
+  assert.equal(marks.marks.getState().marks.length, 1);
+  marks.marks.release([mark.id]);
+  assert.equal(marks.marks.undo(), true);
+  assert.deepEqual(plain(marks.marks.getState().marks), []);
+});
+
+test('an undo with nothing to take leaves a pulsing mark to finish its pulse', async () => {
+  const marks = await fixture();
+  const host = hostOf(point(100, 100));
+  await marks.tap(host.x, host.y);
+  await answered(marks, marks.lastQuery().requestId);
+  const [mark] = marks.marks.getState().marks;
+  marks.marks.hold([mark.id]);
+  marks.marks.highlight(mark.id);
+  const before = marks.highlights().length;
+  assert.equal(marks.marks.undo(), false);
+  await marks.clock.advance(5000);
+  assert.ok(marks.highlights().length > before, 'the pulse still ends by restoring the outlines');
+});
+
+test('undo takes back strokes still being grouped, and a stroke still under the pointer', async () => {
+  const marks = await fixture();
+  const from = hostOf(point(60, 60));
+  const to = hostOf(point(200, 60));
+  await marks.draw([from, hostOf(point(130, 60)), to]);
+  const before = marks.marks.getState();
+  assert.equal(before.drawnStrokes, 1);
+  assert.equal(before.resolving, true, 'the stroke waits to see if another joins it');
+  assert.equal(marks.marks.undo(), true);
+  await marks.clock.advance(2000);
+  assert.equal(marks.captures().length, 0, 'the grouped stroke never became a query');
+  assert.equal(marks.marks.getState().resolving, false);
+
+  await marks.pointer('pointerdown', from.x, from.y);
+  await marks.pointer('pointermove', to.x, to.y);
+  assert.equal(marks.marks.getState().drawing, true);
+  assert.equal(marks.marks.undo(), true);
+  assert.equal(marks.marks.getState().drawing, false);
+  await marks.pointer('pointerup', to.x, to.y);
+  await marks.clock.advance(2000);
+  assert.equal(marks.captures().length, 0, 'the cancelled stroke draws nothing');
+  assert.equal(marks.marks.getState().drawnStrokes, 1);
+});
+
+test('undo takes back a mark the frame has not answered for, and its late answer is dropped', async () => {
+  const marks = await fixture();
+  const host = hostOf(point(100, 100));
+  await marks.tap(host.x, host.y);
+  const { requestId } = marks.lastQuery();
+  assert.equal(marks.marks.getState().resolving, true);
+  assert.equal(marks.marks.undo(), true);
+  assert.equal(marks.marks.getState().resolving, false);
+  await answered(marks, requestId);
+  await marks.clock.advance(750);
+  assert.deepEqual(plain(marks.marks.getState().marks), []);
+});
+
 test('the ink draws the strokes and one numbered badge per mark', async () => {
   const marks = await fixture();
   const strokes = marks.ink.children.filter(child => child.getAttribute('class') === 'modify-mark-strokes');

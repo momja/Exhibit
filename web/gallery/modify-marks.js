@@ -85,6 +85,14 @@ export function connectModifyMarks({ root, frame, onChange }) {
   const markStrokes = new Map();
   // requestId -> {generation, gesture, strokes, rect, version, timer}
   const pending = new Map();
+  // Marks a send has taken: in flight, or waiting in the queue to be checked
+  // against the head before it goes. Undo leaves them alone; the send that
+  // holds them gives them up (remove, or release when it hands them back).
+  const held = new Set();
+  // Strokes (taps included) the person has finished, ever; each keeps its serial. A
+  // caller keeps a reading and passes it to undo as `after`, which a count of
+  // marks could not stand in for (replies land late, marks are removed).
+  let drawnStrokes = 0;
   const listeners = [];
 
   let generation = 0;
@@ -109,6 +117,8 @@ export function connectModifyMarks({ root, frame, onChange }) {
       generation,
       versionSeq,
       resolving: gesture !== null || group !== null || [...pending.values()].some(request => request.gesture !== 'info'),
+      drawing: gesture !== null,
+      drawnStrokes,
       marks: marks.map(mark => ({
         ...mark,
         image: mark.image ? { ...mark.image } : null,
@@ -393,7 +403,10 @@ export function connectModifyMarks({ root, frame, onChange }) {
     if (!finished.moved) {
       if (group && finished.continuedGroup === group) resolveGroup();
       drawInk();
-      startQuery([strokeOf(finished.points.slice(0, 1))], boundsOf(finished.points));
+      // A tap is a stroke one point long, and counts as drawing like any other.
+      const tap = strokeOf(finished.points.slice(0, 1));
+      tap.serial = ++drawnStrokes;
+      startQuery([tap], boundsOf(finished.points));
       return;
     }
     sampleStrokeEnd(finished, end);
@@ -426,6 +439,7 @@ export function connectModifyMarks({ root, frame, onChange }) {
   // ---------------------------------------------------------------- grouping
   function captureStroke(stroke, startedAt) {
     const now = Date.now();
+    stroke.serial = ++drawnStrokes;
     clearTimeout(group && group.timer);
     if (group && joinsGroup(group, stroke, startedAt - group.endedAt)) {
       group = { ...addStrokeToGroup(group, stroke), timer: 0, endedAt: now };
@@ -660,9 +674,60 @@ export function connectModifyMarks({ root, frame, onChange }) {
     if (at < 0) return;
     marks.splice(at, 1);
     markStrokes.delete(id);
+    held.delete(id);
     drawInk();
     showHighlights();
     emit();
+  }
+
+  // Undo takes back the last thing drawn, whatever stage it has reached: a
+  // stroke still under the pointer, else whichever of the strokes still being
+  // grouped, the marks the frame has not answered for and the finished marks a
+  // send has not taken was drawn last (a slow answer does not reorder them). A
+  // late answer for one taken back finds no request and is dropped. With
+  // `after`, a reading of drawnStrokes, only drawing that came after it is
+  // taken: the caller's way of asking "was anything drawn since the typing?".
+  function undo({ after = -Infinity } = {}) {
+    if (gesture) {
+      cancelGesture();
+      return true;
+    }
+    const newestStroke = strokes => Math.max(0, ...(strokes || []).map(stroke => stroke.serial || 0));
+    const candidates = [];
+    if (group) candidates.push({ serial: newestStroke(group.strokes), take: dropGroup });
+    for (const [id, request] of pending) {
+      if (request.gesture === 'info') continue;
+      candidates.push({ serial: newestStroke(request.strokes), take: () => {
+        clearTimeout(request.timer);
+        pending.delete(id);
+      } });
+    }
+    for (const mark of marks) {
+      if (held.has(mark.id)) continue;
+      candidates.push({ serial: newestStroke(markStrokes.get(mark.id)), take: () => {
+        marks.splice(marks.indexOf(mark), 1);
+        markStrokes.delete(mark.id);
+      } });
+    }
+    // Only marks with no strokes recorded can tie (at 0); the later in the
+    // list, the newer.
+    const newest = candidates.reduce((best, candidate) =>
+      !best || candidate.serial >= best.serial ? candidate : best, null);
+    if (!newest || newest.serial <= after) return false;
+    if (highlightTimer !== null) { clearTimeout(highlightTimer); highlightTimer = null; }
+    newest.take();
+    drawInk();
+    showHighlights();
+    emit();
+    return true;
+  }
+
+  function hold(ids) {
+    for (const id of ids || []) held.add(id);
+  }
+
+  function release(ids) {
+    for (const id of ids || []) held.delete(id);
   }
 
   function clear() {
@@ -670,6 +735,7 @@ export function connectModifyMarks({ root, frame, onChange }) {
     if (!marks.length && !pending.size && !group) return;
     for (const mark of marks) markStrokes.delete(mark.id);
     marks.length = 0;
+    held.clear();
     for (const request of pending.values()) clearTimeout(request.timer);
     pending.clear();
     dropGroup();
@@ -691,5 +757,5 @@ export function connectModifyMarks({ root, frame, onChange }) {
     if (ink) ink.replaceChildren();
   }
 
-  return { setEnabled, setVisible, getState: snapshot, remove, clear, highlight, dispose };
+  return { setEnabled, setVisible, getState: snapshot, remove, undo, hold, release, clear, highlight, dispose };
 }

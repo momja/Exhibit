@@ -234,7 +234,11 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
     clear() {},
     dispose() {},
     highlight(id) { marks.highlighted.push(id); },
+    held: new Set(),
+    hold(ids) { for (const id of ids) marks.held.add(id); },
+    release(ids) { for (const id of ids) marks.held.delete(id); },
     remove(id) {
+      marks.held.delete(id);
       marks.removed.push(id);
       marks.state = { ...marks.state, marks: marks.state.marks.filter(item => item.id !== id) };
       marks.onChange?.();
@@ -471,6 +475,36 @@ test("a queued send clears the words and keeps its marks in the pen", async () =
   assert.equal(f.chips().length, 1, "its mark stays for the send it still has to pass");
   assert.deepEqual(f.marks.removed, [], "the session removes a queued request's marks, not the composer");
   assert.equal(f.status.textContent, "", "the queue card says it is waiting; the field line stays quiet");
+});
+
+test("a send holds its marks: a queued one keeps them, a refused or held one and a restored draft give them back", async () => {
+  const f = await fixture();
+  const ids = () => [...f.marks.held].sort();
+  let resolve;
+  f.setSubmit(() => new Promise(done => { resolve = done; }));
+  f.setMarks({ marks: [mark("m1", 1), mark("m2", 2)] });
+  await f.cue("Make these blue");
+  const sending = f.composer.sendDraft();
+  assert.deepEqual(ids(), ["m1", "m2"], "in flight, undo cannot take them");
+  resolve({ kind: "queued" });
+  await sending;
+  assert.deepEqual(ids(), ["m1", "m2"], "the queued request still carries them");
+  const queuedDraft = f.submissions[0];
+  assert.equal(f.composer.restoreDraft(queuedDraft), true);
+  assert.deepEqual(ids(), [], "restored to the composer, they are the person's again");
+
+  for (const kind of ["held", "rejected"]) {
+    f.setSubmit(async () => ({ kind, message: "no" }));
+    await f.cue("Make these blue");
+    await f.composer.sendDraft();
+    assert.deepEqual(ids(), [], kind + ": handed back");
+  }
+
+  f.setSubmit(async () => ({ kind: "accepted" }));
+  await f.cue("Make these blue");
+  await f.composer.sendDraft();
+  assert.deepEqual(ids(), []);
+  assert.deepEqual(f.marks.state.marks, [], "accepted: the send took them away");
 });
 
 test("an accepted send clears the submitted marks and keeps a draft written since", async () => {

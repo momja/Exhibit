@@ -1396,3 +1396,92 @@ test('leaving the conversation while History is open goes back to the current on
   await page.byId('modify-conversation-close').fire('click');
   assert.equal(calls.length, 2, 'and out of Modify');
 });
+
+// The pen's undo, recorded: what each press asked for and whether it took.
+function recordUndo(page, answer = true) {
+  const calls = [];
+  page.services.marks.undo = (options) => { calls.push(options); return typeof answer === 'function' ? answer(options) : answer; };
+  return calls;
+}
+
+test('Ctrl or Cmd+Z takes back a mark while modifying, and leaves text fields their own undo', async () => {
+  const page = await loadShell();
+  const calls = recordUndo(page);
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  const key = (extra, name = 'z') => {
+    let prevented = false;
+    page.press(name, { preventDefault() { prevented = true; }, ...extra });
+    return prevented;
+  };
+  assert.equal(key({ metaKey: true }), true);
+  assert.equal(key({ ctrlKey: true }), true);
+  assert.equal(key({ ctrlKey: true }, 'Z'), true, 'Caps Lock');
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0], undefined, 'outside the message field, anything drawn');
+  key({ ctrlKey: true, shiftKey: true });
+  key({ ctrlKey: true, target: { tagName: 'TEXTAREA' } });
+  key({ ctrlKey: true, target: { tagName: 'INPUT', type: 'search' } });
+  assert.equal(calls.length, 3, 'redo and text fields are not the pen\u2019s');
+  key({ ctrlKey: true, target: { tagName: 'INPUT', type: 'checkbox' } });
+  assert.equal(calls.length, 4, 'a checkbox has no text to undo');
+  await page.byId('modify-grabber').fire('click');
+  key({ ctrlKey: true });
+  assert.equal(calls.length, 4, 'not over the conversation');
+});
+
+test('Ctrl+Z is not the pen\u2019s while a dialog is open', async () => {
+  const page = await loadShell();
+  const calls = recordUndo(page);
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  const doc = page.harness.document;
+  const original = doc.querySelector;
+  doc.querySelector = selector => (selector === 'dialog[open]' ? { tagName: 'DIALOG' } : original?.call(doc, selector));
+  page.press('z', { ctrlKey: true });
+  doc.querySelector = original;
+  assert.equal(calls.length, 0);
+});
+
+test('Ctrl+Z is the Z key on a layout with no Latin letters, and never an IME composing', async () => {
+  const page = await loadShell();
+  const calls = recordUndo(page);
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  page.press('я', { ctrlKey: true, code: 'KeyZ' });
+  assert.equal(calls.length, 1, 'Cyrillic layout: the key in Z\u2019s place');
+  page.press('w', { ctrlKey: true, code: 'KeyZ' });
+  assert.equal(calls.length, 1, 'a Latin layout whose Z sits elsewhere (AZERTY) is read by letter');
+  page.press(';', { ctrlKey: true, code: 'KeyZ' });
+  assert.equal(calls.length, 1, 'Dvorak\u2019s semicolon on that key is not undo');
+  page.press('z', { ctrlKey: true, isComposing: true });
+  page.press('Process', { ctrlKey: true, keyCode: 229, code: 'KeyZ' });
+  assert.equal(calls.length, 1, 'an input method mid-composition keeps its keys');
+});
+
+test('a press with nothing left to take back is left to the browser', async () => {
+  const page = await loadShell();
+  recordUndo(page, false);
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  let prevented = false;
+  page.press('z', { ctrlKey: true, preventDefault() { prevented = true; } });
+  assert.equal(prevented, false);
+});
+
+test('in the message field, Ctrl+Z asks the pen only for drawing newer than the typing', async () => {
+  const page = await loadShell();
+  const calls = recordUndo(page);
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  const request = page.byId('modify-request');
+  const undo = () => page.press('z', { ctrlKey: true, target: request });
+  undo();
+  assert.equal(calls.pop().after, -Infinity, 'nothing typed yet: anything drawn');
+  page.shell.setMarks({ marks: [], resolving: true, drawnStrokes: 2 });
+  request.value = 'make it blue';
+  request.fire('input');
+  undo();
+  assert.equal(calls.pop().after, 2, 'typed after two strokes');
+  page.shell.setMarks({ marks: [{ id: 'm1' }], resolving: false, drawnStrokes: 3 });
+  undo();
+  assert.equal(calls.pop().after, 2, 'drawing alone does not move the reading');
+  request.fire('input');
+  undo();
+  assert.equal(calls.pop().after, 3, 'typing again does');
+});

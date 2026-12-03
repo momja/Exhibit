@@ -36,6 +36,8 @@ import {
 // 760px is where the window is wide: the conversation reads in a column there,
 // and the floating picture grows to the margin beside it.
 const WIDE_MIN_WIDTH_PX = 760;
+// Inputs with no text of their own: a key pressed on one is not that field's.
+const NON_TEXT_INPUTS = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
 // The bench of light around the artifact on a wide screen, in CSS pixels.
 // Modify sets the artifact a little back from its edges at every width, so the
 // light has a margin to sit in around it rather than across it.
@@ -1598,9 +1600,19 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     focus(failed ? elements.questionRetry : elements.conversationHeading);
   }
 
+  // Which the person did last, drawing or typing, decides what Ctrl/Cmd+Z in
+  // the message field takes back: the field is focused once a mark lands, so
+  // the key is pressed there after drawing as often as after typing. Typing
+  // keeps the pen's stroke reading of that moment, and undo there takes only
+  // drawing newer than it; once that is gone, the field's own undo is next.
+  let strokesSeen = 0;
+  let strokesAtTyping = -Infinity;
   function setMarks(snapshot) {
+    if (Number.isFinite(snapshot?.drawnStrokes)) strokesSeen = snapshot.drawnStrokes;
     services.composer?.setMarks?.(snapshot);
   }
+
+
 
   // -------------------------------------------------------------- wire up
   for (const trigger of elements.enterTriggers) {
@@ -1757,6 +1769,25 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // A tap, Enter or Space all arrive here as a click; the grabber keeps its
   // native button semantics so none of them needs re-implementing.
 
+  // Ctrl/Cmd+Z takes back the last mark while the marks are showing. In the
+  // message field it does so only when drawing was the last thing done there;
+  // after typing, and in every other text field, the field keeps its own undo.
+  // Shift (redo) is left to the browser.
+  listen(elements.request, 'input', () => { strokesAtTyping = strokesSeen; });
+  listen(document, 'keydown', (event) => {
+    if (event.defaultPrevented || event.shiftKey || event.altKey) return;
+    if (!(event.ctrlKey || event.metaKey) || !isUndoKey(event)) return;
+    // An input method mid-composition owns its keys.
+    if (event.isComposing || event.keyCode === 229) return;
+    if (state.intent !== 'modify' || state.surface !== 'artifact' || openDialog()) return;
+    const inRequest = event.target === elements.request;
+    if (!inRequest && isTextField(event.target)) return;
+    // In the message field, only drawing newer than the last typing; with no
+    // typing yet, anything drawn.
+    const options = inRequest ? { after: strokesAtTyping } : undefined;
+    if (services.marks?.undo?.(options)) event.preventDefault?.();
+  });
+
   listen(document, 'keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     // Escape mid-drag cancels the drag, and only the drag.
@@ -1836,9 +1867,20 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     listeners.push(() => bounds.disconnect?.());
   }
 
+  // The letter Z where the layout has one, wherever it sits (AZERTY, Dvorak);
+  // the Z key's place when it types a letter that is not Latin (Cyrillic,
+  // Greek), which is where those layouts' own shortcuts put undo. Dvorak's
+  // punctuation on that key is not undo.
+  function isUndoKey(event) {
+    const key = String(event.key ?? '');
+    if (key.toLowerCase() === 'z') return true;
+    return event.code === 'KeyZ' && /^\p{L}$/u.test(key) && !/[a-z]/i.test(key);
+  }
+
   function isTextField(target) {
     const tag = target?.tagName?.toLowerCase?.() || '';
-    return tag === 'textarea' || tag === 'input' || target?.isContentEditable === true;
+    if (tag === 'input') return !NON_TEXT_INPUTS.has(String(target.type || 'text').toLowerCase());
+    return tag === 'textarea' || target?.isContentEditable === true;
   }
 
   // The on-screen keyboard shrinks the visual viewport, not the layout one. The
