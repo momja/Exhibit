@@ -42,6 +42,7 @@ async function boot(start, {prompt = () => json({}), restore = () => json({}), t
     matchMedia: () => ({matches: false, addEventListener() {}}),
     CustomEvent: class { constructor(type) { this.type = type; } },
   });
+  page.window.location.href = 'https://exhibit.test/agent';
   page.byId('agent-message-template').content = {firstElementChild: {
     cloneNode() {
       const bubble = page.window.document.createElement('div');
@@ -474,6 +475,8 @@ for (const invalidation of ['navigation', 'key reset']) {
     assert.equal(prompts(page)[0].path, '/api/agent/sessions/session-1/prompt');
     if (invalidation === 'navigation') {
       await page.dispatchOnWindow('pagehide');
+      assert.equal(page.streams[0].closed, true);
+      assert.equal(deletes(page).length, 0);
       await page.dispatchOnWindow('pageshow');
     } else {
       page.byId('key-provider').value = 'openai';
@@ -484,7 +487,8 @@ for (const invalidation of ['navigation', 'key reset']) {
     const newSend = page.window.send();
     await flush();
     assert.equal(prompts(page).length, 2, 'invalidation released the old pending prompt lock');
-    assert.equal(prompts(page)[1].path, '/api/agent/sessions/session-2/prompt');
+    const currentSession = invalidation === 'navigation' ? 'session-1' : 'session-2';
+    assert.equal(prompts(page)[1].path, '/api/agent/sessions/' + currentSession + '/prompt');
     assert.equal(JSON.parse(prompts(page)[1].body).message, 'second accepted prompt');
 
     finishOld({ok: false, status: 500, json: async () => ({error: 'stale prompt failure'})});
@@ -501,7 +505,7 @@ for (const invalidation of ['navigation', 'key reset']) {
     await newSend;
     await page.window.send();
     assert.equal(prompts(page).length, 3);
-    assert.equal(prompts(page)[2].path, '/api/agent/sessions/session-2/prompt');
+    assert.equal(prompts(page)[2].path, '/api/agent/sessions/' + currentSession + '/prompt');
     assert.equal(JSON.parse(prompts(page)[2].body).message, 'third draft');
   });
 }
@@ -801,6 +805,24 @@ test('late rollback cannot detach a newer attach to the same historical session 
 });
 
 
+test('changing the API key explicitly resets a conversation recovered by reload', async () => {
+  const page = await boot(() => json({id: 'new-conversation'}), {
+    byok: true,
+    chatData: {agentLiveSession: 'running-chat', agentReloadSession: 'true'},
+    ticket: () => json({sse_ticket: 'reload-ticket'}),
+  });
+  assert.equal(starts(page).length, 0);
+  page.byId('key-provider').value = 'openai';
+  page.byId('key-secret').value = 'new-key';
+  await page.window.saveKey();
+  assert.equal(page.streams[0].closed, true);
+  assert.deepEqual(deletes(page).map(call => call.path), ['/api/agent/sessions/running-chat']);
+  assert.equal(new URL(page.window.location.href).searchParams.has('saved_session'), false);
+  await page.type('Try the new key');
+  await page.window.send();
+  assert.equal(prompts(page)[0].path, '/api/agent/sessions/new-conversation/prompt');
+});
+
 test('an Activity link observes the live conversation without starting or closing its process', async () => {
   const page = await boot(() => { throw new Error('must not start'); }, {
     chatData: {agentLiveSession: 'running-chat'}, ticket: () => json({sse_ticket: 'viewer-ticket'}),
@@ -964,9 +986,8 @@ for (const observed of [false, true]) {
     assert.equal(starts(page).length, observed ? 0 : 1);
     await page.dispatchOnWindow('pagehide', {persisted: false});
     assert.equal(restored.closed, true);
-    assert.deepEqual(deletes(page), observed ? [] : [
-      {path: '/api/agent/sessions/running-chat', method: 'DELETE', keepalive: true},
-    ]);
+    assert.deepEqual(deletes(page), []);
+    assert.equal(new URL(page.window.location.href).searchParams.get('saved_session'), observed ? null : 'running-chat');
   });
 }
 

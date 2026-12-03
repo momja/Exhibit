@@ -27,10 +27,12 @@ const MODEL_SUGGESTIONS = {
 
 const chatEl = document.getElementById('pane-chat');
 let sessionId = null;
-// An Activity link observes a session owned by another open agent panel.
-// Closing this observer must not terminate that panel's running work.
+// Attachments receive user messages from the stream instead of echoing them.
 let observingSession = false;
 let observedSessionId = chatEl.dataset?.agentLiveSession || null;
+// A reload attaches like Activity, but can explicitly reset the session this
+// conversation was using.
+let savedSessionId = chatEl.dataset?.agentReloadSession ? observedSessionId : null;
 let eventSource = null;
 let streamId = null;
 let lastSequence = 0;
@@ -288,7 +290,9 @@ const preparation = createSessionPreparation({
     if (observedSessionId) {
       const id = observedSessionId;
       const response = await apiFetch('/api/agent/sessions/' + encodeURIComponent(id) + '/ticket', {method: 'POST'});
-      if (!response.ok) throw new Error('Could not connect to this agent. Try again, or return to Activity and refresh.');
+      if (!response.ok) throw new Error(id === savedSessionId
+        ? 'Could not reconnect to this conversation. Reload to check for its saved transcript.'
+        : 'Could not connect to this agent. Try again, or return to Activity and refresh.');
       const data = await response.json();
       return {...data, id, observed: true};
     }
@@ -333,10 +337,33 @@ function setSession(id, nextStreamId = null, transcriptSince = 0) {
   updateComposer();
 }
 
+function ownsSession() {
+  return sessionId && (!observingSession || sessionId === savedSessionId);
+}
+
+function rememberSession(id) {
+  savedSessionId = id;
+  const url = new URL(window.location.href);
+  if (id) {
+    if (artifact) url.searchParams.set('artifact', artifact.id);
+    url.searchParams.delete('live');
+    url.searchParams.delete('conversation');
+    url.searchParams.set('saved_session', id);
+  } else {
+    url.searchParams.delete('saved_session');
+  }
+  if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+}
+
 function resetSession({keepObservedSession = false} = {}) {
   invalidatePreparation();
   closeEvents();
-  if (sessionId && !observingSession) { apiFetch('/api/agent/sessions/' + sessionId, {method:'DELETE', keepalive: leaving}).catch(()=>{}); }
+  const owned = ownsSession() ? sessionId : savedSessionId;
+  if (owned) apiFetch('/api/agent/sessions/' + encodeURIComponent(owned), {method: 'DELETE', keepalive: leaving}).catch(() => {});
+  if (savedSessionId) {
+    rememberSession(null);
+    document.getElementById('conversation-status')?.remove();
+  }
   if (!keepObservedSession) observedSessionId = null;
   observingSession = false;
   setSession(null);
@@ -351,7 +378,14 @@ window.addEventListener('pagehide', (event) => {
     return;
   }
   leaving = true;
-  resetSession({keepObservedSession: true});
+  if (savedSessionId) {
+    // A non-persisted pagehide also fires on reload. Leave a recoverable
+    // session to the server's existing turn, idle, and capacity limits.
+    invalidatePreparation();
+    closeEvents();
+  } else {
+    resetSession({keepObservedSession: true});
+  }
 });
 window.addEventListener('pageshow', (event) => {
   leaving = false;
@@ -378,11 +412,14 @@ async function ensureSession() {
     observingSession = !!d.observed;
     setSession(d.id, d.stream_id, d.transcript_since);
     if (observingSession) installAttachmentTranscript(d.transcript_html);
+    if (d.id === savedSessionId) rememberSession(d.id);
     connectEvents(d.sse_ticket);
     return true;
   } catch (error) {
     if (current !== lifecycle) return false;
-    addMsg('err', error.message);
+    const status = savedSessionId && document.getElementById('conversation-status');
+    if (status) status.textContent = error.message;
+    else addMsg('err', error.message);
     if (error.status === 412) openKeyModal();
     return false;
   }
@@ -637,14 +674,7 @@ function handleAgentEvent(ev) {
       // fires once create_artifact/write_artifact has landed, which makes it
       // the trigger for re-rendering the preview pane.
       artifact = {id: ev.artifactId, title: ev.title || 'Artifact'};
-      if (ev.action === 'created' && sessionId && !observingSession) {
-        // Bind the current history entry without touching the live session.
-        // On reload the server can show whatever it has saved of this chat.
-        const url = new URL(window.location.href);
-        url.searchParams.set('artifact', artifact.id);
-        url.searchParams.set('saved_session', sessionId);
-        window.history.replaceState(window.history.state, '', url);
-      }
+      if (ev.action === 'created' && ownsSession()) rememberSession(sessionId);
       refreshPreview();
       nudgePreview();
       let note = ev.action === 'created' ? 'Artifact created.' : 'Artifact updated.';
@@ -833,6 +863,7 @@ async function send() {
       updateComposer();
     }
     if (!observed) clearAcceptedDraft();
+    if (ownsSession()) rememberSession(acceptedSession);
 
     const r = await apiFetch('/api/agent/sessions/' + acceptedSession + '/prompt', {
       method: 'POST',
@@ -1080,7 +1111,7 @@ async function resumeConversation(conversationId, rollbackTo) {
     if (changedStream) {
       const previous = sessionId;
       closeEvents();
-      if (previous && previous !== started.id && !observingSession) {
+      if (previous !== started.id && ownsSession()) {
         apiFetch('/api/agent/sessions/' + previous, {method: 'DELETE'}).catch(() => {});
       }
       observingSession = !!started.attached_live;
@@ -1124,6 +1155,8 @@ async function resumeConversation(conversationId, rollbackTo) {
     // The transcript prefix covers only events at or before transcript_since.
     // Continuing the page's own session preserves its existing rows and cursor.
     if (changedStream) installAttachmentTranscript(started.transcript_html);
+    if (ownsSession()) rememberSession(sessionId);
+    else if (savedSessionId && savedSessionId !== sessionId) rememberSession(null);
     if (rollbackTo || !started.attached_live) {
       addMsg('sys', (rollbackTo ? 'Restored v' + rollbackTo + '. ' : '') +
         'Continuing this conversation. The agent will read the artifact again before it changes anything.');

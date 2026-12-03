@@ -697,8 +697,8 @@ behaving as it does in the pinned version.
   The chat sends this ID and its last processed SSE `id:` as `since` on
   the ticket and stream requests. The server uses earlier retained deltas
   to restore an open Markdown block and sends only newer transcript events.
-  A new attachment (History's live session response or Activity's ticket
-  request without `since`) receives `transcript_html` and
+  A new attachment (History's live session response, or a ticket request
+  without `since` from Activity or reload) receives `transcript_html` and
   `transcript_since` from the same snapshot. Install the HTML and open the
   stream with that value as `since` and the response's `stream_id`.
   With full replay available, the prefix is what the process started with
@@ -757,11 +757,16 @@ behaving as it does in the pinned version.
   process is evicted and reaped before its slot is reused. Busy processes and
   other owners' processes are not evicted. If no slot can be reclaimed, the
   request returns 429 with a readable message. Widget generation counts too.
-  A permanent `pagehide` closes the chat's owned session. When
-  `pagehide.persisted` is true, both the owning chat and Activity observers
-  detach only their event stream. A persisted `pageshow` requests a fresh
-  ticket and continues from the retained cursor, including any in-flight turn.
-  If the cached page never returns, the existing idle reaper can close the session.
+  Sending or continuing an owned conversation records its `saved_session`
+  in the page URL. A fresh reload attaches to the matching live session
+  through the same ticket path as Activity. After the process exits, the
+  page shows its stored transcript or an unavailable status.
+  A non-persisted `pagehide` discards unused preparation and leaves a
+  reloadable session to the existing turn, idle, and capacity limits. An
+  explicit reset (such as a key change) still closes the owned session.
+  When `pagehide.persisted` is true, both the owning chat and Activity
+  observers detach only their event stream. A persisted `pageshow`
+  requests a fresh ticket and continues from the retained cursor.
 - Reading a conversation for persistence consumes at most 64 MiB plus one
   overflow byte. Files beyond that ceiling are refused even if their final
   entry is unfinished; within the ceiling, only complete lines are kept.
