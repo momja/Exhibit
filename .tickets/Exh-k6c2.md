@@ -1,6 +1,6 @@
 ---
 id: Exh-k6c2
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-02T07:55:53Z
@@ -26,4 +26,3 @@ Ignore Enter while a composition is active (e.isComposing || e.keyCode === 229);
 - A keydown Enter with isComposing true does not send and leaves the composer text intact.
 - A normal Enter still sends; Shift+Enter still inserts a newline.
 - Regression test with a synthetic composing keydown in the agent page test harness.
-
