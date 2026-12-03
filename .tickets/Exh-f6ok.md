@@ -1,7 +1,7 @@
 ---
 id: Exh-f6ok
 status: in_progress
-deps: []
+deps: [Exh-j8wc]
 links: [Exh-yxlw]
 created: 2026-12-02T07:55:48Z
 type: bug
