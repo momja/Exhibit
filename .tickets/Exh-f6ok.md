@@ -1,6 +1,6 @@
 ---
 id: Exh-f6ok
-status: in_progress
+status: closed
 deps: [Exh-j8wc]
 links: [Exh-yxlw]
 created: 2026-12-02T07:55:48Z
@@ -29,4 +29,3 @@ Attaching replays the backlog, so the dedupe/cursor work in Exh-j8wc is needed b
 - Reloading after the turn settles still shows the stored transcript exactly once.
 - A reload does not silently discard the user's message and the agent's in-flight work.
 - Test coverage for saved_session + live session + empty transcript, and for the settled case.
-
