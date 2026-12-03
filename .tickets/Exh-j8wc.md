@@ -1,6 +1,6 @@
 ---
 id: Exh-j8wc
-status: in_progress
+status: closed
 deps: []
 links: [Exh-c5wz]
 created: 2026-12-02T07:55:23Z
@@ -35,4 +35,3 @@ Whichever mechanism is chosen, one rule should hold in the client: events from a
 - The observer path (Activity live link) and the owner path obey the same rule.
 - Regression coverage in web/gallery for the owner page and a forced reconnect, not only the observer case at agent.preparation.test.mjs:888.
 - Verified against a real model on an exhibit-dev instance, since the duplicate only appears with a real streaming turn.
-
