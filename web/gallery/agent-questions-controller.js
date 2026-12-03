@@ -64,8 +64,9 @@ export default class extends Controller {
   }
 
   keyDown(event) {
+    if (event.isComposing || event.keyCode === 229) return;
     // Plain Enter writes a newline. The explicit shortcut sends the whole set.
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) return this.send(event);
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) return this.send(event);
   }
 
   skip() {
