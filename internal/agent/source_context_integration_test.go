@@ -215,4 +215,19 @@ func TestRealPiPreparedSourceLifecycle(t *testing.T) {
 			}
 		}
 	}
+
+	t.Run("widget settlement records the transcript boundary", func(t *testing.T) {
+		widget, err := m.Create(context.Background(), CreateOpts{
+			OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock",
+			Model: "exhibit-mock-1", APIKey: "test", WidgetOnly: true,
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { m.Close(7, widget.ID) })
+		send(widget, GenerateWidgetPrompt)
+		require.Eventually(t, func() bool {
+			widget.mu.Lock()
+			defer widget.mu.Unlock()
+			return widget.settledTranscript.Since > 0 && len(widget.settledTranscript.Messages) > 0
+		}, 5*time.Second, 10*time.Millisecond)
+	})
 }
