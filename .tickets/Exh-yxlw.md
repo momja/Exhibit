@@ -1,6 +1,6 @@
 ---
 id: Exh-yxlw
-status: in_progress
+status: closed
 deps: [Exh-j8wc]
 links: [Exh-f6ok]
 created: 2026-12-02T07:55:39Z
@@ -29,4 +29,3 @@ Reattachment replays the backlog, so this depends on Exh-j8wc: without the curso
 - Reattachment after bfcache/pageshow shows one copy of the transcript (depends on Exh-j8wc).
 - Closing the tab or navigating away permanently still ends the session, or leaves it to the idle reaper, as today.
 - Verified at a phone viewport against a real model.
-
