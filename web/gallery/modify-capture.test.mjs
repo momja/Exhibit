@@ -16,7 +16,7 @@ function box(x, y, width, height) {
   return { x, y, width, height, left: x, top: y, right: x + width, bottom: y + height };
 }
 
-function scene(populate, { width = 450, height = 400 } = {}) {
+function scene(populate, { width = 450, height = 400, devicePixelRatio = 1, picture = {} } = {}) {
   const nodes = [];
   function element(id, rect, parentElement, tagName = 'DIV') {
     const node = {
@@ -50,10 +50,11 @@ function scene(populate, { width = 450, height = 400 } = {}) {
     assert.equal(targetOrigin, origin);
     replies.push(JSON.parse(JSON.stringify(reply)));
   } };
-  const window = { parent, innerWidth: width, innerHeight: height, addEventListener: (_, handler) => handlers.push(handler) };
+  const window = { parent, innerWidth: width, innerHeight: height, devicePixelRatio, addEventListener: (_, handler) => handlers.push(handler) };
   const document = {
     body, documentElement,
     createElement(tag) {
+      if (picture.createElement) return picture.createElement(tag);
       assert.equal(tag, 'canvas');
       return {
         getContext: () => ({ drawImage: source => { pictureSource = source.id; } }),
@@ -69,8 +70,8 @@ function scene(populate, { width = 450, height = 400 } = {}) {
       });
     },
   };
-  const getComputedStyle = node => ({ visibility: node.visibility ?? 'visible', opacity: '1' });
-  runInNewContext(script, { window, document, getComputedStyle, setTimeout, clearTimeout });
+  const getComputedStyle = picture.getComputedStyle ?? (node => ({ visibility: node.visibility ?? 'visible', opacity: '1' }));
+  runInNewContext(script, { window, document, getComputedStyle, performance, setTimeout, clearTimeout, ...picture.globals });
   return {
     get pictureSource() { return pictureSource; },
     capture(rect, outline, { from = parent, at = origin } = {}) {
@@ -164,6 +165,19 @@ for (const { count, selected, tag, parent, child, ring } of partialWrappers) {
     assert.deepEqual(targets(captureEllipse(frame, ...ring)), expected);
   });
 }
+
+test('lasso names a whole list when oval corners clip individual row values', () => {
+  const frame = scene(add => {
+    const card = add('card', box(16, 36, 358, 458));
+    for (let i = 0; i < 10; i++) {
+      const y = 45 + 44 * i;
+      const row = add('row-' + i, box(29, y, 332, 44), card);
+      add('label-' + i, box(29, y + 14, 95, 16), row, 'SPAN');
+      add('value-' + i, box(318, y + 14, 43, 16), row, 'B');
+    }
+  }, { width: 390, height: 700 });
+  assert.deepEqual(targets(captureEllipse(frame, 195, 265, 179 * 1.15, 229 * 1.15)), ['card']);
+});
 
 test('lasso around four of five rows rejects both tbody and table', () => {
   const frame = scene(add => {
@@ -390,4 +404,109 @@ test('malformed outlines yield no targets and the message remains origin and sou
     assert.deepEqual(targets(frame.capture(rect, invalid)), []);
   }
   assert.deepEqual(targets(frame.capture(rect)), ['label'], 'box queries retain their existing ranking');
+});
+
+// The fake clock charges for each computed style read, so timing does not
+// depend on the machine running the test.
+test('picture work stops during style copying and still replies with the target', () => {
+  let now = 0, styled = 0;
+  let serialized = false;
+  const frame = scene(add => {
+    const card = add('card', box(30, 60, 300, 240));
+    for (let i = 0; i < 30; i++) add('row-' + i, box(40, 70 + i * 7, 280, 7), card);
+    card.cloneNode = () => ({
+      children: card.children.map(() => ({ children: [], setAttribute() {} })),
+      setAttribute() {},
+      style: { setProperty() {} },
+    });
+  }, { picture: {
+    getComputedStyle() {
+      now += 100;
+      styled++;
+      return [];
+    },
+    globals: {
+      performance: { now: () => now },
+      XMLSerializer: class { serializeToString() { serialized = true; throw new Error('No picture'); } },
+    },
+  } });
+  const reply = frame.capture(box(29, 59, 302, 242),
+    polygon([29, 59], [331, 59], [331, 301], [29, 301]));
+  assert.deepEqual(targets(reply), ['card']);
+  assert.equal(reply.image, undefined);
+  assert.ok(styled > 0 && styled < 31, `copied ${styled} styles`);
+  assert.equal(serialized, false);
+});
+
+test('pictures encode oversized nested canvases at their output resolution', () => {
+  for (const size of [2000, 2600]) {
+    const encoded = [], drawn = [], timers = [];
+    const densePNG = 'data:image/png;base64,' + 'A'.repeat(65_000);
+    let embedded;
+    const frame = scene(add => {
+      const card = add('card', box(30, 60, 300, 240));
+      const chart = add('chart', box(50, 100, 260, 180), card, 'CANVAS');
+      chart.width = chart.height = size;
+      chart.toDataURL = () => {
+        encoded.push([size, size]);
+        return 'data:image/png;base64,original';
+      };
+      card.cloneNode = () => ({
+        children: [{
+          tagName: 'CANVAS', children: [],
+          setAttribute() {},
+          getAttribute: () => '',
+          replaceWith: node => { embedded = node.src; },
+        }],
+        setAttribute() {},
+        style: { setProperty() {} },
+      });
+    }, { devicePixelRatio: 3, picture: {
+      createElement(tag) {
+        if (tag === 'img') return { setAttribute(name, value) { this[name] = value; } };
+        return {
+          getContext() {
+            return { drawImage: source => { drawn.push([source.id ?? 'svg', this.width, this.height]); } };
+          },
+          toDataURL() {
+            encoded.push([this.width, this.height]);
+            return encoded.length === 1 ? densePNG : 'data:image/png;base64,pixels';
+          },
+        };
+      },
+      globals: {
+        XMLSerializer: class { serializeToString() { return ''; } },
+        Image: class { set src(_) { this.onload(); } },
+        setTimeout(callback, ms) {
+          timers.push(ms);
+          if (ms === 60) callback();
+        },
+        clearTimeout() {},
+      },
+    } });
+    const reply = frame.capture(box(29, 59, 302, 242),
+      polygon([29, 59], [331, 59], [331, 301], [29, 301]));
+    assert.deepEqual(targets(reply), ['card']);
+    assert.equal(embedded, densePNG);
+    assert.deepEqual(encoded, [[178, 178], [300, 240]]);
+    assert.deepEqual(drawn, [['chart', 178, 178], ['svg', 300, 240], ['svg', 300, 240]]);
+    assert.deepEqual(timers, [400, 60]);
+    assert.equal(reply.image.data, 'pixels');
+  }
+});
+
+test('a canvas target larger than the DOM clone cap is still rasterized at the picture size', () => {
+  let output;
+  const frame = scene(add => {
+    add('chart', box(0, 0, 5000, 2500), undefined, 'CANVAS');
+  }, { picture: {
+    createElement: () => ({
+      getContext() { return { drawImage: (_source, _x, _y, width, height) => { output = [width, height]; } }; },
+      toDataURL: () => 'data:image/png;base64,pixels',
+    }),
+  } });
+  const reply = frame.capture(box(150, 130, 60, 60));
+  assert.deepEqual(targets(reply), ['chart']);
+  assert.deepEqual(output, [1200, 600]);
+  assert.equal(reply.image.data, 'pixels');
 });

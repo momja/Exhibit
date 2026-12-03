@@ -134,9 +134,9 @@ func TestModifyCaptureIsWithheldFromAGrantRecipient(t *testing.T) {
 func TestModifyCaptureCarriesABoundedMarkPicture(t *testing.T) {
 	doc := injectPreamble("<head></head>", "abc", "https://app.test", nil, originPolicy{}, false, false, false, nil, 5)
 	for _, want := range []string{
-		"function pictureOf(elm)",
-		"function drawPicture(source, picture, scale)",
-		"function rasterizeMark(node, done)",
+		"function pictureOf(elm, expired)",
+		"function paintCanvas(source, width, height)",
+		"function rasterizeMark(node, done, expired)",
 		"var MAX_IMAGE_BASE64 = 1500000;",
 		"answerWith(node, reply)",
 		"answerWith(nodes.length ? hits[0].node : null, reply)",
@@ -161,23 +161,22 @@ func TestModifyCaptureCarriesABoundedMarkPicture(t *testing.T) {
 	}
 }
 
-// The picture is a shared budget, not a free one: the rasterizer keeps its
-// long-standing 2,000px-a-side cap, and the modify path downscales until the
-// encoded PNG fits rather than sending a large one.
+// DOM clones keep the rasterizer's 2,000px-a-side cap. The Modify path
+// downscales the result until the encoded PNG fits the reply budget.
 func TestModifyCaptureBoundsThePicture(t *testing.T) {
 	doc := injectPreamble("<head></head>", "abc", "https://app.test", nil, originPolicy{}, false, false, false, nil, 5)
-	drawable := doc[strings.Index(doc, "function pictureOf(elm)"):]
+	drawable := doc[strings.Index(doc, "function pictureOf(elm, expired)"):]
 	if !strings.Contains(doc, "var MAX_PICTURE_PX = 2000;") {
 		t.Fatalf("a picture keeps the rasterizer's 2,000px-a-side cap: %s", drawable)
 	}
 	if !strings.Contains(drawable, "if (w > MAX_PICTURE_PX || h > MAX_PICTURE_PX) return null;") {
 		t.Fatalf("a picture must skip an element past that cap: %s", drawable)
 	}
-	picture := doc[strings.Index(doc, "function rasterizeMark(node, done)"):]
+	picture := doc[strings.Index(doc, "function rasterizeMark(node, done, expired)"):]
 	if !strings.Contains(picture, "scale = scale / 2") {
 		t.Fatalf("a picture that does not fit must be attempted smaller: %s", picture)
 	}
-	if !strings.Contains(picture, "if (image && image.data.length <= MAX_IMAGE_BASE64)") {
+	if !strings.Contains(picture, "if (data && data.length <= MAX_IMAGE_BASE64 && !expired())") {
 		t.Fatalf("a picture must be measured before it is sent: %s", picture)
 	}
 	if !strings.Contains(picture, "done(null)") {

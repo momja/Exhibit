@@ -84,10 +84,11 @@ const snippetTemplate = `<script>
   // artifact. The picker's screenshot and a mark's picture are the same drawing
   // job at two budgets, so both use this one walk (Exh-xj41).
   var MAX_FROZEN_NODES = 300;
-  function frozenClone(elm, freezeCanvas) {
+  function frozenClone(elm, freezeCanvas, expired) {
     var clone = elm.cloneNode(true);
     var srcWalk = [elm], dstWalk = [clone], count = 0;
     while (srcWalk.length && count < MAX_FROZEN_NODES) {
+      if (expired && expired()) return null;
       var s = srcWalk.pop(), d = dstWalk.pop();
       count++;
       if (d.tagName === 'SCRIPT') { d.textContent = ''; continue; }
@@ -104,7 +105,7 @@ const snippetTemplate = `<script>
         dstWalk.push(d.children[c]);
       }
     }
-    return clone;
+    return expired && srcWalk.length ? null : clone;
   }
 
   // Rasterize the element inside the sandbox: clone it with its styles frozen,
@@ -432,6 +433,9 @@ const modifyCaptureTemplate = `
   var LASSO_SMALL_MIN_COVERAGE = 0.54;
   // An oval can leave off the corners of a whole row, card or grid.
   var LASSO_CONTAINER_COVERAGE = 0.80;
+  // Propagate through large structural wrappers such as a tbody. A clipped
+  // label within a single row should not disqualify a whole list.
+  var LASSO_OMITTED_WRAPPER_SHARE = 0.50;
   var LASSO_CORNER_START = 0.125;
   var LASSO_CORNER_RADIUS_SQUARED = 0.85;
   var MAX_LASSO_CHILD_CHECKS = 384;
@@ -584,7 +588,9 @@ const modifyCaptureTemplate = `
     var selected = [];
     nested.forEach(function(entry) {
       var hit = entry.hit, descendants = entry.descendants;
-      if (descendants.some(function(other) { return omitted.has(other.node); })) {
+      if (descendants.some(function(other) {
+        return omitted.has(other.node) && other.area >= LASSO_OMITTED_WRAPPER_SHARE * hit.area;
+      })) {
         omitted.add(hit.node);
         return;
       }
@@ -637,13 +643,35 @@ const modifyCaptureTemplate = `
   // a phone for detail nothing downstream can keep.
   var MAX_PICTURE_EDGE = 1200;
 
-  function freezeCanvasPixels(source, clone, budget) {
-    var pixels = source.width * source.height;
-    if (!pixels || source.width > MAX_PICTURE_PX || source.height > MAX_PICTURE_PX ||
-        pixels > budget.pixels || budget.bytes <= 0) return false;
-    budget.pixels -= pixels;
+  // The host settles a query after about 750 ms. Keep time for hit testing and
+  // message delivery even when cloning or drawing an expensive picture.
+  var PICTURE_TIMEOUT_MS = 400;
+  var CHART_DECODE_DELAY_MS = 60;
+  // Nested PNGs are encoded and decoded again inside the SVG. Cap their area
+  // so even a noisy chart keeps that second pass cheap on a phone.
+  var MAX_EMBEDDED_CANVAS_PIXELS = 32000;
+  // Enlarging dense chart pixels adds PNG work without restoring any detail.
+  var DENSE_CANVAS_BASE64 = 64000;
+  // Allow for four PNG channels, base64 expansion and encoding overhead.
+  var CANVAS_BYTES_PER_PIXEL = 6;
+
+  function freezeCanvasPixels(source, clone, picture, budget, expired) {
+    if (!source.width || !source.height || budget.bytes < CANVAS_BYTES_PER_PIXEL) return false;
+    var rect = source.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    var pixels = Math.min(MAX_EMBEDDED_CANVAS_PIXELS, budget.bytes / CANVAS_BYTES_PER_PIXEL);
+    var scale = Math.min(1,
+      picture.scale * Math.min(rect.width, picture.width) / source.width,
+      picture.scale * Math.min(rect.height, picture.height) / source.height,
+      Math.sqrt(pixels / (source.width * source.height)));
+    var width = Math.max(1, Math.floor(source.width * scale));
+    var height = Math.max(1, Math.floor(source.height * scale));
     var url;
-    try { url = source.toDataURL('image/png'); } catch (e) { return false; }
+    try {
+      var canvas = width === source.width && height === source.height ? source : paintCanvas(source, width, height);
+      if (expired()) return false;
+      url = canvas.toDataURL('image/png');
+    } catch (e) { return false; }
     // A tainted or oversized chart can stay blank while the rest of its card
     // still draws. Bound the total embedded data across all charts.
     if (typeof url !== 'string' || url.length > budget.bytes || url.indexOf('data:image/png;base64,') !== 0) return false;
@@ -657,81 +685,105 @@ const modifyCaptureTemplate = `
     return true;
   }
 
-  // pictureOf is an element as a document an image can draw, at its own CSS
-  // size, or null for an element past the rasterizer's long-standing 2,000px
-  // cap: a thing that large is a page, not the part of it a mark named.
-  function pictureOf(elm) {
+  // A DOM picture needs the selected element's CSS box. Canvas backing stores
+  // can be much larger than that box and are sampled at the output resolution.
+  function pictureOf(elm, expired) {
     var rect = elm.getBoundingClientRect();
     var w = Math.max(1, Math.ceil(rect.width)), h = Math.max(1, Math.ceil(rect.height));
-    if (w > MAX_PICTURE_PX || h > MAX_PICTURE_PX) return null;
+    var scale = Math.min(2, window.devicePixelRatio || 1, MAX_PICTURE_EDGE / w, MAX_PICTURE_EDGE / h);
+    var picture = { width: w, height: h, scale: scale };
     // Cloning a canvas copies its attributes but loses its painted pixels.
-    if (elm.tagName === 'CANVAS') return { width: w, height: h, source: elm };
-    var budget = { pixels: MAX_PICTURE_PX * MAX_PICTURE_PX, bytes: MAX_IMAGE_BASE64 };
-    var clone = frozenClone(elm, function(source, canvas) { return freezeCanvasPixels(source, canvas, budget); });
+    if (elm.tagName === 'CANVAS') {
+      picture.source = elm;
+      return picture;
+    }
+    if (w > MAX_PICTURE_PX || h > MAX_PICTURE_PX) return null;
+    var budget = { bytes: MAX_IMAGE_BASE64 };
+    var clone = frozenClone(elm, function(source, canvas) {
+      if (expired()) return false;
+      var copied = freezeCanvasPixels(source, canvas, picture, budget, expired);
+      if (copied) picture.hasEmbeddedCanvas = true;
+      return copied;
+    }, expired);
+    if (!clone || expired()) return null;
+    if (MAX_IMAGE_BASE64 - budget.bytes > DENSE_CANVAS_BASE64) picture.scale = Math.min(1, picture.scale);
     // The picture starts at the element's own origin. An absolute inset in
     // artifact coordinates can otherwise place the whole clone off the image.
     clone.style.setProperty('position', 'relative');
     clone.style.setProperty('inset', 'auto');
     clone.style.setProperty('margin', '0');
     var xml = new XMLSerializer().serializeToString(clone);
+    if (expired()) return null;
     var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
       '<foreignObject width="100%%" height="100%%"><div xmlns="http://www.w3.org/1999/xhtml">' +
       xml + '</div></foreignObject></svg>';
-    return { width: w, height: h, src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) };
+    picture.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    return picture;
   }
 
-  // drawPicture paints a loaded picture at scale and encodes it as PNG base64.
-  function drawPicture(source, picture, scale) {
+  function paintCanvas(source, width, height) {
     var canvas = document.createElement('canvas');
-    canvas.width = picture.width * scale;
-    canvas.height = picture.height * scale;
-    var ctx = canvas.getContext('2d');
-    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-    return { data: canvas.toDataURL('image/png').split(',')[1], mimeType: 'image/png' };
+    canvas.width = Math.max(1, Math.floor(width));
+    canvas.height = Math.max(1, Math.floor(height));
+    canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+    return canvas;
   }
 
-  function rasterizeMark(node, done) {
+  function rasterizeMark(node, done, expired) {
     try {
-      var picture = pictureOf(node);
-      if (!picture) { done(null); return; }
+      var picture = pictureOf(node, expired);
+      if (!picture || expired()) { done(null); return; }
       var draw = function(source) {
-        var start = Math.min(2, window.devicePixelRatio || 1,
-          MAX_PICTURE_EDGE / picture.width, MAX_PICTURE_EDGE / picture.height);
-        for (var scale = start; scale >= 0.25; scale = scale / 2) {
-          var image = null;
-          try { image = drawPicture(source, picture, scale); } catch (e) { image = null; }
-          if (image && image.data.length <= MAX_IMAGE_BASE64) { done(image); return; }
+        var minScale = Math.min(picture.scale, 0.25);
+        for (var scale = picture.scale; scale >= minScale && !expired(); scale = scale / 2) {
+          var data;
+          try {
+            var canvas = paintCanvas(source, picture.width * scale, picture.height * scale);
+            if (expired()) break;
+            data = canvas.toDataURL('image/png').split(',')[1];
+          } catch (e) { break; }
+          if (data && data.length <= MAX_IMAGE_BASE64 && !expired()) {
+            done({ data: data, mimeType: 'image/png' });
+            return;
+          }
         }
         done(null);
       };
       if (picture.source) { draw(picture.source); return; }
       var img = new Image();
-      img.onload = function() { draw(img); };
+      img.onload = function() {
+        if (!picture.hasEmbeddedCanvas) { draw(img); return; }
+        // WebKit can start decoding PNGs inside the SVG on its first paint.
+        // Paint at the final scale, then let the image decoders finish.
+        if (expired()) { done(null); return; }
+        try { paintCanvas(img, picture.width * picture.scale, picture.height * picture.scale); }
+        catch (e) { done(null); return; }
+        if (expired()) { done(null); return; }
+        setTimeout(function() { draw(img); }, CHART_DECODE_DELAY_MS);
+      };
       img.onerror = function() { done(null); };
       img.src = picture.src;
     } catch (e) { done(null); }
   }
 
-  // The host settles a query as a region without descriptors about 750 ms after
-  // asking, so a reply never waits longer than this for a picture: a picture
-  // that is slow to draw costs the reply its image, not its answer.
-  var PICTURE_TIMEOUT_MS = 400;
-
-  // answerWith posts a query's reply, carrying a picture of the mark's main
-  // element when this document can draw one quickly. The picture is optional by
-  // construction: it never blocks a reply that has none to give.
+  // The timer covers asynchronous decoding. The same deadline checked during
+  // synchronous work lets descriptors through even while the timer cannot run.
   function answerWith(node, reply) {
     if (!node) { post(reply); return; }
     var answered = false;
+    var deadline = performance.now() + PICTURE_TIMEOUT_MS;
     var timer = setTimeout(function() { finishReply(null); }, PICTURE_TIMEOUT_MS);
+    function expired() {
+      return answered || performance.now() >= deadline;
+    }
     function finishReply(image) {
       if (answered) return;
+      if (image && !expired()) reply.image = image;
       answered = true;
       clearTimeout(timer);
-      if (image) reply.image = image;
       post(reply);
     }
-    rasterizeMark(node, finishReply);
+    rasterizeMark(node, finishReply, expired);
   }
 
   function remember(requestId, nodes) {

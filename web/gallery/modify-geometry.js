@@ -80,10 +80,14 @@ export function joinsGroup(group, stroke, gapMs) {
   // A pending pointer press only has a box. Once the ink is complete, a
   // standalone enclosure gets its own target even beside a multi-stroke mark.
   if (!stroke.points) return true;
-  if (enclosureOutline(stroke.points)) {
-    return group.strokes.length === 1 && !!closedHeadArrow(simplifyStroke(group.strokes[0].points), stroke.points);
-  }
-  return group.strokes.length !== 1 || !enclosureOutline(group.strokes[0].points);
+  const nextIsLoop = !!enclosureOutline(stroke.points);
+  if (group.strokes.length !== 1) return !nextIsLoop;
+  const [first] = group.strokes;
+  const firstIsLoop = !!enclosureOutline(first.points);
+  if (!firstIsLoop && !nextIsLoop) return true;
+  if (firstIsLoop === nextIsLoop) return false;
+  const [shaft, head] = firstIsLoop ? [stroke, first] : [first, stroke];
+  return !!closedHeadArrow(simplifyStroke(shaft.points), head.points);
 }
 
 export function addStrokeToGroup(group, stroke) {
@@ -108,7 +112,8 @@ export function classifyStrokes(strokes) {
     if (outline) return { gesture: 'circle', outline };
   }
   const paths = strokes.map(stroke => simplifyStroke(stroke.points));
-  const closedHead = paths.length === 2 && closedHeadArrow(paths[0], strokes[1].points);
+  const closedHead = paths.length === 2 &&
+    (closedHeadArrow(paths[0], strokes[1].points) || closedHeadArrow(paths[1], strokes[0].points));
   const arrow = closedHead || (paths.length === 1 ? singleArrow(paths[0]) : groupedArrow(paths));
   if (arrow) return { gesture: 'arrow', tip: arrow.tip, tail: arrow.tail };
   return { gesture: isStrike(paths) ? 'strike' : 'stroke' };
