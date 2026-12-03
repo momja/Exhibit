@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -11,10 +13,83 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
 	"github.com/stretchr/testify/require"
 )
+
+func TestAgentComposerEnterBrowser(t *testing.T) {
+	router := newTestRouter(t)
+	enablePlatformMode(router)
+	router.cfg.Agent = &agent.Manager{}
+	handler, _ := agentBrowserStream(router, "composer")
+	prompts := make(chan string, 4)
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/agent/sessions/composer/prompt" {
+			var body struct{ Message string }
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			prompts <- body.Message
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() {
+		app.CloseClientConnections()
+		app.Close()
+	})
+
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	ctx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, timeout := context.WithTimeout(ctx, 15*time.Second)
+	defer timeout()
+
+	run := func(actions ...chromedp.Action[chromedp.Void]) {
+		t.Helper()
+		require.NoError(t, chromedp.Do(ctx, actions...))
+	}
+	check := func(expression string) {
+		t.Helper()
+		ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](expression))
+		require.NoError(t, err)
+		require.True(t, ok, expression)
+	}
+
+	input := chromedp.CSS("#input")
+	run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/agent"),
+		chromedp.Poll[chromedp.Void](`typeof window.send === 'function'`),
+		chromedp.SendKeys(input, "Please update the timer"))
+
+	for _, composition := range []string{"isComposing: true", "keyCode: 229"} {
+		// A synthetic keydown does not insert text. Its return value reports
+		// whether the page canceled the keyboard's default action.
+		check(`document.querySelector('#input').dispatchEvent(new KeyboardEvent('keydown', {
+			key: 'Enter', bubbles: true, cancelable: true, ` + composition + `
+		}))`)
+		check(`document.querySelector('#input').value === 'Please update the timer' &&
+			document.querySelector('.msg.user') === null`)
+	}
+
+	run(chromedp.KeyEvent(kb.Enter, chromedp.KeyModifiers(chromedp.ModifierShift)),
+		chromedp.KeyEvent("Add a reset button"))
+	check(`document.querySelector('#input').value === 'Please update the timer\nAdd a reset button' &&
+		document.querySelector('.msg.user') === null`)
+	run(chromedp.KeyEvent(kb.Enter))
+	select {
+	case message := <-prompts:
+		require.Equal(t, "Please update the timer\nAdd a reset button", message)
+	case <-ctx.Done():
+		t.Fatal("normal Enter did not submit a prompt")
+	}
+	check(`document.querySelector('#input').value === '' &&
+		document.querySelectorAll('.msg.user').length === 1 &&
+		document.querySelector('.msg.user').textContent === 'Please update the timer\nAdd a reset button'`)
+}
 
 // Exercise the actual composer while a controllable session stream displays
 // Stop. Its empty placeholder must fit one line without changing how messages
@@ -116,7 +191,7 @@ func TestAgentComposerBrowser(t *testing.T) {
 			chromedp.SendKeys(chromedp.CSS(`#input`), "A message long enough to wrap over several lines inside the narrow chat pane"))
 		check(`document.querySelector('#input').getBoundingClientRect().height > window.emptyComposerHeight`)
 		check(`document.querySelector('#input').scrollWidth <= document.querySelector('#input').clientWidth + 1`)
-		run(chromedp.KeyEvent(kb.End), chromedp.KeyEvent(kb.Shift+kb.Enter))
+		run(chromedp.KeyEvent(kb.End), chromedp.KeyEvent(kb.Enter, chromedp.KeyModifiers(chromedp.ModifierShift)))
 		check(`document.querySelector('#input').value.endsWith('\n')`)
 		run(chromedp.Evaluate[chromedp.Void](`document.querySelector('#input').value=''; document.querySelector('#input').dispatchEvent(new Event('input',{bubbles:true}))`))
 		events <- []byte(`{"type":"exhibit_interaction","requestId":"composer-question","kind":"questions","revision":1,"pending":true}`)

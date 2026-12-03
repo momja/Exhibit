@@ -106,6 +106,7 @@ test('plain Enter and IME never send; Ctrl+Enter explicitly sends a complete set
   await p.enter();
   await p.enter(0, { shiftKey: true });
   await p.enter(0, { ctrlKey: true, isComposing: true });
+  await p.enter(0, { metaKey: true, keyCode: 229 });
   assert.equal(p.calls.length, 0);
   await p.enter(0, { ctrlKey: true });
   assert.equal(JSON.parse(p.calls[0].body).answers[0].text, 'A monthly calendar');

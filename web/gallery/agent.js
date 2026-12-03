@@ -776,6 +776,8 @@ function describeSnippet(d) {
 }
 
 inputEl.addEventListener('keydown', (e) => {
+  // A composition-ending Enter can report keyCode 229 even when isComposing is false.
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
 });
 function updateComposer() {
