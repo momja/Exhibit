@@ -93,6 +93,7 @@ async function boot(responses) {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     alert: () => {}, confirm: () => true
   }, { "net-modal": { hidden: true }, "key-modal": { hidden: true } });
+  page.window.location.href = "https://exhibit.test/agent?artifact=art-1";
   nativeDialog(page, page.byId('key-modal'));
   permissionDialog(page, 'net-modal');
   const bindings = await page.loadModule(path.join(ASSETS, 'agent.js'),

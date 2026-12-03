@@ -439,8 +439,8 @@ func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// closeAgentSession ends a session early — the chat page calls it when the
-// visitor navigates away, rather than leaving the subprocess to the idle reaper.
+// closeAgentSession ends a session early, for example when changing the
+// chat's API key or discarding an unused preparation.
 //
 // It resolves through agentSession like every other session route rather than
 // calling Close on the raw route param, which is what it used to do: a DELETE

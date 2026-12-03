@@ -137,7 +137,8 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
       windowListeners[type] = (windowListeners[type] || []).filter((f) => f !== fn);
     },
     open() {},
-    location: { hash: "", reload() {} }
+    location: { hash: "", reload() {} },
+    history: { state: null, replaceState(_state, _title, url) { window.location.href = String(url); } }
   };
 
   // Page scripts reach for both the bare name and the window-prefixed one

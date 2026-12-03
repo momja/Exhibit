@@ -21,9 +21,11 @@ import (
 // '&' by default, which is what keeps this safe to embed in a <script>
 // block despite the title coming from user-authored artifact data.
 type agentPageData struct {
-	Conversation *agentTranscriptData
-	LiveSession  string
-	Header       appHeaderView
+	Conversation       *agentTranscriptData
+	ConversationStatus string
+	LiveSession        string
+	ReloadSession      bool
+	Header             appHeaderView
 	// Favicon is a data: URI (base64 SVG); typed template.URL because
 	// html/template rejects the data: scheme in URL contexts by default.
 	Favicon template.URL
@@ -163,11 +165,34 @@ func (ro *Router) agentPreviewPartial(w http.ResponseWriter, r *http.Request) {
 // of where they came from. The brief itself is not in that URL: /new hands it
 // over in sessionStorage, which agent.js reads on boot (nw-d1dd).
 func (ro *Router) agentPage(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	ownerID := ownerIDFromCtx(r.Context())
+	artifactID := query.Get("artifact")
+	conversation := query.Get("conversation")
+	liveID := query.Get("live")
+	savedID := ""
+	if liveID == "" && conversation == "" {
+		savedID = query.Get("saved_session")
+		liveID = savedID
+	}
+	var live *agent.Session
+	var liveArtifactID string
+	if liveID != "" && ro.cfg.Agent != nil {
+		live = ro.cfg.Agent.Get(ownerID, liveID)
+		if live != nil {
+			liveArtifactID = live.ArtifactID()
+			if savedID != "" && artifactID == "" {
+				// A reload can reach the server just after create bound the
+				// session but before the browser received the artifact event.
+				artifactID = liveArtifactID
+			}
+		}
+	}
 	artifactJSON := "null"
 	backURL := "/new"
 	var artifact *store.Artifact
-	if id := r.URL.Query().Get("artifact"); id != "" {
-		if a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id); err == nil && a != nil {
+	if artifactID != "" {
+		if a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, artifactID); err == nil && a != nil {
 			j, _ := json.Marshal(map[string]string{"id": a.ID, "title": a.Title})
 			artifactJSON = string(j)
 			backURL = "/artifacts/" + a.ID
@@ -185,41 +210,39 @@ func (ro *Router) agentPage(w http.ResponseWriter, r *http.Request) {
 		Preview:         ro.newAgentPreviewData(r, artifact),
 	}
 	data.DirectOpen.ID = data.Preview.ID
-	// A deep link selects a conversation for reading. Merely opening a
-	// historical entry never resumes a process or rolls back the artifact.
-	conversation := r.URL.Query().Get("conversation")
-	optionalConversation := false
-	if live := r.URL.Query().Get("live"); live != "" {
-		if ro.cfg.Agent != nil {
-			if session := ro.cfg.Agent.Get(ownerIDFromCtx(r.Context()), live); session != nil && session.ArtifactID() == r.URL.Query().Get("artifact") {
-				data.LiveSession = session.ID
+	// A live process can contain a newer turn than the stored transcript.
+	// Give the attachment endpoint sole responsibility for the initial rows
+	// and replay boundary, even when there are already turns in the store.
+	if liveID != "" {
+		if live != nil && liveArtifactID == artifactID && (artifactID == "" || artifact != nil) {
+			data.LiveSession = live.ID
+			data.ReloadSession = savedID != ""
+			conversation = ""
+			if data.ReloadSession {
+				data.ConversationStatus = "Reconnecting to your conversation…"
 			}
+		} else {
+			conversation = liveID
 		}
-		if data.LiveSession == "" {
-			conversation = live
-		}
-	} else if conversation == "" && artifact != nil {
-		// A reload can land before the first turn has settled and its
-		// transcript has been stored. The saved artifact is already available.
-		conversation = r.URL.Query().Get("saved_session")
-		optionalConversation = true
 	}
 	if conversation != "" {
-		transcript, head, err := ro.transcript(r, ownerIDFromCtx(r.Context()), r.URL.Query().Get("artifact"), conversation)
+		transcript, head, err := ro.transcript(r, ownerID, artifactID, conversation)
 		if err != nil {
 			serverError(w, r, "activity conversation", err)
 			return
 		}
-		if transcript == nil && !optionalConversation {
-			ro.notFound(w, r)
-			return
-		}
-		if transcript != nil {
+		if transcript == nil {
+			if savedID == "" {
+				ro.notFound(w, r)
+				return
+			}
+			data.ConversationStatus = "This conversation is no longer available. You can start a new one here."
+		} else {
 			data.Conversation = &agentTranscriptData{conversationView: newConversationView(*transcript, head), HeadSeq: head, Messages: agent.Messages(transcript), AgentEnabled: ro.cfg.Agent != nil}
 		}
 	}
 	data.DirectOpen.OpenURL = data.Preview.OpenURL
-	data.DirectOpen.ViewerPreference = strconv.FormatInt(ownerIDFromCtx(r.Context()), 10)
+	data.DirectOpen.ViewerPreference = strconv.FormatInt(ownerID, 10)
 	if ro.renderURLs(r).anonymous {
 		data.DirectOpen.ViewerPreference = "anonymous"
 	}

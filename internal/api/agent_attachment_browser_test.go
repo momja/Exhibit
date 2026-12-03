@@ -27,7 +27,7 @@ const (
 )
 
 // Drive the real attachment routes, replay buffer, renderer and page script,
-// for both attachments and both timings of the settlement.
+// for each attachment entry point and both timings of the settlement.
 //
 // The page asks the server twice — once for a ticket with the transcript prefix
 // it should install, once for the stream that resumes after it — and a turn can
@@ -42,7 +42,7 @@ func TestLiveAgentAttachmentPreservesTrimmedHistory(t *testing.T) {
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	for _, timing := range []string{settledBeforeTicket, settledBeforeStream} {
-		for _, entry := range []string{"Activity", "History"} {
+		for _, entry := range []string{"Activity", "History", "Reload"} {
 			t.Run(timing+"/"+entry, func(t *testing.T) {
 				checkLiveAgentAttachment(t, browser, entry, timing)
 			})
@@ -164,10 +164,13 @@ exec cat >/dev/null
 	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	url := server.URL + "/agent?artifact=" + id
-	if entry == "Activity" {
+	switch entry {
+	case "Activity":
 		url += "&live=" + session.ID
-	} else {
+	case "History":
 		url += "&conversation=" + session.ID
+	case "Reload":
+		url += "&saved_session=" + session.ID
 	}
 	require.NoError(t, chromedp.Do(ctx, chromedp.EmulateViewport(390, 844), chromedp.Navigate(url)))
 	if entry == "History" {
