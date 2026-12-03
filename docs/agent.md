@@ -757,7 +757,11 @@ behaving as it does in the pinned version.
   process is evicted and reaped before its slot is reused. Busy processes and
   other owners' processes are not evicted. If no slot can be reclaimed, the
   request returns 429 with a readable message. Widget generation counts too.
-  The chat page closes its session on `pagehide`.
+  A permanent `pagehide` closes the chat's owned session. When
+  `pagehide.persisted` is true, both the owning chat and Activity observers
+  detach only their event stream. A persisted `pageshow` requests a fresh
+  ticket and continues from the retained cursor, including any in-flight turn.
+  If the cached page never returns, the existing idle reaper can close the session.
 - Reading a conversation for persistence consumes at most 64 MiB plus one
   overflow byte. Files beyond that ceiling are refused even if their final
   entry is unfinished; within the ceiling, only complete lines are kept.

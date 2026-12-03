@@ -32,7 +32,11 @@ async function boot(start, {prompt = () => json({}), restore = () => json({}), t
       if (path.split('?')[0].endsWith('/ticket')) return ticket(path, options);
       return json({});
     },
-    apiEventSource: path => { const source = fakeEventSource(path); streams.push(source); return source; },
+    apiEventSource: (path, ticket) => {
+      const source = Object.assign(fakeEventSource(path), {ticket});
+      streams.push(source);
+      return source;
+    },
     setTimeout: (fn, delay) => { const id = ++next; timers.set(id, {fn, delay}); return id; },
     clearTimeout: id => timers.delete(id),
     matchMedia: () => ({matches: false, addEventListener() {}}),
@@ -910,24 +914,124 @@ test('leaving Activity cancels a waiting Send and ignores a late connection tick
   assert.equal(page.byId('input').value, 'Unsent draft');
 });
 
-test('browser history restoration reconnects Activity and replaces the replayed transcript', async () => {
-  const page = await boot(() => json({id: 'wrong-conversation'}), {
-    chatData: {agentLiveSession: 'running-chat'}, ticket: () => json({sse_ticket: 'viewer-ticket'}),
+for (const observed of [false, true]) {
+  test(`${observed ? 'Activity' : 'owner'} restores a live turn from its BFCache cursor`, async () => {
+    const page = await boot(() => json({id: 'running-chat', stream_id: 'process-1', sse_ticket: 'first-ticket'}), {
+      chatData: observed ? {agentLiveSession: 'running-chat'} : {},
+      ticket: path => json({sse_ticket: path.includes('?') ? 'fresh-ticket' : 'first-ticket', stream_id: 'process-1'}),
+    });
+    if (!observed) {
+      await page.type('Earlier request');
+      await page.window.send();
+    }
+    const firstStream = page.streams[0];
+    const user = {type: 'message_end', message: {role: 'user', content: 'Earlier request'}};
+    const delta = text => ({type: 'message_update', assistantMessageEvent: {type: 'text_delta', delta: text}});
+    const deliver = (stream, sequence, event) => stream.onmessage({data: JSON.stringify(event), lastEventId: String(sequence)});
+    deliver(firstStream, 1, user);
+    deliver(firstStream, 2, {type: 'agent_start'});
+    deliver(firstStream, 3, delta('Still '));
+    const messages = page.byId('messages');
+    const rows = [...messages.children];
+
+    await page.dispatchOnWindow('pagehide', {persisted: true});
+    assert.equal(firstStream.closed, true);
+    assert.equal(deletes(page).length, 0);
+    assert.equal(page.byId('stop-btn').style.display, '', 'the turn stays active');
+    firstStream.onerror();
+    await page.tick(1000);
+    assert.equal(page.streams.length, 1, 'the old stream cannot reconnect while hidden');
+
+    await page.dispatchOnWindow('pageshow', {persisted: true});
+    await page.tick(1000);
+    assert.equal(page.streams.length, 2);
+    const restored = page.streams[1];
+    const ticket = page.calls.findLast(call => call.path.includes('/ticket'));
+    assert.equal(ticket.path, '/api/agent/sessions/running-chat/ticket?since=3&stream_id=process-1');
+    assert.equal(restored.path, '/api/agent/sessions/running-chat/events?since=3&stream_id=process-1');
+    assert.equal(restored.ticket, 'fresh-ticket');
+    deliver(restored, 1, user);
+    deliver(restored, 3, delta('Still '));
+    deliver(restored, 4, delta('here.'));
+    deliver(restored, 5, {type: 'agent_settled'});
+    assert.deepEqual([...messages.children], rows, 'replay updates the existing rows');
+    assert.deepEqual(messages.children.map(row => row.textContent), ['Earlier request', 'Still here.']);
+    assert.equal(page.byId('stop-btn').style.display, 'none');
+
+    await page.type('Reply after Back');
+    await page.window.send();
+    assert.equal(prompts(page).at(-1).path, '/api/agent/sessions/running-chat/prompt');
+    assert.equal(starts(page).length, observed ? 0 : 1);
+    await page.dispatchOnWindow('pagehide', {persisted: false});
+    assert.equal(restored.closed, true);
+    assert.deepEqual(deletes(page), observed ? [] : [
+      {path: '/api/agent/sessions/running-chat', method: 'DELETE', keepalive: true},
+    ]);
   });
-  const replay = {type: 'message_end', message: {role: 'user', content: 'Earlier request'}};
-  emit(page, replay);
+}
+
+test('BFCache restore ignores a ticket request that was still pending when hidden', async () => {
+  let finishOldTicket;
+  let oldSignal;
+  const page = await boot(() => json({id: 'running-chat'}), {
+    ticket: (_path, {signal}) => {
+      if (oldSignal) return json({sse_ticket: 'fresh-ticket'});
+      oldSignal = signal;
+      return new Promise(resolve => { finishOldTicket = resolve; });
+    },
+  });
+  await page.type('Earlier request');
+  await page.window.send();
+  page.streams[0].onerror();
+  await page.tick(1000);
+  await page.dispatchOnWindow('pagehide', {persisted: true});
+  assert.equal(oldSignal.aborted, true);
+  finishOldTicket(json({sse_ticket: 'stale-ticket'}));
+  await flush();
+  assert.equal(page.streams.length, 1);
+
+  await page.dispatchOnWindow('pageshow', {persisted: true});
+  await page.tick(1000);
+  assert.equal(page.streams.length, 2);
+  assert.equal(page.streams[1].closed, false);
+  assert.equal(page.streams[1].ticket, 'fresh-ticket');
+});
+
+test('a Send awaiting session startup keeps its turn when the response arrives during BFCache suspension', async () => {
+  let finishStartup;
+  const page = await boot(() => new Promise(resolve => { finishStartup = resolve; }), {
+    ticket: () => json({sse_ticket: 'fresh-ticket'}),
+  });
+  await page.type('Earlier request');
+  const sent = page.window.send();
+  await flush();
+  await page.dispatchOnWindow('pagehide', {persisted: true});
+  finishStartup(json({id: 'running-chat', stream_id: 'process-1'}));
+  await sent;
+  assert.equal(page.streams.length, 0, 'a stream opens only after the page returns');
+  assert.equal(deletes(page).length, 0);
+  assert.equal(prompts(page)[0].path, '/api/agent/sessions/running-chat/prompt');
+
+  await page.dispatchOnWindow('pageshow', {persisted: true});
+  await page.tick(1000);
+  assert.equal(page.streams[0].path, '/api/agent/sessions/running-chat/events?since=0&stream_id=process-1');
+});
+
+test('a key change after BFCache restore closes the retained session and cancels its reconnect', async () => {
+  const page = await boot(() => json({id: 'running-chat'}), {byok: true});
+  await page.type('Earlier request');
+  await page.window.send();
   await page.dispatchOnWindow('pagehide', {persisted: true});
   await page.dispatchOnWindow('pageshow', {persisted: true});
-  assert.equal(page.streams.length, 2);
-  assert.equal(page.streams[0].closed, true);
-  assert.equal(page.streams[1].closed, false);
-  emit(page, replay);
-  assert.equal(page.byId('messages').children.filter(message => message.className === 'msg user').length, 1);
-  await page.type('Reply after Back');
-  await page.window.send();
-  assert.equal(prompts(page)[0].path, '/api/agent/sessions/running-chat/prompt');
-  assert.equal(starts(page).length, 0);
-  assert.equal(deletes(page).length, 0);
+  page.byId('key-provider').value = 'openai';
+  page.byId('key-secret').value = 'new-key';
+  await page.window.saveKey();
+  await page.tick(1000);
+  assert.deepEqual(deletes(page), [
+    {path: '/api/agent/sessions/running-chat', method: 'DELETE', keepalive: false},
+  ]);
+  assert.equal(page.calls.some(call => call.path.includes('/ticket')), false);
+  assert.equal(page.streams.length, 1);
 });
 
 test('opening a saved conversation from Activity never starts or resumes an agent', async () => {

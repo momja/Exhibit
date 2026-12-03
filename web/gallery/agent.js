@@ -282,6 +282,7 @@ let lifecycle = 0;
 let switchingConversation = null;
 let sending = null;
 let leaving = false;
+let streamSuspended = false;
 const preparation = createSessionPreparation({
   async start() {
     if (observedSessionId) {
@@ -341,10 +342,27 @@ function resetSession({keepObservedSession = false} = {}) {
   setSession(null);
   setStreaming(false);
 }
-window.addEventListener('pagehide', () => { leaving = true; resetSession({keepObservedSession: true}); });
+window.addEventListener('pagehide', (event) => {
+  if (event.persisted) {
+    // The same document can return with its transcript and open turn. Keep
+    // the session and cursor so replay can continue updating those rows.
+    streamSuspended = true;
+    closeEvents();
+    return;
+  }
+  leaving = true;
+  resetSession({keepObservedSession: true});
+});
 window.addEventListener('pageshow', (event) => {
   leaving = false;
-  if (event.persisted && observedSessionId) return ensureSession();
+  streamSuspended = false;
+  if (!event.persisted) return;
+  if (sessionId) {
+    eventsRetryMs = EVENTS_RETRY_MS;
+    reconnectEvents();
+  } else if (observedSessionId) {
+    return ensureSession();
+  }
 });
 
 async function ensureSession() {
@@ -416,6 +434,7 @@ function streamQuery() {
 }
 
 function connectEvents(ticket) {
+  if (streamSuspended) return;
   const watching = sessionId;
   const source = apiEventSource(
     '/api/agent/sessions/' + encodeURIComponent(watching) + '/events' + streamQuery(), ticket);
@@ -463,7 +482,7 @@ function connectEvents(ticket) {
 }
 
 function reconnectEvents() {
-  if (!sessionId || eventsRetryTimer) return;
+  if (streamSuspended || !sessionId || eventsRetryTimer) return;
   closeEvents();
   const wait = eventsRetryMs;
   eventsRetryMs = Math.min(eventsRetryMs * 2, EVENTS_RETRY_MAX_MS);
