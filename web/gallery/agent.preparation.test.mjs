@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { loadPageScript, permissionDialog } from './testdom.mjs';
+import { loadPageScript, fakeEventSource, permissionDialog } from './testdom.mjs';
 const asset = name => fileURLToPath(new URL('../../internal/api/assets/gallery/' + name, import.meta.url));
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 const json = body => ({ok: true, status: 201, json: async () => body});
@@ -32,7 +32,7 @@ async function boot(start, {prompt = () => json({}), restore = () => json({}), t
       if (path.split('?')[0].endsWith('/ticket')) return ticket(path, options);
       return json({});
     },
-    apiEventSource: path => { const source = {path, closed: false, close() { this.closed = true; }}; streams.push(source); return source; },
+    apiEventSource: path => { const source = fakeEventSource(path); streams.push(source); return source; },
     setTimeout: (fn, delay) => { const id = ++next; timers.set(id, {fn, delay}); return id; },
     clearTimeout: id => timers.delete(id),
     matchMedia: () => ({matches: false, addEventListener() {}}),
@@ -991,6 +991,8 @@ for (const observed of [false, true]) {
       'Original request', 'I will edit it.', 'Editing artifact', 'Artifact updated.', 'Done.',
     ]);
     assert.ok(chip.className.includes('done'), 'the original chip receives its completion');
+    assert.equal(new URL(page.streams.at(-1).path, 'http://test').searchParams.has('attach'), false,
+      'an applied event confirms the prefix, so a reconnect never asks to replace it');
   });
 }
 
@@ -1017,7 +1019,9 @@ test('Activity keeps the settled prefix when in-flight updates have expired', as
       transcript_html: transcript, transcript_since: 5}),
   });
   const stream = page.streams[0];
-  assert.equal(stream.path, '/api/agent/sessions/running-chat/events?since=5&stream_id=running-process');
+  assert.equal(stream.path,
+    '/api/agent/sessions/running-chat/events?since=5&stream_id=running-process&attach=1',
+    'the page tells the stream which prefix it installed');
   const deliver = (id, event) => stream.onmessage({data: JSON.stringify(event), lastEventId: String(id)});
   deliver(4, {type: 'message_end', message: {role: 'user', content: 'Already in the prefix'}});
   deliver(7, {type: 'exhibit_stream_gap'});
@@ -1027,6 +1031,66 @@ test('Activity keeps the settled prefix when in-flight updates have expired', as
   assert.deepEqual(messages.children.map(row => row.textContent), [
     'Some earlier live updates are no longer available.', 'Available reply',
   ]);
+});
+
+test('a stream replaces the attachment prefix its ticket made stale', async () => {
+  // The ticket and the stream are two requests. Retention can move past the
+  // ticket's cursor between them, and the stream is where the server says so.
+  const page = await boot(() => { throw new Error('must not start'); }, {
+    chatData: {agentLiveSession: 'running-chat'},
+    ticket: () => json({sse_ticket: 'viewer-ticket', stream_id: 'running-process',
+      transcript_html: '<div>Before the settlement</div>', transcript_since: 0}),
+  });
+  const stream = page.streams[0];
+  assert.equal(stream.path,
+    '/api/agent/sessions/running-chat/events?since=0&stream_id=running-process&attach=1');
+  const swaps = [];
+  page.window.htmx = {swap: spec => swaps.push(spec)};
+  const messages = page.byId('messages');
+  stream.deliver('exhibit_attachment', {type: 'exhibit_attachment', lastEventId: '5',
+    data: JSON.stringify('<div>Settled prompt</div><div>Settled reply</div>')});
+  await flush();
+  assert.equal(swaps.length, 1, 'the server transcript is swapped in');
+  assert.equal(swaps[0].target, messages);
+  assert.equal(swaps[0].swap, 'afterbegin settle:0', 'the rows go above anything the page added');
+  assert.equal(swaps[0].text, '<div>Settled prompt</div><div>Settled reply</div>');
+  // The settlement's cursor becomes the page's own, so the replayed prefix it
+  // covers is never drawn a second time.
+  stream.onmessage({lastEventId: '4',
+    data: JSON.stringify({type: 'message_end', message: {role: 'user', content: 'Settled prompt'}})});
+  assert.deepEqual(messages.children.map(row => row.textContent), []);
+  stream.onmessage({lastEventId: '6',
+    data: JSON.stringify({type: 'message_end', message: {role: 'user', content: 'Next prompt'}})});
+  assert.deepEqual(messages.children.map(row => row.textContent), ['Next prompt']);
+});
+
+test('a prefix replacement waits for a History transcript that is still installing', async () => {
+  let finishRestore;
+  const page = await boot(body => json({id: 'running-chat', attached_live: !!body.resume_session_id,
+    transcript_html: '<div>Installed transcript</div>', transcript_since: 0}), {
+    ticket: () => json({sse_ticket: 'viewer-ticket'}),
+    restore: () => new Promise(resolve => { finishRestore = resolve; }),
+  });
+  const swaps = [];
+  page.window.htmx = {swap: spec => swaps.push(spec)};
+  const pending = page.resume('running-chat', 2);
+  await flush();
+  assert.equal(page.streams.length, 1);
+  assert.match(page.streams[0].path, /[?&]attach=1/, 'the opening stream is told a prefix is spoken for');
+  page.streams[0].deliver('exhibit_attachment', {type: 'exhibit_attachment', lastEventId: '5',
+    data: JSON.stringify('<div>Settled rows</div>')});
+  await flush();
+  assert.equal(swaps.length, 0, 'nothing is swapped over a transcript that is not installed yet');
+  finishRestore(json({}));
+  await pending;
+  assert.equal(page.byId('messages').innerHTML, '<div>Installed transcript</div>');
+  // The prefix it deferred is asked for again, from the same cursor and with
+  // the installed rows now in place to replace.
+  await page.tick(1000);
+  assert.equal(page.streams.length, 2);
+  const resumed = new URL(page.streams[1].path, 'http://test').searchParams;
+  assert.equal(resumed.get('since'), '0');
+  assert.equal(resumed.get('attach'), '1');
 });
 
 test('a retained tool completion updates the original chip across a replay gap', async () => {

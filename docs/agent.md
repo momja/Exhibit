@@ -717,7 +717,20 @@ behaving as it does in the pinned version.
   place, so a retained tool completion can update its existing chip. An
   existing page reconnects from its own cursor without installing new
   transcript HTML, preserving local echo.
-  An agent session's own scoped credential is accepted for neither path.
+  A fresh attachment asks for its prefix to be confirmed: until it has applied
+  an event of its own it sends `attach=1`, and any applied event ends that
+  state. The ticket response and the stream are two requests, so the session
+  can move between them — a turn settles, and retention passes the ticket's
+  cursor. The server therefore decides the boundary when the stream is opened,
+  under the same lock that captures `oldest`: if the replay can no longer
+  bridge from `since` and a settlement has advanced past it, the stream first
+  sends `exhibit_attachment` with that settlement's rows, with `id:` set to its
+  sequence and `since` taken from it. The page swaps those rows in at the top
+  of the transcript, keeping anything it added after them, and applies no
+  event at or below the new cursor. If the settlement does not cover the whole
+  hole, the gap notice still follows it.
+  An agent session's own scoped credential is accepted by neither: it is not a
+  page credential.
 
 - `internal/agent` tracks streaming state (prompts sent mid-stream become Pi
   steering messages), keeps an event backlog for late subscribers, and reaps

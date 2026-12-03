@@ -872,12 +872,18 @@ type TranscriptSnapshot struct {
 	Since    uint64
 }
 
-// AttachmentSnapshot prefers the starting transcript plus full replay, which
-// includes live-only notes. Once replay is trimmed, use the latest durable
-// transcript and skip its events even if some of them are still retained.
+// AttachmentSnapshot is the prefix a page attaching now should install.
 func (s *Session) AttachmentSnapshot() TranscriptSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.attachmentSnapshotLocked()
+}
+
+// attachmentSnapshotLocked prefers the starting transcript plus full replay,
+// which includes live-only notes. Once replay is trimmed, use the latest
+// durable transcript and skip its events even if some of them are still
+// retained.
+func (s *Session) attachmentSnapshotLocked() TranscriptSnapshot {
 	if s.oldestEventLocked() > 1 && s.settledTranscript.Since != 0 {
 		return s.settledTranscript
 	}
@@ -896,14 +902,47 @@ func (s *Session) oldestEventLocked() uint64 {
 // if nothing has been published). Excess clients receive a closed channel and
 // oldest=0. Unsubscribe releases its queue and worker.
 func (s *Session) Subscribe() (events <-chan StreamEvent, unsubscribe func(), oldest uint64) {
+	events, unsubscribe, oldest, _ = s.SubscribeFrom(0, false)
+	return
+}
+
+// SubscribeFrom is Subscribe for a page that resumes from cursor since.
+//
+// attached marks a page that installed the prefix its ticket carried and has
+// not yet been shown an event on this stream, so those rows describe the
+// session as it was when the ticket was minted. That prefix can be stale: a
+// turn may settle, and retention move past since, before this subscription
+// runs. prefix is then the transcript the server can vouch for now, and the
+// caller resumes after prefix.Since instead of since.
+//
+// prefix is zero when the replay still covers every event from since — the
+// page's own prefix plus that replay is then complete, and replaying is what
+// keeps live-only rows, such as artifact notes, that a durable transcript does
+// not carry. It is never behind since, so a page can only move its cursor
+// forward. When it is set, it is still only what the session could cover:
+// retention may have run past prefix.Since too, which the caller reports as a
+// gap after the prefix.
+//
+// The prefix, its cursor, the retained events and oldest are read under one
+// lock, so they describe the same moment of the session — the boundary between
+// what the page is handed as a transcript and what it is replayed.
+func (s *Session) SubscribeFrom(since uint64, attached bool) (events <-chan StreamEvent, unsubscribe func(), oldest uint64, prefix TranscriptSnapshot) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sub := newEventSubscriber()
 	if len(s.subs) >= maxSubscribers {
 		close(sub.events)
-		return sub.events, func() {}, 0
+		return sub.events, func() {}, 0, TranscriptSnapshot{}
 	}
 	oldest = s.oldestEventLocked()
+	if attached && since < oldest-1 {
+		// Replay cannot bridge from the page's cursor. Only a settlement that
+		// landed after the ticket was minted can cover what it lost; without
+		// one the page keeps its prefix and the stream reports the gap.
+		if authoritative := s.attachmentSnapshotLocked(); authoritative.Since > since {
+			prefix = authoritative
+		}
+	}
 	for _, ev := range s.backlog {
 		sub.enqueue(ev)
 	}
@@ -916,7 +955,7 @@ func (s *Session) Subscribe() (events <-chan StreamEvent, unsubscribe func(), ol
 		<-sub.finished
 		delete(s.subs, sub)
 		s.mu.Unlock()
-	}, oldest
+	}, oldest, prefix
 }
 
 // selectionFile is the file, in the session's work directory, that carries the

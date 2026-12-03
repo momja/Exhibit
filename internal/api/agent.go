@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -570,16 +571,43 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	query := r.URL.Query()
+	// attach=1 marks a page that installed the prefix its ticket carried and
+	// has not seen an event yet; only such a page may have those rows replaced.
+	// The process must be the one the prefix belongs to.
+	attached := query.Get("attach") == "1" && query.Get("stream_id") == s.StreamID
+	events, unsubscribe, oldest, prefix := s.SubscribeFrom(since, attached)
+	defer unsubscribe()
+	// The prefix a ticket carried can go stale between the two requests: a turn
+	// may settle, and retention pass the ticket's cursor, before this stream
+	// opens. Render the authoritative rows now, while they are still paired with
+	// the replay, and resume after the settlement rather than the ticket.
+	var attachment []byte
+	if prefix.Since != 0 {
+		rows, err := renderPage("agentTranscriptRows", prefix.Messages)
+		if err != nil {
+			serverError(w, r, "render agent attachment", err)
+			return
+		}
+		if attachment, err = json.Marshal(rows); err != nil {
+			serverError(w, r, "encode agent attachment", err)
+			return
+		}
+		since = prefix.Since
+	}
+
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	events, unsubscribe, oldest := s.Subscribe()
-	defer unsubscribe()
 	if oldest == 0 {
 		return
+	}
+	if attachment != nil {
+		fmt.Fprintf(w, "event: exhibit_attachment\nid: %d\ndata: %s\n\n", since, attachment)
+		flusher.Flush()
 	}
 	streamAgentEvents(w, r, flusher, events, oldest, since)
 }

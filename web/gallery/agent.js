@@ -34,6 +34,7 @@ let observedSessionId = chatEl.dataset?.agentLiveSession || null;
 let eventSource = null;
 let streamId = null;
 let lastSequence = 0;
+let attachmentRows = null;  // installed transcript prefix until the stream confirms it
 let streaming = false;
 const pendingQuestions = new Set();
 let sendingQuestionMessage = false;
@@ -324,6 +325,7 @@ function setSession(id, nextStreamId = null, transcriptSince = 0) {
   sessionId = id;
   streamId = nextStreamId;
   lastSequence = transcriptSince;
+  attachmentRows = null;
   clearStreamRows();
   pendingQuestions.clear();
   document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed', {detail: {sessionId: id, previousSessionId}}));
@@ -357,7 +359,7 @@ async function ensureSession() {
     if (sessionId === d.id) return true;
     observingSession = !!d.observed;
     setSession(d.id, d.stream_id, d.transcript_since);
-    if (observingSession) messagesEl.innerHTML = d.transcript_html || '';
+    if (observingSession) installAttachmentTranscript(d.transcript_html);
     connectEvents(d.sse_ticket);
     return true;
   } catch (error) {
@@ -390,9 +392,26 @@ function closeEvents() {
   if (eventSource) { eventSource.close(); eventSource = null; }
 }
 
+function installAttachmentTranscript(html) {
+  messagesEl.innerHTML = html || '';
+  attachmentRows = [...messagesEl.children];
+}
+
+// The server's attachment transcript supersedes the prefix the ticket carried:
+// a turn settled, and retention moved past that cursor, between the ticket and
+// this stream. Swap in the authoritative rows at the top and keep what the page
+// put after them — local echo, a restore note — because those never came from
+// the transcript.
+function replaceAttachmentTranscript(html) {
+  for (const row of attachmentRows) row.remove();
+  window.htmx.swap({sourceElement: messagesEl, target: messagesEl,
+    text: html, swap: 'afterbegin settle:0'});
+}
+
 function streamQuery() {
   const query = new URLSearchParams({since: String(lastSequence)});
   if (streamId) query.set('stream_id', streamId);
+  if (attachmentRows !== null) query.set('attach', '1');
   return '?' + query;
 }
 
@@ -403,17 +422,22 @@ function connectEvents(ticket) {
   eventSource = source;
   const current = () => eventSource === source && sessionId === watching;
   source.onopen = () => { if (current()) eventsRetryMs = EVENTS_RETRY_MS; };
-  source.onmessage = (e) => {
+  const receive = (e) => {
     if (!current()) return;
+    const attachment = e.type === 'exhibit_attachment';
     let ev;
     try { ev = JSON.parse(e.data); } catch { return; }
     const attempt = switchingConversation;
     if (attempt?.installing && attempt.candidateId === watching && ev.type !== 'exhibit_session_closed') {
       // A rollback may still fail. Leave the previous transcript intact and
-      // replay these events after the baseline is installed on success.
+      // replay these events after the baseline is installed on success —
+      // including a replacement prefix, which the reconnect asks for again.
       attempt.needsReplay = true;
       return;
     }
+    // Once an event has been applied the prefix is confirmed; a later stream
+    // cannot replace rows that the page may have built on.
+    if (attachment && attachmentRows === null) return;
     if (ev.type === 'exhibit_message') {
       // Coalesced Markdown snapshots inherit the preceding SSE id. They
       // update an open block without advancing the retained event cursor.
@@ -425,8 +449,16 @@ function connectEvents(ticket) {
       if (sequence <= lastSequence) return;
       lastSequence = sequence;
     }
+    if (attachment) {
+      replaceAttachmentTranscript(ev);
+      attachmentRows = null;
+      return;
+    }
+    if (sequence > 0) attachmentRows = null;
     handleAgentEvent(ev);
   };
+  source.onmessage = receive;
+  if (attachmentRows !== null) source.addEventListener('exhibit_attachment', receive);
   source.onerror = () => { if (current()) reconnectEvents(); };
 }
 
@@ -1035,6 +1067,10 @@ async function resumeConversation(conversationId, rollbackTo) {
       observingSession = !!started.attached_live;
       observedSessionId = null;
       setSession(started.id, started.stream_id, started.transcript_since);
+      // The rows are installed below, after any restore commits. The prefix is
+      // still spoken for now: it was handed to this page with the ticket, and
+      // the stream may confirm or replace it while the restore is in flight.
+      attachmentRows = [];
       attempt.installing = true;
       connectEvents(started.sse_ticket);
     }
@@ -1068,7 +1104,7 @@ async function resumeConversation(conversationId, rollbackTo) {
 
     // The transcript prefix covers only events at or before transcript_since.
     // Continuing the page's own session preserves its existing rows and cursor.
-    if (changedStream) messagesEl.innerHTML = started.transcript_html || '';
+    if (changedStream) installAttachmentTranscript(started.transcript_html);
     if (rollbackTo || !started.attached_live) {
       addMsg('sys', (rollbackTo ? 'Restored v' + rollbackTo + '. ' : '') +
         'Continuing this conversation. The agent will read the artifact again before it changes anything.');
@@ -1093,6 +1129,9 @@ async function resumeConversation(conversationId, rollbackTo) {
   } finally {
     attempt.startup.discard();
     if (attempt.restore) attempt.restore.discard();
+    // A prefix that never reached the DOM must not be replaced later: what is
+    // on screen still belongs to the conversation this page was showing.
+    if (!completed) attachmentRows = null;
     if (!completed) detachHistoryCandidate(attempt);
     if (switchingConversation === attempt) switchingConversation = null;
   }

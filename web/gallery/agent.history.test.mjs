@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadPageScript, recordingApi, nativeDialog, permissionDialog } from "./testdom.mjs";
+import { loadPageScript, recordingApi, nativeDialog, permissionDialog, fakeEventSource } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, "../../internal/api/assets/gallery");
@@ -22,7 +22,7 @@ async function loadAgent({ artifact = null } = {}) {
   const api = recordingApi([]);
   const page = loadPageScript(AGENT_JS, {
     TOKEN: "", READ_ONLY: false, BYOK: true, artifact,
-    apiFetch: api.apiFetch, apiEventSource: () => ({ close() {} }),
+    apiFetch: api.apiFetch, apiEventSource: () => fakeEventSource(),
     EventSource: function () { return { close() {} }; },
     CustomEvent: class { constructor(t, o) { this.type = t; Object.assign(this, o); } },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
@@ -87,7 +87,7 @@ async function boot(responses) {
   const api = recordingApi([KEY_STATUS, ...responses]);
   const page = loadPageScript(AGENT_JS, {
     TOKEN: "", READ_ONLY: false, BYOK: true, artifact: { id: "art-1", title: "Counter" },
-    apiFetch: api.apiFetch, apiEventSource: () => ({ close() {} }),
+    apiFetch: api.apiFetch, apiEventSource: () => fakeEventSource(),
     EventSource: function () { return { close() {} }; },
     CustomEvent: class { constructor(t, o) { this.type = t; Object.assign(this, o); } },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
