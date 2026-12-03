@@ -53,7 +53,7 @@ func TestReadLoopDropsOversizedEventAndContinues(t *testing.T) {
 	s.readDone = make(chan struct{})
 	s.readLoop(io.MultiReader(io.LimitReader(zeroReader{}, maxEventLineBytes+1), strings.NewReader("\n{\"type\":\"test\"}\n")))
 	require.Len(t, s.backlog, 1)
-	assert.JSONEq(t, `{"type":"test"}`, string(s.backlog[0]))
+	assert.JSONEq(t, `{"type":"test"}`, string(s.backlog[0].Data))
 }
 
 func TestReplayEvictsByBytesAndCount(t *testing.T) {
@@ -64,7 +64,7 @@ func TestReplayEvictsByBytesAndCount(t *testing.T) {
 	}
 	require.Len(t, s.backlog, 2)
 	assert.Equal(t, maxEventQueueBytes, s.backlogBytes)
-	assert.Equal(t, byte(2), s.backlog[0][0])
+	assert.Equal(t, byte(2), s.backlog[0].Data[0])
 	for i := 0; i < maxBacklog+1; i++ {
 		s.broadcast([]byte("x"))
 	}
@@ -75,7 +75,7 @@ func TestReplayEvictsByBytesAndCount(t *testing.T) {
 func TestSlowSubscriberQueueIsBoundedAndOrdered(t *testing.T) {
 	sub := newEventSubscriber()
 	for i := 0; i < 4; i++ {
-		sub.enqueue(bytes.Repeat([]byte{byte(i)}, maxEventLineBytes))
+		sub.enqueue(StreamEvent{Sequence: uint64(i + 1), Data: bytes.Repeat([]byte{byte(i)}, maxEventLineBytes)})
 	}
 	require.Len(t, sub.queue, 2)
 	assert.Equal(t, maxEventQueueBytes, sub.bytes)
@@ -85,8 +85,8 @@ func TestSlowSubscriberQueueIsBoundedAndOrdered(t *testing.T) {
 	for _, want := range []byte{2, 3} {
 		select {
 		case ev := <-sub.events:
-			require.NotEmpty(t, ev)
-			assert.Equal(t, want, ev[0])
+			require.NotEmpty(t, ev.Data)
+			assert.Equal(t, want, ev.Data[0])
 		case <-time.After(time.Second):
 			t.Fatal("event not delivered")
 		}
@@ -107,21 +107,21 @@ func TestSubscriptionsAreLimitedAndReleaseCapacity(t *testing.T) {
 	s := newDetachedSession(t, "")
 	var releases []func()
 	for i := 0; i < maxSubscribers; i++ {
-		_, release := s.Subscribe()
+		_, release, _ := s.Subscribe()
 		releases = append(releases, release)
 		defer release()
 	}
-	excess, release := s.Subscribe()
+	excess, release, _ := s.Subscribe()
 	release()
 	_, open := <-excess
 	assert.False(t, open)
 	releases[0]()
-	events, release := s.Subscribe()
+	events, release, _ := s.Subscribe()
 	defer release()
 	s.broadcast([]byte("hello"))
 	select {
 	case ev := <-events:
-		assert.Equal(t, "hello", string(ev))
+		assert.Equal(t, "hello", string(ev.Data))
 	case <-time.After(time.Second):
 		t.Fatal("new subscriber not admitted")
 	}
@@ -130,7 +130,7 @@ func TestSubscriptionsAreLimitedAndReleaseCapacity(t *testing.T) {
 func TestSubscriberCountEvictionAndUnsubscribe(t *testing.T) {
 	sub := newEventSubscriber()
 	for i := 0; i < maxBacklog+10; i++ {
-		sub.enqueue([]byte("x"))
+		sub.enqueue(StreamEvent{Sequence: uint64(i + 1), Data: []byte("x")})
 	}
 	assert.Len(t, sub.queue, maxBacklog)
 	assert.Equal(t, maxBacklog, sub.bytes)
@@ -161,6 +161,6 @@ func TestReplayOwnsOnlyPublishedBytes(t *testing.T) {
 	s.broadcast(backing[:1])
 	backing[0] = 'y'
 	require.Len(t, s.backlog, 1)
-	assert.Equal(t, "x", string(s.backlog[0]))
-	assert.Less(t, cap(s.backlog[0]), 1024, "small records cannot retain an oversized reader allocation")
+	assert.Equal(t, "x", string(s.backlog[0].Data))
+	assert.Less(t, cap(s.backlog[0].Data), 1024, "small records cannot retain an oversized reader allocation")
 }

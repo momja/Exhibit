@@ -242,9 +242,11 @@ let artifact = {{.ArtifactJSON}};   // {id,title} when editing, else null
   <p class="history-meta">{{template "conversationMeta" .}}</p>
 </div>
 <div class="history-messages" id="history-messages">
-  {{range .Messages}}{{if eq .Role "questions"}}{{template "agentQuestionHistory" .Questions}}{{else if eq .Role "tool"}}<div class="tool-chip {{if .Failed}}fail{{else}}done{{end}}"><i class="ph {{if .Failed}}ph-x-circle{{else}}ph-check-circle{{end}}"></i> {{.Text}}</div>{{else if eq .Role "assistant"}}{{template "agentMessage" .Text}}{{else}}<div class="msg {{.Role}}">{{.Text}}{{if .Images}}<span class="history-images">{{.Images}} image{{if ne .Images 1}}s{{end}} attached</span>{{end}}</div>{{end}}{{else}}<p class="history-empty">No messages in this conversation.</p>{{end}}
+  {{if .Messages}}{{template "agentTranscriptRows" .Messages}}{{else}}<p class="history-empty">No messages in this conversation.</p>{{end}}
 </div>
 {{template "agentResume" .}}{{end}}
+
+{{define "agentTranscriptRows"}}{{range .}}{{if eq .Role "questions"}}{{template "agentQuestionHistory" .Questions}}{{else if eq .Role "tool"}}<div class="tool-chip {{if .Failed}}fail{{else}}done{{end}}"><i class="ph {{if .Failed}}ph-x-circle{{else}}ph-check-circle{{end}}"></i> {{.Text}}</div>{{else if eq .Role "assistant"}}{{template "agentMessage" .Text}}{{else}}<div class="msg {{.Role}}">{{.Text}}{{if .Images}}<span class="history-images">{{.Images}} image{{if ne .Images 1}}s{{end}} attached</span>{{end}}</div>{{end}}{{end}}{{end}}
 
 {{/* agentResume is how a stored conversation is continued — and the one place a
      person decides what happens to the artifact when they do (av-b4yh).

@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -164,7 +166,7 @@ func resume(t *testing.T, r *Router, artifactID, conversationID string) string {
 
 func prompt(t *testing.T, r *Router, session, message string) {
 	t.Helper()
-	events, unsubscribe := r.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
+	events, unsubscribe, _ := r.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
 	defer unsubscribe()
 	w := doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/prompt", map[string]any{"message": message})
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
@@ -280,16 +282,48 @@ func TestResumingARunningConversationAttachesToIt(t *testing.T) {
 	r := h.router
 	id := createArtifact(t, r, map[string]any{"title": "Counter", "body": counterBody})
 	live := conversation(t, h, id, "make the button purple")
+	originalStream := r.cfg.Agent.Get(defaultOwnerID, live).StreamID
+	closeAndWait(t, r, live)
+	resume(t, r, id, live)
+	prompt(t, r, live, "now make it red")
+	keptConversation(t, r, id, live, 2)
 
 	w := doJSON(t, r, "POST", "/api/agent/sessions", map[string]string{"artifact_id": id, "resume_session_id": live})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var got struct {
-		ID        string `json:"id"`
-		SSETicket string `json:"sse_ticket"`
+		ID             string `json:"id"`
+		SSETicket      string `json:"sse_ticket"`
+		StreamID       string `json:"stream_id"`
+		TranscriptHTML string `json:"transcript_html"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
 	assert.Equal(t, live, got.ID)
 	assert.NotEmpty(t, got.SSETicket, "the caller can stream from it")
+	assert.Contains(t, got.TranscriptHTML, "make the button purple")
+	assert.NotContains(t, got.TranscriptHTML, "now make it red", "the persisted live turn belongs to replay")
+	assert.NotEmpty(t, got.StreamID)
+	assert.NotEqual(t, originalStream, got.StreamID)
+	ticketPath := "/api/agent/sessions/" + live + "/ticket?since=1&stream_id="
+	w = doJSON(t, r, "POST", ticketPath+originalStream, nil)
+	assert.Equal(t, http.StatusNotFound, w.Code, "an old process cursor cannot attach to a new process")
+	w = doJSON(t, r, "POST", ticketPath+got.StreamID, nil)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	assert.NotContains(t, w.Body.String(), "transcript_html", "reconnect does not reload the baseline")
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+	server := httptest.NewServer(r)
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", server.URL+"/api/agent/sessions/"+live+
+		"/events?ticket="+got.SSETicket+"&since=1&stream_id="+got.StreamID, nil)
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	line, err := bufio.NewReader(resp.Body).ReadString('\n')
+	require.NoError(t, err)
+	assert.Equal(t, "id: 2\n", line)
 }
 
 // A new conversation is the default. A session created without a conversation to
@@ -336,7 +370,7 @@ func TestTheResumeNoteIsStillOwedAfterARefusedPrompt(t *testing.T) {
 	resumed := resume(t, r, id, original)
 	s := r.cfg.Agent.Get(defaultOwnerID, resumed)
 	require.NotNil(t, s)
-	events, unsubscribe := s.Subscribe()
+	events, unsubscribe, _ := s.Subscribe()
 	defer unsubscribe()
 	w := doJSON(t, r, "POST", "/api/agent/sessions/"+resumed+"/prompt",
 		map[string]any{"message": "mock-policy-violation now make it red"})

@@ -315,10 +315,12 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}()
 
 	id := uuid.New().String()
+	var baseline []TranscriptMessage
 	title := ""
 	var recorded store.UsageTotals
 	if resume != nil {
 		id, title = resume.SessionID, resume.Title
+		baseline = Messages(resume)
 		// Pi's own totals count the whole conversation, the turns before this
 		// process included, and every settle reconciles the ledger against
 		// them (usage.go). The ledger already holds those turns, so this
@@ -331,7 +333,8 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}
 	// The scratch directory belongs to this process, not to the conversation.
 	// Every resumed process starts with a fresh working copy of its saved file.
-	workDir := filepath.Join(m.cfg.WorkRoot, uuid.New().String())
+	streamID := uuid.New().String()
+	workDir := filepath.Join(m.cfg.WorkRoot, streamID)
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create session dir: %w", err)
 	}
@@ -459,6 +462,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	s := &Session{
 		ID:                id,
 		OwnerID:           opts.OwnerID,
+		StreamID:          streamID,
 		provider:          opts.Provider,
 		model:             opts.Model,
 		paidBy:            paidByFor(opts.PlatformPaid),
@@ -479,6 +483,8 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		done:              make(chan struct{}),
 		lastActive:        time.Now(),
 		prepared:          true,
+
+		transcriptBaseline: baseline,
 	}
 	s.preparationTimer = time.AfterFunc(PreparedSessionLifetime, s.expirePreparation)
 	// Publish the session before its process-exit cleanup can retire it. That
@@ -735,6 +741,11 @@ type Session struct {
 	ID      string
 	OwnerID int64
 
+	// StreamID identifies this process. A conversation ID can be reused when
+	// History starts a new process, whose events begin again at sequence 1.
+	StreamID           string
+	transcriptBaseline []TranscriptMessage
+
 	// provider and model are the configured credential's, kept for the usage
 	// ledger (av-2yws) — rows record what spent the money even though
 	// platform mode strips it from everything a user sees. paidBy is who the
@@ -790,7 +801,8 @@ type Session struct {
 	// carries (prompt.go); it is held until a prompt has actually landed.
 	resumeNotice        string
 	subs                map[*eventSubscriber]struct{}
-	backlog             [][]byte
+	backlog             []StreamEvent
+	eventSequence       uint64
 	backlogBytes        int
 	pending             map[string]chan rpcResponse
 	interactions        map[string]Interaction
@@ -849,15 +861,25 @@ func (s *Session) ArtifactID() string { return s.grant.Scope().ArtifactID }
 // Done is closed when the subprocess exits.
 func (s *Session) Done() <-chan struct{} { return s.done }
 
-// Subscribe replays retained events, then streams live events. Excess clients
-// receive a closed channel. Unsubscribe releases its queue and worker.
-func (s *Session) Subscribe() (<-chan []byte, func()) {
+// TranscriptBaseline is the read-only projection of the conversation this
+// process started with. Events published by this process are never in it.
+func (s *Session) TranscriptBaseline() []TranscriptMessage { return s.transcriptBaseline }
+
+// Subscribe replays retained events, then streams live events. oldest is the
+// first sequence available when the subscription starts (or the next sequence
+// if nothing has been published). Excess clients receive a closed channel and
+// oldest=0. Unsubscribe releases its queue and worker.
+func (s *Session) Subscribe() (events <-chan StreamEvent, unsubscribe func(), oldest uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sub := newEventSubscriber()
 	if len(s.subs) >= maxSubscribers {
 		close(sub.events)
-		return sub.events, func() {}
+		return sub.events, func() {}, 0
+	}
+	oldest = s.eventSequence + 1
+	if len(s.backlog) != 0 {
+		oldest = s.backlog[0].Sequence
 	}
 	for _, ev := range s.backlog {
 		sub.enqueue(ev)
@@ -871,7 +893,7 @@ func (s *Session) Subscribe() (<-chan []byte, func()) {
 		<-sub.finished
 		delete(s.subs, sub)
 		s.mu.Unlock()
-	}
+	}, oldest
 }
 
 // selectionFile is the file, in the session's work directory, that carries the
@@ -1461,16 +1483,17 @@ func (s *Session) broadcast(line []byte) {
 	}
 	// Own the retained bytes: a trimmed record may otherwise keep a much
 	// larger reader allocation alive than the byte budget accounts for.
-	line = bytes.Clone(line)
-	s.backlog = append(s.backlog, line)
+	s.eventSequence++
+	event := StreamEvent{Sequence: s.eventSequence, Data: bytes.Clone(line)}
+	s.backlog = append(s.backlog, event)
 	s.backlogBytes += len(line)
 	for len(s.backlog) > maxBacklog || s.backlogBytes > maxEventQueueBytes {
-		s.backlogBytes -= len(s.backlog[0])
-		s.backlog[0] = nil
+		s.backlogBytes -= len(s.backlog[0].Data)
+		s.backlog[0] = StreamEvent{}
 		s.backlog = s.backlog[1:]
 	}
 	for sub := range s.subs {
-		sub.enqueue(line)
+		sub.enqueue(event)
 	}
 }
 

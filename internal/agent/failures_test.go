@@ -56,11 +56,11 @@ func TestProviderFailureLogsFullDetailBeforeHostedRedaction(t *testing.T) {
 			require.Len(t, s.backlog, 4)
 			for _, event := range s.backlog {
 				if hosted {
-					assert.NotContains(t, string(event), "private-provider-diagnostic")
-					assert.NotContains(t, string(event), "API key")
-					assert.Contains(t, string(event), platformAgentFailureMessage)
+					assert.NotContains(t, string(event.Data), "private-provider-diagnostic")
+					assert.NotContains(t, string(event.Data), "API key")
+					assert.Contains(t, string(event.Data), platformAgentFailureMessage)
 				} else {
-					assert.Contains(t, string(event), "private-provider-diagnostic")
+					assert.Contains(t, string(event.Data), "private-provider-diagnostic")
 				}
 			}
 		})

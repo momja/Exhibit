@@ -301,7 +301,7 @@ func TestNoIntermediateDeliveryPendingEventDuringPost(t *testing.T) {
 	<-input.entered
 	s.mu.Lock()
 	for _, event := range s.backlog {
-		assert.False(t, strings.Contains(string(event), `"deliveryPending":true`))
+		assert.False(t, strings.Contains(string(event.Data), `"deliveryPending":true`))
 	}
 	s.mu.Unlock()
 	require.NoError(t, input.Close())

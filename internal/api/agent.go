@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -265,12 +266,7 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 		// a second process on the same conversation would be two writers of one
 		// record. The next tab to ask gets the one that exists.
 		if live := ro.cfg.Agent.Get(opts.OwnerID, t.SessionID); live != nil {
-			ticket, err := ro.sseTickets.Issue(live.ID, opts.OwnerID)
-			if err != nil {
-				serverError(w, r, "issue sse ticket", err)
-				return
-			}
-			writeJSON(w, http.StatusOK, ro.sessionResponse(live, opts, ticket))
+			ro.writeSessionResponse(w, r, http.StatusOK, live, opts, true)
 			return
 		}
 		opts.ResumeSessionID = t.SessionID
@@ -285,27 +281,24 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 		writeAgentCreateError(w, r, "create agent session", err)
 		return
 	}
-	// The ticket rides along with the id: creating a session and connecting
-	// to its stream is one user action, so it should be one round trip.
-	ticket, err := ro.sseTickets.Issue(s.ID, opts.OwnerID)
-	if err != nil {
-		// The caller never learns this session's id, so leaving it running
-		// would strand a subprocess only the idle reaper could ever reclaim.
-		ro.cfg.Agent.Close(opts.OwnerID, s.ID)
-		serverError(w, r, "issue sse ticket", err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, ro.sessionResponse(s, opts, ticket))
+	ro.writeSessionResponse(w, r, http.StatusCreated, s, opts, false)
 }
 
-// sessionResponse is what a client is told about a session it is about to
-// stream from.
-func (ro *Router) sessionResponse(s *agent.Session, opts agent.CreateOpts, ticket string) map[string]any {
-	resp := map[string]any{
-		"id":          s.ID,
-		"artifact_id": s.ArtifactID(),
-		"sse_ticket":  ticket,
+// The ticket and starting transcript ride along with the id, so the page can
+// install the baseline before replay without a separate request.
+func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, status int, s *agent.Session, opts agent.CreateOpts, attached bool) {
+	resp, err := ro.streamResponse(s, opts.ResumeSessionID != "" || attached)
+	if err != nil {
+		if !attached {
+			// The caller never learned the ID of the process we created.
+			ro.cfg.Agent.Close(opts.OwnerID, s.ID)
+		}
+		serverError(w, r, "prepare agent stream", err)
+		return
 	}
+	resp["id"] = s.ID
+	resp["artifact_id"] = s.ArtifactID()
+	resp["attached_live"] = attached
 	// Which model answered is the caller's own business on a BYOK instance —
 	// they configured it — and none of it in platform mode, where the
 	// credential is the instance's (av-siqf). Page JS reads neither field.
@@ -313,7 +306,24 @@ func (ro *Router) sessionResponse(s *agent.Session, opts agent.CreateOpts, ticke
 		resp["provider"] = opts.Provider
 		resp["model"] = opts.Model
 	}
-	return resp
+	writeJSON(w, status, resp)
+}
+
+func (ro *Router) streamResponse(s *agent.Session, includeBaseline bool) (map[string]any, error) {
+	resp := map[string]any{"stream_id": s.StreamID}
+	if includeBaseline {
+		transcript, err := renderPage("agentTranscriptRows", s.TranscriptBaseline())
+		if err != nil {
+			return nil, err
+		}
+		resp["transcript_html"] = transcript
+	}
+	ticket, err := ro.sseTickets.Issue(s.ID, s.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	resp["sse_ticket"] = ticket
+	return resp, nil
 }
 
 // agentSessionTicket mints a fresh SSE ticket for an existing session. A ticket
@@ -324,15 +334,36 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 	if s == nil {
 		return
 	}
-	ticket, err := ro.sseTickets.Issue(s.ID, s.OwnerID)
-	if err != nil {
-		serverError(w, r, "issue sse ticket", err)
+	if _, ok := agentStreamCursor(w, r, s); !ok {
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"sse_ticket":     ticket,
-		"expires_in_sec": int(sseTicketTTL / time.Second),
-	})
+	resp, err := ro.streamResponse(s, !r.URL.Query().Has("since"))
+	if err != nil {
+		serverError(w, r, "prepare agent stream", err)
+		return
+	}
+	resp["expires_in_sec"] = int(sseTicketTTL / time.Second)
+	writeJSON(w, http.StatusCreated, resp)
+}
+
+// A cursor belongs to one process, even if History reuses its conversation ID.
+// The ticket request and the stream both check this so replacement between
+// mint and redemption cannot replay another process into the same transcript.
+func agentStreamCursor(w http.ResponseWriter, r *http.Request, s *agent.Session) (uint64, bool) {
+	query := r.URL.Query()
+	if streamID := query.Get("stream_id"); streamID != "" && streamID != s.StreamID {
+		writeError(w, http.StatusNotFound, "the agent stream has ended")
+		return 0, false
+	}
+	if !query.Has("since") {
+		return 0, true
+	}
+	since, err := strconv.ParseUint(query.Get("since"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid agent stream cursor")
+		return 0, false
+	}
+	return since, true
 }
 
 // agentPromptRequest keeps the user's words and the untrusted material apart
@@ -527,6 +558,10 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 	if s == nil {
 		return
 	}
+	since, ok := agentStreamCursor(w, r, s)
+	if !ok {
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "streaming unsupported")
@@ -539,23 +574,53 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	events, unsubscribe := s.Subscribe()
+	events, unsubscribe, oldest := s.Subscribe()
 	defer unsubscribe()
+	if oldest == 0 {
+		return
+	}
+	streamAgentEvents(w, r, flusher, events, oldest, since)
+}
+
+func streamAgentEvents(w http.ResponseWriter, r *http.Request, flusher http.Flusher, events <-chan agent.StreamEvent, oldest, since uint64) {
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
-	var markdown agentMarkdownStream
+	// Replay up to the cursor only into the Markdown accumulator. A reconnect
+	// may have acknowledged deltas that were waiting for a coalesced snapshot.
+	markdown := agentMarkdownStream{incomplete: oldest > 1}
+	next := oldest
+	if since < oldest-1 {
+		fmt.Fprintf(w, "id: %d\ndata: %s\n\n", oldest-1, `{"type":"exhibit_stream_gap"}`)
+		flusher.Flush()
+	}
 	markdownTicker := time.NewTicker(agentMarkdownInterval)
 	defer markdownTicker.Stop()
 
 	for {
 		select {
 		case ev, open := <-events:
-			if !open {
+			if !open || ev.Sequence != next {
+				// The subscriber fell behind. Retry from the browser's cursor;
+				// the current backlog may still cover the skipped records.
 				return
 			}
-			fmt.Fprintf(w, "data: %s\n\n", markdown.renderEvent(ev))
+			next++
+			if ev.Sequence <= since {
+				markdown.processEvent(ev.Data, false)
+				if ev.Sequence == since {
+					if snapshot := markdown.flush(); snapshot != nil {
+						fmt.Fprintf(w, "data: %s\n\n", snapshot)
+						flusher.Flush()
+					}
+				}
+				continue
+			}
+			fmt.Fprintf(w, "id: %d\ndata: %s\n\n", ev.Sequence, markdown.renderEvent(ev.Data))
 			flusher.Flush()
 		case <-markdownTicker.C:
+			if next <= since {
+				continue
+			}
 			if ev := markdown.flush(); ev != nil {
 				fmt.Fprintf(w, "data: %s\n\n", ev)
 				flusher.Flush()

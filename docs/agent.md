@@ -692,11 +692,15 @@ behaving as it does in the pinned version.
   an API-group request would carry, so this route applies the same owner
   authorization check as every other session route. Because a ticket is spent
   on connect, the chat page drives its own reconnect (mint, then reconnect,
-  with backoff) instead of relying on EventSource's automatic retry; the
-  session's bounded event backlog replays on subscribe. Events older than
-  the replay budget are no longer available. An agent
-  session's own scoped credential is
-  accepted for neither: it is not a page credential.
+  with backoff) instead of relying on EventSource's automatic retry.
+  Session creation and ticket responses include a process-specific `stream_id`.
+  The chat sends this ID and its last processed SSE `id:` as `since` on
+  the ticket and stream requests. The server uses earlier retained deltas
+  to restore an open Markdown block and sends only newer transcript events.
+  A cursor older than the bounded backlog receives `exhibit_stream_gap` before
+  the retained suffix. When History or Activity attaches to a process, it
+  starts with the transcript that process loaded, followed by its stream.
+  An agent session's own scoped credential is accepted for neither path.
 
 - `internal/agent` tracks streaming state (prompts sent mid-stream become Pi
   steering messages), keeps an event backlog for late subscribers, and reaps

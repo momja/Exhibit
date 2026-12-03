@@ -32,6 +32,8 @@ let sessionId = null;
 let observingSession = false;
 let observedSessionId = chatEl.dataset?.agentLiveSession || null;
 let eventSource = null;
+let streamId = null;
+let lastSequence = 0;
 let streaming = false;
 const pendingQuestions = new Set();
 let sendingQuestionMessage = false;
@@ -286,7 +288,7 @@ const preparation = createSessionPreparation({
       const response = await apiFetch('/api/agent/sessions/' + encodeURIComponent(id) + '/ticket', {method: 'POST'});
       if (!response.ok) throw new Error('Could not connect to this agent. Try again, or return to Activity and refresh.');
       const data = await response.json();
-      return {id, sse_ticket: data.sse_ticket, observed: true};
+      return {...data, id, observed: true};
     }
     const body = artifact ? {artifact_id: artifact.id} : {};
     const r = await apiFetch('/api/agent/sessions', {method: 'POST', body: JSON.stringify(body)});
@@ -316,10 +318,13 @@ function invalidatePreparation() {
   preparation.discard();
   if (switchingConversation) cancelHistoryContinuation(switchingConversation);
 }
-function setSession(id) {
-  if (id === sessionId) return;
+function setSession(id, nextStreamId = null) {
+  if (id === sessionId && nextStreamId === streamId) return;
   const previousSessionId = sessionId;
   sessionId = id;
+  streamId = nextStreamId;
+  lastSequence = 0;
+  clearStreamRows();
   pendingQuestions.clear();
   document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed', {detail: {sessionId: id, previousSessionId}}));
   updateComposer();
@@ -351,7 +356,8 @@ async function ensureSession() {
     // Boot and Send may both be waiting for the same Activity connection.
     if (sessionId === d.id) return true;
     observingSession = !!d.observed;
-    setSession(d.id);
+    setSession(d.id, d.stream_id);
+    if (observingSession) messagesEl.innerHTML = d.transcript_html || '';
     connectEvents(d.sse_ticket);
     return true;
   } catch (error) {
@@ -384,19 +390,16 @@ function closeEvents() {
   if (eventSource) { eventSource.close(); eventSource = null; }
 }
 
+function streamQuery() {
+  const query = new URLSearchParams({since: String(lastSequence)});
+  if (streamId) query.set('stream_id', streamId);
+  return '?' + query;
+}
+
 function connectEvents(ticket) {
-  if (observingSession) {
-    // Each subscription replays the backlog. Rebuild the observed transcript
-    // from that stream, including after a cached page or lost connection returns.
-    messagesEl.replaceChildren();
-    curAssistantEl = null;
-    thinkingEl = null;
-    toolChips = {};
-    setStreaming(false);
-  }
   const watching = sessionId;
   const source = apiEventSource(
-    '/api/agent/sessions/' + encodeURIComponent(watching) + '/events', ticket);
+    '/api/agent/sessions/' + encodeURIComponent(watching) + '/events' + streamQuery(), ticket);
   eventSource = source;
   const current = () => eventSource === source && sessionId === watching;
   source.onopen = () => { if (current()) eventsRetryMs = EVENTS_RETRY_MS; };
@@ -404,6 +407,24 @@ function connectEvents(ticket) {
     if (!current()) return;
     let ev;
     try { ev = JSON.parse(e.data); } catch { return; }
+    const attempt = switchingConversation;
+    if (attempt?.installing && attempt.candidateId === watching && ev.type !== 'exhibit_session_closed') {
+      // A rollback may still fail. Leave the previous transcript intact and
+      // replay these events after the baseline is installed on success.
+      attempt.needsReplay = true;
+      return;
+    }
+    if (ev.type === 'exhibit_message') {
+      // Coalesced Markdown snapshots inherit the preceding SSE id. They
+      // update an open block without advancing the retained event cursor.
+      if (curAssistantEl) handleAgentEvent(ev);
+      return;
+    }
+    const sequence = Number(e.lastEventId);
+    if (sequence > 0) {
+      if (sequence <= lastSequence) return;
+      lastSequence = sequence;
+    }
     handleAgentEvent(ev);
   };
   source.onerror = () => { if (current()) reconnectEvents(); };
@@ -421,23 +442,22 @@ function reconnectEvents() {
     const controller = new AbortController();
     ticketRefreshController = controller;
     const timeout = setTimeout(() => controller.abort(), TICKET_REFRESH_TIMEOUT_MS);
-    let r = null;
+    let response, ticket;
     try {
-      r = await apiFetch('/api/agent/sessions/' + encodeURIComponent(watching) + '/ticket',
-        {method:'POST', signal: controller.signal});
-    } catch { /* offline, timed out, or aborted — fall through to another retry */ }
+      response = await apiFetch('/api/agent/sessions/' + encodeURIComponent(watching) + '/ticket' + streamQuery(),
+        {method: 'POST', signal: controller.signal});
+      if (response.ok) ticket = (await response.json()).sse_ticket;
+    } catch { /* offline or timed out, retry below */ }
     clearTimeout(timeout);
-    if (ticketRefreshController === controller) ticketRefreshController = null;
-    if (sessionId !== watching) return;   // session was reset while we waited
-    if (!r || !r.ok) {
-      // 404 means the session is gone (closed or reaped): stop retrying.
-      if (r && r.status === 404) { handleAgentEvent({type: 'exhibit_session_closed'}); return; }
+    if (ticketRefreshController !== controller) return;
+    ticketRefreshController = null;
+    if (response?.status === 404) {
+      handleAgentEvent({type: 'exhibit_session_closed'});
+    } else if (ticket) {
+      connectEvents(ticket);
+    } else {
       reconnectEvents();
-      return;
     }
-    const d = await r.json().catch(() => ({}));
-    if (d.sse_ticket) connectEvents(d.sse_ticket);
-    else reconnectEvents();
   }, wait);
 }
 
@@ -445,6 +465,12 @@ function reconnectEvents() {
 let curAssistantEl = null;   // bubble receiving text deltas
 let thinkingEl = null;
 let toolChips = {};          // toolCallId -> chip element
+
+function clearStreamRows() {
+  curAssistantEl = null;
+  removeThinking();
+  toolChips = {};
+}
 
 function handleAgentEvent(ev) {
   document.dispatchEvent(new CustomEvent('exhibit:agent-event', {detail: {event: ev, sessionId}}));
@@ -462,6 +488,12 @@ function handleAgentEvent(ev) {
     messagesEl.scrollTop = messagesEl.scrollHeight;
   }
   switch (ev.type) {
+    case 'exhibit_stream_gap':
+      // The incomplete block may reappear as a full text_end in the suffix.
+      curAssistantEl?.closest('[data-agent-message]')?.remove();
+      clearStreamRows();
+      addMsg('sys', 'Some live updates expired while disconnected.');
+      break;
     case 'message_end':
       if (observingSession && ev.message?.role === 'user') {
         const content = ev.message.content;
@@ -951,10 +983,8 @@ async function resumeConversation(conversationId, rollbackTo) {
   invalidatePreparation();
   const current = lifecycle;
   const artifactId = artifact.id;
-  const past = document.getElementById('history-messages');
-  const pastMarkup = past ? past.innerHTML : '';
   const attempt = {
-    candidateId: null, restoring: false, restore: null, report: say,
+    candidateId: null, installing: false, needsReplay: false, restoring: false, restore: null, report: say,
     startup: createSessionPreparation({
       async start() {
         const res = await apiFetch('/api/agent/sessions', {
@@ -993,13 +1023,17 @@ async function resumeConversation(conversationId, rollbackTo) {
     // A conversation that is already running (this page's own, or a second tab's)
     // is attached to rather than restarted; otherwise the page's live session
     // gives way to the one being continued.
-    if (started.id !== sessionId) {
+    const changedStream = started.id !== sessionId || (started.stream_id ?? null) !== streamId;
+    if (changedStream) {
       const previous = sessionId;
       closeEvents();
-      if (previous && !observingSession) apiFetch('/api/agent/sessions/' + previous, {method: 'DELETE'}).catch(() => {});
-      observingSession = false;
+      if (previous && previous !== started.id && !observingSession) {
+        apiFetch('/api/agent/sessions/' + previous, {method: 'DELETE'}).catch(() => {});
+      }
+      observingSession = !!started.attached_live;
       observedSessionId = null;
-      setSession(started.id);
+      setSession(started.id, started.stream_id);
+      attempt.installing = true;
       connectEvents(started.sse_ticket);
     }
 
@@ -1030,11 +1064,15 @@ async function resumeConversation(conversationId, rollbackTo) {
       attempt.restore.release();
     }
 
-    // What was said, as the fragment drew it, becomes the chat: the conversation
-    // being continued, with the next message after it.
-    messagesEl.innerHTML = pastMarkup;
-    addMsg('sys', (rollbackTo ? 'Restored v' + rollbackTo + '. ' : '') +
-      'Continuing this conversation. The agent will read the artifact again before it changes anything.');
+    // The process baseline excludes every event this stream can replay.
+    // Continuing the page's own session preserves its existing rows and cursor.
+    if (changedStream) messagesEl.innerHTML = started.transcript_html || '';
+    if (rollbackTo || !started.attached_live) {
+      addMsg('sys', (rollbackTo ? 'Restored v' + rollbackTo + '. ' : '') +
+        'Continuing this conversation. The agent will read the artifact again before it changes anything.');
+    }
+    attempt.installing = false;
+    if (attempt.needsReplay) reconnectEvents();
     closeHistory();
     // The pane shows the artifact the conversation now continues on. After a
     // rollback that is a new version, and when a version was being looked at first

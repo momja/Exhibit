@@ -84,7 +84,7 @@ func TestRealPiPreparedSourceLifecycle(t *testing.T) {
 		s.mu.Lock()
 		replayCount := len(s.backlog)
 		s.mu.Unlock()
-		events, unsubscribe := s.Subscribe()
+		events, unsubscribe, _ := s.Subscribe()
 		defer unsubscribe()
 		replayDeadline := time.After(5 * time.Second)
 		for i := 0; i < replayCount; i++ {
@@ -99,7 +99,7 @@ func TestRealPiPreparedSourceLifecycle(t *testing.T) {
 		for {
 			select {
 			case event := <-events:
-				if strings.Contains(string(event), `"type":"agent_settled"`) {
+				if strings.Contains(string(event.Data), `"type":"agent_settled"`) {
 					return
 				}
 			case <-deadline:

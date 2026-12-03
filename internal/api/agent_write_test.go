@@ -42,7 +42,7 @@ func modify(t *testing.T, h *piHarness, artifactID, prompt string) sessionEvents
 
 	s := r.cfg.Agent.Get(defaultOwnerID, created.ID)
 	require.NotNil(t, s)
-	events, unsubscribe := s.Subscribe()
+	events, unsubscribe, _ := s.Subscribe()
 	defer unsubscribe()
 
 	w = doJSON(t, r, "POST", "/api/agent/sessions/"+created.ID+"/prompt", map[string]any{"message": prompt})
@@ -54,7 +54,7 @@ func modify(t *testing.T, h *piHarness, artifactID, prompt string) sessionEvents
 		select {
 		case raw := <-events:
 			var ev map[string]any
-			if json.Unmarshal(raw, &ev) != nil {
+			if json.Unmarshal(raw.Data, &ev) != nil {
 				continue
 			}
 			seen = append(seen, ev)

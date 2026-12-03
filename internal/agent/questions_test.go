@@ -48,7 +48,7 @@ func TestQuestionAnswersReachTheWaitingToolOnce(t *testing.T) {
 	request, ok := s.Questions("request-1")
 	require.True(t, ok)
 	assert.True(t, request.Pending)
-	assert.Contains(t, string(s.backlog[0]), "exhibit_interaction")
+	assert.Contains(t, string(s.backlog[0].Data), "exhibit_interaction")
 	answers := []QuestionAnswer{{ID: "view", Selected: []string{"Weekly"}}, {ID: "goal", Text: "Plan meals"}}
 	require.NoError(t, s.AnswerQuestions(request.ID, QuestionResponse{Answers: answers}))
 	var response struct {

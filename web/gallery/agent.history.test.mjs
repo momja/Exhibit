@@ -72,7 +72,10 @@ test("the button appears once the agent has made an artifact", async () => {
 // --- Continuing a conversation (av-b4yh) --------------------------------------
 
 const json = (status, body) => ({ ok: status < 400, status, json: async () => body });
-const STARTED = json(201, { id: "conv-1", sse_ticket: "t1" });
+const STARTED = json(201, {
+  id: "conv-1", sse_ticket: "t1",
+  transcript_html: '<div class="msg user">make it purple</div>',
+});
 const posts = (api, needle) => api.calls.filter((c) => c.method === "POST" && c.path.includes(needle));
 
 const KEY_STATUS = json(200, { configured: true, provider: "exhibit-mock", model: "exhibit-mock-1" });
