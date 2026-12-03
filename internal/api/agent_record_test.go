@@ -24,7 +24,7 @@ import (
 const counterBody = `<html><head><style>#submit-btn{background:#f7d51d;color:#333}</style></head><body><button id="submit-btn">Count!</button></body></html>`
 
 // settles waits for n more agent_settled events on a session's event stream.
-func settles(t *testing.T, events <-chan []byte, n int) {
+func settles(t *testing.T, events <-chan agent.StreamEvent, n int) {
 	t.Helper()
 	deadline := time.After(90 * time.Second)
 	for seen := 0; seen < n; {
@@ -33,7 +33,7 @@ func settles(t *testing.T, events <-chan []byte, n int) {
 			var ev struct {
 				Type string `json:"type"`
 			}
-			if json.Unmarshal(raw, &ev) == nil && ev.Type == "agent_settled" {
+			if json.Unmarshal(raw.Data, &ev) == nil && ev.Type == "agent_settled" {
 				seen++
 			}
 		case <-deadline:
@@ -74,7 +74,7 @@ func TestAConversationIsKeptWithTheVersionItLeftBehind(t *testing.T) {
 	id := createArtifact(t, r, map[string]any{"title": "Counter", "body": counterBody})
 
 	session := startSessionFor(t, r, id)
-	events, unsubscribe := r.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
+	events, unsubscribe, _ := r.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
 	defer unsubscribe()
 
 	w := doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/prompt", map[string]any{"message": "make the button purple"})
@@ -114,7 +114,7 @@ func TestAConversationIsKeptInPlaceAsItGoesOn(t *testing.T) {
 	id := createArtifact(t, r, map[string]any{"title": "Counter", "body": counterBody})
 
 	session := startSessionFor(t, r, id)
-	events, unsubscribe := r.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
+	events, unsubscribe, _ := r.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
 	defer unsubscribe()
 
 	for _, prompt := range []string{"make the button purple", "now make it red"} {
@@ -149,7 +149,7 @@ func conversation(t *testing.T, h *piHarness, artifactID, prompt string) string 
 	t.Helper()
 	r := h.router
 	session := startSessionFor(t, r, artifactID)
-	events, unsubscribe := r.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
+	events, unsubscribe, _ := r.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
 	defer unsubscribe()
 	w := doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/prompt", map[string]any{"message": prompt})
 	require.Equal(t, http.StatusAccepted, w.Code)

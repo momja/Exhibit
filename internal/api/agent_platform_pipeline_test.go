@@ -96,7 +96,7 @@ func TestPlatformModeStreamAndTranscriptNameNoModel(t *testing.T) {
 	session := startSessionFor(t, r, id)
 	s := r.cfg.Agent.Get(defaultOwnerID, session)
 	require.NotNil(t, s)
-	events, unsubscribe := s.Subscribe()
+	events, unsubscribe, _ := s.Subscribe()
 	defer unsubscribe()
 
 	var streamed []string
@@ -106,7 +106,7 @@ func TestPlatformModeStreamAndTranscriptNameNoModel(t *testing.T) {
 		for {
 			select {
 			case line := <-events:
-				streamed = append(streamed, string(line))
+				streamed = append(streamed, string(line.Data))
 			case <-time.After(8 * time.Second):
 				return
 			}
@@ -164,7 +164,7 @@ func TestBYOKStreamStillNamesTheOwnersModel(t *testing.T) {
 	session := startSessionFor(t, r, id)
 	s := r.cfg.Agent.Get(defaultOwnerID, session)
 	require.NotNil(t, s)
-	events, unsubscribe := s.Subscribe()
+	events, unsubscribe, _ := s.Subscribe()
 	defer unsubscribe()
 
 	var streamed []string
@@ -174,7 +174,7 @@ func TestBYOKStreamStillNamesTheOwnersModel(t *testing.T) {
 		for {
 			select {
 			case line := <-events:
-				streamed = append(streamed, string(line))
+				streamed = append(streamed, string(line.Data))
 			case <-time.After(8 * time.Second):
 				return
 			}

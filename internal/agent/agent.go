@@ -33,6 +33,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -315,10 +316,12 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}()
 
 	id := uuid.New().String()
+	var baseline []TranscriptMessage
 	title := ""
 	var recorded store.UsageTotals
 	if resume != nil {
 		id, title = resume.SessionID, resume.Title
+		baseline = Messages(resume)
 		// Pi's own totals count the whole conversation, the turns before this
 		// process included, and every settle reconciles the ledger against
 		// them (usage.go). The ledger already holds those turns, so this
@@ -331,7 +334,8 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}
 	// The scratch directory belongs to this process, not to the conversation.
 	// Every resumed process starts with a fresh working copy of its saved file.
-	workDir := filepath.Join(m.cfg.WorkRoot, uuid.New().String())
+	streamID := uuid.New().String()
+	workDir := filepath.Join(m.cfg.WorkRoot, streamID)
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create session dir: %w", err)
 	}
@@ -459,6 +463,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	s := &Session{
 		ID:                id,
 		OwnerID:           opts.OwnerID,
+		StreamID:          streamID,
 		provider:          opts.Provider,
 		model:             opts.Model,
 		paidBy:            paidByFor(opts.PlatformPaid),
@@ -479,6 +484,8 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		done:              make(chan struct{}),
 		lastActive:        time.Now(),
 		prepared:          true,
+
+		transcriptBaseline: baseline,
 	}
 	s.preparationTimer = time.AfterFunc(PreparedSessionLifetime, s.expirePreparation)
 	// Publish the session before its process-exit cleanup can retire it. That
@@ -735,6 +742,11 @@ type Session struct {
 	ID      string
 	OwnerID int64
 
+	// StreamID identifies this process. A conversation ID can be reused when
+	// History starts a new process, whose events begin again at sequence 1.
+	StreamID           string
+	transcriptBaseline []TranscriptMessage
+
 	// provider and model are the configured credential's, kept for the usage
 	// ledger (av-2yws) — rows record what spent the money even though
 	// platform mode strips it from everything a user sees. paidBy is who the
@@ -751,11 +763,13 @@ type Session struct {
 	workDir string
 	// sessionFile is where Pi records the conversation, in workDir.
 	sessionFile string
-	// persistMu serializes persistTranscript, so two settles close together
-	// cannot store the older read after the newer one; persisting counts the
-	// ones in flight, so the scratch directory outlives them.
-	persistMu  sync.Mutex
-	persisting sync.WaitGroup
+	// Persistence runs off the read loop. Its mutex orders writes by
+	// persistedSequence, and the scratch directory outlives all workers.
+	persistMu         sync.Mutex
+	persistedSequence uint64
+	persisting        sync.WaitGroup
+	// The read loop receives this file length just before Pi's settlement.
+	settledFileSize int64
 	// readDone closes when everything the subprocess printed has been handled.
 	readDone chan struct{}
 	// processExited closes after Wait returns and its admission slot is released.
@@ -790,8 +804,10 @@ type Session struct {
 	// carries (prompt.go); it is held until a prompt has actually landed.
 	resumeNotice        string
 	subs                map[*eventSubscriber]struct{}
-	backlog             [][]byte
+	backlog             []StreamEvent
+	eventSequence       uint64
 	backlogBytes        int
+	settledTranscript   TranscriptSnapshot
 	pending             map[string]chan rpcResponse
 	interactions        map[string]Interaction
 	decisionGate        chan struct{} // admission/commit gate; acquired with context
@@ -849,15 +865,83 @@ func (s *Session) ArtifactID() string { return s.grant.Scope().ArtifactID }
 // Done is closed when the subprocess exits.
 func (s *Session) Done() <-chan struct{} { return s.done }
 
-// Subscribe replays retained events, then streams live events. Excess clients
-// receive a closed channel. Unsubscribe releases its queue and worker.
-func (s *Session) Subscribe() (<-chan []byte, func()) {
+// TranscriptSnapshot is a read-only transcript prefix. Replay starts after
+// Since in this session's stream.
+type TranscriptSnapshot struct {
+	Messages []TranscriptMessage
+	Since    uint64
+}
+
+// AttachmentSnapshot is the prefix a page attaching now should install.
+func (s *Session) AttachmentSnapshot() TranscriptSnapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attachmentSnapshotLocked()
+}
+
+// attachmentSnapshotLocked prefers the starting transcript plus full replay,
+// which includes live-only notes. Once replay is trimmed, use the latest
+// durable transcript and skip its events even if some of them are still
+// retained.
+func (s *Session) attachmentSnapshotLocked() TranscriptSnapshot {
+	if s.oldestEventLocked() > 1 && s.settledTranscript.Since != 0 {
+		return s.settledTranscript
+	}
+	return TranscriptSnapshot{Messages: s.transcriptBaseline}
+}
+
+func (s *Session) oldestEventLocked() uint64 {
+	if len(s.backlog) != 0 {
+		return s.backlog[0].Sequence
+	}
+	return s.eventSequence + 1
+}
+
+// Subscribe replays retained events, then streams live events. oldest is the
+// first sequence available when the subscription starts (or the next sequence
+// if nothing has been published). Excess clients receive a closed channel and
+// oldest=0. Unsubscribe releases its queue and worker.
+func (s *Session) Subscribe() (events <-chan StreamEvent, unsubscribe func(), oldest uint64) {
+	events, unsubscribe, oldest, _ = s.SubscribeFrom(0, false)
+	return
+}
+
+// SubscribeFrom is Subscribe for a page that resumes from cursor since.
+//
+// attached marks a page that installed the prefix its ticket carried and has
+// not yet been shown an event on this stream, so those rows describe the
+// session as it was when the ticket was minted. That prefix can be stale: a
+// turn may settle, and retention move past since, before this subscription
+// runs. prefix is then the transcript the server can vouch for now, and the
+// caller resumes after prefix.Since instead of since.
+//
+// prefix is zero when the replay still covers every event from since — the
+// page's own prefix plus that replay is then complete, and replaying is what
+// keeps live-only rows, such as artifact notes, that a durable transcript does
+// not carry. It is never behind since, so a page can only move its cursor
+// forward. When it is set, it is still only what the session could cover:
+// retention may have run past prefix.Since too, which the caller reports as a
+// gap after the prefix.
+//
+// The prefix, its cursor, the retained events and oldest are read under one
+// lock, so they describe the same moment of the session — the boundary between
+// what the page is handed as a transcript and what it is replayed.
+func (s *Session) SubscribeFrom(since uint64, attached bool) (events <-chan StreamEvent, unsubscribe func(), oldest uint64, prefix TranscriptSnapshot) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sub := newEventSubscriber()
 	if len(s.subs) >= maxSubscribers {
 		close(sub.events)
-		return sub.events, func() {}
+		return sub.events, func() {}, 0, TranscriptSnapshot{}
+	}
+	oldest = s.oldestEventLocked()
+	if attached && since < oldest-1 {
+		// Replay cannot bridge from the page's cursor. Only a settlement that
+		// landed after the ticket was minted can cover what it lost; without
+		// one the page keeps its prefix and the stream reports the gap.
+		if authoritative := s.attachmentSnapshotLocked(); authoritative.Since > since {
+			prefix = authoritative
+		}
 	}
 	for _, ev := range s.backlog {
 		sub.enqueue(ev)
@@ -871,7 +955,7 @@ func (s *Session) Subscribe() (<-chan []byte, func()) {
 		<-sub.finished
 		delete(s.subs, sub)
 		s.mu.Unlock()
-	}
+	}, oldest, prefix
 }
 
 // selectionFile is the file, in the session's work directory, that carries the
@@ -1169,9 +1253,18 @@ func (s *Session) handleLine(line []byte) {
 
 	if probe.Type == "extension_ui_request" {
 		var message string
-		if json.Unmarshal(probe.Message, &message) == nil && message == "exhibit_source:prepared" {
-			s.broadcast([]byte(`{"type":"exhibit_source_prepared"}`))
-			return
+		if json.Unmarshal(probe.Message, &message) == nil {
+			if size, ok := strings.CutPrefix(message, "exhibit_transcript_size:"); ok {
+				s.settledFileSize = 0
+				if n, err := strconv.ParseInt(size, 10, 64); err == nil && n > 0 {
+					s.settledFileSize = n
+				}
+				return
+			}
+			if message == "exhibit_source:prepared" {
+				s.broadcast([]byte(`{"type":"exhibit_source_prepared"}`))
+				return
+			}
 		}
 	}
 	if verb, detail, ok := guardSignalOf(line); ok {
@@ -1255,13 +1348,6 @@ func (s *Session) handleLine(line []byte) {
 		// can only ever see this turn's response and never a later one's.
 		s.flushInFlightUsage()
 		go s.reconcileUsage()
-		if artifactID := s.ArtifactID(); artifactID != "" {
-			s.persisting.Add(1)
-			go func() {
-				defer s.persisting.Done()
-				s.persistTranscript(artifactID)
-			}()
-		}
 	case "tool_execution_end":
 		if probe.ToolCallID != "" {
 			s.expireInteractions(probe.ToolCallID)
@@ -1288,7 +1374,18 @@ func (s *Session) handleLine(line []byte) {
 		}
 	}
 
-	s.broadcast(s.redact(line))
+	sequence := s.broadcast(s.redact(line))
+	if probe.Type == "agent_settled" {
+		size := s.settledFileSize
+		s.settledFileSize = 0
+		if artifactID := s.ArtifactID(); artifactID != "" {
+			s.persisting.Add(1)
+			go func() {
+				defer s.persisting.Done()
+				s.persistTranscript(artifactID, sequence, size)
+			}()
+		}
+	}
 }
 
 // redact applies the platform-mode filter to one event line on its way out of
@@ -1385,13 +1482,16 @@ func (s *Session) noteConnectionRequested(details map[string]any) {
 // version the artifact is at (av-y7td). Runs after each settled turn, so what is
 // kept tracks the conversation as it grows, and is exactly what Pi would start
 // from if the conversation were resumed: its own session file, read back.
-func (s *Session) persistTranscript(artifactID string) {
+func (s *Session) persistTranscript(artifactID string, sequence uint64, size int64) {
 	s.persistMu.Lock()
 	defer s.persistMu.Unlock()
+	if sequence != 0 && sequence <= s.persistedSequence {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	file, err := readSessionFile(s.sessionFile)
+	file, err := readSessionFile(s.sessionFile, size)
 	if err != nil {
 		slog.Warn("transcript read failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
 		return
@@ -1402,6 +1502,12 @@ func (s *Session) persistTranscript(artifactID string) {
 	s.mu.Lock()
 	title := s.title
 	s.mu.Unlock()
+	// Older sidecars can still save their file, but only a Pi-provided
+	// boundary can be paired with an SSE cursor.
+	var snapshot TranscriptSnapshot
+	if sequence > 0 && size > 0 {
+		snapshot = TranscriptSnapshot{Messages: ProjectSessionFile(file), Since: sequence}
+	}
 	// The session's owner, not the artifact's: a transcript can only attach to
 	// an artifact this session's owner actually holds, so an artifact id the
 	// model invented (or lifted from another library) fails with ErrNotFound
@@ -1411,6 +1517,15 @@ func (s *Session) persistTranscript(artifactID string) {
 	})
 	if err != nil {
 		slog.Warn("transcript save failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+		return
+	}
+	if sequence > 0 {
+		s.persistedSequence = sequence
+	}
+	if snapshot.Since > 0 {
+		s.mu.Lock()
+		s.settledTranscript = snapshot
+		s.mu.Unlock()
 	}
 }
 
@@ -1421,19 +1536,28 @@ func (s *Session) persistTranscript(artifactID string) {
 // limit. The live session is unaffected.
 const maxSessionFileBytes = 64 << 20
 
-// readSessionFile returns Pi's session file as written so far. Pi appends one
-// line per entry, so a read that races an append can end partway through a
-// line, and half a line is not an entry: only whole lines are returned.
-func readSessionFile(path string) (string, error) {
+// readSessionFile reads the exact settled prefix when Pi supplied its size.
+// Without a boundary it still saves whole lines, ignoring a partial append.
+func readSessionFile(path string, size int64) (string, error) {
+	if size > maxSessionFileBytes {
+		return "", fmt.Errorf("session file exceeds the %d bytes kept", maxSessionFileBytes)
+	}
 	file, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
+	if size == 0 && errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
 	if err != nil {
 		return "", err
 	}
 	defer file.Close()
-	return readSessionContents(file, maxSessionFileBytes)
+	if size == 0 {
+		return readSessionContents(file, maxSessionFileBytes)
+	}
+	prefix, err := readSessionContents(io.LimitReader(file, size), size)
+	if err == nil && int64(len(prefix)) != size {
+		return "", errors.New("session file does not contain the full settled prefix")
+	}
+	return prefix, err
 }
 
 // Read one overflow byte before inspecting complete lines: an oversized
@@ -1453,25 +1577,27 @@ func readSessionContents(reader io.Reader, limit int64) (string, error) {
 	return string(b[:end+1]), nil
 }
 
-func (s *Session) broadcast(line []byte) {
+func (s *Session) broadcast(line []byte) uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(line) > maxEventLineBytes {
-		return
+		return 0
 	}
 	// Own the retained bytes: a trimmed record may otherwise keep a much
 	// larger reader allocation alive than the byte budget accounts for.
-	line = bytes.Clone(line)
-	s.backlog = append(s.backlog, line)
+	s.eventSequence++
+	event := StreamEvent{Sequence: s.eventSequence, Data: bytes.Clone(line)}
+	s.backlog = append(s.backlog, event)
 	s.backlogBytes += len(line)
 	for len(s.backlog) > maxBacklog || s.backlogBytes > maxEventQueueBytes {
-		s.backlogBytes -= len(s.backlog[0])
-		s.backlog[0] = nil
+		s.backlogBytes -= len(s.backlog[0].Data)
+		s.backlog[0] = StreamEvent{}
 		s.backlog = s.backlog[1:]
 	}
 	for sub := range s.subs {
-		sub.enqueue(line)
+		sub.enqueue(event)
 	}
+	return event.Sequence
 }
 
 // drainStderr surfaces pi's stderr in the server log.

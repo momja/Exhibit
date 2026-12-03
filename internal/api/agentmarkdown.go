@@ -74,12 +74,17 @@ type agentMarkdownStream struct {
 	oversized    bool
 	rendered     bool
 	dirty        bool
+	incomplete   bool
 }
 
 // renderEvent decorates Pi's delta-only wire events with the same partial used
 // by history. text_end is authoritative, repairing even an incomplete replay.
 // The session's retained events and stored transcript are never modified.
 func (stream *agentMarkdownStream) renderEvent(line []byte) []byte {
+	return stream.processEvent(line, true)
+}
+
+func (stream *agentMarkdownStream) processEvent(line []byte, render bool) []byte {
 	var event struct {
 		Type   string `json:"type"`
 		Update struct {
@@ -93,7 +98,7 @@ func (stream *agentMarkdownStream) renderEvent(line []byte) []byte {
 		return line
 	}
 	if event.Type == "agent_end" || event.Type == "agent_settled" || event.Type == "exhibit_session_closed" {
-		if stream.dirty {
+		if render && stream.dirty {
 			line = stream.renderSnapshot(line)
 		}
 		*stream = agentMarkdownStream{}
@@ -106,13 +111,15 @@ func (stream *agentMarkdownStream) renderEvent(line []byte) []byte {
 		return line
 	}
 	update := event.Update
-	if update.Type == "text_start" || update.ContentIndex != stream.contentIndex {
+	if update.Type == "text_start" {
 		*stream = agentMarkdownStream{contentIndex: update.ContentIndex}
+	} else if update.ContentIndex != stream.contentIndex {
+		*stream = agentMarkdownStream{contentIndex: update.ContentIndex, incomplete: stream.incomplete}
 	}
 	var source string
 	switch update.Type {
 	case "text_delta":
-		if stream.oversized {
+		if stream.oversized || stream.incomplete {
 			return line
 		}
 		if stream.text.Len()+len(update.Delta) > maxAgentMarkdownBytes {
@@ -120,10 +127,16 @@ func (stream *agentMarkdownStream) renderEvent(line []byte) []byte {
 			stream.text.Reset()
 			stream.oversized = true
 			stream.dirty = false
-			return decorateAgentEvent(line, "exhibitMessageText", source)
+			if render {
+				return decorateAgentEvent(line, "exhibitMessageText", source)
+			}
+			return line
 		}
 		stream.text.WriteString(update.Delta)
 		stream.dirty = true
+		if !render {
+			return line
+		}
 		if stream.rendered {
 			return decorateAgentEvent(line, "exhibitMessagePending", true)
 		}
@@ -131,7 +144,7 @@ func (stream *agentMarkdownStream) renderEvent(line []byte) []byte {
 	case "text_end":
 		source = update.Content
 		*stream = agentMarkdownStream{}
-		if len(source) > maxAgentMarkdownBytes {
+		if !render || len(source) > maxAgentMarkdownBytes {
 			return line
 		}
 	default:

@@ -14,7 +14,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadPageScript, recordingApi, permissionDialog } from "./testdom.mjs";
+import { loadPageScript, recordingApi, permissionDialog, fakeEventSource } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, "../../internal/api/assets/gallery");
@@ -34,7 +34,7 @@ async function loadAgent({ responses = [], artifact = { id: ID, title: "Artifact
     // The full bootstrap agent.tmpl renders. BYOK true keeps the key markup in
     // play, which is the shape a self-hosted instance has.
     TOKEN: "", READ_ONLY: false, BYOK: true, artifact,
-    apiFetch: api.apiFetch, apiEventSource: () => ({ close() {} }),
+    apiFetch: api.apiFetch, apiEventSource: () => fakeEventSource(),
     EventSource: function () { return { close() {} }; },
     CustomEvent: class { constructor(t, o) { this.type = t; Object.assign(this, o); } },
     matchMedia: () => ({ matches: false, addEventListener() {} }),

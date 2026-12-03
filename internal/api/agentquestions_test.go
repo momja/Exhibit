@@ -11,11 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func askMockQuestions(t *testing.T, h *piHarness) (session, artifact, requestID string, events <-chan []byte, unsubscribe func()) {
+func askMockQuestions(t *testing.T, h *piHarness) (session, artifact, requestID string, events <-chan agent.StreamEvent, unsubscribe func()) {
 	t.Helper()
 	artifact = createArtifact(t, h.router, map[string]any{"title": "Planner", "body": counterBody})
 	session = startSessionFor(t, h.router, artifact)
-	events, unsubscribe = h.router.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
+	events, unsubscribe, _ = h.router.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
 	w := doJSON(t, h.router, http.MethodPost, "/api/agent/sessions/"+session+"/prompt", map[string]string{"message": "mock-ask-questions"})
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	seen := awaitEvent(t, events, func(line string) bool { return strings.Contains(line, `"exhibit_interaction"`) }, "the agent to ask questions")

@@ -692,11 +692,45 @@ behaving as it does in the pinned version.
   an API-group request would carry, so this route applies the same owner
   authorization check as every other session route. Because a ticket is spent
   on connect, the chat page drives its own reconnect (mint, then reconnect,
-  with backoff) instead of relying on EventSource's automatic retry; the
-  session's bounded event backlog replays on subscribe. Events older than
-  the replay budget are no longer available. An agent
-  session's own scoped credential is
-  accepted for neither: it is not a page credential.
+  with backoff) instead of relying on EventSource's automatic retry.
+  Session creation and ticket responses include a process-specific `stream_id`.
+  The chat sends this ID and its last processed SSE `id:` as `since` on
+  the ticket and stream requests. The server uses earlier retained deltas
+  to restore an open Markdown block and sends only newer transcript events.
+  A new attachment (History's live session response or Activity's ticket
+  request without `since`) receives `transcript_html` and
+  `transcript_since` from the same snapshot. Install the HTML and open the
+  stream with that value as `since` and the response's `stream_id`.
+  With full replay available, the prefix is what the process started with
+  and its cursor is zero, preserving live-only notes from replay. Once
+  replay trims the opening events, the prefix includes the most recent
+  durable settlement with a known boundary. At settlement the Pi extension
+  announces the exact byte length of its session file. The server saves only
+  that prefix and publishes its projected rows and the settlement's SSE
+  sequence together after the save succeeds. Only the latest such projection
+  is retained alongside the starting transcript, each bounded by the session
+  file limit.
+  If retention has run past the supplied cursor, the stream emits
+  `exhibit_stream_gap` before the suffix. This includes a new attachment
+  whose in-flight updates have already expired. The gap warns about missing
+  live updates and leaves the installed transcript prefix and tool chips in
+  place, so a retained tool completion can update its existing chip. An
+  existing page reconnects from its own cursor without installing new
+  transcript HTML, preserving local echo.
+  A fresh attachment asks for its prefix to be confirmed: until it has applied
+  an event of its own it sends `attach=1`, and any applied event ends that
+  state. The ticket response and the stream are two requests, so the session
+  can move between them — a turn settles, and retention passes the ticket's
+  cursor. The server therefore decides the boundary when the stream is opened,
+  under the same lock that captures `oldest`: if the replay can no longer
+  bridge from `since` and a settlement has advanced past it, the stream first
+  sends `exhibit_attachment` with that settlement's rows, with `id:` set to its
+  sequence and `since` taken from it. The page swaps those rows in at the top
+  of the transcript, keeping anything it added after them, and applies no
+  event at or below the new cursor. If the settlement does not cover the whole
+  hole, the gap notice still follows it.
+  An agent session's own scoped credential is accepted by neither: it is not a
+  page credential.
 
 - `internal/agent` tracks streaming state (prompts sent mid-stream become Pi
   steering messages), keeps an event backlog for late subscribers, and reaps

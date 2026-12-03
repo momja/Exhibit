@@ -263,6 +263,20 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
   };
 }
 
+// A stand-in for api.js's apiEventSource. A browser's EventSource delivers an
+// SSE `event:` record only to addEventListener listeners for that name; only
+// unnamed records reach onmessage. deliver() models both, so a test can send a
+// named record the page could receive in a real browser and one it could not.
+export function fakeEventSource(path) {
+  const named = {};
+  return {
+    path, closed: false,
+    addEventListener(type, fn) { named[type] = fn; },
+    deliver(type, event) { if (type === "message") this.onmessage?.(event); else named[type]?.(event); },
+    close() { this.closed = true; }
+  };
+}
+
 // A stand-in for api.js's apiFetch that records every call and answers with
 // whatever the test queued. Defaults to success, so a test only spells out the
 // response it cares about.

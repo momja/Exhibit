@@ -24,15 +24,15 @@ const greenButtonArtifact = `<html><head><style>#submit-btn{background:#f7d51d}<
 
 // awaitEvent reads a session's events until one satisfies want, returning
 // every line seen on the way.
-func awaitEvent(t *testing.T, events <-chan []byte, want func(string) bool, why string) []string {
+func awaitEvent(t *testing.T, events <-chan agent.StreamEvent, want func(string) bool, why string) []string {
 	t.Helper()
 	var seen []string
 	deadline := time.After(60 * time.Second)
 	for {
 		select {
 		case line := <-events:
-			seen = append(seen, string(line))
-			if want(string(line)) {
+			seen = append(seen, string(line.Data))
+			if want(string(line.Data)) {
 				return seen
 			}
 		case <-deadline:
@@ -82,7 +82,7 @@ func TestGuardrailBlocksAPromptBeforeTheAgentRuns(t *testing.T) {
 	session := startSessionFor(t, r, id)
 	s := r.cfg.Agent.Get(defaultOwnerID, session)
 	require.NotNil(t, s)
-	events, unsubscribe := s.Subscribe()
+	events, unsubscribe, _ := s.Subscribe()
 	defer unsubscribe()
 
 	w := doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/prompt",
@@ -122,7 +122,7 @@ func TestGuardrailFailsClosed(t *testing.T) {
 	session := startSessionFor(t, r, id)
 	s := r.cfg.Agent.Get(defaultOwnerID, session)
 	require.NotNil(t, s)
-	events, unsubscribe := s.Subscribe()
+	events, unsubscribe, _ := s.Subscribe()
 	defer unsubscribe()
 
 	w := doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/prompt",
@@ -173,7 +173,7 @@ func TestGuardrailAllowedPromptShowsNoRefusal(t *testing.T) {
 	session := startSessionFor(t, r, id)
 	s := r.cfg.Agent.Get(defaultOwnerID, session)
 	require.NotNil(t, s)
-	events, unsubscribe := s.Subscribe()
+	events, unsubscribe, _ := s.Subscribe()
 	defer unsubscribe()
 
 	w := doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/prompt",

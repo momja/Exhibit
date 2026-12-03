@@ -24,7 +24,7 @@ func TestResumeWaitsForFinalPersistence(t *testing.T) {
 			require.NoError(t, os.WriteFile(s.sessionFile, []byte(final), 0o600))
 			release := make(chan struct{})
 			s.persisting.Add(1)
-			go func() { defer s.persisting.Done(); <-release; s.persistTranscript("artifact") }()
+			go func() { defer s.persisting.Done(); <-release; s.persistTranscript("artifact", 0, 0) }()
 			released := false
 			defer func() {
 				if !released {
@@ -64,7 +64,7 @@ func TestResumeWaitsForFinalPersistence(t *testing.T) {
 			b, err := os.ReadFile(resumed.sessionFile)
 			require.NoError(t, err)
 			assert.Equal(t, final, string(b), "the final settled turn survives continuation")
-			resumed.persistTranscript("artifact")
+			resumed.persistTranscript("artifact", 0, 0)
 			kept, err := m.st.GetTranscript(context.Background(), 7, "artifact", s.ID)
 			require.NoError(t, err)
 			assert.Equal(t, final, kept.SessionFile)
@@ -82,7 +82,7 @@ func TestResumeLoadsHistoryAfterReservingConversation(t *testing.T) {
 	final := earlier.SessionFile + "{\"turn\":2}\n"
 	require.NoError(t, os.WriteFile(s.sessionFile, []byte(final), 0o600))
 	s.persisting.Add(1)
-	go func() { defer s.persisting.Done(); s.persistTranscript("artifact") }()
+	go func() { defer s.persisting.Done(); s.persistTranscript("artifact", 0, 0) }()
 	m.Close(7, s.ID)
 	waitForConversationRelease(t, m, s.ID)
 
