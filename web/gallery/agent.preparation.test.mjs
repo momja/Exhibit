@@ -9,13 +9,19 @@ async function boot(start, {prompt = () => json({}), restore = () => json({}), t
   const calls = [];
   const streams = [];
   const timers = new Map();
+  let key = {provider: 'openrouter', model: 'test-model'};
   let next = 0;
   const page = loadPageScript([asset('state-api.js')], {
     TOKEN: '', READ_ONLY: false, BYOK: byok, artifact: {id: 'art-1', title: 'A'}, AbortController,
     apiFetch: async (path, options = {}) => {
       calls.push({path, ...options});
-      if (path === '/api/agent/key' && (options.method || 'GET') === 'GET') {
-        return json({configured: true, provider: 'openrouter', model: 'test-model'});
+      if (path === '/api/agent/key') {
+        if (options.method === 'DELETE') key = null;
+        if (options.method === 'PUT') {
+          const {provider, model} = JSON.parse(options.body);
+          key = {provider, model};
+        }
+        return json({configured: !!key, ...key});
       }
       if (path === '/api/agent/sessions') {
         const body = JSON.parse(options.body);
@@ -41,6 +47,7 @@ async function boot(start, {prompt = () => json({}), restore = () => json({}), t
     clearTimeout: id => timers.delete(id),
     matchMedia: () => ({matches: false, addEventListener() {}}),
     CustomEvent: class { constructor(type) { this.type = type; } },
+    confirm: () => true,
   });
   page.window.location.href = 'https://exhibit.test/agent';
   page.byId('agent-message-template').content = {firstElementChild: {
@@ -71,7 +78,7 @@ async function boot(start, {prompt = () => json({}), restore = () => json({}), t
 const starts = page => page.calls.filter(c => c.path === '/api/agent/sessions');
 const prompts = page => page.calls.filter(c => c.path.endsWith('/prompt'));
 const deletes = page => page.calls.filter(c => c.method === 'DELETE');
-const emit = (page, event) => page.streams.at(-1).onmessage({data: JSON.stringify(event)});
+const emit = (page, event, lastEventId) => page.streams.at(-1).onmessage({data: JSON.stringify(event), lastEventId});
 const errors = page => page.byId('messages').children.filter(message => message.className === 'msg err');
 
 test('a provider authentication failure after source preparation appears once when its run ends', async () => {
@@ -225,12 +232,12 @@ test('paste input prepares and unused preparation expires after 90 seconds', asy
   assert.equal(prompts(page).length, 0);
 });
 
-test('navigation disposes a late session and an interrupted Send never posts its prompt', async () => {
+test('non-persisted departure disposes a late prepared session before its first prompt', async () => {
   let resolve;
   const page = await boot(() => new Promise(r => { resolve = r; }));
   await page.type('hello'); await page.tick(300);
   const sending = page.window.send();
-  await page.dispatchOnWindow('pagehide');
+  await page.dispatchOnWindow('pagehide', {persisted: false});
   await sending;
   assert.equal(prompts(page).length, 0);
   assert.equal(page.byId('input').value, 'hello');
@@ -976,7 +983,8 @@ for (const observed of [false, true]) {
     deliver(restored, 3, delta('Still '));
     deliver(restored, 4, delta('here.'));
     deliver(restored, 5, {type: 'agent_settled'});
-    assert.deepEqual([...messages.children], rows, 'replay updates the existing rows');
+    assert.equal(messages.children.length, rows.length);
+    rows.forEach((row, index) => assert.equal(messages.children[index], row, 'replay updates the existing rows'));
     assert.deepEqual(messages.children.map(row => row.textContent), ['Earlier request', 'Still here.']);
     assert.equal(page.byId('stop-btn').style.display, 'none');
 
@@ -1233,24 +1241,37 @@ test('a retained tool completion updates the original chip across a replay gap',
   assert.deepEqual(messages.children.filter(row => row.className.includes('tool-chip')), [chip]);
 });
 
-test('continuing the active conversation from History keeps its existing rows and cursor', async () => {
-  const page = await boot(body => json({id: 'active', stream_id: 'process-1',
-    attached_live: !!body.resume_session_id, transcript_html: '<div>Server baseline</div>'}), {
+const replyDelta = delta => ({type: 'message_update', assistantMessageEvent: {type: 'text_delta', delta}});
+
+test('continuing the active conversation from History keeps its live reply and cursor', async () => {
+  let finishAttach;
+  const page = await boot(body => body.resume_session_id
+    ? new Promise(resolve => { finishAttach = resolve; })
+    : json({id: 'active', stream_id: 'process-1'}), {
     ticket: () => json({sse_ticket: 'new-ticket'}),
   });
   await page.type('Keep my local echo');
   await page.window.send();
-  page.streams[0].onmessage({data: '{"type":"agent_settled"}', lastEventId: '7'});
+  const continuing = page.resume('active', 0);
+  await flush();
+  emit(page, {type: 'agent_start'}, '6');
+  emit(page, replyDelta('Still '), '7');
   const messages = page.byId('messages');
-  const rows = [...messages.children];
-  await page.resume('active', 0);
-  assert.deepEqual(messages.children, rows);
+  const reply = messages.children.at(-1);
+  finishAttach(json({id: 'active', stream_id: 'process-1', attached_live: true,
+    transcript_html: '<div>Server baseline</div>'}));
+  await continuing;
+  assert.equal(messages.innerHTML, '');
   assert.equal(page.streams.length, 1);
   page.streams[0].onerror();
   await page.tick(1000);
   const query = new URL(page.streams[1].path, 'http://test').searchParams;
   assert.equal(query.get('since'), '7');
   assert.equal(query.get('stream_id'), 'process-1');
+  emit(page, replyDelta('Still '), '7');
+  emit(page, replyDelta('here.'), '8');
+  assert.equal(messages.children[1], reply);
+  assert.deepEqual(messages.children.map(row => row.textContent), ['Keep my local echo', 'Still here.']);
 });
 
 test('switching saved conversations starts a new cursor and clears previous live rows', async () => {
@@ -1269,25 +1290,103 @@ test('switching saved conversations starts a new cursor and clears previous live
 });
 
 test('live events during a History rollback replay after the process baseline is installed', async () => {
+  let finishAttach;
   let finishRestore;
-  const page = await boot(() => json({id: 'running-chat', attached_live: true,
-    transcript_html: '<div>Before this process</div>'}), {
+  const page = await boot(body => body.resume_session_id
+    ? new Promise(resolve => { finishAttach = resolve; })
+    : json({id: 'previous-conversation'}), {
     restore: () => new Promise(resolve => { finishRestore = resolve; }),
     ticket: () => json({sse_ticket: 'new-ticket'}),
   });
   const messages = page.byId('messages');
-  messages.innerHTML = '<div>Previous conversation</div>';
+  await page.type('Previous request');
+  await page.window.send();
   const resume = page.resume('running-chat', 2);
   await flush();
-  const event = {data: '{"type":"message_end","message":{"role":"user","content":"Live request"}}', lastEventId: '1'};
-  page.streams[0].onmessage(event);
-  assert.equal(messages.innerHTML, '<div>Previous conversation</div>');
-  assert.equal(messages.children.length, 0);
+  // The old stream can open a reply while the History request is in flight.
+  emit(page, {type: 'agent_start'});
+  emit(page, replyDelta('Previous reply'));
+  const previousBubble = messages.children.at(-1);
+
+  finishAttach(json({id: 'running-chat', stream_id: 'running-process', attached_live: true,
+    transcript_html: '<div>Before this process</div>', transcript_since: 5}));
+  await flush();
+  const user = {type: 'message_end', message: {role: 'user', content: 'Live request'}};
+  emit(page, user, '6');
+  emit(page, replyDelta('Live reply'), '7');
+  assert.deepEqual(messages.children.map(row => row.textContent), ['Previous request', 'Previous reply']);
+
   finishRestore(json({}));
   await resume;
   await page.tick(1000);
-  assert.equal(new URL(page.streams[1].path, 'http://test').searchParams.get('since'), '0');
-  page.streams[1].onmessage(event);
+  assert.equal(page.streams.length, 3);
+  assert.equal(new URL(page.streams[2].path, 'http://test').searchParams.get('since'), '5');
+  emit(page, user, '6');
+  emit(page, replyDelta('Live reply'), '7');
+  emit(page, replyDelta(' continues.'), '8');
+
   assert.equal(messages.innerHTML, '<div>Before this process</div>');
-  assert.equal(messages.children.filter(row => row.textContent === 'Live request').length, 1);
+  assert.deepEqual(messages.children.map(row => row.textContent), [
+    'Restored v2. Continuing this conversation. The agent will read the artifact again before it changes anything.',
+    'Live request', 'Live reply continues.',
+  ]);
+  assert.equal(messages.children.includes(previousBubble), false);
+  assert.equal(previousBubble.textContent, 'Previous reply', 'replay leaves the detached reply alone');
 });
+
+for (const reset of ['session closure', 'key save', 'key deletion']) {
+  test(`the first reply after ${reset} leaves the previous turn in place`, async () => {
+    let next = 0;
+    const page = await boot(() => json({id: 'session-' + ++next}), {byok: reset !== 'session closure'});
+    const {document} = page.window;
+    document.createElementNS = (_namespace, tag) => document.createElement(tag);
+    page.window.htmx = {swap({target, text}) { target.textContent = text; }};
+    const messages = page.byId('messages');
+
+    await page.type('First prompt');
+    await page.window.send();
+    emit(page, {type: 'agent_start'});
+    emit(page, {...replyDelta('First reply'), exhibitMessageHTML: 'First reply'});
+    const firstReply = messages.children.at(-1);
+    emit(page, {type: 'tool_execution_start', toolName: 'edit_artifact', toolCallId: 'edit-1'});
+    const firstChip = messages.children.at(-1);
+    emit(page, {type: 'message_update', assistantMessageEvent: {type: 'thinking_start'}});
+    const thinking = messages.children.at(-1);
+    assert.equal(thinking.className, 'thinking');
+    thinking.remove = () => { messages.children = messages.children.filter(row => row !== thinking); };
+
+    const saveKey = async () => {
+      page.byId('key-provider').value = 'openai';
+      page.byId('key-secret').value = 'replacement-key';
+      await page.window.saveKey();
+    };
+    if (reset === 'session closure') {
+      emit(page, {type: 'exhibit_session_closed'});
+    } else if (reset === 'key deletion') {
+      await page.window.deleteKey();
+      assert.equal(page.byId('key-btn-label').textContent, 'Set API key');
+    } else {
+      await saveKey();
+    }
+
+    assert.equal(page.streams[0].closed, true);
+    assert.equal(messages.children.includes(thinking), false, 'reset removes the old spinner immediately');
+    if (reset !== 'session closure') {
+      assert.deepEqual(deletes(page).filter(call => call.path.startsWith('/api/agent/sessions/')).map(call => call.path),
+        ['/api/agent/sessions/session-1']);
+    }
+    if (reset === 'key deletion') await saveKey();
+
+    await page.type('Follow-up prompt');
+    await page.window.send();
+    assert.equal(prompts(page).at(-1).path, '/api/agent/sessions/session-2/prompt');
+    emit(page, {type: 'agent_start'});
+    emit(page, {type: 'tool_execution_end', toolCallId: 'edit-1'});
+    emit(page, {...replyDelta('Second reply'), exhibitMessageHTML: 'Second reply'});
+
+    assert.equal(firstChip.className, 'tool-chip', 'a completion in the new session cannot update the old chip');
+    assert.equal(messages.children[1], firstReply);
+    assert.equal(firstReply.textContent, 'First reply');
+    assert.deepEqual(messages.children.slice(-2).map(row => row.textContent), ['Follow-up prompt', 'Second reply']);
+  });
+}
