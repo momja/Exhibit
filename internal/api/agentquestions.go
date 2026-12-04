@@ -7,28 +7,42 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/connectors"
 )
 
-type agentQuestionsData struct {
-	agent.QuestionRequest
+type agentInteractionData struct {
+	agent.Interaction
 	SessionID string
+	Proposal  *connectors.APIProposal
 }
 
 // Both routes use the owner-scoped session lookup. In particular, the
 // extension's artifact credential cannot answer on the person's behalf.
-func (ro *Router) agentQuestions(w http.ResponseWriter, r *http.Request) {
+func (ro *Router) agentInteraction(w http.ResponseWriter, r *http.Request) {
 	s := ro.agentSession(w, r)
 	if s == nil {
 		return
 	}
-	request, ok := s.Questions(chi.URLParam(r, "requestID"))
+	interaction, ok := s.Interaction(chi.URLParam(r, "requestID"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "questions not found")
+		writeError(w, http.StatusNotFound, "interaction not found")
 		return
 	}
-	fragment, err := renderPage("agentQuestions", agentQuestionsData{QuestionRequest: request, SessionID: s.ID})
+	data := agentInteractionData{Interaction: interaction, SessionID: s.ID}
+	if interaction.Kind == agent.InteractionAPIConnector {
+		if ro.connectionRequestStore(w) == nil {
+			return
+		}
+		proposal, err := ro.cfg.Connections.GetAPIProposal(r.Context(), s.OwnerID, s.ArtifactID(), interaction.ProposalID)
+		if err != nil {
+			connectionError(w, err)
+			return
+		}
+		data.Proposal = proposal
+	}
+	fragment, err := renderPage("agentInteraction", data)
 	if err != nil {
-		fragmentServerError(w, r, "agent questions render", err)
+		fragmentServerError(w, r, "agent interaction render", err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -66,4 +80,81 @@ func (ro *Router) agentAnswerQuestions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// Generic routes share authentication, transport and error behavior. Each kind
+// still validates its own actions; a generic endpoint grants no new authority.
+func (ro *Router) agentQuestions(w http.ResponseWriter, r *http.Request) {
+	ro.agentInteraction(w, r)
+}
+
+func (ro *Router) agentInteractionAction(w http.ResponseWriter, r *http.Request) {
+	s := ro.agentSession(w, r)
+	if s == nil {
+		return
+	}
+	interaction, ok := s.Interaction(chi.URLParam(r, "requestID"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "interaction not found")
+		return
+	}
+	switch interaction.Kind {
+	case agent.InteractionQuestions:
+		ro.agentQuestionInteractionAction(w, r, s, interaction)
+	case agent.InteractionAPIConnector:
+		ro.agentAPIConnectorAction(w, r, s, interaction)
+	default:
+		writeError(w, http.StatusBadRequest, "unsupported interaction action")
+	}
+}
+
+func (ro *Router) agentQuestionInteractionAction(w http.ResponseWriter, r *http.Request, s *agent.Session, interaction agent.Interaction) {
+	var req struct {
+		Revision uint64 `json:"revision"`
+		Action   string `json:"action"`
+		agent.QuestionResponse
+		Images []agentPromptImage `json:"images"`
+	}
+	if !decodeStrictJSON(w, r, &req) {
+		return
+	}
+	images, err := promptImages(req.Images)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	req.QuestionResponse.Images = images
+	err = s.RespondQuestions(r.Context(), interaction.ID, agent.QuestionAction{Revision: req.Revision, Action: req.Action, Response: req.QuestionResponse})
+	if writeInteractionResult(w, err) {
+		return
+	}
+	writeError(w, http.StatusBadGateway, "Could not send your response. Please try again.")
+}
+
+// Only lifecycle errors retire a browser form. Domain conflicts remain
+// correctable, even when their HTTP status is also 409.
+func writeInteractionResult(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return true
+	}
+	status, code, message := http.StatusConflict, "", ""
+	switch {
+	case errors.Is(err, agent.ErrInteractionBusy):
+		code, message = "interaction_busy", "A response is already being sent. Please try again shortly."
+	case errors.Is(err, agent.ErrInteractionStale):
+		code, message = "interaction_stale", "This request changed. Review its latest state."
+	case errors.Is(err, agent.ErrInteractionClosed):
+		code, message = "interaction_closed", "This request is no longer waiting for a response."
+	case errors.Is(err, agent.ErrInteractionStopping):
+		code, message = "interaction_stopping", "This conversation is stopping."
+	case errors.Is(err, agent.ErrInteractionDeliveryPending):
+		status, code, message = http.StatusBadGateway, "interaction_delivery_pending", "Your decision was saved. Send it to the agent to continue."
+	case errors.Is(err, agent.ErrInvalidInteractionAction), errors.Is(err, agent.ErrInvalidAnswer):
+		status, code, message = http.StatusBadRequest, "invalid_interaction_action", "Review the fields and choose a valid action."
+	default:
+		return false
+	}
+	writeJSON(w, status, map[string]string{"code": code, "error": message})
+	return true
 }

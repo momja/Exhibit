@@ -101,6 +101,7 @@ export function messageTextOf(message) {
 
 const NO_TRANSCRIPT = {
   renderEvent() {}, addNotice() {}, addError() {}, clear() {}, seed() {},
+  installRows: () => [], replaceRows: () => [], dropOpenAssistant() {}, assistantOpen: () => false,
   anchor: () => null, dispose() {}
 };
 
@@ -283,8 +284,42 @@ export function createTranscript({ messages }) {
     messages.scrollTop = messages.scrollHeight;
   }
 
+  // A live conversation's settled rows, as the server rendered them for an
+  // attachment (Exh-j8wc): the prefix a ticket carried, or the authoritative
+  // replacement the stream sends when retention passed that prefix's cursor.
+  // They go above everything this page drew itself, and the nodes are returned
+  // so a replacement can take out exactly these and keep the rest.
+  function insertRows(html) {
+    const before = new Set(messages.children || []);
+    if (html && typeof window.htmx?.swap === 'function') {
+      window.htmx.swap({ sourceElement: messages, target: messages, text: html, swap: 'afterbegin settle:0' });
+    }
+    const rows = [...(messages.children || [])].filter(node => !before.has(node));
+    for (const row of rows) shells.add(row);
+    return rows;
+  }
+
+  function replaceRows(rows, html) {
+    for (const row of rows || []) { row.remove?.(); shells.delete(row); }
+    sealAssistant();
+    return insertRows(html);
+  }
+
+  // Events lost to retention may have finished the block being streamed; the
+  // suffix can deliver it again whole, so the partial bubble goes.
+  function dropOpenAssistant() {
+    if (!assistant) return;
+    assistant.node.remove?.();
+    shells.delete(assistant.node);
+    assistant = null;
+  }
+
   return {
     renderEvent,
+    installRows: html => { sealAssistant(); return insertRows(html); },
+    replaceRows,
+    dropOpenAssistant,
+    assistantOpen: () => assistant !== null,
     addNotice: text => append('notice', text),
     addError: text => append('error', text),
     clear,

@@ -44,13 +44,36 @@ type HostedLogin interface {
 	SessionExpiresIn(*http.Request) time.Duration
 }
 
+// Store is the API persistence composite pending further handler separation.
+type Store interface {
+	store.ArtifactStore
+	store.VersionStore
+	store.AssetStore
+	store.BlobQueueStore
+	store.OriginStore
+	store.CollectionStore
+	store.TagStore
+	store.StateStore
+	store.AgentStore
+	store.InferenceStore
+	store.ShareStore
+	store.StorageAccountingStore
+	store.AgentGrantStore
+	store.LifecycleStore
+	store.IdentityStore
+	store.CredentialStore
+	store.AdminStore
+	store.EntitlementStore
+	store.AccountStore
+}
+
 // Config holds the dependencies and configuration for the API router.
 type Config struct {
 	Clerk               HostedLogin
 	ClerkPublishableKey string
 	ClerkFrontendAPI    string
 
-	Store        store.Store
+	Store        Store
 	Blob         blob.Store
 	AppOrigin    string
 	RenderOrigin string
@@ -154,7 +177,8 @@ type Config struct {
 // Router wraps chi.Mux and holds the config.
 type Router struct {
 	*chi.Mux
-	cfg Config
+	cfg        Config
+	stateStore store.StateStore
 	// tokens signs the render-origin credentials this surface mints for every
 	// frame and link it points at RENDER_ORIGIN (av-c5aq). Held on the Router
 	// rather than passed around so a page render mints in memory, with no I/O
@@ -382,6 +406,7 @@ func NewRouter(cfg Config) *Router {
 		}
 	}
 	r := &Router{
+		stateStore:   cfg.Store,
 		Mux:          chi.NewRouter(),
 		cfg:          cfg,
 		tokens:       renderSigner(cfg.Secrets),
@@ -658,6 +683,7 @@ func (ro *Router) setupRoutes() {
 				r.Post("/connections/{connectionID}/standin", ro.connectionStandin)
 				r.Get("/agent-connections", ro.agentConnections)
 				r.Post("/agent-connections", ro.agentRequestConnection)
+				r.Post("/agent-api-proposals", ro.agentProposeAPIConnector)
 				r.Delete("/connection-requests/{requestID}", ro.dismissConnectionRequest)
 				r.Get("/assets", ro.listAssets)
 				r.Get("/assets/export", ro.exportAssets)
@@ -720,6 +746,8 @@ func (ro *Router) setupRoutes() {
 			// owns — the reconnect path, since a ticket is single-use.
 			r.Post("/sessions/{sessionID}/ticket", ro.agentSessionTicket)
 			r.Post("/sessions/{sessionID}/prompt", ro.agentPrompt)
+			r.Get("/sessions/{sessionID}/interactions/{requestID}", ro.agentInteraction)
+			r.Post("/sessions/{sessionID}/interactions/{requestID}", ro.agentInteractionAction)
 			r.Get("/sessions/{sessionID}/questions/{requestID}", ro.agentQuestions)
 			r.Post("/sessions/{sessionID}/questions/{requestID}", ro.agentAnswerQuestions)
 			r.Post("/sessions/{sessionID}/abort", ro.agentAbort)
@@ -789,10 +817,14 @@ func (ro *Router) setupRoutes() {
 }
 
 // RenderHandler returns an http.Handler for the render origin.
-// It is read-only and serves artifacts in sandboxed iframes.
-func (ro *Router) RenderHandler() http.Handler {
+// It is read-only and serves artifacts in sandboxed iframes. The render store is
+// supplied here, not held by the router, so API handlers cannot reach unscoped reads.
+func (ro *Router) RenderHandler(st store.RenderStore) http.Handler {
+	if st == nil {
+		panic("api: RenderHandler requires a render store")
+	}
 	renderer := render.New(render.Config{
-		Store:               ro.cfg.Store,
+		Store:               st,
 		Blob:                ro.cfg.Blob,
 		AppOrigin:           ro.cfg.AppOrigin,
 		RenderOrigin:        ro.cfg.RenderOrigin,

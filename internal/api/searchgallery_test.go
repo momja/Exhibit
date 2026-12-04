@@ -83,7 +83,7 @@ func TestSearchGalleryAccessibleCards(t *testing.T) {
 	}
 }
 
-type unavailableSearchStore struct{ store.Store }
+type unavailableSearchStore struct{ Store }
 
 func (s unavailableSearchStore) ListViewerGallery(context.Context, store.ViewerID, store.ViewerGalleryOptions) ([]*store.SharedArtifact, error) {
 	return nil, errors.New("private search database failure")

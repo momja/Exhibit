@@ -29,7 +29,7 @@ import (
 
 // Config holds the dependencies for the render surface.
 type Config struct {
-	Store        store.Store
+	Store        store.RenderStore
 	Blob         blob.Store
 	AppOrigin    string
 	RenderOrigin string

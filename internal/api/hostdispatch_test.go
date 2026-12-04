@@ -130,7 +130,7 @@ func TestHostDispatcherKeepsTheOriginBoundary(t *testing.T) {
 	shareID := createShare(t, r, id)
 	tok := r.tokens.Mint(id, defaultOwnerID)
 
-	h, err := NewHostDispatcher(r, r.RenderHandler(), "http://app.test", "http://render.test")
+	h, err := NewHostDispatcher(r, r.RenderHandler(testRenderStore(r)), "http://app.test", "http://render.test")
 	require.NoError(t, err)
 
 	// Non-vacuity first. Every assertion below is of the form "the other
@@ -199,7 +199,7 @@ func TestHostDispatcherKeepsTheOriginBoundary(t *testing.T) {
 	})
 
 	t.Run("no render route answers on the app origin", func(t *testing.T) {
-		routes, ok := r.RenderHandler().(chi.Routes)
+		routes, ok := r.RenderHandler(testRenderStore(r)).(chi.Routes)
 		require.True(t, ok, "render mux no longer exposes its routes")
 		var walked int
 		require.NoError(t, chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {

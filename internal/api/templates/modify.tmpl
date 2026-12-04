@@ -148,7 +148,7 @@
       <template id="modify-user-message"><div class="modify-message modify-message-user" data-message-content></div></template>
       <template id="modify-tool-message"><div class="modify-tool" data-message-content></div></template>
       <div id="messages" class="modify-messages" role="log" aria-label="Conversation"></div>
-      <div id="question-load-error" role="status" hidden>Could not load the questions. <button type="button" id="question-retry">Try again</button></div>
+      <div id="interaction-load-error" role="status" hidden>Could not load an agent request. <button type="button" id="interaction-retry">Try again</button></div>
       {{/* What the artifact's own source asks the network for, and what the
            agent asked to connect, kept beside the reply control: both are about
            the change being made, and both are refreshed from the route that

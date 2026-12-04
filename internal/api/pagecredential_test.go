@@ -143,6 +143,7 @@ var appOriginGETRoutePaths = []pageRoute{
 	{route: "/api/artifacts/{artifactID}/transcripts/{sessionID}", path: "/api/artifacts/{id}/transcripts/s"},
 	{route: "/api/agent/key", path: "/api/agent/key"},
 	{route: "/api/agent/sessions/{sessionID}/questions/{requestID}", path: "/api/agent/sessions/none/questions/none"},
+	{route: "/api/agent/sessions/{sessionID}/interactions/{requestID}", path: "/api/agent/sessions/none/interactions/none"},
 	// SSE. With no agent manager configured it answers "not enabled" and
 	// returns, so walking it does not park the test on an open stream.
 	{route: "/api/agent/sessions/{sessionID}/events", path: "/api/agent/sessions/none/events"},
@@ -208,7 +209,8 @@ func newPageCredentialRouter(t *testing.T, idp auth.IdentityProvider, opts ...fu
 	require.NoError(t, err)
 
 	cfg := Config{
-		Store:        st,
+		Store: st,
+
 		Blob:         bl,
 		AppOrigin:    "https://app.test",
 		RenderOrigin: "https://render.test",

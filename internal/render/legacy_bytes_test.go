@@ -29,6 +29,9 @@ import (
 // shared walk lives in the picker, so every document with the picker has it.
 // The widget and the shared widget are unframed and carry no picker, which is
 // why their bytes are exactly where they were.
+//
+// All five moved once more when the stand-in's available() gained images:
+// false (Exh-v81w), and nothing else.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -44,11 +47,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "b755b21175918b94a0a3840cf56a81e7710310e5fe681784ce3a80ed3aa3eb3d",
-		"widget":                   "f6c61534b9c32d02bc90adeb38a3c9402ba95e06f1eb60ea9cd3211604280893",
-		"share-widget":             "f073709dfcc88b981565a63fd47a10604f6d5a4bfe2d6e88536428cf48c2ea36",
-		"share":                    "c6edb17829cf6802fb6e5277aacf2691e004a298ca6034409d93f1830cf67136",
-		"version":                  "0159ea741269e9f780cc26b8ac7056816aeb349250d3f4ee42227fa08a866cfc",
+		"artifact-and-direct-open": "99a263d55b7ca8f93d40c14d2dc6c6499f3054c38ed99515628c1cd7883010cf",
+		"widget":                   "677c972ac710039eeb45678f9774cebf04269747dd758028d82e07396cdea518",
+		"share-widget":             "ecc1a8111194a9f0810efc476d43fd7b6101e4ada1319e143db121cba63d436f",
+		"share":                    "f4a6b5dd639702cf80d188b2a90efaea3c3c46fe4f20b14c7e8df883c06d9dcc",
+		"version":                  "dd27115ed299c31ef3947d7d95631250b79f1223ff47c44488ba24ae0eed1407",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)

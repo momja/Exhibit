@@ -285,12 +285,24 @@ agent spend caps → guardrail → provider → metering, metering before error
 mapping. Providers are reached through one warm Pi worker
 (`internal/inference/worker.go`), separate from `agent.Manager`. Usage lands in
 `agent_usage` (migration 056: `artifact_id`, `kind`, `cost_source`, source
-`artifact_inference`). Exports keep the stand-in only. Full design:
+`artifact_inference`). Exports keep the stand-in only. `complete()` also
+takes image parts (Exh-v81w), bounded and sniffed in `internal/inference`,
+offered per viewer from the Pi catalog's input types, never on a
+guardrail-screened instance, and not re-sent by a schema repair. The host
+checks the call by the server's rules and strips image metadata (orientation
+and colour profiles included) before sending, refusing on the page what the
+server would refuse; the server strips again as a backstop and reads keys
+exactly as spelled. Full design:
 [inference.md](inference.md).
 
 ### 3.3 Store interface
 
 The seam between handlers and persistence.
+`Store` composes subsystem interfaces; render uses `RenderStore`, whose
+`RenderReader` contains the unscoped reads. The agent uses a seven-method
+persistence interface. The API composite excludes `RenderReader` by type, while
+the render store is passed to `RenderHandler` and never held in API config; state
+operations use a separate `StateStore` field. Further handler dependency narrowing is tracked in Exh-uelg.
 
 ```
 Store:  artifacts, collections, tags, shares, state; viewer-readable access (av-lrae);

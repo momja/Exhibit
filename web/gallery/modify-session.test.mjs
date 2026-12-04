@@ -52,8 +52,10 @@ function agentApi() {
   const calls = [];
   const overrides = {};
   const answer = (name, call) => (overrides[name] || (() => json(200)))(call);
-  const apiFetch = async (path, options = {}) => {
-    const call = { path, method: options.method || 'GET', body: options.body };
+  const apiFetch = async (url, options = {}) => {
+    // The stream cursor (Exh-j8wc) rides as a query; the route is the path.
+    const [path, query = ''] = String(url).split('?');
+    const call = { path, query, method: options.method || 'GET', body: options.body };
     calls.push(call);
     if (call.method === 'POST' && path === '/api/agent/sessions') {
       return (overrides.create || (() => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1' })))(call);
@@ -92,12 +94,22 @@ function agentApi() {
 // so a test can see every reconnection and deliver events to the current one.
 function eventStreams() {
   const sources = [];
-  function apiEventSource(path, ticket) {
+  function apiEventSource(url, ticket) {
+    const [path, query = ''] = String(url).split('?');
+    const named = {};
     const source = {
-      path, ticket, closed: false,
+      path, query, ticket, closed: false,
       close() { source.closed = true; },
       open() { source.onopen?.(); },
-      deliver(event) { source.onmessage?.({ data: JSON.stringify(event) }); },
+      addEventListener(type, fn) { named[type] = fn; },
+      // `id` is the SSE record's id (the replay cursor); a named record reaches
+      // only its addEventListener listener, as in a browser.
+      deliver(event, { id, type } = {}) {
+        const record = { data: typeof event === 'string' ? event : JSON.stringify(event),
+          lastEventId: id === undefined ? '' : String(id), type: type || 'message' };
+        if (type && type !== 'message') named[type]?.(record);
+        else source.onmessage?.(record);
+      },
       fail() { source.onerror?.(); }
     };
     sources.push(source);
@@ -144,7 +156,7 @@ async function harness(options = {}) {
     clearTimeout: ticks.clearTimeout,
     htmx: { swap(args) { swaps.push(args); } }
   }, {
-    'question-load-error': { hidden: true },
+    'interaction-load-error': { hidden: true },
     'modify-queue': { hidden: true },
     'modify-workspace': { hidden: true },
     'modify-view-saved-conversation': { hidden: true }
@@ -512,16 +524,16 @@ test('a pending question pauses the run, and the reply goes through the question
   await h.session.submit(draft('Change the heading'));
   h.echo('Change the heading');
 
-  h.questionCards.set('agent-question-q1', { querySelector: selector => selector === '[data-question-form]' ? {} : null });
-  h.emit({ type: 'exhibit_questions', requestId: 'q1', pending: true });
+  h.questionCards.set('agent-interaction-q1', { querySelector: selector => selector === 'form' || selector === 'legend' ? {} : null });
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
   await h.settle();
   assert.equal(h.lastRun().phase, 'asking');
   assert.deepEqual([...h.lastRun().pending], ['q1']);
   assert.equal(h.ready.length, 1);
   assert.deepEqual({ ...h.ready[0] }, { sessionId: 'session-1', requestId: 'q1',
-    focusTarget: '#agent-question-q1 legend' });
+    focusTarget: '#agent-interaction-q1 legend' });
 
-  // agent-questions.js owns the answer endpoint: it answers the event with a
+  // agent-questions-controller.js owns the answer endpoint: it answers the event with a
   // promise for its own POST.
   const asked = [];
   h.page.document.addEventListener('exhibit:question-message', event => {
@@ -538,7 +550,7 @@ test('a pending question pauses the run, and the reply goes through the question
   assert.deepEqual([...asked[0].snippets], [], 'a question reply carries no selection');
   assert.equal(h.api.prompts().length, 1, 'a question reply is not a second prompt');
 
-  h.emit({ type: 'exhibit_questions', requestId: 'q1', pending: false });
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: false });
   await h.settle();
   assert.equal(h.lastRun().phase, 'working');
   h.dispose();
@@ -547,11 +559,11 @@ test('a pending question pauses the run, and the reply goes through the question
 test('a resolved question returns the run to work even before its event arrives', async () => {
   const h = await harness();
   await h.session.submit(draft('Change the heading'));
-  h.questionCards.set('agent-question-q1', { querySelector: () => ({}) });
-  h.emit({ type: 'exhibit_questions', requestId: 'q1', pending: true });
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
   await h.settle();
   assert.equal(h.lastRun().phase, 'asking');
-  await h.page.document.dispatchEvent({ type: 'exhibit:question-resolved',
+  await h.page.document.dispatchEvent({ type: 'exhibit:interaction-resolved',
     detail: { sessionId: 'session-1', requestId: 'q1' } });
   await h.settle();
   assert.equal(h.lastRun().phase, 'working');
@@ -565,8 +577,8 @@ test('a marked request waits while the agent is asking rather than answering for
   const h = await harness();
   await h.session.submit(draft('Change the heading'));
   h.echo('Change the heading');
-  h.questionCards.set('agent-question-q1', { querySelector: () => ({}) });
-  h.emit({ type: 'exhibit_questions', requestId: 'q1', pending: true });
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
   await h.settle();
 
   const asked = [];
@@ -852,17 +864,23 @@ const watchedReply = {
   exhibitMessageHTML: '<div><p>Editing</p></div>'
 };
 
-test('a watching page rebuilt from the replay holds one copy of what it already showed', async () => {
+test('a watching page attaches after the server’s prefix and resumes after its cursor (Exh-j8wc)', async () => {
   const h = await harness();
-  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live', stream_id: 'stream-9',
+    transcript_since: 4, transcript_html: '<div class="msg user">Settled earlier</div>' }));
   await h.session.attachExisting('session-9');
 
-  const replay = () => {
-    h.echo('An earlier request', 9);
-    h.emit(watchedReply);
-    h.emit({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated' });
-  };
-  replay();
+  assert.equal(h.api.tickets()[0].query, '', 'the first ticket asks for the baseline');
+  const query = () => new URLSearchParams(h.stream().query);
+  assert.equal(query().get('since'), '4', 'the stream resumes after the prefix');
+  assert.equal(query().get('stream_id'), 'stream-9');
+  assert.equal(query().get('attach'), '1', 'the installed prefix may still be replaced');
+  assert.equal(h.swaps.at(-1)?.text, '<div class="msg user">Settled earlier</div>');
+
+  h.stream().deliver({ type: 'message_end',
+    message: { role: 'user', content: [{ type: 'text', text: 'An earlier request' }], timestamp: 9 } }, { id: 5 });
+  h.stream().deliver(watchedReply, { id: 6 });
+  h.stream().deliver({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated' }, { id: 7 });
   await h.settle();
 
   const of = kind => h.page.byId('messages').children.filter(node => node.classList?.contains('modify-message-' + kind));
@@ -877,15 +895,58 @@ test('a watching page rebuilt from the replay holds one copy of what it already 
   h.stream().fail();
   await h.ticks.advance(1000);
   await h.settle();
-  replay();
-  await h.settle();
+  const ticket = new URLSearchParams(h.api.tickets().at(-1).query);
+  assert.equal(ticket.get('since'), '7', 'the reconnect ticket names the cursor, so no baseline is sent');
+  assert.equal(query().get('since'), '7');
+  assert.equal(query().get('attach'), null, 'an applied event confirmed the prefix');
 
-  assert.equal(of('user').length, 1, 'the replayed prompt is still one bubble');
-  assert.equal(of('assistant').length, 1, 'and the replayed reply is one reply');
-  assert.deepEqual(notices().slice(0, 1),
-    ['Watching a conversation another tab is running. You can answer Exhibit’s questions here.'],
-    'the notice that says this page is watching survives the reset');
-  assert.equal(notices().length, 2, 'the replayed save notice is not a second copy');
+  // Anything at or before the cursor is not drawn again.
+  h.stream().deliver({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated' }, { id: 7 });
+  h.stream().deliver({ type: 'exhibit_widget_saved', artifactId: 'art-1' }, { id: 8 });
+  await h.settle();
+  assert.equal(of('user').length, 1, 'the prompt is still one bubble');
+  assert.equal(of('assistant').length, 1, 'and the reply is one reply');
+  assert.equal(notices().filter(text => text === 'Saved a change to the artifact.').length, 1,
+    'a record at the cursor is not a second copy');
+  assert.ok(notices().includes('Saved the card widget.'), 'what came after the cursor is applied');
+  h.dispose();
+});
+
+test('a stale prefix is replaced by the stream’s attachment, keeping what the page added', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live', stream_id: 'stream-9',
+    transcript_since: 4, transcript_html: '<div>old</div>' }));
+  await h.session.attachExisting('session-9');
+  const installed = h.swaps.length;
+  h.stream().deliver(JSON.stringify('<div>settled</div>'), { id: 12, type: 'exhibit_attachment' });
+  await h.settle();
+  assert.equal(h.swaps.length, installed + 1);
+  assert.equal(h.swaps.at(-1).text, '<div>settled</div>');
+  assert.equal(h.swaps.at(-1).swap, 'afterbegin settle:0');
+  // Once replaced the prefix is spoken for: a second attachment is ignored.
+  h.stream().deliver(JSON.stringify('<div>again</div>'), { id: 13, type: 'exhibit_attachment' });
+  await h.settle();
+  assert.equal(h.swaps.length, installed + 1);
+  h.dispose();
+});
+
+test('a retention gap drops the partial block and no longer vouches for the run', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Make the header blue'));
+  await h.settle();
+  h.echo('Make the header blue');
+  h.emit(watchedReply);
+  await h.settle();
+  const of = kind => h.page.byId('messages').children.filter(node => node.classList?.contains('modify-message-' + kind));
+  assert.equal(of('assistant').length, 1);
+  h.stream().deliver({ type: 'exhibit_stream_gap' }, { id: 20 });
+  await h.settle();
+  assert.equal(of('assistant').length, 0, 'the partial reply goes; the suffix may repeat it whole');
+  assert.ok(of('notice').some(node => node.textContent === 'Some earlier live updates are no longer available.'));
+  h.stream().deliver({ type: 'agent_settled' }, { id: 21 });
+  await h.settle();
+  assert.equal(h.finished.length, 1, 'the run still settles');
+  assert.equal(h.finished[0].complete, false, 'but it is not attributed for Undo');
   h.dispose();
 });
 
@@ -894,8 +955,8 @@ test('the agent’s question is answerable while watching, through the question 
   h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
   await h.session.attachExisting('session-9');
 
-  h.questionCards.set('agent-question-q1', { querySelector: () => ({}) });
-  h.emit({ type: 'exhibit_questions', requestId: 'q1', pending: true });
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
   await h.settle();
 
   assert.equal(h.lastRun().phase, 'asking', 'the panel says an answer is needed');
@@ -918,7 +979,7 @@ test('the agent’s question is answerable while watching, through the question 
   // A change request is still not this page's to send.
   const mark = { id: 'm1', number: 1, generation: 1, versionSeq: 7, gesture: 'arrow',
     rect: { x: 0, y: 0, width: 10, height: 10 }, elements: [], detached: false, note: '' };
-  h.emit({ type: 'exhibit_questions', requestId: 'q2', pending: true });
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q2', pending: true });
   await h.settle();
   const refused = await h.session.submit(draft('Rename it', [mark]));
   assert.equal(refused.kind, 'rejected');
@@ -1168,6 +1229,11 @@ test('a watched session becomes this page’s only after it settles', async () =
   const sent = await h.session.submit(draft('Next change'));
   assert.equal(sent.kind, 'accepted');
   assert.equal(h.api.prompts().length, 1);
+  // The stream it was watching is now its own: the next turn's events land.
+  h.echo('Next change', 2);
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.equal(h.finished.length, 1, 'the turn it sent settles on the stream it already had');
   h.dispose();
 });
 
@@ -1295,8 +1361,8 @@ test('switching waits for everything this page has in flight', async () => {
   const asking = await harness();
   asking.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
   await asking.session.attachExisting('session-1');
-  asking.questionCards.set('agent-question-q1', { querySelector: () => ({}) });
-  asking.emit({ type: 'exhibit_questions', requestId: 'q1', pending: true });
+  asking.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  asking.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
   await asking.settle();
   const answered = await asking.session.resume({ conversationId: 'session-1' });
   assert.equal(answered.kind, 'rejected');
@@ -1429,5 +1495,108 @@ test('a trimmed request reads back as the person’s words alone', async () => {
   assert.match(sent, /trimmed/, 'the budget was exceeded, so the note is there for the model');
   const notice = '(The user selected 8 elements in the artifact preview — read them with get_selection. The marks are numbered, so make small targeted edits.)';
   assert.equal(withoutHostNotes(sent + '\n\n' + notice), 'Tidy these up');
+  h.dispose();
+});
+
+// --- main's agent-panel fixes, carried into Modify (merge of origin/main) -----
+
+test('an API connector approval is the asking phase, and the reply box cannot approve it', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Connect my calendar'));
+  h.echo('Connect my calendar');
+  h.questionCards.set('agent-interaction-c1', { querySelector: selector => selector === 'form' ? {} : null });
+  h.emit({ type: 'exhibit_interaction', kind: 'api-connector', blocking: true, requestId: 'c1', pending: true });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'asking');
+  assert.equal(h.ready.at(-1).focusTarget, '#agent-interaction-c1', 'a card with no legend is focused whole');
+
+  const asked = [];
+  h.page.document.addEventListener('exhibit:question-message', event => asked.push(event.detail));
+  const reply = await h.session.submit(draft('yes, approve it'));
+  assert.equal(reply.kind, 'rejected', 'free text is never an approval');
+  assert.equal(asked.length, 0);
+
+  await h.page.document.dispatchEvent({ type: 'exhibit:interaction-resolved',
+    detail: { sessionId: 'session-1', requestId: 'c1' } });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'working');
+  h.dispose();
+});
+
+test('a sent conversation is recorded in the address, and a reload leaves it running (Exh-f6ok)', async () => {
+  const h = await harness();
+  h.page.window.location.href = 'https://app.test/artifacts/art-1?modify=1';
+  await h.session.submit(draft('Change the heading'));
+  await h.settle();
+  const url = new URL(h.page.window.location.href);
+  assert.equal(url.searchParams.get('saved_session'), 'session-1');
+
+  await h.page.dispatchOnWindow('pagehide', { persisted: false });
+  assert.equal(h.api.deletes().length, 0, 'a reload must not close the turn it is about to reattach to');
+  h.dispose();
+});
+
+test('a reloaded page watches its running turn, then takes the conversation back', async () => {
+  const h = await harness();
+  h.page.window.location.href = 'https://app.test/artifacts/art-1?saved_session=session-7';
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-r', stream_id: 'stream-7', transcript_since: 3,
+    transcript_html: '<div class="msg user">Change the heading</div>' }));
+  assert.equal((await h.session.attachExisting('session-7', { reloaded: true })).kind, 'attached');
+  const notices = () => h.messages().filter(node => node.classList?.contains('modify-message-notice')).map(node => node.textContent);
+  assert.deepEqual(notices(), ['Reconnected to your conversation.']);
+  assert.equal(h.lastRun().observing, true);
+
+  h.stream().deliver({ type: 'agent_start' }, { id: 4 });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'working', 'the turn it left is still running');
+  const early = await h.session.submit(draft('Another change'));
+  assert.equal(early.kind, 'rejected', 'nothing is sent into a turn this page did not start');
+
+  h.stream().deliver({ type: 'agent_settled' }, { id: 5 });
+  await h.settle();
+  assert.equal(h.lastRun().observing, false, 'once it settles the conversation is this page’s again');
+  const next = await h.session.submit(draft('Another change'));
+  assert.equal(next.kind, 'accepted');
+  assert.deepEqual(h.api.prompts().map(call => call.path), ['/api/agent/sessions/session-7/prompt']);
+  assert.deepEqual(h.api.creates(), [], 'and no second session is started');
+  h.dispose();
+});
+
+test('the back-forward cache keeps the session and resumes after the cursor (Exh-yxlw)', async () => {
+  const h = await harness();
+  h.api.set('create', () => json(201, { id: 'session-1', sse_ticket: 'ticket-1', stream_id: 'stream-1' }));
+  await h.session.submit(draft('Change the heading'));
+  h.stream().deliver({ type: 'agent_start' }, { id: 2 });
+  await h.settle();
+  const first = h.stream();
+
+  await h.page.dispatchOnWindow('pagehide', { persisted: true });
+  assert.equal(first.closed, true, 'the stream closes while the page is cached');
+  assert.equal(h.api.deletes().length, 0, 'the session is kept');
+
+  await h.page.dispatchOnWindow('pageshow', { persisted: true });
+  await h.ticks.advance(1000);
+  await h.settle();
+  const ticket = new URLSearchParams(h.api.tickets().at(-1).query);
+  assert.equal(ticket.get('since'), '2');
+  assert.equal(ticket.get('stream_id'), 'stream-1');
+  assert.notEqual(h.stream(), first, 'and a new stream picks up where it left off');
+  assert.ok(!h.messages().some(node => /Lost the connection/.test(node.textContent || '')),
+    'a page coming back from the cache did not lose anything');
+  h.dispose();
+});
+
+test('a composition-ending Enter in the reply never sends (Exh-k6c2)', async () => {
+  const h = await harness();
+  h.reply.input.value = 'こんにちは';
+  let prevented = 0;
+  await h.reply.input.dispatchEvent({ type: 'keydown', key: 'Enter', isComposing: false, keyCode: 229,
+    preventDefault: () => { prevented++; } });
+  await h.settle();
+  assert.equal(prevented, 0, 'the key belongs to the input method');
+  assert.equal(h.api.prompts().length, 0);
+  await h.reply.input.dispatchEvent({ type: 'keydown', key: 'Enter', keyCode: 13, preventDefault: () => { prevented++; } });
+  await h.settle();
+  assert.equal(prevented, 1, 'a plain Enter still sends');
   h.dispose();
 });

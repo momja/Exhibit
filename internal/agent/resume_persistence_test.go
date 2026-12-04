@@ -24,7 +24,7 @@ func TestResumeWaitsForFinalPersistence(t *testing.T) {
 			require.NoError(t, os.WriteFile(s.sessionFile, []byte(final), 0o600))
 			release := make(chan struct{})
 			s.persisting.Add(1)
-			go func() { defer s.persisting.Done(); <-release; s.persistTranscript("artifact") }()
+			go func() { defer s.persisting.Done(); <-release; s.persistTranscript("artifact", 0, 0) }()
 			released := false
 			defer func() {
 				if !released {
@@ -64,7 +64,7 @@ func TestResumeWaitsForFinalPersistence(t *testing.T) {
 			b, err := os.ReadFile(resumed.sessionFile)
 			require.NoError(t, err)
 			assert.Equal(t, final, string(b), "the final settled turn survives continuation")
-			resumed.persistTranscript("artifact")
+			resumed.persistTranscript("artifact", 0, 0)
 			kept, err := m.st.GetTranscript(context.Background(), 7, "artifact", s.ID)
 			require.NoError(t, err)
 			assert.Equal(t, final, kept.SessionFile)
@@ -82,7 +82,7 @@ func TestResumeLoadsHistoryAfterReservingConversation(t *testing.T) {
 	final := earlier.SessionFile + "{\"turn\":2}\n"
 	require.NoError(t, os.WriteFile(s.sessionFile, []byte(final), 0o600))
 	s.persisting.Add(1)
-	go func() { defer s.persisting.Done(); s.persistTranscript("artifact") }()
+	go func() { defer s.persisting.Done(); s.persistTranscript("artifact", 0, 0) }()
 	m.Close(7, s.ID)
 	waitForConversationRelease(t, m, s.ID)
 
@@ -94,7 +94,7 @@ func TestResumeLoadsHistoryAfterReservingConversation(t *testing.T) {
 }
 
 type pausedResumeStore struct {
-	store.Store
+	agentStore
 	entered chan struct{}
 	release chan struct{}
 }
@@ -102,7 +102,7 @@ type pausedResumeStore struct {
 func (s *pausedResumeStore) GetTranscript(ctx context.Context, owner int64, artifact, session string) (*store.Transcript, error) {
 	close(s.entered)
 	<-s.release
-	return s.Store.GetTranscript(ctx, owner, artifact, session)
+	return s.agentStore.GetTranscript(ctx, owner, artifact, session)
 }
 
 // Duplicate requests must be excluded before either can spawn a process or
@@ -112,7 +112,7 @@ func TestConcurrentResumeReservesBeforeLoadingHistory(t *testing.T) {
 	s := resumableConversation(t, m, "conversation")
 	m.Close(7, s.ID)
 	waitForConversationRelease(t, m, s.ID)
-	paused := &pausedResumeStore{Store: m.st, entered: make(chan struct{}), release: make(chan struct{})}
+	paused := &pausedResumeStore{agentStore: m.st, entered: make(chan struct{}), release: make(chan struct{})}
 	m.st = paused
 	done := make(chan error, 1)
 	go func() { _, err := m.Create(context.Background(), resumeOptions(s.ID)); done <- err }()
@@ -129,7 +129,7 @@ func TestConcurrentResumeReservesBeforeLoadingHistory(t *testing.T) {
 func TestImmediateProcessExitReleasesConversation(t *testing.T) {
 	m := newLimitedManager(t)
 	ctx := context.Background()
-	require.NoError(t, m.st.PutArtifact(ctx, &store.Artifact{
+	require.NoError(t, m.st.(*store.SQLiteStore).PutArtifact(ctx, &store.Artifact{
 		ID: "artifact", OwnerID: 7, Title: "Counter", SourceBlobID: "body", Tier: 1,
 	}))
 	require.NoError(t, m.st.SaveTranscript(ctx, 7, store.Transcript{
@@ -162,7 +162,7 @@ func TestImmediateProcessExitReleasesConversation(t *testing.T) {
 func resumableConversation(t *testing.T, m *Manager, id string) *Session {
 	t.Helper()
 	ctx := context.Background()
-	require.NoError(t, m.st.PutArtifact(ctx, &store.Artifact{
+	require.NoError(t, m.st.(*store.SQLiteStore).PutArtifact(ctx, &store.Artifact{
 		ID: "artifact", OwnerID: 7, Title: "Counter", SourceBlobID: "body", Tier: 1,
 	}))
 	require.NoError(t, m.st.SaveTranscript(ctx, 7, store.Transcript{

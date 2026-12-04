@@ -83,7 +83,7 @@ func TestGuardUsageSignalIsMeteredNotABlock(t *testing.T) {
 	s.handleGuardSignal("blocked", "p(violates)=0.99")
 	assert.True(t, s.guardBlocked)
 	require.Len(t, s.backlog, 1)
-	assert.Contains(t, string(s.backlog[0]), "exhibit_guard_blocked")
+	assert.Contains(t, string(s.backlog[0].Data), "exhibit_guard_blocked")
 }
 
 // A prompt carries the user's own words and nothing else — stored content

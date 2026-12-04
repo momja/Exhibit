@@ -332,6 +332,17 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 	// should fall back to (Exh-xj41).
 	liveSession := ""
 	requestedLive := r.URL.Query().Get("live")
+	// saved_session is the address a page records for the conversation it is
+	// sending into (Exh-f6ok), so a reload can attach to the turn it left
+	// running rather than lose it. It passes the same two checks, and the page
+	// is told it is its own conversation coming back, not another tab's.
+	reloadSession := false
+	if requestedLive == "" && r.URL.Query().Get("conversation") == "" {
+		if saved := r.URL.Query().Get("saved_session"); saved != "" {
+			requestedLive = saved
+			reloadSession = true
+		}
+	}
 	if modify && requestedLive != "" && !creds.ReadOnly {
 		if session := ro.cfg.Agent.Get(viewerID, requestedLive); session != nil && session.ArtifactID() == a.ID {
 			liveSession = session.ID
@@ -344,8 +355,9 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 	// with.
 	historyOnly := !creds.ReadOnly && !modify && (requestedLive != "" || r.URL.Query().Get("conversation") != "")
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
-		LiveSession: liveSession,
-		HistoryOnly: historyOnly,
+		LiveSession:   liveSession,
+		ReloadSession: reloadSession && liveSession != "",
+		HistoryOnly:   historyOnly,
 	}, detailNetworkPolicy{Token: policy, Protected: protected, Modify: modify})
 	if err != nil {
 		serverError(w, r, "gallery detail render", err)
@@ -1185,6 +1197,10 @@ type detailPageData struct {
 	// identifier the shell is willing to observe as live: an id from the URL
 	// alone is just a transcript name. Empty means "not confirmed".
 	ModifyLiveSession string
+	// ModifyReloadSession says that live session is the one this page's own
+	// address recorded (saved_session, Exh-f6ok): a reload of the owner's own
+	// conversation, which the page takes back once its turn has settled.
+	ModifyReloadSession bool
 	// ModifyHistory is the read-only history shell an explicit conversation or
 	// live link gets on an instance with no agent (Exh-xj41): the transcript is
 	// stored and reading it starts nothing, so a bookmark should open it rather
@@ -1248,8 +1264,9 @@ type detailNetworkPolicy struct {
 // network facts; renderDetailPage keeps its signature and passes the zero
 // entry, so every existing caller is unaffected.
 type detailEntry struct {
-	LiveSession string
-	HistoryOnly bool
+	LiveSession   string
+	ReloadSession bool
+	HistoryOnly   bool
 }
 
 // renderDetailPage builds the viewer page for whoever this request is.
@@ -1298,6 +1315,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 		VersionSeq:          a.VersionSeq,
 		Modify:              modify,
 		ModifyLiveSession:   entry.LiveSession,
+		ModifyReloadSession: entry.ReloadSession && entry.LiveSession != "",
 		ModifyHistory:       history,
 		FrameURL:            urls.artifact(a.ID),
 		ArtifactChannel:     urls.artifactChannel(a.ID),

@@ -197,6 +197,9 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/agent/sessions/{sessionID}/questions/{requestID}", scopedByHandler: true, coveredBy: "agentquestions_test.go",
 		why: "reads an in-memory agent session rather than a stored artifact; agentSession uses the request owner with Manager.Get, proven with live questions and two accounts by TestAgentQuestionsArePrivateToSessionOwner"},
 
+	{route: "/api/agent/sessions/{sessionID}/interactions/{requestID}", scopedByHandler: true, coveredBy: "agentinteractions_test.go",
+		why: "generic interaction reads and actions use owner-scoped agentSession; live two-account coverage also rejects scoped agent credentials"},
+
 	// The authenticated API group, which runs authMiddleware +
 	// ownerMiddleware. Its owner scoping is av-ep8k's, pinned by
 	// owner_scope_test.go; the rows are here so this walk covers the whole
@@ -327,7 +330,7 @@ func seedOwnedArtifact(t *testing.T, ro *Router, owner int64, id, title, bodyMar
 	return id
 }
 
-func sessionCookieFor(t *testing.T, st store.Store, userID int64, id string) *http.Cookie {
+func sessionCookieFor(t *testing.T, st Store, userID int64, id string) *http.Cookie {
 	t.Helper()
 	require.NoError(t, st.CreateSession(context.Background(), &store.Session{
 		ID: id, UserID: userID, ExpiresAt: time.Now().Add(time.Hour),
@@ -704,7 +707,8 @@ func newPublicLoginRouter(t *testing.T, public PublicMode) *Router {
 	require.NoError(t, err)
 
 	return NewRouter(Config{
-		Store:        st,
+		Store: st,
+
 		Blob:         bl,
 		AppOrigin:    "https://app.test",
 		RenderOrigin: "https://render.test",

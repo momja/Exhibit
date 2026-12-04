@@ -646,8 +646,8 @@ requests and the first-use approval PATCH. A channel that belongs to a
 different viewer or artifact is refused with 403. Browser requests to the
 inference and consent endpoints also require the channel.
 
-- `GET /api/artifacts/:id/inference` → `{enabled, complete, decide, payer, reason, owner, approved, consented}`. Never names a provider or model.
-- `POST /api/artifacts/:id/inference` `{kind: "complete"|"decide", payload}` → `200 {value}` or `{error: {code, message, needs?, reset_at?, retry_after_ms?, limit?}}` with 503 unavailable, 403 not_approved (`needs`: `owner_approval` | `consent`) / no_key, 429 limit_reached / rate_limited, 400 invalid_request, 502 provider_error / invalid_output.
+- `GET /api/artifacts/:id/inference` → `{enabled, complete, decide, images, payer, reason, owner, approved, consented}`. `images` says whether `complete` accepts image parts for this viewer (Exh-v81w). Never names a provider or model.
+- `POST /api/artifacts/:id/inference` `{kind: "complete"|"decide", payload}`. A `complete` message's `content` is a string or a list of `{type: "text", text}` and (user messages only) `{type: "image", mimeType, data}` parts, `data` being base64 or a base64 `data:` URL; limits and refusals are in [inference.md](inference.md). A body over `MAX_REQUEST_BODY_BYTES` is answered `413 {error: "<text>", limit_bytes}` by the body-limit middleware before this handler, in that shape rather than the inference error shape; the artifact page's bridge reports it to the artifact as `invalid_request`. Otherwise responds → `200 {value}` or `{error: {code, message, needs?, reset_at?, retry_after_ms?, limit?}}` with 503 unavailable, 403 not_approved (`needs`: `owner_approval` | `consent`) / no_key, 429 limit_reached / rate_limited, 400 invalid_request, 502 provider_error / invalid_output.
 - `PUT` / `DELETE /api/artifacts/:id/inference/consent` → 204. A named recipient agrees to (or stops) spending their own allowance on this artifact. The owner uses `PATCH inference_approved` instead (PUT answers 400 for the owner).
 - `inference_approved` is a strict-boolean `PATCH /api/artifacts/:id` field like the other approvals.
 
@@ -829,6 +829,7 @@ DELETE /api/artifacts/:id/relay-schedules/:id    Remove a refresh
 GET    /api/artifacts/:id/relay-bundle           Download an owner-scoped runnable ZIP
 GET    /api/artifacts/:id/agent-connections     Agent-safe connection metadata
 POST   /api/artifacts/:id/agent-connections     Ask the person to connect a provider
+POST   /api/artifacts/:id/agent-api-proposals   Propose public advanced API setup metadata
 ```
 
 A relay request is `{url, method, headers, body_base64}`; headers map strings to
@@ -933,6 +934,18 @@ remain configured. Failure to retire the previous remote account leaves the
 repair flow retryable; failure to save a replacement queues its cleanup.
 
 Configured managed services appear by name in the trusted connection UI.
+Advanced API setup uses `POST /api/artifacts/:id/agent-api-proposals` with
+`{name, origin, auth, header?, reason}` and no secret fields. It requires custom
+connections and relay support and is allowed to the artifact-scoped agent.
+Strict validation returns an immutable proposal, deduplicated per destination.
+`propose_api_connector` waits on a typed interaction referencing that proposal.
+Only the owner may POST `approve` with the reviewed revision, exact
+`trusted_origin` and private `secret`, or `deny` without credential fields, to
+`/api/agent/sessions/:sessionID/interactions/:requestID`. Approval and encrypted
+connection creation commit together. Only a safe decision returns to the agent;
+artifact access remains separate. See [agent-api-connectors.md](agent-api-connectors.md).
+
+
 Agent connection requests use a provider ID returned by `list_connections`;
 there is no generic `vendor` request destination. Operator-reviewed provider
 settings select Nango (`inject`) or

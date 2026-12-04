@@ -100,7 +100,7 @@ func TestRenderOriginWithholdsTheReferrer(t *testing.T) {
 	// someone adds a fourth one. Walk the mux and require that every route it
 	// answers has a row here, so the omission fails loudly instead of shipping a
 	// bare route.
-	routes, ok := r.RenderHandler().(chi.Routes)
+	routes, ok := r.RenderHandler(testRenderStore(r)).(chi.Routes)
 	require.True(t, ok, "render mux no longer exposes its routes")
 	seen := map[string]bool{}
 	require.NoError(t, chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {

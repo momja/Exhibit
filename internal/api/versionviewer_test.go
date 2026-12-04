@@ -147,7 +147,7 @@ func TestTheMintedVersionURLIsServedByTheRenderSurface(t *testing.T) {
 	u := versionFrameURL(t, getPage(t, r, "/partials/version-viewer?artifact="+id+"&seq=1"))
 
 	w := httptest.NewRecorder()
-	r.RenderHandler().ServeHTTP(w, httptest.NewRequest("GET", u.RequestURI(), nil))
+	r.RenderHandler(testRenderStore(r)).ServeHTTP(w, httptest.NewRequest("GET", u.RequestURI(), nil))
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	body := w.Body.String()
@@ -160,7 +160,7 @@ func TestTheMintedVersionURLIsServedByTheRenderSurface(t *testing.T) {
 
 	// Presented to the live document's route, the same token opens nothing.
 	live := httptest.NewRecorder()
-	r.RenderHandler().ServeHTTP(live, httptest.NewRequest("GET", "/a/"+id+"?"+rendertoken.Param+"="+u.Query().Get(rendertoken.Param), nil))
+	r.RenderHandler(testRenderStore(r)).ServeHTTP(live, httptest.NewRequest("GET", "/a/"+id+"?"+rendertoken.Param+"="+u.Query().Get(rendertoken.Param), nil))
 	assert.Equal(t, http.StatusNotFound, live.Code)
 	assert.NotContains(t, live.Body.String(), "third")
 }

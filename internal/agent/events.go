@@ -37,6 +37,12 @@ func readEventLine(reader *bufio.Reader) ([]byte, bool, error) {
 	}
 }
 
+// StreamEvent identifies one retained record within a running Session.
+type StreamEvent struct {
+	Sequence uint64
+	Data     []byte
+}
+
 // Each subscriber owns a bounded queue and at most one event being delivered.
 // Queues share immutable event bytes with replay. Slow clients lose the oldest
 // queued events, matching the stream's existing best-effort delivery contract.
@@ -44,9 +50,9 @@ func readEventLine(reader *bufio.Reader) ([]byte, bool, error) {
 // times (16 MiB queue + 8 MiB in flight), independent of client reading speed.
 type eventSubscriber struct {
 	mu       sync.Mutex
-	queue    [][]byte
+	queue    []StreamEvent
 	bytes    int
-	events   chan []byte
+	events   chan StreamEvent
 	wake     chan struct{}
 	done     chan struct{}
 	finished chan struct{}
@@ -55,21 +61,21 @@ type eventSubscriber struct {
 
 func newEventSubscriber() *eventSubscriber {
 	return &eventSubscriber{
-		events:   make(chan []byte),
+		events:   make(chan StreamEvent),
 		wake:     make(chan struct{}, 1),
 		done:     make(chan struct{}),
 		finished: make(chan struct{}),
 	}
 }
 
-func (s *eventSubscriber) enqueue(line []byte) {
+func (s *eventSubscriber) enqueue(event StreamEvent) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.queue = append(s.queue, line)
-	s.bytes += len(line)
+	s.queue = append(s.queue, event)
+	s.bytes += len(event.Data)
 	for len(s.queue) > maxBacklog || s.bytes > maxEventQueueBytes {
-		s.bytes -= len(s.queue[0])
-		s.queue[0] = nil
+		s.bytes -= len(s.queue[0].Data)
+		s.queue[0] = StreamEvent{}
 		s.queue = s.queue[1:]
 	}
 	select {
@@ -115,13 +121,13 @@ func (s *eventSubscriber) run(sessionDone <-chan struct{}) {
 				continue
 			}
 		}
-		line := s.queue[0]
-		s.queue[0] = nil
+		event := s.queue[0]
+		s.queue[0] = StreamEvent{}
 		s.queue = s.queue[1:]
-		s.bytes -= len(line)
+		s.bytes -= len(event.Data)
 		s.mu.Unlock()
 		select {
-		case s.events <- line:
+		case s.events <- event:
 		case <-s.done:
 			return
 		}

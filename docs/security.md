@@ -1340,7 +1340,41 @@ authenticated `POST /api/artifacts/:id/inference`. The frame gets no endpoint,
 credential or `connect-src` source; the CSP and allowlist are untouched.
 
 What is new is that a call spends money and sends the artifact's chosen text,
-possibly including saved data, to a third party. So:
+possibly including saved data, and any images the person gives the tool
+(Exh-v81w), to a third party. So:
+
+- **Images leave the device, without their metadata.** `complete()` takes
+  PNG, JPEG or WebP parts, bounded and sniffed before any provider call. The
+  host page keeps only what draws each image's pixels (EXIF and its location,
+  XMP, ICC profiles, which name a device, thumbnails, comments, text chunks
+  and trailing data all go) losslessly before the request leaves the
+  browser, and the server strips again with the same rules, so a client that
+  bypasses the page gets no exception. The scope is the metadata cameras,
+  phones and editing apps write: data a tool deliberately hides is not
+  looked for (it could send that as text anyway), and compressed pixel data
+  is not checked to decode, so a corrupt image may reach the provider and
+  come back as `provider_error`. The page also refuses, in the server's
+  words, every call the server would refuse for its images or keys: so
+  image bytes the server would not take never leave the device either. Text
+  size, `maxTokens` and the schema are the server's alone (bar a schema too
+  deep for the browser to write), so a call breaking one of those as well
+  may be refused for another reason on the page. The server reads
+  keys exactly as spelled, because `encoding/json` alone would read
+  `Messages` or `DATA`, which the page's exact walk would have passed over
+  unstripped. A file of an accepted type that cannot be walked cleanly, or
+  is animated, is refused, never forwarded as given. One corpus of files and
+  payloads holds both implementations to the same output and the same
+  refusals. Orientation is dropped too, so a raw phone photo may reach the
+  model rotated, and colours fall back to sRGB. The
+  bridge gains no new authority, only bandwidth: what a tool sends is still
+  what it can already read, and a frame could already send base64 as text.
+  Image bytes come from a file the person picks, pixels the tool drew, or (on
+  a tool whose network origins were approved) something it fetched. The type
+  check sniffs the leading bytes and the strip walks the container, never the
+  pixels, so both are format rules, not a content guarantee: pixels can still
+  show where a photo was taken. Each call is bounded
+  and metered. The usage-policy screen reads text only, so platform-paid
+  calls on a screened instance carry no images at all.
 
 - **Two consents, both enforced server-side.** The owner's
   `inference_approved` (one `ApprovalColumns` entry, revocable) and, for each
@@ -1695,6 +1729,37 @@ no new connections, grants or OAuth endpoints; existing grants remain listable
 and revocable. Taking the endpoint offline also requires stopping the satellite.
 The core never serves `/mcp`. See `deployment.md` for the optional service and
 proxy routing.
+
+### 5.6 Agent-proposed advanced API connections (Exh-5kzm)
+
+`propose_api_connector` submits public, validated metadata only. A durable,
+immutable proposal is bound to the artifact owner. An owner-only typed
+interaction renders the canonical HTTPS origin, warns that an agent can suggest
+a malicious domain, and requires the person to explicitly trust that exact
+origin before privately entering a key. The agent credential cannot call the
+approval route. The server rejects untrusted origins, malformed keys and known
+key/destination mismatches; the private flow has no mismatch override.
+
+The key exists in the app's HTTP request and credential encryption path only.
+It is absent from Pi RPC, events, interaction state, tool replies, transcripts,
+logs and browser drafts. The server sends only a terminal decision to the agent.
+A transaction creates the connection and decision together, preventing duplicate
+inserts, changed destinations and competing approve/decline outcomes. Failed
+RPC replies offer explicit redelivery that re-reads the saved result without
+accepting a key or repeating creation. A removed connection is reported as
+disconnected. Stop and decision admission are serialized: Stop first prevents
+the domain action; a decision admitted first may commit before Stop. Stop
+expires its waiter and cannot be reversed by a late completion. Denial never creates an account or grants access. Artifact attachment
+and origin approval remain separate human actions enforced by the relay.
+
+Discovery directories such as integrations.sh are untrusted hints for locating
+provider documentation and schemas. They never authorize credential destinations.
+ASCII lookalike domains still require human judgment; for unrecognized key
+formats Exhibit cannot infer the issuer. Ordinary chat and question answers are
+not private key inputs: guidance forbids requesting credentials there, but a
+user who pastes one into chat sends it to their agent. Password managers may
+still offer to save a key despite autocomplete suppression. See
+[agent-api-connectors.md](agent-api-connectors.md) for lifecycle details.
 
 ## 6. Residual risk
 

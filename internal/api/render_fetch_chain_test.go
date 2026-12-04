@@ -55,7 +55,7 @@ func TestPreambleFetchWrapperPrecedesArtifactScripts(t *testing.T) {
 	tok := r.tokens.Mint(resp.Artifact.ID, defaultOwnerID)
 	req := httptest.NewRequest("GET", "/a/"+resp.Artifact.ID+"?"+rendertoken.Param+"="+tok, nil)
 	rec := httptest.NewRecorder()
-	r.RenderHandler().ServeHTTP(rec, req)
+	r.RenderHandler(testRenderStore(r)).ServeHTTP(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code)
 	doc := rec.Body.String()
 

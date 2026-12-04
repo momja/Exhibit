@@ -134,9 +134,9 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
 export async function enterModifyFromEntry({ root, artifactId, shell, services, history, build, entry }) {
   const kind = entry?.kind || 'none';
   if (kind === 'none') return;
-  if (kind === 'live') {
+  if (kind === 'live' || kind === 'reload') {
     shell.enter({ prepare: false });
-    const attached = await services.session?.attachExisting?.(entry.sessionId);
+    const attached = await services.session?.attachExisting?.(entry.sessionId, { reloaded: kind === 'reload' });
     if (attached?.kind === 'attached') {
       shell.openConversation({ source: 'live' });
       return;

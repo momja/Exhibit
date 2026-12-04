@@ -104,7 +104,7 @@ func TestPrivateWidgetBrowserShowsSavedDataAndBlocksSelfNavigation(t *testing.T)
 		if !strings.HasPrefix(r.URL.Path, "/w/"+id) {
 			forbiddenHits.Add(1)
 		}
-		ro.RenderHandler().ServeHTTP(w, r)
+		ro.RenderHandler(testRenderStore(ro)).ServeHTTP(w, r)
 	}))
 	defer renderServer.Close()
 	ro.cfg.RenderOrigin = renderServer.URL

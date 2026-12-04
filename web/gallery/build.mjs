@@ -25,7 +25,7 @@ const files = [
   // api.js joins them (av-5imk): it is the one credentialed API client every
   // page script calls instead of building an Authorization header itself.
   "tokens.css", "components.css", "components.js", "api.js", "api-module.js",
-  "artifact-opened.js", "artifact-stars-controller.js", "app-header-controller.js", "controllers.js", "copy-field-controller.js", "floating-header-controller.js", "clerk.js", "clerk-controller.js", "clerk-client.js", "clerk-appearance.js", "clerk-menu.js", "account-deletion-controller.js", "action-menu-controller.js", "outside-press.js", "modal-controller.js", "modal.js", "filter-sheet-controller.js", "unsaved-changes-controller.js", "editor-session.js",
+  "artifact-opened.js", "artifact-stars-controller.js", "artifact-export-controller.js", "app-header-controller.js", "controllers.js", "copy-field-controller.js", "floating-header-controller.js", "clerk.js", "clerk-controller.js", "clerk-client.js", "clerk-appearance.js", "clerk-menu.js", "account-deletion-controller.js", "action-menu-controller.js", "outside-press.js", "modal-controller.js", "modal.js", "filter-sheet-controller.js", "unsaved-changes-controller.js", "editor-session.js",
   "event-scope.js", "menu-focus.js", "gallery-controller.js", "gallery-space-controller.js", "space-tabs-controller.js",
   "scroll-chrome.js", "scroll-chrome-controller.js",
   "relay-host-controller.js", "relay-request.js", "connections-controller.js", "connections.css",
@@ -49,7 +49,7 @@ const files = [
   // detail viewer and the agent chat's preview pane. Listed before both, since
   // each installs it at load.
   "network-prompt.js",
-  "inference-host.js", "ai-settings.js",
+  "inference-host.js", "complete-payload.js", "image-metadata.js", "ai-settings.js",
   "edit.css", "edit.js", "state.js", "state-operations.js", "state-export.js", "assets.js", "assets-export.js", "storage-import.js", "download.js", "versions.js",
   "tags.js", "color-picker-controller.js", "capability-popover-controller.js",
   "notfound.css", "notfound.js",
@@ -61,9 +61,9 @@ const files = [
   "settings.css", "settings.js", "profile.js", "agent-grants.js", "agent-settings-controller.js",
   // The conversation's shared pieces. agent.js, agent.css and agent-resize.js
   // went with the agent workspace page (Exh-xj41): the conversation is on the
-  // artifact page now, and its transcript, questions and message actions are
-  // the parts still loaded there.
-  "session-preparation.js", "agent-questions.js", "message-actions.js",
+  // artifact page now, and its transcript, typed interactions and message
+  // actions are the parts still loaded there.
+  "session-preparation.js", "agent-interactions.js", "agent-questions-controller.js", "agent-api-connector-controller.js", "message-actions.js",
   // The login page (av-q30x) works without script, being the one page a
   // not-yet-authenticated visitor has to be able to use. Its only script is
   // the descent module (Exh-vsw0), loaded on the one visit that animates; it

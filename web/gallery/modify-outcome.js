@@ -99,6 +99,12 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // not be loaded into it, and only a real source reload clears it: until then
   // every outcome keeps offering the one action that can catch the frame up.
   let frameStale = false;
+  // The version the frame was rendered at, for as long as nothing has reloaded
+  // it. A conversation attached after a reload replays saves the frame already
+  // shows (Exh-f6ok, Exh-j8wc); comparing with the head tells those apart from
+  // a change it does not have.
+  const renderedAt = Number(root?.dataset?.versionSeq);
+  let renderedSeq = Number.isInteger(renderedAt) && renderedAt > 0 ? renderedAt : null;
 
   function busy() {
     return refreshing || restoring;
@@ -179,7 +185,10 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // A reload the page reports as done is the only thing that clears the flag:
   // the frame, not the notice, is what the flag is about.
   function noteReload(answer) {
-    if (answer === 'requested') frameStale = false;
+    if (answer === 'requested') {
+      frameStale = false;
+      renderedSeq = null;
+    }
     return answer;
   }
 
@@ -234,6 +243,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   async function refreshExternalChange() {
     undoOffer = null;
     showWhen(undoButton, false);
+    if (renderedSeq !== null && !frameStale && await readHead() === renderedSeq) return;
     await catchUpWithSavedChange();
   }
 

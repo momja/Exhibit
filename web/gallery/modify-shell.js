@@ -82,10 +82,11 @@ const PULSE_MS = 600;
 
 /* Where a page load goes, read once from the URL (Exh-xj41).
  *
- * The detail page is reachable at four addresses that mean "do something when
+ * The detail page is reachable at five addresses that mean "do something when
  * you open": ?modify=1 (enter Modify), ?modify=1&build=1 (send a build brief
- * stored in this tab), ?conversation=SID (read a saved conversation) and
- * ?live=SID (watch a running one). This function turns the query into one of
+ * stored in this tab), ?conversation=SID (read a saved conversation),
+ * ?live=SID (watch a running one) and ?saved_session=SID (this page's own
+ * conversation, recorded so a reload takes it back, Exh-f6ok). This function turns the query into one of
  * those decisions and nothing else — the controller is what calls the shell,
  * the history panel or the session with it, because those are the modules that
  * do the work.
@@ -98,12 +99,20 @@ const PULSE_MS = 600;
  * over `conversation`, which wins over entering Modify, which wins over
  * nothing.
  */
-export function parseModifyEntry(search, { liveSession = '' } = {}) {
+export function parseModifyEntry(search, { liveSession = '', reloadSession = false } = {}) {
   const params = new URLSearchParams(search || '');
   const requestedLive = params.get('live') || '';
   if (requestedLive && requestedLive === liveSession) return { kind: 'live', sessionId: requestedLive };
   const conversation = params.get('conversation') || requestedLive;
   if (conversation) return { kind: 'conversation', sessionId: conversation };
+  // The address a page records for its own conversation (Exh-f6ok). A reload
+  // takes it back when the server confirmed the process is still running;
+  // otherwise what was kept of it is read, like any settled run.
+  const saved = params.get('saved_session') || '';
+  if (saved) {
+    if (reloadSession && saved === liveSession) return { kind: 'reload', sessionId: saved };
+    return { kind: 'conversation', sessionId: saved };
+  }
   if (params.get('modify') !== '1') return { kind: 'none' };
   if (params.get('build') === '1') return { kind: 'build' };
   return { kind: 'modify' };
@@ -117,6 +126,12 @@ export function modifyEntryURL(location, entry) {
   const params = new URLSearchParams(location?.search || '');
   params.delete('modify');
   params.delete('build');
+  // A saved_session that is now only a transcript is named as one, so the
+  // address keeps reading it and stops asking to reattach.
+  if (entry?.kind === 'conversation' && params.get('saved_session') === entry.sessionId) {
+    params.delete('saved_session');
+    params.set('conversation', entry.sessionId);
+  }
   const query = params.toString();
   const path = location?.pathname || '';
   const hash = location?.hash || '';
@@ -169,8 +184,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     penToggle: byId('#modify-pen-toggle'),
     request: byId('#modify-request'),
     enterTriggers: Array.from(root.querySelectorAll?.('[data-modify-enter]') || []),
-    questionLoadError: byId('#question-load-error'),
-    questionRetry: byId('#question-retry'),
+    questionLoadError: byId('#interaction-load-error'),
+    questionRetry: byId('#interaction-retry'),
     status: byId('#modify-status')
   };
 
@@ -1184,7 +1199,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   }
 
   function questionCardOpen() {
-    return Boolean(elements.transcript?.querySelector?.('[data-request-id][data-pending="true"] [data-question-form]'));
+    return Boolean(elements.transcript?.querySelector?.('[data-interaction-id][data-pending="true"] form'));
   }
 
   // The conversation shares the artifact's draft wherever there is one to
@@ -1753,7 +1768,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     sendSharedDraft();
   }, true);
   listen(elements.replyForm, 'keydown', (event) => {
-    if (event.target !== elements.reply || event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    if (event.target !== elements.reply || event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
     if (!replyGoesToComposer()) return;
     event.preventDefault?.();
     event.stopImmediatePropagation?.();

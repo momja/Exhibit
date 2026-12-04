@@ -149,7 +149,7 @@ func TestIngestSucceedsWhenTheSizeCannotBeRecorded(t *testing.T) {
 // brokenSizeStore is the real store with its one accounting write broken, so
 // the failure lands exactly where the decision above is made.
 type brokenSizeStore struct {
-	store.Store
+	Store
 }
 
 func (brokenSizeStore) RecordBlobSize(context.Context, string, int64) error {

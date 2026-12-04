@@ -104,7 +104,7 @@ function timers(page) {
 
 async function mount({
   routes = [], intent = "use", surface = "artifact", marks = markSnapshot(),
-  openConversation = null, adapter = null
+  openConversation = null, adapter = null, versionSeq = undefined
 } = {}) {
   const api = apiStub(routes);
   const page = loadPageScript([], { apiFetch: api.apiFetch, apiStateFetch: api.apiFetch }, HIDDEN);
@@ -115,7 +115,7 @@ async function mount({
 
   // The shell's root carries the two states E reads at the moment a turn
   // settles, and the preview requests it answers for the test.
-  const root = { dataset: { intent, surface } };
+  const root = { dataset: { intent, surface, ...(versionSeq === undefined ? {} : { versionSeq: String(versionSeq) }) } };
   const requests = [];
   page.document.addEventListener("exhibit:modify-preview-request", event => {
     requests.push({ kind: event.detail.kind, artifactId: event.detail.artifactId });
@@ -743,6 +743,25 @@ test("an external change catches the frame up and posts no outcome of its own", 
     "the notice still says what this page's turn did");
   assert.deepEqual(api.calls.map(call => call.path), [HEAD_URL, VERSIONS_URL],
     "an observed change is never attributed to this session's versions");
+});
+
+test("a replayed save the frame already shows reloads nothing (Exh-f6ok)", async () => {
+  // A reloaded page renders the head, then its conversation's replay reports
+  // the save that made that head. Only a head the frame does not show reloads it.
+  const { outcome, requests, byId } = await mount({
+    intent: "modify", versionSeq: 8, adapter: () => "requested",
+    routes: [route(HEAD_URL, artifactAt(8))]
+  });
+  await outcome.refreshExternalChange();
+  assert.deepEqual(requests, [], "the frame was rendered at the head");
+  assert.equal(byId("modify-load-update").hidden, true);
+
+  const moved = await mount({
+    intent: "modify", versionSeq: 8, adapter: () => "requested",
+    routes: [route(HEAD_URL, artifactAt(9))]
+  });
+  await moved.outcome.refreshExternalChange();
+  assert.deepEqual(moved.requests.map(request => request.kind), ["source"], "a newer head still reloads it");
 });
 
 test("an external change in Use offers the update instead of taking unsaved work", async () => {

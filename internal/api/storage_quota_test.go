@@ -251,7 +251,7 @@ func TestStorageQuotaFailsClosedOnUnknownAccounting(t *testing.T) {
 	}
 }
 
-type failingQuotaEntitlement struct{ store.Store }
+type failingQuotaEntitlement struct{ Store }
 
 func (failingQuotaEntitlement) GetUser(context.Context, int64) (*store.User, error) {
 	return nil, assert.AnError

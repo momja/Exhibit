@@ -64,7 +64,7 @@ func TestConnectionDataResetRefusesOldFrameStateMutations(t *testing.T) {
 }
 
 type blockedFrameStateStore struct {
-	store.Store
+	Store
 	entered chan struct{}
 	release chan struct{}
 	once    sync.Once
@@ -83,7 +83,7 @@ func (s *blockedFrameStateStore) SetStateAsViewer(ctx context.Context, viewer st
 func TestConnectionDataResetCannotOvertakeAnAlreadyValidatedFrameWrite(t *testing.T) {
 	ro, _, id, policy := resetSafetyFixture(t)
 	blocked := &blockedFrameStateStore{Store: ro.cfg.Store, entered: make(chan struct{}), release: make(chan struct{})}
-	ro.cfg.Store = blocked
+	ro.stateStore = blocked
 	writeDone := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		writeDone <- stateFrameRequest(ro, id, http.MethodPut, "", `{"key":"balance","value":"PRIVATE-OLD-CACHE"}`, policy)

@@ -65,10 +65,10 @@ func TestAnonymousRenderInlinesNoState(t *testing.T) {
 func TestAnonymousWidgetRenderInlinesNoState(t *testing.T) {
 	// newWidgetRenderer seeds one artifact, its tile, and a state key under
 	// owner 1 — the run tracker whose runs must not reach the grid.
-	rd := newWidgetRenderer(t, "abc",
+	rd, st := newWidgetRendererWithStore(t, "abc",
 		"<html><head></head><body>hi</body></html>",
 		"<html><body>tile</body></html>")
-	if err := rd.cfg.Store.SetState(context.Background(), 1, "abc", 1, "runs", "MY-PRIVATE-RUNS"); err != nil {
+	if err := st.SetState(context.Background(), 1, "abc", 1, "runs", "MY-PRIVATE-RUNS"); err != nil {
 		t.Fatal(err)
 	}
 

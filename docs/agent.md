@@ -280,83 +280,119 @@ not change tool parameters, prompt wording, or owner/artifact scope.
   the model from the server so a transcript or a conversation title reads back
   only what the person wrote.
 
+## Conversation interactions
+
+The conversation delivers server-owned, typed interactions for questions and private
+API connector proposals. `internal/agent/interactions.go` owns identity, tool-call
+correlation, lifecycle, revision checks, cancellation and SSE change events;
+`questions.go` owns question validation and the Pi input/reply adapter.
+The [decision/completion contract](agent-interactions.md) documents adapter
+construction, committed delivery recovery, errors and Stop/Close ordering. The
+session stores one interaction map, not a second question lifecycle.
+
+Each interaction has `id`, `kind`, `state`, `revision`, `blocking`, `toolCallId`
+and a typed payload. States are `pending`, `completed`, `cancelled` (explicit
+skip), `expired` (tool/session stopped), and `blocked` (policy refused a reply).
+A new request starts at revision 1; every accepted transition increments it.
+Only blocking pending interactions pause the runaway-turn clock and suspend
+ordinary prompts. Idle-session expiration still applies while waiting.
+
+`exhibit_interaction` SSE events contain the request ID, kind, current state,
+revision, pending flag and blocking flag. `agent-interactions.js` fetches
+`GET /api/agent/sessions/:sessionID/interactions/:requestID`; Go renders the
+`agentInteraction` partial and htmx inserts or replaces that region. Replayed
+revisions preserve drafts; retired sessions abort requests and reject late
+swaps. A newly inserted interaction reveals its beginning, not its footer.
+Browser-only question draft behavior belongs to the `agent-questions` Stimulus
+controller, registered in `web/gallery/controllers.js`.
+On the artifact page (Modify), any pending blocking interaction is the run's
+asking phase: the conversation opens if it was closed, and the card is answered
+in place. The reply box can answer a question set (the `message` action), but
+never an API connector approval, because free text is not an approval.
+
+Actions POST to the same interaction URL with the reviewed `revision` and a
+kind-specific `action`. Missing revisions and incompatible actions are rejected;
+stale or duplicate replies return `409`. The owner-scoped routes never let an
+agent credential reply for the person. A successful HTTP response is followed
+by a canonical fragment refresh even if its SSE event was lost. Questions
+remain editable with the same revision after a failed write. Domain-backed
+decisions instead expose `deliveryPending`, advance the revision and require
+explicit redelivery that reconciles the durable result without collecting
+private input again. HTTP lifecycle errors carry machine-readable codes;
+correctable domain conflicts must not retire drafts merely because they are
+HTTP 409 responses. Terminal summaries have status
+semantics. If a form owned keyboard focus, its replacement receives focus;
+responses never pull focus away from someone who has moved to chat.
+
+To add a kind, define its typed payload, validate its creation, add its explicit
+action handler and template, then project a safe read-only history summary.
+Use `ResolveInteraction` for a new decision and `RedeliverInteraction` only for
+a committed decision awaiting delivery. Trusted kind adapters construct a safe
+`InteractionCompletion`; browser DTOs, especially secrets, never enter it.
+Questions use `RespondQuestions` and commit their answer projection only after
+a successful pipe write. Reuse the shared lifecycle and delivery module. Keep domain authorization and
+writes in the existing domain handler; agent text or markup must never grant
+access. Approvals must bind the reviewed proposal revision; connection setup
+must complete only after the server verifies the required connection and grant.
+Status displays should not block the agent. Connector approval creates an account
+connection, with no artifact grants or network approval.
+
+Interactions remain scoped to a live session. Completed question summaries are
+projected into the existing persisted conversation transcript. A server restart
+does not restore a waiting Pi RPC or automatically resume an agent. API connector interactions reference a durable, immutable proposal and reconcile
+from its saved decision. A server restart does not recreate an approved connector
+or revive a waiting action. The Pi tool retains only a safe terminal status;
+question summaries retain their existing transcript projection. See
+[agent-api-connectors.md](agent-api-connectors.md) for exact-domain trust, private
+key custody and duplicate/denial behavior.
+
 ## Questions in the chat
 
-The agent can call `ask_user` with one to four related questions. Each has a
-unique `id`, a plain-language `question`, and optionally up to six
-`options[{label, description?}]`. Setting `multiSelect: true` allows several
-suggestions to be chosen. Clicking a single choice answers it immediately.
-For questions with choices, “Something else” reveals a text field; open
-questions show the field directly. Enter or the send icon commits a written
-answer (Shift+Enter adds a line). When questions are stacked, the agent resumes
-as soon as the last answer is committed. Questions that allow multiple
-selections have a “Done” action so choosing the first item does not send an
-unfinished set. Nothing is selected in advance.
+The agent calls `ask_user` with one to four related questions. Each has a unique
+`id`, a plain-language `question`, and optionally up to six
+`options[{label, description?}]`. `multiSelect: true` permits several choices.
+No answer is preselected. Clicking a choice edits the draft; it never sends it.
+The progress label counts answered questions, and **Send answers** submits the
+whole set only when every question has an answer. Missing answers are identified
+and focused. Choices remain editable until submission.
 
-The system prompt encourages the agent to interpret the person's intended
-outcome, clarify vague details, confirm meaningful assumptions, and offer
-helpful suggestions. Questions are short and use everyday language. Option
-descriptions are reserved for differences that help someone choose. The chat
-shows the questions directly, with rounded, bordered option buttons that highlight when selected
-and no surrounding card
-or introductory copy. There is no Continue button or general comments field;
-the ordinary chat composer remains available to answer or redirect the agent.
+“Write a different answer” opens a text field; open questions display it directly.
+A single-choice custom answer replaces the selected option, and selecting an
+option replaces the custom answer. Multiple selections may include written
+details. Plain Enter writes a newline. Ctrl+Enter or Cmd+Enter submits the whole
+set, except during IME composition.
 
-![A question in the agent chat](screenshots/Exh-br5h/01-questions-desktop.png)
+**Skip questions** applies to the whole set and sends no drafted answers. If
+there is a draft, an inline confirmation offers **Keep answering** or
+**Skip questions**. Explicit skip renders “Questions skipped. No answers were
+sent.” Stop or session expiration renders “Questions closed. No answers were
+sent.” Neither grants permission or invents a choice. Completed replies render
+an “Answers sent” summary; chat redirection renders “Replied in chat.”
 
-The extension uses an abortable Pi `input` request with the private title
-`exhibit:questions:v1`. Go validates and tracks the request, then emits
-`exhibit_questions` over SSE. `agent-questions.js`, a native ES module, asks
-htmx to fetch the server-rendered `agentQuestions` partial from
-`GET /api/agent/sessions/:sessionID/questions/:requestID`. The person's reply
-is sent to the same URL with `POST`:
+Structured replies use:
 
 ```json
-{"answers":[{"id":"view","selected":["A weekly view"]},{"id":"goal","text":"Plan meals for my family"}]}
+{"revision":1,"action":"answer","answers":[{"id":"view","selected":["A weekly view"]},{"id":"goal","text":"Plan meals for my family"}]}
 ```
 
-A message from the chat composer replies to the whole request instead:
+The ordinary chat composer can redirect the entire question set:
 
 ```json
-{"message":"Actually, make a shopping list instead."}
+{"revision":1,"action":"message","message":"Actually, make a shopping list instead."}
 ```
 
-Both endpoints use the owner-scoped session lookup, and the sidecar's scoped
-artifact credential cannot answer on the person's behalf. Answers must match
-every question exactly once, in order; choices must be among that question's
-suggestions. Question and option limits count Unicode characters. A chat
-message is limited to 8,000 characters and cannot be mixed with
-structured answers or cancellation. It goes to the model as the person's own
-words, without inventing answers to unfilled questions. An already answered
-or cancelled request returns `409`. The answer
-travels back to the waiting tool through `extension_ui_response`, rather than
-starting another prompt. The composer uses the question reply endpoint while
-questions are pending; direct prompt requests still return `409`.
+Skip uses `{"revision":1,"action":"skip"}`. Replies travel to the waiting tool
+through the existing abortable Pi `extension_ui_response`, not a new prompt.
+The question-only GET/POST routes remain compatibility adapters; the panel uses
+the revision-checked interaction routes.
 
-Written replies and selected suggestions pass through the same configured
-usage-policy screen as direct prompts, including its timeout and fail-closed
-behavior. Refused text is excluded from the agent's tool result and saved
-question answers. Attached screenshots and selected elements travel separately
-as artifact data; they are not treated as instructions or screened as the
-person's words. Attachments remain in the composer if sending fails.
-Images use the same count, MIME-type and decoded-size checks as direct prompts.
-A later refusal affects only its own question; earlier answers remain intact
-in both the live chat and saved history.
-
-Question loads are tied to the active session. Closing or replacing it aborts
-outstanding fetches, ignores late failures, and prevents delayed swaps from
-restoring obsolete forms or error banners.
-
-“Skip” posts `{"cancelled":true}` and tells the agent no answer was
-given. Stop aborts the tool through Pi's signal; it does not submit answers.
-Neither is agreement or permission. A reconnect preserves unfinished drafts
-and fetches the current request state instead of reviving answered forms.
-Completed questions and answers remain in the chat and saved history. The
-runaway-turn timer pauses while waiting for a person and resumes after a reply.
-An abandoned question still expires under the ordinary session idle timeout
-(30 minutes by default), so a lost browser cannot strand a waiting process.
-Background widget-generation sessions do not register `ask_user`, since that
-action has no chat surface for answering questions.
+Written replies and selected suggestions pass through the configured usage-policy
+screen, just like direct prompts. Refused replies are removed from live and saved
+summaries. Images and selected elements remain untrusted artifact data, with the
+same validation as composer attachments; a failed send preserves them for retry.
+Questions and answers are safely projected into history, never arbitrary tool
+result markup. Background widget generation does not register `ask_user` because
+it has no person-facing chat surface.
 
 ## Artifact state (av-lvi1)
 
@@ -669,11 +705,45 @@ behaving as it does in the pinned version.
   an API-group request would carry, so this route applies the same owner
   authorization check as every other session route. Because a ticket is spent
   on connect, the conversation drives its own reconnect (mint, then reconnect,
-  with backoff) instead of relying on EventSource's automatic retry; the
-  session's bounded event backlog replays on subscribe. Events older than
-  the replay budget are no longer available. An agent
-  session's own scoped credential is
-  accepted for neither: it is not a page credential.
+  with backoff) instead of relying on EventSource's automatic retry.
+  Session creation and ticket responses include a process-specific `stream_id`.
+  The page sends this ID and its last processed SSE `id:` as `since` on
+  the ticket and stream requests. The server uses earlier retained deltas
+  to restore an open Markdown block and sends only newer transcript events.
+  A new attachment (History's live session response, or a ticket request
+  without `since` from an Activity link or a reload) receives `transcript_html` and
+  `transcript_since` from the same snapshot. Install the HTML and open the
+  stream with that value as `since` and the response's `stream_id`.
+  With full replay available, the prefix is what the process started with
+  and its cursor is zero, preserving live-only notes from replay. Once
+  replay trims the opening events, the prefix includes the most recent
+  durable settlement with a known boundary. At settlement the Pi extension
+  announces the exact byte length of its session file. The server saves only
+  that prefix and publishes its projected rows and the settlement's SSE
+  sequence together after the save succeeds. Only the latest such projection
+  is retained alongside the starting transcript, each bounded by the session
+  file limit.
+  If retention has run past the supplied cursor, the stream emits
+  `exhibit_stream_gap` before the suffix. This includes a new attachment
+  whose in-flight updates have already expired. The gap warns about missing
+  live updates and leaves the installed transcript prefix and tool rows in
+  place, so a retained tool completion can update its existing row. An
+  existing page reconnects from its own cursor without installing new
+  transcript HTML, preserving local echo.
+  A fresh attachment asks for its prefix to be confirmed: until it has applied
+  an event of its own it sends `attach=1`, and any applied event ends that
+  state. The ticket response and the stream are two requests, so the session
+  can move between them — a turn settles, and retention passes the ticket's
+  cursor. The server therefore decides the boundary when the stream is opened,
+  under the same lock that captures `oldest`: if the replay can no longer
+  bridge from `since` and a settlement has advanced past it, the stream first
+  sends `exhibit_attachment` with that settlement's rows, with `id:` set to its
+  sequence and `since` taken from it. The page swaps those rows in at the top
+  of the transcript, keeping anything it added after them, and applies no
+  event at or below the new cursor. If the settlement does not cover the whole
+  hole, the gap notice still follows it.
+  An agent session's own scoped credential is accepted by neither: it is not a
+  page credential.
 
 - `internal/agent` tracks streaming state (prompts sent mid-stream become Pi
   steering messages), keeps an event backlog for late subscribers, and reaps
@@ -700,7 +770,19 @@ behaving as it does in the pinned version.
   process is evicted and reaped before its slot is reused. Busy processes and
   other owners' processes are not evicted. If no slot can be reclaimed, the
   request returns 429 with a readable message. Widget generation counts too.
-  The artifact page's conversation closes its session on `pagehide`.
+  Sending or continuing a conversation this page owns records its
+  `saved_session` in the artifact page's address (Exh-f6ok). A fresh reload
+  attaches to the matching live session through the same ticket path as an
+  Activity link: the reloaded page watches the turn it left running, answers
+  its questions, and takes the conversation back once no turn is running, so
+  the next message goes to the same process. After the process exits, the
+  address reads as that conversation's stored transcript instead.
+  A non-persisted `pagehide` discards unused preparation and leaves a
+  recorded session to the existing turn, idle, and capacity limits; a session
+  nothing was sent into is still closed. When `pagehide.persisted` is true,
+  both an owning page and an Activity observer detach only their event
+  stream. A persisted `pageshow` requests a fresh ticket and continues from
+  the retained cursor.
 - Reading a conversation for persistence consumes at most 64 MiB plus one
   overflow byte. Files beyond that ceiling are refused even if their final
   entry is unfinished; within the ceiling, only complete lines are kept.
@@ -822,7 +904,9 @@ to `/new`, where a build starts; naming an artifact, it redirects to
 addresses are
 
 - `/artifacts/:id?modify=1&conversation=<session>` — read a saved conversation,
-- `/artifacts/:id?modify=1&live=<session>` — watch one that is running.
+- `/artifacts/:id?modify=1&live=<session>` — watch one that is running,
+- `/artifacts/:id?saved_session=<session>` — the address a page records for a
+  conversation it is sending into, so a reload takes it back (Exh-f6ok, below).
 
 Activity links to exactly those, `agent_redirect.go` translates the old
 `/agent?artifact=…&live|conversation|saved_session=…` onto them, and a

@@ -57,7 +57,8 @@ export default class extends Controller {
   async enterFromLocation() {
     const location = window.location;
     const entry = parseModifyEntry(location?.search, {
-      liveSession: this.element.dataset.modifyLiveSession || ''
+      liveSession: this.element.dataset.modifyLiveSession || '',
+      reloadSession: this.element.dataset.modifyReloadSession === 'true'
     });
     if (entry.kind === 'none') return;
     window.history?.replaceState?.(null, '', modifyEntryURL(location, entry));

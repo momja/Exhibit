@@ -57,8 +57,7 @@ func createSession(t *testing.T, m *Manager, ownerID int64) *Session {
 // An owner holds at most MaxOwnerSessions open sessions — what makes the
 // spend cap's overshoot bound finite (at most one run per open session). At
 // the limit the oldest *idle* one is evicted rather than the new one refused:
-// the chat page closes its session on pagehide, but a reload storm must not
-// lock its owner out for the idle timeout.
+// a reload storm must not lock its owner out for the idle timeout.
 func TestAnOwnerHoldsAtMostTenOpenSessions(t *testing.T) {
 	m := newLimitedManager(t)
 

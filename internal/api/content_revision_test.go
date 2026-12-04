@@ -278,7 +278,7 @@ func contentRevisionForTest(t *testing.T, r *Router, id string) string {
 // Hooks the response's reload, after the first request's store transaction and
 // storage locks have finished, to deterministically simulate another writer.
 type advanceBeforeReloadStore struct {
-	store.Store
+	Store
 	reads      int
 	beforeRead func()
 	afterRead  func()
@@ -503,7 +503,7 @@ func TestStaleContentRevisionPrecedesQuotaRefusal(t *testing.T) {
 // One-shot synchronous hooks place a competing write on either side of quota
 // processing without racing goroutines or relying on scheduler timing.
 type contentMutationHookStore struct {
-	store.Store
+	Store
 	beforeLock   func()
 	beforeCommit func()
 }

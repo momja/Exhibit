@@ -6,16 +6,24 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/agentguidance"
 	"github.com/momja/Exhibit/internal/api"
 	"github.com/momja/Exhibit/internal/inference"
 	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
 )
+
+// agentKeyReader supplies inference ledger and key access.
+type agentKeyReader interface {
+	inference.Ledger
+	GetAgentKey(context.Context, int64) (*store.AgentKey, error)
+}
 
 // newInferenceService reads the artifact inference configuration (Exh-zue3):
 //
@@ -32,7 +40,7 @@ import (
 // not boot: the session and turn caps do not bound an artifact's calls.
 //
 // Off returns a disabled service, never nil, so every caller can ask it.
-func newInferenceService(ctx context.Context, st store.Store, box *secrets.Box, platform *api.PlatformKey,
+func newInferenceService(ctx context.Context, st agentKeyReader, box *secrets.Box, platform *api.PlatformKey,
 	caps agent.SpendCaps, guardrail *agent.Guardrail, piBin, workDir string) (*inference.Service, *inference.Worker, error) {
 	enabled, err := boolEnv("INFERENCE_ENABLED")
 	if err != nil || !enabled {
@@ -105,6 +113,16 @@ func boolEnv(name string) (bool, error) {
 		return false, fmt.Errorf("%s must be true or false, got %q", name, raw)
 	}
 	return v, nil
+}
+
+// inferenceGuidanceNames is what the agent's prompt teaches: the offered
+// kinds, plus "images" when complete() can take them (Exh-v81w).
+func inferenceGuidanceNames(ctx context.Context, svc *inference.Service) []string {
+	names := inferenceKindNames(svc.InstanceKinds())
+	if slices.Contains(names, agentguidance.KindComplete) && svc.InstanceImages(ctx) {
+		names = append(names, agentguidance.Images)
+	}
+	return names
 }
 
 // inferenceKindNames spells kinds the way agent guidance takes them.

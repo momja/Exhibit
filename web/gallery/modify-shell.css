@@ -582,7 +582,7 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   display: none;
 }
 @media (max-width: 759px), (max-height: 560px) {
-  #modify-conversation fieldset:has(> details.question-other[open]) > :is(.question-options, .question-done) {
+  #modify-conversation fieldset:has(> details.question-other[open]) > :is(.question-options, .question-instruction) {
     display: none;
   }
   /* Under the same :has() as the folding, so a browser without it never

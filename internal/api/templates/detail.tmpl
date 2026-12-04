@@ -44,7 +44,7 @@
      to this owner and this artifact (Exh-xj41); data-modify-history marks the
      read-only shell an explicit conversation link opens on an instance with no
      agent. */}}
-{{if .ModifyChrome}}<div id="modify-mode" data-controller="modify-shell" data-artifact-id="{{.ID}}" data-version-seq="{{.VersionSeq}}"{{if .ModifyLiveSession}} data-modify-live-session="{{.ModifyLiveSession}}"{{end}}{{if .ModifyHistory}} data-modify-history="true"{{end}} data-intent="use" data-surface="artifact" data-run="idle" data-pen="off">{{end}}
+{{if .ModifyChrome}}<div id="modify-mode" data-controller="modify-shell" data-artifact-id="{{.ID}}" data-version-seq="{{.VersionSeq}}"{{if .ModifyLiveSession}} data-modify-live-session="{{.ModifyLiveSession}}"{{end}}{{if .ModifyReloadSession}} data-modify-reload-session="true"{{end}}{{if .ModifyHistory}} data-modify-history="true"{{end}} data-intent="use" data-surface="artifact" data-run="idle" data-pen="off">{{end}}
 {{template "appHeader" .Header}}
 <div class="panels"{{if .ModifyChrome}} id="modify-stage"{{end}}>
   {{/* No allow="clipboard-*" delegation: the frame's opaque origin matches no
@@ -329,7 +329,7 @@ let geolocationApproved = {{if .Capability.GeolocationApproved}}true{{else}}fals
 {{if .Share}}<script type="module" src="{{asset "gallery/share.js"}}"></script>{{end}}
 {{/* The question cards and the messages' Copy action live in the conversation
      now, so the modules for both load here (Exh-64uv, Exh-xj41). */}}
-{{if .ModifyChrome}}<script type="module" src="{{asset "gallery/agent-questions.js"}}"></script>
+{{if .ModifyChrome}}<script type="module" src="{{asset "gallery/agent-interactions.js"}}"></script>
 <script type="module" src="{{asset "gallery/message-actions.js"}}"></script>
 <script type="module" src="{{asset "gallery/modify-mode.js"}}"></script>{{end}}
 </body>

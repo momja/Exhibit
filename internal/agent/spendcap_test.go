@@ -162,7 +162,7 @@ func TestABudgetCrossingDoesNotInterruptTheRunInFlight(t *testing.T) {
 	s.mgr.cfg.Caps = SpendCaps{OwnerMicrosPerMonth: microsPtr(1_000_000)}
 	s.streaming = true
 
-	events, unsubscribe := s.Subscribe()
+	events, unsubscribe, _ := s.Subscribe()
 	defer unsubscribe()
 
 	seedSpend(t, db, s.OwnerID, s.ID, store.PaidByPlatform, store.UsageSourceModel, 2_000_000)
@@ -172,7 +172,7 @@ func TestABudgetCrossingDoesNotInterruptTheRunInFlight(t *testing.T) {
 	for {
 		select {
 		case raw := <-events:
-			t.Fatalf("nothing may interrupt the run in flight, got: %s", raw)
+			t.Fatalf("nothing may interrupt the run in flight, got: %s", raw.Data)
 		default:
 			goto done
 		}
@@ -195,7 +195,7 @@ func TestTheInstanceCeilingStopsARunningRun(t *testing.T) {
 	s.mgr.cfg.Caps = SpendCaps{InstanceMicrosPerMonth: microsPtr(1_000_000)}
 	s.streaming = true
 
-	events, unsubscribe := s.Subscribe()
+	events, unsubscribe, _ := s.Subscribe()
 	defer unsubscribe()
 
 	s.recordUsage(store.AgentUsage{OwnerID: s.OwnerID, SessionID: s.ID, PaidBy: store.PaidByPlatform,
@@ -205,8 +205,8 @@ func TestTheInstanceCeilingStopsARunningRun(t *testing.T) {
 	for {
 		select {
 		case raw := <-events:
-			if strings.Contains(string(raw), "exhibit_spend_cap") {
-				assert.Contains(t, string(raw), "agent runs stop until it resets")
+			if strings.Contains(string(raw.Data), "exhibit_spend_cap") {
+				assert.Contains(t, string(raw.Data), "agent runs stop until it resets")
 				assert.Error(t, s.capBeforePrompt(), "the next prompt is refused while the ceiling holds")
 				return
 			}
@@ -224,13 +224,13 @@ func TestAnUnresolvedCapCheckRefusesRatherThanAllows(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { db.Close() })
 
-	m := &Manager{st: failingSpendStore{Store: db}, cfg: Config{Caps: SpendCaps{OwnerMicrosPerMonth: microsPtr(1_000)}}}
+	m := &Manager{st: failingSpendStore{agentStore: db}, cfg: Config{Caps: SpendCaps{OwnerMicrosPerMonth: microsPtr(1_000)}}}
 	refusal := m.ProbeCaps(context.Background(), 7)
 	require.NotNil(t, refusal, "a check that cannot answer refuses")
 	assert.Equal(t, "unresolved", refusal.Which)
 }
 
-type failingSpendStore struct{ store.Store }
+type failingSpendStore struct{ agentStore }
 
 func (failingSpendStore) OwnerAgentSpend(context.Context, int64, time.Time) (store.UsageTotals, error) {
 	return store.UsageTotals{}, errors.New("database unreachable")

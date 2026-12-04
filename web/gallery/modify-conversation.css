@@ -95,9 +95,10 @@
 #modify-conversation :is(.modify-message-assistant,#history .msg.assistant) a{color:var(--color-link);text-decoration:underline;text-underline-offset:2px}
 #modify-conversation :is(.modify-message-assistant,#history .msg.assistant) hr{border:0;border-top:1px solid var(--color-border)}
 
-/* Questions are siblings of the bubbles (agent-questions.js mounts them), so
- * they need their own quiet frame here. Kept to layout and type: the choices,
- * the written answer and Skip keep the same semantics as on the agent page. */
+/* Interactions (questions, API connector approvals) are siblings of the
+ * bubbles: agent-interactions.js mounts the server-rendered agentInteraction
+ * partial, and the agent-questions controller keeps only the drafts. They need
+ * their own quiet frame here; the semantics are the shared ones. */
 #modify-conversation .agent-questions{
 	align-self:stretch;
 	margin-block:var(--space-2);
@@ -107,54 +108,70 @@
 	background:var(--color-panel);
 	overflow-wrap:anywhere;
 }
-#modify-conversation .agent-questions fieldset{border:0;min-width:0;margin:0 0 var(--space-7)}
+#modify-conversation .question-heading{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-4);font-weight:600}
+#modify-conversation .question-progress{color:var(--color-muted);font-size:var(--text-helper);font-weight:400;white-space:nowrap}
+#modify-conversation :is(.question-help,.question-instruction){color:var(--color-muted);font-size:var(--text-helper);margin:var(--space-2) 0 var(--space-6)}
+#modify-conversation .question-instruction{margin:0 0 var(--space-3)}
+#modify-conversation .agent-questions fieldset{border:0;padding:0;min-width:0;margin:0 0 var(--space-7)}
 #modify-conversation .agent-questions fieldset:last-of-type{margin-bottom:var(--space-5)}
 #modify-conversation .agent-questions legend{font-weight:600;padding:0;margin-bottom:var(--space-3);white-space:pre-wrap}
 #modify-conversation .question-options{display:grid;gap:var(--space-3)}
 #modify-conversation .question-option{
-	display:flex;align-items:center;justify-content:flex-start;width:100%;
+	display:flex;align-items:center;justify-content:flex-start;gap:var(--space-4);width:100%;
 	min-height:var(--control-height);padding:var(--space-4) var(--space-5);
 	border:1px solid var(--color-border);border-radius:var(--radius-md);
 	background:var(--color-ground);color:inherit;font:inherit;text-align:left;cursor:pointer;
 }
+#modify-conversation .question-option>i{flex-shrink:0;opacity:0}
 #modify-conversation .question-option:hover{border-color:var(--color-accent);background:var(--color-accent-tint)}
 #modify-conversation .question-option[aria-pressed="true"]{border-color:var(--color-accent);background:var(--color-accent-tint);color:var(--color-accent-tint-ink)}
+#modify-conversation .question-option[aria-pressed="true"]>i{opacity:1}
 #modify-conversation .question-option:disabled{cursor:default}
 #modify-conversation .question-option-label{display:block;white-space:pre-wrap}
 #modify-conversation .question-option-description{display:block;color:var(--color-muted);font-size:var(--text-helper);margin-top:2px;white-space:pre-wrap}
-#modify-conversation .question-other{margin-top:var(--space-2)}
-#modify-conversation .question-other summary{width:fit-content;color:var(--color-link);font-size:var(--text-helper);cursor:pointer;padding-block:3px}
+#modify-conversation .question-other{margin-top:var(--space-1)}
+#modify-conversation .question-other summary{width:fit-content;min-height:44px;display:flex;align-items:center;color:var(--color-link);font-size:var(--text-helper);cursor:pointer;padding-block:var(--space-3)}
+#modify-conversation .question-other summary:is(:hover,:focus-visible){text-decoration:underline}
 #modify-conversation .agent-questions textarea{
-	display:block;width:100%;resize:vertical;min-height:39px;max-height:160px;
+	display:block;width:100%;resize:vertical;min-height:64px;max-height:180px;
 	border:1px solid var(--color-field-border);border-radius:var(--radius-md);
-	padding:var(--space-3);font:inherit;font-size:var(--field-font-size);
+	padding:var(--space-4);font:inherit;font-size:var(--field-font-size);
 	background:var(--color-field);color:var(--color-ink);
 }
-#modify-conversation .question-write{display:flex;align-items:flex-end;gap:var(--space-3)}
-#modify-conversation .question-write textarea{flex:1;min-width:0}
-#modify-conversation .question-send{
-	width:var(--control-height);height:39px;border:0;border-radius:var(--radius-md);
-	background:transparent;color:var(--color-accent);font-size:1rem;cursor:pointer;
-}
-#modify-conversation .question-send:hover{background:var(--color-accent-tint)}
-#modify-conversation .agent-questions :is(input,textarea,button):focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
-#modify-conversation .question-status{font-size:var(--text-helper);color:var(--color-danger-ink);margin-top:var(--space-4)}
+#modify-conversation .agent-questions textarea:focus{border-color:var(--color-accent)}
+#modify-conversation .agent-questions :is(input,textarea,button,summary):focus-visible{outline:2px solid var(--brand-blue);outline-offset:3px}
+#modify-conversation :is(.agent-questions fieldset[aria-invalid="true"] legend,.question-status){color:var(--color-danger-ink)}
+#modify-conversation .question-status{font-size:var(--text-helper);margin:var(--space-4) 0}
 #modify-conversation .question-status:empty{display:none}
-#modify-conversation .question-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-7)}
-#modify-conversation .question-skip,
-#modify-conversation .question-done,
-#modify-conversation #question-retry{
+#modify-conversation .question-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-4)}
+#modify-conversation .question-submit{min-height:44px;gap:var(--space-3)}
+#modify-conversation :is(.question-skip,#interaction-retry){
 	border:0;background:transparent;color:var(--color-muted);font:inherit;
-	font-size:var(--text-helper);cursor:pointer;padding:var(--space-3) 0;min-height:44px;
+	font-size:var(--text-helper);cursor:pointer;padding:var(--space-4) var(--space-3);min-height:44px;
 }
-#modify-conversation .question-done{color:var(--color-accent)}
-#modify-conversation .question-skip:hover,
-#modify-conversation #question-retry:hover{color:var(--color-accent)}
+#modify-conversation :is(.question-skip,#interaction-retry):is(:hover,:focus-visible){color:var(--color-accent);text-decoration:underline}
+#modify-conversation .question-skip-confirmation{border-left:2px solid var(--color-border);padding:var(--space-4) 0 0 var(--space-4);margin-top:var(--space-4);font-size:var(--text-helper)}
+#modify-conversation .question-skip-confirmation[hidden]{display:none}
+#modify-conversation .question-skip-confirmation p{margin:0}
+#modify-conversation .question-chat-help{margin:var(--space-4) 0 0}
+#modify-conversation .question-completed{display:flex;align-items:center;gap:var(--space-2);color:var(--color-muted);font-size:var(--text-helper);margin-bottom:var(--space-5)}
 #modify-conversation .question-summary+.question-summary{margin-top:var(--space-6)}
 #modify-conversation .question-summary-prompt{font-weight:500;white-space:pre-wrap}
 #modify-conversation .question-summary-answer{color:var(--color-ink-soft);margin-top:var(--space-1);white-space:pre-wrap}
-#modify-conversation .question-skipped{color:var(--color-muted);font-size:var(--text-helper);margin-top:var(--space-3)}
-#modify-conversation #question-load-error{font-size:var(--text-helper);color:var(--color-danger-ink)}
+#modify-conversation .question-message{width:fit-content;margin:var(--space-4) 0 0 auto}
+#modify-conversation .question-skipped{color:var(--color-muted);font-size:var(--text-helper);margin-bottom:var(--space-4)}
+#modify-conversation #interaction-load-error{font-size:var(--text-helper);color:var(--color-danger-ink)}
+
+/* Private API approval: keep the full destination readable at phone widths. */
+#modify-conversation .connector-destination{display:grid;gap:var(--space-2);padding:var(--space-5);border:2px solid var(--color-field-border);border-radius:var(--radius-md);margin-block:var(--space-5)}
+#modify-conversation :is(.connector-destination,.connector-trust) strong{overflow-wrap:anywhere;word-break:break-word}
+#modify-conversation .connector-destination strong{font-size:1.1rem}
+#modify-conversation .connector-key{display:grid;gap:var(--space-3);font-weight:600;margin-block:var(--space-5) var(--space-3)}
+#modify-conversation .connector-key input{width:100%;min-width:0;box-sizing:border-box;min-height:44px;padding:var(--space-3);color:var(--color-ink);background:var(--color-field);border:1px solid var(--color-field-border);border-radius:var(--radius-md);font:inherit;font-size:var(--field-font-size)}
+#modify-conversation .connector-trust{display:flex;align-items:flex-start;gap:var(--space-3);padding-block:var(--space-4);cursor:pointer}
+#modify-conversation .connector-trust input{flex:0 0 auto;width:20px;height:20px;margin-top:.15rem}
+#modify-conversation .connector-trust-warning{font-weight:600}
+#modify-conversation .connector-reason{margin-block:var(--space-5)}
 
 /* The reply control is pinned below the transcript: one line of explanation
  * while it answers a question, a plain message box otherwise. */

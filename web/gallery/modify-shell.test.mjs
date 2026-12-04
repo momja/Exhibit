@@ -723,6 +723,13 @@ test('the URL entry is one decision, and a live id is only live once the server 
     ['?modify=1&live=l&conversation=c', { liveSession: 'l' }, { kind: 'live', sessionId: 'l' }],
     ['?modify=1&live=l&conversation=c&build=1', { liveSession: 'l' }, { kind: 'live', sessionId: 'l' }],
     ['?conversation=c&build=1', {}, { kind: 'conversation', sessionId: 'c' }],
+    // A page's own conversation after a reload (Exh-f6ok): taken back only when
+    // the server confirmed the process and said it is this page's address.
+    ['?saved_session=s', { liveSession: 's', reloadSession: true }, { kind: 'reload', sessionId: 's' }],
+    ['?saved_session=s', { liveSession: 's' }, { kind: 'conversation', sessionId: 's' }],
+    ['?saved_session=s', {}, { kind: 'conversation', sessionId: 's' }, 'a gone process is read as its transcript'],
+    ['?live=l&saved_session=s', { liveSession: 'l' }, { kind: 'live', sessionId: 'l' }],
+    ['?conversation=c&saved_session=s', { liveSession: 's', reloadSession: true }, { kind: 'conversation', sessionId: 'c' }],
   ];
   for (const [search, options, expected, why] of cases) {
     // JSON rather than deepEqual: the entry object is built inside the page's
@@ -740,6 +747,10 @@ test('the transient entry flags are dropped and the conversation stays bookmarka
   assert.equal(modifyEntryURL(at('?conversation=s'), {}), '/artifacts/one?conversation=s');
   assert.equal(modifyEntryURL(at('?conversation=s', '#turn-4'), {}), '/artifacts/one?conversation=s#turn-4',
     'the fragment is not the entry and survives it');
+  assert.equal(modifyEntryURL(at('?saved_session=s'), { kind: 'reload', sessionId: 's' }), '/artifacts/one?saved_session=s',
+    'a reloaded conversation keeps its address for the next reload');
+  assert.equal(modifyEntryURL(at('?saved_session=s'), { kind: 'conversation', sessionId: 's' }), '/artifacts/one?conversation=s',
+    'one whose process is gone is named as the transcript it now is');
 });
 
 // The entry dispatch: which module each address calls, in one place. The
@@ -762,7 +773,10 @@ test('each entry address calls exactly the module that owns it', async () => {
         enter: options => calls.enter.push(options),
         openConversation: options => calls.open.push(options)
       },
-      services: { composer: { id: 'composer' }, session: { attachExisting: id => { calls.attach.push(id); return Promise.resolve(attached); } } },
+      services: { composer: { id: 'composer' }, session: { attachExisting: (id, options) => {
+        calls.attach.push(options?.reloaded ? id + ' (reloaded)' : id);
+        return Promise.resolve(attached);
+      } } },
       history: { showTranscript: id => calls.transcript.push(id) },
       build: brief => { calls.build.push(brief); return Promise.resolve(); }
     };
@@ -784,6 +798,11 @@ test('each entry address calls exactly the module that owns it', async () => {
       assert.equal(JSON.stringify(s.calls.enter), JSON.stringify([{ prepare: false }]), 'watching prepares nothing');
       assert.deepEqual(s.calls.attach, ['sess-2']);
       assert.equal(JSON.stringify(s.calls.open), JSON.stringify([{ source: 'live' }]), 'a run that is there is what the surface shows');
+    } },
+    { entry: { kind: 'reload', sessionId: 'sess-3' }, expect: s => {
+      assert.equal(JSON.stringify(s.calls.enter), JSON.stringify([{ prepare: false }]));
+      assert.deepEqual(s.calls.attach, ['sess-3 (reloaded)'], 'a reload attaches as this page\'s own conversation');
+      assert.equal(JSON.stringify(s.calls.open), JSON.stringify([{ source: 'live' }]));
     } },
     { entry: { kind: 'build' }, expect: s => {
       assert.equal(JSON.stringify(s.calls.enter), JSON.stringify([{ prepare: false }]), 'the brief\'s own send claims the session');
@@ -1230,13 +1249,13 @@ function runTimers(timers) {
   for (const timer of due) timer.callback();
 }
 
-test('a question shown as its card is answered there alone', async () => {
+test('a question or approval shown as its card is answered there alone', async () => {
   const page = await loadShell();
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   const transcript = page.byId('modify-transcript');
   let card = null;
-  transcript.querySelector = (selector) => (selector.includes('[data-question-form]') ? card : null);
+  transcript.querySelector = (selector) => (selector === '[data-interaction-id][data-pending="true"] form' ? card : null);
   page.shell.setRun({ phase: 'asking', pending: true });
   assert.equal(page.root.dataset.answerIn, undefined, 'until the card is there, the reply answers');
   card = {};

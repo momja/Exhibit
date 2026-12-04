@@ -347,7 +347,7 @@ func newPermissionViewer(t *testing.T, width int64) (modalBrowser, string) {
 	app := httptest.NewServer(ro)
 	t.Cleanup(app.Close)
 	ro.cfg.AppOrigin = app.URL
-	render := httptest.NewServer(ro.RenderHandler())
+	render := httptest.NewServer(ro.RenderHandler(testRenderStore(ro)))
 	t.Cleanup(render.Close)
 	ro.cfg.RenderOrigin = render.URL
 	b := newModalBrowser(t, width)
