@@ -1009,17 +1009,17 @@ elsewhere** instead of restoring something the person did not choose.
 
 ### Watching a running conversation
 
-A `live` link observes: `POST /api/agent/sessions` answers 200 with a fresh
-ticket for a session that is already running, and the page attaches to that
-stream instead of starting one. The detail handler exposes the id as
+A `live` link attaches to an existing session. The page requests a fresh
+stream ticket with `POST /api/agent/sessions/:id/ticket`. The detail handler
+exposes the id as
 `data-modify-live-session` only after `Manager.Get(owner, id)` and an exact
 `ArtifactID()` match, so a URL alone never makes a session live. An observer
 renders the stream read-only — no prompt, no queue, no Stop — but questions are
 theirs to answer, because answering a question is not sending a prompt. Leaving,
 losing the stream or timing out deletes nothing: the run belongs to the tab that
-started it. Reconnects rebuild the transcript from the retained events, and an
-expired or unknown live id falls back to the saved transcript of the same name
-(the run has settled, and the record is what is left of it).
+started it. Reconnects resume from the stream cursor and append updates to the
+displayed transcript. An expired or unknown live id falls back to the saved
+transcript with the same id.
 
 ### Message actions
 

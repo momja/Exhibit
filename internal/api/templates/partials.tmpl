@@ -103,8 +103,8 @@
 
 {{/* versionViewer is an earlier version of an artifact, shown running in a frame
      beneath a bar that says what it is — to be looked at before deciding
-     whether to return to it, and never to keep. It is swapped into the chat's
-     preview pane from the History card and into the edit page's Versions
+     whether to return to it, and never to keep. It is swapped into Modify's
+     version dialog from the History card and into the edit page's Versions
      panel, so the two show one thing the same way. Rendered by
      GET /partials/version-viewer (versionviewer.go). Data: versionViewerData.
 
@@ -113,10 +113,8 @@
        with the data that version left behind, under a token for that version
        alone. Nothing done in it is saved — its shim does not write through and
        its response is sandboxed by its own CSP (render.ServeVersion).
-     - It carries no id="pv-frame". The chat page's bridges (state, snippet
-       picker, network prompt) listen to that element and nothing else, so a
-       version frame is not the page's artifact frame and a message it sends,
-       forged or not, is not heard. Do not give it that id.
+     - It has a separate source window from the live artifact iframe. The
+       detail page uses the live frame's window to accept state writes.
      - The bar says it is a preview and that nothing is saved, so what is
        shown is never mistaken for the artifact as it is.
 

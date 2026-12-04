@@ -683,15 +683,11 @@ performed. Nothing about the document's principal would refuse it. So:
    resync, because a snapshot is how the data *was* and a resync is the host posting
    in how it *is*. Honest: the document does not claim to save, and it says so when
    it declines to (below).
-2. **The host does not hear it.** The page's bridges listen to the element with
-   id `pv-frame` and nothing else, and the version viewer's frame is a different
-   element carrying no such id (the partial's comment and a test hold that line).
-   While a version shows there is no artifact frame, so a message its code sends
-   — including a `__avState` message forged by hand, which no shim flag can stop
-   — is not heard.
-   The edit page has no artifact bridge at all. This is structural, not a flag a
-   handler must remember to check, and it is the half that makes the claim true of
-   hostile code.
+2. **The bridges check the live frame's window.** Modify keeps the live artifact
+   frame mounted while the version viewer opens a separate iframe in its dialog.
+   The artifact page accepts state writes from the live iframe's
+   `contentWindow`. The version frame has its own window, so its state messages
+   are ignored. The edit page has no artifact state bridge.
 3. **The document has no real origin, however it is loaded.** The response carries a
    CSP `sandbox allow-scripts allow-forms` of its own. The frame is sandboxed too,
    but a version URL opened top-level would otherwise be a real-origin document on
@@ -708,10 +704,9 @@ that would have been saved" has one definition — is reported to the host as
 the page. It is drawn as the capability warning is (§1.1 — the same `.banner-warn`, the
 same collapsed Details), in the page's own chrome and never in the artifact's DOM,
 which the artifact could forge, and it says that nothing is saved until the version is
-the active one and names the way there: *Restore* on the edit page, *Roll back* in the
-chat. What the person did in the preview is discarded, not carried into the
-restore — a restore puts back exactly what the version left, which is what makes
-"what you viewed is what you get" a property rather than a hope.
+the active one. The edit page offers **Restore** and Modify History offers
+**Restore vN and continue**. A restore puts back the version's saved data.
+Changes made during preview are discarded.
 
 That is a deliberate hole in "the host does not hear it", and what makes it safe to
 make is how little the hole carries:
@@ -726,11 +721,9 @@ make is how little the hole carries:
   effect: un-hiding a fixed sentence. Nothing in the message chooses what is revealed,
   where, or what is written, so a notice the artifact forges is no worse than the
   notice appearing.
-- **Nothing about the three barriers changed.** The version frame still carries no
-  `#pv-frame`, so no state, network or picker bridge listens to it, and the CSP sandbox
-  still gives it no real origin. A forged `__avState` is still not heard. The notice
-  cannot be spent as a write because it is not shaped like one and nothing that writes
-  reads it.
+- **The notice only changes the banner.** State writes still require the
+  live frame's source window. The version response's CSP sandbox keeps it on
+  an opaque origin.
 
 It fires on the first write the view refuses *whoever caused it*: a tool that writes
 defaults at startup raises the notice as the view opens. That is accurate — it tried to
