@@ -320,6 +320,7 @@ input,select,textarea{font-size:var(--field-font-size)}
 .action-menu-panel{position:absolute;right:0;top:calc(100% + 6px);min-width:180px;z-index:40}
 .action-menu{padding:6px;background:var(--color-panel);border:1px solid var(--color-hairline-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-modal);font-size:0.8125rem;cursor:default}
 .action-menu[hidden]{display:none}
+.pip-menu > [hidden]{display:none}
 .action-menu a,.action-menu button{display:flex;width:100%;align-items:center;gap:10px;padding:7px 10px;border:0;border-radius:calc(var(--radius-lg) - 7px);background:none;color:var(--color-ink);font:inherit;text-align:left;text-decoration:none;cursor:pointer}
 .action-menu .ph{font-size:1rem;width:18px;color:var(--color-muted)}
 .action-menu a:hover,.action-menu a:focus-visible,.action-menu button:hover,.action-menu button:focus-visible{background:var(--color-accent-tint);color:var(--brand-blue);outline:none}
@@ -480,6 +481,7 @@ button.banner-action{background:none;border:0;padding:0;font:inherit;cursor:poin
 .modal-dialog .modal-error,.modal-dialog [data-permission-status]{color:var(--color-danger-hover);font-size:0.75rem;margin-top:10px}
 .modal-dialog .modal-error:empty,.modal-dialog [data-permission-status]:empty{display:none}
 .modal-dialog .modal-actions .btn{white-space:nowrap}
+.modal-dialog .modal-actions .btn[hidden]{display:none}
 
 @media(max-width:600px){
   .modal-dialog .modal-actions .btn,.modal-dialog .modal-check{min-height:44px}

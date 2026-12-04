@@ -29,7 +29,7 @@ func TestInteractionOwnsQuestionLifecycleAndRevision(t *testing.T) {
 	assert.ErrorIs(t, s.RespondQuestions(context.Background(), interaction.ID, QuestionAction{Revision: 1, Action: "skip"}), ErrInteractionExpired)
 	assert.Equal(t, 1, strings.Count(input.String(), "\n"))
 	var event map[string]any
-	require.NoError(t, json.Unmarshal(s.backlog[len(s.backlog)-1], &event))
+	require.NoError(t, json.Unmarshal(s.backlog[len(s.backlog)-1].Data, &event))
 	assert.Equal(t, "exhibit_interaction", event["type"])
 	assert.Equal(t, "cancelled", event["state"])
 	assert.Equal(t, float64(2), event["revision"])

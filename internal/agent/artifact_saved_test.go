@@ -32,7 +32,7 @@ func newDetachedSession(t *testing.T, artifactID string) *Session {
 // broadcast in response.
 func feed(t *testing.T, s *Session, line string) []map[string]any {
 	t.Helper()
-	events, unsubscribe := s.Subscribe()
+	events, unsubscribe, _ := s.Subscribe()
 	defer unsubscribe()
 
 	s.handleLine([]byte(line))
@@ -46,7 +46,7 @@ func feed(t *testing.T, s *Session, line string) []map[string]any {
 		select {
 		case raw := <-events:
 			var ev map[string]any
-			require.NoError(t, json.Unmarshal(raw, &ev))
+			require.NoError(t, json.Unmarshal(raw.Data, &ev))
 			out = append(out, ev)
 		case <-time.After(time.Second):
 			t.Fatal("published events did not arrive")

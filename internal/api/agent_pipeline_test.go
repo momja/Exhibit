@@ -470,7 +470,7 @@ func TestAgentSaveEventCarriesTheSessionsArtifact(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &session))
 	t.Cleanup(func() { r.cfg.Agent.Close(defaultOwnerID, session.ID) })
 
-	events, unsubscribe := r.cfg.Agent.Get(defaultOwnerID, session.ID).Subscribe()
+	events, unsubscribe, _ := r.cfg.Agent.Get(defaultOwnerID, session.ID).Subscribe()
 	defer unsubscribe()
 
 	w = doJSON(t, r, "POST", "/api/agent/sessions/"+session.ID+"/prompt",
@@ -486,7 +486,7 @@ func TestAgentSaveEventCarriesTheSessionsArtifact(t *testing.T) {
 				ArtifactID string `json:"artifactId"`
 				Action     string `json:"action"`
 			}
-			if json.Unmarshal(raw, &ev) != nil || ev.Type != "exhibit_artifact_saved" {
+			if json.Unmarshal(raw.Data, &ev) != nil || ev.Type != "exhibit_artifact_saved" {
 				continue
 			}
 			assert.Equal(t, id, ev.ArtifactID)

@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadPageScript, recordingApi, nativeDialog, permissionDialog } from "./testdom.mjs";
+import { loadPageScript, recordingApi, nativeDialog, permissionDialog, fakeEventSource } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, "../../internal/api/assets/gallery");
@@ -22,7 +22,7 @@ async function loadAgent({ artifact = null } = {}) {
   const api = recordingApi([]);
   const page = loadPageScript(AGENT_JS, {
     TOKEN: "", READ_ONLY: false, BYOK: true, artifact,
-    apiFetch: api.apiFetch, apiEventSource: () => ({ close() {} }),
+    apiFetch: api.apiFetch, apiEventSource: () => fakeEventSource(),
     EventSource: function () { return { close() {} }; },
     CustomEvent: class { constructor(t, o) { this.type = t; Object.assign(this, o); } },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
@@ -72,7 +72,10 @@ test("the button appears once the agent has made an artifact", async () => {
 // --- Continuing a conversation (av-b4yh) --------------------------------------
 
 const json = (status, body) => ({ ok: status < 400, status, json: async () => body });
-const STARTED = json(201, { id: "conv-1", sse_ticket: "t1" });
+const STARTED = json(201, {
+  id: "conv-1", sse_ticket: "t1",
+  transcript_html: '<div class="msg user">make it purple</div>',
+});
 const posts = (api, needle) => api.calls.filter((c) => c.method === "POST" && c.path.includes(needle));
 
 const KEY_STATUS = json(200, { configured: true, provider: "exhibit-mock", model: "exhibit-mock-1" });
@@ -84,12 +87,13 @@ async function boot(responses) {
   const api = recordingApi([KEY_STATUS, ...responses]);
   const page = loadPageScript(AGENT_JS, {
     TOKEN: "", READ_ONLY: false, BYOK: true, artifact: { id: "art-1", title: "Counter" },
-    apiFetch: api.apiFetch, apiEventSource: () => ({ close() {} }),
+    apiFetch: api.apiFetch, apiEventSource: () => fakeEventSource(),
     EventSource: function () { return { close() {} }; },
     CustomEvent: class { constructor(t, o) { this.type = t; Object.assign(this, o); } },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     alert: () => {}, confirm: () => true
   }, { "net-modal": { hidden: true }, "key-modal": { hidden: true } });
+  page.window.location.href = "https://exhibit.test/agent?artifact=art-1";
   nativeDialog(page, page.byId('key-modal'));
   permissionDialog(page, 'net-modal');
   const bindings = await page.loadModule(path.join(ASSETS, 'agent.js'),

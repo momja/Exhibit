@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
@@ -47,12 +48,12 @@ func TestAPIProposalScope(t *testing.T) {
 	assert.Empty(t, connections)
 }
 
-func askMockAPIConnector(t *testing.T, h *piHarness) (session, artifact, requestID string, events <-chan []byte, unsubscribe func()) {
+func askMockAPIConnector(t *testing.T, h *piHarness) (session, artifact, requestID string, events <-chan agent.StreamEvent, unsubscribe func()) {
 	t.Helper()
 	enableAPIProposals(h.router)
 	artifact = createArtifact(t, h.router, map[string]any{"title": "Weather", "body": counterBody})
 	session = startSessionFor(t, h.router, artifact)
-	events, unsubscribe = h.router.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
+	events, unsubscribe, _ = h.router.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
 	w := doJSON(t, h.router, http.MethodPost, "/api/agent/sessions/"+session+"/prompt", map[string]string{"message": "mock-propose-api-connector"})
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	seen := awaitEvent(t, events, func(line string) bool { return strings.Contains(line, `"exhibit_interaction"`) }, "API proposal")
@@ -123,12 +124,12 @@ func TestAPIConnectorPrivateApprovalRoundTrip(t *testing.T) {
 			assert.NotContains(t, w.Body.String(), secret)
 			assert.NotContains(t, w.Body.String(), `type="password"`)
 			s := h.router.cfg.Agent.Get(defaultOwnerID, session)
-			replay, cancelReplay := s.Subscribe()
+			replay, cancelReplay, _ := s.Subscribe()
 			defer cancelReplay()
 			for {
 				select {
 				case line := <-replay:
-					assert.NotContains(t, string(line), secret)
+					assert.NotContains(t, string(line.Data), secret)
 				default:
 					goto drained
 				}

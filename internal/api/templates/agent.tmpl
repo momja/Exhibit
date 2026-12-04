@@ -4,11 +4,9 @@
      bound to that artifact. Streaming arrives over SSE from the session's Pi
      sidecar.
 
-     The chat is always a new conversation: no session exists until the first
-     message, and that message starts one — however many conversations the
-     artifact has kept. An earlier one is continued only from the History pane
-     (agentResume), by choosing it; nothing on this page resumes one on its own,
-     and a redesign of it must not. */}}
+     A plain visit starts a new conversation on the first message. History
+     continues a stored conversation only when the viewer chooses it. Activity
+     links and reloads with saved_session can attach to an existing process. */}}
 {{define "agent"}}<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -35,7 +33,7 @@
   </div>
 </div>
 <div class="layout" id="agent-layout">
-  <div class="chat{{if .Conversation}} history-open{{end}}" id="pane-chat" role="region" aria-label="Chat" tabindex="-1" data-agent-live-session="{{.LiveSession}}"{{if .Conversation}} data-agent-conversation="true"{{end}}>
+  <div class="chat{{if .Conversation}} history-open{{end}}" id="pane-chat" role="region" aria-label="Chat" tabindex="-1" data-agent-live-session="{{.LiveSession}}"{{if .ReloadSession}} data-agent-reload-session="true"{{end}}{{if .Conversation}} data-agent-conversation="true"{{end}}>
     {{/* The chat's own controls. History lists the conversations kept with this
          artifact (av-y7td) in a pane that takes the place of the messages and
          the composer while it is open — a conversation you are only reading
@@ -48,7 +46,7 @@
               hx-target="#history" hx-swap="innerHTML" onclick="openHistory()"><i class="ph ph-clock-counter-clockwise"></i> History</button>
     </div>
     <template id="agent-message-template">{{template "agentMessage" ""}}</template>
-    <div id="messages"></div>
+    <div id="messages">{{if .ConversationStatus}}<div class="msg sys" id="conversation-status" role="status">{{.ConversationStatus}}</div>{{end}}</div>
     <div id="history">{{if .Conversation}}{{template "agentTranscript" .Conversation}}{{end}}</div>
     <div class="composer">
       <div class="composer-notices">
@@ -63,7 +61,7 @@
       <button type="button" class="pv-nudge" id="pv-nudge" hidden onclick="showPane('preview')"><i class="ph ph-check-circle"></i> View updated preview</button>
       <div id="snippet-chips"></div>
       <div class="compose-row">
-        <textarea id="input" rows="1" aria-label="Message the agent" placeholder="Describe what you want to build or change…"></textarea>
+        <textarea id="input" rows="1" aria-label="Message the agent" placeholder="Describe what you want to build or change…" disabled></textarea>
         <button type="button" class="btn" id="send-btn" onclick="send()" aria-label="Send message" title="Send message" disabled><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
         <button type="button" class="btn btn-stop" id="stop-btn" onclick="stopAgent()" aria-label="Stop agent" title="Stop agent" style="display:none"><i class="ph ph-stop" aria-hidden="true"></i></button>
       </div>
@@ -242,9 +240,11 @@ let artifact = {{.ArtifactJSON}};   // {id,title} when editing, else null
   <p class="history-meta">{{template "conversationMeta" .}}</p>
 </div>
 <div class="history-messages" id="history-messages">
-  {{range .Messages}}{{if eq .Role "questions"}}{{template "agentQuestionHistory" .Questions}}{{else if eq .Role "tool"}}<div class="tool-chip {{if .Failed}}fail{{else}}done{{end}}"><i class="ph {{if .Failed}}ph-x-circle{{else}}ph-check-circle{{end}}"></i> {{.Text}}</div>{{else if eq .Role "assistant"}}{{template "agentMessage" .Text}}{{else}}<div class="msg {{.Role}}">{{.Text}}{{if .Images}}<span class="history-images">{{.Images}} image{{if ne .Images 1}}s{{end}} attached</span>{{end}}</div>{{end}}{{else}}<p class="history-empty">No messages in this conversation.</p>{{end}}
+  {{if .Messages}}{{template "agentTranscriptRows" .Messages}}{{else}}<p class="history-empty">No messages in this conversation.</p>{{end}}
 </div>
 {{template "agentResume" .}}{{end}}
+
+{{define "agentTranscriptRows"}}{{range .}}{{if eq .Role "questions"}}{{template "agentQuestionHistory" .Questions}}{{else if eq .Role "tool"}}<div class="tool-chip {{if .Failed}}fail{{else}}done{{end}}"><i class="ph {{if .Failed}}ph-x-circle{{else}}ph-check-circle{{end}}"></i> {{.Text}}</div>{{else if eq .Role "assistant"}}{{template "agentMessage" .Text}}{{else}}<div class="msg {{.Role}}">{{.Text}}{{if .Images}}<span class="history-images">{{.Images}} image{{if ne .Images 1}}s{{end}} attached</span>{{end}}</div>{{end}}{{end}}{{end}}
 
 {{/* agentResume is how a stored conversation is continued — and the one place a
      person decides what happens to the artifact when they do (av-b4yh).

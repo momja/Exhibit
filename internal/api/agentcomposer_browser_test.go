@@ -2,19 +2,197 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
 	"github.com/stretchr/testify/require"
 )
+
+func TestAgentComposerEnterBrowser(t *testing.T) {
+	router := newTestRouter(t)
+	enablePlatformMode(router)
+	router.cfg.Agent = &agent.Manager{}
+	handler, _ := agentBrowserStream(router, "composer")
+	prompts := make(chan string, 4)
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/agent/sessions/composer/prompt" {
+			var body struct{ Message string }
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			prompts <- body.Message
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() {
+		app.CloseClientConnections()
+		app.Close()
+	})
+
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	ctx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, timeout := context.WithTimeout(ctx, 15*time.Second)
+	defer timeout()
+
+	run := func(actions ...chromedp.Action[chromedp.Void]) {
+		t.Helper()
+		require.NoError(t, chromedp.Do(ctx, actions...))
+	}
+	check := func(expression string) {
+		t.Helper()
+		ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](expression))
+		require.NoError(t, err)
+		require.True(t, ok, expression)
+	}
+
+	input := chromedp.CSS("#input")
+	run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/agent"),
+		chromedp.Poll[chromedp.Void](`typeof window.send === 'function'`),
+		chromedp.SendKeys(input, "Please update the timer"))
+
+	for _, composition := range []string{"isComposing: true", "keyCode: 229"} {
+		// A synthetic keydown does not insert text. Its return value reports
+		// whether the page canceled the keyboard's default action.
+		check(`document.querySelector('#input').dispatchEvent(new KeyboardEvent('keydown', {
+			key: 'Enter', bubbles: true, cancelable: true, ` + composition + `
+		}))`)
+		check(`document.querySelector('#input').value === 'Please update the timer' &&
+			document.querySelector('.msg.user') === null`)
+	}
+
+	run(chromedp.KeyEvent(kb.Enter, chromedp.KeyModifiers(chromedp.ModifierShift)),
+		chromedp.KeyEvent("Add a reset button"))
+	check(`document.querySelector('#input').value === 'Please update the timer\nAdd a reset button' &&
+		document.querySelector('.msg.user') === null`)
+	run(chromedp.KeyEvent(kb.Enter))
+	select {
+	case message := <-prompts:
+		require.Equal(t, "Please update the timer\nAdd a reset button", message)
+	case <-ctx.Done():
+		t.Fatal("normal Enter did not submit a prompt")
+	}
+	check(`document.querySelector('#input').value === '' &&
+		document.querySelectorAll('.msg.user').length === 1 &&
+		document.querySelector('.msg.user').textContent === 'Please update the timer\nAdd a reset button'`)
+}
+
+func TestAgentComposerReadinessBrowser(t *testing.T) {
+	for _, mode := range []string{"byok-configured", "byok-pending-brief", "platform"} {
+		t.Run(mode, func(t *testing.T) {
+			ro := newTestRouter(t)
+			ro.cfg.Agent = &agent.Manager{}
+			if mode == "platform" {
+				enablePlatformMode(ro)
+			}
+			if mode == "byok-configured" {
+				require.Equal(t, http.StatusOK, doJSON(t, ro, "PUT", "/api/agent/key", map[string]string{
+					"provider": "anthropic", "api_key": "fixture-key",
+				}).Code)
+			}
+			handler, _ := agentBrowserStream(ro, "readiness")
+			keyReady := make(chan struct{})
+			var keyReads, starts, prompts atomic.Int64
+			promptText := make(chan string, 1)
+			app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/agent/key":
+					keyReads.Add(1)
+					select {
+					case <-keyReady:
+					case <-r.Context().Done():
+						return
+					}
+				case "POST /api/agent/sessions":
+					starts.Add(1)
+				case "POST /api/agent/sessions/readiness/prompt":
+					if prompts.Add(1) == 1 {
+						var request struct{ Message string }
+						_ = json.NewDecoder(r.Body).Decode(&request)
+						promptText <- request.Message
+					}
+				}
+				handler.ServeHTTP(w, r)
+			}))
+			defer func() {
+				app.CloseClientConnections()
+				app.Close()
+			}()
+			width := int64(390)
+			if mode == "platform" {
+				width = 1280
+			}
+			b := newModalBrowser(t, width)
+			if mode == "byok-pending-brief" {
+				b.run(chromedp.Navigate(app.URL + "/new"))
+				b.eval(`sessionStorage.setItem('exhibit:agent-brief', JSON.stringify({title: 'Reading list'}))`)
+			}
+			b.run(chromedp.Navigate(app.URL + "/agent"))
+			b.wait(`typeof window.send === 'function'`)
+			draft := "Build a reading list"
+			if mode != "platform" {
+				b.run(chromedp.Click(chromedp.CSS("#input")), chromedp.KeyEvent(draft),
+					chromedp.KeyEvent(kb.Enter), chromedp.Click(chromedp.CSS("#send-btn")))
+				b.check(`!document.getElementById('key-modal').open`)
+				b.check(`document.getElementById('input').disabled && document.getElementById('send-btn').disabled`)
+				require.Zero(t, starts.Load())
+				require.Zero(t, prompts.Load())
+				if mode == "byok-configured" {
+					b.capture("Exh-e2ze/waiting-for-key-status", width)
+				}
+			}
+			close(keyReady)
+			b.wait(`!document.getElementById('input').disabled`)
+			if mode == "byok-pending-brief" {
+				b.wait(`document.getElementById('key-modal').open`)
+				draft = "Build a self-contained tool.\n\nTitle: Reading list"
+				b.check(fmt.Sprintf(`document.getElementById('input').value === %q`, draft))
+				require.Zero(t, prompts.Load())
+				b.run(chromedp.Click(chromedp.CSS("#key-cancel")))
+				b.wait(`!document.getElementById('key-modal').open`)
+				b.check(fmt.Sprintf(`document.getElementById('input').value === %q`, draft))
+				require.Zero(t, prompts.Load())
+				b.run(chromedp.Click(chromedp.CSS("#key-btn")), chromedp.SendKeys(chromedp.CSS("#key-secret"), "fixture-key"),
+					chromedp.Click(chromedp.CSS("#key-save")))
+			} else {
+				b.run(chromedp.SendKeys(chromedp.CSS("#input"), draft))
+				b.check(`!document.getElementById('send-btn').disabled && !document.getElementById('key-modal')?.open`)
+				// Click and Enter in the same turn, while session startup is pending.
+				b.eval(`document.getElementById('send-btn').click()
+					document.getElementById('input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'}))`)
+			}
+			select {
+			case message := <-promptText:
+				require.Equal(t, draft, message)
+			case <-time.After(5 * time.Second):
+				t.Fatal("the composer did not POST its prompt")
+			}
+			b.check(`document.querySelectorAll('#messages .msg.user').length === 1 &&
+				document.getElementById('input').value === '' && !document.getElementById('key-modal')?.open`)
+			require.EqualValues(t, 1, starts.Load())
+			require.EqualValues(t, 1, prompts.Load())
+			if mode == "platform" {
+				require.Zero(t, keyReads.Load())
+			}
+			b.capture("Exh-e2ze/"+mode+"-sent", width)
+		})
+	}
+}
 
 // Exercise the actual composer while a controllable session stream displays
 // Stop. Its empty placeholder must fit one line without changing how messages
@@ -116,7 +294,7 @@ func TestAgentComposerBrowser(t *testing.T) {
 			chromedp.SendKeys(chromedp.CSS(`#input`), "A message long enough to wrap over several lines inside the narrow chat pane"))
 		check(`document.querySelector('#input').getBoundingClientRect().height > window.emptyComposerHeight`)
 		check(`document.querySelector('#input').scrollWidth <= document.querySelector('#input').clientWidth + 1`)
-		run(chromedp.KeyEvent(kb.End), chromedp.KeyEvent(kb.Shift+kb.Enter))
+		run(chromedp.KeyEvent(kb.End), chromedp.KeyEvent(kb.Enter, chromedp.KeyModifiers(chromedp.ModifierShift)))
 		check(`document.querySelector('#input').value.endsWith('\n')`)
 		run(chromedp.Evaluate[chromedp.Void](`document.querySelector('#input').value=''; document.querySelector('#input').dispatchEvent(new Event('input',{bubbles:true}))`))
 		events <- []byte(`{"type":"exhibit_interaction","requestId":"composer-question","kind":"questions","revision":1,"pending":true}`)

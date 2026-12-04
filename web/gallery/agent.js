@@ -27,14 +27,20 @@ const MODEL_SUGGESTIONS = {
 
 const chatEl = document.getElementById('pane-chat');
 let sessionId = null;
-// An Activity link observes a session owned by another open agent panel.
-// Closing this observer must not terminate that panel's running work.
+// Attachments receive user messages from the stream instead of echoing them.
 let observingSession = false;
 let observedSessionId = chatEl.dataset?.agentLiveSession || null;
+// A reload attaches like Activity, but can explicitly reset the session this
+// conversation was using.
+let savedSessionId = chatEl.dataset?.agentReloadSession ? observedSessionId : null;
 let eventSource = null;
+let streamId = null;
+let lastSequence = 0;
+let attachmentRows = null;  // installed transcript prefix until the stream confirms it
 let streaming = false;
 const pendingQuestions = new Set();
 let sendingQuestionMessage = false;
+let keyStatusReady = false;
 let keyConfigured = false;
 let configuredProvider = null;   // provider the stored key currently belongs to, or null
 let configuredThinkingLevel = ''; // empty follows the server baseline
@@ -107,6 +113,7 @@ async function refreshKeyStatus() {
     return true;
   }
   const r = await apiFetch('/api/agent/key');
+  if (!r.ok) throw new Error('Could not read the agent API key status.');
   const d = await r.json();
   keyConfigured = !!d.configured;
   configuredProvider = keyConfigured ? d.provider : null;
@@ -277,14 +284,17 @@ let lifecycle = 0;
 let switchingConversation = null;
 let sending = null;
 let leaving = false;
+let streamSuspended = false;
 const preparation = createSessionPreparation({
   async start() {
     if (observedSessionId) {
       const id = observedSessionId;
       const response = await apiFetch('/api/agent/sessions/' + encodeURIComponent(id) + '/ticket', {method: 'POST'});
-      if (!response.ok) throw new Error('Could not connect to this agent. Try again, or return to Activity and refresh.');
+      if (!response.ok) throw new Error(id === savedSessionId
+        ? 'Could not reconnect to this conversation. Reload to check for its saved transcript.'
+        : 'Could not connect to this agent. Try again, or return to Activity and refresh.');
       const data = await response.json();
-      return {id, sse_ticket: data.sse_ticket, observed: true};
+      return {...data, id, observed: true};
     }
     const body = artifact ? {artifact_id: artifact.id} : {};
     const r = await apiFetch('/api/agent/sessions', {method: 'POST', body: JSON.stringify(body)});
@@ -314,28 +324,79 @@ function invalidatePreparation() {
   preparation.discard();
   if (switchingConversation) cancelHistoryContinuation(switchingConversation);
 }
-function setSession(id) {
-  if (id === sessionId) return;
+function setSession(id, nextStreamId = null, transcriptSince = 0) {
+  if (id === sessionId && nextStreamId === streamId) return;
   const previousSessionId = sessionId;
   sessionId = id;
+  streamId = nextStreamId;
+  lastSequence = transcriptSince;
+  attachmentRows = null;
+  clearStreamRows();
   pendingQuestions.clear();
   document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed', {detail: {sessionId: id, previousSessionId}}));
   updateComposer();
 }
 
+function ownsSession() {
+  return sessionId && (!observingSession || sessionId === savedSessionId);
+}
+
+function rememberSession(id) {
+  savedSessionId = id;
+  const url = new URL(window.location.href);
+  if (id) {
+    if (artifact) url.searchParams.set('artifact', artifact.id);
+    url.searchParams.delete('live');
+    url.searchParams.delete('conversation');
+    url.searchParams.set('saved_session', id);
+  } else {
+    url.searchParams.delete('saved_session');
+  }
+  if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+}
+
 function resetSession({keepObservedSession = false} = {}) {
   invalidatePreparation();
   closeEvents();
-  if (sessionId && !observingSession) { apiFetch('/api/agent/sessions/' + sessionId, {method:'DELETE', keepalive: leaving}).catch(()=>{}); }
+  const owned = ownsSession() ? sessionId : savedSessionId;
+  if (owned) apiFetch('/api/agent/sessions/' + encodeURIComponent(owned), {method: 'DELETE', keepalive: leaving}).catch(() => {});
+  if (savedSessionId) {
+    rememberSession(null);
+    document.getElementById('conversation-status')?.remove();
+  }
   if (!keepObservedSession) observedSessionId = null;
   observingSession = false;
   setSession(null);
   setStreaming(false);
 }
-window.addEventListener('pagehide', () => { leaving = true; resetSession({keepObservedSession: true}); });
+window.addEventListener('pagehide', (event) => {
+  if (event.persisted) {
+    // The same document can return with its transcript and open turn. Keep
+    // the session and cursor so replay can continue updating those rows.
+    streamSuspended = true;
+    closeEvents();
+    return;
+  }
+  leaving = true;
+  if (savedSessionId) {
+    // A non-persisted pagehide also fires on reload. Leave a recoverable
+    // session to the server's existing turn, idle, and capacity limits.
+    invalidatePreparation();
+    closeEvents();
+  } else {
+    resetSession({keepObservedSession: true});
+  }
+});
 window.addEventListener('pageshow', (event) => {
   leaving = false;
-  if (event.persisted && observedSessionId) return ensureSession();
+  streamSuspended = false;
+  if (!event.persisted) return;
+  if (sessionId) {
+    eventsRetryMs = EVENTS_RETRY_MS;
+    reconnectEvents();
+  } else if (observedSessionId) {
+    return ensureSession();
+  }
 });
 
 async function ensureSession() {
@@ -349,12 +410,16 @@ async function ensureSession() {
     // Boot and Send may both be waiting for the same Activity connection.
     if (sessionId === d.id) return true;
     observingSession = !!d.observed;
-    setSession(d.id);
+    setSession(d.id, d.stream_id, d.transcript_since);
+    if (observingSession) installAttachmentTranscript(d.transcript_html);
+    if (d.id === savedSessionId) rememberSession(d.id);
     connectEvents(d.sse_ticket);
     return true;
   } catch (error) {
     if (current !== lifecycle) return false;
-    addMsg('err', error.message);
+    const status = savedSessionId && document.getElementById('conversation-status');
+    if (status) status.textContent = error.message;
+    else addMsg('err', error.message);
     if (error.status === 412) openKeyModal();
     return false;
   }
@@ -367,8 +432,8 @@ async function ensureSession() {
 //
 // Because a ticket is spent on connect, EventSource's own automatic retry
 // cannot reconnect us: it would replay a URL whose ticket is already gone. So
-// we drive reconnection ourselves, minting a ticket per attempt. The session's
-// backlog replay makes that lossless.
+// we drive reconnection ourselves, minting a ticket per attempt. The session
+// replays the events it still retains.
 const EVENTS_RETRY_MS = 1000;
 const EVENTS_RETRY_MAX_MS = 15000;
 const TICKET_REFRESH_TIMEOUT_MS = 10000;
@@ -382,33 +447,79 @@ function closeEvents() {
   if (eventSource) { eventSource.close(); eventSource = null; }
 }
 
+function installAttachmentTranscript(html) {
+  messagesEl.innerHTML = html || '';
+  attachmentRows = [...messagesEl.children];
+}
+
+// The server's attachment transcript supersedes the prefix the ticket carried:
+// a turn settled, and retention moved past that cursor, between the ticket and
+// this stream. Swap in the authoritative rows at the top and keep what the page
+// put after them — local echo, a restore note — because those never came from
+// the transcript.
+function replaceAttachmentTranscript(html) {
+  for (const row of attachmentRows) row.remove();
+  window.htmx.swap({sourceElement: messagesEl, target: messagesEl,
+    text: html, swap: 'afterbegin settle:0'});
+}
+
+function streamQuery() {
+  const query = new URLSearchParams({since: String(lastSequence)});
+  if (streamId) query.set('stream_id', streamId);
+  if (attachmentRows !== null) query.set('attach', '1');
+  return '?' + query;
+}
+
 function connectEvents(ticket) {
-  if (observingSession) {
-    // Each subscription replays the backlog. Rebuild the observed transcript
-    // from that stream, including after a cached page or lost connection returns.
-    messagesEl.replaceChildren();
-    curAssistantEl = null;
-    thinkingEl = null;
-    toolChips = {};
-    setStreaming(false);
-  }
+  if (streamSuspended) return;
   const watching = sessionId;
   const source = apiEventSource(
-    '/api/agent/sessions/' + encodeURIComponent(watching) + '/events', ticket);
+    '/api/agent/sessions/' + encodeURIComponent(watching) + '/events' + streamQuery(), ticket);
   eventSource = source;
   const current = () => eventSource === source && sessionId === watching;
   source.onopen = () => { if (current()) eventsRetryMs = EVENTS_RETRY_MS; };
-  source.onmessage = (e) => {
+  const receive = (e) => {
     if (!current()) return;
+    const attachment = e.type === 'exhibit_attachment';
     let ev;
     try { ev = JSON.parse(e.data); } catch { return; }
+    const attempt = switchingConversation;
+    if (attempt?.installing && attempt.candidateId === watching && ev.type !== 'exhibit_session_closed') {
+      // A rollback may still fail. Leave the previous transcript intact and
+      // replay these events after the baseline is installed on success —
+      // including a replacement prefix, which the reconnect asks for again.
+      attempt.needsReplay = true;
+      return;
+    }
+    // Once an event has been applied the prefix is confirmed; a later stream
+    // cannot replace rows that the page may have built on.
+    if (attachment && attachmentRows === null) return;
+    if (ev.type === 'exhibit_message') {
+      // Coalesced Markdown snapshots inherit the preceding SSE id. They
+      // update an open block without advancing the retained event cursor.
+      if (curAssistantEl) handleAgentEvent(ev);
+      return;
+    }
+    const sequence = Number(e.lastEventId);
+    if (sequence > 0) {
+      if (sequence <= lastSequence) return;
+      lastSequence = sequence;
+    }
+    if (attachment) {
+      replaceAttachmentTranscript(ev);
+      attachmentRows = null;
+      return;
+    }
+    if (sequence > 0) attachmentRows = null;
     handleAgentEvent(ev);
   };
+  source.onmessage = receive;
+  if (attachmentRows !== null) source.addEventListener('exhibit_attachment', receive);
   source.onerror = () => { if (current()) reconnectEvents(); };
 }
 
 function reconnectEvents() {
-  if (!sessionId || eventsRetryTimer) return;
+  if (streamSuspended || !sessionId || eventsRetryTimer) return;
   closeEvents();
   const wait = eventsRetryMs;
   eventsRetryMs = Math.min(eventsRetryMs * 2, EVENTS_RETRY_MAX_MS);
@@ -419,23 +530,22 @@ function reconnectEvents() {
     const controller = new AbortController();
     ticketRefreshController = controller;
     const timeout = setTimeout(() => controller.abort(), TICKET_REFRESH_TIMEOUT_MS);
-    let r = null;
+    let response, ticket;
     try {
-      r = await apiFetch('/api/agent/sessions/' + encodeURIComponent(watching) + '/ticket',
-        {method:'POST', signal: controller.signal});
-    } catch { /* offline, timed out, or aborted — fall through to another retry */ }
+      response = await apiFetch('/api/agent/sessions/' + encodeURIComponent(watching) + '/ticket' + streamQuery(),
+        {method: 'POST', signal: controller.signal});
+      if (response.ok) ticket = (await response.json()).sse_ticket;
+    } catch { /* offline or timed out, retry below */ }
     clearTimeout(timeout);
-    if (ticketRefreshController === controller) ticketRefreshController = null;
-    if (sessionId !== watching) return;   // session was reset while we waited
-    if (!r || !r.ok) {
-      // 404 means the session is gone (closed or reaped): stop retrying.
-      if (r && r.status === 404) { handleAgentEvent({type: 'exhibit_session_closed'}); return; }
+    if (ticketRefreshController !== controller) return;
+    ticketRefreshController = null;
+    if (response?.status === 404) {
+      handleAgentEvent({type: 'exhibit_session_closed'});
+    } else if (ticket) {
+      connectEvents(ticket);
+    } else {
       reconnectEvents();
-      return;
     }
-    const d = await r.json().catch(() => ({}));
-    if (d.sse_ticket) connectEvents(d.sse_ticket);
-    else reconnectEvents();
   }, wait);
 }
 
@@ -443,6 +553,12 @@ function reconnectEvents() {
 let curAssistantEl = null;   // bubble receiving text deltas
 let thinkingEl = null;
 let toolChips = {};          // toolCallId -> chip element
+
+function clearStreamRows() {
+  curAssistantEl = null;
+  removeThinking();
+  toolChips = {};
+}
 
 function handleAgentEvent(ev) {
   document.dispatchEvent(new CustomEvent('exhibit:agent-event', {detail: {event: ev, sessionId}}));
@@ -460,6 +576,14 @@ function handleAgentEvent(ev) {
     messagesEl.scrollTop = messagesEl.scrollHeight;
   }
   switch (ev.type) {
+    case 'exhibit_stream_gap':
+      // The incomplete block may reappear as a full text_end in the suffix.
+      curAssistantEl?.closest('[data-agent-message]')?.remove();
+      curAssistantEl = null;
+      removeThinking();
+      // A retained tool_execution_end can still complete a chip on screen.
+      addMsg('sys', 'Some earlier live updates are no longer available.');
+      break;
     case 'message_end':
       if (observingSession && ev.message?.role === 'user') {
         const content = ev.message.content;
@@ -550,14 +674,7 @@ function handleAgentEvent(ev) {
       // fires once create_artifact/write_artifact has landed, which makes it
       // the trigger for re-rendering the preview pane.
       artifact = {id: ev.artifactId, title: ev.title || 'Artifact'};
-      if (ev.action === 'created' && sessionId && !observingSession) {
-        // Bind the current history entry without touching the live session.
-        // On reload the server can show whatever it has saved of this chat.
-        const url = new URL(window.location.href);
-        url.searchParams.set('artifact', artifact.id);
-        url.searchParams.set('saved_session', sessionId);
-        window.history.replaceState(window.history.state, '', url);
-      }
+      if (ev.action === 'created' && ownsSession()) rememberSession(sessionId);
       refreshPreview();
       nudgePreview();
       let note = ev.action === 'created' ? 'Artifact created.' : 'Artifact updated.';
@@ -684,7 +801,7 @@ async function stopAgent() {
 
 // --- Sending ---------------------------------------------------------------
 async function send() {
-  if (sendingQuestionMessage) return;
+  if (!keyStatusReady || sendingQuestionMessage) return;
   const text = inputEl.value.trim();
   if (!text || sending || switchingConversation || leaving) return;
   if (pendingQuestions.size) {
@@ -746,6 +863,7 @@ async function send() {
       updateComposer();
     }
     if (!observed) clearAcceptedDraft();
+    if (ownsSession()) rememberSession(acceptedSession);
 
     const r = await apiFetch('/api/agent/sessions/' + acceptedSession + '/prompt', {
       method: 'POST',
@@ -776,12 +894,14 @@ function describeSnippet(d) {
 }
 
 inputEl.addEventListener('keydown', (e) => {
+  // A composition-ending Enter can report keyCode 229 even when isComposing is false.
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
 });
 function updateComposer() {
   const waiting = pendingQuestions.size > 0;
-  inputEl.disabled = false;
-  document.getElementById('send-btn').disabled = sendingQuestionMessage || !inputEl.value.trim();
+  inputEl.disabled = !keyStatusReady;
+  document.getElementById('send-btn').disabled = !keyStatusReady || sendingQuestionMessage || !inputEl.value.trim();
   document.getElementById('hint').hidden = waiting;
   inputEl.style.height = 'auto';
   inputEl.style.height = Math.min(inputEl.scrollHeight, 140) + 'px';
@@ -947,10 +1067,8 @@ async function resumeConversation(conversationId, rollbackTo) {
   invalidatePreparation();
   const current = lifecycle;
   const artifactId = artifact.id;
-  const past = document.getElementById('history-messages');
-  const pastMarkup = past ? past.innerHTML : '';
   const attempt = {
-    candidateId: null, restoring: false, restore: null, report: say,
+    candidateId: null, installing: false, needsReplay: false, restoring: false, restore: null, report: say,
     startup: createSessionPreparation({
       async start() {
         const res = await apiFetch('/api/agent/sessions', {
@@ -989,13 +1107,21 @@ async function resumeConversation(conversationId, rollbackTo) {
     // A conversation that is already running (this page's own, or a second tab's)
     // is attached to rather than restarted; otherwise the page's live session
     // gives way to the one being continued.
-    if (started.id !== sessionId) {
+    const changedStream = started.id !== sessionId || (started.stream_id ?? null) !== streamId;
+    if (changedStream) {
       const previous = sessionId;
       closeEvents();
-      if (previous && !observingSession) apiFetch('/api/agent/sessions/' + previous, {method: 'DELETE'}).catch(() => {});
-      observingSession = false;
+      if (previous !== started.id && ownsSession()) {
+        apiFetch('/api/agent/sessions/' + previous, {method: 'DELETE'}).catch(() => {});
+      }
+      observingSession = !!started.attached_live;
       observedSessionId = null;
-      setSession(started.id);
+      setSession(started.id, started.stream_id, started.transcript_since);
+      // The rows are installed below, after any restore commits. The prefix is
+      // still spoken for now: it was handed to this page with the ticket, and
+      // the stream may confirm or replace it while the restore is in flight.
+      attachmentRows = [];
+      attempt.installing = true;
       connectEvents(started.sse_ticket);
     }
 
@@ -1026,11 +1152,17 @@ async function resumeConversation(conversationId, rollbackTo) {
       attempt.restore.release();
     }
 
-    // What was said, as the fragment drew it, becomes the chat: the conversation
-    // being continued, with the next message after it.
-    messagesEl.innerHTML = pastMarkup;
-    addMsg('sys', (rollbackTo ? 'Restored v' + rollbackTo + '. ' : '') +
-      'Continuing this conversation. The agent will read the artifact again before it changes anything.');
+    // The transcript prefix covers only events at or before transcript_since.
+    // Continuing the page's own session preserves its existing rows and cursor.
+    if (changedStream) installAttachmentTranscript(started.transcript_html);
+    if (ownsSession()) rememberSession(sessionId);
+    else if (savedSessionId && savedSessionId !== sessionId) rememberSession(null);
+    if (rollbackTo || !started.attached_live) {
+      addMsg('sys', (rollbackTo ? 'Restored v' + rollbackTo + '. ' : '') +
+        'Continuing this conversation. The agent will read the artifact again before it changes anything.');
+    }
+    attempt.installing = false;
+    if (attempt.needsReplay) reconnectEvents();
     closeHistory();
     // The pane shows the artifact the conversation now continues on. After a
     // rollback that is a new version, and when a version was being looked at first
@@ -1049,6 +1181,9 @@ async function resumeConversation(conversationId, rollbackTo) {
   } finally {
     attempt.startup.discard();
     if (attempt.restore) attempt.restore.discard();
+    // A prefix that never reached the DOM must not be replaced later: what is
+    // on screen still belongs to the conversation this page was showing.
+    if (!completed) attachmentRows = null;
     if (!completed) detachHistoryCandidate(attempt);
     if (switchingConversation === attempt) switchingConversation = null;
   }
@@ -1254,7 +1389,15 @@ function briefToMessage(brief) {
 // --- Boot -------------------------------------------------------------------
 (async function boot() {
   syncHistoryButton();
-  const configured = await refreshKeyStatus();
+  let configured;
+  try {
+    configured = await refreshKeyStatus();
+  } catch {
+    addMsg('err', 'Could not check the agent API key. Reload to try again.');
+    return;
+  }
+  keyStatusReady = true;
+  updateComposer();
   if (chatEl.dataset?.agentConversation === 'true') return;
   if (observedSessionId) {
     await ensureSession();

@@ -137,7 +137,8 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
       windowListeners[type] = (windowListeners[type] || []).filter((f) => f !== fn);
     },
     open() {},
-    location: { hash: "", reload() {} }
+    location: { hash: "", reload() {} },
+    history: { state: null, replaceState(_state, _title, url) { window.location.href = String(url); } }
   };
 
   // Page scripts reach for both the bare name and the window-prefixed one
@@ -260,6 +261,20 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
       await Promise.all(intervals.map((fn) => fn()));
       await settle();
     }
+  };
+}
+
+// A stand-in for api.js's apiEventSource. A browser's EventSource delivers an
+// SSE `event:` record only to addEventListener listeners for that name; only
+// unnamed records reach onmessage. deliver() models both, so a test can send a
+// named record the page could receive in a real browser and one it could not.
+export function fakeEventSource(path) {
+  const named = {};
+  return {
+    path, closed: false,
+    addEventListener(type, fn) { named[type] = fn; },
+    deliver(type, event) { if (type === "message") this.onmessage?.(event); else named[type]?.(event); },
+    close() { this.closed = true; }
   };
 }
 
