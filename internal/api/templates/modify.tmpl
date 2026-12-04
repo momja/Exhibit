@@ -73,6 +73,12 @@
   <div id="modify-draft" class="modify-pill-above">
     <p id="modify-draft-status" class="modify-draft-status" role="status"></p>
     <p id="modify-voice-disclosure" class="modify-voice-disclosure" hidden>Speech is recognized by your browser, which may send the audio to its speech service. Typing always works.</p>
+    <div id="modify-listening" class="modify-listening" role="status" aria-live="polite" hidden>
+      <span class="modify-listening-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="modify-listening-text"><span id="modify-listening-idle" hidden>Listening</span><span id="modify-listening-text"></span></span>
+      <button type="button" id="modify-listening-stop" class="modify-listening-stop" hidden>Stop</button>
+      <button type="button" id="modify-listening-cancel" class="modify-listening-cancel" hidden>Cancel</button>
+    </div>
   </div>
 </div>{{end}}
 
@@ -172,7 +178,7 @@
     {{/* History's views are server-rendered fragments swapped into this one
          element (agent-conversation.tmpl): the list, or one saved
          conversation read-only with the card that decides how it continues. */}}
-    <div id="history" class="modify-history"></div>
+    <div id="history" class="modify-history" hx-sync="this:replace" inert></div>
     {{/* History's own feedback: a fragment that could not be fetched says so
          here, with the retry that asks again, rather than leaving the previous
          view on screen looking current. */}}

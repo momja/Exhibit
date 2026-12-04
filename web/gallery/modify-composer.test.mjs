@@ -210,6 +210,13 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
   const status = element("modify-draft-status");
   const disclosure = element("modify-voice-disclosure");
   disclosure.hidden = true;
+  const listening = element("modify-listening");
+  listening.hidden = true;
+  above.appendChild(listening);
+  const captionPart = name => element("modify-listening-" + name);
+  captionPart("idle").textContent = "Listening";
+  for (const name of ["idle", "stop", "cancel"]) captionPart(name).hidden = true;
+  for (const name of ["idle", "text", "stop", "cancel"]) listening.appendChild(captionPart(name));
 
   const storage = new Map();
   const page = loadPageScript([], {
@@ -272,8 +279,7 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
   composer.setMarks(marks.state);
 
   const chips = () => notes.children.filter(child => child.classList.contains("modify-chip"));
-  const caption = () => above.children.find(child => child.id === "modify-listening") ?? null;
-  const captionPart = name => caption()?.children.find(child => child.className === "modify-listening-" + name) ?? null;
+  const caption = () => listening;
   const cue = async (text, type = "input") => {
     request.value = text;
     await request.dispatchEvent({ type });
@@ -629,10 +635,13 @@ test("dictation fills the field, says the speech-service line once, and can stop
   assert.equal(f.micButton.getAttribute("aria-pressed"), "true", "the control says the microphone is open");
   assert.equal(f.disclosure.hidden, false, "the one-time disclosure is a line above the pill");
   assert.equal(f.caption().hidden, false);
+  assert.equal(f.captionPart("idle").hidden, false, "the template's Listening label appears before speech");
+  assert.equal(f.captionPart("stop").hidden, false);
   assert.equal(f.caption().parent, f.above, "the caption floats above the pill, not inside the field");
 
   recognition.speak(0, "rename the heading", false);
   assert.equal(f.request.value, "rename the heading");
+  assert.equal(f.captionPart("idle").hidden, true);
   recognition.speak(0, "Rename the heading.", true);
   assert.equal(f.request.value, "Rename the heading.");
 
@@ -688,6 +697,7 @@ test("'send it' sends through the same gate after a cancellable pause", async ()
   assert.equal(f.submissions.length, 0, "nothing is sent inside the window");
   assert.match(f.captionPart("text").textContent, /Sending in a second/);
   assert.equal(f.captionPart("cancel").hidden, false);
+  assert.equal(f.captionPart("idle").hidden, true);
   await new Promise(resolve => setTimeout(resolve, 1100));
   assert.equal(f.submissions.length, 1);
   assert.equal(f.submissions[0].text, "Rename the heading");
@@ -744,5 +754,7 @@ test("dispose stops dictation and deafens the manual controls", async () => {
   assert.equal(recognition.aborted, true);
   await f.pressSend();
   assert.equal(f.submissions.length, 0);
-  assert.equal(f.caption(), null);
+  assert.equal(f.caption().hidden, true);
+  await f.captionPart("stop").click();
+  assert.equal(recognition.stopped, false);
 });

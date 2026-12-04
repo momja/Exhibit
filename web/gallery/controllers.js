@@ -58,3 +58,10 @@ application.register('agent-questions', AgentQuestionsController);
 
 import AgentAPIConnectorController from './agent-api-connector-controller.js';
 application.register('agent-api-connector', AgentAPIConnectorController);
+
+// Only pages that render Modify download its composer, pen, and agent session.
+if (document.querySelector('[data-controller~="modify-shell"]')) {
+  import('./modify-shell-controller.js').then(({ default: ModifyShellController }) => {
+    application.register('modify-shell', ModifyShellController);
+  });
+}

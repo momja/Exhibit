@@ -244,18 +244,16 @@ func TestTranscriptBrowserInModify(t *testing.T) {
 
 	// The detail page in Modify, with the conversation open and History reading
 	// the saved one.
-	run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(srv.URL+"/artifacts/"+id),
-		chromedp.Poll[chromedp.Void](`typeof window.showPane !== 'function' && document.getElementById('modify-mode') != null`),
-		chromedp.Evaluate[chromedp.Void](`window.liveFrame = document.querySelector('#modify-stage > iframe'); document.getElementById('modify-enter').click();`),
+	run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(srv.URL+"/artifacts/"+id+"?modify=1"),
 		chromedp.Poll[chromedp.Void](`document.getElementById('modify-mode').dataset.intent === 'modify'`),
-		chromedp.Evaluate[chromedp.Void](`document.getElementById('modify-conversation-open').click()`),
+		chromedp.Evaluate[chromedp.Void](`window.liveFrame = document.querySelector('#modify-stage > iframe'); document.getElementById('modify-conversation-open').click();`),
 		chromedp.Poll[chromedp.Void](`document.getElementById('modify-mode').dataset.surface === 'conversation'`))
 	// History is offered on a phone, in the conversation's header.
 	check(`document.getElementById('modify-history-open').getClientRects().length === 1`)
 	run(chromedp.Evaluate[chromedp.Void](`document.getElementById('modify-history-open').click()`),
-		chromedp.WaitVisible(chromedp.CSS(`[data-history-transcript="markdown"]`)),
+		chromedp.Poll[chromedp.Void](`document.querySelector('[data-history-transcript="markdown"]') && !document.getElementById('history').inert`),
 		chromedp.Evaluate[chromedp.Void](`document.querySelector('[data-history-transcript="markdown"]').click()`),
-		chromedp.WaitVisible(chromedp.CSS(`#history-messages table`)))
+		chromedp.Poll[chromedp.Void](`document.querySelector('#history-messages table') && !document.getElementById('history').inert`))
 	// ...and the way back to the live conversation takes its place, at a size a
 	// thumb can hit.
 	check(`document.getElementById('modify-history-close').getClientRects().length === 1 && document.getElementById('modify-history-close').getBoundingClientRect().height >= 44`)

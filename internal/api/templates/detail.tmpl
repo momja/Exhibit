@@ -330,7 +330,6 @@ let geolocationApproved = {{if .Capability.GeolocationApproved}}true{{else}}fals
 {{/* The question cards and the messages' Copy action live in the conversation
      now, so the modules for both load here (Exh-64uv, Exh-xj41). */}}
 {{if .ModifyChrome}}<script type="module" src="{{asset "gallery/agent-interactions.js"}}"></script>
-<script type="module" src="{{asset "gallery/message-actions.js"}}"></script>
-<script type="module" src="{{asset "gallery/modify-mode.js"}}"></script>{{end}}
+<script type="module" src="{{asset "gallery/message-actions.js"}}"></script>{{end}}
 </body>
 </html>{{end}}

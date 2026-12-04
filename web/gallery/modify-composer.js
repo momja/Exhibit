@@ -45,9 +45,11 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   const sendButton = document.getElementById('modify-send');
   const status = document.getElementById('modify-draft-status');
   const disclosure = document.getElementById('modify-voice-disclosure');
-  // The caption belongs above the pill, on the same line as the status and the
-  // queued request, rather than inside the field's own flow.
-  const above = document.getElementById('modify-draft') ?? composer;
+  const caption = document.getElementById('modify-listening');
+  const listeningLabel = document.getElementById('modify-listening-idle');
+  const captionWords = document.getElementById('modify-listening-text');
+  const stopDictation = document.getElementById('modify-listening-stop');
+  const cancelDictationSend = document.getElementById('modify-listening-cancel');
 
   const speech = dictationRecognition(window);
   const voice = connectModifyVoice({
@@ -72,7 +74,6 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   let notice = '';
   let voiceNotice = '';
   let sendWindow = null;
-  let caption = null;
   let captionState = { listening: false, target: null, text: '', level: 0 };
   let chipSignature = '';
   let chipElements = [];
@@ -128,10 +129,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     micButton.setAttribute('title', speech.reason);
   }
 
-  caption = buildCaption();
-  if (caption && above) above.appendChild(caption.root);
-  listen(caption?.stop, 'click', () => voice.stop());
-  listen(caption?.cancel, 'click', () => cancelSendWindow('Kept — nothing was sent.'));
+  listen(stopDictation, 'click', () => voice.stop());
+  listen(cancelDictationSend, 'click', () => cancelSendWindow('Kept — nothing was sent.'));
 
   setMarks(marks.getState?.() ?? null);
   autoGrow();
@@ -439,55 +438,22 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   // --------------------------------------------------------------- caption
 
-  function buildCaption() {
-    if (typeof document.createElement !== 'function') return null;
-    const root = document.createElement('div');
-    root.id = 'modify-listening';
-    root.className = 'modify-listening';
-    root.setAttribute('role', 'status');
-    root.setAttribute('aria-live', 'polite');
-    root.hidden = true;
-    const bars = document.createElement('span');
-    bars.className = 'modify-listening-bars';
-    bars.setAttribute('aria-hidden', 'true');
-    for (let index = 0; index < 5; index++) bars.appendChild(document.createElement('i'));
-    const text = document.createElement('span');
-    text.className = 'modify-listening-text';
-    const stop = document.createElement('button');
-    stop.type = 'button';
-    stop.className = 'modify-listening-stop';
-    stop.textContent = 'Stop';
-    stop.hidden = true;
-    const cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.className = 'modify-listening-cancel';
-    cancel.textContent = 'Cancel';
-    cancel.hidden = true;
-    root.appendChild(bars);
-    root.appendChild(text);
-    root.appendChild(stop);
-    root.appendChild(cancel);
-    return { root, bars, text, stop, cancel };
-  }
-
   function captionText() {
     if (sendWindow !== null) return 'Sending in a second — Cancel to keep it.';
     if (voiceNotice) return voiceNotice;
-    if (!captionState.listening) return '';
-    return captionState.text ? captionState.text : 'Listening';
+    return captionState.listening ? captionState.text : '';
   }
 
   function renderCaption() {
     if (!caption) return;
     const words = captionText();
-    const visible = captionState.listening || sendWindow !== null || words !== '';
-    caption.root.hidden = !visible;
-    caption.root.classList.toggle('is-listening', captionState.listening);
-    caption.stop.hidden = !captionState.listening;
-    caption.cancel.hidden = sendWindow === null;
-    if (!visible) return;
-    caption.text.textContent = words;
-    caption.root.style?.setProperty?.('--modify-level', captionState.level.toFixed(2));
+    caption.hidden = disposed || (!captionState.listening && !words);
+    caption.classList.toggle('is-listening', captionState.listening);
+    stopDictation.hidden = !captionState.listening;
+    cancelDictationSend.hidden = sendWindow === null;
+    listeningLabel.hidden = !captionState.listening || Boolean(words);
+    captionWords.textContent = words;
+    caption.style?.setProperty?.('--modify-level', captionState.level.toFixed(2));
   }
 
   // --------------------------------------------------------------- painting
@@ -589,7 +555,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     for (const cleanup of cleanups.splice(0)) cleanup();
     for (const chip of chipElements) chip.remove?.();
     chipElements = [];
-    caption?.root.remove?.();
+    if (caption) caption.hidden = true;
   }
 
   return { setLayout, setMarks, setRun, restoreDraft, sendDraft, dispose };

@@ -315,7 +315,7 @@ func TestTranscriptHistoryPanelIsInTheOwnersModifyPage(t *testing.T) {
 	// the history fragment target beside it. Both are inside the transcript's
 	// one scroll area.
 	assert.Contains(t, page, `<div id="modify-current-conversation" class="modify-current-conversation">`)
-	assert.Contains(t, page, `<div id="history" class="modify-history"></div>`)
+	assert.Contains(t, page, `<div id="history" class="modify-history" hx-sync="this:replace" inert></div>`)
 	assert.Less(t, strings.Index(page, `id="modify-current-conversation"`), strings.Index(page, `id="history"`))
 
 	// History floats over the top of the conversation, opened and closed there, on a

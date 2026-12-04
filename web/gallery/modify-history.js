@@ -17,7 +17,7 @@
  * preview is a version document that writes nothing. The one thing here that
  * changes anything is a click on the card's own Continue button, and that is
  * delegated, unsullied, to the session's resume({conversationId, rollbackTo,
- * expectedHead, historyMessages}) — this module decides what to show afterwards,
+ * expectedHead, historyMessages, isCurrent}) — this module decides what to show afterwards,
  * never what to send.
  *
  * The head a card was rendered against travels with it (data-head-seq), because
@@ -30,11 +30,11 @@
  * preview, and a second Continue cannot be pressed while the first is unanswered.
  */
 import { modalFor } from './modal.js';
+import { eventScope } from './event-scope.js';
 
 const HISTORY_LIST_PATH = '/partials/agent-history?artifact=';
 const TRANSCRIPT_PATH = '/partials/agent-transcript?artifact=';
 const VIEW_SELECTOR = 'history-view';
-const HISTORY_TARGET = '#history';
 
 export function connectModifyHistory({ root, artifactId, shell = null, session = null }) {
   const byId = id => document.getElementById(id);
@@ -56,6 +56,8 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   // place; liveScroll is where the live conversation was left, since History
   // and it share one scroll area.
   const state = { view: 'current', session: null, last: null, shown: null, liveScroll: null, request: 0, busy: false, disposed: false };
+  let historyRequest = null;
+  let previewRequest = null;
   const scroller = () => elements.history?.closest?.('.modify-transcript') || null;
   const listeners = [];
 
@@ -102,23 +104,23 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   // rather than assumed from the request that asked for it. It also says which
   // artifact it was rendered for: a fragment about another one is not this
   // panel's to show, and is treated as one that did not arrive.
-  function readView() {
-    const view = byId(VIEW_SELECTOR);
+  function readView(view) {
     if (!view) return null;
     const kind = view.dataset?.historyView;
     if (kind !== 'list' && kind !== 'transcript') return null;
     const artifact = view.dataset?.historyArtifact;
-    if (artifact && artifact !== artifactId) return null;
+    if (artifact !== artifactId) return null;
     return { kind, session: view.dataset?.historySession || null };
   }
 
   function syncView() {
-    const found = readView();
+    const found = readView(byId(VIEW_SELECTOR));
     if (!found) return showFailure();
     state.view = found.kind;
     state.session = found.session;
     state.last = { kind: found.kind, session: found.session };
     apply();
+    setInert(elements.history, false);
     setFeedback('');
     focus(byId(VIEW_SELECTOR));
     // A list or a saved conversation is read from its start, not from wherever
@@ -168,30 +170,62 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
 
   // ------------------------------------------------------------------- loading
 
-  // The view a URL asks for, as the fragment itself names it.
-  function requestedView(url) {
-    const parsed = new URL(url, 'http://exhibit.test');
-    const transcript = parsed.pathname.endsWith('/agent-transcript');
-    return {
-      kind: transcript ? 'transcript' : 'list',
-      session: transcript ? parsed.searchParams.get('session') : null
-    };
+  function isCurrent(request) {
+    return !state.disposed && request === state.request;
   }
 
-  async function requestFragment(url) {
+  function invalidateView() {
+    state.request++;
+    historyRequest?.request.abort();
+    historyRequest = null;
+    setInert(elements.history, true);
+    closeVersionPreview();
+    return state.request;
+  }
+
+  async function requestFragment(url, wanted, request) {
     const htmx = globalThis.htmx;
-    if (!htmx?.ajax) return false;
-    const wanted = requestedView(url);
+    const target = elements.history;
+    if (!htmx?.ajax || !target) return false;
+    // htmx carries ajax options on its request context. A distinct key per
+    // attempt also distinguishes retries and repeated GETs of the same URL.
+    const attempt = {};
+    const events = eventScope();
+    let context;
+    let incomingView;
+    const owns = event => event.detail.ctx.modifyHistoryRequest === attempt;
+    events.on(document, 'htmx:before:request', event => {
+      if (!owns(event)) return;
+      if (!isCurrent(request)) {
+        event.preventDefault();
+        return;
+      }
+      context = historyRequest = event.detail.ctx;
+    });
+    events.on(document, 'htmx:after:request', event => {
+      if (owns(event) && !isCurrent(request)) event.preventDefault();
+    });
+    events.on(document, 'htmx:before:swap', event => {
+      if (!owns(event)) return;
+      if (isCurrent(request) && target.isConnected !== false && event.detail.ctx.response.status === 200) {
+        const task = event.detail.tasks.find(task => task.type === 'main' && task.target === target);
+        const view = task?.fragment.querySelector('#' + VIEW_SELECTOR);
+        const found = readView(view);
+        if (found?.kind === wanted.kind && found.session === wanted.session) incomingView = view;
+      }
+      if (!incomingView) event.preventDefault();
+    });
     try {
-      await htmx.ajax('GET', url, { target: HISTORY_TARGET, swap: 'innerHTML' });
+      await htmx.ajax('GET', url, {
+        source: target, target, swap: 'innerHTML', modifyHistoryRequest: attempt
+      });
+      return Boolean(incomingView && incomingView === byId(VIEW_SELECTOR));
     } catch {
       return false;
+    } finally {
+      events.disconnect();
+      if (historyRequest === context) historyRequest = null;
     }
-    // A request that failed swaps nothing, so whatever view is still in the panel
-    // is the one from before. Arrival is the fragment naming the conversation
-    // that was asked for, not merely a view being there.
-    const arrived = readView();
-    return Boolean(arrived && arrived.kind === wanted.kind && arrived.session === wanted.session);
   }
 
   // A conversation is written down just after its run settles, so a transcript
@@ -210,19 +244,20 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   // Reads one view, and for a transcript keeps asking while the answer is nothing
   // and the person is still waiting for that conversation. A newer request (or a
   // closed panel) ends the retries: its answer is no longer wanted.
-  async function requestView(url, { retrying, request }) {
-    const tries = retrying ? TRANSCRIPT_TRIES : 1;
+  async function requestView(url, next, request) {
+    const tries = next.kind === 'transcript' ? TRANSCRIPT_TRIES : 1;
     for (let attempt = 1; attempt <= tries; attempt++) {
-      if (await requestFragment(url)) return true;
-      if (attempt === tries || state.disposed || request !== state.request) return false;
+      if (!isCurrent(request)) return false;
+      if (await requestFragment(url, next, request)) return true;
+      if (attempt === tries || !isCurrent(request)) return false;
       await wait(TRANSCRIPT_RETRY_MS * attempt);
-      if (state.disposed || request !== state.request) return false;
     }
     return false;
   }
 
   async function load(url, next) {
-    const request = ++state.request;
+    if (state.disposed) return false;
+    const request = invalidateView();
     // A conversation that is not laid out (the person is on the artifact) has
     // no place to keep; it comes back at its newest turn instead.
     if (state.view === 'current') {
@@ -237,22 +272,23 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     // Reading opens the panel and asks for nothing else: no preparation, no
     // session start, no ticket. The shell only moves the surface.
     shell?.openConversation?.({ source: 'history' });
-    const arrived = await requestView(url, { retrying: next.kind === 'transcript', request });
-    if (state.disposed || request !== state.request) return false;
+    const arrived = await requestView(url, next, request);
+    if (!isCurrent(request)) return false;
     return arrived ? syncView() : showFailure();
   }
 
   // ------------------------------------------------------- continuing a conversation
 
   async function continueConversation(button) {
-    if (state.busy || state.disposed) return false;
+    if (state.busy || state.disposed || elements.history?.inert || state.view !== 'transcript') return false;
     const conversationId = button?.dataset?.resume || '';
-    if (!conversationId) return false;
+    if (!conversationId || conversationId !== state.session) return false;
     if (typeof session?.resume !== 'function') {
       setStatus('This conversation cannot be continued on this page.');
       return false;
     }
     const card = button.closest?.('#resume-card') || null;
+    const request = state.request;
     const result = await resolveResume({
       conversationId,
       rollbackTo: Number(button.dataset?.rollback) || 0,
@@ -261,9 +297,10 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
       expectedHead: Number(card?.dataset?.headSeq) || null,
       // The server-rendered messages themselves: a continued conversation starts
       // from what the person was reading, not from a re-fetch of them.
-      historyMessages: byId('history-messages')
+      historyMessages: byId('history-messages'),
+      isCurrent: () => isCurrent(request)
     });
-    if (state.disposed || !result) return false;
+    if (!isCurrent(request)) return false;
     switch (result.kind) {
       case 'continued':
       case 'observing':
@@ -317,9 +354,11 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
       setStatus(message || '');
       return;
     }
-    await load(transcriptUrl(saved), { kind: 'transcript', session: saved });
-    if (state.disposed) return;
-    setStatus(message || '');
+    const loading = load(transcriptUrl(saved), { kind: 'transcript', session: saved });
+    const request = state.request;
+    if (await loading && isCurrent(request)) {
+      setStatus(message || '');
+    }
   }
 
   function resumeButtons() {
@@ -341,10 +380,27 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   // The live frame behind the dialog keeps its node and its src, so closing a
   // preview costs no reload of what the person was working in.
 
-  function openVersionPreview(trigger) {
-    if (state.disposed || !elements.dialog || elements.dialog.open) return;
-    if (versionModal) versionModal.show(trigger);
-    else elements.dialog.showModal?.();
+  function beginVersionPreview(event) {
+    const { ctx } = event.detail;
+    const trigger = ctx.sourceElement;
+    if (ctx.target !== elements.slot || !trigger.matches('[data-history-preview]')) return;
+    if (state.disposed || elements.history.inert || !versionModal?.show(trigger)) {
+      event.preventDefault();
+      return;
+    }
+    previewRequest = ctx;
+    // htmx dispatches on document if the source has already been detached.
+    const events = eventScope();
+    events.on(document, 'htmx:before:swap', event => {
+      if (event.detail.ctx === ctx && (previewRequest !== ctx || !elements.dialog.open)) {
+        event.preventDefault();
+      }
+    });
+    events.on(document, 'htmx:finally:request', event => {
+      if (event.detail.ctx !== ctx) return;
+      events.disconnect();
+      if (previewRequest === ctx) previewRequest = null;
+    });
   }
 
   function closeVersionPreview() {
@@ -354,11 +410,9 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   }
 
   function clearVersionPreview() {
+    previewRequest?.request.abort();
+    previewRequest = null;
     elements.slot?.replaceChildren?.();
-  }
-
-  function versionPreviewOpen() {
-    return Boolean(elements.dialog?.open);
   }
 
   // ------------------------------------------------------------------ views
@@ -368,7 +422,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     state.view = 'current';
     state.shown = null;
     // Anything still in flight no longer decides anything about this panel.
-    state.request++;
+    invalidateView();
     apply();
     // Back where it was left, or at its newest turn when it has just become a
     // different conversation.
@@ -392,10 +446,11 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   });
 
   // One delegated listener for everything a fragment carries: a conversation to
-  // read, a list to go back to, a decision about a conversation, a version to
-  // look at, and copy. Navigation goes through this module's single loader so
+  // read, a list to go back to, and a decision about a conversation.
+  // Navigation goes through this module's single loader so
   // whatever arrives is guarded, focused and retried by the same code.
   listen(elements.history, 'click', async event => {
+    if (state.view === 'current' || elements.history.inert) return;
     const target = event.target;
     const resume = target?.closest?.('[data-resume]');
     if (resume) {
@@ -411,19 +466,11 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
       await showTranscript(transcript.dataset?.historyTranscript);
       return;
     }
-    if (target?.closest?.('[data-history-preview]')) {
-      openVersionPreview(target.closest('[data-history-preview]'));
-      return;
-    }
   });
+  listen(elements.history, 'htmx:before:request', beginVersionPreview);
 
   listen(elements.slot, 'click', event => {
     if (event.target?.closest?.('[data-action="close-version-viewer"]')) closeVersionPreview();
-  });
-  // A late swap into a preview that has been closed must not leave a frame
-  // running behind a closed dialog.
-  listen(elements.slot, 'htmx:after:swap', () => {
-    if (!versionPreviewOpen()) clearVersionPreview();
   });
   listen(elements.dialog, 'modal:closed', clearVersionPreview);
 
@@ -447,10 +494,9 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
 
   function dispose() {
     state.disposed = true;
+    invalidateView();
     for (const off of listeners) off();
     listeners.length = 0;
-    closeVersionPreview();
-    clearVersionPreview();
     if (root?.dataset) {
       delete root.dataset.modifyHistoryView;
       delete root.dataset.modifyReadingHistory;
