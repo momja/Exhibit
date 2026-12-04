@@ -712,7 +712,8 @@ behaving as it does in the pinned version.
   to restore an open Markdown block and sends only newer transcript events.
   A new attachment (History's live session response, or a ticket request
   without `since` from an Activity link or a reload) receives `transcript_html` and
-  `transcript_since` from the same snapshot. Install the HTML and open the
+  `transcript_since` from the same snapshot, and `running`, whether a turn is
+  in progress as of that snapshot. Install the HTML and open the
   stream with that value as `since` and the response's `stream_id`.
   With full replay available, the prefix is what the process started with
   and its cursor is zero, preserving live-only notes from replay. Once
@@ -775,7 +776,13 @@ behaving as it does in the pinned version.
   attaches to the matching live session through the same ticket path as an
   Activity link: the reloaded page watches the turn it left running, answers
   its questions, and takes the conversation back once no turn is running, so
-  the next message goes to the same process. After the process exits, the
+  the next message goes to the same process. "Running" comes from the
+  attachment itself: a response carrying `transcript_html` also says
+  `running`, read under the same lock as the prefix, because the replay after
+  it may no longer hold the running turn's start. The page then counts the
+  turn as running until it sees `agent_settled`, and after an
+  `exhibit_stream_gap` it assumes a turn may be running until the next settle,
+  so a reloaded page never sends into a turn as a steer. After the process exits, the
   address reads as that conversation's stored transcript instead.
   A non-persisted `pagehide` discards unused preparation and leaves a
   recorded session to the existing turn, idle, and capacity limits; a session

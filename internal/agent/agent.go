@@ -879,6 +879,17 @@ func (s *Session) AttachmentSnapshot() TranscriptSnapshot {
 	return s.attachmentSnapshotLocked()
 }
 
+// AttachmentState is AttachmentSnapshot plus whether a turn is running, read
+// under the same lock. A page attaching to its own conversation after a reload
+// (Exh-f6ok) takes it back only when no turn is running; the replay after the
+// snapshot cannot always say so, because retention may have trimmed the
+// running turn's start.
+func (s *Session) AttachmentState() (TranscriptSnapshot, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attachmentSnapshotLocked(), s.streaming
+}
+
 // attachmentSnapshotLocked prefers the starting transcript plus full replay,
 // which includes live-only notes. Once replay is trimmed, use the latest
 // durable transcript and skip its events even if some of them are still

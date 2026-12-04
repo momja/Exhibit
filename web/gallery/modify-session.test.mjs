@@ -1629,3 +1629,33 @@ test('a watched conversation from another tab is never taken over by a send', as
   assert.equal(h.api.prompts().length, 0);
   h.dispose();
 });
+
+test('a reloaded page never sends into the turn it left running, before or after a gap', async () => {
+  // The server says the turn is running; the replay has not arrived yet.
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-r', stream_id: 'stream-7', transcript_since: 40,
+    transcript_html: '', running: true }));
+  await h.session.attachExisting('session-7', { reloaded: true });
+  assert.equal(h.lastRun().phase, 'working', 'the running turn shows at once');
+  const early = await h.session.submit(draft('Another change'));
+  assert.equal(early.kind, 'rejected');
+  assert.equal(h.api.prompts().length, 0, 'nothing is steered into the running turn');
+  h.stream().deliver({ type: 'agent_settled' }, { id: 41 });
+  await h.settle();
+  assert.equal((await h.session.submit(draft('Another change'))).kind, 'accepted');
+  h.dispose();
+
+  // Idle at attach, but retention then drops events: a turn may have started.
+  const g = await harness();
+  g.api.set('ticket', () => json(201, { sse_ticket: 'ticket-r', stream_id: 'stream-7', transcript_since: 40,
+    transcript_html: '', running: false }));
+  await g.session.attachExisting('session-7', { reloaded: true });
+  g.stream().deliver({ type: 'exhibit_stream_gap' }, { id: 60 });
+  await g.settle();
+  assert.equal((await g.session.submit(draft('Another change'))).kind, 'rejected');
+  assert.equal(g.api.prompts().length, 0);
+  g.stream().deliver({ type: 'agent_settled' }, { id: 61 });
+  await g.settle();
+  assert.equal((await g.session.submit(draft('Another change'))).kind, 'accepted');
+  g.dispose();
+});

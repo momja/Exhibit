@@ -313,7 +313,8 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 func (ro *Router) streamResponse(s *agent.Session, includeBaseline bool) (map[string]any, error) {
 	resp := map[string]any{"stream_id": s.StreamID}
 	if includeBaseline {
-		snapshot := s.AttachmentSnapshot()
+		snapshot, running := s.AttachmentState()
+		resp["running"] = running
 		transcript, err := renderPage("agentTranscriptRows", snapshot.Messages)
 		if err != nil {
 			return nil, err

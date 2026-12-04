@@ -887,6 +887,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     watchedEnded = null;
     clearQuestions();
     beginStream(attached);
+    // The server says whether a turn is running as of the prefix (Exh-f6ok):
+    // the replay after it may not, once retention has trimmed that turn's start.
+    observedRunning = attached?.running === true;
+    observedSettled = !observedRunning && attached?.running === false;
     installObservedTranscript(attached, reloaded ? RELOADED_NOTICE : OBSERVING_NOTICE);
     if (reloaded) rememberSession(id);
     document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
@@ -894,6 +898,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     releasePrevious(previous, owned);
     renderControls();
     connectEvents(attached.sse_ticket);
+    if (observedRunning) setPhase('working');
     publishRun();
   }
 
@@ -1065,6 +1070,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         transcript.dropOpenAssistant();
         transcript.addNotice('Some earlier live updates are no longer available.');
         if (admitted && !admitted.finished) { admitted.complete = false; admitted.gapped = true; }
+        // What was lost may include a turn's start. A watching page assumes one
+        // is running until a settle says otherwise, so a reload never sends
+        // into it.
+        if (observing) { observedRunning = true; observedSettled = false; }
         break;
       case 'agent_settled':
         // A settle closes this run only when it belongs to it: our own turn, or

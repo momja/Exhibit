@@ -124,6 +124,11 @@ func TestModifyConversationReloadBrowser(t *testing.T) {
 	stored, err := ro.cfg.Store.GetTranscript(ctx, defaultOwnerID, artifactID, sessionID)
 	require.NoError(t, err)
 	require.Nil(t, stored)
+	// The attachment says the turn is running, so a page reattaching before
+	// the replay arrives never takes the conversation back mid-turn.
+	ticket := doJSON(t, ro, http.MethodPost, "/api/agent/sessions/"+sessionID+"/ticket", nil)
+	require.Equal(t, http.StatusCreated, ticket.Code, ticket.Body.String())
+	assert.Contains(t, ticket.Body.String(), `"running":true`)
 
 	// Only the owner's page confirms the address; anybody else's reads nothing.
 	ownerPage := getPage(t, ro, "/artifacts/"+artifactID+"?saved_session="+sessionID)
