@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -656,6 +657,8 @@ func (ro *Router) sharePanel(r *http.Request, a *store.Artifact) (sharePanelView
 	}
 	view := sharePanelView{
 		ArtifactID:         a.ID,
+		ArtifactTitle:      a.Title,
+		ArtifactURL:        strings.TrimRight(ro.cfg.AppOrigin, "/") + "/artifacts/" + url.PathEscape(a.ID),
 		Shares:             newArtifactSharesView(shares, ro.shareURL),
 		StateModeShared:    a.ShareStateMode == store.ShareStateShared,
 		Attribution:        a.ShareAttribution,
@@ -891,6 +894,8 @@ type widgetView struct {
 // would be a third place the enum's spelling has to be right.
 type sharePanelView struct {
 	ArtifactID         string
+	ArtifactTitle      string
+	ArtifactURL        string
 	Shares             artifactSharesView
 	StateModeShared    bool
 	Attribution        string
@@ -904,12 +909,16 @@ type sharePanelView struct {
 	WidgetEmbed string
 }
 
-func (view sharePanelView) PublicLinkField() copyFieldView {
-	value := ""
-	if view.Shares.Link != nil {
-		value = view.Shares.Link.URL
+func (view sharePanelView) ArtifactLinkField() copyFieldView {
+	return copyFieldView{
+		ID: "share-artifact-url", Label: "Artifact link", Value: view.ArtifactURL, CopyLabel: "Copy artifact link",
 	}
-	return copyFieldView{ID: "share-link-url", Label: "Public link", CopyLabel: "Copy public link", Value: value, HideLabel: true}
+}
+
+func (view sharePanelView) PublicLinkField() copyFieldView {
+	return copyFieldView{
+		ID: "share-link-url", Label: "Public view link", Value: view.Shares.Link.URL, HideLabel: true, CopyLabel: "Copy public view link",
+	}
 }
 
 func (view sharePanelView) WidgetEmbedField() copyFieldView {

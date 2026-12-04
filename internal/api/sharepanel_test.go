@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -244,10 +245,10 @@ func TestTheFragmentRendersTheSameListTheFullPageDoes(t *testing.T) {
 	fragment := getPage(t, ro, "/partials/share-panel?artifact="+artifactID)
 	page := getPage(t, ro, "/artifacts/"+artifactID)
 	for _, html := range []string{page, fragment} {
-		require.Contains(t, html, "Public link")
+		require.Contains(t, html, "<h3>Public view</h3>")
 		require.Contains(t, html, `id="share-add-form"`)
-		assert.Less(t, strings.Index(html, "Public link"), strings.Index(html, `id="share-add-form"`),
-			"the public link appears above the people list on initial render and after refresh")
+		assert.Less(t, strings.Index(html, `id="share-add-form"`), strings.Index(html, "<h3>Public view</h3>"),
+			"people appear above public sharing on initial render and after refresh")
 	}
 	assert.Contains(t, page, `id="share-add-form" method="post" action="/api/shares"`)
 	assert.Contains(t, page, `id="share-close" data-modal-dismiss>Done</button>`)
@@ -267,6 +268,32 @@ func TestTheFragmentRendersTheSameListTheFullPageDoes(t *testing.T) {
 	}
 }
 
+func TestArtifactLinkUsesTheSignedInArtifactURL(t *testing.T) {
+	in := newGrantedInstance(t)
+	path := "/artifacts/" + in.granted
+	recipientURL := in.ro.cfg.AppOrigin + path
+	owner := in.get(t, path, in.cookieOne)
+	require.Equal(t, http.StatusOK, owner.Code)
+	assert.Contains(t, owner.Body.String(), `id="share-artifact-url" value="`+recipientURL+`"`)
+	assert.Contains(t, owner.Body.String(), `id="share-artifact-url-share"`)
+	assert.NotContains(t, owner.Body.String(), `id="share-link-url"`)
+
+	partial := in.get(t, "/partials/share-panel?artifact="+in.granted, in.cookieOne)
+	require.Equal(t, http.StatusOK, partial.Code)
+	assert.NotContains(t, partial.Body.String(), `id="share-artifact-url"`,
+		"the artifact link stays outside the swappable share settings")
+
+	anonymous := in.get(t, path, nil)
+	require.Equal(t, http.StatusFound, anonymous.Code)
+	assert.Contains(t, anonymous.Header().Get("Location"), "/auth/login?next=%2Fartifacts%2F"+in.granted)
+	assert.Equal(t, http.StatusOK, in.get(t, path, in.cookieTwo).Code)
+
+	revoke := deleteGrantAs(in.ro, fmt.Sprintf("/api/artifacts/%s/grants?recipient=%d", in.granted, in.ownerTwo), in.cookieOne)
+	require.Equal(t, http.StatusNoContent, revoke.Code)
+	assert.Equal(t, http.StatusNotFound, in.get(t, path, in.cookieTwo).Code)
+	assert.Contains(t, in.get(t, path, in.cookieOne).Body.String(), `id="share-artifact-url" value="`+recipientURL+`"`)
+}
+
 // The server renders the saved choice and both static explanations.
 func TestTheStateModeChoicesTrackSavedMode(t *testing.T) {
 	ro := newTestRouter(t)
@@ -276,8 +303,8 @@ func TestTheStateModeChoicesTrackSavedMode(t *testing.T) {
 	assert.Contains(t, page, `id="state-how-it-works">`)
 	assert.Contains(t, page, "What happens when I switch?")
 	assert.Contains(t, page, "People you add can view and update your saved data. Changes affect everyone with access.")
-	assert.Contains(t, page, "Visitors can view your saved data but cannot change it, in either data mode.")
-	assert.Contains(t, page, "Anyone with the link can open this artifact")
+	assert.Contains(t, page, "Visitors can view your saved data without signing in and cannot change it.")
+	assert.Contains(t, page, "Anyone with the public link can open this view")
 	assert.Contains(t, page, `id="share-close" data-modal-dismiss>Done</button>`)
 	assert.Contains(t, page, "Sharing can expose saved results from connected accounts, but never grants account access.")
 	assert.Contains(t, page, `aria-describedby="share-add-help"`)
