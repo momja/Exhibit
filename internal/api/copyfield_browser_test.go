@@ -119,7 +119,7 @@ func TestShareCopyFieldsBrowser(t *testing.T) {
 			b.wait(`document.getElementById('share-link-url-copy') && !document.getElementById('share-close').disabled`)
 			b.run(chromedp.Click(chromedp.CSS(`#share-link-url-copy i`)))
 			b.wait(`copied.length===1`)
-			b.check(`copied[0]===document.getElementById('share-link-url').value && document.getElementById('share-link-url').labels[0].textContent==='Public link'`)
+			b.check(`copied[0]===document.getElementById('share-link-url').value && document.getElementById('share-link-url').labels[0].textContent==='Public view link'`)
 			b.eval(`document.getElementById('share-widget-details').open=true`)
 			b.run(chromedp.Click(chromedp.CSS(`#share-widget-embed-copy i`)))
 			b.wait(`copied.length===2`)

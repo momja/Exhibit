@@ -307,12 +307,27 @@
      bound inside that region would be bound to a node that no longer exists
      after the first change. */}}
 {{define "sharePanel"}}<dialog id="share-panel" class="modal-dialog modal-sheet share-modal" aria-labelledby="share-title"
-  data-controller="modal">
-    <div class="modal-header"><h2 id="share-title">Share artifact</h2>{{template "modalClose"}}</div>
-    <div class="modal-body"><fieldset id="share-body" class="modal-fields" aria-label="Sharing controls"
-         hx-get="/partials/share-panel?artifact={{.ID}}"
-         hx-trigger="exhibit:shares-changed from:body"
-         hx-swap="innerHTML">{{template "sharePanelBody" .Share}}</fieldset></div>
+  data-controller="modal copy-field">
+    <div class="modal-header">
+      <h2 id="share-title">Share artifact</h2>
+      <div class="share-header-actions">
+        <button type="button" id="share-artifact-url-share" class="btn" aria-label="Share artifact link"
+                data-action="copy-field#share" data-copy-field-target="shareButton" data-share-title="{{.Share.ArtifactTitle}}" hidden>
+          <i class="ph ph-share-network" aria-hidden="true"></i> Share
+        </button>
+        {{template "modalClose"}}
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="copy-field share-artifact-link">
+        {{template "copyFieldContent" .Share.ArtifactLinkField}}
+        <p class="form-help">People you give access to can open this link after signing in.</p>
+      </div>
+      <fieldset id="share-body" class="modal-fields" aria-label="Sharing controls"
+        hx-get="/partials/share-panel?artifact={{.ID}}"
+        hx-trigger="exhibit:shares-changed from:body"
+        hx-swap="innerHTML">{{template "sharePanelBody" .Share}}</fieldset>
+    </div>
     <div class="modal-actions modal-footer">
       <span id="share-status" class="form-help" role="status" aria-live="polite"></span>
       <button type="button" class="btn btn-sec" id="share-close" data-modal-dismiss>Done</button>
@@ -358,14 +373,10 @@
     </ul>
     <p class="text-sm muted" id="share-empty"{{if .Shares.Grants}} hidden{{end}}>Not shared with anyone yet.</p>
     </div>
-    {{if .Shares.Grants}}
-    {{template "copyField" .RecipientLinkField}}
-    <p class="form-help share-recipient-help">Recipients must sign in with an Exhibit account that has access.</p>
-    {{end}}
   </section>
 
   <section class="share-col">
-    <h3>Public link</h3>
+    <h3>Public view</h3>
     {{/* A toggle, not a create button, because an artifact has exactly one
          anonymous link (a partial unique index, av-lrae): on mints the row and
          shows the URL, off deletes it and the URL dies. Nothing accumulates a
@@ -376,7 +387,7 @@
          to know about it. */}}
     <label class="modal-check">
       <input type="checkbox" id="share-link-toggle" aria-describedby="share-link-permissions"{{if .Shares.Link}} checked data-share-id="{{.Shares.Link.ID}}"{{end}}>
-      <span class="spacer">Anyone with the link can open this artifact<small id="share-link-permissions">Visitors can view your saved data but cannot change it, in either data mode.</small></span>
+      <span class="spacer">Anyone with the public link can open this view<small id="share-link-permissions">Visitors can view your saved data without signing in and cannot change it.</small></span>
     </label>
     {{if .Shares.Link}}{{template "copyField" .PublicLinkField}}{{end}}
     <label for="share-attribution">Exhibit attribution</label>

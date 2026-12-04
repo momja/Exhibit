@@ -38,6 +38,10 @@ iframe{width:100%;height:100%;border:none;display:block}
 /* Owner-only sharing controls and static saved-data illustrations. */
 /* Shared sheet shell keeps the header and Done available while content scrolls. */
 #share-panel{width:560px}
+.share-header-actions{display:flex;align-items:center;gap:8px}
+#share-artifact-url-share{min-height:44px;padding-inline:12px}
+#share-artifact-url-share[hidden]{display:none}
+#share-panel .share-artifact-link{margin:0 0 16px}
 .share-cols{display:flex;flex-direction:column;gap:16px}
 .share-col{flex:0 0 auto;display:flex;flex-direction:column;gap:8px;min-width:0}
 .share-col h3{margin:0;font-size:.875rem;font-weight:600;line-height:1.5;color:var(--color-ink-soft)}
@@ -82,7 +86,7 @@ iframe{width:100%;height:100%;border:none;display:block}
 .share-col+.share-col{border-top:1px solid var(--color-hairline);padding-top:16px}
 .share-col>.copy-field{margin-top:0}
 #share-panel :is(label[for="share-add-input"],.copy-field-label){margin-top:0}
-#share-panel :is(#share-add-help,.share-recipient-help,.copy-field-status){margin:0}
+#share-panel :is(#share-add-help,.copy-field-status){margin:0}
 #share-panel .copy-field-status:not(:empty){margin-top:var(--space-2)}
 #share-panel #share-status{flex:1;min-width:0;color:var(--color-ink-soft);overflow-wrap:anywhere}
 
@@ -99,7 +103,6 @@ iframe{width:100%;height:100%;border:none;display:block}
   .share-replace-row{flex-direction:column;align-items:flex-start;gap:6px}
 }
 
-.share-people-list{border-bottom:1px solid var(--color-hairline)}
 .share-grant:last-child{border-bottom:0}
 
 .modal-dialog .share-data-note{display:flex;align-items:flex-start;gap:8px;margin:0;padding:12px;border-radius:var(--radius-md);background:var(--color-subtle);color:var(--color-ink-mid);font-size:var(--text-helper);line-height:var(--line-helper)}

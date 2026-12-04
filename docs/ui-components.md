@@ -883,11 +883,12 @@ copies the current input value, announces success with a temporary check icon,
 and selects the text with manual-copy guidance if clipboard access fails.
 Each instance owns its feedback and cleans up on removal; htmx-inserted fields
 connect automatically. Connected agents uses it for MCP endpoint, Claude Code,
-and the newly issued token. Sharing uses it for recipient links, public links,
-and widget embed code. Set `ShareLabel` and `ShareTitle` on URL fields that should
-offer the browser’s native share sheet when available. The copy action is
-always available. Token values remain browser-only and are cleared by the
-issuing feature.
+and the newly issued token. Sharing uses it for the artifact link, public view
+link, and widget embed code. When the native share button and its copy field
+sit in different parts of a dialog, render `copyFieldContent` and place both
+within the same `copy-field` controller. The native share button is an optional
+`shareButton` target with a `data-share-title`. Token values remain browser-only
+and are cleared by the issuing feature.
 
 ## Actions beside a field or row
 

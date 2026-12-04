@@ -658,7 +658,7 @@ func (ro *Router) sharePanel(r *http.Request, a *store.Artifact) (sharePanelView
 	view := sharePanelView{
 		ArtifactID:         a.ID,
 		ArtifactTitle:      a.Title,
-		RecipientURL:       strings.TrimRight(ro.cfg.AppOrigin, "/") + "/artifacts/" + url.PathEscape(a.ID),
+		ArtifactURL:        strings.TrimRight(ro.cfg.AppOrigin, "/") + "/artifacts/" + url.PathEscape(a.ID),
 		Shares:             newArtifactSharesView(shares, ro.shareURL),
 		StateModeShared:    a.ShareStateMode == store.ShareStateShared,
 		Attribution:        a.ShareAttribution,
@@ -895,7 +895,7 @@ type widgetView struct {
 type sharePanelView struct {
 	ArtifactID         string
 	ArtifactTitle      string
-	RecipientURL       string
+	ArtifactURL        string
 	Shares             artifactSharesView
 	StateModeShared    bool
 	Attribution        string
@@ -909,18 +909,15 @@ type sharePanelView struct {
 	WidgetEmbed string
 }
 
-func (view sharePanelView) RecipientLinkField() copyFieldView {
+func (view sharePanelView) ArtifactLinkField() copyFieldView {
 	return copyFieldView{
-		ID: "share-recipient-url", Label: "Link for people with access", Value: view.RecipientURL,
-		CopyLabel: "Copy link for people with access", ShareLabel: "Share link for people with access",
-		ShareTitle: view.ArtifactTitle,
+		ID: "share-artifact-url", Label: "Artifact link", Value: view.ArtifactURL, CopyLabel: "Copy artifact link",
 	}
 }
 
 func (view sharePanelView) PublicLinkField() copyFieldView {
 	return copyFieldView{
-		ID: "share-link-url", Label: "Public link", Value: view.Shares.Link.URL, HideLabel: true,
-		CopyLabel: "Copy public link", ShareLabel: "Share public link", ShareTitle: view.ArtifactTitle,
+		ID: "share-link-url", Label: "Public view link", Value: view.Shares.Link.URL, HideLabel: true, CopyLabel: "Copy public view link",
 	}
 }
 

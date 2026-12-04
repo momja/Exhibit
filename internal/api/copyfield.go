@@ -8,7 +8,4 @@ type copyFieldView struct {
 	CopyLabel string
 	Value     string
 	HideLabel bool
-	// ShareLabel opts a URL field into the browser’s native share action.
-	ShareLabel string
-	ShareTitle string
 }
