@@ -1,6 +1,6 @@
 ---
 id: Exh-64uv
-status: in_progress
+status: closed
 deps: [Exh-mwgn]
 links: []
 created: 2026-11-29T07:03:10Z
@@ -17,3 +17,9 @@ Replace the Edit-with-agent page as the default way to change an artifact. Enter
 
 Modify mode works on the artifact detail page with real inference on an exhibit-dev instance; pen marks reach the agent as selection context; PiP pull gesture on phone and an equivalent on desktop; ask_user forces PiP and returns to full screen after the answer; completion/failed toasts in full screen; screenshots outside the repo.
 
+
+## Notes
+
+**2026-12-04T09:44:29Z**
+
+Re-verified on the merged branch with real inference (desktop and phone): the conversation, a change reloaded mid-turn, ask_user forcing the conversation open and closing it again after the answer, and completion notices. Pen marks were verified with real inference on 2026-11-30, and the owner tested marking and Undo in the browser on 2026-12-04. Closed with Exh-xj41, which replaces the /agent page with this surface.

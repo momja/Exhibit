@@ -1600,3 +1600,32 @@ test('a composition-ending Enter in the reply never sends (Exh-k6c2)', async () 
   assert.equal(prevented, 1, 'a plain Enter still sends');
   h.dispose();
 });
+
+test('a reloaded page whose replay was trimmed takes an idle conversation back on its first send', async () => {
+  // Once retention has trimmed the backlog the attachment is the settled
+  // transcript and nothing replays after it: no settle ever arrives.
+  const h = await harness();
+  h.page.window.location.href = 'https://app.test/artifacts/art-1?saved_session=session-7';
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-r', stream_id: 'stream-7', transcript_since: 40,
+    transcript_html: '<div class="msg user">Earlier</div>' }));
+  await h.session.attachExisting('session-7', { reloaded: true });
+  await h.settle();
+  assert.equal(h.lastRun().observing, true);
+
+  const sent = await h.session.submit(draft('Another change'));
+  assert.equal(sent.kind, 'accepted');
+  assert.deepEqual(h.api.prompts().map(call => call.path), ['/api/agent/sessions/session-7/prompt']);
+  assert.deepEqual(h.api.creates(), []);
+  assert.equal(h.lastRun().observing, false);
+  h.dispose();
+});
+
+test('a watched conversation from another tab is never taken over by a send', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live', stream_id: 's9', transcript_since: 0 }));
+  await h.session.attachExisting('session-9');
+  const sent = await h.session.submit(draft('Another change'));
+  assert.equal(sent.kind, 'rejected');
+  assert.equal(h.api.prompts().length, 0);
+  h.dispose();
+});

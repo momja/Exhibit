@@ -148,11 +148,11 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 	assert.Contains(t, page, `placeholder="Describe the change…"`, "the field says what to write")
 
 	// The conversation: heading, workspace, reply, stop and the transcript's
-	// existing question integration.
+	// shared interaction integration (questions, connector approvals).
 	for _, hook := range []string{
 		`id="modify-conversation"`, `id="modify-conversation-heading"`, `id="modify-workspace"`,
-		`id="modify-reply"`, `id="modify-stop"`, `id="messages"`, `id="question-load-error"`,
-		`id="question-retry"`, `id="agent-message-template"`, `id="modify-user-message"`,
+		`id="modify-reply"`, `id="modify-stop"`, `id="messages"`, `id="interaction-load-error"`,
+		`id="interaction-retry"`, `id="agent-message-template"`, `id="modify-user-message"`,
 		`id="modify-tool-message"`, `data-message-content`,
 	} {
 		assert.Contains(t, page, hook)
@@ -183,7 +183,7 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 
 	// The page loads what the conversation needs, and only on this page.
 	assert.Contains(t, page, `<link rel="stylesheet" href="`+assetURL("gallery/modify-shell.css")+`">`)
-	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/agent-questions.js")+`"></script>`)
+	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/agent-interactions.js")+`"></script>`)
 	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/message-actions.js")+`"></script>`,
 		"Copy on a conversation message, live or saved, is message-actions.js's delegated listener")
 
@@ -205,7 +205,7 @@ func TestDetailPageHidesModifyFromRecipients(t *testing.T) {
 	for _, hook := range []string{
 		`id="modify-mode"`, `id="modify-pill"`, `id="modify-grabber"`, `id="modify-conversation"`,
 		`id="modify-compose"`, `id="modify-notice"`, `id="modify-undo-dialog"`, "data-modify-enter",
-		assetURL("gallery/modify-shell.css"), assetURL("gallery/agent-questions.js"),
+		assetURL("gallery/modify-shell.css"), assetURL("gallery/agent-interactions.js"),
 	} {
 		assert.NotContains(t, page, hook)
 	}

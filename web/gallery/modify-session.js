@@ -1244,8 +1244,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!entry.ok) return { kind: 'rejected', message: entry.reason };
     // Watching somebody else's run, the one thing this page may still send is
     // an answer to the agent's own question (Exh-xj41 lead decision 2): the
-    // question route is its own and cannot collide with the run.
-    if (observing) {
+    // question route is its own and cannot collide with the run. A reload of
+    // this page's own conversation with no turn running is not watching: it
+    // takes the conversation back here, because a trimmed replay may never
+    // deliver the settle that would have done it (Exh-f6ok).
+    if (observing && !reclaimReloaded()) {
       if (pendingQuestions.size && !(Array.isArray(entry.draft?.marks) && entry.draft.marks.length)) {
         return answerQuestion(entry);
       }
