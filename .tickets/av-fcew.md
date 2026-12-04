@@ -1,6 +1,6 @@
 ---
 id: av-fcew
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-10-18T16:49:32Z
@@ -35,3 +35,9 @@ The session had several real agent saves (preview swaps) before the bug appeared
 ## Next step
 Find a repro first. Candidate mitigations once one exists: on htmx:before:swap of #pv-frame, or on returning to the tab, move focus to the composer if the frame holds it.
 
+
+## Notes
+
+**2026-12-04T05:09:55Z**
+
+Resolved as cannot reproduce (2026-12-04, Max's call): without a repro there is nothing to verify a fix against. PR #316 (focus-release mitigation, head 04194c02) closed unmerged; the stuck-tab evidence below showed activeElement on the textarea, which that mitigation does not cover. Branch bug/av-fcew/composer-focus is kept. Reopen if it recurs, and capture a repro from the stuck tab.
