@@ -833,6 +833,7 @@ test('a watched stream that stops coming back ends the observation and keeps the
   assert.equal(h.lastRun().observing, false);
   assert.equal(h.lastRun().sessionId, null);
   assert.deepEqual(h.api.deletes(), [], 'a watched session is never deleted here');
+  assert.equal(h.externalChanges.length, 1, 'fallback checks for a version change in the events we missed');
   h.dispose();
 });
 
@@ -1540,7 +1541,7 @@ test('a reloaded page watches its running turn, then takes the conversation back
   const h = await harness();
   h.page.window.location.href = 'https://app.test/artifacts/art-1?saved_session=session-7';
   h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-r', stream_id: 'stream-7', transcript_since: 3,
-    transcript_html: '<div class="msg user">Change the heading</div>' }));
+    transcript_html: '<div class="msg user">Change the heading</div>', running: true, stream_sequence: 4 }));
   assert.equal((await h.session.attachExisting('session-7', { reloaded: true })).kind, 'attached');
   const notices = () => h.messages().filter(node => node.classList?.contains('modify-message-notice')).map(node => node.textContent);
   assert.deepEqual(notices(), ['Reconnected to your conversation.']);
@@ -1607,7 +1608,7 @@ test('a reloaded page whose replay was trimmed takes an idle conversation back o
   const h = await harness();
   h.page.window.location.href = 'https://app.test/artifacts/art-1?saved_session=session-7';
   h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-r', stream_id: 'stream-7', transcript_since: 40,
-    transcript_html: '<div class="msg user">Earlier</div>' }));
+    transcript_html: '<div class="msg user">Earlier</div>', running: false, stream_sequence: 40 }));
   await h.session.attachExisting('session-7', { reloaded: true });
   await h.settle();
   assert.equal(h.lastRun().observing, true);
@@ -1634,7 +1635,7 @@ test('a reloaded page never sends into the turn it left running, before or after
   // The server says the turn is running; the replay has not arrived yet.
   const h = await harness();
   h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-r', stream_id: 'stream-7', transcript_since: 40,
-    transcript_html: '', running: true }));
+    transcript_html: '', running: true, stream_sequence: 40 }));
   await h.session.attachExisting('session-7', { reloaded: true });
   assert.equal(h.lastRun().phase, 'working', 'the running turn shows at once');
   const early = await h.session.submit(draft('Another change'));
@@ -1648,7 +1649,7 @@ test('a reloaded page never sends into the turn it left running, before or after
   // Idle at attach, but retention then drops events: a turn may have started.
   const g = await harness();
   g.api.set('ticket', () => json(201, { sse_ticket: 'ticket-r', stream_id: 'stream-7', transcript_since: 40,
-    transcript_html: '', running: false }));
+    transcript_html: '', running: false, stream_sequence: 40 }));
   await g.session.attachExisting('session-7', { reloaded: true });
   g.stream().deliver({ type: 'exhibit_stream_gap' }, { id: 60 });
   await g.settle();
@@ -1658,4 +1659,176 @@ test('a reloaded page never sends into the turn it left running, before or after
   await g.settle();
   assert.equal((await g.session.submit(draft('Another change'))).kind, 'accepted');
   g.dispose();
+});
+
+test('a historical settle cannot reclaim an active later turn after reload', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket', stream_id: 'stream',
+    transcript_since: 0, transcript_html: '', running: true, stream_sequence: 3 }));
+  await h.session.attachExisting('session-7', { reloaded: true });
+  h.stream().deliver({ type: 'agent_start' }, { id: 1 });
+  h.stream().deliver({ type: 'agent_settled' }, { id: 2 });
+  assert.equal(h.lastRun().observing, true);
+  assert.equal(h.lastRun().phase, 'working');
+  assert.equal((await h.session.resume({ conversationId: 'session-7' })).kind, 'rejected');
+  h.stream().deliver({ type: 'agent_start' }, { id: 3 });
+  assert.equal((await h.session.submit(draft('Unsafe follow-up'))).kind, 'rejected');
+  assert.equal(h.api.prompts().length, 0);
+  assert.deepEqual(h.externalChanges, []);
+
+  h.stream().deliver({ type: 'agent_settled' }, { id: 4 });
+  assert.equal((await h.session.submit(draft('Safe follow-up'))).kind, 'accepted');
+  const query = new URLSearchParams(h.api.prompts()[0].query);
+  assert.equal(query.get('idle_only'), '1');
+  assert.equal(query.get('stream_id'), 'stream');
+  assert.equal(h.externalChanges.length, 1);
+  h.dispose();
+});
+
+test('a watched settle checks frame freshness when retention lost the save', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket', stream_id: 'stream',
+    transcript_since: 0, transcript_html: '', running: true, stream_sequence: 41 }));
+  await h.session.attachExisting('session-7');
+  h.stream().deliver({ type: 'exhibit_stream_gap' }, { id: 41 });
+  h.stream().deliver({ type: 'agent_settled' }, { id: 42 });
+  await h.settle();
+  assert.equal(h.externalChanges.length, 1);
+  assert.deepEqual(h.finished, []);
+  h.dispose();
+});
+
+test('an idle reconnect snapshot covers a settle missed in the back-forward cache', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket', stream_id: 'stream',
+    transcript_since: 0, transcript_html: '', running: true, stream_sequence: 1 }));
+  await h.session.attachExisting('session-7', { reloaded: true });
+  h.stream().deliver({ type: 'agent_start' }, { id: 1 });
+  await h.page.dispatchOnWindow('pagehide', { persisted: true });
+  await h.page.dispatchOnWindow('pageshow', { persisted: true });
+
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-2', stream_id: 'stream',
+    running: false, stream_sequence: 42 }));
+  await h.ticks.advance(1000);
+  assert.equal((await h.session.submit(draft('Before replay'))).kind, 'rejected');
+  h.stream().deliver({ type: 'exhibit_stream_gap' }, { id: 41 });
+  h.stream().deliver({ type: 'exhibit_source_prepared' }, { id: 42 });
+  assert.equal(h.externalChanges.length, 1);
+  assert.equal((await h.session.submit(draft('After replay'))).kind, 'accepted');
+  assert.equal(h.api.deletes().length, 0);
+  h.dispose();
+});
+
+const preparedRetry = { id: 'session-7', stream_id: 'stream-7', sse_ticket: 'ticket-7',
+  running: false, stream_sequence: 0, prepared: true };
+const rollbackChoice = { conversationId: 'session-7', rollbackTo: 4, expectedHead: 6 };
+
+test('stale rollback retry reuses the idle process started by this tab under its preparation lease', async () => {
+  const h = await harness();
+  h.api.set('create', () => json(h.api.creates().length === 1 ? 201 : 200, preparedRetry));
+  h.api.set('ticket', () => json(201, preparedRetry));
+  assert.equal((await h.session.resume(rollbackChoice)).kind, 'stale');
+  const retry = await h.session.resume({ ...rollbackChoice, expectedHead: 7 });
+  assert.equal(retry.kind, 'continued', retry.message);
+  assert.equal(h.api.restores().length, 1);
+  assert.equal(h.lastRun().sessionId, 'session-7');
+  assert.deepEqual(h.api.deletes(), []);
+  h.dispose();
+});
+
+test('a stale rollback retry refuses a replacement, running, or already claimed candidate', async () => {
+  for (const change of [{ stream_id: 'replacement' }, { running: true, prepared: false }, { prepared: false }]) {
+    const h = await harness();
+    h.api.set('create', () => h.api.creates().length === 1
+      ? json(201, preparedRetry)
+      : json(200, { ...preparedRetry, ...change }));
+    assert.equal((await h.session.resume(rollbackChoice)).kind, 'stale');
+    const retried = await h.session.resume({ ...rollbackChoice, expectedHead: 7 });
+    assert.equal(retried.kind, 'rejected');
+    assert.deepEqual(h.api.restores(), []);
+    assert.deepEqual(h.api.deletes(), []);
+    assert.equal(h.lastRun().sessionId, null);
+    h.dispose();
+  }
+});
+
+test('a candidate claimed during the head check cannot be rolled back', async () => {
+  const h = await harness();
+  h.api.set('create', () => json(201, preparedRetry));
+  h.api.set('ticket', () => json(201, { ...preparedRetry, prepared: false, running: true }));
+  const result = await h.session.resume({ ...rollbackChoice, expectedHead: 7 });
+  assert.equal(result.kind, 'rejected');
+  assert.deepEqual(h.api.restores(), []);
+  assert.deepEqual(h.api.deletes(), []);
+  assert.equal(h.lastRun().sessionId, null);
+  h.dispose();
+});
+
+test('a pending History continuation blocks sends through creation and restore', async () => {
+  const candidate = deferred();
+  const restoring = deferred();
+  const h = await harness();
+  h.api.set('create', call => JSON.parse(call.body).resume_session_id
+    ? candidate.promise
+    : json(201, { id: 'session-1', sse_ticket: 'ticket-1' }));
+  h.api.set('restore', () => restoring.promise);
+  const switching = h.session.resume({ conversationId: 'kept', rollbackTo: 4, expectedHead: 7 });
+  const sending = await h.session.submit(draft('An unrelated change'));
+  candidate.resolve(json(201, { id: 'kept', sse_ticket: 'ticket-2' }));
+  await h.settle();
+  assert.equal(h.api.restores().length, 1);
+  assert.equal((await h.session.submit(draft('Another change'))).kind, 'rejected');
+  assert.equal(await h.session.prepare(), false);
+  restoring.resolve(json(200));
+  assert.equal((await switching).kind, 'continued');
+  assert.equal(sending.kind, 'rejected');
+  assert.equal(h.api.prompts().length, 0);
+  assert.equal(h.queueRow.hidden(), true);
+  h.dispose();
+});
+
+test('a pending live or reload attachment blocks both sending and queueing', async () => {
+  for (const reloaded of [false, true]) {
+    const pending = deferred();
+    const h = await harness();
+    h.api.set('ticket', () => pending.promise);
+    const attaching = h.session.attachExisting('session-7', { reloaded });
+    const sending = await h.session.submit(draft('An unrelated change'));
+    pending.resolve(json(201, { sse_ticket: 'ticket', stream_id: 'stream', running: true, stream_sequence: 1 }));
+    assert.equal((await attaching).kind, 'attached');
+    assert.equal(sending.kind, 'rejected');
+    assert.equal(h.api.prompts().length, 0);
+    assert.equal(h.api.creates().length, 0);
+    assert.equal(h.queueRow.hidden(), true);
+    h.dispose();
+  }
+});
+
+test('a late resident response cannot attach after leaving the page', async () => {
+  const h = await harness();
+  const body = deferred();
+  h.api.set('create', () => ({ ok: true, status: 200, json: () => body.promise }));
+  const switching = h.session.resume({ conversationId: 'session-7' });
+  await h.settle();
+  await h.page.dispatchOnWindow('pagehide');
+  body.resolve({ id: 'session-7', sse_ticket: 'ticket', running: true, stream_sequence: 1 });
+  assert.equal((await switching).cancelled, true);
+  assert.deepEqual(h.streams.sources, []);
+  h.dispose();
+});
+
+test('leaving the selected History transcript cancels a pending restore before it writes', async () => {
+  const head = deferred();
+  const h = await harness({ responses: { artifact: () => head.promise,
+    create: () => json(201, preparedRetry) } });
+  const historyMessages = historyBox(['Earlier words']);
+  historyMessages.isConnected = true;
+  const switching = h.session.resume({ ...rollbackChoice, expectedHead: 7, historyMessages });
+  await h.settle();
+  historyMessages.isConnected = false;
+  head.resolve(json(200, { version_seq: 7 }));
+  assert.equal((await switching).cancelled, true);
+  assert.deepEqual(h.api.restores(), []);
+  assert.deepEqual(h.streams.sources, []);
+  h.dispose();
 });

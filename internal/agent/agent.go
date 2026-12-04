@@ -879,15 +879,26 @@ func (s *Session) AttachmentSnapshot() TranscriptSnapshot {
 	return s.attachmentSnapshotLocked()
 }
 
-// AttachmentState is AttachmentSnapshot plus whether a turn is running, read
-// under the same lock. A page attaching to its own conversation after a reload
-// (Exh-f6ok) takes it back only when no turn is running; the replay after the
-// snapshot cannot always say so, because retention may have trimmed the
-// running turn's start.
-func (s *Session) AttachmentState() (TranscriptSnapshot, bool) {
+// AttachmentState separates the transcript's replay cursor from the sequence
+// through which Running is authoritative. The retained replay can include
+// settles older than the turn that was running when the ticket was minted.
+type AttachmentState struct {
+	Transcript TranscriptSnapshot
+	Sequence   uint64
+	Running    bool
+	// Prepared reports that the original preparation lease is still unclaimed.
+	Prepared bool
+}
+
+func (s *Session) AttachmentState() AttachmentState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.attachmentSnapshotLocked(), s.streaming
+	return AttachmentState{
+		Transcript: s.attachmentSnapshotLocked(),
+		Sequence:   s.eventSequence,
+		Running:    s.streaming,
+		Prepared:   s.prepared && !s.promptInFlight && !s.stopping && !s.closed,
+	}
 }
 
 // attachmentSnapshotLocked prefers the starting transcript plus full replay,
@@ -991,9 +1002,24 @@ const sessionCwd = "/"
 // (a fixed sentence), and the model reads them with get_selection, which
 // returns them as a tool result.
 func (s *Session) Prompt(ctx context.Context, message string, images []ImageContent, selection []string) error {
+	return s.prompt(ctx, message, images, selection, false)
+}
+
+var ErrPromptWhileRunning = errors.New("a change is already running in this conversation")
+
+// PromptIdle is used by Modify, whose queue starts new turns and never steers.
+func (s *Session) PromptIdle(ctx context.Context, message string, images []ImageContent, selection []string) error {
+	return s.prompt(ctx, message, images, selection, true)
+}
+
+func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, idleOnly bool) error {
 	s.promptMu.Lock()
 	defer s.promptMu.Unlock()
 	s.mu.Lock()
+	if idleOnly && s.streaming {
+		s.mu.Unlock()
+		return ErrPromptWhileRunning
+	}
 	waiting := s.hasPendingInteractions()
 	if s.aborting {
 		s.mu.Unlock()
@@ -1056,7 +1082,9 @@ func (s *Session) Prompt(ctx context.Context, message string, images []ImageCont
 	if len(images) > 0 {
 		cmd["images"] = images
 	}
-	if steer {
+	// Pi also refuses a busy prompt without streamingBehavior. Leave it
+	// unset for Modify even if Go has not read the sidecar's start yet.
+	if steer && !idleOnly {
 		cmd["streamingBehavior"] = "steer"
 	}
 
@@ -1065,6 +1093,9 @@ func (s *Session) Prompt(ctx context.Context, message string, images []ImageCont
 		defer s.mu.Unlock()
 		if s.closed || s.stopping || s.aborting || s.interactionEpoch != epoch {
 			return ErrInteractionStopping
+		}
+		if idleOnly && s.streaming {
+			return ErrPromptWhileRunning
 		}
 		s.interactionsStopped = false
 		return nil

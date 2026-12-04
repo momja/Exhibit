@@ -83,12 +83,10 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     root,
     marks,
     setPen: enabled => shell.setPen(enabled),
-    // Sending from History returns to the conversation the send belongs to.
     submit: draft => {
       // Nothing is sent on a page with no agent behind it (Exh-xj41).
       const refused = noAgentRefusal(root);
       if (refused) return refused;
-      if (root.dataset?.modifyReadingHistory === 'true') history?.showCurrent?.();
       return session.submit(draft);
     },
     // A chip names a mark so a sentence can point at it: the shell's light and
@@ -137,6 +135,7 @@ export async function enterModifyFromEntry({ root, artifactId, shell, services, 
   if (kind === 'live' || kind === 'reload') {
     shell.enter({ prepare: false });
     const attached = await services.session?.attachExisting?.(entry.sessionId, { reloaded: kind === 'reload' });
+    if (attached?.cancelled) return;
     if (attached?.kind === 'attached') {
       shell.openConversation({ source: 'live' });
       return;
