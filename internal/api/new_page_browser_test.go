@@ -143,20 +143,6 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 					http.Error(w, "Test ingest refusal", http.StatusBadRequest)
 					return
 				}
-				if strings.HasSuffix(req.URL.Path, "/gallery/modify-build.js") {
-					// The asset registry is the lead's to wire at integration;
-					// until it lists this module, serve the same source file the
-					// next build copies, so the hand-off can be driven here. The
-					// path is versioned (/assets/v/<hash>/…), hence the suffix.
-					module, err := os.ReadFile(filepath.Join("..", "..", "web", "gallery", "modify-build.js"))
-					if err != nil {
-						http.NotFound(w, req)
-						return
-					}
-					w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-					_, _ = w.Write(module)
-					return
-				}
 				r.ServeHTTP(w, req)
 			}))
 			defer app.Close()
@@ -182,6 +168,11 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 			check(`!document.querySelector('#agent-panel').hidden && !document.querySelector('.cm-editor') && document.querySelector('[data-mode="agent"]').getAttribute('aria-pressed') === 'true'`)
 			run(chromedp.Click(chromedp.CSS(`#agent-panel button[type="submit"]`)))
 			check(`location.pathname === '/new' && document.activeElement.id === 'agent-description' && !sessionStorage.getItem('exhibit:modify-build-brief') && document.querySelector('#agent-description').value === ''`)
+			check(`document.activeElement.getAttribute('aria-invalid') === 'true' &&
+				document.activeElement.getAttribute('aria-describedby').split(' ').includes('agent-description-error') &&
+				!document.querySelector('#agent-description-error').hidden &&
+				document.querySelector('#agent-description-error').textContent === 'Describe what you want the artifact to do.' &&
+				document.querySelector('#agent-status').textContent === ''`)
 			run(chromedp.SendKeys(chromedp.CSS(`#agent-title`), "Session timer"), chromedp.SendKeys(chromedp.CSS(`#agent-description`), "Keep my session time"),
 				chromedp.Focus(chromedp.CSS(`[data-mode="agent"]`)), chromedp.KeyEvent(kb.Tab))
 			check(`document.activeElement.dataset.mode === 'paste' && document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle === 'solid'`)

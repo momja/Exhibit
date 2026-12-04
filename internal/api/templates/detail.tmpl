@@ -30,7 +30,7 @@
      and it should not carry the library that refreshes them. */}}
 {{if or .Share .RelayEnabled .ModifyChrome}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
 </head>
-<body class="pip-inset"{{if .RelayEnabled}} data-controller="relay-host" data-relay-host-artifact-id-value="{{.ID}}" data-relay-host-frame-selector-value=".panels > iframe" data-relay-host-policy-value="{{.RelayPolicy}}"{{end}}>
+<body class="pip-inset"{{if .RelayEnabled}} data-controller="relay-host" data-relay-host-artifact-id-value="{{.ID}}" data-relay-host-frame-selector-value="#live-artifact-frame" data-relay-host-policy-value="{{.RelayPolicy}}"{{end}}>
 {{/* Modify mode's root (Exh-64uv). It wraps the artifact bar, the stage and the
      notices so one controller can own intent, surface and the layout of the
      three together. Only the artifact's owner on an instance with an agent
@@ -52,7 +52,7 @@
        Clipboard read/write is instead proxied through the host via the shim's
        capability bridge, gated by per-artifact first-use approval. Native
        keyboard paste (Ctrl/Cmd+V) is a browser event and works without it. */}}
-  <iframe {{if .RelayEnabled}}data-relay-src{{else}}src{{end}}="{{.FrameURL}}" sandbox="allow-scripts allow-forms" loading="lazy" title="{{.Title}}" data-ai-frame data-artifact-channel="{{.ArtifactChannel}}"></iframe>
+  <iframe id="live-artifact-frame" {{if .RelayEnabled}}data-relay-src{{else}}src{{end}}="{{.FrameURL}}" sandbox="allow-scripts allow-forms" loading="lazy" title="{{.Title}}" data-ai-frame data-artifact-channel="{{.ArtifactChannel}}"></iframe>
   {{/* Layers over the frame, never around it (Exh-64uv): the edge glow, the
        ink and the pen's capture surface are siblings of the iframe, so the
        live frame keeps its node and browsing context through every

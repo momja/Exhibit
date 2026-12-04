@@ -103,7 +103,7 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
   };
   for (const [id, props] of Object.entries(initial)) Object.assign(byId(id), props);
 
-  const frame = makeElement("artifact-frame", onFocus);
+  const frame = byId("live-artifact-frame");
   // The frame's window is the identity every bridge in detail.js checks
   // (`e.source === frame.contentWindow`), since a sandboxed frame's origin is
   // the string "null" and proves nothing.

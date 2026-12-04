@@ -29,15 +29,20 @@ import { connectInferenceHost } from './inference-host.js';
  *   geolocationApproved - persisted first-use location approval (mutable)
  */
 
+// Historical version frames share some bridge attributes with the live frame.
+function liveArtifactFrame() {
+  return document.getElementById('live-artifact-frame');
+}
+
 // A frame navigation invalidates requests even though WindowProxy identity is
 // retained by the browser. Replies must belong to the document that asked.
 let previewGeneration = 0;
-document.querySelector('iframe')?.addEventListener('load', () => {
+liveArtifactFrame()?.addEventListener('load', () => {
   previewGeneration++;
   document.dispatchEvent(new CustomEvent('exhibit:preview-reloaded'));
 });
 function currentPreviewRequest(request) {
-  return request?.frame === document.querySelector('iframe') && request.generation === previewGeneration;
+  return request?.frame === liveArtifactFrame() && request.generation === previewGeneration;
 }
 
 // Whether this visitor may grant this artifact anything (av-awr4).
@@ -107,7 +112,7 @@ function sendStateWrite(path, opts, version) {
 window.addEventListener('message', function(e) {
   const d = e.data;
   if (!d || d.__avState !== true || d.artifactId !== ID) return;
-  const frame = document.querySelector('iframe');
+  const frame = liveArtifactFrame();
   if (!frame || e.source !== frame.contentWindow) return;
   // URL construction lives in state-api.js, the one definition the page's
   // scripts share — the ".." path-traversal bug (av-hh1o) had to be fixed in
@@ -153,7 +158,7 @@ function stateSyncEnabled() {
 
 function resyncState() {
   if (!stateSyncEnabled() || pendingStateWrites > 0) return;
-  const frame = document.querySelector('iframe[data-artifact-channel]');
+  const frame = liveArtifactFrame();
   if (!frame?.dataset.artifactChannel) return;
   // A WindowProxy survives navigation. Only send the request number over
   // the window and wait for the authorized document to transfer a reply port.
@@ -166,7 +171,7 @@ window.addEventListener('message', async function (e) {
   if (d?.__avStateSyncPort !== true || e.ports.length !== 1) return;
   const port = e.ports[0];
   try {
-    const frame = document.querySelector('iframe[data-artifact-channel]');
+    const frame = liveArtifactFrame();
     const channel = frame?.dataset.artifactChannel;
     if (!channel || d.channel !== channel || e.source !== frame.contentWindow || d.artifactId !== ID ||
         !pendingStateResyncRequest || d.request !== pendingStateResyncRequest || !stateSyncEnabled() || pendingStateWrites > 0) return;
@@ -224,7 +229,7 @@ startStateResync();
 window.addEventListener('message', function (e) {
   const d = e.data;
   if (!d || d.__avStateSynced !== true || d.artifactId !== ID) return;
-  const frame = document.querySelector('iframe');
+  const frame = liveArtifactFrame();
   if (!frame || e.source !== frame.contentWindow) return;
   const banner = document.getElementById('state-changed-banner');
   if (!banner) return;
@@ -241,7 +246,7 @@ const stateReloadBtn = document.getElementById('state-changed-reload');
 if (stateReloadBtn) {
   stateReloadBtn.addEventListener('click', function () {
     if (needsHostReload()) { window.location.reload(); return; }
-    const frame = document.querySelector('iframe');
+    const frame = liveArtifactFrame();
     if (frame) frame.src = OPEN_URL + '?r=' + Date.now();
     document.getElementById('state-changed-banner').hidden = true;
   });
@@ -272,7 +277,7 @@ const STATE_RESYNC_RETRY_LIMIT = 8;
 // reports still releases the caller.
 function reloadPreviewFrame() {
   if (needsHostReload()) return Promise.resolve('new-tab-required');
-  const frame = document.querySelector('iframe');
+  const frame = liveArtifactFrame();
   if (!frame) return Promise.resolve('ignored');
   return new Promise(function (resolve) {
     let timer = null;
@@ -361,7 +366,7 @@ const CAPABILITY_COPY_FALLBACK = {
 window.addEventListener('message', function(e) {
   const d = e.data;
   if (!d || d.__avCapabilityWarning !== true || d.artifactId !== ID) return;
-  const frame = document.querySelector('iframe');
+  const frame = liveArtifactFrame();
   if (!frame || e.source !== frame.contentWindow) return;
   const banner = document.getElementById('capability-warning-banner');
   if (!banner) return;
@@ -401,7 +406,7 @@ window.addEventListener('message', function(e) {
 // diagnostic (av-yvtb) and CSP-violation reports (av-kmwj) both fire at frame
 // load, before this page has attached its listeners — and flushes when the host
 // announces itself. announceTo owns both halves of that handshake.
-networkPrompt.announceTo(document.querySelector('iframe'));
+networkPrompt.announceTo(liveArtifactFrame());
 
 // Download bridge: the sandboxed frame cannot download anything itself (the
 // sandbox omits allow-downloads). The shim posts intercepted download
@@ -419,7 +424,7 @@ document.addEventListener('exhibit:preview-reloaded', closeDownloadModal);
 window.addEventListener('message', function(e) {
   const d = e.data;
   if (!d || d.__avDownload !== true || d.artifactId !== ID) return;
-  const frame = document.querySelector('iframe');
+  const frame = liveArtifactFrame();
   if (!frame || e.source !== frame.contentWindow) return;
   if (!(d.bytes instanceof ArrayBuffer)) return;
   const dl = {
@@ -527,7 +532,7 @@ document.addEventListener('exhibit:preview-reloaded', () => {
 window.addEventListener('message', function(e) {
   const d = e.data;
   if (!d || d.__avClipboard !== true || d.artifactId !== ID) return;
-  const frame = document.querySelector('iframe');
+  const frame = liveArtifactFrame();
   if (!frame || e.source !== frame.contentWindow) return;
   const op = d.op === 'read' ? 'read' : 'write';
   const req = { id: String(d.id), op: op, text: op === 'write' ? String(d.text == null ? '' : d.text) : null, frame, generation: previewGeneration };
@@ -638,7 +643,7 @@ async function checkedLinkDestination(destination) {
 window.addEventListener('message', async function(e) {
   const d = e.data;
   if (!d || d.__avNavigate !== true || d.artifactId !== ID) return;
-  const frame = document.querySelector('iframe');
+  const frame = liveArtifactFrame();
   if (!frame || e.source !== frame.contentWindow) return;
   // Drop competing reports when received, before an asynchronous policy check
   // can outlive the current approval and replace its prompt or error.
@@ -755,7 +760,7 @@ function mediaDeviceLabel(req) {
 window.addEventListener('message', function(e) {
   const d = e.data;
   if (!d || d.__avMedia !== true || d.artifactId !== ID) return;
-  const frame = document.querySelector('iframe');
+  const frame = liveArtifactFrame();
   if (!frame || e.source !== frame.contentWindow) return;
   const req = { id: String(d.id), audio: !!d.audio, video: !!d.video, frame, generation: previewGeneration };
   if (!req.audio && !req.video) return;
@@ -882,7 +887,7 @@ document.addEventListener('exhibit:preview-reloaded', () => {
 window.addEventListener('message', function(e) {
   const d = e.data;
   if (!d || d.__avGeolocation !== true || d.artifactId !== ID) return;
-  const frame = document.querySelector('iframe');
+  const frame = liveArtifactFrame();
   if (!frame || e.source !== frame.contentWindow) return;
   const req = { id: d.id, frame, generation: previewGeneration };
   if (typeof CONNECTION_PROTECTED === 'boolean' && CONNECTION_PROTECTED) {
@@ -997,7 +1002,7 @@ function explainBlockedOrigin(origin) {
 // works on a page that has been open all afternoon. The stamp only defeats the
 // browser's cache of the redirect itself.
 networkPrompt.install({
-  frame: function () { return document.querySelector('iframe'); },
+  frame: liveArtifactFrame,
   artifactId: function () { return ID; },
   readOnly: function () { return !mayApprove(); },
   explain: explainBlockedOrigin,
@@ -1009,7 +1014,7 @@ networkPrompt.install({
     // The host's policy is bound to the approved origins and current source.
     // Refresh it together with the frame after an origin approval.
     if (needsHostReload()) { window.location.reload(); return; }
-    const frame = document.querySelector('iframe');
+    const frame = liveArtifactFrame();
     frame.src = OPEN_URL + '?r=' + Date.now();
     frame.addEventListener('load', function onload() {
       frame.removeEventListener('load', onload);

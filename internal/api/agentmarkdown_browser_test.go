@@ -182,10 +182,6 @@ func TestModifyMarkdownBrowser(t *testing.T) {
 // looking at an earlier version runs in the page's own modal with the sandbox it
 // always had, and that none of it touches the live frame the person is working
 // in.
-//
-// The panel's own switching is a page module's (modify-history.js, exercised in
-// Node); here the fragment is swapped into #history and the root is put in its
-// reading state directly, which is exactly what that module does with them.
 func TestTranscriptBrowserInModify(t *testing.T) {
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
@@ -216,6 +212,11 @@ func TestTranscriptBrowserInModify(t *testing.T) {
 	patchArtifact(t, router, id, map[string]any{"body": "<html><body>Reading list, second draft</body></html>"})
 	handler, _ := agentBrowserStream(router, "markdown")
 	srv := httptest.NewServer(handler)
+	renderMux := http.NewServeMux()
+	render := httptest.NewServer(renderMux)
+	router.cfg.AppOrigin, router.cfg.RenderOrigin = srv.URL, render.URL
+	renderMux.Handle("/", router.RenderHandler(testRenderStore(router)))
+	defer render.Close()
 	defer func() {
 		cancel()
 		srv.CloseClientConnections()
@@ -243,10 +244,6 @@ func TestTranscriptBrowserInModify(t *testing.T) {
 
 	// The detail page in Modify, with the conversation open and History reading
 	// the saved one.
-	readHistory := fmt.Sprintf(`(async () => {
-		htmx.ajax('GET', '/partials/agent-transcript?artifact=%s&session=markdown', {target: '#history', swap: 'innerHTML'});
-		await new Promise(resolve => document.getElementById('history').addEventListener('htmx:after:swap', resolve, {once: true}));
-	})()`, id)
 	run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(srv.URL+"/artifacts/"+id),
 		chromedp.Poll[chromedp.Void](`typeof window.showPane !== 'function' && document.getElementById('modify-mode') != null`),
 		chromedp.Evaluate[chromedp.Void](`window.liveFrame = document.querySelector('#modify-stage > iframe'); document.getElementById('modify-enter').click();`),
@@ -255,8 +252,9 @@ func TestTranscriptBrowserInModify(t *testing.T) {
 		chromedp.Poll[chromedp.Void](`document.getElementById('modify-mode').dataset.surface === 'conversation'`))
 	// History is offered on a phone, in the conversation's header.
 	check(`document.getElementById('modify-history-open').getClientRects().length === 1`)
-	run(chromedp.Evaluate[chromedp.Void](`document.getElementById('modify-mode').dataset.modifyReadingHistory = 'true'; document.getElementById('modify-mode').dataset.modifyHistoryView = 'transcript';`),
-		chromedp.Evaluate[chromedp.Void](readHistory),
+	run(chromedp.Evaluate[chromedp.Void](`document.getElementById('modify-history-open').click()`),
+		chromedp.WaitVisible(chromedp.CSS(`[data-history-transcript="markdown"]`)),
+		chromedp.Evaluate[chromedp.Void](`document.querySelector('[data-history-transcript="markdown"]').click()`),
 		chromedp.WaitVisible(chromedp.CSS(`#history-messages table`)))
 	// ...and the way back to the live conversation takes its place, at a size a
 	// thumb can hit.
@@ -290,24 +288,70 @@ func TestTranscriptBrowserInModify(t *testing.T) {
 	check(`document.querySelector('#history-messages table').scrollWidth > document.querySelector('#history-messages table').clientWidth`)
 	capture("08-narrow-saved-conversation.png")
 
-	// Looking at the version the conversation would return to: the app's own
-	// version-viewer fragment in the page's modal, sandboxed, writing nothing,
-	// with the live frame untouched behind it.
+	// Put the empty dialog ahead of the stage to exercise the bridge with the
+	// historical frame first in document order, without moving the live frame.
 	run(chromedp.EmulateViewport(390, 844),
-		chromedp.Evaluate[chromedp.Void](fmt.Sprintf(`(async () => {
-			document.getElementById('modify-version-dialog').showModal();
-			htmx.ajax('GET', '/partials/version-viewer?artifact=%s&seq=1', {target: '#modify-version-viewer-slot', swap: 'innerHTML'});
-			await new Promise(resolve => document.getElementById('modify-version-viewer-slot').addEventListener('htmx:after:swap', resolve, {once: true}));
-		})()`, id)),
+		chromedp.Evaluate[chromedp.Void](`document.getElementById('modify-stage').before(document.getElementById('modify-version-dialog'))`),
+		chromedp.Evaluate[chromedp.Void](`document.querySelector('[data-history-preview="1"]').click()`),
 		chromedp.WaitVisible(chromedp.CSS(`#modify-version-viewer-slot .version-viewer-frame`)))
 	check(`document.getElementById('modify-version-dialog').open && document.querySelector('#modify-version-viewer-slot .version-viewer-frame').getAttribute('sandbox') === 'allow-scripts allow-forms'`)
-	check(`document.querySelector('#modify-version-viewer-slot .version-viewer-frame').id !== 'pv-frame' && window.liveFrame === document.querySelector('#modify-stage > iframe')`)
+	check(`document.querySelector('iframe').matches('.version-viewer-frame') && window.liveFrame === document.getElementById('live-artifact-frame')`)
 	check(`document.getElementById('modify-version-dialog').getBoundingClientRect().width <= innerWidth`)
 	check(`document.querySelector('#modify-version-viewer-slot').textContent.includes('nothing you do here is saved')`)
 	capture("09-phone-version-preview.png")
+
+	checkVersionPreviewStateIsolation(t, ctx, router, id)
 
 	// The dialog closes through the shared modal controller, and the artifact the
 	// person was working in is still the same document behind it.
 	run(chromedp.Evaluate[chromedp.Void](`document.querySelector('#modify-version-dialog .modal-header [data-modal-dismiss]').click()`))
 	check(`!document.getElementById('modify-version-dialog').open && window.liveFrame === document.querySelector('#modify-stage > iframe')`)
+}
+
+func checkVersionPreviewStateIsolation(t *testing.T, ctx context.Context, router *Router, artifactID string) {
+	t.Helper()
+	require.NoError(t, chromedp.Do(ctx, chromedp.Evaluate[chromedp.Void](`(() => {
+		const historical = document.querySelector('.version-viewer-frame').contentWindow;
+		const live = document.getElementById('live-artifact-frame').contentWindow;
+		window.stateMessages = [];
+		window.stateWriteKeys = [];
+		const write = window.ExhibitState.write;
+		window.ExhibitState.write = function (api, path, options, version) {
+			stateWriteKeys.push(JSON.parse(options.body).key);
+			return write(api, path, options, version).then(response => {
+				window.stateWriteStatus = response.status;
+				return response;
+			});
+		};
+		addEventListener('message', event => {
+			if (event.data?.__avState !== true) return;
+			const frame = event.source === historical ? 'historical' : event.source === live ? 'live' : 'unknown';
+			stateMessages.push([frame, event.data.key]);
+		});
+	})()`)))
+
+	// Both documents send a valid write for the current version. Verify that
+	// the app receives each real MessageEvent before checking what it forwards.
+	send := func(selector, readyText, key string) {
+		t.Helper()
+		frames, err := chromedp.Run(ctx, chromedp.Nodes(chromedp.CSS(selector), chromedp.AtLeast(1)))
+		require.NoError(t, err)
+		require.Len(t, frames, 1)
+		require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](fmt.Sprintf(`(() => {
+			if (document.body?.textContent.trim() !== %q) return false;
+			parent.postMessage({__avState: true, artifactId: %q, version: 2, op: 'set', key: %q, value: 'saved'}, '*');
+			return true;
+		})()`, readyText, artifactID, key), chromedp.WithPollingInFrame(frames[0]))))
+	}
+	send(".version-viewer-frame", "Reading list", "historical-write")
+	send("#live-artifact-frame", "Reading list, second draft", "live-write")
+	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`stateMessages.length === 2`)))
+	messages, err := chromedp.Run(ctx, chromedp.Evaluate[[][]string](`stateMessages`))
+	require.NoError(t, err)
+	require.ElementsMatch(t, [][]string{{"historical", "historical-write"}, {"live", "live-write"}}, messages)
+	writes, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`stateWriteKeys`))
+	require.NoError(t, err)
+	require.Equal(t, []string{"live-write"}, writes)
+	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`window.stateWriteStatus === 204`)))
+	require.Equal(t, map[string]string{"live-write": "saved"}, getState(t, router, artifactID))
 }
