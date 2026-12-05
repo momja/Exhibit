@@ -134,9 +134,13 @@ func TestHistoryFragmentListsConversations(t *testing.T) {
 	assert.Contains(t, frag, `class="history-list"`)
 	assert.Contains(t, frag, "make the button green")
 	assert.Contains(t, frag, "Based on v1 · current")
-	assert.Contains(t, frag, `hx-get="/partials/agent-transcript?artifact=`+id+`&amp;session=sess-1"`)
-	assert.Contains(t, frag, `hx-target="#history"`)
-	assert.Contains(t, frag, `onclick="closeHistory()"`)
+	// The list is one view of the panel, and it says so where a screen reader
+	// lands when the fragment replaces another view: one focusable region, one
+	// name, and no page function hidden in an inline handler (the panel's own
+	// close control is the way back out of History).
+	assert.Contains(t, frag, `<div class="history-view" id="history-view" data-history-view="list" data-history-artifact="`+id+`" role="region" aria-label="Previous conversations" tabindex="-1">`)
+	assert.Contains(t, frag, `data-history-transcript="sess-1"`)
+	assert.NotContains(t, frag, "onclick=", "a fragment carries data and htmx, never a page's function")
 	// A title is the user's prompt — still text, not markup.
 	assert.NotContains(t, frag, "<img src=x")
 	assert.Contains(t, frag, "&lt;img src=x")
@@ -175,9 +179,8 @@ func TestTranscriptFragmentShowsTheConversationReadOnly(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(frag, `data-message-action="copy"`), "only agent text receives an action row")
 	assert.Contains(t, frag, `aria-label="Message actions"`)
 	assert.Contains(t, frag, `role="status"`)
-	page := getPage(t, r, "/agent?artifact="+id)
+	page := getPage(t, r, "/artifacts/"+id+"?modify=1&conversation=sess-1")
 	assert.Contains(t, page, `<template id="agent-message-template"><div class="agent-message" data-agent-message>`)
-	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/message-actions.js")+`"></script>`)
 	assert.Equal(t, 1, strings.Count(page, `data-message-action="copy"`), "the live template carries the same action row")
 	// Nothing in it talks to the live session.
 	assert.NotContains(t, frag, "composer")
@@ -186,7 +189,7 @@ func TestTranscriptFragmentShowsTheConversationReadOnly(t *testing.T) {
 		assert.NotContains(t, frag, secret)
 	}
 	// And back to the list.
-	assert.Contains(t, frag, `hx-get="/partials/agent-history?artifact=`+id+`"`)
+	assert.Contains(t, frag, `data-history-list`)
 }
 
 // An unknown conversation or artifact answers with the shared fragment error,
@@ -204,25 +207,6 @@ func TestHistoryFragmentsAnswerNotFound(t *testing.T) {
 		r.ServeHTTP(w, req)
 		assert.Equal(t, http.StatusNotFound, w.Code, path)
 		assert.Contains(t, w.Body.String(), `class="frag-error"`, path)
-	}
-}
-
-// The history button is the chat's own control, and there is nothing to have a
-// history of until the page is about an artifact — so it is rendered hidden, and
-// agent.js reveals it.
-func TestAgentPageCarriesTheHistoryPane(t *testing.T) {
-	r := newTestRouter(t)
-	page := getPage(t, r, "/agent")
-
-	assert.Contains(t, page, `id="history-btn" hidden`)
-	assert.Contains(t, page, `hx-get="/partials/agent-history"`)
-	assert.Contains(t, page, `hx-vals='js:{artifact: previewArtifactId()}'`)
-	assert.Contains(t, page, `<div id="history"></div>`)
-
-	js, err := embeddedAssets.ReadFile("assets/gallery/agent.js")
-	require.NoError(t, err)
-	for _, want := range []string{"function openHistory()", "function closeHistory()", "function syncHistoryButton()"} {
-		assert.True(t, strings.Contains(string(js), want), want)
 	}
 }
 
@@ -276,13 +260,11 @@ func TestTheCardPutsTheRollbackToThePersonAndKeepsTheEscapeSecondary(t *testing.
 		"the rollback comes first, and the escape is the second choice")
 
 	// And a way out that changes nothing.
-	assert.Contains(t, frag, `class="resume-cancel"`)
-	assert.Contains(t, frag, `hx-get="/partials/agent-history?artifact=`+id+`"`)
+	assert.Contains(t, frag, `<button type="button" class="resume-cancel" data-history-list>Cancel</button>`)
 	// Nothing about the decision is hidden away in script: it is all here to read.
 	assert.Contains(t, frag, `role="status"`)
-	page := getPage(t, r, "/agent?artifact="+id)
+	page := getPage(t, r, "/artifacts/"+id+"?modify=1&conversation=sess-1")
 	assert.Contains(t, page, `<template id="agent-message-template"><div class="agent-message" data-agent-message>`)
-	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/message-actions.js")+`"></script>`)
 	assert.Equal(t, 1, strings.Count(page, `data-message-action="copy"`), "the live template carries the same action row")
 }
 
@@ -312,4 +294,78 @@ func TestTheCardIsANoteOnAnInstanceWithNoAgent(t *testing.T) {
 	frag := getPage(t, r, "/partials/agent-transcript?artifact="+id+"&session=sess-1")
 	assert.Contains(t, frag, "The agent is unavailable.")
 	assert.NotContains(t, frag, "data-resume")
+}
+
+// --- History in Modify (Exh-xj41) ---------------------------------------------
+//
+// History moved onto the artifact page when the agent workspace closed. Its
+// fragments are still the same two server-rendered ones, so what is left to pin
+// here is the panel they are swapped into: the hooks a page module binds by id,
+// the one focusable region each view carries, and the fact that reading a
+// conversation is offered to nobody but the artifact's owner.
+
+func TestTranscriptHistoryPanelIsInTheOwnersModifyPage(t *testing.T) {
+	r := newResumeRefusalRouter(t) // an instance that can run an agent
+	id := createArtifact(t, r, map[string]any{"title": "Counter", "body": "<html><body>one</body></html>"})
+	keepConversation(t, r, id, "sess-1", "make the button green", piFile)
+
+	page := getPage(t, r, "/artifacts/"+id)
+
+	// The panel's two views: the live conversation, which stays in memory, and
+	// the history fragment target beside it. Both are inside the transcript's
+	// one scroll area.
+	assert.Contains(t, page, `<div id="modify-current-conversation" class="modify-current-conversation">`)
+	assert.Contains(t, page, `<div id="history" class="modify-history" hx-sync="this:replace" inert></div>`)
+	assert.Less(t, strings.Index(page, `id="modify-current-conversation"`), strings.Index(page, `id="history"`))
+
+	// History floats over the top of the conversation, opened and closed there, on a
+	// phone as much as on a window: the control is markup and the stylesheet
+	// decides which of the pair is showing.
+	assert.Contains(t, page, `id="modify-history-open" class="modify-history-open modify-float-btn" aria-label="History" title="Earlier conversations" aria-controls="history" aria-expanded="false"`)
+	assert.Contains(t, page, `id="modify-history-close" class="modify-history-close modify-float-btn" aria-label="Back to current chat" title="Back to current chat" aria-controls="history"`)
+
+	// A fragment that could not be fetched says so, and offers the request again.
+	assert.Contains(t, page, `id="modify-history-feedback" class="modify-history-feedback" role="status" hidden`)
+	assert.Contains(t, page, `id="modify-history-retry" hidden`)
+
+	// The version a conversation would return to is looked at in a modal of its
+	// own: the fragment the edit page uses, swapped into this dialog's slot.
+	assert.Contains(t, page, `id="modify-version-dialog" class="modal-dialog modal-sheet modify-version-dialog" aria-labelledby="modify-version-dialog-title" data-controller="modal"`)
+	assert.Contains(t, page, `<div class="modal-body" id="modify-version-viewer-slot"></div>`)
+
+	// The build handoff's feedback and the observed-conversation link (packages
+	// A and C own their behaviour; the slots are the page's).
+	assert.Contains(t, page, `id="modify-build-status" class="modify-build-status" role="status" hidden`)
+	assert.Contains(t, page, `id="modify-build-message"`)
+	assert.Contains(t, page, `id="modify-build-review" hidden`)
+	assert.Contains(t, page, `id="modify-view-saved-conversation" hidden`)
+
+	// The panel is the owner's alone.
+	recipientCreds := testPageCreds
+	recipientCreds.ReadOnly = true
+	a := store.Artifact{ID: id, OwnerID: defaultOwnerID, Title: "Counter"}
+	recipient, err := renderDetailPage(&a, testRenderURLs("https://render.example.com"), recipientCreds, nil, detailNetworkPolicy{Modify: true})
+	require.NoError(t, err)
+	for _, gone := range []string{`id="modify-history-open"`, `id="history"`, `id="modify-version-dialog"`, `id="modify-build-status"`} {
+		assert.NotContains(t, recipient, gone, "a recipient borrows the artifact, not its conversations: %s", gone)
+	}
+}
+
+// The card carries the head it was rendered against. A restore is a decision
+// made against what the person was shown, so the page can say which head that
+// was and the server can refuse a head that moved while they were deciding.
+func TestTranscriptResumeCardCarriesTheHeadItWasDecidedAgainst(t *testing.T) {
+	r, id := resumeCardFixture(t)
+
+	current := getPage(t, r, "/partials/agent-transcript?artifact="+id+"&session=sess-1")
+	assert.Contains(t, current, `id="resume-card" data-head-seq="1"`)
+
+	patchArtifact(t, r, id, map[string]any{"body": "<html><body>two</body></html>"}) // v2: it has moved on
+	moved := getPage(t, r, "/partials/agent-transcript?artifact="+id+"&session=sess-1")
+	assert.Contains(t, moved, `id="resume-card" data-head-seq="2"`, "the head is the artifact's, not the conversation's")
+
+	// Reading one is one focusable region with a name, so a screen reader is
+	// told which view replaced the one it was on.
+	assert.Contains(t, moved, `<div class="history-view" id="history-view" data-history-view="transcript" data-history-artifact="`+id+`" data-history-session="sess-1" role="region" aria-label="Saved conversation" tabindex="-1">`)
+	assert.Contains(t, moved, `id="history-messages"`)
 }

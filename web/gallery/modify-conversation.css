@@ -1,0 +1,544 @@
+/* The Modify conversation (Exh-64uv) and its History panel (Exh-xj41).
+ * Served from the app origin at /assets/gallery/modify-conversation.css and
+ * loaded after tokens.css and components.css. Everything here is scoped to
+ * #modify-conversation (and to the version-preview dialog's own id), so no other
+ * page is restyled from this sheet. Colours come from the design tokens, so dark
+ * mode needs no second block. */
+
+#modify-conversation #messages{
+	display:flex;
+	flex-direction:column;
+	gap:var(--space-4);
+	padding:var(--space-6);
+	overflow-y:auto;
+	overscroll-behavior:contain;
+	font-size:var(--text-primary);
+	line-height:1.55;
+}
+
+/* Assistant text is full width and reads as the page, not as a card: it is the
+ * answer, and a box around it would compete with the artifact behind. */
+#modify-conversation .modify-message{
+	min-width:0;
+	max-width:100%;
+	overflow-wrap:anywhere;
+}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant){
+	align-self:stretch;
+	color:var(--color-ink);
+}
+/* The person's own words sit right, in one quiet bubble. */
+#modify-conversation .modify-message-user{
+	align-self:flex-end;
+	max-width:88%;
+	padding:9px 13px;
+	border-radius:var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
+	background:var(--color-accent-tint);
+	border:1px solid var(--color-accent-tint-border);
+	color:var(--color-accent-tint-ink);
+	white-space:pre-wrap;
+}
+/* A tool step is a status row, not a message: muted, small, no bubble. */
+#modify-conversation .modify-message-tool{
+	align-self:flex-start;
+	padding-left:14px;
+	font-size:var(--text-helper);
+	line-height:var(--line-helper);
+	color:var(--color-muted);
+}
+#modify-conversation .modify-message-tool::before{
+	content:"";
+	display:inline-block;
+	width:6px;
+	height:6px;
+	margin-right:8px;
+	border-radius:50%;
+	background:var(--color-border);
+	vertical-align:middle;
+}
+#modify-conversation .modify-message-tool.is-done::before{background:var(--color-success-tint-border)}
+#modify-conversation .modify-message-tool.is-failed{color:var(--color-danger-ink)}
+#modify-conversation .modify-message-tool.is-failed::before{background:var(--color-danger)}
+
+#modify-conversation .modify-message-notice{
+	align-self:center;
+	max-width:100%;
+	text-align:center;
+	font-size:var(--text-helper);
+	color:var(--color-muted);
+}
+#modify-conversation .modify-message-error{
+	align-self:center;
+	max-width:100%;
+	text-align:center;
+	font-size:var(--text-helper);
+	color:var(--color-danger-ink);
+}
+
+/* Markdown the server rendered for an assistant message (the same fragment the
+ * chat page draws), so its prose is readable at this width. */
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) :is(p,ul,ol,blockquote,pre,table,hr){margin-block:0 var(--space-5)}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) :is(h1,h2,h3,h4,h5,h6){font-weight:650;line-height:1.3;margin-block:var(--space-6) var(--space-3)}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) h1{font-size:1.4em}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) h2{font-size:1.2em}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) :is(h3,h4,h5,h6){font-size:1.05em}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) [data-message-content]>:first-child{margin-top:0}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) [data-message-content]>:last-child{margin-bottom:0}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) :is(ul,ol){padding-left:22px}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) li+li{margin-top:var(--space-1)}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) blockquote{padding-left:var(--space-5);border-left:3px solid var(--color-border);color:var(--color-ink-mid)}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.88em;padding:2px 4px;border-radius:4px;background:var(--color-subtle);white-space:break-spaces}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) pre{max-width:100%;overflow-x:auto;padding:var(--space-5);border-radius:var(--radius-md);background:var(--color-subtle);white-space:pre;overflow-wrap:normal}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) pre code{padding:0;background:transparent;white-space:pre}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) :is(th,td){border:1px solid var(--color-border);padding:6px 10px;text-align:left;min-width:90px}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) a{color:var(--color-link);text-decoration:underline;text-underline-offset:2px}
+#modify-conversation :is(.modify-message-assistant,#history .msg.assistant) hr{border:0;border-top:1px solid var(--color-border)}
+
+/* Interactions (questions, API connector approvals) are siblings of the
+ * bubbles: agent-interactions.js mounts the server-rendered agentInteraction
+ * partial, and the agent-questions controller keeps only the drafts. They need
+ * their own quiet frame here; the semantics are the shared ones. */
+#modify-conversation .agent-questions{
+	align-self:stretch;
+	margin-block:var(--space-2);
+	padding:var(--space-5);
+	border:1px solid var(--color-hairline-strong);
+	border-radius:var(--radius-lg);
+	background:var(--color-panel);
+	overflow-wrap:anywhere;
+}
+#modify-conversation .question-heading{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-4);font-weight:600}
+#modify-conversation .question-progress{color:var(--color-muted);font-size:var(--text-helper);font-weight:400;white-space:nowrap}
+#modify-conversation :is(.question-help,.question-instruction){color:var(--color-muted);font-size:var(--text-helper);margin:var(--space-2) 0 var(--space-6)}
+#modify-conversation .question-instruction{margin:0 0 var(--space-3)}
+#modify-conversation .agent-questions fieldset{border:0;padding:0;min-width:0;margin:0 0 var(--space-7)}
+#modify-conversation .agent-questions fieldset:last-of-type{margin-bottom:var(--space-5)}
+#modify-conversation .agent-questions legend{font-weight:600;padding:0;margin-bottom:var(--space-3);white-space:pre-wrap}
+#modify-conversation .question-options{display:grid;gap:var(--space-3)}
+#modify-conversation .question-option{
+	display:flex;align-items:center;justify-content:flex-start;gap:var(--space-4);width:100%;
+	min-height:var(--control-height);padding:var(--space-4) var(--space-5);
+	border:1px solid var(--color-border);border-radius:var(--radius-md);
+	background:var(--color-ground);color:inherit;font:inherit;text-align:left;cursor:pointer;
+}
+#modify-conversation .question-option>i{flex-shrink:0;opacity:0}
+#modify-conversation .question-option:hover{border-color:var(--color-accent);background:var(--color-accent-tint)}
+#modify-conversation .question-option[aria-pressed="true"]{border-color:var(--color-accent);background:var(--color-accent-tint);color:var(--color-accent-tint-ink)}
+#modify-conversation .question-option[aria-pressed="true"]>i{opacity:1}
+#modify-conversation .question-option:disabled{cursor:default}
+#modify-conversation .question-option-label{display:block;white-space:pre-wrap}
+#modify-conversation .question-option-description{display:block;color:var(--color-muted);font-size:var(--text-helper);margin-top:2px;white-space:pre-wrap}
+#modify-conversation .question-other{margin-top:var(--space-1)}
+#modify-conversation .question-other summary{width:fit-content;min-height:44px;display:flex;align-items:center;color:var(--color-link);font-size:var(--text-helper);cursor:pointer;padding-block:var(--space-3)}
+#modify-conversation .question-other summary:is(:hover,:focus-visible){text-decoration:underline}
+#modify-conversation .agent-questions textarea{
+	display:block;width:100%;resize:vertical;min-height:64px;max-height:180px;
+	border:1px solid var(--color-field-border);border-radius:var(--radius-md);
+	padding:var(--space-4);font:inherit;font-size:var(--field-font-size);
+	background:var(--color-field);color:var(--color-ink);
+}
+#modify-conversation .agent-questions textarea:focus{border-color:var(--color-accent)}
+#modify-conversation .agent-questions :is(input,textarea,button,summary):focus-visible{outline:2px solid var(--brand-blue);outline-offset:3px}
+#modify-conversation :is(.agent-questions fieldset[aria-invalid="true"] legend,.question-status){color:var(--color-danger-ink)}
+#modify-conversation .question-status{font-size:var(--text-helper);margin:var(--space-4) 0}
+#modify-conversation .question-status:empty{display:none}
+#modify-conversation .question-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-4)}
+#modify-conversation .question-submit{min-height:44px;gap:var(--space-3)}
+#modify-conversation :is(.question-skip,#interaction-retry){
+	border:0;background:transparent;color:var(--color-muted);font:inherit;
+	font-size:var(--text-helper);cursor:pointer;padding:var(--space-4) var(--space-3);min-height:44px;
+}
+#modify-conversation :is(.question-skip,#interaction-retry):is(:hover,:focus-visible){color:var(--color-accent);text-decoration:underline}
+#modify-conversation .question-skip-confirmation{border-left:2px solid var(--color-border);padding:var(--space-4) 0 0 var(--space-4);margin-top:var(--space-4);font-size:var(--text-helper)}
+#modify-conversation .question-skip-confirmation[hidden]{display:none}
+#modify-conversation .question-skip-confirmation p{margin:0}
+#modify-conversation .question-chat-help{margin:var(--space-4) 0 0}
+#modify-conversation .question-completed{display:flex;align-items:center;gap:var(--space-2);color:var(--color-muted);font-size:var(--text-helper);margin-bottom:var(--space-5)}
+#modify-conversation .question-summary+.question-summary{margin-top:var(--space-6)}
+#modify-conversation .question-summary-prompt{font-weight:500;white-space:pre-wrap}
+#modify-conversation .question-summary-answer{color:var(--color-ink-soft);margin-top:var(--space-1);white-space:pre-wrap}
+#modify-conversation .question-message{width:fit-content;margin:var(--space-4) 0 0 auto}
+#modify-conversation .question-skipped{color:var(--color-muted);font-size:var(--text-helper);margin-bottom:var(--space-4)}
+#modify-conversation #interaction-load-error{font-size:var(--text-helper);color:var(--color-danger-ink)}
+
+/* Private API approval: keep the full destination readable at phone widths. */
+#modify-conversation .connector-destination{display:grid;gap:var(--space-2);padding:var(--space-5);border:2px solid var(--color-field-border);border-radius:var(--radius-md);margin-block:var(--space-5)}
+#modify-conversation :is(.connector-destination,.connector-trust) strong{overflow-wrap:anywhere;word-break:break-word}
+#modify-conversation .connector-destination strong{font-size:1.1rem}
+#modify-conversation .connector-key{display:grid;gap:var(--space-3);font-weight:600;margin-block:var(--space-5) var(--space-3)}
+#modify-conversation .connector-key input{width:100%;min-width:0;box-sizing:border-box;min-height:44px;padding:var(--space-3);color:var(--color-ink);background:var(--color-field);border:1px solid var(--color-field-border);border-radius:var(--radius-md);font:inherit;font-size:var(--field-font-size)}
+#modify-conversation .connector-trust{display:flex;align-items:flex-start;gap:var(--space-3);padding-block:var(--space-4);cursor:pointer}
+#modify-conversation .connector-trust input{flex:0 0 auto;width:20px;height:20px;margin-top:.15rem}
+#modify-conversation .connector-trust-warning{font-weight:600}
+#modify-conversation .connector-reason{margin-block:var(--space-5)}
+
+/* The reply control is pinned below the transcript: one line of explanation
+ * while it answers a question, a plain message box otherwise. */
+#modify-reply{display:flex;align-items:flex-end;gap:var(--space-3);padding:var(--space-5) var(--space-6);border-top:1px solid var(--color-hairline);background:var(--color-panel)}
+#modify-reply textarea{
+	flex:1;min-width:0;resize:none;border:1px solid var(--color-field-border);
+	border-radius:var(--radius-md);
+	/* One line fills the 44px row exactly, so the words sit in its middle rather
+	   than at the top of a box taller than they are (the auto-grow measures the
+	   same padding, so it starts at 44px too). */
+	padding:calc((var(--modify-hit, 44px) - 2px - 1.4em) / 2) var(--space-4);
+	font:inherit;font-size:var(--field-font-size);line-height:1.4;background:var(--color-field);color:var(--color-ink);
+}
+#modify-reply textarea:focus{border-color:var(--color-accent)}
+#modify-reply textarea:focus-visible{outline:2px solid var(--brand-blue);outline-offset:1px}
+#modify-reply :is(button,[type="submit"]){min-height:var(--control-height);min-width:44px}
+#modify-reply-status{font-size:var(--text-helper);color:var(--color-danger-ink)}
+
+/* Ask state: the reply box answers the pending request rather than queueing a
+ * new change, and says so. */
+#modify-conversation[data-run="asking"] #modify-reply textarea{border-color:var(--color-accent-tint-border);background:var(--color-accent-tint)}
+
+/* One queued/held request. The row is a status line with its three actions, so
+ * it reads the same in the composer and in the conversation. */
+#modify-queue{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-3);padding:var(--space-3) var(--space-6);border-top:1px solid var(--color-hairline);background:var(--color-subtle);font-size:var(--text-helper);color:var(--color-ink-soft)}
+#modify-queue.hidden,#modify-queue[hidden]{display:none}
+#modify-queue-status{flex:1;min-width:0;overflow-wrap:anywhere}
+#modify-queue button{
+	min-height:36px;padding:0 var(--space-4);border:1px solid var(--color-border);
+	border-radius:var(--radius-md);background:var(--color-panel);color:var(--color-ink-soft);
+	font:inherit;font-size:var(--text-helper);cursor:pointer;
+}
+#modify-queue button:hover{border-color:var(--color-accent);color:var(--color-accent)}
+#modify-queue button:focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
+#modify-queue[data-held="true"]{background:var(--color-warn-tint);color:var(--color-warn-ink)}
+
+#modify-workspace{display:inline-flex;align-items:center;gap:var(--space-2);font-size:var(--text-helper);color:var(--color-link);text-underline-offset:2px}
+
+@media(max-width:767px){
+	#modify-conversation #messages{padding:var(--space-5) var(--space-5) var(--space-6)}
+	#modify-conversation .modify-message-user{max-width:92%}
+	#modify-reply{padding:var(--space-4) var(--space-5)}
+	#modify-queue{padding:var(--space-3) var(--space-5)}
+}
+
+
+/* --- history, and the conversation that stays behind it (Exh-xj41) ----------
+ * The panel has two views and one scroll area. Which is showing is the root's
+ * data-modify-reading-history, so the live conversation is hidden (not emptied)
+ * while a saved one is read, and the header's two controls swap places from the
+ * same attribute: no script ever moves a "showing" class around.
+ *
+ * Reading is navigation, not a fifth surface: the transcript, the reply
+ * control, the queue row and the notices step aside for the fragments and the
+ * card that decides how a saved conversation continues.
+ */
+/* The pair is one control seen from two sides: a round History button, and
+   while a saved conversation is read, the way back with its words ("Current
+   chat"), because a bare arrow would not say which of the two it goes to. */
+#modify-conversation .modify-history-close{display:none;padding:0 var(--space-4) 0 var(--space-3);font-size:var(--text-helper)}
+#modify-conversation .modify-history-close .ph{font-size:1.125rem}
+#modify-mode[data-modify-reading-history="true"] #modify-conversation .modify-history-open{display:none}
+#modify-mode[data-modify-reading-history="true"] #modify-conversation .modify-history-close{display:inline-flex}
+
+/* One view at a time. */
+#modify-mode:not([data-modify-reading-history="true"]) #modify-conversation #history{display:none}
+#modify-mode[data-modify-reading-history="true"] #modify-conversation #modify-current-conversation{display:none}
+#modify-mode[data-modify-reading-history="true"] #modify-conversation .modify-conversation-foot{display:none}
+/* The queued request is the current conversation's business; it stays in memory
+   and comes back with it. */
+#modify-mode[data-modify-reading-history="true"] #modify-queue-row{display:none}
+
+/* --- reading with no agent behind the page (Exh-xj41) -----------------------
+ * An explicit conversation or live link on an instance with no agent gets the
+ * transcript and nothing that would send: the reply form, the composer's field
+ * and Send, and Stop would each answer a request the server has no process to
+ * run.
+ *
+ * The root says which page this is (data-modify-history). It is a property of
+ * the render rather than of a view — there is no conversation to switch back to
+ * — so the rule does not wait for data-modify-reading-history. modify-services.js
+ * refuses a send on the same attribute, because a hidden control is not a guard.
+ */
+#modify-mode[data-modify-history="true"] .modify-conversation-foot,
+#modify-mode[data-modify-history="true"] #modify-pill .modify-field{display:none}
+
+#modify-conversation #history{
+	display:flex;
+	flex-direction:column;
+	gap:var(--space-4);
+	min-height:0;
+}
+/* The view a swap brings in is focusable so focus can be put where the new view
+   begins; the ring would then be a box around the whole panel, which says
+   nothing a screen reader is not already told by the region's name. */
+#modify-conversation #history-view{outline:none}
+#modify-conversation .history-bar{
+	display:flex;
+	align-items:center;
+	flex-wrap:wrap;
+	gap:var(--space-4);
+	padding:var(--space-4) 0;
+	border-bottom:1px solid var(--color-hairline);
+}
+#modify-conversation .history-bar h2{
+	margin:0;
+	font-size:var(--text-primary);
+	font-weight:600;
+	color:var(--color-ink);
+}
+#modify-conversation .history-back{
+	display:inline-flex;
+	align-items:center;
+	gap:var(--space-2);
+	min-height:var(--modify-hit);
+	padding:0 var(--space-4);
+	border:1px solid var(--color-field-border);
+	border-radius:var(--radius-md);
+	background:var(--color-panel);
+	color:var(--color-ink-soft);
+	font:inherit;
+	font-size:var(--text-helper);
+	cursor:pointer;
+}
+#modify-conversation .history-back:hover{border-color:var(--color-accent);color:var(--color-accent)}
+#modify-conversation .history-back:focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
+#modify-conversation .history-list{list-style:none;display:flex;flex-direction:column;margin:0;padding:0;border:1px solid var(--color-hairline-strong);border-radius:var(--radius-lg);overflow:hidden;background:var(--color-panel)}
+#modify-conversation .history-list li+li{border-top:1px solid var(--color-hairline)}
+#modify-conversation .history-item{
+	display:flex;
+	flex-direction:column;
+	gap:var(--space-1);
+	width:100%;
+	min-height:var(--modify-hit);
+	padding:var(--space-4) var(--space-5);
+	border:0;
+	background:none;
+	color:inherit;
+	font:inherit;
+	text-align:left;
+	cursor:pointer;
+}
+#modify-conversation .history-item:hover{background:var(--color-accent-tint)}
+#modify-conversation .history-item:focus-visible{outline:2px solid var(--brand-blue);outline-offset:-2px}
+#modify-conversation .history-item-title{
+	color:var(--color-ink);
+	font-size:var(--text-secondary);
+	line-height:1.45;
+	display:-webkit-box;
+	-webkit-line-clamp:2;
+	-webkit-box-orient:vertical;
+	overflow:hidden;
+	overflow-wrap:anywhere;
+}
+#modify-conversation .history-item-meta,
+#modify-conversation .history-meta{color:var(--color-muted);font-size:var(--text-helper)}
+#modify-conversation .history-head{padding:0}
+#modify-conversation .history-title{margin:0;font-family:var(--font-display);font-size:1.0625rem;line-height:1.3;color:var(--color-ink);overflow-wrap:anywhere}
+#modify-conversation .history-meta{margin:var(--space-1) 0 0}
+#modify-conversation .history-messages{display:flex;flex-direction:column;gap:var(--space-4)}
+#modify-conversation .history-empty{margin:0;padding:var(--space-6) 0;color:var(--color-muted);font-size:var(--text-secondary);line-height:var(--line-helper)}
+#modify-conversation .history-images{display:block;margin-top:var(--space-1);font-size:var(--text-helper);color:var(--color-muted)}
+/* The saved conversation's own bubbles: the same shapes the live transcript
+   uses, from the shared template, so a resumed conversation does not change how
+   it looks when it becomes current. */
+#modify-conversation #history .msg{
+	max-width:100%;
+	min-width:0;
+	color:var(--color-ink);
+	white-space:pre-wrap;
+	overflow-wrap:anywhere;
+}
+/* An answer is Markdown, not a line of prose: its blocks set their own
+   whitespace, and words break only when they must — an `anywhere` here would
+   shrink a table's columns until their headings split. */
+#modify-conversation #history .msg.assistant{
+	white-space:normal;
+	overflow-wrap:break-word;
+}
+#modify-conversation #history .msg.user{
+	align-self:flex-end;
+	max-width:88%;
+	padding:9px 13px;
+	border-radius:var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
+	background:var(--color-accent-tint);
+	border:1px solid var(--color-accent-tint-border);
+	color:var(--color-accent-tint-ink);
+}
+#modify-conversation #history .tool-chip{
+	align-self:flex-start;
+	display:inline-flex;
+	align-items:center;
+	gap:var(--space-2);
+	padding:var(--space-2) var(--space-4);
+	border:1px solid var(--color-hairline);
+	border-radius:var(--radius-pill);
+	background:var(--color-subtle);
+	color:var(--color-muted);
+	font-size:var(--text-helper);
+}
+#modify-conversation #history .tool-chip.done{color:var(--color-success);border-color:var(--color-success-tint-border);background:var(--color-success-tint)}
+#modify-conversation #history .tool-chip.fail{color:var(--color-danger-ink);border-color:var(--color-danger-tint-border);background:var(--color-danger-soft)}
+
+/* Copy on every assistant message, live or saved (message-actions.js): a copy
+ * taken while a reply streams reads what is there at that moment. */
+#modify-conversation :is(#messages,#history) .message-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-1);margin-top:var(--space-1)}
+#modify-conversation :is(#messages,#history) .message-action{
+	position:relative;
+	display:inline-flex;
+	align-items:center;
+	justify-content:center;
+	gap:var(--space-1);
+	min-height:36px;
+	padding:var(--space-1) var(--space-3);
+	border:0;
+	border-radius:var(--radius-sm);
+	background:none;
+	color:var(--color-muted);
+	font:inherit;
+	font-size:var(--text-helper);
+	cursor:pointer;
+}
+@media(hover:hover){#modify-conversation :is(#messages,#history) .message-action:hover{background:var(--color-ground);color:var(--color-ink)}}
+#modify-conversation :is(#messages,#history) .message-action:focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
+#modify-conversation :is(#messages,#history) .message-action i{font-size:1rem}
+#modify-conversation :is(#messages,#history) .message-action-label{position:absolute;bottom:calc(100% + 4px);left:0;z-index:1;padding:var(--space-1) var(--space-3);border-radius:var(--radius-sm);background:var(--color-ink);color:var(--color-panel);white-space:nowrap;pointer-events:none;display:none}
+@media(hover:hover){#modify-conversation :is(#messages,#history) .message-action:hover .message-action-label{display:block}}
+#modify-conversation :is(#messages,#history) .message-action:focus-visible .message-action-label{display:block}
+#modify-conversation :is(#messages,#history) .message-action-status{font-size:var(--text-helper);color:var(--color-muted);padding:0 var(--space-1)}
+@media(pointer:coarse){#modify-conversation :is(#messages,#history) .message-action{min-width:44px;min-height:44px}}
+
+/* Continuing a saved conversation: the card is the one place the artifact's code
+ * and saved data can be put back, so it sits at the end of what is being read —
+ * after the messages, never over them. It is tall (it has to say what each
+ * choice costs), so it does not stick: a card that followed the scroll would
+ * cover the conversation the person is deciding about. */
+#modify-conversation .resume-card{
+	display:flex;
+	flex-direction:column;
+	align-items:flex-start;
+	gap:var(--space-2);
+	margin-top:auto;
+	padding:var(--space-5) var(--space-5) var(--space-6);
+	border:1px solid var(--color-hairline-strong);
+	border-radius:var(--radius-lg);
+	background:var(--color-panel);
+	box-shadow:var(--shadow-card);
+}
+#modify-conversation .resume-card .btn{width:100%;justify-content:center}
+#modify-conversation .resume-lede{margin:0;color:var(--color-ink-soft);font-size:var(--text-secondary);line-height:var(--line-helper)}
+#modify-conversation .resume-explain{margin:0 0 var(--space-2);color:var(--color-muted);font-size:var(--text-helper);line-height:var(--line-helper)}
+#modify-conversation .resume-view{
+	display:inline-flex;
+	align-items:center;
+	gap:var(--space-2);
+	min-height:var(--modify-hit);
+	padding:0;
+	border:0;
+	background:none;
+	color:var(--color-link);
+	font:inherit;
+	font-size:var(--text-secondary);
+	cursor:pointer;
+}
+#modify-conversation .resume-view:hover{color:var(--color-link-hover);text-decoration:underline}
+#modify-conversation .resume-view:focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
+#modify-conversation .resume-cancel{
+	min-height:var(--modify-hit);
+	padding:0;
+	border:0;
+	background:none;
+	color:var(--color-muted);
+	font:inherit;
+	font-size:var(--text-helper);
+	cursor:pointer;
+}
+#modify-conversation .resume-cancel:hover{color:var(--color-link-hover);text-decoration:underline}
+#modify-conversation .resume-status{min-height:1em;margin:0;color:var(--color-danger-ink);font-size:var(--text-helper);line-height:var(--line-helper)}
+#modify-conversation .resume-note{margin:0;padding:var(--space-5) 0;border-top:1px solid var(--color-hairline);color:var(--color-ink-mid);font-size:var(--text-helper);line-height:var(--line-helper)}
+
+/* History's own feedback: a fragment that did not arrive says so, and the
+   retry asks for the same one again. */
+#modify-conversation .modify-history-feedback{margin:0;color:var(--color-danger-ink);font-size:var(--text-helper);line-height:var(--line-helper)}
+#modify-conversation .modify-history-feedback[hidden]{display:none}
+#modify-conversation .modify-history-retry{
+	min-height:var(--modify-hit);
+	padding:0 var(--space-4);
+	border:1px solid var(--color-field-border);
+	border-radius:var(--radius-md);
+	background:var(--color-panel);
+	color:var(--color-link);
+	font:inherit;
+	font-size:var(--text-helper);
+	cursor:pointer;
+}
+#modify-conversation .modify-history-retry[hidden]{display:none}
+#modify-conversation .modify-history-retry:hover{border-color:var(--color-accent)}
+
+/* --- what the artifact asks the network for, and what the agent asked to
+ * connect ---------------------------------------------------------------
+ * Both are about the change being made, so both sit beside the reply control,
+ * in one compact scroller: a long list of origins must not push the reply box
+ * off a phone. Empty slots take no room at all, so a quiet artifact has no gap
+ * where a notice would have been.
+ */
+#modify-conversation .modify-notices{
+	display:flex;
+	flex-direction:column;
+	gap:var(--space-2);
+	max-height:min(38vh,280px);
+	overflow-y:auto;
+	overscroll-behavior:contain;
+	padding:0 var(--space-6) var(--space-4);
+}
+#modify-conversation .modify-notice-slot:empty{display:none}
+#modify-conversation .modify-notices :is(.network-warnings,.connection-request-notice){margin:0}
+
+/* --- the conversation's own footer additions ---------------------------- */
+/* A build handed over from New reports where the reply control is, because that
+   is where a refused or held request goes next. */
+#modify-conversation .modify-build-status{
+	display:flex;
+	align-items:center;
+	flex-wrap:wrap;
+	gap:var(--space-3);
+	padding:var(--space-3) var(--space-4);
+	border:1px solid var(--color-hairline-strong);
+	border-radius:var(--radius-md);
+	background:var(--color-subtle);
+	color:var(--color-ink-soft);
+	font-size:var(--text-helper);
+	line-height:var(--line-helper);
+}
+#modify-conversation .modify-build-status[hidden]{display:none}
+#modify-conversation .modify-build-status :is(#modify-build-review){min-height:36px}
+/* Offered when an observed conversation's stream ends: what it watched is now
+   the saved transcript. */
+#modify-conversation .modify-view-saved{
+	align-self:flex-start;
+	min-height:var(--modify-hit);
+	padding:0 var(--space-4);
+	border:1px solid var(--color-field-border);
+	border-radius:var(--radius-md);
+	background:var(--color-panel);
+	color:var(--color-link);
+	font:inherit;
+	font-size:var(--text-helper);
+	cursor:pointer;
+}
+#modify-conversation .modify-view-saved[hidden]{display:none}
+#modify-conversation .modify-view-saved:hover{border-color:var(--color-accent)}
+
+/* --- looking at an earlier version ------------------------------------- */
+/* The version viewer is the app's shared fragment, sized here for the modal that
+   holds it: usable running at 320px, and never taller than the window it is in
+   on a desktop. The close control is in the sheet's own header. */
+#modify-version-dialog{width:min(560px,calc(100vw - 24px))}
+#modify-version-dialog .modal-body{padding:var(--space-4)}
+#modify-version-dialog .version-viewer{border-radius:var(--radius-md)}
+#modify-version-dialog .version-viewer-body{height:clamp(220px,58vh,420px)}
+@media(max-width:759px){
+	#modify-version-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+	#modify-version-dialog .modal-body{padding:var(--space-3)}
+	#modify-version-dialog .version-viewer-body{height:clamp(200px,52vh,420px)}
+}
+
+/* Reading History, the back button says where it goes back to ("Current chat"); the run's
+   status would read as a caption on the saved conversation. Stop stays: a run can still be
+   stopped from here. */
+#modify-mode[data-modify-reading-history="true"] .modify-conversation-sub{display:none}

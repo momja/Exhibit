@@ -46,3 +46,32 @@ test('persisted-page recovery resets a completed import and preserves unfinished
     await page.unroute('**/api/artifacts');
   }
 });
+
+// The retired agent workspace's addresses now land on the artifact page's
+// conversation addresses (Exh-xj41): Activity links, bookmarks and links pasted
+// into conversations all arrive through the same redirect, and reading one
+// starts nothing.
+test('an agent workspace link opens its conversation on the artifact page', async ({ page, artifacts }) => {
+  const artifact = await artifacts.create('<h1>Entry fixture</h1>', 'Entry fixture');
+
+  await page.goto(`/agent?artifact=${artifact.id}&conversation=saved-session`);
+  await expect(page).toHaveURL(new RegExp(`/artifacts/${artifact.id}\\?conversation=saved-session$`));
+  await expect(page.locator('#modify-mode')).toHaveAttribute('data-intent', 'modify');
+  await expect(page.locator('#modify-conversation')).toBeAttached();
+
+  // Reading is not an entry to repeat: a reload stays on the conversation.
+  await page.reload();
+  await expect(page).toHaveURL(new RegExp(`/artifacts/${artifact.id}\\?conversation=saved-session$`));
+
+  // A live link the server cannot confirm is read as the transcript of the same
+  // name rather than watched: this instance runs no agent, so nothing is running
+  // to attach to.
+  await page.goto(`/agent?artifact=${artifact.id}&live=saved-session`);
+  await expect(page).toHaveURL(new RegExp(`/artifacts/${artifact.id}\\?live=saved-session$`));
+  await expect(page.locator('#modify-mode')).not.toHaveAttribute('data-modify-live-session', /.*/);
+  await expect(page.locator('#modify-conversation')).toBeAttached();
+
+  // Bare /agent was the build form; it returns to where a build starts.
+  await page.goto('/agent');
+  await expect(page).toHaveURL(/\/new$/);
+});

@@ -67,20 +67,43 @@ func TestActivityOwnerScopeAndConversationLinks(t *testing.T) {
 	assert.Contains(t, body, "Data change history")
 	assert.Contains(t, body, "Coming soon")
 	assert.NotContains(t, body, "foreign-session")
-	path := conversationURL(in.artifactTwo, "my-session", "conversation")
+
+	// A conversation is an address on its artifact page now, not a page of its
+	// own (Exh-xj41), and Activity links to exactly that address.
+	path := artifactConversationURL(in.artifactTwo, "my-session", false)
+	assert.Contains(t, body, `/artifacts/`+in.artifactTwo+`?modify=1&amp;conversation=my-session`)
+
+	// The owner may open it. There is no agent in this instance, so what renders
+	// is the read-only history shell: the stored transcript is theirs to read and
+	// reading it starts nothing.
 	conversation := in.get(t, path, in.cookieTwo)
 	require.Equal(t, 200, conversation.Code)
-	assert.Contains(t, conversation.Body.String(), `data-agent-conversation="true"`)
-	assert.Contains(t, conversation.Body.String(), `class="chat history-open"`)
-	assert.Contains(t, conversation.Body.String(), "Done.")
-	assert.NotContains(t, conversation.Body.String(), "SECRET-ARTIFACT-SOURCE")
+	assert.Contains(t, conversation.Body.String(), `data-modify-history="true"`)
+	assert.Contains(t, conversation.Body.String(), `id="modify-conversation"`)
+
+	// Access is still checked where the artifact always checked it: another
+	// owner's request for the same address is the same 404 the artifact page
+	// gives, so a conversation link is not an oracle over other libraries.
 	assert.Equal(t, 404, in.get(t, path, in.cookieOne).Code)
-	assert.Equal(t, 404, in.get(t, conversationURL(in.artifactTwo, "missing", "conversation"), in.cookieTwo).Code)
-	// An expired live link reads its saved conversation without restarting it.
-	assert.Equal(t, 200, in.get(t, conversationURL(in.artifactTwo, "my-session", "live"), in.cookieTwo).Code)
-	legacy := in.get(t, "/shared-by-me", in.cookieTwo)
-	assert.Equal(t, 302, legacy.Code)
-	assert.Equal(t, "/shared", legacy.Header().Get("Location"))
+
+	// The retired workspace's addresses translate onto these, keeping only which
+	// conversation was named (agent_redirect.go).
+	legacy := in.get(t, "/agent?artifact="+in.artifactTwo+"&conversation=my-session", in.cookieTwo)
+	require.Equal(t, 302, legacy.Code)
+	assert.Equal(t, path, legacy.Header().Get("Location"))
+	// An expired live link reads its saved conversation without restarting it:
+	// the redirect keeps `live`, the detail page declines to observe a session
+	// the server cannot confirm, and the shell falls back to the transcript of
+	// the same name.
+	livePath := artifactConversationURL(in.artifactTwo, "my-session", true)
+	live := in.get(t, "/agent?artifact="+in.artifactTwo+"&live=my-session", in.cookieTwo)
+	require.Equal(t, 302, live.Code)
+	assert.Equal(t, livePath, live.Header().Get("Location"))
+	assert.Equal(t, 200, in.get(t, livePath, in.cookieTwo).Code)
+
+	legacyPage := in.get(t, "/shared-by-me", in.cookieTwo)
+	assert.Equal(t, 302, legacyPage.Code)
+	assert.Equal(t, "/shared", legacyPage.Header().Get("Location"))
 }
 
 func TestPersonalStarsOnANoLoginInstance(t *testing.T) {

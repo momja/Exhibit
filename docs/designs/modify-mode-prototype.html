@@ -1,0 +1,2097 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Exhibit — modify mode demo (Exh-4h60)</title>
+<!--
+  Design demo for Exh-4h60: cut the context switch between USING an artifact and
+  MODIFYING it. Self-contained on purpose (no network, no build): open the file.
+
+  What is real and what is mocked:
+  - The artifact runs in <iframe sandbox="allow-scripts" srcdoc>, an opaque
+    origin, exactly like the render surface. The host never reaches into it.
+    Hover hit-tests, region queries, tap pass-through, wheel scrolling and the
+    mock edits all go over postMessage to a small in-frame script that stands in
+    for the render preamble's snippet picker (internal/render/snippet.go,
+    av-c23y). The demo posts to "*"; the real bridge pins APP_ORIGIN.
+  - Pen strokes are drawn in the HOST, over the frame, and resolved to a
+    bounding box; only that box crosses into the frame, which answers with the
+    elements it covers. So freeform marking needs nothing from the capture
+    protocol beyond "query this rect".
+  - The agent is a mock: a few keyword rules ("green", "bigger", "remove",
+    "rename to …") applied as a style sheet inside the frame.
+
+  Icons are Phosphor (MIT) glyphs inlined as an SVG sprite, so the file stays
+  self-contained; the app itself loads the self-hosted webfont.
+-->
+<style>
+:root{
+	/* Read by the layout code, which can't evaluate env() itself. */
+	--sat:env(safe-area-inset-top,0px);
+	--sab:env(safe-area-inset-bottom,0px);
+	--spring:cubic-bezier(.2,.9,.25,1.04);
+	--ease:cubic-bezier(.3,.7,.2,1);
+	--r:18px;
+	--accent:#7c5cff;
+	--chrome-bg:rgba(22,20,40,.72);
+	--chrome-ink:#f4f2ff;
+	--chrome-muted:rgba(244,242,255,.62);
+	--chrome-line:rgba(255,255,255,.12);
+	--chrome-hover:rgba(255,255,255,.1);
+	--chrome-active:rgba(124,92,255,.38);
+	--chrome-blur:saturate(160%) blur(18px);
+	font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+	color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#fbf9f5}
+button{font:inherit;color:inherit}
+.i{width:1em;height:1em;fill:currentColor;flex:none;vertical-align:-.125em}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+kbd{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:2px 5px;border-radius:4px;border:1px solid currentColor;opacity:.7}
+
+/* ------------------------------------------------------------- the stage */
+#stage{position:fixed;inset:0;overflow:hidden}
+#bench{position:absolute;inset:-12%;opacity:0;background-repeat:no-repeat!important;transition:opacity .7s var(--ease)}
+body.modify #bench{opacity:1}
+
+/* The glow sits UNDER the artifact, sized to where the artifact is going. */
+/* isolate: the halos sit at z-index:-1 inside the ring, not behind the bench. */
+#ring{position:absolute;left:0;top:0;width:100vw;height:100vh;opacity:0;pointer-events:none;border-radius:0;isolation:isolate;
+	transition:left .8s var(--spring),top .8s var(--spring),width .8s var(--spring),height .8s var(--spring),opacity .5s var(--ease),border-radius .8s var(--spring)}
+body.modify #ring{opacity:1;border-radius:var(--r)}
+#ring::before,#ring::after{content:"";position:absolute;pointer-events:none}
+
+#wrap{position:absolute;left:0;top:0;width:100vw;height:100vh;height:100dvh;transform-origin:0 0;overflow:hidden;background:#fbf9f5;
+	transition:transform .8s var(--spring),border-radius .8s var(--spring),box-shadow .8s var(--ease),left .7s var(--ease),top .7s var(--ease),width .7s var(--ease),height .7s var(--ease)}
+#wrap iframe{display:block;border:0;width:100%;height:100%}
+#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+/* touch-action:none hands every finger to the markup layer; two-finger scrolling
+   is forwarded to the artifact by the host. */
+body.modify:not(.peek):not(.tool-use) #overlay{pointer-events:auto;touch-action:none}
+#doc{transition:opacity .3s}
+/* A new mark answers with one soft ring of light, not a burst. */
+#overlay .ping{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;transform-box:fill-box;transform-origin:center;animation:ping .8s var(--ease) forwards}
+@keyframes ping{from{opacity:.8;transform:scale(1)}to{opacity:0;transform:scale(10)}}
+/* While the agent works on a mark, the mark breathes. */
+#overlay .mark.thinking{animation:think 1.5s ease-in-out infinite;filter:drop-shadow(0 0 6px rgba(167,139,250,.9))}
+@keyframes think{50%{opacity:.5}}
+body:not(.modify) #doc{opacity:0}
+body.modify.tool-select #overlay,body.modify.tool-note #overlay{cursor:crosshair}
+body.modify.tool-box #overlay{cursor:crosshair}
+body.modify.tool-marker #overlay{cursor:var(--marker-cursor,crosshair)}
+
+#sweep{position:absolute;pointer-events:none;overflow:hidden;opacity:0}
+#sweep::after{content:"";position:absolute;inset:-20%;background:linear-gradient(105deg,transparent 38%,rgba(255,255,255,.75) 50%,transparent 62%);transform:translateX(-120%)}
+#sweep.run{opacity:1}
+#sweep.run::after{animation:sweep 1.1s var(--ease) forwards}
+@keyframes sweep{to{transform:translateX(120%)}}
+
+#motes{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
+/* The Siri-style edge glow: one stroke drawn three times, each canvas blurred
+   by the compositor rather than per frame on the CPU. */
+#glow{position:absolute;inset:0;pointer-events:none}
+#glow canvas{position:absolute;inset:0;width:100%;height:100%}
+#glow .g-wide{filter:blur(22px)}
+#glow .g-mid{filter:blur(7px)}
+#glow .g-line{filter:blur(.6px)}
+
+/* --------------------------------------------------------------- effects */
+@property --a{syntax:'<angle>';inherits:true;initial-value:0deg}
+@property --draw{syntax:'<angle>';inherits:true;initial-value:360deg}
+@property --hue{syntax:'<number>';inherits:true;initial-value:250}
+@keyframes spin{to{--a:360deg}}
+@keyframes draw{from{--draw:0deg}to{--draw:360deg}}
+@keyframes drift{0%{background-position:0 0,0 0,0 0}100%{background-position:120px -60px,-140px 90px,0 0}}
+@keyframes breathe{0%,100%{opacity:.55;transform:scale(1)}50%{opacity:.95;transform:scale(1.025)}}
+@keyframes hue{to{--hue:610}}
+
+/* Aurora: a rotating spectrum ring that draws itself around the artifact. */
+.fx-aurora #bench{background:
+	radial-gradient(55% 45% at 18% 12%,rgba(124,92,255,.42),transparent 70%),
+	radial-gradient(50% 45% at 86% 88%,rgba(40,200,255,.28),transparent 70%),
+	#0c0a1d;animation:drift 18s ease-in-out infinite alternate}
+.fx-aurora #ring{--spectrum:conic-gradient(from var(--a),#7c5cff,#38c9ff,#5dffb0,#ffd66b,#ff6ad5,#7c5cff);animation:spin 6s linear infinite}
+.fx-aurora #ring::before{inset:-2px;border-radius:calc(var(--r) + 2px);padding:2px;background:var(--spectrum);
+	-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.fx-aurora #ring::after{inset:-10px;border-radius:calc(var(--r) + 10px);background:var(--spectrum);filter:blur(30px);opacity:.7;z-index:-1}
+.fx-aurora #ring.entering{-webkit-mask:conic-gradient(from -90deg at 50% 50%,#000 var(--draw),transparent 0);mask:conic-gradient(from -90deg at 50% 50%,#000 var(--draw),transparent 0);animation:spin 6s linear infinite,draw 1.1s .15s var(--ease) both}
+body.working.fx-aurora #ring{animation-duration:1.6s}
+body.working.fx-aurora #ring::after{opacity:1;filter:blur(38px)}
+
+/* Siri: the light is all in #glow; the ring only lifts the artifact. */
+.fx-siri #bench{background:radial-gradient(90% 75% at 50% 50%,#17151f,#070609)}
+.fx-siri #ring{box-shadow:0 30px 80px -30px rgba(0,0,0,.7)}
+
+/* Motes: warm light, and dust drifting up through it. */
+.fx-motes #bench{background:radial-gradient(120% 90% at 50% 115%,#3a2416 0,#150e0b 50%,#070605 100%)}
+.fx-motes #ring::before{inset:0;border-radius:inherit;box-shadow:0 0 0 1px rgba(255,236,190,.75),0 0 22px 2px rgba(255,214,140,.55),0 0 90px 18px rgba(255,170,90,.22)}
+.fx-motes #ring::after{inset:-40px;border-radius:calc(var(--r) + 40px);background:radial-gradient(closest-side,rgba(255,190,110,.18),transparent);z-index:-1}
+body.working.fx-motes #ring::before{box-shadow:0 0 0 1.5px rgba(255,244,214,.95),0 0 34px 6px rgba(255,214,140,.75),0 0 140px 40px rgba(255,170,90,.32)}
+
+/* Siri + Shimmer: Shimmer's light bench, with the Siri glow (in #glow) and no hairline. */
+.fx-siri-shimmer #ring{box-shadow:0 30px 70px -24px rgba(76,52,190,.36),0 10px 24px -12px rgba(30,20,80,.22)}
+
+/* Shimmer: the quiet one. Light workbench, iridescent hairline, one sweep. */
+.light{--chrome-bg:rgba(255,255,255,.78);--chrome-ink:#1d1b26;--chrome-muted:#6b6880;--chrome-line:rgba(20,10,60,.1);--chrome-hover:rgba(20,10,60,.06);--chrome-active:rgba(124,92,255,.16)}
+.fx-shimmer #bench,.fx-siri-shimmer #bench{background-repeat:repeat!important;background:radial-gradient(circle,#c9cdd8 1px,transparent 1.3px) 0 0/18px 18px,linear-gradient(#f1f2f6,#e9ebf1)}
+.fx-shimmer #ring{--irid:linear-gradient(120deg,#a78bfa,#60a5fa,#5eead4,#fbbf24,#f472b6,#a78bfa);
+	box-shadow:0 30px 70px -24px rgba(76,52,190,.42),0 10px 24px -12px rgba(30,20,80,.25)}
+.fx-shimmer #ring::before{inset:-1.5px;border-radius:calc(var(--r) + 1.5px);padding:1.5px;background:var(--irid) 0 0/300% 300%;animation:irid 8s linear infinite;
+	-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+@keyframes irid{to{background-position:300% 0}}
+body.working.fx-shimmer #ring::before{animation-duration:1.4s;padding:2.5px;inset:-2.5px}
+
+/* Prism: a breathing halo whose edge light follows your pen, and embers. */
+.fx-prism #bench{background:radial-gradient(80% 70% at 50% 45%,#1d1b29,#09090d)}
+.fx-prism #ring{animation:hue 14s linear infinite}
+.fx-prism #ring::before{inset:-1.5px;border-radius:calc(var(--r) + 1.5px);padding:1.5px;
+	background:radial-gradient(260px circle at var(--mx,50%) var(--my,0%),#fff,transparent 70%),linear-gradient(135deg,hsl(var(--hue) 90% 70%),hsl(calc(var(--hue) + 70) 90% 65%));
+	-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.fx-prism #ring::after{inset:-26px;border-radius:calc(var(--r) + 26px);z-index:-1;filter:blur(34px);
+	background:radial-gradient(320px circle at var(--mx,50%) var(--my,0%),hsl(calc(var(--hue) + 30) 95% 72% / .9),transparent 70%),linear-gradient(135deg,hsl(var(--hue) 90% 60% / .55),hsl(calc(var(--hue) + 70) 90% 60% / .55));
+	animation:breathe 4.2s ease-in-out infinite}
+body.working.fx-prism #ring{animation-duration:2.2s}
+body.working.fx-prism #ring::after{animation-duration:1.1s}
+
+/* ---------------------------------------------------------------- chrome */
+.glass{background:var(--chrome-bg);color:var(--chrome-ink);-webkit-backdrop-filter:var(--chrome-blur);backdrop-filter:var(--chrome-blur);
+	border:1px solid var(--chrome-line);box-shadow:0 12px 32px -12px rgba(0,0,0,.45)}
+.icon-btn{display:inline-grid;place-items:center;width:34px;height:34px;border:0;border-radius:10px;background:transparent;cursor:pointer;font-size:18px;color:inherit;position:relative}
+.icon-btn:hover{background:var(--chrome-hover)}
+.icon-btn[aria-pressed="true"]{background:var(--chrome-active)}
+.icon-btn:focus-visible,.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:9px;border:1px solid var(--chrome-line);background:var(--chrome-hover);cursor:pointer;font-weight:550}
+.btn.primary{background:var(--accent);border-color:transparent;color:#fff}
+
+/* The detail page's pill, as it is today, plus one new control: Modify. */
+#pip{position:absolute;left:12px;bottom:12px;display:flex;align-items:center;gap:2px;height:40px;padding:0 4px;border-radius:999px;
+	background:#fff;color:#111;border:1px solid #ddd;box-shadow:0 2px 10px rgba(0,0,0,.08);transition:opacity .35s,transform .45s var(--spring);z-index:5}
+#pip .icon-btn{width:32px;height:32px;border-radius:999px;font-size:16px;color:#333}
+#pip .icon-btn:hover{background:#eee}
+#pip .sep{width:1px;height:20px;background:#e3e3e3;margin:0 4px}
+#pip .title{display:flex;align-items:center;gap:6px;padding:0 6px;font-weight:650;white-space:nowrap;min-width:0}
+#pip .title .t{overflow:hidden;text-overflow:ellipsis}
+#topbar .name{opacity:.7;font-weight:500}
+#pip .title .i{color:#777}
+#modify-btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px 0 10px;border:0;border-radius:999px;cursor:pointer;font-weight:650;color:#fff;
+	background:linear-gradient(120deg,#7c5cff,#3fa6ff 55%,#ff6ad5);background-size:200% 100%;box-shadow:0 4px 14px -4px rgba(124,92,255,.7);transition:background-position .6s}
+#modify-btn:hover{background-position:100% 0}
+#modify-btn kbd{border-color:rgba(255,255,255,.6);opacity:.85}
+body.modify #pip{opacity:0;transform:translateY(14px) scale(.96);pointer-events:none}
+
+/* Modify-mode top bar. */
+#topbar{position:absolute;left:50%;top:12px;transform:translate(-50%,-100px);display:flex;align-items:center;gap:8px;height:42px;padding:0 6px 0 14px;border-radius:14px;z-index:6;
+	transition:transform .6s var(--spring) .1s}
+body.modify #topbar{transform:translate(-50%,0)}
+#topbar .what{display:flex;align-items:center;gap:8px;font-weight:600;white-space:nowrap}
+#topbar .what .i{color:#c4b5fd;font-size:16px}
+.light #topbar .what .i{color:var(--accent)}
+#topbar .ver{font:12px ui-monospace,Menlo,monospace;padding:2px 7px;border-radius:6px;background:var(--chrome-hover);color:var(--chrome-muted)}
+#topbar .ver.bump{animation:bump .9s var(--spring)}
+@keyframes bump{30%{transform:scale(1.3);background:var(--accent);color:#fff}}
+
+/* Tool dock. */
+#dock{position:absolute;left:14px;top:50%;transform:translate(-90px,-50%);display:flex;flex-direction:column;gap:4px;padding:6px;border-radius:16px;z-index:6;
+	transition:transform .6s var(--spring) .15s}
+body.modify #dock{transform:translate(0,-50%)}
+#dock .sep{height:1px;background:var(--chrome-line);margin:4px 6px}
+#dock .icon-btn{width:40px;height:40px;font-size:20px}
+.tip{position:absolute;left:calc(100% + 10px);top:50%;transform:translateY(-50%);white-space:nowrap;padding:5px 8px;border-radius:7px;font-size:12px;font-weight:500;
+	background:#111;color:#fff;opacity:0;pointer-events:none;transition:opacity .15s}
+.tip kbd{margin-left:6px;border-color:#666}
+.icon-btn:hover .tip{opacity:1;transition-delay:.35s}
+
+/* Hint under the top bar. */
+#hint{position:absolute;left:50%;top:62px;transform:translateX(-50%);font-size:12px;color:var(--chrome-muted);white-space:nowrap;opacity:0;transition:opacity .4s .5s;z-index:4;pointer-events:none}
+body.modify #hint{opacity:1}
+#hint kbd{margin:0 2px}
+
+/* Composer: not a chat sidebar — a short instruction plus what you marked. */
+#composer{position:absolute;left:50%;bottom:16px;width:min(720px,calc(100vw - 32px));transform:translate(-50%,160px);border-radius:18px;padding:8px;z-index:6;
+	transition:transform .65s var(--spring) .12s}
+body.modify #composer{transform:translate(-50%,0)}
+#chips{display:flex;flex-wrap:wrap;gap:6px;padding:2px 2px 8px}
+#chips:empty{display:none}
+.chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;height:28px;padding:0 4px 0 4px;border-radius:8px;background:var(--chrome-hover);border:1px solid var(--chrome-line);font-size:12.5px;cursor:pointer}
+.chip .n{display:grid;place-items:center;min-width:20px;height:20px;border-radius:6px;font-weight:700;font-size:11px;color:#1b1530}
+.chip .lbl{font-weight:600;white-space:nowrap}
+.chip .note{color:var(--chrome-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+.chip .x{display:grid;place-items:center;width:20px;height:20px;border-radius:5px;border:0;background:transparent;cursor:pointer;font-size:12px;color:var(--chrome-muted)}
+.chip .x:hover{background:var(--chrome-hover);color:var(--chrome-ink)}
+.chip.fresh{animation:pop .5s var(--spring)}
+@keyframes pop{from{transform:scale(.6);opacity:0}}
+#ask{display:flex;align-items:flex-end;gap:6px}
+#ask textarea{flex:1;min-height:38px;max-height:120px;resize:none;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-size:15px;padding:9px 8px}
+#ask textarea::placeholder{color:var(--chrome-muted)}
+#send{width:38px;height:38px;border-radius:12px;background:var(--accent);color:#fff;font-size:18px}
+#send:hover{background:#6a49f5}
+#send:disabled{opacity:.45;cursor:default}
+#status{display:none;align-items:center;gap:8px;padding:8px 10px;font-size:13px;color:var(--chrome-muted)}
+body.working #status{display:flex}
+body.working #ask{display:none}
+/* Voice mode swaps the text field for a big send button, lit whenever there's
+   something to send and you aren't talking. */
+#vask,#ask-mic{display:none}
+body.voice-ok #ask-mic{display:inline-grid}
+body.voice-mode #ask{display:none}
+body.voice-mode #vask{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px}
+body.working #vask{display:none}
+#v-said{grid-column:1/-1;text-align:left;border:0;border-radius:12px;padding:9px 12px;background:var(--chrome-hover);color:inherit;font:inherit;font-size:15px;cursor:text}
+#v-said[hidden]{display:none}
+#vask .icon-btn{width:44px;height:44px;border-radius:50%;font-size:20px}
+#v-send{display:flex;align-items:center;justify-content:center;gap:10px;height:52px;border:0;border-radius:16px;padding:0 18px;font:inherit;font-size:16px;font-weight:650;cursor:pointer;
+	background:var(--chrome-hover);color:var(--chrome-muted);transition:background .2s,color .2s}
+#v-send .i{font-size:20px}
+#v-send:disabled{cursor:default}
+#v-send.ready{background:var(--accent);color:#fff;animation:send-ready 2.4s ease-in-out infinite}
+#v-send.ready:hover{background:#6a49f5}
+@keyframes send-ready{0%,100%{box-shadow:0 8px 20px -8px rgba(124,92,255,.7),0 0 0 0 rgba(124,92,255,.4)}55%{box-shadow:0 8px 20px -8px rgba(124,92,255,.7),0 0 0 9px rgba(124,92,255,0)}}
+#status .i{color:#c4b5fd;animation:twirl 1.2s linear infinite}
+@keyframes twirl{to{transform:rotate(360deg)}}
+
+/* Agent reply: a bubble that floats up and gets out of the way. */
+#reply{position:absolute;left:50%;bottom:0;width:min(720px,calc(100vw - 32px));transform:translate(-50%,0);z-index:6;pointer-events:none}
+#reply .bubble{position:absolute;left:0;bottom:10px;max-width:560px;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:14px;pointer-events:auto;
+	opacity:0;transform:translateY(10px);transition:opacity .35s,transform .45s var(--spring)}
+#reply .bubble.show{opacity:1;transform:none}
+#reply .avatar{display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#7c5cff,#38c9ff);color:#fff;flex:none}
+#reply .body{font-size:13.5px}
+#reply .body a{color:#c4b5fd;cursor:pointer;text-decoration:underline}
+.light #reply .body a{color:var(--accent)}
+#reply .body .muted{color:var(--chrome-muted)}
+
+/* Payload preview sheet. */
+#payload{position:absolute;right:16px;bottom:16px;width:min(440px,calc(100vw - 32px));max-height:min(70vh,640px);display:flex;flex-direction:column;border-radius:16px;z-index:8;
+	transform:translateX(calc(100% + 40px));transition:transform .45s var(--spring)}
+#payload.open{transform:none}
+#payload header{display:flex;align-items:center;gap:8px;padding:10px 8px 8px 14px;font-weight:650;border-bottom:1px solid var(--chrome-line)}
+#payload header span{flex:1}
+#payload p{margin:8px 14px 0;font-size:12px;color:var(--chrome-muted)}
+#payload pre{margin:0;padding:10px 14px 14px;overflow:auto;font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre}
+#payload .k{color:#c4b5fd}.light #payload .k{color:#6d28d9}
+#payload .s{color:#86efac}.light #payload .s{color:#15803d}
+#payload .num{color:#fcd34d}.light #payload .num{color:#b45309}
+
+/* History popover. */
+#history{position:absolute;left:50%;top:62px;transform:translate(-50%,-8px);width:min(460px,calc(100vw - 32px));max-height:60vh;overflow:auto;border-radius:14px;padding:6px;z-index:9;
+	opacity:0;pointer-events:none;transition:opacity .2s,transform .3s var(--spring)}
+#history.open{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#history .turn{padding:8px 10px;border-radius:10px}
+#history .turn+.turn{border-top:1px solid var(--chrome-line)}
+#history .you{font-weight:600}
+#history .marks{font-size:12px;color:var(--chrome-muted)}
+#history .agent{margin-top:4px;font-size:13px}
+#history .empty{padding:14px;color:var(--chrome-muted);text-align:center}
+#history footer{padding:8px 10px 4px;font-size:12px;border-top:1px solid var(--chrome-line)}
+#history footer a{color:inherit;opacity:.75}
+
+/* Note popover beside an annotation. */
+#note{position:absolute;width:300px;border-radius:14px;padding:10px;z-index:7;opacity:0;transform:scale(.94);transform-origin:var(--origin,left top);pointer-events:none;
+	transition:opacity .18s,transform .3s var(--spring)}
+#note.open{opacity:1;transform:none;pointer-events:auto}
+#note .head{display:flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:6px}
+#note .head .n{display:grid;place-items:center;min-width:20px;height:20px;border-radius:6px;font-weight:700;font-size:11px;color:#1b1530}
+#note .head .lbl{font-weight:650;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#note .head .kind{color:var(--chrome-muted);white-space:nowrap}
+#note .targets{font-size:11.5px;color:var(--chrome-muted);margin:-2px 0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#note .sugg{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+#note .sugg button{height:24px;padding:0 9px;border-radius:999px;border:1px solid var(--chrome-line);background:var(--chrome-hover);cursor:pointer;font-size:12px}
+#note .sugg button:hover{border-color:var(--accent)}
+#note textarea{width:100%;min-height:56px;resize:none;border-radius:10px;border:1px solid var(--chrome-line);background:rgba(0,0,0,.18);color:inherit;font:inherit;padding:8px 10px;outline:0}
+.light #note textarea{background:#fff}
+#note textarea:focus{border-color:var(--accent)}
+#note .actions{display:flex;align-items:center;gap:4px;margin-top:8px}
+#note .actions .grow{flex:1}
+#note .actions .icon-btn{width:30px;height:30px;font-size:16px}
+
+/* Listening: where the note box would have been, a caption of what you're
+   saying. --lv is the voice level, 0–1, which the bars and the edge glow follow. */
+#voice{position:absolute;width:320px;display:flex;align-items:center;gap:10px;min-height:46px;padding:6px 6px 6px 8px;border-radius:999px;z-index:7;
+	opacity:0;transform:scale(.94);transform-origin:var(--origin,left top);pointer-events:none;transition:opacity .18s,transform .3s var(--spring)}
+#voice.open{opacity:1;transform:none;pointer-events:auto}
+#voice.done{opacity:0;transition-delay:.5s}
+#voice .n{display:grid;place-items:center;flex:none;min-width:24px;height:24px;border-radius:50%;font-weight:700;font-size:11.5px;color:#1b1530}
+#voice .wave{display:flex;align-items:center;justify-content:center;gap:2.5px;flex:none;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:none;cursor:pointer}
+#voice .wave:hover{background:var(--chrome-hover)}
+#voice.request .n{display:none}
+#voice .wave i{width:3px;border-radius:2px;background:var(--accent);height:calc(4px + var(--lv,0) * var(--k) * 18px);transition:height .08s}
+#voice .wave i:nth-child(1){--k:.45}#voice .wave i:nth-child(2){--k:.8}#voice .wave i:nth-child(3){--k:1}#voice .wave i:nth-child(4){--k:.7}#voice .wave i:nth-child(5){--k:.4}
+#voice .said{flex:1;min-width:0;font-size:13.5px;line-height:1.3;cursor:text}
+#voice .int{color:var(--chrome-muted)}
+#voice [data-act=type]{flex:none;width:34px;height:34px;border-radius:50%;font-size:17px}
+/* The mic is lit while it hears you, and breathes with your voice. */
+body.listening #voice-btn,body.listening #m-voice,body.listening #v-mic{background:var(--accent);color:#fff;box-shadow:0 0 0 calc(var(--lv,0) * 7px) rgba(124,92,255,.28)}
+#demo label.check{display:flex;align-items:center;gap:8px;margin:0 0 8px}
+
+/* Demo switcher (not product UI). */
+#demo{position:absolute;right:12px;top:12px;width:250px;border-radius:14px;padding:10px;z-index:10;background:rgba(255,255,255,.92);color:#1d1b26;border:1px solid rgba(0,0,0,.08);
+	box-shadow:0 10px 30px -12px rgba(0,0,0,.35);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);font-size:12.5px}
+#demo.min .body{display:none}
+#demo .top{display:flex;align-items:center;gap:6px;font-weight:700}
+#demo .top span{flex:1}
+#demo .top button{border:0;background:transparent;cursor:pointer;font-size:12px;color:#6b6880}
+#demo .fx{display:grid;gap:4px;margin:8px 0}
+#demo label{display:grid;grid-template-columns:auto 1fr;gap:0 8px;padding:6px 8px;border-radius:9px;cursor:pointer;border:1px solid transparent}
+#demo label:hover{background:#f3f1fb}
+#demo label:has(input:checked){border-color:#c9bdfd;background:#f3f0ff}
+#demo label b{font-weight:650}
+#demo label small{grid-column:2;color:#6b6880}
+#demo .row{display:flex;gap:6px}
+#demo .row button{flex:1;height:28px;border-radius:8px;border:1px solid #ddd;background:#fff;cursor:pointer;font-size:12px}
+#demo .keys{margin:8px 0 0;padding:0;list-style:none;color:#6b6880;display:grid;gap:3px}
+#demo .keys kbd{border-color:#bbb;color:#333;opacity:1}
+
+/* Touch: no hover, no keyboard, and fingers instead of a pointer. */
+@media (hover:none),(pointer:coarse){
+	.glass kbd,#modify-btn kbd,#note kbd{display:none}
+	.tip{display:none}
+	#ask textarea,#note textarea{font-size:16px}      /* under 16px, iOS zooms the page on focus */
+	#voice .wave{width:40px;height:40px}
+	.chip{height:32px}
+	.chip .x{width:28px;height:28px}
+	#note .sugg button{height:32px;padding:0 12px;font-size:13px}
+}
+
+#mpill,#morb,#mmenu,#compose-close{display:none}
+
+/* Phone. There is no room to inset the artifact or to surround it with chrome,
+   so it does what Siri does: the content stays full-bleed and the light traces
+   the screen's own edge. Everything else is one small pill that fades while
+   you draw and tucks into an orb when you scroll down. Notes are one compact
+   bar. The artifact keeps nearly the whole screen. */
+@keyframes squeeze{0%{transform:scale(1)}35%{transform:scale(.965)}100%{transform:scale(1)}}
+@media (max-width:760px){
+	#pip{max-width:calc(100vw - 24px);bottom:calc(12px + var(--sab))}
+	#modify-btn kbd{display:none}
+	#topbar,#dock,#ring,#bench,#sweep{display:none}
+	#wrap.squeeze{animation:squeeze .7s var(--spring);transform-origin:50% 50%}
+
+	#mpill{display:flex;align-items:center;gap:2px;position:absolute;left:50%;bottom:calc(12px + var(--sab));padding:4px;border-radius:999px;z-index:6;
+		transform:translate(-50%,160%);transition:transform .5s var(--spring),opacity .2s}
+	body.modify #mpill{transform:translate(-50%,0)}
+	body.modify.pill-min #mpill{transform:translate(-50%,160%)}
+	#mpill .icon-btn{width:44px;height:44px;border-radius:999px;font-size:20px}
+	#mpill .sep{width:1px;height:24px;background:var(--chrome-line);margin:0 2px}
+	#m-send{background:var(--accent);color:#fff}
+	#m-send:disabled{opacity:.4}
+	.m-count{position:absolute;top:-3px;right:-3px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#fff;color:#1b1530;font:700 11px/18px system-ui;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+	.m-count:empty{display:none}
+	#m-status{display:none;align-items:center;gap:8px;height:44px;padding:0 16px;font-size:14px;white-space:nowrap}
+	#m-status .i{color:#c4b5fd;animation:twirl 1.2s linear infinite}
+	body.working #mpill > :not(#m-status){display:none}
+	body.working #m-status{display:flex}
+	/* Out of the way while a finger is on the artifact, or something else is up. */
+	body.inking #mpill,body.inking #morb,body.inking #reply,body.noting #mpill,body.compose #mpill,body.listening #mpill,body.listening #morb{opacity:0;pointer-events:none}
+
+	#morb{display:grid;place-items:center;position:absolute;right:14px;bottom:calc(14px + var(--sab));width:48px;height:48px;border-radius:50%;z-index:6;font-size:20px;color:#c4b5fd;
+		opacity:0;transform:scale(.5);pointer-events:none;transition:opacity .25s,transform .4s var(--spring)}
+	body.modify.pill-min #morb{opacity:1;transform:none;pointer-events:auto}
+
+	#mmenu{display:block;position:absolute;right:10px;bottom:calc(68px + var(--sab));min-width:240px;padding:6px;border-radius:18px;z-index:8;
+		opacity:0;transform:translateY(8px) scale(.97);transform-origin:right bottom;pointer-events:none;transition:opacity .15s,transform .25s var(--spring)}
+	#mmenu.open{opacity:1;transform:none;pointer-events:auto}
+	#mmenu .meta{padding:6px 12px 8px;font-size:12px;color:var(--chrome-muted);border-bottom:1px solid var(--chrome-line);margin-bottom:4px}
+	#mmenu button{display:flex;align-items:center;gap:12px;width:100%;height:44px;padding:0 12px;border:0;border-radius:10px;background:none;font-size:15px;text-align:left;cursor:pointer}
+	#mmenu button .i{font-size:18px;color:var(--chrome-muted)}
+	#mmenu button:active{background:var(--chrome-hover)}
+
+	/* Typing a request is a choice, not a permanent panel. */
+	#composer{left:8px;right:8px;width:auto;bottom:calc(8px + var(--kb,0px) + var(--sab));border-radius:20px;transform:translateY(calc(100% + 60px));transition:transform .4s var(--spring),bottom .25s var(--ease)}
+	body.modify #composer{transform:translateY(calc(100% + 60px))}
+	body.modify.compose #composer{transform:none}
+	#chips,#payload-btn{display:none}
+	/* In voice mode the composer is only the send bar, floating above the pill
+	   (or the caption) and only when there is something to send. */
+	body.voice-mode #m-send,#v-mic{display:none}
+	body.modify.voice-mode.sendable:not(.working):not(.pill-min):not(.noting) #composer{transform:none;bottom:calc(74px + var(--sab))}
+	#compose-close{display:inline-grid}
+
+	/* The note: suggestions on one scrolling row, one line to type in. */
+	#note{left:8px;right:8px;width:auto;top:auto;bottom:calc(8px + var(--kb,0px) + var(--sab));border-radius:20px;padding:8px;
+		display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:8px 6px;transform:translateY(24px);transform-origin:center bottom}
+	#note.open{transform:none}
+	#note .head,#note .actions{display:contents}
+	#note .head .lbl,#note .head .kind,#note .targets,#note [data-act=mic],#note .grow,#note kbd{display:none}
+	#note .head .n{grid-row:2;grid-column:1;min-width:28px;height:28px;border-radius:9px;font-size:12px}
+	#note .sugg{grid-row:1;grid-column:1/-1;flex-wrap:nowrap;overflow-x:auto;margin:0;padding:1px;scrollbar-width:none}
+	#note .sugg::-webkit-scrollbar{display:none}
+	#note .sugg button{flex:none}
+	#note textarea{grid-row:2;grid-column:2;height:42px;min-height:0;padding:10px 12px;border-radius:12px}
+	#note [data-act=delete]{grid-row:2;grid-column:3}
+	#note [data-act=save]{grid-row:2;grid-column:4;height:42px;padding:0 14px}
+
+	/* Listening takes the pill's place: no keyboard, so the artifact stays in view. */
+	#voice{left:10px;right:10px;width:auto;top:auto;bottom:calc(12px + var(--sab));min-height:52px;transform:translateY(24px);transform-origin:center bottom}
+	#voice.open{transform:none}
+	#voice .said{font-size:15px}
+	#voice [data-act=type]{width:40px;height:40px;font-size:19px}
+
+	/* The hint is a toast that comes and goes, not a line that stays. */
+	#hint{top:calc(10px + var(--sat));padding:6px 12px;border-radius:999px;background:var(--chrome-bg);color:var(--chrome-ink);-webkit-backdrop-filter:var(--chrome-blur);backdrop-filter:var(--chrome-blur);font-size:12.5px;transition:opacity .3s}
+	body.modify #hint{opacity:0}
+	body.modify.hinting #hint{opacity:1}
+
+	#payload{left:8px;right:8px;width:auto;bottom:calc(8px + var(--kb,0px) + var(--sab));max-height:72dvh}
+	#reply{left:8px;right:8px;width:auto;transform:none}
+	#history{top:calc(12px + var(--sat))}
+	#glow .g-wide{filter:blur(14px)}
+	#glow .g-mid{filter:blur(5px)}
+	#demo{width:auto;max-width:calc(100vw - 24px);top:calc(12px + var(--sat))}
+	body.modify #demo{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+	*{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.15s!important}
+}
+</style>
+</head>
+<body class="fx-siri-shimmer light tool-marker">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-magic-wand" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M192 704c0 17.673 14.327 32 32 32v0h64v64c0 17.673 14.327 32 32 32s32-14.327 32-32v0-64h64c17.673 0 32-14.327 32-32s-14.327-32-32-32v0h-64v-64c0-17.673-14.327-32-32-32s-32 14.327-32 32v0 64h-64c-17.673 0-32 14.327-32 32v0zM736 192h-32v32c0 17.673-14.327 32-32 32s-32-14.327-32-32v0-32h-32c-17.673 0-32-14.327-32-32s14.327-32 32-32v0h32v-32c0-17.673 14.327-32 32-32s32 14.327 32 32v0 32h32c17.673 0 32 14.327 32 32s-14.327 32-32 32v0zM960 384h-64v64c0 17.673-14.327 32-32 32s-32-14.327-32-32v0-64h-64c-17.673 0-32-14.327-32-32s14.327-32 32-32v0h64v-64c0-17.673 14.327-32 32-32s32 14.327 32 32v0 64h64c17.673 0 32 14.327 32 32s-14.327 32-32 32v0zM877.24 640l-557.24-557.24c-11.58-11.573-27.574-18.73-45.24-18.73s-33.66 7.157-45.24 18.731l-82.8 82.72c-11.585 11.582-18.75 27.584-18.75 45.26s7.166 33.678 18.75 45.26l557.28 557.24c11.582 11.585 27.584 18.75 45.26 18.75s33.678-7.166 45.26-18.75l82.72-82.72c11.585-11.582 18.75-27.584 18.75-45.26s-7.166-33.678-18.75-45.26v0zM658.72 512l-82.72 82.76-384-384 82.72-82.76zM832 685.24l-82.76 82.76-128-128 82.76-82.76z"/></symbol>
+<symbol id="i-cursor" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M672 429.24l185.64 71.28c22.607 10.206 38.057 32.552 38.057 58.506 0 28.082-18.087 51.94-43.246 60.56l-0.45 0.134-640.32 209.080c-5.925 2.007-12.75 3.165-19.845 3.165-35.236 0-63.8-28.564-63.8-63.8 0-7.095 1.158-13.92 3.296-20.295l-0.131 0.45 209.080-640.32c8.125-24.925 30.646-42.834 57.509-43.995l0.131-0.005h3.12c0.065 0 0.143 0 0.221 0 25.957 0 48.269 15.609 58.060 37.953l0.159 0.407 0.52 1.32 70.76 184.32 205.24-205.24c11.582-11.585 27.584-18.75 45.26-18.75s33.678 7.166 45.26 18.75l50.72 50.72c11.585 11.582 18.75 27.584 18.75 45.26s-7.166 33.678-18.75 45.26v0zM781.24 128l-205.24 205.24c-11.586 11.607-27.603 18.787-45.297 18.787-26.127 0-48.598-15.656-58.542-38.098l-0.162-0.408c0-0.44-0.36-0.88-0.52-1.28l-70.6-184-208.88 639.76 639.4-208.8-185.080-71.080c-22.851-10.106-38.507-32.576-38.507-58.703 0-17.694 7.18-33.711 18.786-45.296l205.401-205.361z"/></symbol>
+<symbol id="i-hand-pointing" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M784 608c-0.037 0-0.080 0-0.123 0-19.531 0-37.888-5.024-53.849-13.851l0.573 0.29c-14.988 45.395-57.025 77.577-106.579 77.577-17.449 0-33.967-3.99-48.689-11.109l0.668 0.291v122.8c0 61.856-50.144 112-112 112s-112-50.144-112-112v0-320l-15.28 24.52c-19.765 33.596-55.741 55.788-96.9 55.788-61.883 0-112.048-50.166-112.048-112.048 0-20.723 5.626-40.133 15.434-56.784l-0.285 0.524 18.68-32.92c137.64-242.64 194.6-343.080 382.4-343.080 194.313 0.228 351.772 157.687 352 351.978v144.022c0 61.856-50.144 112-112 112v0zM832 352c-0.182-158.985-129.015-287.818-287.983-288h-0.017c-150.52 0-191.36 72-326.72 310.72l-18.76 33.080v0.2c-4.054 6.892-6.449 15.182-6.449 24.032 0 17.644 9.52 33.065 23.704 41.406l0.225 0.122c6.83 4.024 15.047 6.4 23.819 6.4 0.064 0 0.128 0 0.191 0h-0.010c0.021 0 0.046 0 0.071 0 17.673 0 33.115-9.551 41.447-23.773l0.123-0.227c0.181-0.354 0.367-0.655 0.574-0.94l-0.014 0.020 74.68-120c5.751-9.077 15.742-15.015 27.12-15.015 17.664 0 31.986 14.312 32 31.973v432.001c0 26.51 21.49 48 48 48s48-21.49 48-48v0-272c0-17.673 14.327-32 32-32s32 14.327 32 32v0 48c0 26.51 21.49 48 48 48s48-21.49 48-48v0-80c0-17.673 14.327-32 32-32s32 14.327 32 32v0 16c0 26.51 21.49 48 48 48s48-21.49 48-48v0z"/></symbol>
+<symbol id="i-selection" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M608 800c0-17.673-14.327-32-32-32v0h-128c-17.673 0-32 14.327-32 32s14.327 32 32 32v0h128c17.673 0 32-14.327 32-32v0zM576 128h-128c-17.673 0-32-14.327-32-32s14.327-32 32-32v0h128c17.673 0 32 14.327 32 32s-14.327 32-32 32v0zM832 832h-96c-17.673 0-32-14.327-32-32s14.327-32 32-32v0h96v-96c0-17.673 14.327-32 32-32s32 14.327 32 32v0 96c0 35.346-28.654 64-64 64v0zM864 544c-17.673 0-32-14.327-32-32v0-128c0-17.673 14.327-32 32-32s32 14.327 32 32v0 128c0 17.673-14.327 32-32 32v0zM864 256c-17.673 0-32-14.327-32-32v0-96h-96c-17.673 0-32-14.327-32-32s14.327-32 32-32v0h96c35.346 0 64 28.654 64 64v0 96c0 17.673-14.327 32-32 32v0zM160 352c17.673 0 32 14.327 32 32v0 128c0 17.673-14.327 32-32 32s-32-14.327-32-32v0-128c0-17.673 14.327-32 32-32v0zM288 128h-96v96c0 17.673-14.327 32-32 32s-32-14.327-32-32v0-96c0-35.346 28.654-64 64-64v0h96c17.673 0 32 14.327 32 32s-14.327 32-32 32v0zM288 832h-96c-35.346 0-64-28.654-64-64v0-96c0-17.673 14.327-32 32-32s32 14.327 32 32v0 96h96c17.673 0 32 14.327 32 32s-14.327 32-32 32v0z"/></symbol>
+<symbol id="i-bounding-box" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M832 576c35.346 0 64 28.654 64 64v0 128c0 35.346-28.654 64-64 64v0h-128c-35.346 0-64-28.654-64-64v0-32h-256v32c0 35.346-28.654 64-64 64v0h-128c-35.346 0-64-28.654-64-64v0-128c0-35.346 28.654-64 64-64v0h32v-256h-32c-35.346 0-64-28.654-64-64v0-128c0-35.346 28.654-64 64-64v0h128c35.346 0 64 28.654 64 64v0 32h256v-32c0-35.346 28.654-64 64-64v0h128c35.346 0 64 28.654 64 64v0 128c0 35.346-28.654 64-64 64v0h-32v256zM704 768h128v-128h-128zM192 768h128v-63.6c-0.025-0.12-0.040-0.258-0.040-0.4s0.014-0.28 0.042-0.413l-0.002 0.013v-63.6h-128zM320 128h-128v128h128v-63.6c-0.025-0.12-0.040-0.258-0.040-0.4s0.014-0.28 0.042-0.413l-0.002 0.013v-63.6zM832 128h-128v128h128zM736 320h-32c-35.346 0-64-28.654-64-64v0-32h-256v32c0 35.346-28.654 64-64 64v0h-32v256h32c35.346 0 64 28.654 64 64v0 32h256v-32c0-35.346 28.654-64 64-64v0h32z"/></symbol>
+<symbol id="i-pen" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M909.28 666.52l-178.76 178.72c-11.582 11.585-27.584 18.75-45.26 18.75s-33.678-7.166-45.26-18.75l-493.24-493.24c-11.587-11.498-18.76-27.43-18.76-45.037 0-0.071 0-0.143 0-0.214v0.011-178.76c0-35.346 28.654-64 64-64v0h178.76c0.060 0 0.131 0 0.203 0 17.607 0 33.539 7.173 45.033 18.756l334.684 334.644 13.92-55.6-147.2-147.16c-5.797-5.793-9.384-13.797-9.384-22.64 0-17.675 14.329-32.004 32.004-32.004 8.833 0 16.829 3.578 22.62 9.364l160 160c5.803 5.793 9.393 13.801 9.393 22.648 0 2.753-0.348 5.425-1.001 7.974l0.048-0.222-27.6 110.44 105.8 105.8c11.585 11.582 18.75 27.584 18.75 45.26s-7.166 33.678-18.75 45.26v0zM192 242.76l114.76-114.76h-114.76zM384 141.24l-178.76 178.76 338.76 338.76 178.76-178.76zM768 525.24l-178.72 178.76 96 96 178.72-178.76z"/></symbol>
+<symbol id="i-scribble" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M822.68 201.36c-10.597-10.579-17.153-25.204-17.153-41.36s6.556-30.781 17.153-41.359l0.001-0.001c5.794-5.794 9.378-13.799 9.378-22.64 0-17.683-14.335-32.018-32.018-32.018-8.841 0-16.846 3.584-22.64 9.378v0c-22.165 22.177-35.874 52.807-35.874 86.64s13.709 64.463 35.875 86.641l-0.001-0.001 37.52 37.48c10.576 10.596 17.117 25.224 17.117 41.38 0 32.351-26.226 58.577-58.577 58.577-16.195 0-30.856-6.573-41.459-17.196l-266.881-266.881c-21.748-20.061-50.919-32.363-82.963-32.363-67.666 0-122.52 54.854-122.52 122.52 0 32.044 12.301 61.214 32.439 83.047l-0.077-0.084 394.88 394.88c10.605 10.605 17.165 25.257 17.165 41.44 0 32.367-26.238 58.605-58.605 58.605-16.183 0-30.835-6.56-41.44-17.165v0l-266.88-266.88c-21.748-20.061-50.919-32.363-82.963-32.363-67.666 0-122.52 54.854-122.52 122.52 0 32.044 12.301 61.214 32.439 83.047l-0.077-0.084 165.36 165.52c5.791 5.786 13.787 9.364 22.62 9.364 17.675 0 32.004-14.329 32.004-32.004 0-8.843-3.586-16.847-9.383-22.64l-165.52-165.36c-10.602-10.607-17.159-25.258-17.159-41.44 0-32.374 26.245-58.619 58.619-58.619 16.192 0 30.851 6.565 41.46 17.179l266.88 266.88c21.748 20.061 50.919 32.363 82.963 32.363 67.666 0 122.52-54.854 122.52-122.52 0-32.044-12.301-61.214-32.439-83.047l0.077 0.084-394.88-394.88c-10.605-10.605-17.165-25.257-17.165-41.44 0-32.367 26.238-58.605 58.605-58.605 16.183 0 30.835 6.56 41.44 17.165v0l266.88 266.88c21.748 20.061 50.919 32.363 82.963 32.363 67.666 0 122.52-54.854 122.52-122.52 0-32.044-12.301-61.214-32.439-83.047l0.077 0.084z"/></symbol>
+<symbol id="i-marker-circle" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M806.16 742.16c-75.282 75.282-179.283 121.845-294.16 121.845-229.753 0-416.005-186.252-416.005-416.005 0-114.877 46.563-218.878 121.845-294.16v0c75.282-75.282 179.283-121.845 294.16-121.845 229.753 0 416.005 186.252 416.005 416.005 0 114.877-46.563 218.878-121.845 294.16v0zM352 134.52v121.48h320v-121.48c-46.549-24.13-101.622-38.28-160-38.28s-113.451 14.15-161.977 39.208l1.977-0.928zM416 384h192v-64h-192zM472 448l40 192 40-192zM760.88 199.080c-8-8-16.32-15.48-24.88-22.56v79.48c0 35.346-28.654 64-64 64v0 64c-0.042 31.938-23.472 58.391-54.080 63.154l-0.36 0.046-42.92 205.84c-6.29 29.262-31.941 50.876-62.64 50.876s-56.35-21.614-62.564-50.455l-0.076-0.421-42.92-205.84c-30.968-4.809-54.398-31.262-54.44-63.196v-64.004c-35.346 0-64-28.654-64-64v0-79.48c-8.56 7.080-16.88 14.56-24.88 22.56-63.712 63.702-103.12 151.71-103.12 248.923 0 194.404 157.596 352 352 352s352-157.596 352-352c0-97.213-39.408-185.221-103.119-248.922l-0.001-0.001z"/></symbol>
+<symbol id="i-note-pencil" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M918.64 726.64l-128 128c-5.792 5.798-13.797 9.385-22.64 9.385s-16.848-3.587-22.64-9.385v0l-384-384c-5.783-5.79-9.36-13.785-9.36-22.615 0-0.009 0-0.018 0-0.027v0.001-128c0-17.673 14.327-32 32-32v0h128c0.007 0 0.016 0 0.025 0 8.83 0 16.825 3.577 22.615 9.36v0l384 384c5.798 5.792 9.385 13.797 9.385 22.64s-3.587 16.848-9.385 22.64v0zM498.76 352h-82.76v82.76l256 256 82.76-82.76zM800 653.24l-82.76 82.76 50.76 50.76 82.76-82.76zM896 448v-320c0-35.346-28.654-64-64-64v0h-640c-35.346 0-64 28.654-64 64v0 640c0 35.346 28.654 64 64 64v0h320c17.673 0 32-14.327 32-32s-14.327-32-32-32v0h-320v-640h640v320c0 17.673 14.327 32 32 32s32-14.327 32-32v0z"/></symbol>
+<symbol id="i-chat-circle-text" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M672 512c0-17.673-14.327-32-32-32v0h-256c-17.673 0-32 14.327-32 32s14.327 32 32 32v0h256c17.673 0 32-14.327 32-32v0zM640 416h-256c-17.673 0-32-14.327-32-32s14.327-32 32-32v0h256c17.673 0 32 14.327 32 32s-14.327 32-32 32v0zM928 448c0-0.027 0-0.059 0-0.091 0-229.75-186.25-416-416-416-71.565 0-138.91 18.071-197.72 49.9l2.2-1.089-136.2-45.4c-6.042-2.084-13.004-3.287-20.247-3.287-35.346 0-64 28.654-64 64 0 7.243 1.203 14.205 3.421 20.698l-0.134-0.45 45.4 136.2c-30.683 56.567-48.72 123.852-48.72 195.349 0 229.75 186.25 416 416 416 229.69 0 415.903-186.152 416-415.82v-0.009zM864 448c-0.057 194.361-157.631 351.9-352 351.9-194.404 0-352-157.596-352-352 0-64.858 17.541-125.62 48.139-177.799l-0.899 1.659c2.699-4.592 4.293-10.115 4.293-16.009 0-3.632-0.605-7.122-1.72-10.376l0.067 0.225-49.88-149.6 149.6 49.88c3.017 1.063 6.497 1.678 10.119 1.68h0.001c5.895-0.011 11.413-1.614 16.15-4.402l-0.15 0.082c50.554-29.749 111.365-47.321 176.28-47.321 194.404 0 352 157.596 352 352 0 0.029 0 0.057 0 0.086v-0.005z"/></symbol>
+<symbol id="i-paper-plane-right" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M927.48 504l-672 383.56c-9.034 5.177-19.858 8.23-31.396 8.23-35.346 0-64-28.654-64-64 0-7.579 1.317-14.85 3.735-21.597l-0.14 0.447 122.52-362.64-122.52-362.68c-2.316-6.349-3.656-13.678-3.656-21.32 0-35.338 28.64-63.986 63.974-64h0.001c11.666 0.025 22.6 3.139 32.034 8.566l-0.314-0.166 671.68 384.2c19.669 11.172 32.722 31.98 32.722 55.836 0 23.776-12.965 44.523-32.21 55.559l-0.312 0.165zM224 64c0.008 0.072 0.013 0.155 0.013 0.24s-0.005 0.168-0.014 0.25l0.001-0.010 118.96 351.52h233.040c17.673 0 32 14.327 32 32s-14.327 32-32 32v0h-233.040l-118.72 351.36c-0.043 0.241-0.127 0.456-0.245 0.648l0.005-0.008 672-383.32z"/></symbol>
+<symbol id="i-x" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M822.64 182.64c5.794-5.794 9.378-13.799 9.378-22.64 0-17.683-14.335-32.018-32.018-32.018-8.841 0-16.846 3.584-22.64 9.378l-265.36 265.4-265.36-265.4c-5.794-5.794-13.799-9.378-22.64-9.378-17.683 0-32.018 14.335-32.018 32.018 0 8.841 3.584 16.846 9.378 22.64v0l265.4 265.36-265.4 265.36c-5.794 5.794-9.378 13.799-9.378 22.64 0 17.683 14.335 32.018 32.018 32.018 8.841 0 16.846-3.584 22.64-9.378l265.36-265.4 265.36 265.4c5.794 5.794 13.799 9.378 22.64 9.378 17.683 0 32.018-14.335 32.018-32.018 0-8.841-3.584-16.846-9.378-22.64v0l-265.4-265.36z"/></symbol>
+<symbol id="i-arrow-left" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M896 448c0-17.673-14.327-32-32-32v0h-626.76l233.4-233.36c5.794-5.794 9.378-13.799 9.378-22.64 0-17.683-14.335-32.018-32.018-32.018-8.841 0-16.846 3.584-22.64 9.378l-288 288c-5.798 5.792-9.385 13.797-9.385 22.64s3.587 16.848 9.385 22.64v0l288 288c5.794 5.794 13.799 9.378 22.64 9.378 17.683 0 32.018-14.335 32.018-32.018 0-8.841-3.584-16.846-9.378-22.64v0l-233.4-233.36h626.76c17.673 0 32-14.327 32-32v0z"/></symbol>
+<symbol id="i-dots-three-vertical" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M560 448c0-26.51-21.49-48-48-48s-48 21.49-48 48c0 26.51 21.49 48 48 48v0c26.51 0 48-21.49 48-48v0zM512 672c26.51 0 48 21.49 48 48s-21.49 48-48 48c-26.51 0-48-21.49-48-48v0c0-26.51 21.49-48 48-48v0zM512 224c-26.51 0-48-21.49-48-48s21.49-48 48-48c26.51 0 48 21.49 48 48v0c0 26.51-21.49 48-48 48v0z"/></symbol>
+<symbol id="i-share-network" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M704 320c-0.015 0-0.033 0-0.051 0-44.864 0-85.403-18.516-114.393-48.323l-0.036-0.037-184.4 118.52c6.885 17.148 10.879 37.027 10.879 57.84s-3.994 40.692-11.257 58.915l0.378-1.075 184.4 118.52c29.083-29.771 69.63-48.232 114.49-48.232 88.366 0 160 71.634 160 160s-71.634 160-160 160c-88.366 0-160-71.634-160-160 0-20.856 3.99-40.779 11.249-59.049l-0.379 1.081-184.4-118.52c-29.094 29.847-69.692 48.36-114.615 48.36-88.366 0-160-71.634-160-160s71.634-160 160-160c44.922 0 85.521 18.513 114.582 48.326l0.033 0.034 184.4-118.52c-6.849-17.153-10.82-37.033-10.82-57.84 0-88.366 71.634-160 160-160s160 71.634 160 160c0 88.366-71.634 160-160 160-0.021 0-0.042 0-0.063 0h0.003zM704 832c53.019 0 96-42.981 96-96s-42.981-96-96-96c-53.019 0-96 42.981-96 96v0c0 53.019 42.981 96 96 96v0zM256 352c-53.019 0-96 42.981-96 96s42.981 96 96 96c53.019 0 96-42.981 96-96v0c0-53.019-42.981-96-96-96v0zM704 64c-53.019 0-96 42.981-96 96s42.981 96 96 96c53.019 0 96-42.981 96-96v0c0-53.019-42.981-96-96-96v0z"/></symbol>
+<symbol id="i-shield-check" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M832 800h-640c-35.346 0-64-28.654-64-64v0-224c0-210.88 102.080-338.68 187.72-408.76 92.24-75.44 184-101.040 188-102.12 2.519-0.713 5.412-1.122 8.4-1.122s5.881 0.41 8.625 1.176l-0.225-0.054c4 1.080 95.64 26.68 188 102.12 85.4 70.080 187.48 197.88 187.48 408.76v224c0 35.346-28.654 64-64 64v0zM832 512c0-148.28-54.64-268.64-162.4-357.68-44.81-37.124-97.092-67.242-153.992-87.669l-3.608-1.131c-59.748 21.193-111.39 50.784-156.567 87.948l0.887-0.708c-109.040 89.2-164.32 210.040-164.32 359.24v224h640zM329.36 393.36c-5.794 5.794-9.378 13.799-9.378 22.64 0 17.683 14.335 32.018 32.018 32.018 8.841 0 16.846-3.584 22.64-9.378l73.36-73.4 201.36 201.4c5.794 5.794 13.799 9.378 22.64 9.378 17.683 0 32.018-14.335 32.018-32.018 0-8.841-3.584-16.846-9.378-22.64l-224-224c-5.792-5.798-13.797-9.385-22.64-9.385s-16.848 3.587-22.64 9.385v0z"/></symbol>
+<symbol id="i-arrow-counter-clockwise" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M896 448c0-0.010 0-0.022 0-0.035 0-210.263-168.993-381.055-378.566-383.962l-0.274-0.003h-5.16c-0.283-0.001-0.617-0.001-0.952-0.001-101.855 0-194.388 39.914-262.811 104.954l0.162-0.153c-6.174 5.849-10.016 14.106-10.016 23.26 0 17.682 14.334 32.016 32.016 32.016 8.528 0 16.277-3.334 22.015-8.77l-0.015 0.014c57.164-54.001 134.481-87.197 219.551-87.197 176.731 0 320 143.269 320 320s-143.269 320-320 320c-88.344 0-168.327-35.8-226.232-93.684l0.001 0.001c-0.327-0.353-0.666-0.68-1.024-0.986l-0.016-0.014-106.32-97.44h109.64c17.673 0 32-14.327 32-32s-14.327-32-32-32v0h-192c-17.673 0-32 14.327-32 32v0 192c0 17.673 14.327 32 32 32s32-14.327 32-32v0-119.2l113 103.2c69.437 69.175 165.224 111.943 271 111.943 212.057 0 383.968-171.89 384-383.94v-0.003z"/></symbol>
+<symbol id="i-trash" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M864 768h-160v32c0 53.019-42.981 96-96 96v0h-192c-53.019 0-96-42.981-96-96v0-32h-160c-17.673 0-32-14.327-32-32s14.327-32 32-32v0h32v-576c0-35.346 28.654-64 64-64v0h512c35.346 0 64 28.654 64 64v0 576h32c17.673 0 32 14.327 32 32s-14.327 32-32 32v0zM384 800c0 17.673 14.327 32 32 32v0h192c17.673 0 32-14.327 32-32v0-32h-256zM768 128h-512v576h512zM448 544v-256c0-17.673-14.327-32-32-32s-32 14.327-32 32v0 256c0 17.673 14.327 32 32 32s32-14.327 32-32v0zM640 544v-256c0-17.673-14.327-32-32-32s-32 14.327-32 32v0 256c0 17.673 14.327 32 32 32s32-14.327 32-32v0z"/></symbol>
+<symbol id="i-eraser" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M900 638.4l-165.6 165.6c-17.372 17.371-41.371 28.115-67.88 28.115s-50.508-10.744-67.88-28.116l-474.64-474.64c-17.371-17.372-28.115-41.371-28.115-67.88s10.744-50.508 28.116-67.88l120.24-120.24c5.79-5.783 13.785-9.36 22.615-9.36 0.037 0 0.074 0 0.111 0h597.034c17.673 0 32 14.327 32 32s-14.327 32-32 32v0h-338.8l374.8 374.64c17.371 17.372 28.115 41.371 28.115 67.88s-10.744 50.508-28.116 67.88v0zM434.72 128h-154.52l-110.88 110.88c-5.786 5.79-9.365 13.787-9.365 22.62s3.579 16.83 9.365 22.62l214.68 214.64 210.76-210.76zM854.72 548l-214.72-214.76-210.76 210.76 214.76 214.64c5.792 5.798 13.797 9.385 22.64 9.385s16.848-3.587 22.64-9.385v0l165.52-165.52c5.786-5.79 9.365-13.787 9.365-22.62s-3.579-16.83-9.365-22.62v0z"/></symbol>
+<symbol id="i-eye" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M989.24 460.96c-1.4 3.16-35.28 78.32-110.6 153.64-100.36 100.36-227.12 153.4-366.64 153.4s-266.28-53.040-366.64-153.4c-75.32-75.32-109.36-150.6-110.6-153.64-1.743-3.824-2.76-8.293-2.76-13s1.016-9.176 2.841-13.201l-0.082 0.201c1.4-3.16 35.28-78.28 110.6-153.6 100.36-100.32 227.12-153.36 366.64-153.36s266.28 53.040 366.64 153.36c75.32 75.32 109.2 150.44 110.6 153.6 1.743 3.824 2.76 8.293 2.76 13s-1.016 9.176-2.841 13.201l0.082-0.201zM512 192c-123.12 0-230.68 44.76-319.72 133-35.673 35.481-66.341 75.941-90.889 120.262l-1.391 2.738c25.931 47.062 56.6 87.522 92.255 122.975l0.025 0.025c89.040 88.24 196.6 133 319.72 133s230.68-44.76 319.72-133c35.751-35.478 66.484-75.939 91.090-120.27l1.39-2.73c-28.84-53.84-154.48-256-412.2-256zM512 640c-106.039 0-192-85.961-192-192s85.961-192 192-192c106.039 0 192 85.961 192 192v0c-0.114 105.993-86.007 191.886-191.989 192h-0.011zM512 320c-70.692 0-128 57.308-128 128s57.308 128 128 128c70.692 0 128-57.308 128-128v0c0-70.692-57.308-128-128-128v0z"/></symbol>
+<symbol id="i-code" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M276.48 583.4l-162.48-135.4 162.48-135.4c7.343-5.914 12.002-14.903 12.002-24.981 0-17.673-14.327-32-32-32-8.036 0-15.38 2.962-21 7.854l0.039-0.033-192 160c-7.056 5.911-11.51 14.725-11.51 24.58s4.455 18.669 11.461 24.539l0.050 0.041 192 160c5.507 4.61 12.667 7.409 20.48 7.409 17.678 0 32.009-14.331 32.009-32.009 0-9.865-4.463-18.687-11.479-24.559l-0.050-0.041zM980.48 472.6l-192 160c-5.507 4.61-12.667 7.409-20.48 7.409-17.678 0-32.009-14.331-32.009-32.009 0-9.865 4.463-18.687 11.479-24.559l0.050-0.041 162.48-135.4-162.48-135.4c-7.343-5.914-12.002-14.903-12.002-24.981 0-17.673 14.327-32 32-32 8.036 0 15.38 2.962 21 7.854l-0.039-0.033 192 160c7.056 5.911 11.51 14.725 11.51 24.58s-4.455 18.669-11.461 24.539l-0.050 0.041zM650.92 830.080c-3.248 1.217-7.002 1.921-10.92 1.921-13.755 0-25.484-8.679-30.008-20.86l-0.072-0.221-256-704c-1.225-3.258-1.934-7.024-1.934-10.956 0-13.76 8.685-25.492 20.873-30.012l0.221-0.072c3.246-1.191 6.995-1.88 10.904-1.88 0.006 0 0.011 0 0.017 0h-0.001c0 0 0.001 0 0.001 0 13.755 0 25.483 8.679 30.007 20.859l0.072 0.221 256 704c1.217 3.248 1.921 7.002 1.921 10.92 0 13.755-8.679 25.484-20.86 30.008l-0.221 0.072z"/></symbol>
+<symbol id="i-check" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M918.64 649.36l-512-512c-5.792-5.798-13.797-9.385-22.64-9.385s-16.848 3.587-22.64 9.385v0l-224 224c-5.794 5.794-9.378 13.799-9.378 22.64 0 17.683 14.335 32.018 32.018 32.018 8.841 0 16.846-3.584 22.64-9.378v0l201.36-201.4 489.36 489.4c5.794 5.794 13.799 9.378 22.64 9.378 17.683 0 32.018-14.335 32.018-32.018 0-8.841-3.584-16.846-9.378-22.64v0z"/></symbol>
+<symbol id="i-microphone" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M512 256c105.993 0.114 191.886 86.007 192 191.989v256.011c0 106.039-85.961 192-192 192s-192-85.961-192-192v0-256c0.114-105.993 86.007-191.886 191.989-192h0.011zM384 704c0 70.692 57.308 128 128 128s128-57.308 128-128v0-256c0-70.692-57.308-128-128-128s-128 57.308-128 128v0zM544 129.6v-129.6c0-17.673-14.327-32-32-32s-32 14.327-32 32v0 129.6c-162.326 17.003-287.79 153.017-288 318.379v0.021c0 17.673 14.327 32 32 32s32-14.327 32-32v0c0-141.385 114.615-256 256-256s256 114.615 256 256v0c0 17.673 14.327 32 32 32s32-14.327 32-32v0c-0.21-165.383-125.674-301.397-286.613-318.282l-1.387-0.118z"/></symbol>
+<symbol id="i-microphone-slash" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M855.68 85.52l-640 704c-5.859 6.281-14.183 10.196-23.422 10.196-17.673 0-32-14.327-32-32 0-8.164 3.058-15.615 8.090-21.268l-0.028 0.032 151.68-166.84v-131.64c0-0.013 0-0.029 0-0.045 0-106.039 85.961-192 192-192 30.74 0 59.793 7.224 85.553 20.067l-1.113-0.502 44.4-48.8c-36.682-21.822-80.881-34.721-128.093-34.721-0.263 0-0.525 0-0.787 0.001h0.040c-141.321 0.159-255.841 114.679-256 255.985v0.015c0 17.673-14.327 32-32 32s-32-14.327-32-32v0c0.21-165.383 125.674-301.397 286.613-318.282l1.387-0.118v-129.6c0-17.673 14.327-32 32-32s32 14.327 32 32v0 129.64c52.813 5.227 100.667 22.74 141.851 49.621l-1.211-0.741 123.68-136c5.889-6.617 14.429-10.764 23.938-10.764 17.673 0 32 14.327 32 32 0 8.434-3.263 16.106-8.595 21.823l0.017-0.019zM512 320c-70.692 0-128 57.308-128 128v0 61.24l166.64-183.28c-11.538-3.78-24.816-5.96-38.604-5.96-0.013 0-0.026 0-0.038 0h0.002zM742.080 335.64c16.349 32.573 25.921 70.978 25.921 111.618 0 0.261 0 0.522-0.001 0.782v-0.041c0 17.673 14.327 32 32 32s32-14.327 32-32v0c0.001-0.257 0.001-0.562 0.001-0.867 0-50.836-11.98-98.873-33.27-141.444l0.829 1.83c-5.321-10.721-16.193-17.96-28.755-17.96-0.002 0-0.003 0-0.005 0v0c-0.012 0-0.026 0-0.039 0-5.101 0-9.918 1.212-14.181 3.363l0.181-0.083c-10.706 5.326-17.933 16.19-17.933 28.742 0 5.117 1.201 9.954 3.337 14.243l-0.084-0.186zM336 780.52c30.374 68.415 97.716 115.267 176 115.267 105.964 0 191.879-85.84 192-191.776v-256.011c-0.008-7.054-0.385-14.010-1.114-20.861l0.074 0.861c-1.738-16.187-15.323-28.68-31.827-28.68-0.061 0-0.121 0-0.182 0.001h0.009c-0.502-0.028-1.089-0.043-1.68-0.043s-1.178 0.016-1.761 0.047l0.081-0.003c-16.174 1.75-28.654 15.33-28.654 31.825 0 1.175 0.063 2.335 0.187 3.477l-0.012-0.142c0.44 4.4 0.68 8.96 0.68 13.44v256.080c-0.209 70.534-57.436 127.632-127.999 127.632-52.108 0-96.944-31.137-116.916-75.82l-0.324-0.812c-4.607-12.381-16.325-21.042-30.065-21.042-17.673 0-32 14.327-32 32 0 5.315 1.296 10.328 3.589 14.74l-0.084-0.178z"/></symbol>
+<symbol id="i-caret-down" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M854.64 553.36l-320-320c-5.792-5.798-13.797-9.385-22.64-9.385s-16.848 3.587-22.64 9.385v0l-320 320c-5.794 5.794-9.378 13.799-9.378 22.64 0 17.683 14.335 32.018 32.018 32.018 8.841 0 16.846-3.584 22.64-9.378l297.36-297.4 297.36 297.4c5.794 5.794 13.799 9.378 22.64 9.378 17.683 0 32.018-14.335 32.018-32.018 0-8.841-3.584-16.846-9.378-22.64v0z"/></symbol>
+<symbol id="i-robot" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M800 768h-256v128c0 17.673-14.327 32-32 32s-32-14.327-32-32v0-128h-256c-70.692 0-128-57.308-128-128v0-448c0-70.692 57.308-128 128-128v0h576c70.692 0 128 57.308 128 128v0 448c0 70.692-57.308 128-128 128v0zM864 192c0-35.346-28.654-64-64-64v0h-576c-35.346 0-64 28.654-64 64v0 448c0 35.346 28.654 64 64 64v0h576c35.346 0 64-28.654 64-64v0zM656 416h-288c-61.856 0-112-50.144-112-112s50.144-112 112-112v0h288c61.856 0 112 50.144 112 112s-50.144 112-112 112v0zM560 352v-96h-96v96zM320 304c0 26.51 21.49 48 48 48v0h32v-96h-32c-26.51 0-48 21.49-48 48v0zM656 256h-32v96h32c26.51 0 48-21.49 48-48s-21.49-48-48-48v0zM288 528c0 26.51 21.49 48 48 48s48-21.49 48-48c0-26.51-21.49-48-48-48v0c-26.51 0-48 21.49-48 48v0zM640 528c0 26.51 21.49 48 48 48s48-21.49 48-48c0-26.51-21.49-48-48-48v0c-26.51 0-48 21.49-48 48v0z"/></symbol>
+<symbol id="i-stack" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M923.64 272c2.687-4.584 4.274-10.095 4.274-15.977 0-11.747-6.33-22.016-15.765-27.581l-0.149-0.081-384-224c-4.618-2.738-10.18-4.357-16.12-4.357s-11.502 1.618-16.269 4.438l0.149-0.081-384 224c-9.361 5.696-15.518 15.843-15.518 27.429 0 17.673 14.327 32 32 32 5.793 0 11.226-1.539 15.913-4.231l-0.156 0.082 368-214.6 368 214.6c4.584 2.687 10.095 4.274 15.977 4.274 11.747 0 22.016-6.33 27.581-15.765l0.081-0.149zM880 475.64l-368-214.6-368 214.6c-4.157 2.115-9.065 3.354-14.263 3.354-17.673 0-32-14.327-32-32 0-11.063 5.614-20.815 14.148-26.562l0.114-0.072 384-224c4.618-2.738 10.18-4.357 16.12-4.357s11.502 1.618 16.269 4.438l-0.149-0.081 384 224c9.768 5.603 16.242 15.971 16.242 27.851 0 17.673-14.327 32-32 32-6.088 0-11.779-1.7-16.624-4.651l0.141 0.080zM96 640c0.028 11.754 6.388 22.016 15.849 27.558l0.151 0.082 384 224c4.618 2.738 10.18 4.357 16.12 4.357s11.502-1.618 16.269-4.438l-0.149 0.081 384-224c9.562-5.652 15.875-15.909 15.875-27.64s-6.313-21.988-15.726-27.559l-0.148-0.081-384-224c-4.618-2.738-10.18-4.357-16.12-4.357s-11.502 1.618-16.269 4.438l0.149-0.081-384 224c-9.612 5.624-15.972 15.886-16 27.636v0.004zM191.52 640l320.48-186.96 320.48 186.96-320.48 186.96z"/></symbol>
+<symbol id="i-play" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M929.6 502.040l-576.32 352.56c-9.513 5.914-21.058 9.42-33.422 9.42-11.53 0-22.349-3.049-31.692-8.385l0.314 0.165c-19.496-11.053-32.444-31.651-32.48-55.275v-705.045c0.159-35.093 28.644-63.48 63.759-63.48 0.085 0 0.169 0 0.254 0h-0.013c12.367 0.006 23.916 3.503 33.716 9.559l-0.276-0.159 576.16 352.56c18.308 11.296 30.327 31.245 30.327 54s-12.019 42.704-30.054 53.844l-0.272 0.156zM320 96.24v703.76l575.32-352z"/></symbol>
+<symbol id="i-pencil-simple-line" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M909.28 666.52l-178.76 178.72c-11.582 11.585-27.584 18.75-45.26 18.75s-33.678-7.166-45.26-18.75l-493.24-493.24c-11.587-11.498-18.76-27.43-18.76-45.037 0-0.071 0-0.143 0-0.214v0.011-178.76c0-35.346 28.654-64 64-64v0h672c17.673 0 32 14.327 32 32s-14.327 32-32 32v0h-402.72l448 448c11.585 11.582 18.75 27.584 18.75 45.26s-7.166 33.678-18.75 45.26v0zM370.76 128h-178.76v178.76l352 352 178.76-178.76zM768 525.24l-178.72 178.76 96 96 178.72-178.76z"/></symbol>
+<symbol id="i-cursor-click" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M352 864v32c0 17.673 14.327 32 32 32s32-14.327 32-32v0-32c0-17.673-14.327-32-32-32s-32 14.327-32 32v0zM64 544h32c17.673 0 32 14.327 32 32s-14.327 32-32 32v0h-32c-17.673 0-32-14.327-32-32s14.327-32 32-32v0zM497.68 803.36c4.174-2.136 9.105-3.388 14.329-3.388 12.464 0 23.263 7.126 28.547 17.525l0.084 0.182 32 64c2.133 4.172 3.383 9.1 3.383 14.32 0 17.675-14.328 32.003-32.003 32.003-12.454 0-23.247-7.114-28.536-17.501l-0.084-0.182-32-64c-2.141-4.178-3.396-9.115-3.396-14.345 0-12.451 7.111-23.242 17.494-28.531l0.182-0.084zM113.68 476.6l-64-32c-10.568-5.373-17.683-16.166-17.683-28.62 0-17.675 14.328-32.003 32.003-32.003 5.22 0 10.148 1.25 14.502 3.467l-0.182-0.084 64 32c10.568 5.373 17.683 16.166 17.683 28.62 0 17.675-14.328 32.003-32.003 32.003-5.22 0-10.148-1.25-14.502-3.467l0.182 0.084zM877.24 224c11.585-11.582 18.75-27.584 18.75-45.26s-7.166-33.678-18.75-45.26l-50.72-50.72c-11.582-11.585-27.584-18.75-45.26-18.75s-33.678 7.166-45.26 18.75l-205.2 205.24-70.8-184.36c0-0.4-0.32-0.84-0.52-1.28-9.939-22.75-32.243-38.36-58.193-38.36-0.073 0-0.145 0-0.218 0h-3.149c-26.99 1.178-49.505 19.082-57.513 43.552l-0.127 0.448-209.080 640.32c-1.937 5.836-3.054 12.555-3.054 19.534 0 35.346 28.654 64 64 64 6.979 0 13.698-1.117 19.986-3.183l-0.452 0.129 640.32-209.080c25.61-8.754 43.697-32.612 43.697-60.694 0-25.954-15.45-48.3-37.654-58.343l-0.403-0.163-1.28-0.52-184.36-70.76zM832 178.76l-205.24 205.24c-11.607 11.586-18.787 27.603-18.787 45.297 0 26.127 15.656 48.598 38.098 58.542l0.408 0.162 1.28 0.56 183.8 70.56-639.56 208.88 208.8-639.44 70.6 184c0 0.44 0.32 0.88 0.52 1.32 8.504 19.213 25.642 33.249 46.356 37.294l0.404 0.066c3.602 0.701 7.749 1.108 11.99 1.12h0.010c17.655-0.020 33.633-7.185 45.2-18.76l205.36-205.6z"/></symbol>
+<symbol id="i-selection-plus" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M608 800c0-17.673-14.327-32-32-32v0h-128c-17.673 0-32 14.327-32 32s14.327 32 32 32v0h128c17.673 0 32-14.327 32-32v0zM576 128h-128c-17.673 0-32-14.327-32-32s14.327-32 32-32v0h128c17.673 0 32 14.327 32 32s-14.327 32-32 32v0zM832 768v-96c0-17.673 14.327-32 32-32s32 14.327 32 32v0 96c0 35.346-28.654 64-64 64v0h-96c-17.673 0-32-14.327-32-32s14.327-32 32-32v0zM864 544c-17.673 0-32-14.327-32-32v0-128c0-17.673 14.327-32 32-32s32 14.327 32 32v0 128c0 17.673-14.327 32-32 32v0zM160 352c17.673 0 32 14.327 32 32v0 128c0 17.673-14.327 32-32 32s-32-14.327-32-32v0-128c0-17.673 14.327-32 32-32v0zM288 128h-96v96c0 17.673-14.327 32-32 32s-32-14.327-32-32v0-96c0-35.346 28.654-64 64-64v0h96c17.673 0 32 14.327 32 32s-14.327 32-32 32v0zM288 832h-96c-35.346 0-64-28.654-64-64v0-96c0-17.673 14.327-32 32-32s32 14.327 32 32v0 96h96c17.673 0 32 14.327 32 32s-14.327 32-32 32v0zM960 128h-64v64c0 17.673-14.327 32-32 32s-32-14.327-32-32v0-64h-64c-17.673 0-32-14.327-32-32s14.327-32 32-32v0h64v-64c0-17.673 14.327-32 32-32s32 14.327 32 32v0 64h64c17.673 0 32 14.327 32 32s-14.327 32-32 32v0z"/></symbol>
+<symbol id="i-dots-six-vertical" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M416 720c0-26.51-21.49-48-48-48s-48 21.49-48 48c0 26.51 21.49 48 48 48v0c26.51 0 48-21.49 48-48v0zM656 672c26.51 0 48 21.49 48 48s-21.49 48-48 48c-26.51 0-48-21.49-48-48v0c0-26.51 21.49-48 48-48v0zM368 496c-26.51 0-48-21.49-48-48s21.49-48 48-48c26.51 0 48 21.49 48 48v0c0 26.51-21.49 48-48 48v0zM656 496c-26.51 0-48-21.49-48-48s21.49-48 48-48c26.51 0 48 21.49 48 48v0c0 26.51-21.49 48-48 48v0zM368 224c-26.51 0-48-21.49-48-48s21.49-48 48-48c26.51 0 48 21.49 48 48v0c0 26.51-21.49 48-48 48v0zM656 224c-26.51 0-48-21.49-48-48s21.49-48 48-48c26.51 0 48 21.49 48 48v0c0 26.51-21.49 48-48 48v0z"/></symbol>
+<symbol id="i-arrow-u-up-left" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M928 384c-0.159-141.321-114.679-255.841-255.985-256h-352.015c-17.673 0-32 14.327-32 32s14.327 32 32 32v0h352c106.039 0 192 85.961 192 192s-85.961 192-192 192v0h-466.76l137.4-137.36c5.794-5.794 9.378-13.799 9.378-22.64 0-17.683-14.335-32.018-32.018-32.018-8.841 0-16.846 3.584-22.64 9.378l-192 192c-5.798 5.792-9.385 13.797-9.385 22.64s3.587 16.848 9.385 22.64v0l192 192c5.794 5.794 13.799 9.378 22.64 9.378 17.683 0 32.018-14.335 32.018-32.018 0-8.841-3.584-16.846-9.378-22.64l-137.4-137.36h466.76c141.321-0.159 255.841-114.679 256-255.985v-0.015z"/></symbol>
+<symbol id="i-keyboard" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M896 768h-768c-35.346 0-64-28.654-64-64v0-512c0-35.346 28.654-64 64-64v0h768c35.346 0 64 28.654 64 64v0 512c0 35.346-28.654 64-64 64v0zM896 192h-768v512h768v-512zM832 448c0-17.673-14.327-32-32-32v0h-576c-17.673 0-32 14.327-32 32s14.327 32 32 32v0h576c17.673 0 32-14.327 32-32v0zM832 576c0-17.673-14.327-32-32-32v0h-576c-17.673 0-32 14.327-32 32s14.327 32 32 32v0h576c17.673 0 32-14.327 32-32v0zM288 320c0-17.673-14.327-32-32-32v0h-32c-17.673 0-32 14.327-32 32s14.327 32 32 32v0h32c17.673 0 32-14.327 32-32v0zM672 320c0-17.673-14.327-32-32-32v0h-256c-17.673 0-32 14.327-32 32s14.327 32 32 32v0h256c17.673 0 32-14.327 32-32v0zM832 320c0-17.673-14.327-32-32-32v0h-32c-17.673 0-32 14.327-32 32s14.327 32 32 32v0h32c17.673 0 32-14.327 32-32v0z"/></symbol>
+<symbol id="i-pause" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M800 832h-160c-35.346 0-64-28.654-64-64v0-640c0-35.346 28.654-64 64-64v0h160c35.346 0 64 28.654 64 64v0 640c0 35.346-28.654 64-64 64v0zM800 128h-160v640h160zM384 832h-160c-35.346 0-64-28.654-64-64v0-640c0-35.346 28.654-64 64-64v0h160c35.346 0 64 28.654 64 64v0 640c0 35.346-28.654 64-64 64v0zM384 128h-160v640h160z"/></symbol>
+<symbol id="i-brush" viewBox="0 0 1024 1024"><path transform="matrix(1 0 0 -1 0 960)" d="M922.56 858.56c-23.165 23.17-55.169 37.501-90.52 37.501s-67.356-14.331-90.52-37.501v0q-0.84-0.84-1.68-1.8l-213.64-249.64-42.2 42.32c-17.374 17.383-41.381 28.136-67.9 28.136s-50.526-10.752-67.9-28.135l-306.76-306.8c-5.786-5.79-9.365-13.787-9.365-22.62s3.579-16.83 9.365-22.62l320-320c5.79-5.786 13.787-9.365 22.62-9.365s16.83 3.579 22.62 9.365l306.76 306.6c17.383 17.374 28.136 41.381 28.136 67.9s-10.752 50.526-28.135 67.9l-42.32 42.28 249.64 213.92c0.6 0.56 1.24 1.12 1.8 1.72 23.11 23.154 37.401 55.118 37.401 90.42s-14.291 67.265-37.403 90.422l0.002-0.002zM384 45.24l-66.72 66.76 89.36 89.4c5.449 5.727 8.801 13.492 8.801 22.041 0 17.673-14.327 32-32 32-8.548 0-16.314-3.352-22.054-8.813l-89.387-89.347-50.72 50.72 89.36 89.4c5.449 5.727 8.801 13.492 8.801 22.041 0 17.673-14.327 32-32 32-8.548 0-16.314-3.352-22.054-8.813l-89.387-89.347-66.76 66.72 201.4 201.36 274.76-274.76z"/></symbol>
+</svg>
+
+<div id="stage">
+	<div id="bench"></div>
+	<div id="ring"></div>
+	<div id="wrap">
+		<iframe id="frame" title="Team reading list" sandbox="allow-scripts"></iframe>
+		<svg id="overlay" aria-hidden="true"><g id="doc"></g></svg>
+	</div>
+	<div id="glow" aria-hidden="true"><canvas class="g-wide"></canvas><canvas class="g-mid"></canvas><canvas class="g-line"></canvas></div>
+	<div id="sweep"></div>
+	<canvas id="motes"></canvas>
+
+	<!-- Use mode: the detail page's floating pill (Exh-ghuv) + Modify. -->
+	<div id="pip" role="toolbar" aria-label="Artifact controls">
+		<button class="icon-btn" aria-label="Back to library"><svg class="i"><use href="#i-arrow-left"/></svg></button>
+		<span class="sep"></span>
+		<span class="title"><svg class="i"><use href="#i-shield-check"/></svg><span class="t">Team reading list</span></span>
+		<button class="icon-btn" aria-label="Share"><svg class="i"><use href="#i-share-network"/></svg></button>
+		<button id="modify-btn" aria-keyshortcuts="M"><svg class="i"><use href="#i-brush"/></svg>Modify <kbd>M</kbd></button>
+		<button class="icon-btn" aria-label="More"><svg class="i"><use href="#i-dots-three-vertical"/></svg></button>
+	</div>
+
+	<!-- Modify mode chrome. -->
+	<div id="topbar" class="glass">
+		<span class="what"><svg class="i"><use href="#i-brush"/></svg>Modifying <span class="name">Team reading list</span></span>
+		<span class="ver" id="ver">v6</span>
+		<button class="icon-btn" id="history-btn" aria-label="Conversation history" aria-expanded="false"><svg class="i"><use href="#i-chat-circle-text"/></svg></button>
+		<button class="btn" id="done-btn">Done <kbd>Esc</kbd></button>
+	</div>
+	<div id="hint">Draw on it, box it, or point at it. Taps still reach the artifact · hold <kbd>Space</kbd> to use it freely</div>
+
+	<nav id="dock" class="glass" aria-label="Markup tools">
+		<button class="icon-btn" data-tool="use" aria-pressed="false"><svg class="i"><use href="#i-hand-pointing"/></svg><span class="tip">Use the artifact<kbd>V</kbd></span></button>
+		<button class="icon-btn" data-tool="select" aria-pressed="false"><svg class="i"><use href="#i-cursor"/></svg><span class="tip">Point at an element<kbd>S</kbd></span></button>
+		<button class="icon-btn" data-tool="box" aria-pressed="false"><svg class="i"><use href="#i-selection"/></svg><span class="tip">Box a region<kbd>B</kbd></span></button>
+		<button class="icon-btn" data-tool="marker" aria-pressed="true"><svg class="i"><use href="#i-pen"/></svg><span class="tip">Pen — circle, underline, strike<kbd>D</kbd></span></button>
+		<button class="icon-btn" data-tool="note" aria-pressed="false"><svg class="i"><use href="#i-note-pencil"/></svg><span class="tip">Drop a note<kbd>N</kbd></span></button>
+		<span class="sep"></span>
+		<button class="icon-btn" id="voice-btn" aria-pressed="false"><svg class="i"><use href="#i-microphone"/></svg><span class="tip">Talk — say a change<kbd>T</kbd></span></button>
+		<button class="icon-btn" id="undo-btn"><svg class="i"><use href="#i-arrow-u-up-left"/></svg><span class="tip">Undo last mark<kbd>⌘Z</kbd></span></button>
+		<button class="icon-btn" id="clear-btn"><svg class="i"><use href="#i-eraser"/></svg><span class="tip">Clear all marks</span></button>
+	</nav>
+
+	<div id="note" class="glass" role="dialog" aria-label="Note for this mark">
+		<div class="head"><span class="n"></span><span class="lbl"></span><span class="kind"></span></div>
+		<div class="targets"></div>
+		<div class="sugg"></div>
+		<textarea placeholder="What should change here?" rows="2"></textarea>
+		<div class="actions">
+			<button class="icon-btn" data-act="delete" aria-label="Delete mark"><svg class="i"><use href="#i-trash"/></svg></button>
+			<button class="icon-btn" data-act="mic" aria-label="Say it instead"><svg class="i"><use href="#i-microphone"/></svg></button>
+			<span class="grow"></span>
+			<button class="btn primary" data-act="save">Add <kbd style="border-color:rgba(255,255,255,.6)">⏎</kbd></button>
+		</div>
+	</div>
+
+	<!-- Listening for a mark's note: what you say, as you say it. -->
+	<div id="voice" class="glass" role="status" aria-live="polite">
+		<span class="n"></span>
+		<button class="wave" data-act="stop" aria-label="Done talking"><i></i><i></i><i></i><i></i><i></i></button>
+		<span class="said"><span class="fin"></span><span class="int"></span></span>
+		<button class="icon-btn" data-act="type" aria-label="Type instead"><svg class="i"><use href="#i-keyboard"/></svg></button>
+	</div>
+
+	<div id="reply"><div class="bubble glass"><span class="avatar"><svg class="i"><use href="#i-brush"/></svg></span><div class="body"></div></div></div>
+	<form id="composer" class="glass" autocomplete="off">
+		<div id="chips"></div>
+		<div id="ask">
+			<textarea id="prompt" rows="1" placeholder="Describe a change — or just mark up the artifact"></textarea>
+			<button type="button" class="icon-btn" id="payload-btn" aria-label="What the agent receives"><svg class="i"><use href="#i-code"/></svg></button>
+			<button type="button" class="icon-btn" id="compose-close" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+			<button type="button" class="icon-btn" id="ask-mic" aria-label="Talk instead"><svg class="i"><use href="#i-microphone"/></svg></button>
+			<button type="submit" class="icon-btn" id="send" aria-label="Send"><svg class="i"><use href="#i-paper-plane-right"/></svg></button>
+		</div>
+		<!-- Voice mode: no text field. What you said, one big send, and the way back to typing. -->
+		<div id="vask">
+			<button type="button" id="v-said" hidden></button>
+			<button type="button" class="icon-btn" id="v-type" aria-label="Type instead"><svg class="i"><use href="#i-keyboard"/></svg></button>
+			<button type="submit" id="v-send"><svg class="i"><use href="#i-paper-plane-right"/></svg><span class="lbl">Send</span></button>
+			<button type="button" class="icon-btn" id="v-mic" aria-label="Talk"><svg class="i"><use href="#i-microphone"/></svg></button>
+		</div>
+		<div id="status"><svg class="i"><use href="#i-brush"/></svg><span></span></div>
+	</form>
+
+	<!-- Phone: one small pill instead of a top bar, a toolbar and a composer. -->
+	<div id="mpill" class="glass" role="toolbar" aria-label="Modify">
+		<button class="icon-btn" id="m-done" aria-label="Done"><svg class="i"><use href="#i-check"/></svg></button>
+		<span class="sep"></span>
+		<button class="icon-btn" data-tool="marker" aria-pressed="true" aria-label="Pen"><svg class="i"><use href="#i-pen"/></svg></button>
+		<button class="icon-btn" data-tool="select" aria-pressed="false" aria-label="Point at an element"><svg class="i"><use href="#i-cursor"/></svg></button>
+		<button class="icon-btn" data-tool="box" aria-pressed="false" aria-label="Box a region"><svg class="i"><use href="#i-selection"/></svg></button>
+		<span class="sep"></span>
+		<button class="icon-btn" id="m-voice" aria-label="Talk" aria-pressed="false"><svg class="i"><use href="#i-microphone"/></svg></button>
+		<button class="icon-btn" id="m-more" aria-label="More" aria-expanded="false"><svg class="i"><use href="#i-dots-three-vertical"/></svg></button>
+		<button class="icon-btn" id="m-send" aria-label="Send" disabled><svg class="i"><use href="#i-paper-plane-right"/></svg><span class="m-count"></span></button>
+		<span id="m-status"><svg class="i"><use href="#i-brush"/></svg><span></span></span>
+	</div>
+	<button id="morb" class="glass" aria-label="Show modify controls"><svg class="i"><use href="#i-brush"/></svg><span class="m-count"></span></button>
+	<div id="mmenu" class="glass" role="menu">
+		<div class="meta"></div>
+		<button data-act="undo" role="menuitem"><svg class="i"><use href="#i-arrow-u-up-left"/></svg>Undo last mark</button>
+		<button data-act="clear" role="menuitem"><svg class="i"><use href="#i-eraser"/></svg>Clear all marks</button>
+		<button data-act="note" role="menuitem"><svg class="i"><use href="#i-note-pencil"/></svg>Drop a note</button>
+		<button data-act="type" role="menuitem"><svg class="i"><use href="#i-keyboard"/></svg>Type a request</button>
+		<button data-act="voice" role="menuitem"><svg class="i"><use href="#i-microphone"/></svg><span>Listen after each mark: on</span></button>
+		<button data-act="use" role="menuitem"><svg class="i"><use href="#i-hand-pointing"/></svg>Use it freely</button>
+		<button data-act="payload" role="menuitem"><svg class="i"><use href="#i-code"/></svg>What the agent receives</button>
+		<button data-act="history" role="menuitem"><svg class="i"><use href="#i-chat-circle-text"/></svg>Conversation history</button>
+	</div>
+
+	<div id="history" class="glass" role="dialog" aria-label="Conversation history"></div>
+
+	<aside id="payload" class="glass" aria-label="Payload preview">
+		<header><svg class="i"><use href="#i-code"/></svg><span>What the agent receives</span><button class="icon-btn" id="payload-close" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></header>
+		<p>Each mark resolves to a region and the elements it covers, answered by the frame. The real capture adds an in-frame screenshot per mark.</p>
+		<pre id="payload-json"></pre>
+	</aside>
+
+	<section id="demo" aria-label="Demo controls">
+		<div class="top"><svg class="i"><use href="#i-magic-wand"/></svg><span>Entrance effect</span><button id="demo-min">hide</button></div>
+		<div class="body">
+			<div class="fx" role="radiogroup">
+				<label><input type="radio" name="fx" value="siri-shimmer" checked><b>Siri + Shimmer</b><small>Shimmer's light bench, with the Siri glow flowing round the artifact</small></label>
+				<label><input type="radio" name="fx" value="siri"><b>Siri</b><small>A layered glow flows in from the bottom edge and keeps moving</small></label>
+				<label><input type="radio" name="fx" value="aurora"><b>Aurora</b><small>A spectrum ring draws itself on; faint motes drift off it</small></label>
+				<label><input type="radio" name="fx" value="motes"><b>Motes</b><small>Warm light, with dust drifting slowly up through it</small></label>
+				<label><input type="radio" name="fx" value="shimmer"><b>Shimmer</b><small>Quiet: light bench, iridescent hairline, one sweep</small></label>
+				<label><input type="radio" name="fx" value="prism"><b>Prism</b><small>Breathing halo; the edge light follows your pen</small></label>
+			</div>
+			<label class="check"><input type="checkbox" id="auto-listen" checked><span>Listen after each mark</span></label>
+			<div class="row"><button id="replay">Replay entrance</button><button id="toggle">Toggle mode</button></div>
+			<ul class="keys">
+				<li><kbd>M</kbd> modify · <kbd>Esc</kbd> done</li>
+				<li><kbd>V</kbd> use · <kbd>S</kbd> point · <kbd>B</kbd> box · <kbd>D</kbd> pen · <kbd>N</kbd> note · <kbd>T</kbd> talk</li>
+				<li>Try: circle the Add button, strike "Q4", underline a title</li>
+			</ul>
+		</div>
+	</section>
+</div>
+
+<!-- ======================================================================
+     The artifact. In the real app this is a stored file served from
+     RENDER_ORIGIN; here it is srcdoc into the same opaque-origin sandbox.
+     ====================================================================== -->
+<template id="artifact-src">
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--brown:#7a5a2f;--paper:#fbf9f5;--line:#ece6dc;--muted:#8a8170}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 Georgia,"Iowan Old Style",serif;background:var(--paper);color:#2b2620}
+header{display:flex;align-items:center;gap:10px;padding:14px 24px;border-bottom:1px solid var(--line);background:#fff;position:sticky;top:0;z-index:1}
+h1{font-size:19px;margin:0}
+.tag{font:12px system-ui;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.finished{margin-left:auto;font:12px system-ui;background:#efe7da;color:#5b4a33;border-radius:999px;padding:3px 10px}
+main{max-width:680px;margin:0 auto;padding:22px 20px 90px}
+.stats{display:flex;gap:10px;margin:0 0 18px}
+.stat{flex:1;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat b{display:block;font:600 22px system-ui}
+.stat span{font:12px system-ui;color:var(--muted)}
+.bar{height:6px;border-radius:9px;background:#efe7da;overflow:hidden;margin:-6px 0 18px}
+.bar i{display:block;height:100%;background:var(--brown);border-radius:9px;transition:width .4s}
+form{display:flex;gap:8px;margin-bottom:16px}
+input[type=text]{flex:1;font:inherit;padding:9px 12px;border:1px solid #ddd5c7;border-radius:8px;background:#fff;min-width:0}
+button.add{font:600 14px system-ui;background:var(--brown);color:#fff;border:0;border-radius:8px;padding:0 18px;cursor:pointer}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+li.book{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:11px 14px}
+li.book input{width:18px;height:18px;accent-color:var(--brown);margin:0;cursor:pointer}
+li.book .title{flex:1}
+li.book.done .title{text-decoration:line-through;color:#a59d90}
+.who{display:flex;align-items:center;gap:6px;font:12px system-ui;color:var(--muted)}
+.avatar{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:600 10px system-ui;color:#fff}
+footer{position:fixed;bottom:0;left:0;right:0;padding:10px 24px;font:12px system-ui;color:var(--muted);text-align:right;border-top:1px solid var(--line);background:#fff}
+@keyframes exGlow{0%{box-shadow:0 0 0 0 rgba(167,139,250,0)}25%{box-shadow:0 0 0 3px rgba(167,139,250,.9),0 0 28px 6px rgba(124,92,255,.55)}100%{box-shadow:0 0 0 0 rgba(167,139,250,0)}}
+.ex-changed{animation:exGlow 1.6s ease-out}
+</style></head>
+<body>
+<header><h1 id="title">Team reading list</h1><span class="tag">Q4</span><span class="finished" id="finished">2 finished</span></header>
+<main>
+	<section class="stats">
+		<div class="stat"><b id="s-done">2</b><span>finished</span></div>
+		<div class="stat"><b id="s-left">8</b><span>to go</span></div>
+		<div class="stat"><b>Dec 20</b><span>deadline</span></div>
+	</section>
+	<div class="bar"><i id="bar" style="width:20%"></i></div>
+	<form id="add"><input type="text" id="new" placeholder="Add a book…"><button class="add" type="submit">Add</button></form>
+	<ul id="list"></ul>
+</main>
+<footer id="count">10 books</footer>
+<script>
+// The artifact's own code: an ordinary little tool.
+const people = {Max:'#7a5a2f',Sam:'#3f7d6e',Alex:'#6b5b95',Jo:'#c06c3e'};
+let books = [
+	['A Philosophy of Software Design','Max',true],['The Design of Everyday Things','Sam',true],
+	['Designing Data-Intensive Applications','Alex',false],['Thinking in Systems','Jo',false],
+	['Working in Public','Max',false],['The Mythical Man-Month','Sam',false],
+	['Shape Up','Alex',false],['Accelerate','Jo',false],['The Pragmatic Programmer','Sam',false],['Refactoring','Max',false]];
+const list = document.getElementById('list');
+function render(){
+	list.innerHTML = '';
+	books.forEach((b,i)=>{
+		const li = document.createElement('li'); li.className = 'book' + (b[2]?' done':'');
+		li.innerHTML = '<input type="checkbox"' + (b[2]?' checked':'') + ' aria-label="Finished"><span class="title"></span><span class="who"><span class="avatar"></span><span class="name"></span></span>';
+		li.querySelector('.title').textContent = b[0];
+		li.querySelector('.name').textContent = b[1];
+		const av = li.querySelector('.avatar'); av.textContent = b[1][0]; av.style.background = people[b[1]] || '#888';
+		li.querySelector('input').onchange = e => { b[2] = e.target.checked; render(); };
+		list.appendChild(li);
+	});
+	const done = books.filter(b=>b[2]).length;
+	document.getElementById('finished').textContent = done + ' finished';
+	document.getElementById('s-done').textContent = done;
+	document.getElementById('s-left').textContent = books.length - done;
+	document.getElementById('bar').style.width = Math.round(100*done/books.length) + '%';
+	document.getElementById('count').textContent = books.length + ' books';
+}
+document.getElementById('add').onsubmit = e => {
+	e.preventDefault(); const v = document.getElementById('new').value.trim(); if(!v) return;
+	const who = Object.keys(people)[books.length % 4]; books.push([v, who, false]); document.getElementById('new').value=''; render();
+};
+render();
+</script>
+<script>
+// ---- Stand-in for the render preamble's picker (snippet.go / av-c23y). ----
+// Inert until the host asks. Answers hit-tests and rect queries with element
+// descriptors, forwards scroll + tool hotkeys, applies the mock agent's edits.
+(() => {
+	const post = m => parent.postMessage(Object.assign({__exMock:1}, m), '*');
+	const SKIP = new Set(['HTML','BODY','SCRIPT','STYLE','HEAD','MAIN']);
+	const ROLE = {BUTTON:'button',H1:'heading',H2:'heading',LI:'item',INPUT:'field',UL:'list',FORM:'form',HEADER:'header',FOOTER:'footer',SECTION:'section',IMG:'image'};
+
+	function selectorOf(el){
+		const parts = [];
+		for(let n = el; n && n.nodeType === 1 && !SKIP.has(n.tagName); n = n.parentElement){
+			if(n.id){ parts.unshift('#' + n.id); break; }
+			let s = n.tagName.toLowerCase();
+			if(n.classList.length) s += '.' + [...n.classList].filter(c=>!c.startsWith('ex-')).slice(0,2).join('.');
+			const sib = n.parentElement ? [...n.parentElement.children].filter(c=>c.tagName===n.tagName) : [];
+			if(sib.length > 1) s += ':nth-of-type(' + (sib.indexOf(n)+1) + ')';
+			parts.unshift(s);
+			if(parts.length >= 4) break;
+		}
+		return parts.join(' > ');
+	}
+	function label(el){
+		const role = ROLE[el.tagName] || (el.classList.contains('title') ? 'title' : el.classList.contains('stat') ? 'stat' : el.classList.contains('avatar') ? 'avatar' : el.tagName === 'SPAN' ? 'text' : 'block');
+		// A container reads better by what it holds than by its run-on text.
+		const kids = el.children.length;
+		if(kids > 1 && !['BUTTON','LI'].includes(el.tagName)) return (el.classList[0] || el.id || role) + ' · ' + kids + ' items';
+		let t = (el.innerText || el.value || el.placeholder || el.getAttribute('aria-label') || '').trim().replace(/\s+/g,' ');
+		if(t.length > 28) t = t.slice(0,27) + '…';
+		return t ? role + ' “' + t + '”' : role;
+	}
+	function describe(el, cov){
+		const r = el.getBoundingClientRect();
+		return {selector:selectorOf(el), tag:el.tagName.toLowerCase(), label:label(el),
+			text:(el.innerText||'').trim().replace(/\s+/g,' ').slice(0,80),
+			rect:{x:r.left+scrollX, y:r.top+scrollY, w:r.width, h:r.height},
+			coverage: cov == null ? undefined : Math.round(cov*100)/100};
+	}
+	function candidates(){
+		return [...document.body.querySelectorAll('*')].filter(el => !SKIP.has(el.tagName) && el.getClientRects().length);
+	}
+	function inter(a, r){
+		const x = Math.max(a.left, r.x), y = Math.max(a.top, r.y);
+		const w = Math.min(a.right, r.x + r.w) - x, h = Math.min(a.bottom, r.y + r.h) - y;
+		return w > 0 && h > 0 ? w * h : 0;
+	}
+	// A region names the largest elements it mostly covers; failing that, the
+	// smallest element that contains it.
+	function region(r){
+		const scored = candidates().map(el => { const b = el.getBoundingClientRect(); return {el, b, cov: inter(b, r) / Math.max(1, b.width*b.height)}; });
+		const covered = scored.filter(s => s.cov >= .7);
+		const set = new Set(covered.map(s=>s.el));
+		let top = covered.filter(s => !set.has(s.el.parentElement));
+		if(!top.length){
+			const cx = r.x + r.w/2, cy = r.y + r.h/2;
+			const holders = scored.filter(s => s.b.left<=cx && s.b.right>=cx && s.b.top<=cy && s.b.bottom>=cy).sort((a,b)=>a.b.width*a.b.height-b.b.width*b.b.height);
+			top = holders.slice(0,1);
+		}
+		return top.slice(0,6).map(s => describe(s.el, s.cov));
+	}
+	// A line names the text it runs along, and whether it runs through the
+	// middle (strike) or under it (underline).
+	function line(r){
+		const y = r.y + r.h/2;
+		let best = null;
+		for(const el of candidates()){
+			if(el.children.length && el.tagName !== 'BUTTON') continue;
+			if(!(el.innerText||'').trim()) continue;
+			const b = el.getBoundingClientRect();
+			const ov = Math.min(b.right, r.x + r.w) - Math.max(b.left, r.x);
+			if(ov < Math.min(b.width, r.w) * .45) continue;
+			if(y < b.top - 12 || y > b.bottom + 14) continue;
+			const d = Math.abs(y - (b.top + b.height*.6));
+			if(!best || d < best.d) best = {el, b, d};
+		}
+		if(!best) return {elements: region({x:r.x, y:r.y-10, w:r.w, h:r.h+20}), relation:null};
+		const rel = (y - best.b.top) / best.b.height;
+		return {elements:[describe(best.el, 1)], relation: rel < .72 ? 'strike' : 'underline'};
+	}
+	// Marks, shown on the elements themselves: an outline and a soft halo in the
+	// mark's colour, and a dashed outline on where an arrow came from. Kept by
+	// selector and repainted when the artifact re-renders its own DOM.
+	const marks = new Map();
+	const markCSS = document.createElement('style');
+	markCSS.textContent = '[data-ex-mark]{outline:2px solid var(--ex-c)!important;outline-offset:3px!important;box-shadow:0 0 0 6px var(--ex-t),0 0 24px 4px var(--ex-t)!important;animation:exMarkIn .5s cubic-bezier(.2,1.5,.4,1)}'
+		+ '[data-ex-from]{outline:2px dashed var(--ex-c)!important;outline-offset:3px!important}'
+		+ '@keyframes exMarkIn{from{outline-offset:14px;outline-color:transparent;box-shadow:0 0 0 0 transparent}}';
+	document.head.appendChild(markCSS);
+	function paintMarks(){
+		for(const el of document.querySelectorAll('[data-ex-mark],[data-ex-from]')){
+			el.removeAttribute('data-ex-mark'); el.removeAttribute('data-ex-from'); el.style.removeProperty('--ex-c'); el.style.removeProperty('--ex-t');
+		}
+		const light = (sel, attr, m) => { for(const el of document.querySelectorAll(sel)){ el.setAttribute(attr, ''); el.style.setProperty('--ex-c', m.color); el.style.setProperty('--ex-t', m.tint); } };
+		for(const m of marks.values()){ m.selectors.forEach(s => light(s, 'data-ex-mark', m)); if(m.from) light(m.from, 'data-ex-from', m); }
+	}
+	let repaint = 0;
+	new MutationObserver(() => { if(!repaint) repaint = requestAnimationFrame(() => { repaint = 0; if(marks.size) paintMarks(); }); })
+		.observe(document.body, {childList:true, subtree:true});
+
+	const applied = [];
+	function apply(changes){
+		const css = [], touched = [], texts = [];
+		for(const c of changes){
+			const els = [...document.querySelectorAll(c.selector)];
+			if(!els.length) continue;
+			touched.push(...els);
+			const el = els[0];
+			const filled = el.tagName === 'BUTTON' || /finished|tag|avatar|stat/.test(el.className);
+			if(c.action === 'color') css.push(c.selector + (filled ? '{background:' + c.value + '!important;border-color:' + c.value + '!important}' : '{color:' + c.value + '!important}'));
+			// zoom rather than font-size: a container's children set their own sizes.
+			if(c.action === 'grow') css.push(c.selector + '{zoom:1.25}');
+			if(c.action === 'shrink') css.push(c.selector + '{zoom:.85}');
+			if(c.action === 'remove') css.push(c.selector + '{display:none!important}');
+			if(c.action === 'round') css.push(c.selector + '{border-radius:999px!important}');
+			if(c.action === 'bold') css.push(c.selector + '{font-weight:800!important}');
+			if(c.action === 'emphasize') css.push(c.selector + '{text-decoration:underline .38em #ffe14d!important;text-underline-offset:-.12em!important;text-decoration-skip-ink:none!important}');
+			if(c.action === 'text'){ texts.push([el, el.textContent]); el.textContent = c.value; }
+		}
+		const style = document.createElement('style'); style.textContent = css.join('\n'); document.head.appendChild(style);
+		applied.push({style, texts});
+		touched.forEach(el => { el.classList.remove('ex-changed'); void el.offsetWidth; el.classList.add('ex-changed'); });
+	}
+	function undo(){
+		const last = applied.pop(); if(!last) return;
+		last.style.remove(); last.texts.forEach(([el,t]) => el.textContent = t);
+	}
+	addEventListener('message', e => {
+		if(e.source !== parent) return;
+		const d = e.data; if(!d || !d.__exMock) return;
+		if(d.op === 'hit'){
+			let el = document.elementFromPoint(d.x, d.y);
+			if(el && el.closest('li.book') && !['INPUT','SPAN'].includes(el.tagName)) el = el.closest('li.book');
+			post({op:'hit', id:d.id, el: el && !SKIP.has(el.tagName) ? describe(el) : null});
+		}
+		if(d.op === 'region') post({op:'region', id:d.id, elements: region(d.rect)});
+		if(d.op === 'line'){ const res = line(d.rect); post({op:'line', id:d.id, elements:res.elements, relation:res.relation}); }
+		if(d.op === 'rects') post({op:'rects', id:d.id, rects: d.selectors.map(s => { const el = document.querySelector(s); return el ? describe(el).rect : null; })});
+		if(d.op === 'tap'){
+			const el = document.elementFromPoint(d.x, d.y); if(!el) return;
+			const ed = el.closest('input[type=text],textarea,[contenteditable]');
+			if(ed){ ed.focus(); post({op:'tapped', editable:true}); }
+			else { el.click(); post({op:'tapped', editable:false}); }
+		}
+		if(d.op === 'wheel') scrollBy(d.dx, d.dy);
+		if(d.op === 'apply') apply(d.changes);
+		if(d.op === 'mark'){ marks.set(d.n, {selectors:d.selectors, from:d.from, color:d.color, tint:d.tint}); paintMarks(); }
+		if(d.op === 'unmark'){ marks.delete(d.n); paintMarks(); }
+		if(d.op === 'undo') undo();
+	});
+	addEventListener('scroll', () => post({op:'scroll', x:scrollX, y:scrollY}), {passive:true});
+	const editable = t => t.closest && t.closest('input[type=text],textarea,[contenteditable]');
+	addEventListener('keydown', e => {
+		if(e.key === 'Escape') return post({op:'key', key:'Escape'});
+		if(editable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+		if(/^[mvsbdn ]$/i.test(e.key)){ if(e.key === ' ') e.preventDefault(); post({op:'key', key:e.key.toLowerCase(), repeat:e.repeat}); }
+	});
+	addEventListener('keyup', e => { if(e.key === ' ') post({op:'keyup', key:' '}); });
+	// Leaving a text field hands the pen back to the host's markup layer.
+	addEventListener('focusout', e => { if(editable(e.target)) post({op:'editEnd'}); });
+})();
+</script>
+</body></html>
+</template>
+
+<script type="module">
+// ===================================================================== host
+const $ = s => document.querySelector(s);
+const body = document.body;
+const frame = $('#frame'), wrap = $('#wrap'), ring = $('#ring'), overlay = $('#overlay'), docLayer = $('#doc');
+const canvas = $('#motes'), ctx = canvas.getContext('2d');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const SVG = 'http://www.w3.org/2000/svg';
+
+// One pen. Its gesture, not its colour, says what a mark means, so a choice
+// of inks would be a choice that changes nothing the agent receives. A pen and
+// not a highlighter, because the gestures are proofreading marks: a highlighter
+// invites a swipe along a line of text, which is exactly a strike-through.
+const MARKER = {stroke:'#e5304f', width:4, opacity:1, badge:'#ff8a9b'};
+const KIND_COLOR = {element:'#c4b5fd', box:'#7dd3fc', note:'#fcd34d'};
+
+const state = {
+	mode:'use', tool:'marker', fx:'siri-shimmer',
+	marks:[], nextN:1, scroll:{x:0,y:0}, version:6, history:[],
+	A:{x:0,y:0,w:innerWidth,h:innerHeight}, s:1, working:false, editing:null,
+};
+
+frame.srcdoc = $('#artifact-src').innerHTML;
+
+// ----------------------------------------------------------- frame bridge
+let reqId = 0; const pending = new Map();
+function ask(op, data){
+	return new Promise(res => { const id = ++reqId; pending.set(id, res); frame.contentWindow.postMessage({__exMock:1, op, id, ...data}, '*'); });
+}
+function tell(op, data){ frame.contentWindow.postMessage({__exMock:1, op, ...data}, '*'); }
+addEventListener('message', e => {
+	if(e.source !== frame.contentWindow) return;   // the real host also checks the frame element
+	const d = e.data; if(!d || !d.__exMock) return;
+	if(d.id && pending.has(d.id)){ pending.get(d.id)(d); pending.delete(d.id); return; }
+	if(d.op === 'scroll'){
+		// Reading down the artifact tucks the phone's pill into an orb; scrolling back up brings it back.
+		if(isNarrow() && state.mode === 'modify' && !state.editing){
+			const dy = d.y - state.scroll.y;
+			if(dy > 8 && d.y > 40) body.classList.add('pill-min'); else if(dy < -8) body.classList.remove('pill-min');
+		}
+		state.scroll = {x:d.x, y:d.y}; docLayer.setAttribute('transform', `translate(${-d.x} ${-d.y})`);
+		if(state.editing) placeNote(state.editing);
+		voice.reposition();
+	}
+	if(d.op === 'key') onKey({key:d.key, repeat:d.repeat, fromFrame:true, preventDefault(){}});
+	if(d.op === 'keyup' && d.key === ' ') endPeek();
+	if(d.op === 'tapped' && d.editable && state.mode === 'modify') beginPeek('typing');
+	if(d.op === 'editEnd' && body.classList.contains('peek')) endPeek();
+});
+
+// ------------------------------------------------------------------ layout
+// On a wide screen modify mode pushes the artifact back rather than reflowing
+// it: same layout, scaled into the space between the chrome, so it reads as the
+// same object. A phone has no space to give up at all, so there the artifact
+// stays full-bleed and the light traces the screen's own edge, as Siri's does.
+const isNarrow = () => innerWidth < 760;
+const cssPx = name => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
+function computeLayout(){
+	const W = innerWidth, H = innerHeight;
+	if(isNarrow()) return {s:1, A:{x:0, y:0, w:W, h:H}};
+	const pad = {t:84, r:W > 1100 ? 96 : 40, b:140, l:84};
+	const s = Math.min((W - pad.l - pad.r) / W, (H - pad.t - pad.b) / H);
+	const w = W * s, h = H * s;
+	return {s, A:{x: pad.l + (W - pad.l - pad.r - w) / 2, y: pad.t + (H - pad.t - pad.b - h) / 2, w, h}};
+}
+function applyLayout(){
+	const R = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--r'));
+	if(state.mode === 'modify'){
+		const {s, A} = computeLayout(); state.s = s; state.A = A;
+		if(isNarrow()) Object.assign(wrap.style, {transform:'', left:A.x+'px', top:A.y+'px', width:A.w+'px', height:A.h+'px'});
+		else Object.assign(wrap.style, {transform:`translate(${A.x}px,${A.y}px) scale(${s})`, left:'', top:'', width:'', height:''});
+		wrap.style.borderRadius = isNarrow() ? '' : (R / s) + 'px';
+		Object.assign(ring.style, {left:A.x+'px', top:A.y+'px', width:A.w+'px', height:A.h+'px'});
+	} else {
+		state.s = 1; state.A = {x:0, y:0, w:innerWidth, h:innerHeight};
+		Object.assign(wrap.style, {transform:'', borderRadius:'', left:'', top:'', width:'', height:''});
+		Object.assign(ring.style, {left:'0px', top:'0px', width:innerWidth+'px', height:innerHeight+'px'});
+	}
+	const sw = $('#sweep'); Object.assign(sw.style, {left:state.A.x+'px', top:state.A.y+'px', width:state.A.w+'px', height:state.A.h+'px', borderRadius:R+'px'});
+	sizeCanvas(); edgeGlow.size();
+}
+addEventListener('resize', () => { applyLayout(); refreshMarkRects(); });
+
+// The on-screen keyboard shrinks the visual viewport, not the layout one; the
+// composer and the note sheet ride above it.
+function keyboardInset(){
+	const vv = window.visualViewport; if(!vv) return 0;
+	return Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop));
+}
+window.visualViewport?.addEventListener('resize', () => document.documentElement.style.setProperty('--kb', keyboardInset() + 'px'));
+
+// Artifact document coords ⇄ stage coords.
+const toStage = (x, y) => ({x: state.A.x + (x - state.scroll.x) * state.s, y: state.A.y + (y - state.scroll.y) * state.s});
+function pointerLocal(e){
+	const r = overlay.getBoundingClientRect(), k = overlay.clientWidth / r.width;
+	return {x:(e.clientX - r.left) * k, y:(e.clientY - r.top) * k};
+}
+
+// ------------------------------------------------------------ mode switch
+function enterModify(){
+	if(state.mode === 'modify') return;
+	state.mode = 'modify'; body.classList.add('modify');
+	if(!enterModify.once){ enterModify.once = true; $('#demo').classList.add('min'); $('#demo-min').textContent = 'show'; }
+	applyLayout(); setTool(state.tool);
+	ring.classList.remove('entering'); void ring.offsetWidth; ring.classList.add('entering');
+	setTimeout(() => ring.classList.remove('entering'), 1400);
+	if(state.fx === 'shimmer') sweep();
+	if(state.fx === 'prism'){ ring.style.setProperty('--mx', '50%'); ring.style.setProperty('--my', '0%'); }
+	motes.enter(); edgeGlow.enter();
+	if(isNarrow()){
+		wrap.classList.remove('squeeze'); void wrap.offsetWidth; wrap.classList.add('squeeze');
+		flashHint($('#hint').dataset.orig ?? $('#hint').textContent);
+	}
+}
+function exitModify(){
+	if(state.mode !== 'modify') return;
+	closeNote(); closePopovers(); endPeek(); closeMenu(); voice.stop();
+	body.classList.remove('compose', 'pill-min', 'inking');
+	state.mode = 'use'; body.classList.remove('modify');
+	applyLayout(); motes.exit(); edgeGlow.exit();
+}
+$('#modify-btn').onclick = enterModify;
+$('#done-btn').onclick = exitModify;
+$('#toggle').onclick = () => state.mode === 'modify' ? exitModify() : enterModify();
+$('#replay').onclick = () => { if(state.mode === 'modify'){ exitModify(); setTimeout(enterModify, 650); } else enterModify(); };
+$('#demo-min').onclick = e => { $('#demo').classList.toggle('min'); e.target.textContent = $('#demo').classList.contains('min') ? 'show' : 'hide'; };
+for(const r of document.querySelectorAll('input[name=fx]')) r.onchange = () => setFx(r.value);
+function setFx(fx){
+	body.classList.remove('fx-' + state.fx); state.fx = fx; body.classList.add('fx-' + fx);
+	body.classList.toggle('light', !!FX[fx].light);
+	history.replaceState(null, '', '#' + fx);
+	if(state.mode === 'modify'){ exitModify(); setTimeout(enterModify, 600); }
+}
+
+// ------------------------------------------------------------------- tools
+function setTool(t){
+	state.tool = t;
+	body.classList.remove('tool-use','tool-select','tool-box','tool-marker','tool-note'); body.classList.add('tool-' + t);
+	for(const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === t));
+	clearHover(); endPeek();
+}
+for(const b of document.querySelectorAll('[data-tool]')) b.onclick = () => setTool(b.dataset.tool);
+{
+	const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><circle cx='12' cy='12' r='3.5' fill='${MARKER.stroke}' stroke='white' stroke-width='1.5'/></svg>`;
+	body.style.setProperty('--marker-cursor', `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 12, crosshair`);
+}
+$('#undo-btn').onclick = () => { const m = state.marks.at(-1); if(m) removeMark(m); };
+$('#clear-btn').onclick = () => [...state.marks].forEach(removeMark);
+
+// Peek: hold Space (or tap into a text field) and the artifact is just the
+// artifact again; marks stay on screen.
+function beginPeek(why){
+	body.classList.add('peek');
+	// A field focused from a message can't raise a phone's keyboard; the overlay
+	// has stepped aside, so the next real tap on it does.
+	if(why === 'typing') flashHint(coarse ? 'Tap the field again to type' : 'Typing in the artifact — Esc to go back to marking');
+}
+function endPeek(){ body.classList.remove('peek'); }
+let hintTimer;
+function flashHint(text){
+	const h = $('#hint'); h.dataset.orig ??= h.innerHTML; h.textContent = text;
+	body.classList.add('hinting');   // on a phone the hint only shows while flashed
+	clearTimeout(hintTimer); hintTimer = setTimeout(() => { h.innerHTML = h.dataset.orig; body.classList.remove('hinting'); }, 3200);
+}
+
+// ---------------------------------------------------------------- keyboard
+function editableTarget(t){ return t && (t.closest?.('textarea,input,[contenteditable]')); }
+function onKey(e){
+	if(!e.fromFrame && editableTarget(e.target)) return;
+	const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+	if(k === 'Escape'){
+		if(state.editing) return closeNote(true);
+		if(state.listening) return voice.stop();
+		if(body.classList.contains('peek')) return endPeek();
+		if($('#payload').classList.contains('open') || $('#history').classList.contains('open')) return closePopovers();
+		return exitModify();
+	}
+	if(k === 'm' && state.mode === 'use'){ e.preventDefault(); return enterModify(); }
+	if(state.mode !== 'modify') return;
+	if(k === ' '){ e.preventDefault(); if(!e.repeat) beginPeek('space'); return; }
+	if(k === 't'){ e.preventDefault(); return voice.talk(); }
+	const tool = {v:'use', s:'select', b:'box', d:'marker', n:'note'}[k];
+	if(tool){ e.preventDefault(); setTool(tool); }
+}
+addEventListener('keydown', e => {
+	if((e.metaKey || e.ctrlKey) && e.key === 'z' && state.mode === 'modify' && !editableTarget(e.target)){ e.preventDefault(); $('#undo-btn').click(); return; }
+	onKey(e);
+});
+addEventListener('keyup', e => { if(e.key === ' ') endPeek(); });
+
+// ---------------------------------------------------------- svg helpers
+function el(tag, attrs = {}, parent = docLayer){
+	const n = document.createElementNS(SVG, tag);
+	for(const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+	parent && parent.appendChild(n); return n;
+}
+const defs = el('defs', {}, overlay);
+defs.innerHTML = `
+`;
+function smoothPath(pts){
+	if(pts.length < 2) return `M${pts[0].x} ${pts[0].y} l0.1 0`;
+	let d = `M${pts[0].x} ${pts[0].y}`;
+	for(let i = 1; i < pts.length - 1; i++){
+		const mx = (pts[i].x + pts[i+1].x) / 2, my = (pts[i].y + pts[i+1].y) / 2;
+		d += ` Q${pts[i].x} ${pts[i].y} ${mx} ${my}`;
+	}
+	const l = pts.at(-1); return d + ` L${l.x} ${l.y}`;
+}
+const bboxOf = pts => {
+	let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+	for(const p of pts){ x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+	return {x:x0, y:y0, w:x1 - x0, h:y1 - y0};
+};
+const union = rs => bboxOf(rs.flatMap(r => [{x:r.x, y:r.y}, {x:r.x + r.w, y:r.y + r.h}]));
+const pad = (r, p) => ({x:r.x - p, y:r.y - p, w:r.w + 2*p, h:r.h + 2*p});
+const docToClient = r => ({x:r.x - state.scroll.x, y:r.y - state.scroll.y, w:r.w, h:r.h});
+
+// ------------------------------------------------------------ hover (select)
+let hoverG = null, hoverPending = false, lastHover = null;
+function clearHover(){ hoverG?.remove(); hoverG = null; lastHover = null; }
+function drawHover(desc){
+	clearHover(); if(!desc) return; lastHover = desc;
+	const r = desc.rect;
+	hoverG = el('g', {class:'hover'});
+	el('rect', {x:r.x - 3, y:r.y - 3, width:r.w + 6, height:r.h + 6, rx:6, fill:'rgba(124,92,255,.08)', stroke:'#7c5cff', 'stroke-width':2}, hoverG);
+	const tw = desc.label.length * 6.6 + 14;
+	el('rect', {x:r.x - 3, y:r.y - 26, width:tw, height:20, rx:5, fill:'#7c5cff'}, hoverG);
+	el('text', {x:r.x + 4, y:r.y - 12, fill:'#fff', 'font-size':11.5, 'font-family':'system-ui', 'font-weight':600}, hoverG).textContent = desc.label;
+}
+
+// ----------------------------------------------------------- pointer input
+// One finger (or the mouse) marks; a tap with no drag still reaches the
+// artifact; two fingers scroll it. On touch, Point works by dragging a finger
+// until the right element lights up and lifting.
+let drag = null, pan = null, inkTimer = 0;
+const endInking = () => { clearTimeout(inkTimer); inkTimer = setTimeout(() => body.classList.remove('inking'), 350); };
+const pointers = new Map();
+const centroid = () => { const ps = [...pointers.values()]; return {x:ps.reduce((a, p) => a + p.x, 0) / ps.length, y:ps.reduce((a, p) => a + p.y, 0) / ps.length}; };
+function cancelDrag(){ drag?.path?.remove(); drag?.rect?.remove(); drag = null; }
+function hoverAt(p){
+	if(hoverPending) return;
+	hoverPending = true;
+	requestAnimationFrame(async () => { const r = await ask('hit', p); hoverPending = false; if(state.tool === 'select') drawHover(r.el); });
+}
+overlay.addEventListener('pointerdown', e => {
+	if(state.mode !== 'modify' || state.working || e.button !== 0) return;
+	pointers.set(e.pointerId, pointerLocal(e));
+	try{ overlay.setPointerCapture(e.pointerId); }catch{}
+	if(pointers.size >= 2){ cancelDrag(); clearHover(); pan = centroid(); return; }
+	if(pan) return;
+	if(state.editing) closeNote(true);
+	const p = pointerLocal(e), d = {x:p.x + state.scroll.x, y:p.y + state.scroll.y};
+	drag = {start:p, startDoc:d, t:performance.now(), pts:[d], moved:false, slop:e.pointerType === 'mouse' ? 4 : 10};
+	clearTimeout(inkTimer); body.classList.add('inking');
+	if(state.tool === 'marker') drag.path = el('path', {d:smoothPath([d]), fill:'none', stroke:MARKER.stroke, 'stroke-width':MARKER.width, 'stroke-linecap':'round', 'stroke-linejoin':'round', opacity:MARKER.opacity});
+	if(state.tool === 'box') drag.rect = el('rect', {x:d.x, y:d.y, width:0, height:0, rx:4, fill:'rgba(56,189,248,.12)', stroke:'#38bdf8', 'stroke-width':2, 'stroke-dasharray':'6 4'});
+	if(state.tool === 'select') hoverAt(p);
+});
+overlay.addEventListener('pointermove', e => {
+	if(state.mode !== 'modify') return;
+	const p = pointerLocal(e);
+	if(pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
+	if(pan){
+		if(pointers.size < 2) return;
+		const c = centroid(); tell('wheel', {dx:pan.x - c.x, dy:pan.y - c.y}); pan = c; return;
+	}
+	if(state.fx === 'prism'){ const s = toStage(p.x + state.scroll.x, p.y + state.scroll.y); ring.style.setProperty('--mx', (s.x - state.A.x) + 'px'); ring.style.setProperty('--my', (s.y - state.A.y) + 'px'); }
+	if(state.tool === 'select' && (drag || e.pointerType === 'mouse')) hoverAt(p);
+	if(!drag) return;
+	const d = {x:p.x + state.scroll.x, y:p.y + state.scroll.y};
+	if(Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > drag.slop) drag.moved = true;
+	if(state.tool === 'marker'){
+		const last = drag.pts.at(-1);
+		if(Math.hypot(d.x - last.x, d.y - last.y) > 2){ drag.pts.push(d); drag.path.setAttribute('d', smoothPath(drag.pts)); }
+	}
+	if(state.tool === 'box'){
+		const r = bboxOf([drag.startDoc, d]);
+		Object.entries({x:r.x, y:r.y, width:r.w, height:r.h}).forEach(([k, v]) => drag.rect.setAttribute(k, v));
+	}
+});
+overlay.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); if(!pointers.size) pan = null; cancelDrag(); endInking(); });
+overlay.addEventListener('pointerup', async e => {
+	pointers.delete(e.pointerId);
+	endInking();
+	if(pan){ if(!pointers.size) pan = null; return; }
+	if(!drag) return;
+	const g = drag; drag = null;
+	const p = pointerLocal(e), tap = !g.moved && performance.now() - g.t < 350;
+	if(state.tool === 'marker' || state.tool === 'box'){
+		if(tap){ g.path?.remove(); g.rect?.remove(); tell('tap', p); return; }   // a tap still uses the artifact
+		if(state.tool === 'marker') return queueStroke(g);
+		const r = bboxOf([g.startDoc, {x:p.x + state.scroll.x, y:p.y + state.scroll.y}]);
+		g.rect.remove();
+		if(r.w < 6 || r.h < 6) return;
+		const res = await ask('region', {rect:docToClient(r)});
+		return addMark({kind:'box', region:r, elements:res.elements});
+	}
+	if(state.tool === 'select'){
+		const res = lastHover ? {el:lastHover} : await ask('hit', p);
+		if(!res.el) return;
+		clearHover();
+		return addMark({kind:'element', region:res.el.rect, elements:[res.el]});
+	}
+	if(state.tool === 'note'){
+		const res = await ask('hit', p), d = {x:p.x + state.scroll.x, y:p.y + state.scroll.y};
+		return addMark({kind:'note', point:d, region:{x:d.x - 2, y:d.y - 2, w:4, h:4}, elements:res.el ? [res.el] : []});
+	}
+});
+overlay.addEventListener('pointerleave', e => { if(state.tool === 'select' && e.pointerType === 'mouse') clearHover(); });
+// The overlay sits over the frame, so scrolling is forwarded rather than lost.
+overlay.addEventListener('wheel', e => { e.preventDefault(); tell('wheel', {dx:e.deltaX, dy:e.deltaY}); }, {passive:false});
+
+// ------------------------------------------------------------- the marker
+// Strokes made in quick succession near each other are one mark (an X is two
+// strokes). A mark resolves when the pen has rested for a moment.
+let group = null, groupTimer = 0;
+function queueStroke(g){
+	const b = bboxOf(g.pts);
+	if(group && intersects(pad(group.box, 60), b)){ group.strokes.push(g); group.box = union([group.box, b]); }
+	else { if(group) resolveGroup(group); group = {strokes:[g], box:b}; }
+	clearTimeout(groupTimer);
+	groupTimer = setTimeout(() => { const gr = group; group = null; resolveGroup(gr); }, 650);
+}
+const intersects = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+function pathLen(pts){ let l = 0; for(let i = 1; i < pts.length; i++) l += Math.hypot(pts[i].x - pts[i-1].x, pts[i].y - pts[i-1].y); return l; }
+
+// What the gesture was. The intent rides along as a hint; the note decides.
+// An arrow points rather than encloses. It is open, its shaft is straight, and
+// all of its turning is in a head at one end: drawn in one stroke, a sharp
+// reversal (or two) in the stroke's last stretch; drawn in two or three, short
+// barbs that touch one end of a long straight stroke. Unlike a cross, whose
+// strokes meet in their middles, a head meets the shaft at its end.
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function resample(pts, step = 5){
+	const out = [pts[0]];
+	for(let i = 1; i < pts.length; i++){
+		let a = out.at(-1), d = dist(a, pts[i]);
+		while(d >= step){ const t = step / d; a = {x:a.x + (pts[i].x - a.x) * t, y:a.y + (pts[i].y - a.y) * t}; out.push(a); d = dist(a, pts[i]); }
+	}
+	return out.length > 1 ? out : pts;
+}
+// Places where the pen sharply reverses (a turn of more than ~110°), sharpest kept per corner.
+function corners(r, k = 3){
+	const out = [];
+	for(let i = k; i < r.length - k; i++){
+		const a = r[i - k], b = r[i], c = r[i + k];
+		const v1 = {x:b.x - a.x, y:b.y - a.y}, v2 = {x:c.x - b.x, y:c.y - b.y};
+		const cos = (v1.x * v2.x + v1.y * v2.y) / ((Math.hypot(v1.x, v1.y) * Math.hypot(v2.x, v2.y)) || 1);
+		if(cos > -.34) continue;
+		const last = out.at(-1);
+		if(last && i - last.i <= 2 * k){ if(cos < last.cos) out[out.length - 1] = {i, p:b, cos}; }
+		else out.push({i, p:b, cos});
+	}
+	return out;
+}
+const straight = (pts, slack = 1.25) => pathLen(pts) < slack * Math.max(1, dist(pts[0], pts.at(-1)));
+function arrowOf(strokes){
+	if(strokes.length === 1){
+		const r = resample(strokes[0].pts), cs = corners(r);
+		if(!cs.length || cs.length > 3) return null;
+		const tip = cs[0], shaft = r.slice(0, tip.i + 1), shaftLen = dist(shaft[0], tip.p);
+		const head = pathLen(r.slice(tip.i));
+		if(tip.i < .5 * r.length || shaftLen < 40 || !straight(shaft) || head > .8 * shaftLen || head < 8) return null;
+		// The point is the furthest the pen got along the shaft; the barbs all fall back from it.
+		const dir = {x:(tip.p.x - r[0].x) / shaftLen, y:(tip.p.y - r[0].y) / shaftLen};
+		const apex = r.reduce((best, p) => (p.x - r[0].x) * dir.x + (p.y - r[0].y) * dir.y > (best.x - r[0].x) * dir.x + (best.y - r[0].y) * dir.y ? p : best);
+		return {tip:apex, tail:r[0]};
+	}
+	if(strokes.length === 2 || strokes.length === 3){
+		const byLen = [...strokes].sort((a, b) => pathLen(b.pts) - pathLen(a.pts));
+		const shaft = byLen[0].pts, len = pathLen(shaft);
+		if(len < 40 || !straight(shaft, 1.2)) return null;
+		const ends = [shaft[0], shaft.at(-1)], reach = Math.max(18, .22 * len);
+		let tipEnd = null;
+		for(const s of byLen.slice(1)){
+			if(pathLen(s.pts) > .6 * len) return null;
+			const near = ends.map(e => Math.min(...s.pts.map(p => dist(p, e))));
+			const end = near[0] < near[1] ? 0 : 1;
+			if(near[end] > reach || (tipEnd !== null && end !== tipEnd)) return null;
+			tipEnd = end;
+		}
+		return {tip:ends[tipEnd], tail:ends[1 - tipEnd]};
+	}
+	return null;
+}
+function classify(strokes){
+	if(strokes.length === 2){
+		const [a, b] = strokes.map(s => s.pts);
+		const da = {x:a.at(-1).x - a[0].x, y:a.at(-1).y - a[0].y}, db = {x:b.at(-1).x - b[0].x, y:b.at(-1).y - b[0].y};
+		const straight = s => pathLen(s) < 1.35 * Math.hypot(s.at(-1).x - s[0].x, s.at(-1).y - s[0].y);
+		if(straight(a) && straight(b) && da.x * db.y - da.y * db.x !== 0 && Math.sign(da.y * da.x) !== Math.sign(db.y * db.x)) return 'cross';
+	}
+	if(strokes.length > 1) return 'scribble';
+	const pts = strokes[0].pts, b = bboxOf(pts), len = pathLen(pts), span = Math.max(b.w, b.h, 1);
+	const chord = Math.hypot(pts.at(-1).x - pts[0].x, pts.at(-1).y - pts[0].y);
+	// A loop around something: ends near where it began, and travels about its
+	// own perimeter (π·d for a circle, less relative to span for a flat ellipse).
+	if(chord < .35 * span && len > 1.4 * (b.w + b.h) && b.w > 18 && b.h > 14) return 'circle';
+	if(b.h < .28 * b.w && len < 1.4 * chord) return 'line';
+	if(len > 3.2 * (b.w + b.h)) return 'scribble';
+	return 'mark';
+}
+// What an arrow points at: the element under its tip, or just past it, since
+// people stop an arrow short of what they mean.
+// A container hit in a gap between things is the fallback, not the answer.
+async function elementAt(p, dir){
+	let container = null;
+	for(const step of [0, 8, 16, 26]){
+		const q = {x:p.x + dir.x * step, y:p.y + dir.y * step};
+		const {el} = await ask('hit', docToClient({x:q.x, y:q.y, w:0, h:0}));
+		if(!el) continue;
+		if(!/ · \d+ items$/.test(el.label)) return el;
+		container ??= el;
+	}
+	return container;
+}
+async function resolveArrow(gr, arrow){
+	const d = dist(arrow.tail, arrow.tip) || 1, dir = {x:(arrow.tip.x - arrow.tail.x) / d, y:(arrow.tip.y - arrow.tail.y) / d};
+	const to = await elementAt(arrow.tip, dir);
+	let from = (await ask('hit', docToClient({x:arrow.tail.x, y:arrow.tail.y, w:0, h:0}))).el;
+	// A tail is a "from" only when it starts on a thing, not on a container the arrow merely crosses.
+	if(from && from.rect.w * from.rect.h > .12 * frame.clientWidth * frame.clientHeight) from = null;
+	if(from && to && (from.selector === to.selector || to.selector.startsWith(from.selector + ' >') || from.selector.startsWith(to.selector + ' >'))) from = null;
+	addMark({kind:'marker', gesture:'arrow', strokes:gr.strokes, region:pad(gr.box, 6), targetRegion:to ? to.rect : gr.box,
+		elements:to ? [to] : [], from, tip:arrow.tip, tail:arrow.tail});
+}
+async function resolveGroup(gr){
+	const arrow = arrowOf(gr.strokes);
+	if(arrow) return resolveArrow(gr, arrow);
+	let gesture = classify(gr.strokes), elements, region = gr.box;
+	if(gesture === 'line'){
+		const res = await ask('line', {rect:docToClient(gr.box)});
+		elements = res.elements; gesture = res.relation || 'underline';
+		if(elements[0]) region = elements[0].rect;
+	} else {
+		const q = gesture === 'circle' ? pad(gr.box, -Math.min(gr.box.w, gr.box.h) * .06) : gr.box;
+		elements = (await ask('region', {rect:docToClient(q)})).elements;
+	}
+	addMark({kind:'marker', gesture, strokes:gr.strokes, region:pad(gr.box, 6), targetRegion:region, elements});
+}
+
+// ------------------------------------------------------------------ marks
+const GESTURE_TEXT = {arrow:'Pointed at', circle:'Circled', underline:'Underlined', strike:'Struck through', cross:'Crossed out', scribble:'Scribbled over', mark:'Marked'};
+const SUGGEST = {
+	circle:['Make it green','Make it bigger','Round the corners','Rename to “…”'],
+	arrow:['Make it green','Make it bigger','Remove this','Rename to “…”'],
+	underline:['Emphasize this','Make it bold','Rename to “…”'],
+	strike:['Remove this','Rename to “…”'], cross:['Remove this'],
+	scribble:['Make it bigger','Make it green'], mark:['Make it bigger','Make it green'],
+	element:['Make it green','Make it bigger','Remove this','Rename to “…”'],
+	box:['Make it bigger','Make it green','Remove this'], note:['Rename to “…”','Remove this'],
+};
+function markColor(m){ return m.kind === 'marker' ? MARKER.badge : KIND_COLOR[m.kind]; }
+function markLabel(m){
+	if(!m.elements.length) return 'this area';
+	const l = m.elements[0].label;
+	return m.elements.length > 1 ? `${l} +${m.elements.length - 1}` : l;
+}
+function addMark(m){
+	m.n = state.nextN++; m.note = '';
+	m.g = el('g', {class:'mark'});
+	m.g.style.transition = 'opacity .4s';
+	drawMark(m);
+	state.marks.push(m); renderChips(m);
+	ping(m);
+	navigator.vibrate?.(8);
+	if(voice.afterMark) voice.listen(m); else openNote(m);
+}
+function drawMark(m){
+	highlight(m);
+	const g = m.g; g.replaceChildren();
+	const r = m.region, col = markColor(m);
+	// What a mark selects is shown on the artifact itself (the frame lights those
+	// elements); the host draws only the gesture and its number.
+	if(m.kind === 'marker'){
+		for(const s of m.strokes) g.appendChild(s.path);
+		// Nothing resolved: there is no element to light, so outline the area instead.
+		if(!m.elements.length) el('rect', {x:r.x, y:r.y, width:r.w, height:r.h, rx:8, fill:'none', stroke:col, 'stroke-width':1, 'stroke-dasharray':'5 5', opacity:.55, class:'ants'}, g);
+	}
+	if(m.kind === 'box') el('rect', {x:r.x, y:r.y, width:r.w, height:r.h, rx:4, fill:'none', stroke:'#38bdf8', 'stroke-width':1.5, 'stroke-dasharray':'6 4', opacity:.8}, g);
+	// Number badge, top-left (a note is all badge).
+	const bx = m.kind === 'note' ? m.point.x : r.x, by = m.kind === 'note' ? m.point.y : r.y;
+	const badge = el('g', {transform:`translate(${bx} ${by})`, style:'cursor:pointer'}, g);
+	if(m.kind === 'note') el('path', {d:'M0 0 L-9 -12 A12 12 0 1 1 9 -12 Z', transform:'translate(0 0)', fill:col, stroke:'#1b1530', 'stroke-width':1.2}, badge);
+	else el('circle', {r:11, fill:col, stroke:'#1b1530', 'stroke-width':1.2}, badge);
+	el('text', {y:m.kind === 'note' ? -16 : 4, 'text-anchor':'middle', 'font-size':11.5, 'font-weight':800, 'font-family':'system-ui', fill:'#1b1530'}, badge).textContent = m.n;
+	badge.addEventListener('pointerdown', e => { e.stopPropagation(); openNote(m); });
+	if(m.note){
+		const text = m.note.length > 34 ? m.note.slice(0, 33) + '…' : m.note, w = text.length * 6.4 + 14;
+		let lx = bx + 16, ly = by - (m.kind === 'note' ? 22 : 6);
+		// Keep the label inside the artifact: flip it to the badge's left if needed.
+		if(lx + w > overlay.clientWidth + state.scroll.x - 4) lx = Math.max(state.scroll.x + 4, bx - 16 - w);
+		el('rect', {x:lx, y:ly - 9, width:w, height:20, rx:6, fill:'rgba(20,18,36,.88)'}, g);
+		el('text', {x:lx + 7, y:ly + 5, 'font-size':11.5, 'font-family':'system-ui', fill:'#fff'}, g).textContent = text;
+	}
+}
+// Light the elements a mark selects inside the artifact, in the mark's own colour.
+const LIGHT = {marker:['#e5304f', 'rgba(229,48,79,.2)'], element:['#7c5cff', 'rgba(124,92,255,.22)'], box:['#0ea5e9', 'rgba(14,165,233,.22)'], note:['#f59e0b', 'rgba(245,158,11,.24)']};
+function highlight(m){
+	const [color, tint] = LIGHT[m.kind];
+	tell('mark', {n:m.n, selectors:m.elements.map(t => t.selector), from:moveFrom(m)?.selector || null, color, tint});
+}
+// Where an arrow starts is usually just where the pen went down. It names a
+// source only when the note says something is moving.
+function moveFrom(m){ return m.from && /\b(move|put|drag|swap|place)\b/i.test(m.note || '') ? m.from : null; }
+function removeMark(m){
+	tell('unmark', {n:m.n});
+	m.g.remove(); state.marks = state.marks.filter(x => x !== m);
+	if(state.editing === m) closeNote();
+	voice.forget(m);
+	renderChips();
+}
+// After a window resize the artifact may reflow; re-ask where targets are.
+async function refreshMarkRects(){
+	for(const m of state.marks){
+		if(m.kind !== 'element' || !m.elements[0]) continue;
+		const {rects} = await ask('rects', {selectors:[m.elements[0].selector]});
+		if(rects[0]){ m.region = rects[0]; m.elements[0].rect = rects[0]; drawMark(m); }
+	}
+}
+
+// -------------------------------------------------------------- note popover
+const note = $('#note'), noteText = note.querySelector('textarea');
+function openNote(m){
+	if(state.editing && state.editing !== m) closeNote(true);
+	state.editing = m;
+	note.querySelector('.n').textContent = m.n; note.querySelector('.n').style.background = markColor(m);
+	note.querySelector('.lbl').textContent = markLabel(m);
+	note.querySelector('.kind').textContent = m.kind === 'marker' ? GESTURE_TEXT[m.gesture] : {element:'Picked', box:'Boxed', note:'Note'}[m.kind];
+	note.querySelector('.targets').textContent = m.elements.map(t => t.selector).join(', ') || 'No element under this point';
+	const sugg = note.querySelector('.sugg'); sugg.replaceChildren();
+	for(const s of SUGGEST[m.kind === 'marker' ? m.gesture : m.kind]){
+		const b = document.createElement('button'); b.type = 'button'; b.textContent = s;
+		b.onclick = () => { noteText.value = s.replace('“…”', '“'); noteText.focus(); if(!s.includes('…')) saveNote(); };
+		sugg.appendChild(b);
+	}
+	noteText.value = m.note;
+	noteText.placeholder = m.gesture === 'strike' || m.gesture === 'cross' ? 'Remove this? Or say what instead…' : 'What should change here?';
+	// The phone bar is one line: the badge and the mark itself say which mark this is.
+	if(isNarrow()) noteText.placeholder = m.gesture === 'strike' || m.gesture === 'cross' ? 'Or what instead?' : 'What should change?';
+	placeNote(m);
+	note.classList.add('open'); body.classList.add('noting');
+	if(isNarrow()) requestAnimationFrame(() => revealAbove(m, note.getBoundingClientRect().top));
+	// On a phone, focusing raises the keyboard over half the artifact; let the
+	// suggestion chips be the first thing offered, and type only when asked.
+	if(!coarse) setTimeout(() => noteText.focus(), 30);
+}
+function placeNote(m){ placeBeside(note, m, 300, 190); }
+// Beside the mark, on whichever side has room. On a phone the panel is a bottom sheet; CSS places it.
+function placeBeside(panel, m, nw, fallbackH){
+	if(isNarrow()){ panel.style.left = panel.style.top = ''; return; }
+	const a = toStage(m.region.x, m.region.y), b = toStage(m.region.x + m.region.w, m.region.y + m.region.h);
+	const W = innerWidth, H = innerHeight, nh = panel.offsetHeight || fallbackH;
+	let x = b.x + 14, origin = 'left top';
+	if(x + nw > W - 12){ x = a.x - nw - 14; origin = 'right top'; }
+	if(x < 12){ x = Math.min(Math.max(12, a.x), W - nw - 12); origin = 'center top'; }
+	let y = origin === 'center top' ? b.y + 12 : a.y - 6;
+	y = Math.max(70, Math.min(y, H - nh - 160));
+	panel.style.left = x + 'px'; panel.style.top = y + 'px'; panel.style.setProperty('--origin', origin);
+}
+// Scroll the artifact so a mark sits clear of a sheet that covers its lower part.
+function revealAbove(m, sheetTop){
+	const bottom = toStage(0, m.region.y + m.region.h).y, room = sheetTop - 16;
+	if(bottom > room) tell('wheel', {dx:0, dy:(bottom - room) / state.s});
+}
+function saveNote(){
+	const m = state.editing; if(!m) return;
+	m.note = noteText.value.trim(); drawMark(m); renderChips(); closeNote();
+}
+function closeNote(keep){
+	if(keep && state.editing){ state.editing.note = noteText.value.trim(); drawMark(state.editing); renderChips(); }
+	state.editing = null; note.classList.remove('open'); body.classList.remove('noting');
+}
+noteText.addEventListener('keydown', e => {
+	if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); saveNote(); }
+	if(e.key === 'Escape'){ e.preventDefault(); closeNote(true); }
+});
+note.querySelector('[data-act=save]').onclick = saveNote;
+note.querySelector('[data-act=delete]').onclick = () => state.editing && removeMark(state.editing);
+note.querySelector('[data-act=mic]').onclick = () => { const m = state.editing; if(!m) return; closeNote(true); voice.listen(m); };
+
+// ------------------------------------------------------------------- voice
+// Talking instead of typing. The mic button (or T) listens, and what you say
+// goes into the request, live. Drawing a mark also starts listening, instead
+// of opening the note box, and what you say becomes that mark's note. Keep
+// talking and draw the next mark: from then on the words go to the new one.
+// A pause ends it. The pen is unchanged; voice only replaces the keyboard.
+//
+// Each recognition result is owned by whatever was being talked about when
+// the result first appeared (a mark, or the request), so a phrase still being
+// finalised when you start the next mark lands where it was said.
+//
+// Transcription is the browser's own speech recognition, which only exists on
+// HTTPS (Chrome sends the audio to Google; Safari to Apple or on-device).
+// Where it is missing or refused, the mic says why and marks open the note box.
+const voice = (() => {
+	const box = $('#voice'), fin = box.querySelector('.fin'), int = box.querySelector('.int');
+	const Recognition = () => window.SpeechRecognition || window.webkitSpeechRecognition;
+	const supported = () => isSecureContext && !!Recognition();
+	// Said on its own, these drive the demo rather than becoming a note.
+	const SEND = /^(send( it)?|go ahead|do it|that'?s it|that'?s all)$/i;
+	const SCRATCH = /^(scratch that|never ?mind|delete (that|this)|undo)$/i;
+	// The request in the composer, talked into like a mark's note.
+	const REQUEST = {request:true, voiceBase:''};
+	// `afterMark`: listen as soon as a mark is drawn. `broken`: why voice can't work here.
+	let afterMark = true, broken = supported() ? '' : (isSecureContext ? 'This browser can’t transcribe speech — type instead' : 'Voice needs HTTPS — open the https:// link');
+	let sendAfter = false, rec = null, wanted = false, stopping = false, target = null, results = [], lastHeard = 0, heardAny = false;
+	let level = 0, pulse = 0, audio = null, tick = 0;
+
+	// What it had before this session, plus every result it owns.
+	function textFor(t){
+		const parts = results.filter(r => r.owner === t && !r.command).map(r => r.text.trim()).filter(Boolean);
+		return [t.voiceBase, ...parts].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+	}
+	function setPrompt(text){
+		const p = $('#prompt'); if(p.value === text) return;
+		p.value = text; p.dispatchEvent(new Event('input', {bubbles:true}));
+	}
+	// Write what was heard to where it belongs: the request, or a mark and its chip.
+	function write(t){
+		if(t.request) return setPrompt(textFor(t));
+		t.note = textFor(t); t.spoken = true; drawMark(t);
+	}
+	function owners(){ return new Set(results.map(r => r.owner).filter(Boolean)); }
+
+	function caption(){
+		if(!target) return;
+		const mine = results.filter(r => r.owner === target && !r.command);
+		const done = [target.voiceBase, ...mine.filter(r => r.final).map(r => r.text.trim())].filter(Boolean).join(' ');
+		const live = mine.filter(r => !r.final).map(r => r.text.trim()).join(' ');
+		// Show the end of what was said; the mark keeps the whole of it.
+		const max = isNarrow() ? 60 : 90, liveShown = live.slice(-max), room = max - liveShown.length;
+		const doneShown = done.length > room ? '…' + done.slice(done.length - room) : done;
+		fin.textContent = doneShown + (doneShown && liveShown ? ' ' : ''); int.textContent = liveShown;
+		if(!done && !live){
+			const removing = target.gesture === 'strike' || target.gesture === 'cross';
+			int.textContent = target.request ? 'Listening… say what to change, or mark it'
+				: removing ? 'Listening… or leave it, and it goes' : 'Listening… say what should change';
+		}
+	}
+	function place(){
+		if(!target) return;
+		if(!target.request) return placeBeside(box, target, 320, 46);
+		if(isNarrow()){ box.style.left = box.style.top = ''; return; }
+		// Above the composer, where the words are landing.
+		const c = $('#composer').getBoundingClientRect();
+		box.style.left = c.left + 'px'; box.style.top = (c.top - (box.offsetHeight || 46) - 10) + 'px';
+		box.style.setProperty('--origin', 'left bottom');
+	}
+	function show(t){
+		box.classList.toggle('request', !!t.request);
+		if(!t.request){ box.querySelector('.n').textContent = t.n; box.querySelector('.n').style.background = markColor(t); }
+		box.classList.remove('done'); caption(); place();
+		box.classList.add('open'); body.classList.add('listening'); state.listening = true; paint();
+		if(isNarrow() && !t.request) requestAnimationFrame(() => revealAbove(t, box.getBoundingClientRect().top));
+	}
+	function hide(){
+		box.classList.remove('open', 'done'); body.classList.remove('listening'); state.listening = false;
+		target = null; paint();
+	}
+
+	function listen(t){
+		if(broken){ flashHint(broken); if(!t.request) openNote(t); return; }
+		if(target && target !== t) write(target);
+		target = t; t.voiceBase = t.request ? $('#prompt').value.trim() : t.note;
+		lastHeard = performance.now(); heardAny = false;
+		show(t);
+		if(!rec) start(); else { wanted = true; stopping = false; }
+		loop();
+	}
+	// The mic button: talk into the request, or stop if already listening.
+	function talk(){
+		if(state.listening) return stop();
+		body.classList.remove('compose'); $('#prompt').blur(); setVoiceMode(true);
+		listen(REQUEST);
+	}
+	// Send pressed (or "send it" said) mid-sentence: stop, let the last words land, then send.
+	function sendWhenDone(){ sendAfter = true; stop(); }
+
+	function start(){
+		const R = Recognition();
+		try {
+			rec = new R();
+			rec.continuous = true; rec.interimResults = true; rec.lang = navigator.language || 'en-US';
+			rec.onresult = onResult;
+			rec.onerror = onError;
+			rec.onend = onEnd;
+			rec.onsoundstart = () => { pulse = Math.max(pulse, .35); };
+			rec.onstart = () => { if(!coarse) meter(); };
+			results = []; wanted = true;
+			rec.start();
+		} catch(err){ fail('Voice didn’t start — type instead'); }
+	}
+	function onResult(e){
+		for(let i = e.resultIndex; i < e.results.length; i++){
+			const r = results[i] ??= {owner:target, text:'', final:false};
+			r.text = e.results[i][0].transcript; r.final = e.results[i].isFinal;
+			if(r.final && r.owner === target) command(r);
+		}
+		lastHeard = performance.now(); heardAny = true; pulse = 1;
+		for(const t of owners()) write(t);
+		renderChips(); caption();
+	}
+	function command(r){
+		const said = r.text.trim().replace(/[.!?,]+$/, '');
+		if(SEND.test(said)){ r.command = true; sendWhenDone(); }
+		else if(SCRATCH.test(said)){
+			r.command = true; const t = target; stop();
+			if(t?.request){ for(const x of results) if(x.owner === t) x.command = true; t.voiceBase = ''; setPrompt(''); }
+			else if(t) removeMark(t);
+			flashHint('Scratched');
+		}
+	}
+	function onError(e){
+		if(e.error === 'no-speech' || e.error === 'aborted') return;
+		const why = {
+			'not-allowed':'Microphone blocked — type instead',
+			'service-not-allowed':'Speech recognition isn’t allowed here — type instead',
+			'audio-capture':'No microphone found — type instead',
+			network:'Speech recognition needs a connection — type instead',
+		}[e.error] || 'Voice stopped — type instead';
+		fail(why);
+	}
+	// Chrome ends a session on its own now and then; carry on if we still want to hear.
+	function onEnd(){
+		rec = null; stopping = false;
+		for(const t of owners()) write(t);
+		renderChips();
+		if(wanted && target){ target.voiceBase = textFor(target); start(); return; }
+		results = []; hide(); unmeter();
+		if(sendAfter){ sendAfter = false; setTimeout(() => $('#composer').requestSubmit(), 0); }
+	}
+	function fail(why){
+		const t = target;
+		wanted = false; sendAfter = false; broken = why;
+		body.classList.remove('voice-ok'); setVoiceMode(false);
+		try { rec?.abort(); } catch {}
+		rec = null; results = []; hide(); unmeter();
+		flashHint(why);
+		if(t && !t.request && state.marks.includes(t)) openNote(t);
+	}
+	// Stop listening. Results still being finalised arrive before onend and land,
+	// unless `now`: then what's on screen is what it keeps.
+	function stop(now){
+		if(!state.listening && !rec) return;
+		wanted = false;
+		box.classList.add('done');
+		if(!rec) return onEnd();
+		if(stopping && !now) return;
+		stopping = true;
+		try { now ? rec.abort() : rec.stop(); } catch { onEnd(); }
+	}
+	function forget(m){
+		for(const r of results) if(r.owner === m) r.owner = null;
+		if(target === m) stop();
+	}
+
+	// The level. A real meter on desktop; on phones, where a second capture can
+	// fight the recogniser for the microphone, a pulse from the recogniser's own events.
+	async function meter(){
+		try {
+			const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+			if(!state.listening){ stream.getTracks().forEach(t => t.stop()); return; }
+			const ctx = new AudioContext(), an = ctx.createAnalyser(); an.fftSize = 512;
+			ctx.createMediaStreamSource(stream).connect(an);
+			audio = {stream, ctx, an, buf:new Float32Array(an.fftSize)};
+		} catch {}
+	}
+	function unmeter(){
+		if(!audio) return;
+		audio.stream.getTracks().forEach(t => t.stop()); audio.ctx.close(); audio = null;
+	}
+	function loop(){
+		if(tick) return;
+		const step = () => {
+			if(!state.listening){ tick = 0; level = 0; state.voiceLevel = 0; body.style.setProperty('--lv', 0); return; }
+			let want;
+			if(audio){
+				audio.an.getFloatTimeDomainData(audio.buf);
+				let s = 0; for(const v of audio.buf) s += v * v;
+				want = Math.min(1, Math.sqrt(s / audio.buf.length) * 7);
+			} else { pulse *= .94; want = pulse * (.7 + .3 * Math.sin(performance.now() / 90)); }
+			level += (want - level) * (want > level ? .5 : .15);
+			state.voiceLevel = level; body.style.setProperty('--lv', level.toFixed(3));
+			// A pause ends it: shorter once something's been said.
+			const pending = results.some(r => r.owner === target && !r.final);
+			if(body.classList.contains('inking')) lastHeard = performance.now();   // drawing the next mark isn't a pause
+			const quiet = performance.now() - lastHeard;
+			if(rec && wanted && !pending && quiet > (heardAny ? 1800 : 7000)) stop();
+			tick = requestAnimationFrame(step);
+		};
+		tick = requestAnimationFrame(step);
+	}
+
+	// Whether drawing a mark starts listening. Off, marks open the note box; the mic still talks.
+	function toggle(){
+		afterMark = !afterMark;
+		if(!afterMark && target && !target.request) stop();
+		paint(); flashHint(afterMark ? 'Marks listen — draw, then say what should change' : 'Marks open a note box — the mic still listens');
+	}
+	function paint(){
+		for(const b of [$('#voice-btn'), $('#m-voice')]){
+			b.setAttribute('aria-pressed', String(state.listening));
+			b.setAttribute('aria-label', state.listening ? 'Stop listening' : 'Talk');
+			b.querySelector('use').setAttribute('href', broken ? '#i-microphone-slash' : '#i-microphone');
+		}
+		$('#voice-btn .tip').firstChild.textContent = state.listening ? 'Stop listening' : 'Talk — say a change';
+		const item = document.querySelector('#mmenu [data-act=voice] span');
+		item.textContent = 'Listen after each mark: ' + (afterMark ? 'on' : 'off');
+		$('#auto-listen').checked = afterMark;
+		updateSendable();
+	}
+	box.querySelector('[data-act=type]').onclick = typeInstead;
+	box.querySelector('[data-act=stop]').onclick = () => stop();
+	box.querySelector('.said').onclick = typeInstead;
+	function typeInstead(){
+		const t = target; if(!t) return;
+		for(const r of results) if(r.owner === t) r.final = true;   // keep what was heard, half-heard words included
+		write(t); renderChips(); stop(true);
+		if(t.request) typeRequest(); else openNote(t);
+	}
+	$('#voice-btn').onclick = talk;
+	$('#auto-listen').onchange = toggle;
+	paint();
+
+	body.classList.toggle('voice-ok', !broken);
+	return {get afterMark(){ return afterMark; }, get available(){ return !broken; }, listen, talk, sendWhenDone, stop, forget, toggle, reposition: place};
+})();
+
+// ------------------------------------------------------------------- chips
+function renderChips(fresh){
+	const box = $('#chips'); box.replaceChildren();
+	for(const m of state.marks){
+		const c = document.createElement('span'); c.className = 'chip' + (m === fresh ? ' fresh' : '');
+		c.innerHTML = `<span class="n"></span><span class="lbl"></span><span class="note"></span><button type="button" class="x" aria-label="Remove mark"><svg class="i"><use href="#i-x"/></svg></button>`;
+		c.querySelector('.n').textContent = m.n; c.querySelector('.n').style.background = markColor(m);
+		c.querySelector('.lbl').textContent = markLabel(m);
+		c.querySelector('.note').textContent = m.note ? '· ' + m.note : '· no note';
+		c.onclick = () => openNote(m);
+		c.querySelector('.x').onclick = ev => { ev.stopPropagation(); removeMark(m); };
+		box.appendChild(c);
+	}
+	updateSendable();
+	updatePayload();
+}
+
+// ------------------------------------------------------------------ payload
+// A stroke travels as an SVG points string: compact, and drawable as-is.
+function simplify(pts, n = 16){ const step = Math.max(1, Math.floor(pts.length / n)); return pts.filter((_, i) => i % step === 0).map(p => Math.round(p.x) + ',' + Math.round(p.y)).join(' '); }
+const roundRect = r => ({x:Math.round(r.x), y:Math.round(r.y), w:Math.round(r.w), h:Math.round(r.h)});
+function payload(){
+	return {
+		message: $('#prompt').value.trim(),
+		artifact: {id:'a_7f3kq2', version:state.version},
+		viewport: {width:frame.clientWidth, height:frame.clientHeight, scrollY:Math.round(state.scroll.y)},
+		marks: state.marks.map(m => ({
+			n:m.n, kind:m.kind, ...(m.gesture ? {gesture:m.gesture} : {}), note:m.note, ...(m.spoken ? {note_from:'voice'} : {}),
+			region:roundRect(m.region),
+			...(m.strokes ? {strokes:m.strokes.map(s => simplify(s.pts))} : {}),
+			...(m.tip ? {tip:{x:Math.round(m.tip.x), y:Math.round(m.tip.y)}, tail:{x:Math.round(m.tail.x), y:Math.round(m.tail.y)}, ...(moveFrom(m) ? {from:moveFrom(m).selector} : {})} : {}),
+			elements:m.elements.map(t => ({selector:t.selector, tag:t.tag, text:t.text, ...(t.coverage != null ? {coverage:t.coverage} : {})})),
+			image:`<png ${Math.round(m.region.w)}×${Math.round(m.region.h)}, rasterized in the frame>`,
+		})),
+	};
+}
+function highlightJSON(o){
+	return JSON.stringify(o, null, 2).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))
+		.replace(/("(?:\\.|[^"\\])*")(\s*:)?|\b(-?\d+(?:\.\d+)?)\b/g, (m, s, colon, num) => s ? (colon ? `<span class="k">${s}</span>${colon}` : `<span class="s">${s}</span>`) : `<span class="num">${num}</span>`);
+}
+function updatePayload(){ if($('#payload').classList.contains('open')) $('#payload-json').innerHTML = highlightJSON(payload()); }
+$('#payload-btn').onclick = () => { $('#payload').classList.toggle('open'); updatePayload(); };
+$('#payload-close').onclick = () => $('#payload').classList.remove('open');
+function updateSendable(){
+	const n = state.marks.length, request = $('#prompt').value.trim(), something = !!(n || request);
+	for(const c of document.querySelectorAll('.m-count')) c.textContent = n || '';
+	$('#m-send').disabled = !something;
+	body.classList.toggle('sendable', something);
+	// The big send is lit when there is something to send and you've stopped
+	// talking. While you talk it stays pressable: it sends once your last words land.
+	const send = $('#v-send');
+	send.disabled = !something;
+	send.classList.toggle('ready', something && !state.listening);
+	send.querySelector('.lbl').textContent = !something ? (state.listening ? 'Listening…' : 'Mark something, or talk')
+		: n ? `Send ${n} change${n > 1 ? 's' : ''}` : 'Send';
+	const said = $('#v-said'); said.hidden = !request; said.textContent = request;
+}
+// Typing is a detour from voice mode, taken on purpose and left the same way.
+function setVoiceMode(on){
+	body.classList.toggle('voice-mode', on && voice.available);
+	if(!on && !isNarrow()) setTimeout(() => { const p = $('#prompt'); p.focus(); p.setSelectionRange(p.value.length, p.value.length); }, 30);
+}
+function typeRequest(){
+	voice.stop(true); closeMenu(); setVoiceMode(false);
+	if(isNarrow()){ body.classList.add('compose'); setTimeout(() => $('#prompt').focus(), 50); }
+}
+$('#v-type').onclick = typeRequest;
+$('#v-said').onclick = typeRequest;
+$('#v-mic').onclick = () => voice.talk();
+$('#ask-mic').onclick = () => voice.talk();
+$('#prompt').addEventListener('input', updateSendable);
+$('#prompt').addEventListener('input', e => { e.target.style.height = 'auto'; e.target.style.height = Math.min(120, e.target.scrollHeight) + 'px'; updatePayload(); });
+$('#prompt').addEventListener('keydown', e => { if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); $('#composer').requestSubmit(); } });
+
+// ----------------------------------------------------------------- history
+$('#history-btn').onclick = () => {
+	const h = $('#history'), open = !h.classList.contains('open');
+	h.classList.toggle('open', open); $('#history-btn').setAttribute('aria-expanded', String(open));
+	if(!open) return;
+	h.innerHTML = state.history.length ? '' : '<div class="empty">No changes yet this session. Mark something up and send it.</div>';
+	for(const t of state.history){
+		const d = document.createElement('div'); d.className = 'turn';
+		d.innerHTML = '<div class="you"></div><div class="marks"></div><div class="agent"></div>';
+		d.querySelector('.you').textContent = t.message || '(marks only)';
+		d.querySelector('.marks').textContent = t.marks.map(m => `${m.n}. ${m.label}${m.note ? ' — ' + m.note : ''}`).join(' · ');
+		d.querySelector('.agent').textContent = '✦ ' + t.reply;
+		h.appendChild(d);
+	}
+	const f = document.createElement('footer'); f.innerHTML = '<a href="#" onclick="return false">Open the full conversation →</a>'; h.appendChild(f);
+};
+function closePopovers(){ $('#history').classList.remove('open'); $('#payload').classList.remove('open'); $('#history-btn').setAttribute('aria-expanded', 'false'); }
+
+// ------------------------------------------------------------- mock agent
+const COLORS = {green:'#2f8f4e', red:'#c0392b', blue:'#2b6cb0', purple:'#7b4dd8', orange:'#d9822b', pink:'#d94f8a', teal:'#14837b', black:'#1f1f1f', gold:'#c49a1a', yellow:'#e0b100'};
+function interpret(text, m){
+	const t = (text || '').toLowerCase();
+	const q = text && text.match(/(?:rename|call it|say|change (?:it |the text )?to)\s*(?:to\s*)?[“"']([^”"']+)[”"']?/i);
+	if(q) return {action:'text', value:q[1].trim(), say:`renamed it to “${q[1].trim()}”`};
+	// Spoken notes come without quotes: "replace it with Shape Up".
+	const s = text && text.match(/(?:rename(?: it)?(?: to)?|call it|replace (?:it|this|that) with|(?:it )?should say|make it say)\s+(.+?)[.!]?$/i);
+	if(s) return {action:'text', value:s[1].trim(), say:`renamed it to “${s[1].trim()}”`};
+	const color = Object.keys(COLORS).find(c => t.includes(c));
+	if(color) return {action:'color', value:COLORS[color], say:`made it ${color}`};
+	if(/remove|delete|hide|get rid|drop|take (?:it |this |that |the [a-z ]+)?(?:out|away)/.test(t) || (!t && (m.gesture === 'strike' || m.gesture === 'cross'))) return {action:'remove', say:'removed it'};
+	if(/bigger|larger|grow|more prominent/.test(t)) return {action:'grow', say:'made it bigger'};
+	if(/smaller|tiny|less/.test(t)) return {action:'shrink', say:'made it smaller'};
+	if(/round/.test(t)) return {action:'round', say:'rounded it'};
+	if(/bold/.test(t)) return {action:'bold', say:'made it bold'};
+	if(/emphas|highlight/.test(t) || (!t && m.gesture === 'underline')) return {action:'emphasize', say:'emphasized it'};
+	return null;
+}
+$('#composer').addEventListener('submit', async e => {
+	e.preventDefault();
+	if(state.working) return;
+	if(state.listening) return voice.sendWhenDone();
+	const message = $('#prompt').value.trim();
+	if(!message && !state.marks.length){ flashHint('Mark something up, or type what you want'); return; }
+	closeNote(true); closePopovers(); voice.stop();
+	const marks = [...state.marks];
+	state.working = true; body.classList.add('working');
+	$('#status span').textContent = $('#m-status span').textContent = marks.length ? `Working on ${marks.length} mark${marks.length > 1 ? 's' : ''}…` : 'Working…';
+	body.classList.remove('compose', 'pill-min');
+	marks.forEach(m => m.g.classList.add('thinking'));
+	await sleep(1500 + 450 * marks.length);
+
+	const changes = [], said = [], skipped = [];
+	for(const m of marks){
+		const it = interpret(m.note || message, m);
+		const target = m.elements[0];
+		if(!it || !target){ skipped.push(m); continue; }
+		const targets = it.action === 'text' ? [target] : m.elements;
+		for(const t of targets) changes.push({selector:t.selector, action:it.action, value:it.value});
+		said.push(`<b>${escapeHTML(markLabel(m))}</b>: ${it.say}`);
+	}
+	if(!marks.length){ const it = interpret(message, {}); if(it) skipped.push(null); }
+	for(const m of marks){ m.g.classList.remove('thinking'); m.g.style.opacity = '0'; }
+	await sleep(250);
+	marks.forEach(m => { m.g.remove(); tell('unmark', {n:m.n}); }); state.marks = []; renderChips();
+	if(changes.length){ tell('apply', {changes}); state.version++; $('#ver').textContent = 'v' + state.version; $('#ver').classList.remove('bump'); void $('#ver').offsetWidth; $('#ver').classList.add('bump'); }
+	state.working = false; body.classList.remove('working'); $('#prompt').value = ''; $('#prompt').style.height = ''; updateSendable();
+
+	let reply = said.length ? said.join('<br>') : '';
+	if(skipped.length) reply += (reply ? '<br>' : '') + `<span class="muted">${marks.length ? 'Some marks need the real agent' : 'That one needs the real agent'} — this demo only knows colors, size, remove, round, bold and “rename to …”.</span>`;
+	if(changes.length) reply += ` <span class="muted">· v${state.version}</span> · <a data-undo>Undo</a>`;
+	state.history.push({message, marks:marks.map(m => ({n:m.n, label:markLabel(m), note:m.note})), reply:reply.replace(/<[^>]+>/g, '')});
+	showReply(reply);
+});
+function showReply(html){
+	// The bubble floats just above the composer (on a phone, the pill), whatever its height.
+	$('#reply').style.bottom = (innerHeight - (isNarrow() ? $('#mpill') : $('#composer')).getBoundingClientRect().top) + 'px';
+	const b = $('#reply .bubble'); b.querySelector('.body').innerHTML = html; b.classList.add('show');
+	b.querySelector('[data-undo]')?.addEventListener('click', () => { tell('undo'); state.version++; $('#ver').textContent = 'v' + state.version; hideReply(); });
+	clearTimeout(showReply.t); showReply.t = setTimeout(hideReply, 9000);
+}
+function hideReply(){ $('#reply .bubble').classList.remove('show'); }
+$('#reply .bubble').addEventListener('pointerenter', () => clearTimeout(showReply.t));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const escapeHTML = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ================================================================= ambience
+// Nothing here sparkles. Two layers make the light: the Siri-style edge glow
+// (the Siri options), and motes, which are slow, faint specks that drift
+// near the frame in its colours. Both are off under prefers-reduced-motion.
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const SIRI = ['188,130,243', '245,185,234', '141,159,255', '255,103,120', '255,186,113', '198,134,255'];
+// Pastels wash out on a light bench, so the same hues, deeper.
+const SIRI_ON_LIGHT = ['150,90,240', '236,110,200', '96,120,255', '255,72,110', '255,150,64', '170,96,255'];
+// One entry per effect: the colours of its edge glow (drawn on desktop when `edge`
+// is set, and on a phone for every effect, since a full-bleed artifact leaves the
+// screen edge as the only place for light), whether its chrome is `light`, and
+// what its motes look like. `band` is how far outside the frame they start;
+// `from:'bottom'` makes them rise.
+const FX = {
+	'siri-shimmer':{glow:SIRI_ON_LIGHT, edge:true, light:true, motes:null},
+	siri:{glow:SIRI, edge:true, motes:{colors:SIRI, max:36, rate:5, size:[.8, 2], alpha:.4, drift:{x:0, y:-3}, band:[8, 70]}},
+	aurora:{glow:['167,139,250', '56,201,255', '93,255,176', '255,214,107', '255,106,213'], motes:{colors:['167,139,250', '56,201,255', '93,255,176', '255,214,107', '255,106,213'], max:50, rate:7, size:[.8, 2.2], alpha:.45, drift:{x:0, y:-4}, band:[6, 80]}},
+	motes:{glow:['255,214,150', '255,170,90', '255,236,200', '255,146,80', '255,200,120'], motes:{colors:['255,236,200', '255,214,150', '255,246,230', '255,196,130'], max:110, rate:16, size:[.7, 2.8], alpha:.7, drift:{x:3, y:-9}, band:[0, 150]}},
+	shimmer:{light:true, glow:['167,139,250', '96,165,250', '94,234,212', '251,191,36', '244,114,182'], glowAlpha:.6, motes:null},
+	prism:{glow:['196,181,253', '125,211,252', '253,186,116', '249,168,212'], motes:{colors:['196,181,253', '125,211,252', '253,186,116', '249,168,212'], max:60, rate:9, size:[.8, 2.2], alpha:.5, drift:{x:0, y:-6}, band:[10, 80], from:'bottom'}},
+};
+function sizeCanvas(){
+	const dpr = Math.min(2, devicePixelRatio || 1);
+	canvas.width = innerWidth * dpr; canvas.height = innerHeight * dpr;
+	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function perimeterPoint(t, A = state.A, out = 0){
+	const P = 2 * (A.w + A.h); let d = ((t % 1) + 1) % 1 * P;
+	if(d < A.w) return {x:A.x + d, y:A.y - out, nx:0, ny:-1}; d -= A.w;
+	if(d < A.h) return {x:A.x + A.w + out, y:A.y + d, nx:1, ny:0}; d -= A.h;
+	if(d < A.w) return {x:A.x + A.w - d, y:A.y + A.h + out, nx:0, ny:1}; d -= A.w;
+	return {x:A.x - out, y:A.y + A.h - d, nx:-1, ny:0};
+}
+const shimmerSweep = $('#sweep');
+function sweep(){
+	shimmerSweep.classList.remove('run');
+	setTimeout(() => { void shimmerSweep.offsetWidth; shimmerSweep.classList.add('run'); }, 450);
+	setTimeout(() => shimmerSweep.classList.remove('run'), 1800);
+}
+function ping(m){
+	const c = {x:m.region.x + m.region.w / 2, y:m.region.y + m.region.h / 2};
+	const halo = el('circle', {cx:c.x, cy:c.y, r:5, stroke:markColor(m), class:'ping'});
+	setTimeout(() => halo.remove(), 900);
+}
+
+const motes = (() => {
+	let list = [], active = false, running = false, last = 0, since = 0, owed = 0;
+	const sprites = new Map();
+	function sprite(rgb){
+		if(sprites.has(rgb)) return sprites.get(rgb);
+		const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d');
+		const grd = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+		grd.addColorStop(0, `rgba(${rgb},1)`); grd.addColorStop(.3, `rgba(${rgb},.45)`); grd.addColorStop(1, `rgba(${rgb},0)`);
+		g.fillStyle = grd; g.fillRect(0, 0, 32, 32);
+		sprites.set(rgb, c); return c;
+	}
+	function spawn(cfg){
+		const A = state.A;
+		if(isNarrow()){
+			// Full-bleed: the only room is the glowing band just inside the screen edge.
+			const q = perimeterPoint(Math.random(), A, -rand(3, 22)), tx = -q.ny, ty = q.nx, along = rand(-6, 6);
+			list.push({x:q.x, y:q.y, vx:tx * along, vy:ty * along + cfg.drift.y * .4, r:rand(...cfg.size), a:cfg.alpha * rand(.35, 1),
+				age:0, life:rand(4, 9), phase:rand(0, 6.28), color:pick(cfg.colors), fade:1});
+			return;
+		}
+		const q = cfg.from === 'bottom' ? {x:rand(A.x, A.x + A.w), y:A.y + A.h + rand(cfg.band[0], cfg.band[1]), nx:0, ny:1}
+			: perimeterPoint(Math.random(), A, rand(cfg.band[0], cfg.band[1]));
+		list.push({x:q.x, y:q.y, vx:q.nx * rand(1, 4) + cfg.drift.x * rand(.4, 1.6), vy:q.ny * rand(1, 4) + cfg.drift.y * rand(.4, 1.6),
+			r:rand(...cfg.size), a:cfg.alpha * rand(.35, 1), age:0, life:rand(4, 9), phase:rand(0, 6.28), color:pick(cfg.colors), fade:1});
+	}
+	function loop(now){
+		const dt = Math.min(.25, (now - last) / 1000); last = now; since += dt;
+		const cfg = FX[state.fx].motes, pace = state.working ? 1.8 : 1;
+		ctx.clearRect(0, 0, innerWidth, innerHeight);
+		if(active && cfg){
+			// Fill in gently on entry; a phone frame is smaller, so fewer of them.
+			const max = cfg.max * (isNarrow() ? .5 : 1), rate = cfg.rate * (since < 1.5 ? 3 : 1) * pace;
+			// Spawn by elapsed time, not per frame, so a slow device isn't emptier.
+			owed += rate * dt;
+			while(owed >= 1){ owed--; if(list.length < max) spawn(cfg); }
+		}
+		ctx.globalCompositeOperation = FX[state.fx].light ? 'source-over' : 'lighter';
+		// Ambient means around the artifact, never over what you're reading.
+		const A = state.A;
+		const inset = isNarrow() ? 28 : 0;
+		ctx.save(); ctx.beginPath(); ctx.rect(0, 0, innerWidth, innerHeight); ctx.rect(A.x + inset, A.y + inset, A.w - 2 * inset, A.h - 2 * inset); ctx.clip('evenodd');
+		for(const p of list){
+			p.age += dt * pace;
+			if(!active) p.fade = Math.max(0, p.fade - dt * 2.5);
+			p.vx += Math.sin(p.age * .7 + p.phase) * 1.5 * dt;   // a slow wander, never a dart
+			p.x += p.vx * dt * pace; p.y += p.vy * dt * pace;
+			const env = Math.sin(Math.min(1, p.age / p.life) * Math.PI);
+			ctx.globalAlpha = p.a * env * p.fade;
+			const d = p.r * 6;
+			ctx.drawImage(sprite(p.color), p.x - d / 2, p.y - d / 2, d, d);
+		}
+		ctx.restore(); ctx.globalAlpha = 1;
+		list = list.filter(p => p.age < p.life && p.fade > 0);
+		if(active || list.length) requestAnimationFrame(loop);
+		else { running = false; ctx.clearRect(0, 0, innerWidth, innerHeight); }
+	}
+	return {
+		enter(){
+			if(reduceMotion) return;
+			active = true; since = 0;
+			if(!running){ running = true; last = performance.now(); requestAnimationFrame(loop); }
+		},
+		exit(){ active = false; },
+	};
+})();
+
+// The Siri-style edge glow. A rounded stroke around the artifact, drawn three
+// times: a wide bloom, a glow, and a crisp line. Each is a conic gradient whose
+// stops wander and whose brightness travels, at a different speed per layer,
+// so the colour flows like liquid instead of spinning like a wheel. It enters
+// the way Siri's does, from the bottom edge up both sides to meet at the top,
+// with a brief swell. Because it sits over the artifact, its inner half tints
+// the artifact's edges, which is what makes it read as light rather than a border.
+const edgeGlow = (() => {
+	const layers = [...$('#glow').children].map(c => ({c, g:c.getContext('2d')}));
+	const SPEC = [{w:24, a:.85, spd:.05, ph:0}, {w:10, a:.9, spd:-.035, ph:2.1}, {w:2.6, a:1, spd:.025, ph:4.2}];
+	let running = false, active = false, fade = 0, boost = 0, t0 = 0, last = 0;
+	// Listening always brings the light in, whichever effect is chosen: the glow is how you know it hears you.
+	const wanted = () => active && (FX[state.fx].edge || isNarrow() || state.listening);
+	function size(){
+		const dpr = Math.min(2, devicePixelRatio || 1);
+		for(const {c, g} of layers){ c.width = innerWidth * dpr; c.height = innerHeight * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); }
+	}
+	// From bottom centre, leftward first or rightward first, so a dash grows
+	// from the bottom up both sides.
+	function path(g, x, y, w, h, r, leftFirst){
+		const cx = x + w / 2, b = y + h;
+		g.beginPath(); g.moveTo(cx, b);
+		if(leftFirst){
+			g.lineTo(x + r, b); g.arcTo(x, b, x, b - r, r); g.lineTo(x, y + r); g.arcTo(x, y, x + r, y, r);
+			g.lineTo(x + w - r, y); g.arcTo(x + w, y, x + w, y + r, r); g.lineTo(x + w, b - r); g.arcTo(x + w, b, x + w - r, b, r);
+		} else {
+			g.lineTo(x + w - r, b); g.arcTo(x + w, b, x + w, b - r, r); g.lineTo(x + w, y + r); g.arcTo(x + w, y, x + w - r, y, r);
+			g.lineTo(x + r, y); g.arcTo(x, y, x, y + r, r); g.lineTo(x, b - r); g.arcTo(x, b, x + r, b, r);
+		}
+		g.lineTo(cx, b);
+	}
+	function loop(now){
+		const dt = Math.min(.05, (now - last) / 1000); last = now;
+		const t = now / 1000;
+		const wasLit = fade > 0;
+		fade = wanted() ? Math.min(1, fade + dt / .35) : Math.max(0, fade - dt / .35);
+		if(!fade && !wasLit){ if(active) requestAnimationFrame(loop); else running = false; return; }
+		boost += ((state.working ? 1 : 0) - boost) * Math.min(1, dt * 3);
+		const voiced = state.listening ? state.voiceLevel : 0;
+		// Follow the artifact as it actually is this frame, spring included.
+		const narrow = isNarrow();
+		// On a phone the light follows the screen, whose corners are rounded too.
+		const rect = narrow ? {x:1, y:1, width:innerWidth - 2, height:innerHeight - 2} : wrap.getBoundingClientRect();
+		const r = narrow ? 38 : (parseFloat(getComputedStyle(wrap).borderTopLeftRadius) || 0) * rect.width / wrap.offsetWidth;
+		const e = Math.min(1, (now - t0) / 950), reveal = 1 - Math.pow(1 - e, 3);
+		const swell = 1 + .55 * Math.max(0, 1 - (now - t0) / 1500) + .4 * boost + .9 * voiced;
+		const L = 2 * (rect.width + rect.height) - 8 * r + 2 * Math.PI * r;
+		// A phone artifact has little edge to spare; the light bleeds less far into it.
+		const pal = FX[state.fx].glow, N = pal.length, flow = 1 + 1.6 * boost + 1.2 * voiced, thin = narrow ? .6 : 1, dim = FX[state.fx].glowAlpha || 1;
+		layers.forEach(({g}, i) => {
+			const sp = SPEC[i];
+			g.clearRect(0, 0, innerWidth, innerHeight);
+			if(fade <= 0) return;
+			const grad = g.createConicGradient(t * sp.spd * flow * Math.PI * 2 + sp.ph, rect.x + rect.width / 2, rect.y + rect.height / 2);
+			for(let n = 0; n <= N; n++){
+				const jitter = n > 0 && n < N ? .35 / N * Math.sin(t * (.5 + .13 * n) * flow + n * 1.9 + i) : 0;
+				const al = .5 + .5 * Math.sin(t * .8 * flow + n * 1.7 + i * 1.3);
+				grad.addColorStop(n / N + jitter, `rgba(${pal[n % N]},${(al * dim).toFixed(3)})`);
+			}
+			g.strokeStyle = grad; g.globalAlpha = sp.a * fade; g.lineCap = 'round'; g.lineJoin = 'round';
+			g.lineWidth = sp.w * swell * thin * (1 + .12 * Math.sin(t * 1.4 * flow + i * 2));
+			if(reveal < 1){
+				g.setLineDash([Math.max(.1, reveal * L / 2), L]);
+				path(g, rect.x, rect.y, rect.width, rect.height, r, true); g.stroke();
+				path(g, rect.x, rect.y, rect.width, rect.height, r, false); g.stroke();
+				g.setLineDash([]);
+			} else { path(g, rect.x, rect.y, rect.width, rect.height, r, true); g.stroke(); }
+		});
+		if(active || fade > 0) requestAnimationFrame(loop);
+		else running = false;
+	}
+	return {
+		size,
+		enter(){
+			active = true; t0 = performance.now();
+			if(reduceMotion) t0 -= 2000;   // no reveal, no swell; the glow simply appears
+			if(!running){ running = true; last = performance.now(); requestAnimationFrame(loop); }
+		},
+		exit(){ active = false; },
+	};
+})();
+
+// ------------------------------------------------------------- phone pill
+const menu = $('#mmenu');
+function closeMenu(){ menu.classList.remove('open'); $('#m-more').setAttribute('aria-expanded', 'false'); }
+$('#m-done').onclick = exitModify;
+$('#m-send').onclick = () => $('#composer').requestSubmit();
+$('#m-voice').onclick = () => { closeMenu(); voice.talk(); };
+$('#compose-close').onclick = () => { body.classList.remove('compose'); $('#prompt').blur(); setVoiceMode(true); };
+$('#morb').onclick = () => body.classList.remove('pill-min');
+$('#m-more').onclick = () => {
+	const open = !menu.classList.contains('open');
+	menu.querySelector('.meta').textContent = `Team reading list · v${state.version}`;
+	menu.classList.toggle('open', open); $('#m-more').setAttribute('aria-expanded', String(open));
+};
+menu.addEventListener('click', e => {
+	const act = e.target.closest('[data-act]')?.dataset.act; if(!act) return;
+	closeMenu();
+	if(act === 'undo') $('#undo-btn').click();
+	if(act === 'clear') $('#clear-btn').click();
+	if(act === 'note'){ setTool('note'); flashHint('Tap where the note goes'); }
+	if(act === 'voice') voice.toggle();
+	if(act === 'type') typeRequest();
+	if(act === 'use'){ setTool('use'); flashHint('Using it freely — tap the marker to mark again'); }
+	if(act === 'payload') $('#payload-btn').click();
+	if(act === 'history') $('#history-btn').click();
+});
+addEventListener('pointerdown', e => { if(menu.classList.contains('open') && !e.target.closest('#mmenu,#m-more')) closeMenu(); });
+
+// ------------------------------------------------------------------- boot
+const initial = location.hash.slice(1);
+if(FX[initial]){ document.querySelector(`input[name=fx][value=${initial}]`).checked = true; body.classList.replace('fx-' + state.fx, 'fx-' + initial); state.fx = initial; body.classList.toggle('light', !!FX[initial].light); }
+const coarse = matchMedia('(hover:none), (pointer:coarse)').matches;
+if(coarse) $('#hint').textContent = 'One finger marks · two fingers scroll · a tap still uses it';
+else if(isNarrow()) $('#hint').textContent = 'Draw, box or point · a click still uses it';
+if(isNarrow()){
+	$('#demo').classList.add('min'); $('#demo-min').textContent = 'show';
+	$('#prompt').placeholder = 'Describe a change…';
+}
+applyLayout(); setTool('marker'); setVoiceMode(true);
+if(new URLSearchParams(location.search).has('modify')) frame.addEventListener('load', () => setTimeout(enterModify, 300), {once:true});
+</script>
+</body>
+</html>

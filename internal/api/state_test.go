@@ -284,7 +284,7 @@ func TestDeleteStateDistinguishesEmptyKeyFromEraseAll(t *testing.T) {
 func TestClientsBuildStateKeyAsQueryNotPath(t *testing.T) {
 	r := newTestRouter(t)
 
-	for _, asset := range []string{"state-api.js", "state.js", "detail.js", "agent.js"} {
+	for _, asset := range []string{"state-api.js", "state.js", "detail.js", "modify-session.js"} {
 		req := httptest.NewRequest("GET", "/assets/gallery/"+asset, nil)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)

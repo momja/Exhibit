@@ -109,7 +109,7 @@ func TestSnapshotIngestVendorsRuntimeFetchedWasm(t *testing.T) {
 // pointing at the asset route, and that route hands back the real bytes with
 // the headers the browser needs — CORS for the opaque-origin frame, the exact
 // wasm type for instantiateStreaming, and a cache directive, which is what
-// makes the second view (and every agent-preview reload) free.
+// makes the second view (and every preview reload) free.
 func TestRuntimeAssetIsServedFromTheAssetRoute(t *testing.T) {
 	withUnguardedFetcher(t)
 	r := newTestRouter(t)

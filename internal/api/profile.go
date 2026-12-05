@@ -105,6 +105,9 @@ type profilePageData struct {
 	Account     profileAccount
 	AgentGrants *agentGrantsPanelView
 	AI          *aiSettingsView
+	// Agent is the BYOK agent setup section (Exh-mwgn), nil in platform mode
+	// and on an instance with no agent at all.
+	Agent       *agentSettingsView
 	Connections profileConnectionAllowance
 	IsAdmin     bool
 	pageCredentials
@@ -201,6 +204,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		Account:         acct,
 		AgentGrants:     agentGrants,
 		AI:              aiSettings,
+		Agent:           ro.agentSettings(),
 		Connections:     connectionAllowance,
 		IsAdmin:         ro.adminRequest(r),
 		pageCredentials: creds,

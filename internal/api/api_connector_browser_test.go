@@ -45,7 +45,7 @@ func TestAPIConnectorApprovalBrowser(t *testing.T) {
 		_, err = chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: theme}}})
 		require.NoError(t, err)
 		session, artifact, _, _, unsubscribe := askMockAPIConnector(t, h)
-		run(chromedp.EmulateViewport(width, 1000), chromedp.Navigate(app.URL+"/agent?artifact="+artifact+"&live="+session), chromedp.Poll[chromedp.Void](`!!document.querySelector('[data-controller="agent-api-connector"]')`))
+		run(chromedp.EmulateViewport(width, 1000), chromedp.Navigate(app.URL+"/artifacts/"+artifact+"?modify=1&live="+session), chromedp.Poll[chromedp.Void](`!!document.querySelector('[data-controller="agent-api-connector"]')`))
 		check(`document.querySelector('.connector-trust input').checked === false`)
 		check(`document.querySelector('.connector-key input').type === 'password' && document.querySelector('.connector-key input').value === ''`)
 		run(chromedp.Click(chromedp.CSS(`[data-controller="agent-api-connector"] [type="submit"]`)))
@@ -111,7 +111,7 @@ func TestAPIConnectorDeliveryPendingContinueBrowser(t *testing.T) {
 	defer func() { timeout(); closeTab(); app.CloseClientConnections(); app.Close() }()
 	require.NoError(t, chromedp.Do(browserCtx,
 		chromedp.EmulateViewport(1280, 1000),
-		chromedp.Navigate(app.URL+"/agent?artifact="+artifact+"&live="+session),
+		chromedp.Navigate(app.URL+"/artifacts/"+artifact+"?modify=1&live="+session),
 		chromedp.Poll[chromedp.Void](`!!document.querySelector('[data-action="submit->agent-api-connector#resume"]') && !document.querySelector('.connector-key')`)))
 	if dir := os.Getenv("EXHIBIT_REVIEW_DIR"); dir != "" {
 		require.NoError(t, os.MkdirAll(dir, 0755))

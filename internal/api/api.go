@@ -508,8 +508,11 @@ func (ro *Router) setupRoutes() {
 		r.Get("/artifacts/{artifactID}/open", ro.openArtifact)
 		r.Get("/artifacts/{artifactID}/widget/open", ro.openGalleryWidget)
 
-		// Agent chat UI — token embedded in page JS, like the gallery.
-		r.Get("/agent", ro.agentPage)
+		// The retired agent workspace's address (Exh-xj41). The conversation
+		// lives on the artifact page now; this route only translates the old
+		// URLs onto the new ones, and it stays in the page group because it
+		// reads and re-emits an artifact's address (agent_redirect.go).
+		r.Get(legacyAgentPath, ro.legacyAgentRedirect)
 
 		// The administration surface (av-utap). It sits in the page group
 		// like every other page — the group is what supplies an owner — and
@@ -540,7 +543,6 @@ func (ro *Router) setupRoutes() {
 		// doesn't already have — so they sit with the pages, outside the
 		// API's auth group and under the same owner resolution.
 		r.Get("/partials/gallery-grid", ro.galleryGridPartial)
-		r.Get("/partials/agent-preview", ro.agentPreviewPartial)
 		r.Get("/partials/network-warnings", ro.networkWarningsPartial)
 		r.Get("/partials/network-approval", ro.networkApprovalPartial)
 		r.Get("/partials/agent-connection-requests", ro.agentConnectionRequestsPartial)

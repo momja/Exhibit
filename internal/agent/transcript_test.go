@@ -135,6 +135,17 @@ func TestAConversationIsNamedForItsFirstPromptThatReachedTheAgent(t *testing.T) 
 	assert.Equal(t, "make the button green", s.title, "the first prompt names it, once")
 }
 
+// A conversation's title is the person's words too. The host page appends a note
+// when a request's marked context had to be cut, and the session appends its own
+// notices; neither is something anybody typed (Exh-xj41).
+func TestAConversationTitleOmitsTheNotesTheModelWasGiven(t *testing.T) {
+	s, _ := newMeteringSession(t, false)
+
+	s.promptLanded("Rename the heading\n\n(Some marked context was trimmed to fit this request.)")
+
+	assert.Equal(t, "Rename the heading", s.title)
+}
+
 // Pi appends a line at a time, so a read that races an append can end partway
 // through one. Half a line is not an entry.
 func TestReadSessionFileReturnsOnlyWholeLines(t *testing.T) {
@@ -191,4 +202,29 @@ func TestSessionContentsBoundaries(t *testing.T) {
 	_, err := readSessionContents(reader, 8)
 	require.Error(t, err)
 	assert.Equal(t, 991, reader.Len(), "only the budget and one overflow byte are read")
+}
+
+// A transcript shows what the person wrote. The notes the session and the host
+// page appended for the model are not their words, and reading them back was a
+// leak (Exh-xj41).
+func TestTranscriptUserTextOmitsTheSessionsNotices(t *testing.T) {
+	const trimmed = "(Some marked context was trimmed to fit this request.)"
+	// The notice kept before this revision, which old conversations still carry.
+	const earlierNotice = "(The user selected 1 element in the artifact preview — read it with get_selection.)"
+	cases := map[string]string{
+		"Make it blue":                                                   "Make it blue",
+		"Make it blue\n\n" + selectionNotice(1):                          "Make it blue",
+		"Make it blue\n\n" + selectionNotice(3):                          "Make it blue",
+		"Make it blue\n\n" + resumedNotice:                               "Make it blue",
+		"Make it blue\n\n" + selectionNotice(2) + "\n\n" + resumedNotice: "Make it blue",
+		"Make it blue\n\n" + earlierNotice:                               "Make it blue",
+		"Make it blue\n\n" + trimmed:                                     "Make it blue",
+		"Make it blue\n\n" + trimmed + "\n\n" + selectionNotice(2):       "Make it blue",
+		"Quote: (The user selected 1 element) is fine":                   "Quote: (The user selected 1 element) is fine",
+	}
+	for in, want := range cases {
+		if got := withoutHostNotices(in); got != want {
+			t.Errorf("withoutHostNotices(%q) = %q, want %q", in, got, want)
+		}
+	}
 }

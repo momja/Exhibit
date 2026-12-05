@@ -163,39 +163,44 @@ exec cat >/dev/null
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	url := server.URL + "/agent?artifact=" + id
+	// The three ways into a running conversation on the artifact page
+	// (Exh-xj41): an Activity live link, Continue from History, and a reload of
+	// the page's own address.
+	url := server.URL + "/artifacts/" + id
 	switch entry {
 	case "Activity":
-		url += "&live=" + session.ID
+		url += "?modify=1&live=" + session.ID
 	case "History":
-		url += "&conversation=" + session.ID
+		url += "?conversation=" + session.ID
 	case "Reload":
-		url += "&saved_session=" + session.ID
+		url += "?saved_session=" + session.ID
 	}
 	require.NoError(t, chromedp.Do(ctx, chromedp.EmulateViewport(390, 844), chromedp.Navigate(url)))
 	if entry == "History" {
-		require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`typeof window.send === "function"`),
+		require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`!!document.querySelector("[data-resume]")`),
 			chromedp.Click(chromedp.CSS(`[data-resume]`))))
 	}
 	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`document.querySelector("#messages strong")?.textContent === "In-flight reply"`)))
 
 	// Every row appears exactly once, in turn order. The two settled rows come
 	// from the transcript the stream vouched for; nothing replays them again.
-	rows, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("#messages > *")].map(row =>
-		(row.querySelector("[data-message-source]")?.dataset.messageSource ?? row.textContent).trim())`))
+	// The page's own notice (watching, reconnected) is not a transcript row.
+	rows, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("#messages > *")]
+		.filter(row => !/^(Watching a conversation|Reconnected to your conversation)/.test(row.textContent.trim()))
+		.map(row => (row.querySelector("[data-message-source]")?.dataset.messageSource ?? row.textContent).trim())`))
 	require.NoError(t, err)
 	require.Equal(t, []string{
 		"Settled prompt", "Settled reply", "In-flight prompt",
-		"Editing artifact", "Artifact updated.", "**In-flight reply**",
+		"Editing artifact", "Saved a change to the artifact.", "**In-flight reply**",
 	}, rows)
 
-	// The chip is the suffix's own tool call. Its completion record is what
+	// The tool row is the suffix's own call. Its completion record is what
 	// turns the pending label into "Editing artifact" above and marks it done;
-	// a chip left pending would keep the ellipsis and no class.
+	// a row left pending would keep the ellipsis and no class.
 	chips, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](
-		`[...document.querySelectorAll("#messages .tool-chip")].map(chip => chip.className)`))
+		`[...document.querySelectorAll("#messages .modify-tool")].map(chip => chip.classList.contains("is-done") ? "done" : "pending")`))
 	require.NoError(t, err)
-	require.Equal(t, []string{"tool-chip done"}, chips)
+	require.Equal(t, []string{"done"}, chips)
 
 	// The page installed a prefix, so it asked for that prefix to be confirmed.
 	record.Lock()

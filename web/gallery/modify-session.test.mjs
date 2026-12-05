@@ -1,0 +1,1834 @@
+/* Package D's session: one startup, one prompt in flight, the single queued
+ * slot, questions and Stop (Exh-64uv, design §2 and §5).
+ *
+ * Drives the shipped module (web/gallery/modify-session.js) through
+ * web/gallery/testdom.mjs with a mocked credential client and a mocked
+ * EventSource, so the tests exercise the file a browser gets rather than a
+ * copy of its logic. Nothing here waits on a real timer: the module's
+ * setTimeout is a clock the test advances. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { loadPageScript } from './testdom.mjs';
+
+const modulePath = fileURLToPath(new URL('./modify-session.js', import.meta.url));
+
+const json = (status, body = {}) => ({ ok: status < 400, status, json: async () => body });
+
+function clock() {
+  const timers = new Map();
+  let serial = 0;
+  let now = 0;
+  const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); };
+  return {
+    setTimeout(fn, delay = 0) {
+      const id = ++serial;
+      timers.set(id, { fn, at: now + Math.max(0, delay) });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    async advance(milliseconds = 0) {
+      const target = now + milliseconds;
+      for (;;) {
+        const due = [...timers].filter(([, timer]) => timer.at <= target).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        now = due[1].at;
+        timers.delete(due[0]);
+        due[1].fn();
+        await flush();
+      }
+      now = target;
+      await flush();
+    },
+    pending: () => timers.size
+  };
+}
+
+// One mocked agent API: what the session creates, prompts, aborts and mints
+// tickets against, plus the two reads a continued conversation makes (the head
+// it checked, and the restore it asked for). Every call is logged so a test can
+// assert on the wire.
+function agentApi() {
+  const calls = [];
+  const overrides = {};
+  const answer = (name, call) => (overrides[name] || (() => json(200)))(call);
+  const apiFetch = async (url, options = {}) => {
+    // The stream cursor (Exh-j8wc) rides as a query; the route is the path.
+    const [path, query = ''] = String(url).split('?');
+    const call = { path, query, method: options.method || 'GET', body: options.body };
+    calls.push(call);
+    if (call.method === 'POST' && path === '/api/agent/sessions') {
+      return (overrides.create || (() => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1' })))(call);
+    }
+    if (call.method === 'POST' && path.endsWith('/ticket')) {
+      return (overrides.ticket || (() => json(201, { sse_ticket: 'ticket-2' })))(call);
+    }
+    if (call.method === 'POST' && path.endsWith('/prompt')) return answer('prompt', call);
+    if (call.method === 'POST' && path.endsWith('/abort')) return answer('abort', call);
+    if (call.method === 'POST' && path.includes('/versions/') && path.endsWith('/restore')) {
+      return answer('restore', call);
+    }
+    if (call.method === 'GET' && path === '/api/artifacts/art-1') {
+      return (overrides.artifact || (() => json(200, { version_seq: 7 })))(call);
+    }
+    if (call.method === 'DELETE') return answer('close', call);
+    return json(200);
+  };
+  return {
+    apiFetch, calls,
+    set(name, handler) { overrides[name] = handler; },
+    posts: suffix => calls.filter(call => call.method === 'POST' && (!suffix || call.path.endsWith(suffix))),
+    creates: () => calls.filter(call => call.method === 'POST' && call.path === '/api/agent/sessions'),
+    tickets: () => calls.filter(call => call.method === 'POST' && call.path.endsWith('/ticket')),
+    restores: () => calls.filter(call => call.method === 'POST' && call.path.endsWith('/restore')),
+    deletes: () => calls.filter(call => call.method === 'DELETE'),
+    prompts: () => calls.filter(call => call.method === 'POST' && call.path.endsWith('/prompt')),
+    promptBodies: () => calls.filter(call => call.method === 'POST' && call.path.endsWith('/prompt'))
+      .map(call => JSON.parse(call.body)),
+    bodies: suffix => calls.filter(call => call.method === 'POST' && call.path.endsWith(suffix))
+      .map(call => JSON.parse(call.body))
+  };
+}
+
+// A stand-in for api.js's ticket-bearing EventSource: one object per connect,
+// so a test can see every reconnection and deliver events to the current one.
+function eventStreams() {
+  const sources = [];
+  function apiEventSource(url, ticket) {
+    const [path, query = ''] = String(url).split('?');
+    const named = {};
+    const source = {
+      path, query, ticket, closed: false,
+      close() { source.closed = true; },
+      open() { source.onopen?.(); },
+      addEventListener(type, fn) { named[type] = fn; },
+      // `id` is the SSE record's id (the replay cursor); a named record reaches
+      // only its addEventListener listener, as in a browser.
+      deliver(event, { id, type } = {}) {
+        const record = { data: typeof event === 'string' ? event : JSON.stringify(event),
+          lastEventId: id === undefined ? '' : String(id), type: type || 'message' };
+        if (type && type !== 'message') named[type]?.(record);
+        else source.onmessage?.(record);
+      },
+      fail() { source.onerror?.(); }
+    };
+    sources.push(source);
+    return source;
+  }
+  return { apiEventSource, sources, latest: () => sources[sources.length - 1] };
+}
+
+// The conversation's reply control is a form with a textarea and a button. The
+// harness creates elements on demand rather than parsing A's markup, so the
+// test supplies the two lookups the module makes.
+function wireReply(page) {
+  const form = page.byId('modify-reply');
+  const input = page.byId('modify-reply-input');
+  const button = page.byId('modify-reply-send');
+  form.querySelector = selector => {
+    if (selector === 'textarea') return input;
+    if (selector.includes('button')) return button;
+    return null;
+  };
+  return { form, input, button };
+}
+
+async function harness(options = {}) {
+  const api = agentApi();
+  for (const [name, handler] of Object.entries(options.responses || {})) api.set(name, handler);
+  const streams = eventStreams();
+  const ticks = clock();
+  const runs = [];
+  const finished = [];
+  const ready = [];
+  const restored = [];
+  const admitted = [];
+  const swaps = [];
+  const observerEnds = [];
+  const externalChanges = [];
+  let finishedGate = null;
+
+  const page = loadPageScript([], {
+    apiFetch: api.apiFetch,
+    apiEventSource: streams.apiEventSource,
+    AbortController,
+    setTimeout: ticks.setTimeout,
+    clearTimeout: ticks.clearTimeout,
+    htmx: { swap(args) { swaps.push(args); } }
+  }, {
+    'interaction-load-error': { hidden: true },
+    'modify-queue': { hidden: true },
+    'modify-workspace': { hidden: true },
+    'modify-view-saved-conversation': { hidden: true }
+  });
+  const reply = wireReply(page);
+  const questionCards = new Map();
+  const byId = page.document.getElementById;
+  page.document.getElementById = id => questionCards.get(id) || byId(id);
+
+  const module = await page.loadModule(modulePath);
+  const session = module.connectModifySession({
+    root: page.byId('modify-mode'),
+    artifactId: 'art-1',
+    beforeSend: options.beforeSend || (async () => ({ headSeq: 7, frameCurrent: true })),
+    onRun: run => runs.push(run),
+    onFinished: result => {
+      finished.push(result);
+      return finishedGate ? finishedGate.promise : undefined;
+    },
+    onRestoreDraft: draft => { restored.push(draft); },
+    onQuestionReady: question => ready.push(question),
+    onAdmitted: draft => admitted.push(draft),
+    onObserverEnded: id => observerEnds.push(id),
+    onExternalChange: () => externalChanges.push(true)
+  });
+
+  const settle = async () => { for (let i = 0; i < 5; i++) await ticks.advance(0); };
+  const stream = () => {
+    const source = streams.latest();
+    assert.ok(source, 'the session must be connected to a stream');
+    return source;
+  };
+  const emit = event => stream().deliver(event);
+  const echo = (text, timestamp = 1) => emit({
+    type: 'message_end',
+    message: { role: 'user', content: [{ type: 'text', text }], timestamp }
+  });
+  const queueRow = {
+    hidden: () => page.byId('modify-queue').hidden,
+    prompt: () => page.byId('modify-queue-prompt').textContent,
+    status: () => page.byId('modify-queue-status').textContent,
+    restoreHidden: () => page.byId('modify-queue-restore').hidden,
+    sendHidden: () => page.byId('modify-queue-send').hidden,
+    remove: () => page.byId('modify-queue-remove').click(),
+    restore: () => page.byId('modify-queue-restore').click(),
+    send: () => page.byId('modify-queue-send').click(),
+    sendHidden: () => page.byId('modify-queue-send').hidden
+  };
+  const stopHidden = () => page.byId('modify-stop').hidden;
+  const savedButton = () => page.byId('modify-view-saved-conversation');
+  const messages = () => page.byId('messages').children;
+  return {
+    page, api, streams, ticks, runs, finished, ready, restored, admitted, swaps,
+    observerEnds, externalChanges, savedButton, messages,
+    session, settle,
+    reply, questionCards, queueRow, stopHidden, emit, echo, stream,
+    setFinishedGate(gate) { finishedGate = gate; },
+    lastRun: () => runs[runs.length - 1],
+    dispose: () => session.dispose()
+  };
+}
+
+function draft(text, marks = []) {
+  return { id: 'draft-1', text, marks, frameGeneration: 1, frameVersionSeq: 7 };
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise(yes => { resolve = yes; });
+  return { promise, resolve };
+}
+
+// History's saved transcript: server-rendered message elements the panel was
+// showing. testdom does not parse or clone markup, so a seeded message is a
+// stand-in that records being cloned and, later, removed.
+function historyBox(texts) {
+  const node = text => ({
+    id: '',
+    textContent: text,
+    children: [],
+    removed: false,
+    cloneNode() { return { ...node(text) }; },
+    remove() { this.removed = true; }
+  });
+  return { children: texts.map(node) };
+}
+
+// A base64 body of `bytes` decoded bytes, for the image caps: four characters
+// per three bytes, rounded up to a whole group. The client never decodes these,
+// so the characters only have to be base64-shaped.
+const imageData = bytes => 'A'.repeat(Math.ceil(bytes / 3) * 4);
+const MIB = 1024 * 1024;
+
+// --- one startup, one prompt in flight -------------------------------------
+
+test('Modify prepares one session and Send claims it instead of starting another', async () => {
+  const h = await harness();
+  assert.equal(await h.session.prepare(), true);
+  assert.equal(await h.session.prepare(), true, 'preparation is coalesced');
+  assert.equal(h.api.posts('/api/agent/sessions').length, 1);
+
+  const result = await h.session.submit(draft('Rename the heading to “To read”'));
+  assert.equal(result.kind, 'accepted');
+  assert.equal(h.api.posts('/api/agent/sessions').length, 1, 'Send claimed the prepared session');
+  assert.deepEqual(h.api.promptBodies(), [{ message: 'Rename the heading to “To read”', images: [], snippets: [] }]);
+  assert.equal(h.lastRun().phase, 'working');
+  assert.equal(h.lastRun().sessionId, 'session-1');
+  h.dispose();
+});
+
+test('a second Send waits in the one slot and a third is refused', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  const second = await h.session.submit(draft('Second change'));
+  assert.equal(second.kind, 'queued');
+  assert.equal(h.api.prompts().length, 1, 'no second prompt while the turn runs');
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.status(), 'Sends when this change settles.');
+
+  const third = await h.session.submit(draft('Third change'));
+  assert.equal(third.kind, 'rejected');
+  assert.match(third.message, /already waiting/);
+  assert.equal(h.api.prompts().length, 1);
+  h.dispose();
+});
+
+test('a clean settle advances the queued text-only change once the outcome is handled', async () => {
+  const h = await harness();
+  const gate = deferred();
+  h.setFinishedGate(gate);
+  await h.session.submit(draft('First change'));
+  await h.session.submit(draft('Second change'));
+
+  h.echo('First change');
+  h.emit({ type: 'agent_start' });
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].outcome, 'done');
+  assert.equal(h.finished[0].complete, true);
+  assert.equal(h.finished[0].startSeq, 7);
+  assert.equal(h.finished[0].sessionId, 'session-1', 'the first send started the session, and its result names it for Undo');
+  assert.equal(h.finished[0].draftId, 'draft-1');
+  assert.match(h.finished[0].anchor, /^modify-message-/);
+  assert.equal(h.api.prompts().length, 1, 'auto-admission waits for onFinished');
+
+  gate.resolve();
+  await h.settle();
+  assert.deepEqual(h.api.promptBodies().map(body => body.message), ['First change', 'Second change']);
+  assert.equal(h.queueRow.hidden(), true, 'the slot was consumed');
+  h.dispose();
+});
+
+test('the echoed prompt is drawn once, as the person wrote it', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Change the heading'));
+  h.echo('Change the heading\n\n(The user selected 1 element in the artifact preview — read it with get_selection.)');
+  h.echo('Change the heading\n\n(The user selected 1 element in the artifact preview — read it with get_selection.)');
+  await h.settle();
+  const bubbles = h.page.byId('messages').children.filter(node => node.classList?.contains('modify-message-user'));
+  assert.equal(bubbles.length, 1, 'a replayed echo is not drawn twice');
+  assert.equal(bubbles[0].textContent, 'Change the heading');
+  h.dispose();
+});
+
+// --- holding queued work ---------------------------------------------------
+
+test('a dropped stream holds the queue and reports the run as incomplete', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  await h.session.submit(draft('Second change'));
+  h.echo('First change');
+
+  h.stream().fail();
+  await h.settle();
+  assert.equal(h.queueRow.hidden(), false);
+  assert.match(h.queueRow.status(), /dropped/);
+  assert.equal(h.lastRun().phase, 'working', 'a lost connection is not an idle result');
+
+  // The reconnect replays the backlog: this turn has to prove itself again.
+  await h.ticks.advance(1000);
+  assert.equal(h.streams.sources.length, 2, 'a fresh ticket reconnects the stream');
+  h.echo('First change');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].complete, false);
+  assert.equal(h.api.prompts().length, 1, 'nothing is sent automatically after a gap');
+  assert.equal(h.queueRow.hidden(), false, 'the queued change is still waiting');
+  h.dispose();
+});
+
+test('an unmatched prompt makes the turn foreign: no Undo, no automatic send', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  await h.session.submit(draft('Second change'));
+  h.echo('Something another tab asked for');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].complete, false);
+  assert.equal(h.finished[0].outcome, 'done');
+  assert.equal(h.api.prompts().length, 1);
+  h.dispose();
+});
+
+test('a failed turn holds queued work for the person', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  await h.session.submit(draft('Second change'));
+  h.echo('First change');
+  h.emit({ type: 'agent_end', willRetry: false,
+    messages: [{ role: 'assistant', stopReason: 'error', errorMessage: 'provider exploded' }] });
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  assert.equal(h.finished[0].outcome, 'failed');
+  assert.equal(h.queueRow.hidden(), false);
+  assert.match(h.queueRow.status(), /did not finish cleanly/);
+  assert.equal(h.api.prompts().length, 1);
+  h.dispose();
+});
+
+test('a refused admission returns to idle with the draft kept', async () => {
+  const h = await harness({ responses: { prompt: () => json(502, { error: 'The agent is not running.' }) } });
+  const result = await h.session.submit(draft('First change'));
+  assert.equal(result.kind, 'rejected');
+  assert.equal(result.message, 'The agent is not running.');
+  assert.equal(h.lastRun().phase, 'idle');
+  h.dispose();
+});
+
+test('a POST whose answer was lost is held, never retried on its own', async () => {
+  const h = await harness({ responses: { prompt: () => { throw new Error('network down'); } } });
+  const result = await h.session.submit(draft('First change'));
+  assert.equal(result.kind, 'held');
+  assert.match(result.message, /may not have reached the agent/);
+  assert.equal(h.finished[0].outcome, 'unknown');
+  assert.equal(h.finished[0].complete, false);
+  // The composer kept the draft, so the queue row stays empty: the same request
+  // in two places is two things to keep in step.
+  assert.equal(h.queueRow.hidden(), true);
+  await h.settle();
+  assert.equal(h.api.prompts().length, 1, 'an unknown POST is never repeated');
+  h.dispose();
+});
+
+// --- marks and the admission gate ------------------------------------------
+
+test('a marked request whose frame moved on is held instead of sent', async () => {
+  const h = await harness();
+  const mark = { id: 'm1', number: 1, generation: 2, versionSeq: 5, gesture: 'arrow',
+    rect: { x: 4, y: 8, width: 40, height: 12 }, elements: [], detached: false, note: 'Rename this' };
+  const result = await h.session.submit(draft('Rename this', [mark]));
+  assert.equal(result.kind, 'held');
+  assert.match(result.message, /changed since you marked it/);
+  assert.equal(h.api.prompts().length, 0, 'stale marks are never resolved against new code');
+  h.dispose();
+});
+
+test('the prompt is the words and the bounded snippets, never an instruction of this page’s own', async () => {
+  const h = await harness();
+  const mark = {
+    id: 'm2', number: 2, generation: 1, versionSeq: 7, gesture: 'arrow',
+    rect: { x: 1.4, y: 2.6, width: 30, height: 12 },
+    elements: [{ selector: '#heading', tag: 'h1', id: 'heading', classes: ['title'],
+      text: 'Up next', outerHTML: '<h1 id="heading">Up next</h1>',
+      rect: { x: 1, y: 2, width: 30, height: 12 }, coverage: 0.9, detached: false }],
+    note: ''
+  };
+  const result = await h.session.submit(draft('Keep the rest as it is.', [mark]));
+  assert.equal(result.kind, 'accepted');
+  const body = h.api.promptBodies()[0];
+  assert.equal(body.message, 'Keep the rest as it is.',
+    'a mark with no note is context, not a line of its own — and not a line of this page’s either');
+  assert.doesNotMatch(body.message, /Mark 2:/);
+  // The model is still told the marks are numbered and that the edit should be
+  // surgical; the server says it in its selection notice, which it strips again
+  // on the way back out (Exh-xj41). An instruction composed here would travel as
+  // the person’s own words.
+  assert.doesNotMatch(body.message, /get_selection|numbered/);
+  assert.equal(body.snippets.length, 1);
+  const snippet = JSON.parse(body.snippets[0]);
+  assert.equal(snippet.mark, 2);
+  assert.equal(snippet.gesture, 'arrow');
+  assert.deepEqual({ ...snippet.rect }, { x: 1, y: 3, width: 30, height: 12 });
+  assert.equal(snippet.elements[0].text, 'Up next');
+  assert.equal(snippet.elements[0].selector, '#heading');
+  h.dispose();
+});
+
+test('a note a mark still carries is listed, and words alone carry nothing else', async () => {
+  const h = await harness();
+  const noted = { id: 'm4', number: 4, generation: 1, versionSeq: 7, gesture: 'point',
+    rect: { x: 1, y: 2, width: 3, height: 4 }, elements: [], detached: false, note: 'Rename this' };
+  await h.session.submit(draft('Fix the heading', [noted]));
+  assert.equal(h.api.promptBodies()[0].message, [
+    'Fix the heading',
+    'Mark 4: Rename this'
+  ].join('\n'));
+
+  h.dispose();
+
+  const words = await harness();
+  await words.session.submit(draft('Make the headings match'));
+  assert.equal(words.api.promptBodies()[0].message, 'Make the headings match');
+  words.dispose();
+});
+
+test('a request with no words is refused until it says what to change', async () => {
+  const h = await harness();
+  const empty = await h.session.submit(draft('   '));
+  assert.equal(empty.kind, 'rejected');
+  assert.match(empty.message, /Type what should change/);
+  const marked = await h.session.submit(draft('', [{ id: 'm2', number: 2, generation: 1, versionSeq: 7,
+    rect: { x: 0, y: 0, width: 1, height: 1 }, elements: [], detached: false, note: '' }]));
+  assert.equal(marked.kind, 'rejected', 'marks are context: they are not a request on their own');
+  assert.match(marked.message, /Type what should change/);
+  const detached = await h.session.submit(draft('Rename it', [{ id: 'm1', number: 1, detached: true, note: '' }]));
+  assert.equal(detached.kind, 'rejected');
+  assert.match(detached.message, /no longer there/);
+  assert.equal(h.api.calls.length, 0, 'a refused draft spends nothing');
+  h.dispose();
+});
+
+test('a request that is sent from the slot gives its marks up; one restored does not', async () => {
+  const h = await harness();
+  const mark = { id: 'm7', number: 7, generation: 1, versionSeq: 7, gesture: 'point',
+    rect: { x: 1, y: 1, width: 4, height: 4 }, elements: [], detached: false, note: 'Rename it' };
+  await h.session.submit(draft('First change'));
+  const queued = await h.session.submit(draft('Rename it', [mark]));
+  assert.equal(queued.kind, 'queued');
+
+  // The queued request keeps its marks in the pen, so the marks gate can still
+  // check them against the head when it is finally admitted (design §2).
+  h.echo('First change');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  assert.equal(h.api.prompts().length, 2, 'the clean settle sent the queued request');
+  assert.equal(h.admitted.length, 1);
+  assert.deepEqual(h.admitted[0].marks.map(item => item.id), ['m7'],
+    'the pen is told which marks the send carried away');
+  h.dispose();
+});
+
+// --- one copy of a draft ---------------------------------------------------
+
+test('a request that could not be admitted keeps its draft and fills no queue row', async () => {
+  const h = await harness({ responses: { prompt: () => json(502, { error: 'The agent is not running.' }) } });
+  const result = await h.session.submit(draft('First change'));
+
+  assert.equal(result.kind, 'rejected');
+  assert.equal(h.queueRow.hidden(), true, 'the composer still has the draft; a second copy would fork it');
+  h.dispose();
+});
+
+// --- questions ------------------------------------------------------------
+
+test('a pending question pauses the run, and the reply goes through the question endpoint', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Change the heading'));
+  h.echo('Change the heading');
+
+  h.questionCards.set('agent-interaction-q1', { querySelector: selector => selector === 'form' || selector === 'legend' ? {} : null });
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'asking');
+  assert.deepEqual([...h.lastRun().pending], ['q1']);
+  assert.equal(h.ready.length, 1);
+  assert.deepEqual({ ...h.ready[0] }, { sessionId: 'session-1', requestId: 'q1',
+    focusTarget: '#agent-interaction-q1 legend' });
+
+  // agent-questions-controller.js owns the answer endpoint: it answers the event with a
+  // promise for its own POST.
+  const asked = [];
+  h.page.document.addEventListener('exhibit:question-message', event => {
+    asked.push(event.detail);
+    event.detail.response = Promise.resolve(true);
+  });
+  const reply = await h.session.submit(draft('Use “To read”'));
+  assert.equal(reply.kind, 'accepted');
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].sessionId, 'session-1');
+  assert.equal(asked[0].requestId, 'q1');
+  assert.equal(asked[0].message, 'Use “To read”');
+  assert.deepEqual([...asked[0].images], []);
+  assert.deepEqual([...asked[0].snippets], [], 'a question reply carries no selection');
+  assert.equal(h.api.prompts().length, 1, 'a question reply is not a second prompt');
+
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: false });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'working');
+  h.dispose();
+});
+
+test('a resolved question returns the run to work even before its event arrives', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Change the heading'));
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'asking');
+  await h.page.document.dispatchEvent({ type: 'exhibit:interaction-resolved',
+    detail: { sessionId: 'session-1', requestId: 'q1' } });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'working');
+  h.dispose();
+});
+
+// A question is answered, not queued behind. A request that carries marks must
+// not become the answer: answering it would send the words and silently drop
+// the marks the person pointed at, so it is held instead.
+test('a marked request waits while the agent is asking rather than answering for it', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Change the heading'));
+  h.echo('Change the heading');
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
+  await h.settle();
+
+  const asked = [];
+  h.page.document.addEventListener('exhibit:question-message', event => {
+    asked.push(event.detail);
+    event.detail.response = Promise.resolve(true);
+  });
+  const mark = { id: 'm1', number: 1, generation: 1, versionSeq: 7, gesture: 'arrow',
+    rect: { x: 0, y: 0, width: 10, height: 10 }, elements: [], detached: false, note: 'Rename this' };
+  const marked = await h.session.submit(draft('Rename this', [mark]));
+
+  assert.equal(marked.kind, 'held');
+  assert.match(marked.message, /waiting for your answer/);
+  assert.equal(asked.length, 0, 'the question is not answered with a change request');
+  assert.equal(h.api.prompts().length, 1, 'and nothing else is sent');
+  assert.equal(h.lastRun().phase, 'asking', 'the question is still the agent’s question');
+
+  // Words alone are still the answer they look like.
+  const answer = await h.session.submit(draft('Use “To read”'));
+  assert.equal(answer.kind, 'accepted');
+  assert.equal(asked.length, 1);
+  h.dispose();
+});
+
+// --- the run's own controls ------------------------------------------------
+
+// Stop, and the queue's two review actions, are rendered hidden by the markup and
+// nothing else un-hides them, so these assert `hidden` on the controls themselves
+// rather than clicking a button the person could never see.
+test('Stop is visible while a turn is in flight and hidden once it settles', async () => {
+  const h = await harness();
+  assert.equal(h.stopHidden(), true, 'nothing to stop before the first send');
+
+  await h.session.submit(draft('First change'));
+  assert.equal(h.stopHidden(), false, 'a running turn can be stopped');
+
+  h.echo('First change');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.equal(h.stopHidden(), true, 'and the settled turn cannot');
+  h.dispose();
+});
+
+test('a waiting request shows its own words, and held offers its two review actions', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  assert.equal(h.queueRow.hidden(), true, 'nothing waits yet');
+
+  await h.session.submit(draft('Rename the heading to “To read”'));
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.prompt(), 'Rename the heading to “To read”', 'the row says what is waiting');
+  assert.equal(h.queueRow.restoreHidden(), true, 'a queued request is still going to send itself');
+  assert.equal(h.queueRow.sendHidden(), true);
+
+  h.echo('First change');
+  h.emit({ type: 'agent_end', willRetry: false,
+    messages: [{ role: 'assistant', stopReason: 'error', errorMessage: 'provider exploded' }] });
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  assert.equal(h.queueRow.hidden(), false, 'a held request stays where the person can act on it');
+  assert.equal(h.queueRow.prompt(), 'Rename the heading to “To read”');
+  assert.equal(h.queueRow.restoreHidden(), false, 'held work can go back to the composer…');
+  assert.equal(h.queueRow.sendHidden(), false, '…or be sent after review');
+  assert.match(h.queueRow.status(), /did not finish cleanly/);
+  h.dispose();
+});
+
+// --- Stop and the slot's own actions ---------------------------------------
+
+test('Stop aborts the turn, waits for the settle and reports a stopped run', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  await h.session.submit(draft('Second change'));
+  h.echo('First change');
+
+  await h.page.byId('modify-stop').click();
+  await h.settle();
+  assert.equal(h.api.posts('/abort').length, 1);
+  assert.match(h.queueRow.status(), /stopped this change/);
+  assert.equal(h.lastRun().phase, 'working', 'Stop waits for the settle');
+  assert.equal(h.queueRow.sendHidden(), true, 'held, but Send waits for the turn still in flight');
+
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.equal(h.finished[0].outcome, 'stopped');
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.sendHidden(), false, 'once it settles, the held request can be sent');
+  assert.equal(h.api.prompts().length, 1);
+  h.dispose();
+});
+
+test('a held queued request can be restored to the composer or removed', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  await h.session.submit(draft('Second change'));
+  h.echo('First change');
+  // A failure holds the request that was waiting behind it, which is when its
+  // own two actions become live.
+  h.emit({ type: 'agent_end', willRetry: false,
+    messages: [{ role: 'assistant', stopReason: 'error', errorMessage: 'provider exploded' }] });
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.equal(h.queueRow.restoreHidden(), false);
+  assert.equal(h.queueRow.sendHidden(), false);
+
+  await h.queueRow.restore();
+  await h.settle();
+  assert.equal(h.restored.length, 1);
+  assert.equal(h.restored[0].text, 'Second change');
+  assert.equal(h.queueRow.hidden(), true, 'restoring clears the slot');
+  assert.deepEqual(h.admitted, [], 'restoring gives the marks back, it does not send them');
+
+  await h.session.submit(draft('Third change'));
+  await h.session.submit(draft('Fourth change'));
+  assert.equal(h.queueRow.hidden(), false, 'the next request takes the empty slot');
+  await h.queueRow.remove();
+  await h.settle();
+  assert.equal(h.queueRow.hidden(), true, 'removing clears the slot');
+  assert.equal(h.restored.length, 1, 'removing does not restore a draft');
+  assert.deepEqual(h.admitted.map(item => item.text), ['Fourth change'],
+    'a removed request gives up its marks like a sent one');
+  h.dispose();
+});
+
+test('the transcript draws the server’s Markdown and every tool step as one quiet row', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Change the heading'));
+  h.echo('Change the heading');
+  h.emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'Editing' },
+    exhibitMessageHTML: '<div><p>Editing</p></div>' });
+  assert.equal(h.swaps.length, 1);
+  assert.equal(h.swaps[0].text, '<div><p>Editing</p></div>');
+  assert.equal(h.swaps[0].swap, 'innerHTML settle:0');
+
+  h.emit({ type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'get_selection', args: {} });
+  h.emit({ type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'get_selection', args: {} });
+  h.emit({ type: 'tool_execution_end', toolCallId: 'call-1', isError: false });
+  const rows = h.page.byId('messages').children.filter(node => node.classList?.contains('modify-message-tool'));
+  assert.equal(rows.length, 1, 'a replayed tool call is one row');
+  assert.equal(rows[0].textContent, 'Reading selection');
+  assert.equal(rows[0].classList.contains('is-done'), true);
+
+  h.emit({ type: 'tool_execution_start', toolCallId: 'call-2', toolName: 'ask_user', args: {} });
+  assert.equal(h.page.byId('messages').children.length, 3, 'the question card is not a tool row');
+  h.dispose();
+});
+
+test('the agent page is offered only when the agent has no key to start with', async () => {
+  const h = await harness({ responses: { create: () => json(412, { error: 'Add an API key to use the agent.' }) } });
+  assert.equal(h.page.byId('modify-workspace').hidden, true, 'the conversation is this panel, not a second page');
+  await h.session.submit(draft('Change the heading'));
+  assert.equal(h.page.byId('modify-workspace').hidden, false, 'a missing key is set up on the agent page');
+  h.dispose();
+});
+
+test('closing the page releases the session and stops reconnecting', async () => {
+  const h = await harness();
+  await h.session.prepare();
+  await h.page.dispatchOnWindow('pagehide');
+  assert.equal(h.api.calls.filter(call => call.method === 'DELETE').length, 1);
+  h.dispose();
+});
+
+// --- watching a conversation another tab is running (Exh-xj41) -------------
+
+// attachExisting is the Activity live link: the detail page has already
+// validated the session against this owner and artifact, so all that is left is
+// a ticket. No session is created, nothing is prompted, nothing is deleted.
+test('attaching to a live conversation spends one ticket and creates nothing', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
+
+  assert.deepEqual({ ...await h.session.attachExisting('session-9') }, { kind: 'attached' });
+
+  assert.deepEqual(h.api.tickets().map(call => call.path), ['/api/agent/sessions/session-9/ticket']);
+  assert.deepEqual(h.api.creates(), [], 'a live attach never starts a session');
+  assert.equal(h.stream().path, '/api/agent/sessions/session-9/events');
+  assert.equal(h.stream().ticket, 'ticket-live');
+  assert.equal(h.lastRun().observing, true);
+  assert.equal(h.lastRun().sessionId, 'session-9');
+
+  // The retained backlog is the transcript: replaying it is how this tab shows
+  // a run that began before it arrived.
+  h.echo('An earlier request', 5);
+  h.emit({ type: 'agent_start' });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'working', 'a replayed start says the run is still going');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  const bubbles = h.messages().filter(node => node.classList?.contains('modify-message-user'));
+  assert.equal(bubbles.length, 1);
+  assert.equal(bubbles[0].textContent, 'An earlier request');
+  assert.equal(h.lastRun().phase, 'idle');
+
+  // Read-only: no prompt, no queue, no Stop.
+  const refused = await h.session.submit(draft('Change it'));
+  assert.equal(refused.kind, 'rejected');
+  assert.equal(h.api.prompts().length, 0);
+  assert.equal(h.queueRow.hidden(), true, 'a watched run has no queue of its own');
+  assert.equal(h.stopHidden(), true, 'Stop belongs to whoever is running the turn');
+
+  h.dispose();
+  assert.deepEqual(h.api.deletes(), [], 'leaving a watched run never closes it');
+});
+
+test('attaching to a conversation that has gone reports it as missing', async () => {
+  const h = await harness({ responses: { ticket: () => json(404, { error: 'session not found' }) } });
+
+  assert.deepEqual({ ...await h.session.attachExisting('expired') }, { kind: 'missing' });
+  assert.equal(h.streams.sources.length, 0, 'nothing to watch means no stream');
+  assert.deepEqual(h.api.deletes(), []);
+  h.dispose();
+});
+
+test('a ticket the server refuses leaves the page as it was', async () => {
+  const h = await harness({ responses: { ticket: () => json(503, { error: 'agent support is not enabled' }) } });
+
+  const result = await h.session.attachExisting('session-9');
+
+  assert.equal(result.kind, 'rejected');
+  assert.equal(h.streams.sources.length, 0);
+  assert.equal(h.lastRun().sessionId, null);
+  h.dispose();
+});
+
+test('a page already in a conversation does not attach to another', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+
+  const refused = await h.session.attachExisting('session-9');
+
+  assert.equal(refused.kind, 'rejected');
+  assert.deepEqual(h.api.tickets(), [], 'the refusal came before any request');
+  h.dispose();
+});
+
+test('a watched stream that stops coming back ends the observation and keeps the conversation', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
+  await h.session.attachExisting('session-9');
+
+  // Every reconnect after the first failure: the session is gone.
+  h.api.set('ticket', () => json(404, { error: 'gone' }));
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+
+  assert.deepEqual(h.observerEnds, ['session-9'], 'the shell is told once, with the id it can read');
+  assert.equal(h.savedButton().hidden, false, 'and offered the kept conversation');
+  assert.equal(h.lastRun().observing, false);
+  assert.equal(h.lastRun().sessionId, null);
+  assert.deepEqual(h.api.deletes(), [], 'a watched session is never deleted here');
+  assert.equal(h.externalChanges.length, 1, 'fallback checks for a version change in the events we missed');
+  h.dispose();
+});
+
+test('a reconnect keeps watching the same run instead of taking it over', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
+  await h.session.attachExisting('session-9');
+
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+
+  assert.equal(h.streams.sources.length, 2, 'a fresh ticket reconnects the stream');
+  h.echo('A replay after the gap', 9);
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.equal(h.lastRun().observing, true, 'a gap does not make this page the owner');
+  assert.equal(h.api.prompts().length, 0);
+  h.dispose();
+});
+
+// The retained backlog is the whole of what a watching tab shows, so a reconnect
+// replays every turn it already drew. The transcript is rebuilt from that replay
+// rather than added to — otherwise every bubble and every notice appears twice
+// (Exh-xj41).
+const watchedReply = {
+  type: 'message_update',
+  assistantMessageEvent: { type: 'text_delta', delta: 'Editing' },
+  exhibitMessageHTML: '<div><p>Editing</p></div>'
+};
+
+test('a watching page attaches after the server’s prefix and resumes after its cursor (Exh-j8wc)', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live', stream_id: 'stream-9',
+    transcript_since: 4, transcript_html: '<div class="msg user">Settled earlier</div>' }));
+  await h.session.attachExisting('session-9');
+
+  assert.equal(h.api.tickets()[0].query, '', 'the first ticket asks for the baseline');
+  const query = () => new URLSearchParams(h.stream().query);
+  assert.equal(query().get('since'), '4', 'the stream resumes after the prefix');
+  assert.equal(query().get('stream_id'), 'stream-9');
+  assert.equal(query().get('attach'), '1', 'the installed prefix may still be replaced');
+  assert.equal(h.swaps.at(-1)?.text, '<div class="msg user">Settled earlier</div>');
+
+  h.stream().deliver({ type: 'message_end',
+    message: { role: 'user', content: [{ type: 'text', text: 'An earlier request' }], timestamp: 9 } }, { id: 5 });
+  h.stream().deliver(watchedReply, { id: 6 });
+  h.stream().deliver({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated' }, { id: 7 });
+  await h.settle();
+
+  const of = kind => h.page.byId('messages').children.filter(node => node.classList?.contains('modify-message-' + kind));
+  const notices = () => of('notice').map(node => node.textContent);
+  assert.equal(of('user').length, 1);
+  assert.equal(of('assistant').length, 1);
+  assert.deepEqual(notices(), [
+    'Watching a conversation another tab is running. You can answer Exhibit’s questions here.',
+    'Saved a change to the artifact.'
+  ]);
+
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  const ticket = new URLSearchParams(h.api.tickets().at(-1).query);
+  assert.equal(ticket.get('since'), '7', 'the reconnect ticket names the cursor, so no baseline is sent');
+  assert.equal(query().get('since'), '7');
+  assert.equal(query().get('attach'), null, 'an applied event confirmed the prefix');
+
+  // Anything at or before the cursor is not drawn again.
+  h.stream().deliver({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated' }, { id: 7 });
+  h.stream().deliver({ type: 'exhibit_widget_saved', artifactId: 'art-1' }, { id: 8 });
+  await h.settle();
+  assert.equal(of('user').length, 1, 'the prompt is still one bubble');
+  assert.equal(of('assistant').length, 1, 'and the reply is one reply');
+  assert.equal(notices().filter(text => text === 'Saved a change to the artifact.').length, 1,
+    'a record at the cursor is not a second copy');
+  assert.ok(notices().includes('Saved the card widget.'), 'what came after the cursor is applied');
+  h.dispose();
+});
+
+test('a stale prefix is replaced by the stream’s attachment, keeping what the page added', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live', stream_id: 'stream-9',
+    transcript_since: 4, transcript_html: '<div>old</div>' }));
+  await h.session.attachExisting('session-9');
+  const installed = h.swaps.length;
+  h.stream().deliver(JSON.stringify('<div>settled</div>'), { id: 12, type: 'exhibit_attachment' });
+  await h.settle();
+  assert.equal(h.swaps.length, installed + 1);
+  assert.equal(h.swaps.at(-1).text, '<div>settled</div>');
+  assert.equal(h.swaps.at(-1).swap, 'afterbegin settle:0');
+  // Once replaced the prefix is spoken for: a second attachment is ignored.
+  h.stream().deliver(JSON.stringify('<div>again</div>'), { id: 13, type: 'exhibit_attachment' });
+  await h.settle();
+  assert.equal(h.swaps.length, installed + 1);
+  h.dispose();
+});
+
+test('a retention gap drops the partial block and no longer vouches for the run', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Make the header blue'));
+  await h.settle();
+  h.echo('Make the header blue');
+  h.emit(watchedReply);
+  await h.settle();
+  const of = kind => h.page.byId('messages').children.filter(node => node.classList?.contains('modify-message-' + kind));
+  assert.equal(of('assistant').length, 1);
+  h.stream().deliver({ type: 'exhibit_stream_gap' }, { id: 20 });
+  await h.settle();
+  assert.equal(of('assistant').length, 0, 'the partial reply goes; the suffix may repeat it whole');
+  assert.ok(of('notice').some(node => node.textContent === 'Some earlier live updates are no longer available.'));
+  h.stream().deliver({ type: 'agent_settled' }, { id: 21 });
+  await h.settle();
+  assert.equal(h.finished.length, 1, 'the run still settles');
+  assert.equal(h.finished[0].complete, false, 'but it is not attributed for Undo');
+  h.dispose();
+});
+
+test('the agent’s question is answerable while watching, through the question endpoint', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
+  await h.session.attachExisting('session-9');
+
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
+  await h.settle();
+
+  assert.equal(h.lastRun().phase, 'asking', 'the panel says an answer is needed');
+  assert.equal(h.lastRun().observing, true);
+  assert.equal(h.ready.length, 1, 'and the question is mounted and focused like any other');
+
+  const asked = [];
+  h.page.document.addEventListener('exhibit:question-message', event => {
+    asked.push(event.detail);
+    event.detail.response = Promise.resolve(true);
+  });
+  const answer = await h.session.submit(draft('Use the second option'));
+
+  assert.equal(answer.kind, 'accepted');
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].sessionId, 'session-9');
+  assert.equal(asked[0].requestId, 'q1');
+  assert.equal(h.api.prompts().length, 0, 'an answer to a question is not a prompt');
+
+  // A change request is still not this page's to send.
+  const mark = { id: 'm1', number: 1, generation: 1, versionSeq: 7, gesture: 'arrow',
+    rect: { x: 0, y: 0, width: 10, height: 10 }, elements: [], detached: false, note: '' };
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q2', pending: true });
+  await h.settle();
+  const refused = await h.session.submit(draft('Rename it', [mark]));
+  assert.equal(refused.kind, 'rejected');
+  assert.equal(asked.length, 1);
+  h.dispose();
+});
+
+test('an observed save refreshes the notices at once and the frame at the settle', async () => {
+  const h = await harness();
+  const saved = [];
+  const requested = [];
+  h.page.document.body.addEventListener('exhibit:artifact-saved', event => saved.push(event.detail));
+  h.page.document.body.addEventListener('exhibit:connection-requested', event => requested.push(event.detail));
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
+  await h.session.attachExisting('session-9');
+
+  h.emit({ type: 'agent_start' });
+  h.emit({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated' });
+  h.emit({ type: 'exhibit_connection_requested', artifactId: 'art-1', provider: 'basic' });
+
+  // Spread, because these objects were built in the page's realm.
+  assert.deepEqual(saved.map(detail => ({ ...detail })), [{ artifactId: 'art-1' }],
+    'the notices are scoped to this artifact');
+  assert.deepEqual(requested.map(detail => ({ ...detail })), [{ artifactId: 'art-1' }]);
+  assert.deepEqual(h.externalChanges, [], 'a save mid-turn does not reload the frame under the run');
+
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  assert.equal(h.externalChanges.length, 1, 'the saved change is caught up at the settle');
+  assert.deepEqual(h.finished, [], 'an observed save is not a turn this page sent');
+  h.dispose();
+});
+
+test('View saved conversation stops watching and names the session once', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
+  await h.session.attachExisting('session-9');
+
+  await h.savedButton().click();
+  await h.settle();
+
+  assert.deepEqual(h.observerEnds, ['session-9']);
+  assert.equal(h.stream().closed, true, 'the watcher lets go of the stream');
+  assert.equal(h.savedButton().hidden, true);
+  assert.deepEqual(h.api.deletes(), []);
+  h.dispose();
+});
+
+test('View saved conversation still reaches the shell after the stream already ended', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
+  await h.session.attachExisting('session-9');
+  h.api.set('ticket', () => json(404, { error: 'gone' }));
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.deepEqual(h.observerEnds, ['session-9'], 'the end was reported once');
+
+  // The button is the person's own instruction to read what was kept, so it is
+  // a fresh answer to the shell even though the end was already announced.
+  await h.savedButton().click();
+  await h.settle();
+
+  assert.deepEqual(h.observerEnds, ['session-9', 'session-9']);
+  assert.deepEqual(h.api.deletes(), []);
+  h.dispose();
+});
+
+// --- continuing a kept conversation (Exh-xj41) -----------------------------
+
+test('continuing creates the resumed session, seeds History’s transcript and sends no prompt', async () => {
+  const h = await harness();
+  const changes = [];
+  h.page.document.addEventListener('exhibit:agent-session-changed', event => changes.push(event.detail));
+  h.api.set('create', () => json(201, { id: 'session-2', artifact_id: 'art-1', sse_ticket: 'ticket-2' }));
+
+  const result = await h.session.resume({
+    conversationId: 'session-1',
+    historyMessages: historyBox(['Earlier words', 'An earlier reply'])
+  });
+
+  assert.equal(result.kind, 'continued');
+  assert.deepEqual(JSON.parse(h.api.creates()[0].body),
+    { artifact_id: 'art-1', resume_session_id: 'session-1' });
+  assert.deepEqual(h.api.prompts(), [], 'continuing sends no prompt');
+  assert.deepEqual(h.api.restores(), [], 'and no restore when there is no version to go back to');
+  assert.deepEqual(h.messages().map(node => node.textContent), ['Earlier words', 'An earlier reply']);
+  assert.equal(h.stream().path, '/api/agent/sessions/session-2/events');
+  assert.deepEqual(changes.map(detail => ({ ...detail })),
+    [{ sessionId: 'session-2', previousSessionId: null }]);
+  assert.equal(h.lastRun().observing, false, 'a continued conversation is this page’s to write');
+
+  const sent = await h.session.submit(draft('The next change'));
+  assert.equal(sent.kind, 'accepted');
+  assert.deepEqual(h.api.prompts().map(call => call.path), ['/api/agent/sessions/session-2/prompt']);
+  h.dispose();
+});
+
+// History's "Continue this conversation" sends rollbackTo: 0, which means no
+// version to go back to; a restore of version 0 was posted once (Exh-xj41).
+test('continuing without a rollback never restores, even when History says 0', async () => {
+  const h = await harness();
+  h.api.set('create', () => json(201, { id: 'session-2', artifact_id: 'art-1', sse_ticket: 'ticket-2' }));
+  const result = await h.session.resume({
+    conversationId: 'session-1', rollbackTo: 0, expectedHead: 3,
+    historyMessages: historyBox(['Earlier words'])
+  });
+  assert.equal(result.kind, 'continued');
+  assert.deepEqual(h.api.restores(), [], 'no restore');
+  h.dispose();
+});
+
+test('a conversation another tab is already running opens as an observer', async () => {
+  const h = await harness({ responses: { create: () => json(200, { id: 'session-1', sse_ticket: 'ticket-1' }) } });
+
+  const result = await h.session.resume({ conversationId: 'session-1' });
+
+  assert.equal(result.kind, 'observing');
+  assert.match(result.message, /running in another tab/);
+  assert.equal(h.lastRun().observing, true);
+  assert.equal(h.lastRun().sessionId, 'session-1');
+  assert.deepEqual(h.api.prompts(), []);
+  h.dispose();
+});
+
+// One conversation in place of another (Exh-xj41). The page used to close its own
+// chat when it moved on, and the page's own session is still its to close: a
+// session left behind would sit until the idle reaper took it. What the page was
+// only watching belongs to whoever is running it, and the candidate being
+// continued may already be another tab's — neither is ever deleted.
+test('continuing another conversation closes the session this page owned', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  h.echo('First change');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  h.api.set('create', () => json(201, { id: 'session-2', sse_ticket: 'ticket-2' }));
+
+  const result = await h.session.resume({
+    conversationId: 'kept-1', historyMessages: historyBox(['Earlier words'])
+  });
+
+  assert.equal(result.kind, 'continued');
+  assert.deepEqual(h.api.deletes().map(call => call.path), ['/api/agent/sessions/session-1'],
+    'the page’s own finished conversation is closed as the page moves on');
+  assert.equal(h.lastRun().sessionId, 'session-2');
+  h.dispose();
+});
+
+test('watching another conversation closes the session this page owned, not the watched one', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  h.echo('First change');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  h.api.set('create', () => json(200, { id: 'someone-else', sse_ticket: 'ticket-2' }));
+
+  const result = await h.session.resume({ conversationId: 'kept-1' });
+
+  assert.equal(result.kind, 'observing');
+  assert.deepEqual(h.api.deletes().map(call => call.path), ['/api/agent/sessions/session-1']);
+  h.dispose();
+});
+
+test('continuing from a watched conversation never deletes what it was watching', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
+  await h.session.attachExisting('session-9');
+  h.api.set('create', () => json(201, { id: 'session-2', sse_ticket: 'ticket-2' }));
+
+  const result = await h.session.resume({
+    conversationId: 'kept-1', historyMessages: historyBox(['Earlier words'])
+  });
+
+  assert.equal(result.kind, 'continued');
+  assert.deepEqual(h.api.deletes(), [], 'a watched session is somebody else’s to close');
+  h.dispose();
+});
+
+// A startup this page began for a conversation nobody sent into is not needed
+// once another conversation is in place.
+test('adopting another conversation discards a startup nobody sent into', async () => {
+  const h = await harness();
+  await h.session.prepare();
+  h.api.set('create', () => json(201, { id: 'session-2', sse_ticket: 'ticket-2' }));
+
+  const result = await h.session.resume({
+    conversationId: 'kept-1', historyMessages: historyBox(['Earlier words'])
+  });
+
+  assert.equal(result.kind, 'continued');
+  assert.deepEqual(h.api.deletes().map(call => call.path), ['/api/agent/sessions/session-1'],
+    'the unused startup is closed rather than left for the idle reaper');
+  h.dispose();
+});
+
+// The conversation already on this page can still go back a version: the
+// restore is about the artifact, not about which conversation is open.
+test('a rollback inside the current conversation restores without a new session', async () => {
+  const h = await harness();
+  h.api.set('restore', () => json(200, {}));
+  await h.session.submit(draft('Change the heading'));
+  h.echo('Change the heading');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  const result = await h.session.resume({ conversationId: 'session-1', rollbackTo: 6, expectedHead: 7 });
+
+  assert.equal(result.kind, 'continued');
+  assert.deepEqual(h.api.restores().map(call => call.path), ['/api/artifacts/art-1/versions/6/restore']);
+  assert.equal(h.api.creates().length, 1, 'the session it already has is the one it continues');
+  assert.equal(h.externalChanges.length, 1);
+  h.dispose();
+});
+
+// A restore under somebody else's live run would fight the tab that is writing.
+test('a rollback onto a conversation another tab is running is refused', async () => {
+  const h = await harness({ responses: { create: () => json(200, { id: 'session-1', sse_ticket: 'ticket-1' }) } });
+
+  const result = await h.session.resume({ conversationId: 'session-1', rollbackTo: 4, expectedHead: 7 });
+
+  assert.equal(result.kind, 'rejected');
+  assert.match(result.message, /still running|Stop it there/);
+  assert.deepEqual(h.api.restores(), []);
+  assert.equal(h.streams.sources.length, 0, 'and the page stays where it was');
+  h.dispose();
+});
+
+// A handed-off live session is writable only once its stream proves the turn
+// settled: until then the tab that started it is the one driving.
+test('a watched session becomes this page’s only after it settles', async () => {
+  const h = await harness({ responses: { create: () => json(200, { id: 'session-1', sse_ticket: 'ticket-1' }) } });
+  await h.session.resume({ conversationId: 'session-1' });
+  assert.equal(h.lastRun().observing, true);
+
+  const early = await h.session.resume({ conversationId: 'session-1' });
+  assert.equal(early.kind, 'rejected');
+  assert.match(early.message, /still running/);
+
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  const settled = await h.session.resume({ conversationId: 'session-1' });
+  assert.equal(settled.kind, 'continued');
+  assert.equal(h.lastRun().observing, false);
+  const sent = await h.session.submit(draft('Next change'));
+  assert.equal(sent.kind, 'accepted');
+  assert.equal(h.api.prompts().length, 1);
+  // The stream it was watching is now its own: the next turn's events land.
+  h.echo('Next change', 2);
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.equal(h.finished.length, 1, 'the turn it sent settles on the stream it already had');
+  h.dispose();
+});
+
+test('a rollback starts the candidate first, then restores the chosen version', async () => {
+  const h = await harness({ responses: { create: () => json(201, { id: 'session-2', sse_ticket: 'ticket-2' }) } });
+
+  const result = await h.session.resume({
+    conversationId: 'session-1', rollbackTo: 7, expectedHead: 7,
+    historyMessages: historyBox(['Words from before'])
+  });
+
+  assert.equal(result.kind, 'continued');
+  const order = h.api.calls.map(call => call.method + ' ' + call.path);
+  assert.deepEqual(order, [
+    'POST /api/agent/sessions',
+    'GET /api/artifacts/art-1',
+    'POST /api/artifacts/art-1/versions/7/restore'
+  ], 'the candidate exists before the artifact changes, so a failed startup cannot strand it');
+  assert.equal(h.externalChanges.length, 1, 'the restored body is caught up by the outcome service');
+  assert.deepEqual(h.messages().map(node => node.textContent), ['Words from before']);
+  assert.deepEqual(h.api.prompts(), []);
+  h.dispose();
+});
+
+// The head the person was looking at when they chose is the expectation; a head
+// that moved since is a different artifact, and choosing again is the answer.
+test('a head that moved since the choice is stale, and nothing is restored', async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: 'session-2', sse_ticket: 'ticket-2' }),
+      artifact: () => json(200, { version_seq: 9 })
+    }
+  });
+
+  const result = await h.session.resume({ conversationId: 'session-1', rollbackTo: 5, expectedHead: 7 });
+
+  assert.equal(result.kind, 'stale');
+  assert.match(result.message, /changed since you chose/);
+  // The choice is re-read in place, so the words say to choose again rather than
+  // sending the person back to a panel they never left (Exh-xj41).
+  assert.match(result.message, /Choose again/);
+  assert.deepEqual(h.api.restores(), []);
+  assert.equal(h.streams.sources.length, 0, 'the page stays on History');
+  assert.deepEqual(h.api.deletes(), [], 'the resumable candidate another tab may hold is never deleted');
+  h.dispose();
+});
+
+test('a version that is already current makes the choice a no-op instead of a failure', async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: 'session-2', sse_ticket: 'ticket-2' }),
+      restore: () => json(409, { code: 'already_current' })
+    }
+  });
+
+  const result = await h.session.resume({ conversationId: 'session-1', rollbackTo: 7, expectedHead: 7 });
+
+  assert.equal(result.kind, 'continued');
+  assert.equal(h.externalChanges.length, 1);
+  h.dispose();
+});
+
+test('a refused restore keeps the conversation where it was', async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: 'session-2', sse_ticket: 'ticket-2' }),
+      restore: () => json(409, { code: 'head_changed' })
+    }
+  });
+
+  const result = await h.session.resume({ conversationId: 'session-1', rollbackTo: 5, expectedHead: 7 });
+
+  assert.equal(result.kind, 'rejected');
+  assert.match(result.message, /Could not restore v5/);
+  assert.equal(h.streams.sources.length, 0);
+  assert.equal(h.lastRun().sessionId, null);
+  h.dispose();
+});
+
+test('a restore whose answer was lost is reported as uncertain and never retried', async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: 'session-2', sse_ticket: 'ticket-2' }),
+      restore: () => { throw new Error('network down'); }
+    }
+  });
+
+  const result = await h.session.resume({ conversationId: 'session-1', rollbackTo: 5, expectedHead: 7 });
+
+  assert.equal(result.kind, 'uncertain');
+  assert.match(result.message, /may not have finished/);
+  assert.equal(h.api.restores().length, 1, 'an unknown restore is never repeated automatically');
+  // The head may have moved even though the answer did not come back, so the
+  // frame is caught up from what the server actually has (Exh-xj41).
+  assert.equal(h.externalChanges.length, 1, 'an uncertain restore still refreshes the frame');
+  h.dispose();
+});
+
+test('a start whose answer was lost is uncertain rather than a new conversation', async () => {
+  const h = await harness({ responses: { create: () => { throw new Error('offline'); } } });
+
+  const result = await h.session.resume({ conversationId: 'session-1' });
+
+  assert.equal(result.kind, 'uncertain');
+  assert.equal(h.streams.sources.length, 0);
+  h.dispose();
+});
+
+test('switching waits for everything this page has in flight', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  const running = await h.session.resume({ conversationId: 'session-1' });
+  assert.equal(running.kind, 'rejected');
+  assert.match(running.message, /Finish or stop/);
+
+  await h.session.submit(draft('Second change'));
+  const queued = await h.session.resume({ conversationId: 'session-1' });
+  assert.equal(queued.kind, 'rejected');
+  assert.match(queued.message, /Remove or restore/);
+
+  h.dispose();
+
+  // An observed run can be waiting on an answer with nothing of this page's in
+  // flight, and that is still not a moment to switch.
+  const asking = await harness();
+  asking.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
+  await asking.session.attachExisting('session-1');
+  asking.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  asking.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
+  await asking.settle();
+  const answered = await asking.session.resume({ conversationId: 'session-1' });
+  assert.equal(answered.kind, 'rejected');
+  assert.match(answered.message, /question/);
+  asking.dispose();
+});
+
+test('one switch at a time, and a late result does not take over a page that is leaving', async () => {
+  const h = await harness();
+  let release = () => {};
+  h.api.set('create', () => new Promise(resolve => { release = resolve; }));
+
+  const pending = h.session.resume({ conversationId: 'session-1' });
+  const second = await h.session.resume({ conversationId: 'session-1' });
+  assert.equal(second.kind, 'rejected');
+  assert.match(second.message, /already in progress/);
+
+  await h.page.dispatchOnWindow('pagehide');
+  release(json(201, { id: 'session-2', sse_ticket: 'ticket-2' }));
+  const late = await pending;
+
+  assert.equal(late.kind, 'rejected');
+  assert.equal(h.streams.sources.length, 0, 'a conversation started after the page left is not adopted');
+  h.dispose();
+});
+
+// --- the marks' rasters travel with the request (Exh-xj41) ------------------
+
+function markedDraft(images) {
+  const marks = images.map((image, index) => ({
+    id: 'm' + (index + 1), number: index + 1, generation: 1, versionSeq: 7, gesture: 'arrow',
+    rect: { x: 0, y: 0, width: 10, height: 10 }, elements: [], detached: false, note: '',
+    image
+  }));
+  return draft('Rename the heading', marks);
+}
+
+test('a mark’s raster travels beside the words, in the API’s image shape', async () => {
+  const h = await harness();
+  const data = imageData(3000);
+
+  const result = await h.session.submit(markedDraft([{ data, mimeType: 'image/png' }]));
+
+  assert.equal(result.kind, 'accepted');
+  assert.deepEqual(h.api.promptBodies()[0].images, [{ data, mime_type: 'image/png' }]);
+  h.dispose();
+});
+
+test('a raster over the size caps is dropped and the request still goes', async () => {
+  const h = await harness();
+  const oversize = imageData(5 * MIB + 1);   // one byte over the per-image cap
+  const wrongType = { data: imageData(300), mimeType: 'image/jpeg' };
+
+  await h.session.submit(markedDraft([{ data: oversize, mimeType: 'image/png' }, wrongType]));
+
+  assert.deepEqual(h.api.promptBodies()[0].images, [],
+    'an image the API would refuse is left out rather than failing the whole request');
+  h.dispose();
+});
+
+test('at most eight rasters travel, and no more than sixteen mebibytes of them', async () => {
+  const h = await harness();
+  // Three images just under the per-image cap plus one that fills the rest of
+  // the 16 MiB budget to a byte under it: a fourth byte could not fit.
+  const almostFive = 5 * MIB - 2;
+  const theRest = 1048581;
+
+  await h.session.submit(markedDraft([
+    { data: imageData(almostFive), mimeType: 'image/png' },
+    { data: imageData(almostFive), mimeType: 'image/png' },
+    { data: imageData(almostFive), mimeType: 'image/png' },
+    { data: imageData(theRest), mimeType: 'image/png' },
+    { data: imageData(3), mimeType: 'image/png' }
+  ]));
+  assert.equal(h.api.promptBodies()[0].images.length, 4,
+    'the fifth would take the request past the total, so it is left out');
+  h.dispose();
+
+  const many = await harness();
+  await many.session.submit(markedDraft(
+    Array.from({ length: 9 }, () => ({ data: imageData(300), mimeType: 'image/png' }))));
+  assert.equal(many.api.promptBodies()[0].images.length, 8);
+  many.dispose();
+});
+
+test('a request with no rasters sends an empty image list', async () => {
+  const h = await harness();
+
+  await h.session.submit(draft('Make the headings match'));
+
+  assert.deepEqual(h.api.promptBodies()[0].images, []);
+  h.dispose();
+});
+
+test('a watched echo shows the person’s words without the notes the model was given', async () => {
+  const { withoutHostNotes } = await import('./modify-conversation.js');
+  const resume = '(This conversation is being continued. The artifact may have changed since you last read it. Use the freshly prepared get_artifact tool result for this prompt; if none is available, call get_artifact before changing anything.)';
+  const notice = '(The user selected 2 elements in the artifact preview — read them with get_selection. The marks are numbered, so make small targeted edits.)';
+  const earlierNotice = '(The user selected 2 elements in the artifact preview — read them with get_selection.)';
+  const trimmed = '(Some marked context was trimmed to fit this request.)';
+
+  assert.equal(withoutHostNotes('Make it blue\n\n' + resume), 'Make it blue');
+  assert.equal(withoutHostNotes('Make it blue\n\n' + notice + '\n\n' + resume), 'Make it blue');
+  assert.equal(withoutHostNotes('Make it blue\n\n' + earlierNotice), 'Make it blue',
+    'a conversation kept before the notice gained its second sentence reads the same');
+  // The page’s own note sits in the message the person sent, ahead of the
+  // server’s notice, and both come off.
+  assert.equal(withoutHostNotes('Make it blue\n\n' + trimmed + '\n\n' + notice), 'Make it blue');
+  assert.equal(withoutHostNotes('Make it blue\n\n' + trimmed), 'Make it blue');
+  assert.equal(withoutHostNotes('Keep (this) as it is'), 'Keep (this) as it is');
+});
+
+// What the person sees is the request this page really sends, less the notes:
+// built here rather than by hand, so a change to how the message is joined is
+// caught (review round 2: a single newline left the trimmed note in place).
+test('a trimmed request reads back as the person’s words alone', async () => {
+  const { withoutHostNotes } = await import('./modify-conversation.js');
+  const h = await harness();
+  const big = 'x'.repeat(1990);
+  const marks = Array.from({ length: 8 }, (_, i) => ({
+    id: 'm' + i, number: i + 1, generation: 1, versionSeq: 7, gesture: 'circle',
+    rect: { x: 0, y: 0, width: 10, height: 10 },
+    elements: Array.from({ length: 4 }, (_, j) => ({ selector: '#e' + i + j, tag: 'div', id: 'e' + i + j, classes: [],
+      text: big.slice(0, 190), outerHTML: '<div>' + big + '</div>', rect: { x: 0, y: 0, width: 10, height: 10 },
+      coverage: 0.5, detached: false })),
+    note: ''
+  }));
+  await h.session.submit(draft('Tidy these up', marks));
+  const sent = h.api.promptBodies()[0].message;
+  assert.match(sent, /trimmed/, 'the budget was exceeded, so the note is there for the model');
+  const notice = '(The user selected 8 elements in the artifact preview — read them with get_selection. The marks are numbered, so make small targeted edits.)';
+  assert.equal(withoutHostNotes(sent + '\n\n' + notice), 'Tidy these up');
+  h.dispose();
+});
+
+// --- main's agent-panel fixes, carried into Modify (merge of origin/main) -----
+
+test('an API connector approval is the asking phase, and the reply box cannot approve it', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Connect my calendar'));
+  h.echo('Connect my calendar');
+  h.questionCards.set('agent-interaction-c1', { querySelector: selector => selector === 'form' ? {} : null });
+  h.emit({ type: 'exhibit_interaction', kind: 'api-connector', blocking: true, requestId: 'c1', pending: true });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'asking');
+  assert.equal(h.ready.at(-1).focusTarget, '#agent-interaction-c1', 'a card with no legend is focused whole');
+
+  const asked = [];
+  h.page.document.addEventListener('exhibit:question-message', event => asked.push(event.detail));
+  const reply = await h.session.submit(draft('yes, approve it'));
+  assert.equal(reply.kind, 'rejected', 'free text is never an approval');
+  assert.equal(asked.length, 0);
+
+  await h.page.document.dispatchEvent({ type: 'exhibit:interaction-resolved',
+    detail: { sessionId: 'session-1', requestId: 'c1' } });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'working');
+  h.dispose();
+});
+
+test('a sent conversation is recorded in the address, and a reload leaves it running (Exh-f6ok)', async () => {
+  const h = await harness();
+  h.page.window.location.href = 'https://app.test/artifacts/art-1?modify=1';
+  await h.session.submit(draft('Change the heading'));
+  await h.settle();
+  const url = new URL(h.page.window.location.href);
+  assert.equal(url.searchParams.get('saved_session'), 'session-1');
+
+  await h.page.dispatchOnWindow('pagehide', { persisted: false });
+  assert.equal(h.api.deletes().length, 0, 'a reload must not close the turn it is about to reattach to');
+  h.dispose();
+});
+
+test('a reloaded page watches its running turn, then takes the conversation back', async () => {
+  const h = await harness();
+  h.page.window.location.href = 'https://app.test/artifacts/art-1?saved_session=session-7';
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-r', stream_id: 'stream-7', transcript_since: 3,
+    transcript_html: '<div class="msg user">Change the heading</div>', running: true, stream_sequence: 4 }));
+  assert.equal((await h.session.attachExisting('session-7', { reloaded: true })).kind, 'attached');
+  const notices = () => h.messages().filter(node => node.classList?.contains('modify-message-notice')).map(node => node.textContent);
+  assert.deepEqual(notices(), ['Reconnected to your conversation.']);
+  assert.equal(h.lastRun().observing, true);
+
+  h.stream().deliver({ type: 'agent_start' }, { id: 4 });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'working', 'the turn it left is still running');
+  const early = await h.session.submit(draft('Another change'));
+  assert.equal(early.kind, 'rejected', 'nothing is sent into a turn this page did not start');
+
+  h.stream().deliver({ type: 'agent_settled' }, { id: 5 });
+  await h.settle();
+  assert.equal(h.lastRun().observing, false, 'once it settles the conversation is this page’s again');
+  const next = await h.session.submit(draft('Another change'));
+  assert.equal(next.kind, 'accepted');
+  assert.deepEqual(h.api.prompts().map(call => call.path), ['/api/agent/sessions/session-7/prompt']);
+  assert.deepEqual(h.api.creates(), [], 'and no second session is started');
+  h.dispose();
+});
+
+test('the back-forward cache keeps the session and resumes after the cursor (Exh-yxlw)', async () => {
+  const h = await harness();
+  h.api.set('create', () => json(201, { id: 'session-1', sse_ticket: 'ticket-1', stream_id: 'stream-1' }));
+  await h.session.submit(draft('Change the heading'));
+  h.stream().deliver({ type: 'agent_start' }, { id: 2 });
+  await h.settle();
+  const first = h.stream();
+
+  await h.page.dispatchOnWindow('pagehide', { persisted: true });
+  assert.equal(first.closed, true, 'the stream closes while the page is cached');
+  assert.equal(h.api.deletes().length, 0, 'the session is kept');
+
+  await h.page.dispatchOnWindow('pageshow', { persisted: true });
+  await h.ticks.advance(1000);
+  await h.settle();
+  const ticket = new URLSearchParams(h.api.tickets().at(-1).query);
+  assert.equal(ticket.get('since'), '2');
+  assert.equal(ticket.get('stream_id'), 'stream-1');
+  assert.notEqual(h.stream(), first, 'and a new stream picks up where it left off');
+  assert.ok(!h.messages().some(node => /Lost the connection/.test(node.textContent || '')),
+    'a page coming back from the cache did not lose anything');
+  h.dispose();
+});
+
+test('a composition-ending Enter in the reply never sends (Exh-k6c2)', async () => {
+  const h = await harness();
+  h.reply.input.value = 'こんにちは';
+  let prevented = 0;
+  await h.reply.input.dispatchEvent({ type: 'keydown', key: 'Enter', isComposing: false, keyCode: 229,
+    preventDefault: () => { prevented++; } });
+  await h.settle();
+  assert.equal(prevented, 0, 'the key belongs to the input method');
+  assert.equal(h.api.prompts().length, 0);
+  await h.reply.input.dispatchEvent({ type: 'keydown', key: 'Enter', keyCode: 13, preventDefault: () => { prevented++; } });
+  await h.settle();
+  assert.equal(prevented, 1, 'a plain Enter still sends');
+  h.dispose();
+});
+
+test('a reloaded page whose replay was trimmed takes an idle conversation back on its first send', async () => {
+  // Once retention has trimmed the backlog the attachment is the settled
+  // transcript and nothing replays after it: no settle ever arrives.
+  const h = await harness();
+  h.page.window.location.href = 'https://app.test/artifacts/art-1?saved_session=session-7';
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-r', stream_id: 'stream-7', transcript_since: 40,
+    transcript_html: '<div class="msg user">Earlier</div>', running: false, stream_sequence: 40 }));
+  await h.session.attachExisting('session-7', { reloaded: true });
+  await h.settle();
+  assert.equal(h.lastRun().observing, true);
+
+  const sent = await h.session.submit(draft('Another change'));
+  assert.equal(sent.kind, 'accepted');
+  assert.deepEqual(h.api.prompts().map(call => call.path), ['/api/agent/sessions/session-7/prompt']);
+  assert.deepEqual(h.api.creates(), []);
+  assert.equal(h.lastRun().observing, false);
+  h.dispose();
+});
+
+test('a watched conversation from another tab is never taken over by a send', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live', stream_id: 's9', transcript_since: 0 }));
+  await h.session.attachExisting('session-9');
+  const sent = await h.session.submit(draft('Another change'));
+  assert.equal(sent.kind, 'rejected');
+  assert.equal(h.api.prompts().length, 0);
+  h.dispose();
+});
+
+test('a reloaded page never sends into the turn it left running, before or after a gap', async () => {
+  // The server says the turn is running; the replay has not arrived yet.
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-r', stream_id: 'stream-7', transcript_since: 40,
+    transcript_html: '', running: true, stream_sequence: 40 }));
+  await h.session.attachExisting('session-7', { reloaded: true });
+  assert.equal(h.lastRun().phase, 'working', 'the running turn shows at once');
+  const early = await h.session.submit(draft('Another change'));
+  assert.equal(early.kind, 'rejected');
+  assert.equal(h.api.prompts().length, 0, 'nothing is steered into the running turn');
+  h.stream().deliver({ type: 'agent_settled' }, { id: 41 });
+  await h.settle();
+  assert.equal((await h.session.submit(draft('Another change'))).kind, 'accepted');
+  h.dispose();
+
+  // Idle at attach, but retention then drops events: a turn may have started.
+  const g = await harness();
+  g.api.set('ticket', () => json(201, { sse_ticket: 'ticket-r', stream_id: 'stream-7', transcript_since: 40,
+    transcript_html: '', running: false, stream_sequence: 40 }));
+  await g.session.attachExisting('session-7', { reloaded: true });
+  g.stream().deliver({ type: 'exhibit_stream_gap' }, { id: 60 });
+  await g.settle();
+  assert.equal((await g.session.submit(draft('Another change'))).kind, 'rejected');
+  assert.equal(g.api.prompts().length, 0);
+  g.stream().deliver({ type: 'agent_settled' }, { id: 61 });
+  await g.settle();
+  assert.equal((await g.session.submit(draft('Another change'))).kind, 'accepted');
+  g.dispose();
+});
+
+test('a historical settle cannot reclaim an active later turn after reload', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket', stream_id: 'stream',
+    transcript_since: 0, transcript_html: '', running: true, stream_sequence: 3 }));
+  await h.session.attachExisting('session-7', { reloaded: true });
+  h.stream().deliver({ type: 'agent_start' }, { id: 1 });
+  h.stream().deliver({ type: 'agent_settled' }, { id: 2 });
+  assert.equal(h.lastRun().observing, true);
+  assert.equal(h.lastRun().phase, 'working');
+  assert.equal((await h.session.resume({ conversationId: 'session-7' })).kind, 'rejected');
+  h.stream().deliver({ type: 'agent_start' }, { id: 3 });
+  assert.equal((await h.session.submit(draft('Unsafe follow-up'))).kind, 'rejected');
+  assert.equal(h.api.prompts().length, 0);
+  assert.deepEqual(h.externalChanges, []);
+
+  h.stream().deliver({ type: 'agent_settled' }, { id: 4 });
+  assert.equal((await h.session.submit(draft('Safe follow-up'))).kind, 'accepted');
+  const query = new URLSearchParams(h.api.prompts()[0].query);
+  assert.equal(query.get('idle_only'), '1');
+  assert.equal(query.get('stream_id'), 'stream');
+  assert.equal(h.externalChanges.length, 1);
+  h.dispose();
+});
+
+test('a watched settle checks frame freshness when retention lost the save', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket', stream_id: 'stream',
+    transcript_since: 0, transcript_html: '', running: true, stream_sequence: 41 }));
+  await h.session.attachExisting('session-7');
+  h.stream().deliver({ type: 'exhibit_stream_gap' }, { id: 41 });
+  h.stream().deliver({ type: 'agent_settled' }, { id: 42 });
+  await h.settle();
+  assert.equal(h.externalChanges.length, 1);
+  assert.deepEqual(h.finished, []);
+  h.dispose();
+});
+
+test('an idle reconnect snapshot covers a settle missed in the back-forward cache', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket', stream_id: 'stream',
+    transcript_since: 0, transcript_html: '', running: true, stream_sequence: 1 }));
+  await h.session.attachExisting('session-7', { reloaded: true });
+  h.stream().deliver({ type: 'agent_start' }, { id: 1 });
+  await h.page.dispatchOnWindow('pagehide', { persisted: true });
+  await h.page.dispatchOnWindow('pageshow', { persisted: true });
+
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-2', stream_id: 'stream',
+    running: false, stream_sequence: 42 }));
+  await h.ticks.advance(1000);
+  assert.equal((await h.session.submit(draft('Before replay'))).kind, 'rejected');
+  h.stream().deliver({ type: 'exhibit_stream_gap' }, { id: 41 });
+  h.stream().deliver({ type: 'exhibit_source_prepared' }, { id: 42 });
+  assert.equal(h.externalChanges.length, 1);
+  assert.equal((await h.session.submit(draft('After replay'))).kind, 'accepted');
+  assert.equal(h.api.deletes().length, 0);
+  h.dispose();
+});
+
+const preparedRetry = { id: 'session-7', stream_id: 'stream-7', sse_ticket: 'ticket-7',
+  running: false, stream_sequence: 0, prepared: true };
+const rollbackChoice = { conversationId: 'session-7', rollbackTo: 4, expectedHead: 6 };
+
+test('stale rollback retry reuses the idle process started by this tab under its preparation lease', async () => {
+  const h = await harness();
+  h.api.set('create', () => json(h.api.creates().length === 1 ? 201 : 200, preparedRetry));
+  h.api.set('ticket', () => json(201, preparedRetry));
+  assert.equal((await h.session.resume(rollbackChoice)).kind, 'stale');
+  const retry = await h.session.resume({ ...rollbackChoice, expectedHead: 7 });
+  assert.equal(retry.kind, 'continued', retry.message);
+  assert.equal(h.api.restores().length, 1);
+  assert.equal(h.lastRun().sessionId, 'session-7');
+  assert.deepEqual(h.api.deletes(), []);
+  h.dispose();
+});
+
+test('a stale rollback retry refuses a replacement, running, or already claimed candidate', async () => {
+  for (const change of [{ stream_id: 'replacement' }, { running: true, prepared: false }, { prepared: false }]) {
+    const h = await harness();
+    h.api.set('create', () => h.api.creates().length === 1
+      ? json(201, preparedRetry)
+      : json(200, { ...preparedRetry, ...change }));
+    assert.equal((await h.session.resume(rollbackChoice)).kind, 'stale');
+    const retried = await h.session.resume({ ...rollbackChoice, expectedHead: 7 });
+    assert.equal(retried.kind, 'rejected');
+    assert.deepEqual(h.api.restores(), []);
+    assert.deepEqual(h.api.deletes(), []);
+    assert.equal(h.lastRun().sessionId, null);
+    h.dispose();
+  }
+});
+
+test('a candidate claimed during the head check cannot be rolled back', async () => {
+  const h = await harness();
+  h.api.set('create', () => json(201, preparedRetry));
+  h.api.set('ticket', () => json(201, { ...preparedRetry, prepared: false, running: true }));
+  const result = await h.session.resume({ ...rollbackChoice, expectedHead: 7 });
+  assert.equal(result.kind, 'rejected');
+  assert.deepEqual(h.api.restores(), []);
+  assert.deepEqual(h.api.deletes(), []);
+  assert.equal(h.lastRun().sessionId, null);
+  h.dispose();
+});
+
+test('a pending History continuation blocks sends through creation and restore', async () => {
+  const candidate = deferred();
+  const restoring = deferred();
+  const h = await harness();
+  h.api.set('create', call => JSON.parse(call.body).resume_session_id
+    ? candidate.promise
+    : json(201, { id: 'session-1', sse_ticket: 'ticket-1' }));
+  h.api.set('restore', () => restoring.promise);
+  const switching = h.session.resume({ conversationId: 'kept', rollbackTo: 4, expectedHead: 7 });
+  const sending = await h.session.submit(draft('An unrelated change'));
+  candidate.resolve(json(201, { id: 'kept', sse_ticket: 'ticket-2' }));
+  await h.settle();
+  assert.equal(h.api.restores().length, 1);
+  assert.equal((await h.session.submit(draft('Another change'))).kind, 'rejected');
+  assert.equal(await h.session.prepare(), false);
+  restoring.resolve(json(200));
+  assert.equal((await switching).kind, 'continued');
+  assert.equal(sending.kind, 'rejected');
+  assert.equal(h.api.prompts().length, 0);
+  assert.equal(h.queueRow.hidden(), true);
+  h.dispose();
+});
+
+test('a pending live or reload attachment blocks both sending and queueing', async () => {
+  for (const reloaded of [false, true]) {
+    const pending = deferred();
+    const h = await harness();
+    h.api.set('ticket', () => pending.promise);
+    const attaching = h.session.attachExisting('session-7', { reloaded });
+    const sending = await h.session.submit(draft('An unrelated change'));
+    pending.resolve(json(201, { sse_ticket: 'ticket', stream_id: 'stream', running: true, stream_sequence: 1 }));
+    assert.equal((await attaching).kind, 'attached');
+    assert.equal(sending.kind, 'rejected');
+    assert.equal(h.api.prompts().length, 0);
+    assert.equal(h.api.creates().length, 0);
+    assert.equal(h.queueRow.hidden(), true);
+    h.dispose();
+  }
+});
+
+test('a late resident response cannot attach after leaving the page', async () => {
+  const h = await harness();
+  const body = deferred();
+  h.api.set('create', () => ({ ok: true, status: 200, json: () => body.promise }));
+  const switching = h.session.resume({ conversationId: 'session-7' });
+  await h.settle();
+  await h.page.dispatchOnWindow('pagehide');
+  body.resolve({ id: 'session-7', sse_ticket: 'ticket', running: true, stream_sequence: 1 });
+  assert.equal((await switching).cancelled, true);
+  assert.deepEqual(h.streams.sources, []);
+  h.dispose();
+});
+
+test('leaving the selected History transcript cancels a pending restore before it writes', async () => {
+  const head = deferred();
+  const h = await harness({ responses: { artifact: () => head.promise,
+    create: () => json(201, preparedRetry) } });
+  const historyMessages = historyBox(['Earlier words']);
+  historyMessages.isConnected = true;
+  const switching = h.session.resume({ ...rollbackChoice, expectedHead: 7, historyMessages });
+  await h.settle();
+  historyMessages.isConnected = false;
+  head.resolve(json(200, { version_seq: 7 }));
+  assert.equal((await switching).cancelled, true);
+  assert.deepEqual(h.api.restores(), []);
+  assert.deepEqual(h.streams.sources, []);
+  h.dispose();
+});

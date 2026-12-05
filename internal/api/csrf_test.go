@@ -89,6 +89,8 @@ var appOriginGETRoutes = []getRoute{
 	// change things do it from page JS through the API's unsafe methods.
 	{route: "/"},
 	{route: "/new"},
+	// The retired agent workspace's address: a redirect, which mutates nothing
+	// (agent_redirect.go, Exh-xj41).
 	{route: "/agent"},
 	{route: "/artifacts/{artifactID}"},
 	{route: "/artifacts/{artifactID}/edit"},
@@ -115,7 +117,6 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/partials/network-approval"},
 	{route: "/partials/agent-connection-requests"},
 	{route: "/partials/gallery-grid"},
-	{route: "/partials/agent-preview"},
 	// The history pane (av-y7td): reads of what was said in earlier
 	// conversations. Resuming one is a POST to /api/agent/sessions, which Lax
 	// withholds the cookie from.

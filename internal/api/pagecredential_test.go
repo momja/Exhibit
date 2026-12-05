@@ -98,7 +98,6 @@ var appOriginGETRoutePaths = []pageRoute{
 	// htmx fragments: page markup by another name, so they are held to the
 	// same rule as the pages they are swapped into.
 	{route: "/partials/gallery-grid", path: "/partials/gallery-grid"},
-	{route: "/partials/agent-preview", path: "/partials/agent-preview?artifact={id}"},
 	{route: "/partials/agent-history", path: "/partials/agent-history?artifact={id}"},
 	{route: "/partials/agent-transcript", path: "/partials/agent-transcript?artifact={id}&session=s"},
 	{route: "/partials/card-widget", path: "/partials/card-widget?artifact={id}"},
@@ -336,7 +335,7 @@ func TestNoPageHandsASessionVisitorTheServiceToken(t *testing.T) {
 func TestSingleUserPageStillCarriesTheStaticToken(t *testing.T) {
 	ro, artifactID := newPageCredentialRouter(t, nil)
 
-	for _, path := range []string{"/", "/new", "/agent", "/artifacts/" + artifactID, "/artifacts/" + artifactID + "/edit"} {
+	for _, path := range []string{"/", "/new", "/artifacts/" + artifactID, "/artifacts/" + artifactID + "/edit"} {
 		w := httptest.NewRecorder()
 		ro.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		require.Equal(t, http.StatusOK, w.Code, path)
@@ -477,7 +476,7 @@ func TestPageScriptsUseTheSharedAPIClient(t *testing.T) {
 	assert.Contains(t, api, "window.apiFetch")
 	assert.Contains(t, api, "window.apiEventSource")
 
-	for _, name := range []string{"index.js", "new.js", "detail.js", "edit.js", "agent.js", "state.js"} {
+	for _, name := range []string{"index.js", "new.js", "detail.js", "edit.js", "modify-session.js", "state.js"} {
 		js := galleryAsset(t, ro, "/assets/gallery/"+name)
 		assert.False(t, authorizationHeaderKeyRe.MatchString(js),
 			"%s builds its own Authorization header; call apiFetch instead, which knows which "+

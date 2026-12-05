@@ -71,8 +71,13 @@ func TestGalleryRedesignBrowser(t *testing.T) {
 			poll(`!document.querySelector('.card') && document.querySelector('.empty')`)
 			run(`document.querySelector('.gallery-spaces a[href="/activity"]').click()`)
 			poll(`location.pathname==='/activity' && document.querySelector('.activity-item[href*="conversation=color-chat"]') && document.documentElement.scrollWidth<=innerWidth`)
-			require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`.activity-item[href*="conversation=color-chat"]`)), chromedp.WaitReady(chromedp.CSS(`#history`))))
-			poll(`location.pathname==='/agent' && document.querySelector('.chat.history-open') && document.querySelector('#history').textContent.includes('Done.') && !document.querySelector('dialog[open]')`)
+			// A saved conversation is an address on its artifact page now
+			// (Exh-xj41): the link lands on the artifact page with the conversation
+			// named in the URL, and the page carries the conversation's own furniture
+			// for it. Whether it opens read-only, and what the transcript says, is
+			// the Modify history suite's to assert.
+			require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`.activity-item[href*="conversation=color-chat"]`)), chromedp.WaitReady(chromedp.CSS(`#modify-conversation`))))
+			poll(`location.pathname.startsWith('/artifacts/') && new URLSearchParams(location.search).get('conversation')==='color-chat' && document.getElementById('modify-mode') && !document.querySelector('dialog[open]')`)
 		})
 	}
 }

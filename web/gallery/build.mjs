@@ -32,6 +32,15 @@ const files = [
   "index.css", "index.js", "gallery.js", "gallery-return.js", "gallery-widgets.js", "duplicate.js",
   "new.css", "new.js",
   "detail.css", "detail.js", "direct-open.js", "pip.js", "pip-placement.js",
+  // Modify mode on the owner's artifact page (Exh-64uv): the shell and the
+  // four feature modules modify-services.js wires together.
+  "modify-shell.css", "modify-shell.js", "modify-shell-controller.js", "modify-services.js",
+  "modify-marks.js", "modify-geometry.js",
+  "modify-composer.css", "modify-composer.js", "modify-voice.js",
+  "modify-conversation.css", "modify-conversation.js", "modify-session.js",
+  "modify-outcome.css", "modify-outcome.js",
+  // The build handoff from /new and the History panel (Exh-xj41).
+  "modify-build.js", "modify-history.js", "modify-float.js",
   // The owner's share panel (av-6xjd) — an island on the detail page, loaded
   // only where the panel renders, which is only for the artifact's owner.
   "share.js",
@@ -49,8 +58,12 @@ const files = [
   // page, because the shell is what the two share — but the scripts are one
   // per page, since settings.js drives the admin table /profile does not
   // have and profile.js (av-4wyq) drives a deletion /admin/users must not.
-  "settings.css", "settings.js", "profile.js", "agent-grants.js",
-  "agent.css", "agent.js", "session-preparation.js", "agent-resize.js", "agent-interactions.js", "agent-questions-controller.js", "agent-api-connector-controller.js", "message-actions.js",
+  "settings.css", "settings.js", "profile.js", "agent-grants.js", "agent-settings-controller.js",
+  // The conversation's shared pieces. agent.js, agent.css and agent-resize.js
+  // went with the agent workspace page (Exh-xj41): the conversation is on the
+  // artifact page now, and its transcript, typed interactions and message
+  // actions are the parts still loaded there.
+  "session-preparation.js", "agent-interactions.js", "agent-questions-controller.js", "agent-api-connector-controller.js", "message-actions.js",
   // The login page (av-q30x) works without script, being the one page a
   // not-yet-authenticated visitor has to be able to use. Its only script is
   // the descent module (Exh-vsw0), loaded on the one visit that animates; it

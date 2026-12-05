@@ -17,6 +17,19 @@ import (
 // public link and the channel derived from the fixture's signing key are normalized.
 // The artifact and version goldens were re-measured again when framed renders
 // gained the artifact bar script (Exh-i8q4); widget and share bytes did not move.
+// The artifact golden moved once more when the picker gained Modify's mark
+// query bridge (Exh-64uv), and again when that bridge learned to carry a bounded
+// picture of the mark's main element (Exh-xj41). The mark bridge is spliced into
+// the picker only on the owner's own artifact render, so the other documents are
+// unchanged by it.
+//
+// The three documents that carry the picker — the owner's artifact, a version
+// view and a shared artifact — moved once more when the picker's frozen-style
+// clone and the mark picture's were merged into one function (Exh-xj41): the
+// shared walk lives in the picker, so every document with the picker has it.
+// The widget and the shared widget are unframed and carry no picker, which is
+// why their bytes are exactly where they were.
+//
 // All five moved once more when the stand-in's available() gained images:
 // false (Exh-v81w), and nothing else.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
@@ -34,11 +47,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "bdf46121d82b901758640b7e6c2bfb8ff30e422d21023a05c8db6e6ff8c947e5",
+		"artifact-and-direct-open": "99a263d55b7ca8f93d40c14d2dc6c6499f3054c38ed99515628c1cd7883010cf",
 		"widget":                   "677c972ac710039eeb45678f9774cebf04269747dd758028d82e07396cdea518",
 		"share-widget":             "ecc1a8111194a9f0810efc476d43fd7b6101e4ada1319e143db121cba63d436f",
-		"share":                    "c62e16f7ab7d549ca55a2c3c46251981303251ce01c9e8b4d7aacb1a677cde22",
-		"version":                  "46a84ef2b4b194f86bf6320059b56fc3da55e320c18c7750b16ba1db062026d6",
+		"share":                    "f4a6b5dd639702cf80d188b2a90efaea3c3c46fe4f20b14c7e8df883c06d9dcc",
+		"version":                  "dd27115ed299c31ef3947d7d95631250b79f1223ff47c44488ba24ae0eed1407",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)

@@ -21,10 +21,6 @@ type activityItem struct {
 	Conversation                                        bool
 }
 
-func conversationURL(artifact, session, parameter string) string {
-	return "/agent?" + url.Values{"artifact": {artifact}, parameter: {session}}.Encode()
-}
-
 func (ro *Router) loadActivity(r *http.Request, grid galleryGridData, offset int) (galleryGridData, error) {
 	grid.Activity = &activityFeed{}
 	grid.Parameters = url.Values{}
@@ -38,19 +34,21 @@ func (ro *Router) loadActivity(r *http.Request, grid galleryGridData, offset int
 			return running[i].UpdatedAt.After(running[j].UpdatedAt)
 		})
 		for _, session := range running {
-			title := "New artifact"
-			version := 0
-			if session.ArtifactID != "" {
-				a, err := ro.cfg.Store.GetArtifact(r.Context(), owner, session.ArtifactID)
-				if err != nil {
-					return grid, err
-				}
-				if a == nil {
-					continue
-				}
-				title, version = a.Title, a.VersionSeq
+			// A run with no artifact yet has no page to link to (Exh-xj41):
+			// Activity lists destinations, and "somewhere in progress" is not
+			// one. It appears as soon as the first turn creates or adopts an
+			// artifact.
+			if session.ArtifactID == "" {
+				continue
 			}
-			grid.Activity.Running = append(grid.Activity.Running, activityItem{Title: title, Description: session.Title, Label: "Agent running", Icon: "ph-robot", Version: version, URL: conversationURL(session.ArtifactID, session.ID, "live"), Conversation: true})
+			a, err := ro.cfg.Store.GetArtifact(r.Context(), owner, session.ArtifactID)
+			if err != nil {
+				return grid, err
+			}
+			if a == nil {
+				continue
+			}
+			grid.Activity.Running = append(grid.Activity.Running, activityItem{Title: a.Title, Description: session.Title, Label: "Agent running", Icon: "ph-robot", Version: a.VersionSeq, URL: artifactConversationURL(session.ArtifactID, session.ID, true), Conversation: true})
 		}
 	}
 	records, err := ro.cfg.Store.ListArtifactActivity(r.Context(), owner, galleryPageSize+1, offset)
@@ -73,10 +71,10 @@ func (ro *Router) loadActivity(r *http.Request, grid galleryGridData, offset int
 			item.Icon = "ph-plus-circle"
 		}
 		if record.HasConversation {
-			item.URL, item.Conversation = conversationURL(record.ArtifactID, record.SessionID, "conversation"), true
+			item.URL, item.Conversation = artifactConversationURL(record.ArtifactID, record.SessionID, false), true
 		} else if ro.cfg.Agent != nil && record.SessionID != "" {
 			if session := ro.cfg.Agent.Get(owner, record.SessionID); session != nil && session.ArtifactID() == record.ArtifactID {
-				item.URL, item.Conversation = conversationURL(record.ArtifactID, record.SessionID, "live"), true
+				item.URL, item.Conversation = artifactConversationURL(record.ArtifactID, record.SessionID, true), true
 			}
 		}
 		grid.Activity.Items = append(grid.Activity.Items, item)

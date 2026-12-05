@@ -255,7 +255,7 @@ connections at different origins alongside an approved public API, stylesheet,
 font or CDN. Each matching API receives only its own credential; approved
 standalone requests carry no connector credential. Unapproved origins still
 require the ordinary network approval, and operator policy remains enforced.
-The viewer and agent preview use the same origin-approval flow.
+The artifact page and its conversation use the same origin-approval flow.
 
 Credential custody protects the secret. Once an API response reaches artifact
 code, that code can process it, save it and send it to other approved origins.
@@ -506,8 +506,7 @@ Additive-permission regressions exercise two distinct connections alongside a
 standalone API/CDN, both managed engines together, origin approval while
 connections are attached, schedules, legacy saved policies and independent
 response reuse. Go and Node runners use the same parity fixture. Chromium loads
-an approved stylesheet in both the viewer and agent preview without an access
-prompt. The running ticket visualizer also loads its previously approved CDN
+an approved stylesheet in the viewer without an access prompt. The running ticket visualizer also loads its previously approved CDN
 icons while GitHub relay requests return successfully, without clearing state
 or changing the saved approvals. Updated interface evidence is in
 [screenshots/Exh-s47o](screenshots/Exh-s47o).

@@ -1,0 +1,996 @@
+/* Modify mode's page sheet (Exh-64uv). Served from the app origin at
+ * /assets/gallery/modify-shell.css and linked only on the owner's artifact page
+ * when the instance runs an agent, because it is the one page that renders the
+ * markup it styles. Nothing here may touch the artifact page as it otherwise
+ * looks, and nothing here restyles the agent workspace: every selector is scoped
+ * to #modify-mode or to a #modify-* id.
+ *
+ * Mobile first. The three state attributes on #modify-mode — data-intent,
+ * data-surface, data-pen — are written by modify-shell.js and are the only
+ * switch this sheet keys off, so what is on screen can never disagree with what
+ * the page believes. Colours come from tokens.css; the one place a literal
+ * colour appears is the edge glow's palette, which is light rather than a
+ * surface and has no token.
+ */
+
+#modify-mode {
+  --modify-motion: 280ms;
+  /* Opening and closing the conversation moves the whole artifact, so it
+     takes a beat longer than the controls do. */
+  --modify-surface-motion: 440ms;
+  --modify-ease: cubic-bezier(.32, .72, 0, 1);
+  /* The keyboard's height above the layout viewport, measured by the shell
+     through visualViewport. --modify-keyboard is how much the reply row in the
+     conversation has to sit above; --modify-keyboard-lift is the same height
+     only while the Modify field has focus, and it is what moves the whole bar
+     up: the field is inside the pill, so the pill is what the keyboard covers. */
+  --modify-keyboard: 0px;
+  --modify-keyboard-lift: 0px;
+  /* The bar's height, measured by the shell: the queue row above it follows. */
+  --modify-bar-height: 54px;
+  /* The conversation's reading column on a wide window; modify-shell.js sizes
+     the floating picture to the margin beside it (READING_COLUMN_PX). */
+  --modify-column: 640px;
+  --modify-hit: 44px;
+}
+
+/* --- the pill -------------------------------------------------------------
+ * The bar's control set while Modify is open: same bottom edge, same
+ * measurement, so entering the mode moves nothing behind the artifact. It is
+ * display:none in Use — inert, out of the tab order and not announced — and
+ * the bar's own controls are display:none in Modify, so exactly one set of
+ * controls exists at a time.
+ *
+ * In Modify the bar is one row that grows upward: the message field is inside
+ * it, so a longer message makes a taller bar rather than a second panel over
+ * the artifact. Its height is therefore its content's, and the bottom edge is
+ * the line that moves when the keyboard opens.
+ */
+#modify-mode[data-intent="modify"] #pip > :not(#modify-pill) {
+  display: none;
+}
+#modify-pill {
+  display: none;
+  position: relative;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+#modify-mode[data-intent="modify"] #modify-pill {
+  display: flex;
+}
+#modify-mode[data-intent="modify"] #pip {
+  height: auto;
+  min-height: var(--pip-h);
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 28px;
+  bottom: calc(var(--pip-gap, 12px) + env(safe-area-inset-bottom) + var(--modify-keyboard-lift, 0px));
+  transition: background-color .32s ease, box-shadow .32s ease, border-color .32s ease;
+}
+.modify-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  width: var(--modify-hit);
+  height: var(--modify-hit);
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--color-ink-soft);
+  font: inherit;
+  font-size: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, transform 160ms var(--modify-ease);
+}
+.modify-pill-btn .ph {
+  font-size: 1.125rem;
+}
+.modify-pill-btn:hover,
+.modify-pill-btn:focus-visible {
+  background: var(--color-hover-fill);
+  color: var(--color-ink);
+}
+.modify-pill-btn:active {
+  transform: scale(.96);
+}
+/* Done is the way out, not the mode's primary action: it stays a quiet icon, so
+   the loudest thing in the pill is the field and the paper plane beside it. */
+/* The pen's state is the control's whole job: off is quiet, down is the accent
+   with the glyph knocked out of it. */
+#modify-pen-toggle[aria-pressed="true"] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+#modify-pen-toggle[aria-pressed="true"]:hover,
+#modify-pen-toggle[aria-pressed="true"]:focus-visible {
+  background: var(--brand-blue-hover);
+  color: var(--color-on-accent);
+}
+/* The conversation has a word on a wide window and nothing to say on a phone:
+   the grabber below is the thumb's way in, and the pill has to fit 320px. */
+.modify-pill-label-wide {
+  display: none;
+}
+#modify-mode[data-intent="modify"] #modify-pill .modify-conversation-btn {
+  display: none;
+}
+@media (min-width: 760px) {
+  /* A wide window gets a bar, not a strip across the whole page: the field is
+     the working surface, and 640px of it is a comfortable line. The bar holds
+     that width rather than growing a few pixels per word. */
+  #modify-mode[data-intent="modify"] #pip {
+    width: min(640px, calc(100vw - 24px));
+    max-width: min(640px, calc(100vw - 24px));
+  }
+  .modify-pill-label-wide {
+    display: inline;
+  }
+  #modify-mode[data-intent="modify"] #modify-pill .modify-conversation-btn {
+    display: inline-flex;
+    width: auto;
+    padding: 0 14px 0 10px;
+  }
+}
+
+/* What floats directly above the pill: the queued request, the draft's one
+ * genuine line, and the listening caption. Out of the row's flow, so none of it
+ * changes the height the bar is measured by. */
+#modify-pill .modify-pill-above {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+#modify-pill .modify-pill-above > * {
+  pointer-events: auto;
+}
+
+/* --- the stage ------------------------------------------------------------
+ * The artifact is moved with transforms only. Its layout size, its parent, its
+ * node and its browsing context are never touched, so no resize handler inside
+ * the artifact fires and unsaved work survives every transition.
+ */
+#modify-stage {
+  transition: transform var(--modify-surface-motion) var(--modify-ease);
+  will-change: transform;
+}
+#modify-mode.modify-pulling #modify-stage {
+  transition: none;
+  will-change: auto;
+}
+/* A thumbnail is a picture of the artifact: the handle laid over it is the way
+   back, and nothing inside it can be tabbed to or clicked. */
+#modify-stage.modify-thumbnail {
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-panel);
+  pointer-events: none;
+}
+
+.modify-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* The light is laid over the stage's own area (the shell keeps its box on the
+   stage's untransformed one) and draws only in the margin around the artifact.
+   While the artifact is moving between places it steps aside, and comes back
+   around it once it has arrived. */
+#modify-glow {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+#modify-glow.modify-glow-settling {
+  opacity: 0;
+  transition-duration: 80ms;
+}
+.modify-glow canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* Where a canvas or motion is unavailable, the light is a still edge. */
+#modify-glow.modify-glow-static::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 2px color-mix(in srgb, var(--brand-blue) 45%, transparent),
+    inset 0 0 22px -8px color-mix(in srgb, var(--brand-blue) 55%, transparent);
+}
+#modify-ink {
+  z-index: 3;
+}
+/* The pen's capture surface is the only part of the page that claims touches,
+   and only while the pen is down. */
+#modify-pen {
+  z-index: 4;
+}
+#modify-mode[data-pen="on"] #modify-pen {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+#modify-mode[data-intent="use"] #modify-ink,
+#modify-mode[data-intent="use"] #modify-glow {
+  display: none;
+}
+
+/* --- the grabber ----------------------------------------------------------
+ * Host chrome at the bottom left, aligned with the bar and clear of the home
+ * indicator. touch-action:none is set here and nowhere else: the outer screen
+ * edge keeps its system gestures, and no other part of the page listens for
+ * touch moves.
+ */
+.modify-grabber {
+  position: fixed;
+  left: max(16px, calc(env(safe-area-inset-left) + 8px));
+  bottom: calc(var(--pip-gap, 12px) + env(safe-area-inset-bottom));
+  z-index: 31;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--color-hairline-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-panel);
+  color: var(--color-ink-soft);
+  box-shadow: var(--shadow-raised);
+  cursor: pointer;
+  touch-action: none;
+  transition: background-color 160ms ease, transform var(--modify-motion) var(--modify-ease);
+}
+.modify-grabber .ph {
+  font-size: 1rem;
+}
+/* A small caret over the conversation glyph says it pulls up. */
+.modify-grabber-open {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+}
+.modify-grabber .modify-grabber-cue {
+  margin-bottom: -2px;
+  font-size: .625rem;
+  opacity: .7;
+}
+/* Modify shows it, and so does Use while the agent is working or waiting on
+   an answer: the conversation is then worth a pull from wherever you are. */
+#modify-mode[data-intent="modify"][data-surface="artifact"] .modify-grabber,
+#modify-mode[data-intent="use"][data-surface="artifact"]:not([data-run="idle"]) .modify-grabber {
+  display: flex;
+}
+/* Open, the conversation has its way back already (the floating picture), so
+   the grabber leaves and the reply row takes its room. */
+#modify-mode[data-surface="conversation"] .modify-grabber {
+  display: none;
+}
+/* The conversation owns the screen: the bar's pill would sit over the reply
+   control, and the sheet already carries the mode's own way out. The band it
+   reserved stays reserved (pip.js holds it while Modify owns the bar), so
+   nothing behind the sheet moves. */
+#modify-mode[data-surface="conversation"] .pip {
+  display: none;
+}
+.modify-grabber:hover,
+.modify-grabber:focus-visible {
+  background: var(--color-hover-fill);
+}
+@media (max-width: 759px) {
+  /* The bar spans the window on a phone, so the grabber's corner is reserved
+     out of it: neither the artifact's bottom edge nor a bar action sits under
+     the handle. */
+  #modify-mode[data-intent="modify"] .pip {
+    left: calc(max(16px, env(safe-area-inset-left) + 8px) + 56px);
+  }
+}
+
+/* --- the conversation -----------------------------------------------------
+ * It owns the whole window at every width and reads in one column, and the
+ * artifact floats over it as a live picture (the floating picture, below). No
+ * shelf and no dock: the space a reserved thumbnail or a fixed-width panel used
+ * to hold is the conversation's, and the picture goes wherever it is put.
+ */
+.modify-conversation {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: none;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-panel);
+}
+#modify-mode[data-surface="conversation"] .modify-conversation {
+  display: flex;
+}
+/* One measurement of the header and reply row, taken while a pull is deciding
+   where the picture lands: it has to lay out to be measured, and must not be
+   seen or touched. */
+#modify-mode.modify-measuring .modify-conversation {
+  display: flex;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* No bar: the header is a layer over the top of the transcript, and only its
+   controls take the pointer. A short fade under them lets words scroll away
+   beneath without a hard edge. */
+.modify-conversation-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+  pointer-events: none;
+  background: linear-gradient(var(--color-panel) 40%, color-mix(in srgb, var(--color-panel) 0%, transparent));
+}
+.modify-conversation-head > *,
+.modify-conversation-title > * {
+  pointer-events: auto;
+}
+.modify-float-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: var(--modify-hit);
+  height: var(--modify-hit);
+  padding: 0;
+  border: 1px solid var(--color-hairline-strong);
+  border-radius: 999px;
+  background: var(--color-panel);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-card);
+  font: inherit;
+  font-size: 1.125rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.modify-float-btn:hover {
+  background: var(--color-hover-fill);
+}
+.modify-float-btn:focus-visible {
+  outline: 2px solid var(--color-focus, var(--brand-blue));
+  outline-offset: 2px;
+}
+/* The way out stays at the right whether or not anything sits between. */
+.modify-conversation-close {
+  margin-left: auto;
+}
+/* Between History and the way out, a run's status and its Stop, centred. */
+.modify-conversation-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+/* Only a run has something to say here; idle, nothing floats there. */
+#modify-mode:not([data-run="sending"], [data-run="working"], [data-run="asking"]) .modify-conversation-sub {
+  display: none;
+}
+.modify-conversation-sub {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--color-hairline-strong);
+  border-radius: 999px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+  font-size: var(--text-helper);
+  line-height: var(--line-helper);
+  color: var(--color-ink-mid, var(--color-muted));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.modify-conversation-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--color-success, var(--color-muted));
+  vertical-align: 1px;
+}
+#modify-mode[data-run="working"] .modify-conversation-dot,
+#modify-mode[data-run="sending"] .modify-conversation-dot {
+  background: var(--color-accent);
+  animation: modify-dot 1.2s ease-in-out infinite;
+}
+#modify-mode[data-run="asking"] .modify-conversation-dot {
+  background: var(--color-warning, var(--color-accent));
+}
+@keyframes modify-dot {
+  50% { opacity: .35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modify-conversation-dot { animation: none !important; }
+}
+/* The conversation covers the page's notices, so its header shows the status
+   instead. Visually gone but still rendered, so it keeps announcing: the
+   notice is the page's one live region. */
+body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The transcript and the reply row share one reading column, centred on a
+   wide window. The transcript is anchored to the reply, as a conversation is:
+   the newest words sit just above where the next ones are typed, and an empty
+   conversation's invitation sits there too rather than at the top of a void. */
+.modify-transcript {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px max(12px, calc((100% - var(--modify-column)) / 2));
+  padding-top: calc(var(--modify-hit) + 20px + env(safe-area-inset-top));
+  /* Anything scrolled to (a turn, a question, a focused control) lands below
+     the floating controls rather than under them. */
+  scroll-padding-top: calc(var(--modify-hit) + 20px + env(safe-area-inset-top));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* The picture's side of the transcript keeps a gutter for its tab (32px,
+   modify-float.js TUCK_PEEK_PX) whether it is showing, peeking or tucked, so
+   the column's lines end before it and never rewrap when it steps aside. */
+#modify-mode[data-float-side="right"] .modify-transcript {
+  padding-right: max(40px, calc((100% - var(--modify-column)) / 2));
+}
+#modify-mode[data-float-side="left"] .modify-transcript {
+  padding-left: max(40px, calc((100% - var(--modify-column)) / 2));
+}
+.modify-current-conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: auto;
+}
+.modify-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.modify-message {
+  max-width: 46ch;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  font-size: var(--text-secondary);
+  line-height: var(--line-helper);
+  overflow-wrap: anywhere;
+}
+.modify-message-user {
+  align-self: flex-end;
+  background: var(--color-accent-tint);
+  color: var(--color-accent-tint-ink);
+  border: 1px solid var(--color-accent-tint-border);
+}
+.modify-tool {
+  align-self: flex-start;
+  padding: 6px 10px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-pill);
+  background: var(--color-subtle);
+  color: var(--color-muted);
+  font-size: var(--text-helper);
+}
+.modify-transcript .agent-message {
+  align-self: flex-start;
+  max-width: 100%;
+}
+.modify-transcript [data-question-card],
+.modify-transcript .question-card {
+  align-self: stretch;
+  padding: 12px;
+  border: 1px solid var(--color-accent-tint-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-subtle);
+}
+
+.modify-conversation-foot {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px max(12px, calc((100% - var(--modify-column)) / 2)) calc(10px + env(safe-area-inset-bottom) + var(--modify-keyboard, 0px));
+  padding-left: max(12px, env(safe-area-inset-left), calc((100% - var(--modify-column)) / 2));
+  padding-right: max(12px, env(safe-area-inset-right), calc((100% - var(--modify-column)) / 2));
+  background: var(--color-panel);
+}
+.modify-reply {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+/* The reply's name is for screen readers until it answers a question; then
+   it is shown above the field, a line of its own, so an answer keeps its
+   label once its placeholder has gone. */
+.modify-reply-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#modify-mode[data-run="asking"] .modify-reply-label {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  flex: 1 0 100%;
+  color: var(--color-ink-mid);
+  font-size: var(--text-helper);
+  font-weight: 600;
+}
+.modify-reply textarea {
+  flex: 1 1 0;
+  min-width: 0;
+  /* It grows, but never past a quarter of what the keyboard leaves visible:
+     a long answer scrolls inside the field instead of pushing the question
+     out of view. */
+  max-height: min(8em, calc((100dvh - var(--modify-keyboard, 0px)) * .25));
+}
+/* A question shown as its card is answered in the card (modify-shell.js
+   questionCardOpen): the reply row and its draft line step out of the way. */
+#modify-mode[data-answer-in="card"] :is(#modify-reply, #modify-draft-carry) {
+  display: none;
+}
+/* Writing one's own answer on a narrow window: the presets fold away so the
+   question and the field sit together above the keyboard, and the summary
+   says how to get them back. A wide window keeps everything in view. */
+#modify-conversation .question-other-open {
+  display: none;
+}
+@media (max-width: 759px), (max-height: 560px) {
+  #modify-conversation fieldset:has(> details.question-other[open]) > :is(.question-options, .question-instruction) {
+    display: none;
+  }
+  /* Under the same :has() as the folding, so a browser without it never
+     offers "Show choices" over choices it is still showing. */
+  #modify-conversation fieldset:has(> details.question-other[open]) .question-other-closed {
+    display: none;
+  }
+  #modify-conversation fieldset:has(> details.question-other[open]) .question-other-open {
+    display: inline;
+  }
+}
+#modify-mode[data-answer-in="card"] .agent-questions textarea {
+  max-height: min(160px, calc((100dvh - var(--modify-keyboard, 0px)) * .25));
+}
+/* Stop floats beside the status; on a phone it is the glyph. */
+.modify-stop.modify-float-btn {
+  padding: 0 var(--space-4);
+  font-size: var(--text-helper);
+}
+@media (max-width: 759px) {
+  .modify-stop-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .modify-stop.modify-float-btn {
+    padding: 0;
+    font-size: 1.125rem;
+  }
+}
+.modify-draft-carry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin: 0;
+  color: var(--color-ink-mid);
+  font-size: var(--text-helper);
+  line-height: var(--line-helper);
+}
+/* Never display:none — a live region that appears with its words in it is
+   not reliably announced — so an empty one simply gives back the row's gap. */
+.modify-reply-status:empty {
+  margin-top: -6px;
+}
+.modify-reply-status {
+  margin: 0;
+  color: var(--color-danger-ink);
+  font-size: var(--text-helper);
+  line-height: var(--line-helper);
+}
+/* The invitation to describe a change is for an empty conversation with an
+   empty field: once there is a draft, it has been answered. */
+#modify-conversation:has(#modify-reply-text:not(:placeholder-shown)) #messages:empty::before {
+  display: none;
+}
+.modify-draft-carry .ph {
+  color: var(--color-muted);
+}
+.modify-draft-carry-return {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.modify-reply textarea {
+  flex: 1 1 auto;
+  min-height: var(--modify-hit);
+  padding: 10px 12px;
+  border: 1px solid var(--color-field-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-field);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--field-font-size);
+  line-height: 1.4;
+  resize: none;
+}
+.modify-reply .btn {
+  min-height: var(--modify-hit);
+}
+.modify-workspace {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  color: var(--color-link);
+  font-size: var(--text-helper);
+  text-decoration: underline;
+}
+.modify-workspace:hover {
+  color: var(--color-link-hover);
+}
+
+/* --- the floating picture -------------------------------------------------
+ * While the conversation is open the stage is drawn small, in a corner of the
+ * area the header and reply row leave free, and above the conversation. The
+ * glow follows it; the handle (#modify-float) is laid exactly over it and is
+ * the only thing there to press, because the picture itself is inert.
+ */
+#modify-mode[data-surface="conversation"] #modify-stage {
+  z-index: 22;
+}
+#modify-mode[data-surface="conversation"] #modify-glow {
+  z-index: 21;
+}
+/* Stepping aside for the words is quick: it is getting out of the way, not a
+   change of surface (the conversation's own 440ms is kept for that). */
+#modify-mode.modify-float-quick #modify-stage,
+#modify-mode.modify-float-quick .modify-float {
+  transition-duration: 200ms;
+}
+/* A drag draws the picture under the finger, frame by frame. */
+#modify-mode.modify-float-dragging #modify-stage {
+  transition: none;
+}
+#modify-glow.modify-glow-tucked,
+#modify-mode.modify-float-dragging #modify-glow {
+  opacity: 0;
+}
+
+.modify-float {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 23;
+  display: none;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--color-ink);
+  cursor: grab;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--modify-surface-motion) var(--modify-ease),
+    width var(--modify-surface-motion) var(--modify-ease),
+    height var(--modify-surface-motion) var(--modify-ease);
+}
+#modify-mode[data-surface="conversation"] .modify-float {
+  display: block;
+}
+#modify-mode[data-surface="conversation"] .modify-float {
+  will-change: transform;
+}
+#modify-mode.modify-float-dragging .modify-float {
+  cursor: grabbing;
+  transition: none;
+}
+/* A small expand badge says the picture is the way back. */
+.modify-float-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-panel) 88%, transparent);
+  box-shadow: var(--shadow-card);
+  font-size: .875rem;
+  transition: opacity 160ms ease;
+}
+/* Tucked, the sliver that shows carries a caret pointing back on screen. */
+.modify-float-tab {
+  position: absolute;
+  top: 50%;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 32px;
+  height: 64px;
+  translate: 0 -50%;
+  background: color-mix(in srgb, var(--color-panel) 82%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-card);
+  font-size: 1rem;
+}
+.modify-float[data-tucked] .modify-float-badge {
+  opacity: 0;
+}
+.modify-float[data-tucked] .modify-float-tab {
+  display: inline-flex;
+}
+.modify-float[data-tucked="right"] .modify-float-tab {
+  left: 0;
+  border-radius: 14px 0 0 14px;
+}
+.modify-float[data-tucked="left"] .modify-float-tab {
+  right: 0;
+  border-radius: 0 14px 14px 0;
+}
+.modify-float[data-tucked="left"] .modify-float-tab .ph {
+  rotate: 180deg;
+}
+/* The tab's touch target reaches 8px inward of the sliver (40px in all, the
+   gutter's width), so it is never only the screen's edge (where the system's
+   own gestures live) that answers, and still never covers a word. */
+.modify-float[data-tucked]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  height: 64px;
+  width: 8px;
+  translate: 0 -50%;
+}
+.modify-float[data-tucked="right"]::after {
+  left: -8px;
+}
+.modify-float[data-tucked="left"]::after {
+  right: -8px;
+}
+/* The artifact's own icon names what the tab brings back. */
+.modify-float-tab-icon {
+  pointer-events: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
+
+/* --- the queue ------------------------------------------------------------
+ * One slot, floating above the bar: the request that would go next sits
+ * directly over the field that would send another. It is outside the pill
+ * because the conversation shows it too, and the conversation hides the pill.
+ * --modify-bar-height is measured by the shell, so a field that grew pushes the
+ * row up with it rather than under it.
+ */
+.modify-draft {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--pip-gap, 12px) + env(safe-area-inset-bottom) + var(--modify-keyboard-lift, 0px)
+    + var(--modify-bar-height, 54px) + 8px + var(--modify-above-height, 0px));
+  z-index: 36;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.modify-draft > * {
+  pointer-events: auto;
+}
+/* The conversation's reply row is where the queue belongs on that surface: the
+   bar it used to sit above is not on screen. */
+#modify-mode[data-surface="conversation"] .modify-draft {
+  bottom: calc(96px + env(safe-area-inset-bottom) + var(--modify-keyboard, 0px));
+}
+@media (min-width: 760px) {
+  .modify-draft {
+    align-items: center;
+  }
+  .modify-draft > * {
+    width: min(640px, 100%);
+  }
+}
+/* On the artifact the queue row reads as a card over the bar. D's row styling
+   still fits the conversation, where the same row sits in the reply footer. */
+#modify-mode[data-surface="artifact"] .modify-draft #modify-queue {
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-accent-tint-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-accent-tint);
+  color: var(--color-accent-tint-ink);
+  box-shadow: var(--shadow-card);
+  font-size: var(--text-secondary);
+}
+.modify-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-accent-tint-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-accent-tint);
+  color: var(--color-accent-tint-ink);
+  font-size: var(--text-secondary);
+}
+.modify-queue[hidden] {
+  display: none;
+}
+.modify-queue-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.modify-queue-status {
+  margin: 0;
+  font-size: var(--text-helper);
+  color: var(--color-ink-mid);
+}
+.modify-queue-status:empty {
+  display: none;
+}
+.modify-queue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.modify-queue-actions .btn {
+  min-height: var(--modify-hit);
+}
+
+/* --- progress -------------------------------------------------------------
+ * In the page's notice stack with the other banners, so there is one place a
+ * status appears and one live region to announce it.
+ */
+.modify-notice {
+  align-items: flex-start;
+  gap: 10px;
+}
+.modify-notice[hidden] {
+  display: none;
+}
+.modify-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.modify-notice-actions .banner-action[hidden] {
+  display: none;
+}
+.modify-notice-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--color-ink-mid);
+  cursor: pointer;
+}
+.modify-notice-dismiss:hover,
+.modify-notice-dismiss:focus-visible {
+  background: var(--color-hover-fill);
+}
+
+.modify-undo-status {
+  margin: 0;
+  font-size: var(--text-helper);
+  color: var(--color-danger-ink);
+}
+.modify-undo-status:empty {
+  display: none;
+}
+
+/* --- focus ----------------------------------------------------------------
+ * Everything focusable here says so, in one shape: the artifact page's own
+ * controls keep their treatment, and the new ones match it rather than
+ * inventing a second focus language.
+ */
+#modify-mode :is(button, a, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+#modify-pill .modify-pill-btn:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #modify-stage,
+  .modify-float,
+  .modify-grabber,
+  .modify-pill-btn {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* Five modules style their own pieces with display rules of their own; the
+   hidden attribute must win over every one of them. */
+#modify-mode [hidden] {
+  display: none !important;
+}
+
+/* Focus lands on the heading to announce the sheet; it is not a control. */
+#modify-conversation-heading:focus {
+  outline: none;
+}
+#modify-conversation-heading:focus-visible {
+  outline: none;
+}
+#modify-mode #modify-conversation-heading:focus {
+  outline: none !important;
+}
+
+/* The pull-up handle is a phone's way into the conversation; a wide window
+   has the labelled Conversation button in the bar. */
+@media (min-width: 760px) {
+  #modify-mode .modify-grabber {
+    display: none !important;
+  }
+}
