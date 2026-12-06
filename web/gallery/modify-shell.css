@@ -419,7 +419,12 @@
   margin-right: 6px;
   vertical-align: -2px;
 }
-#modify-mode[data-run="asking"] .modify-conversation-sub .boil {
+.modify-conversation-sub .boil-rest {
+  margin-right: 6px;
+  font-size: 14px;
+  vertical-align: -2px;
+}
+#modify-mode[data-run="asking"] .modify-conversation-sub .boil-rest {
   color: var(--color-warning, var(--color-accent));
 }
 /* The agent's working indicator boils (Exh-s8yu): three baked drawings of the
@@ -428,20 +433,29 @@
  * whole cell at a time, three steps in 375ms (8 fps). One animation has one
  * value at any instant, so exactly one frame shows; three frames toggled by
  * their own animations hand over at a keyframe offset that cannot be exactly
- * 1/3, and WebKit draws the gap that leaves as a blank frame. Not boiling (idle,
- * or waiting on an answer), the strip rests on frame 1. In SVG a CSS px is a
- * user unit, so 768px is three cells, and every step lands on a whole cell.
+ * 1/3, and WebKit draws the gap that leaves as a blank frame. In SVG a CSS px
+ * is a user unit, so 768px is three cells, and every step lands on a whole cell.
  *
  * It boils in the conversation's status and in the notice that says the same
- * thing in Use. The notice sits outside #modify-mode, hence body:has.
+ * thing in Use. Not boiling (idle, waiting on an answer, or an outcome in the
+ * notice), each place shows the ordinary Phosphor glyph (.boil-rest) instead:
+ * the hand-drawn brush means "working", and only then. The notice sits outside
+ * #modify-mode, hence body:has.
  *
  * No prefers-reduced-motion override, on purpose (av-90ej): a stopped
  * indicator reads as a frozen turn. A small drawing redrawn in place is not the
  * sweeping motion Reduce Motion exists to suppress, and the iOS activity
  * indicator keeps moving with the setting on too. */
 .boil {
+  display: none;
   flex-shrink: 0;
   overflow: hidden;
+}
+body:has(#modify-mode:is([data-run="sending"], [data-run="working"])) :is(.modify-conversation-sub, #modify-notice) .boil {
+  display: inline-block;
+}
+body:has(#modify-mode:is([data-run="sending"], [data-run="working"])) :is(.modify-conversation-sub, #modify-notice) .boil-rest {
+  display: none;
 }
 body:has(#modify-mode:is([data-run="sending"], [data-run="working"])) :is(.modify-conversation-sub, #modify-notice) .boil-strip {
   animation: boil 375ms steps(3, end) infinite;

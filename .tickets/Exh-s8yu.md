@@ -56,3 +56,5 @@ Shipped as a filmstrip, not three visibility animations: the three frames sit on
 **2026-12-06**
 
 Reapplied on top of Exh-xj41, which removed the /agent page and moved the conversation into Modify on the artifact page. There is no "thinking…" chat row any more: a run's status shows in the conversation header (a pulsing dot) and, in Use, in the Working… notice (a static paint-brush-household). The boiling icon is now that brush, not the pencil, and it replaces both: it boils while #modify-mode's data-run is sending or working, rests on frame 1 when idle or asking (tinted warning when asking, as the dot was). CSS lives in modify-shell.css; no script change. Baked asset: 1822 bytes gzipped (level 9).
+
+Review change: when not boiling, show the ordinary ph-paint-brush-household glyph rather than the baked drawing's still frame 1. Both places carry the glyph and the SVG; modify-shell.css shows the SVG (boiling) only while data-run is sending or working, and the glyph otherwise (tinted warning in the header while asking).

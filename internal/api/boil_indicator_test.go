@@ -47,11 +47,13 @@ func TestModifyCarriesTheBoilingIndicator(t *testing.T) {
 	assert.Contains(t, svg, `fill="currentColor"`, "the icon takes the text colour")
 
 	assert.Equal(t, 2, strings.Count(page, svg), "the baked SVG, inlined verbatim, twice")
-	assert.Contains(t, page, `<p class="modify-conversation-sub">`+svg+`<span id="modify-conversation-status"></span></p>`)
+	rest := `<i class="ph ph-paint-brush-household boil-rest" aria-hidden="true"></i>`
+	assert.Contains(t, page, `<p class="modify-conversation-sub">`+rest+svg+`<span id="modify-conversation-status"></span></p>`,
+		"the glyph at rest, the boiling brush beside it for CSS to swap in")
 	_, notice, ok := strings.Cut(page, `<div id="modify-notice"`)
 	require.True(t, ok)
 	notice, _, _ = strings.Cut(notice, `<div class="banner-body">`)
-	assert.Contains(t, notice, svg, "the notice's brush is the boiling one")
+	assert.Contains(t, notice, rest+svg, "the notice carries both too")
 	assert.NotContains(t, page, "modify-conversation-dot", "the brush replaced the pulsing dot")
 }
 
@@ -64,7 +66,7 @@ func TestInlineSVGRefusesWhatItCannotInline(t *testing.T) {
 
 // Exactly one frame is in view at any moment while a run works, in either
 // colour scheme and with Reduce Motion on (av-90ej: the indicator keeps
-// boiling); idle or waiting on an answer, the brush rests on frame 1. What
+// boiling); idle or waiting on an answer, the ordinary glyph shows. What
 // counts is what is drawn: a frame is in view when its box overlaps the SVG's.
 // The sweep pauses the strip and steps it through two whole cycles, with
 // probes either side of every step; the live pass watches it run for real.
@@ -134,21 +136,26 @@ func TestBoilingIndicatorBrowser(t *testing.T) {
 				t.Logf("%s, reduced motion %s, %s", scheme, motion, place.name)
 				evaluate(`window.boil.root.dataset.surface = '` + place.surface + `';
 					window.boil.svg = document.querySelector('` + place.selector + `'); ''`)
-				// asking shows the conversation's status too; idle hides it.
+				// Not working, the place shows the ordinary glyph and no drawing.
+				// asking shows the conversation's status; idle shows the notice.
 				assert.Equal(t, "ok", evaluate(`(() => {
-					const { root, svg, inView } = window.boil;
+					const { root, svg } = window.boil;
+					const rest = svg.parentElement.querySelector('.boil-rest');
+					if (!rest || !rest.classList.contains('ph-paint-brush-household')) return 'no resting glyph';
+					const drawn = el => el.getClientRects().length > 0;
+					const placeShown = svg.closest('.modify-conversation-sub, #modify-notice');
 					for (const run of ['asking', 'idle']) {
 						root.dataset.run = run;
-						if (svg.getClientRects().length === 0) continue;
-						if (svg.querySelector('.boil-strip').getAnimations().length) return run + ' boils';
-						const shown = inView(svg).join('+');
-						if (shown !== 'f1') return run + ' shows ' + shown;
+						if (!drawn(placeShown)) continue;
+						if (drawn(svg)) return run + ' draws the boiling brush';
+						if (!drawn(rest)) return run + ' shows no glyph';
 					}
 					root.dataset.run = 'working';
+					if (drawn(rest)) return 'working still shows the glyph';
 					const box = svg.getBoundingClientRect();
 					if (box.width < 13 || box.width > 17 || box.width !== box.height) return 'size ' + box.width + 'x' + box.height;
 					return 'ok';
-				})()`), "still unless a run works, and icon-sized")
+				})()`), "the glyph unless a run works, then the icon-sized boiling brush")
 
 				assert.Equal(t, "[]", evaluate(`(() => {
 					const { svg, inView } = window.boil;

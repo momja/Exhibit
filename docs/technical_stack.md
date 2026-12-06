@@ -682,14 +682,17 @@ rotating one.
 while a run is sending or working, Modify's brush (paint-brush-household) is
 redrawn three slightly different ways and cycled at 8 fps, the hand-drawn line
 boil. It is the icon beside the conversation's status and in the **Working…**
-notice in Use, and rests on its first drawing otherwise. The frames are baked
+notice in Use. Otherwise (idle, waiting on an answer, or an outcome in the
+notice) the same places show the ordinary Phosphor glyph, so the hand-drawn
+brush only ever means "working". The frames are baked
 by the icon build (`web/icons/boil.mjs`) from the pinned `@phosphor-icons/core`
 drawing with seeded noise, so every build writes the same bytes, into
 `phosphor/paint-brush-household-boil.svg`: the three frames side by side as a
 filmstrip, one 256-unit cell apart, behind a viewBox that shows one cell.
 `modify.tmpl` inlines it with `{{inlineSVG …}}`, so no script holds path data
 and the icon takes `currentColor`. `modify-shell.css` slides the strip a whole
-cell at a time with one `steps(3)` animation keyed on `#modify-mode[data-run]`.
+cell at a time with one `steps(3)` animation, and swaps it with the glyph,
+both keyed on `#modify-mode[data-run]`.
 One animation is what makes "exactly one frame shows" hold at every instant;
 three per-frame visibility animations leave a gap at each hand-off that WebKit
 renders as a blank frame. This is the only boiling icon; a new one is another
