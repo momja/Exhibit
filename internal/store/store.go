@@ -114,6 +114,14 @@ type Artifact struct {
 	// (artifact_inference_consents), because each recipient pays for their
 	// own calls. It affects neither the CSP nor the Permissions-Policy.
 	InferenceApproved bool `json:"inference_approved"`
+	// NetworkUnrestricted switches the network allowlist off for this
+	// artifact (Exh-rxbp). While true the render CSP permits every network
+	// request (any http, https, ws or wss URL) under each directive the
+	// allowlist would otherwise build, and the runtime prompt never asks. The
+	// allow and block rows are kept as they were, so turning it back off
+	// restores the previous allowlist. Only the owner sets it, from Exhibit's
+	// own page and after an explicit confirmation; an agent never can.
+	NetworkUnrestricted bool `json:"network_unrestricted"`
 	// WidgetBlobID is the blob holding this artifact's widget — the small,
 	// informative document its gallery card renders (av-fafu). Empty means the
 	// artifact has no widget and its card falls back to the default tile. The

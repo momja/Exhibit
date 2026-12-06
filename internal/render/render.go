@@ -619,7 +619,16 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 			return
 		}
 	}
-	csp := buildCSP(allowed, rd.cfg.AppOrigin, assetBase, frameAncestors...)
+	// An owner who switched the allowlist off (Exh-rxbp) gets scheme sources in
+	// place of origins, under exactly the directives the allowlist builds.
+	// Only the CSP changes: the relay and the permission reporter keep the
+	// real allowlist, which is what they were built around, and the reporter
+	// has nothing to report while every network request is permitted.
+	cspSources := allowed
+	if a.NetworkUnrestricted {
+		cspSources = unrestrictedNetworkSources
+	}
+	csp := buildCSP(cspSources, rd.cfg.AppOrigin, assetBase, frameAncestors...)
 	if versionView || protected {
 		// The page that embeds a version frame gives it sandbox="allow-scripts
 		// allow-forms" and nothing reaches the frame's storage from there — but
@@ -824,6 +833,13 @@ func (rd *Renderer) originPolicyFor(r *http.Request, a *store.Artifact) (originP
 	}
 	return policy, nil
 }
+
+// unrestrictedNetworkSources stand in for the allowlist when the owner has
+// switched it off (Exh-rxbp). Scheme sources rather than '*': '*' does not
+// match ws:/wss: in every engine still in use, and naming the four network
+// schemes says exactly what is permitted — any host over the network, and
+// still nothing the local, no-egress bucket does not already allow.
+var unrestrictedNetworkSources = []string{"http:", "https:", "ws:", "wss:"}
 
 // buildCSP generates a per-artifact Content-Security-Policy header value
 // from the artifact's network allowlist. appOrigin is who may embed this page

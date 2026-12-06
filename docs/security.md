@@ -900,6 +900,25 @@ Points of stance embedded in that policy:
   approves are written. A runtime attempt to reach anything else is blocked by
   the browser and then surfaced by the runtime prompt below.
 
+- **The owner may switch the allowlist off for one artifact** (Exh-rxbp).
+  `artifacts.network_unrestricted` replaces the approved origins with the
+  scheme sources `http: https: ws: wss:` under exactly the directives the
+  allowlist builds (`script-src`, `worker-src`, `style-src`, `img-src`,
+  `font-src`, `media-src`, `connect-src`, `form-action`). Nothing else in the
+  envelope changes: `default-src 'none'`, `frame-ancestors`, the sandbox, the
+  `Permissions-Policy` and every capability bridge are as before, and the
+  frame is still an opaque origin with no app credential. Scheme sources
+  rather than `*`, because `*` does not reliably match `ws:`/`wss:`. It is the
+  widest network grant an artifact can hold, so it is set the way
+  `inference_approved` is: a strict boolean, refused to every agent credential
+  (400) and to a cross-site browser request (403, `fromAppPage`), and the edit
+  page asks first in a shared native modal. Turning it on keeps the allow and
+  block rows, so turning it off restores the previous policy. While it is on,
+  the runtime prompt has nothing to report and the network approval gate
+  lists no origins. It applies wherever the artifact's CSP does: the framed
+  and direct render, its widget, and its public share. The relay ZIP export
+  still carries only the allowlist.
+
 ### 2.1 The runtime permission prompt (av-kmwj)
 
 The CSP has already blocked the request by the time anyone is asked about it.

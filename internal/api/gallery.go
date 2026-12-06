@@ -855,6 +855,7 @@ func newCapabilityView(a *store.Artifact, showManage bool) capabilityView {
 		MicrophoneApproved:  a.MicrophoneApproved,
 		GeolocationApproved: a.GeolocationApproved,
 		InferenceApproved:   a.InferenceApproved,
+		NetworkUnrestricted: a.NetworkUnrestricted,
 		ShowManage:          showManage,
 	}
 }
@@ -892,7 +893,10 @@ type capabilityView struct {
 	GeolocationApproved bool
 	// InferenceApproved is the owner's AI approval (Exh-zue3).
 	InferenceApproved bool
-	ShowManage        bool
+	// NetworkUnrestricted (Exh-rxbp) replaces the network count: the artifact
+	// may reach any site, and its allowlist is not consulted.
+	NetworkUnrestricted bool
+	ShowManage          bool
 	// Compact is the gallery card's form (av-uvc6): glyphs with no
 	// "Sandboxed" label, and no trigger at all for a sandboxed artifact that
 	// is not shared. There, as for sharing, the absence is the signal. The
@@ -907,7 +911,7 @@ type capabilityView struct {
 // Sandboxed reports the posture with nothing granted: an empty allowlist and
 // no capability approved. Both partials branch on it, so it is defined once.
 func (v capabilityView) Sandboxed() bool {
-	return len(v.NetworkAllowlist) == 0 && !v.DownloadsApproved && !v.ClipboardApproved &&
+	return len(v.NetworkAllowlist) == 0 && !v.NetworkUnrestricted && !v.DownloadsApproved && !v.ClipboardApproved &&
 		!v.LinksApproved && !v.CameraApproved && !v.MicrophoneApproved && !v.GeolocationApproved && !v.InferenceApproved
 }
 
@@ -1372,6 +1376,8 @@ type editPageData struct {
 	// AI (Exh-zue3): the approval, and whether the instance offers AI at all.
 	InferenceApproved bool
 	InferenceEnabled  bool
+	// NetworkUnrestricted is the owner's "any site" switch (Exh-rxbp).
+	NetworkUnrestricted bool
 	// The gallery widget (av-fafu): its source for the editor, and the same
 	// tile view the library renders for the live preview beside it. WidgetSrc
 	// is "" when the artifact has no widget, which is also when Widget renders
@@ -1483,6 +1489,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		GeolocationApproved: a.GeolocationApproved,
 		InferenceApproved:   a.InferenceApproved,
 		InferenceEnabled:    inst.InferenceEnabled,
+		NetworkUnrestricted: a.NetworkUnrestricted,
 	})
 }
 

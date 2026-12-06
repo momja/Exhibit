@@ -160,6 +160,8 @@ artifacts(
   microphone_approved,     --   document's Permissions-Policy (§6.3)
   geolocation_approved,    -- likewise for location, and the same header
   widget_blob_id,          -- the card's widget document; empty = default tile (§5.5)
+  network_unrestricted,    -- owner switched site approval off: the render
+                           --   CSP admits every network request (§6.2)
   share_state_mode         -- whose state a recipient writes: their own, or the
                            -- owner's shared board. One answer per ARTIFACT, not
                            -- per grant, which would admit one recipient on their
@@ -437,6 +439,15 @@ source of truth:
    blocked origins are listed separately so an earlier "don't ask again" stays visible
    and can be overridden (Allow) or dropped entirely (Forget) rather than reading as
    merely undecided.
+
+6. **Switching approval off.** For a tool they trust, the owner may set the
+   artifact's network access to **Any site** under Edit → Permissions. It asks
+   first, in the app's own chrome, saying what it means: the tool can send and
+   load data from any site, saved data included. While it is on, the render
+   CSP admits every network request and nothing is prompted; the allowlist is
+   kept and comes back when approval is turned on again. Only the owner can
+   make this choice, in Exhibit itself — never an agent. The gallery card and
+   posture receipt say "any site" rather than a count (Exh-rxbp).
 
 The static scan is **transparency, not a wall** (it's evadable). The enforced boundary
 is the browser-level CSP generated from the allowlist; the scan just front-loads the

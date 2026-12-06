@@ -437,6 +437,13 @@ POST   /api/artifacts/:id/origins            Decide one origin
 DELETE /api/artifacts/:id/origins?origin=…   Forget one decision (back to undecided)
 ```
 
+`PATCH /api/artifacts/:id` with `network_unrestricted: true` switches site
+approval off altogether (Exh-rxbp): the render CSP then admits every
+`http:`/`https:`/`ws:`/`wss:` request, and the allow and block rows are kept for
+when it is switched back to `false`. It is a strict boolean, answered 400 for
+any agent credential and 403 for a cross-site browser request, like
+`inference_approved`.
+
 `PATCH /api/artifacts/:id` with `network_allowlist` carries the whole approved
 set and is what the edit page's Save uses. These routes decide a **single**
 origin, and the difference is what they can express, not only how wide they are.

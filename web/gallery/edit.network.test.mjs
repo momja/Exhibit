@@ -1,0 +1,113 @@
+/* Exh-rxbp — switching an artifact's network allowlist off.
+ *
+ * "Any site" is the widest network grant an artifact can hold, so the edit
+ * page never takes it from a select change alone: the change opens the shared
+ * confirmation dialog, the select stays where it was until the owner confirms,
+ * and only a confirmed answer reaches Save's PATCH. Narrowing back needs no
+ * confirmation.
+ *
+ * Loads the built, embedded copy of edit.js — the bytes the browser is served.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadPageScript, nativeDialog, recordingApi } from "./testdom.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const EDIT_JS = path.join(here, "../../internal/api/assets/gallery/edit.js");
+
+async function loadEdit({ networkUnrestricted = false } = {}) {
+  const api = recordingApi();
+  const page = loadPageScript([], {
+    TOKEN: "", READ_ONLY: false, ID: "art-1", INITIAL_SOURCE_FOOTPRINT: [],
+    allowlist: ["https://cdn.example.com"], unapproved: [], blocked: [],
+    downloadsApproved: false, clipboardApproved: false, linksApproved: false,
+    cameraApproved: false, microphoneApproved: false, geolocationApproved: false, inferenceApproved: false,
+    networkUnrestricted,
+    apiFetch: api.apiFetch,
+    alert: () => {}, confirm: () => true, CustomEvent: class { constructor(type) { this.type = type; } }
+  }, {
+    "title": { value: "A tool" },
+    "body": { value: "<html><body>hi</body></html>" },
+    "scan-result": { style: {} }
+  });
+  const controls = [page.byId("network-unrestricted-cancel"), page.byId("network-unrestricted-confirm")];
+  const dialog = nativeDialog(page, page.byId("network-unrestricted-modal"), controls);
+  const module = await page.loadModule(EDIT_JS, ["saveEditorChanges", "artifactDirty", "discardArtifact"]);
+  Object.assign(page.context, module);
+  const choose = (value) => {
+    const select = page.byId("net-mode-select");
+    select.value = value;
+    return select.dispatchEvent({ type: "change", target: select });
+  };
+  return { ...page, api, dialog, choose };
+}
+
+const patches = (api) => api.calls.filter((c) => c.method === "PATCH").map((c) => JSON.parse(c.body));
+
+test("choosing Any site asks first and changes nothing until confirmed", async () => {
+  const page = await loadEdit();
+  await page.choose("true");
+
+  assert.equal(page.dialog.open, true, "the confirmation dialog opens");
+  assert.equal(page.byId("net-mode-select").value, "false", "the select holds its value while asking");
+  assert.equal(page.context.artifactDirty(), false);
+  assert.equal(page.byId("net-mode-hint").hidden, true);
+});
+
+test("cancelling leaves the allowlist on and sends nothing", async () => {
+  const page = await loadEdit();
+  await page.choose("true");
+  page.dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+
+  assert.equal(page.dialog.open, false);
+  assert.equal(page.byId("net-mode-select").value, "false");
+  assert.equal(page.context.artifactDirty(), false);
+  assert.deepEqual(page.api.calls, []);
+});
+
+test("confirming marks the draft and Save ships network_unrestricted", async () => {
+  const page = await loadEdit();
+  await page.choose("true");
+  await page.byId("network-unrestricted-confirm").dispatchEvent({ type: "click" });
+
+  assert.equal(page.dialog.open, false);
+  assert.equal(page.byId("net-mode-select").value, "true");
+  assert.equal(page.byId("net-mode-hint").hidden, false, "the warning note shows while approval is off");
+  assert.equal(page.context.artifactDirty(), true);
+
+  assert.equal(await page.context.saveEditorChanges(), true);
+  const [patch] = patches(page.api);
+  assert.equal(patch.network_unrestricted, true);
+  assert.deepEqual(Array.from(patch.network_allowlist), ["https://cdn.example.com"],
+    "the allowlist is kept for when approval is turned back on");
+  assert.equal(page.context.artifactDirty(), false);
+});
+
+test("turning approval back on needs no confirmation", async () => {
+  const page = await loadEdit({ networkUnrestricted: true });
+  assert.equal(page.byId("net-mode-select").value, "true");
+  await page.choose("false");
+
+  assert.equal(page.dialog.open, false);
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal(patches(page.api)[0].network_unrestricted, false);
+});
+
+test("an untouched switch is not sent", async () => {
+  const page = await loadEdit({ networkUnrestricted: true });
+  page.byId("title").value = "Renamed";
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal("network_unrestricted" in patches(page.api)[0], false);
+});
+
+test("discard returns a confirmed switch to its saved value", async () => {
+  const page = await loadEdit();
+  await page.choose("true");
+  await page.byId("network-unrestricted-confirm").dispatchEvent({ type: "click" });
+  page.context.discardArtifact();
+
+  assert.equal(page.byId("net-mode-select").value, "false");
+  assert.equal(page.context.artifactDirty(), false);
+});
