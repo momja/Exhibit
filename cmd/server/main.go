@@ -18,6 +18,7 @@ import (
 	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/egress"
 	"github.com/momja/Exhibit/internal/humanize"
+	"github.com/momja/Exhibit/internal/inference"
 	"github.com/momja/Exhibit/internal/logging"
 	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
@@ -226,11 +227,12 @@ func main() {
 	agentCreds := agentscope.NewRegistry()
 	var agentMgr *agent.Manager
 	piBin := getenv("PI_BIN", "pi")
-	// Artifact AI (Exh-zue3): window.exhibit.ai, served by one warm Pi worker.
-	inferenceService, inferenceWorker, err := newInferenceService(context.Background(), st, box, platformAgentKey,
+	// Artifact AI starts its own Pi worker on demand.
+	inferenceService, inferenceWorker, err := newInferenceService(st, box, platformAgentKey,
 		spendCaps, guardrail, piBin, dataDir+"/inference")
 	if err != nil {
-		fatal("configure artifact inference", err)
+		slog.Error("artifact AI is disabled", "err", err.Error())
+		inferenceService, _ = inference.New(inference.Config{})
 	}
 	if inferenceWorker != nil {
 		defer inferenceWorker.Close()
@@ -256,7 +258,7 @@ func main() {
 			MaxRequestBodyBytes: maxBodyBytes,
 			// The prompt teaches window.exhibit.ai only when the instance
 			// offers it, and only the kinds it offers (Exh-15tf).
-			InferenceKinds: inferenceGuidanceNames(context.Background(), inferenceService),
+			InferenceKinds: inferenceGuidanceNames(inferenceService),
 		}, st)
 		if err != nil {
 			fatal("init agent manager", err)

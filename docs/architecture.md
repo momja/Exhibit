@@ -282,7 +282,7 @@ The handler checks principal, `inference_approved` and the recipient's
 `artifact_inference_consents` row; `internal/inference` then runs enablement →
 principal → payload → payer (always the viewer) → model → rate belts → shared
 agent spend caps → guardrail → provider → metering, metering before error
-mapping. Providers are reached through one warm Pi worker
+mapping. Providers are reached through one on-demand Pi worker
 (`internal/inference/worker.go`), separate from `agent.Manager`. Usage lands in
 `agent_usage` (migration 056: `artifact_id`, `kind`, `cost_source`, source
 `artifact_inference`). Exports keep the stand-in only. `complete()` also

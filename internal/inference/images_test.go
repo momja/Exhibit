@@ -235,7 +235,7 @@ func TestATextOnlyModelRefusesImagesBeforeAnyCall(t *testing.T) {
 	if av := s.Availability(context.Background(), owner); !av.Complete || av.Images {
 		t.Fatalf("availability = %+v; want complete without images", av)
 	}
-	if s.InstanceImages(context.Background()) {
+	if s.InstanceMayReadImages() {
 		t.Fatal("a text-only platform model offered images to agents")
 	}
 	_, err := s.Run(context.Background(), imageCall(t, owner, imageMessage(imgPart("image/png", encodedImage(t, "image/png")))))
@@ -256,7 +256,7 @@ func TestAVisionModelOffersImages(t *testing.T) {
 	if av := s.Availability(context.Background(), owner); !av.Images {
 		t.Fatalf("availability = %+v", av)
 	}
-	if !s.InstanceImages(context.Background()) {
+	if !s.InstanceMayReadImages() {
 		t.Fatal("a vision platform model did not offer images to agents")
 	}
 }
@@ -268,7 +268,7 @@ func TestAScreenedInstanceRefusesImages(t *testing.T) {
 	if av := s.Availability(context.Background(), owner); av.Images || !av.Complete {
 		t.Fatalf("availability = %+v", av)
 	}
-	if s.InstanceImages(context.Background()) {
+	if s.InstanceMayReadImages() {
 		t.Fatal("a screened instance offered images to agents")
 	}
 	_, err := s.Run(context.Background(), imageCall(t, owner, imageMessage(imgPart("image/png", encodedImage(t, "image/png")))))
@@ -284,7 +284,7 @@ func TestBYOKImagesFollowTheViewersOwnModel(t *testing.T) {
 		c.ChatModel = "text-only-1"
 		c.Keys = func(_ context.Context, v int64) (Credential, bool, error) { k, ok := keys[v]; return k, ok, nil }
 	})
-	if !s.InstanceImages(context.Background()) {
+	if !s.InstanceMayReadImages() {
 		t.Fatal("BYOK guidance must teach images: availability is per viewer")
 	}
 	if s.Availability(context.Background(), owner).Images {

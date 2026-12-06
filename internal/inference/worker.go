@@ -276,14 +276,16 @@ func (w *Worker) admit() (func(), error) {
 
 // Resolve implements Runtime.
 func (w *Worker) Resolve(ctx context.Context, provider string, kind Kind, model string) (ModelInfo, error) {
+	g, err := w.current(ctx)
+	if err != nil {
+		return ModelInfo{}, err
+	}
+	// The worker has its own readiness deadline. Give the catalog call its
+	// usual RPC budget once the worker is ready.
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-	}
-	g, err := w.current(ctx)
-	if err != nil {
-		return ModelInfo{}, err
 	}
 	r, err := g.call(ctx, envelope{ID: w.nextID(), Op: "resolve", Provider: provider, Kind: string(kind), Model: model})
 	if err != nil {
