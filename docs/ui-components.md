@@ -249,7 +249,10 @@ The Network access select (Exh-rxbp) leads the sites column. Choosing Any site
 opens `#network-unrestricted-modal`, a shared `modal` consumer with Cancel as
 initial focus; the select keeps its value until Allow any site is pressed, and
 narrowing back to Only allowed sites asks nothing. Like the feature selects, the
-answer is a working copy sent with Save, and only when touched. Wrapped
+answer is a working copy sent with Save, and only when touched. While Any site
+is selected, `#origin-decisions` (the site lists and the add field) is hidden
+and a warning note shows; the lists return unchanged when approval is turned
+back on. Wrapped
 security summaries keep the disclosure chevron aligned with the first line.
 
 `checkModalVisuals` compares rendered dialogs with the matching shared shell

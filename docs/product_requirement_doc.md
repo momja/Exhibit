@@ -446,8 +446,10 @@ source of truth:
    load data from any site, saved data included. While it is on, the render
    CSP admits every network request and nothing is prompted; the allowlist is
    kept and comes back when approval is turned on again. Only the owner can
-   make this choice, in Exhibit itself — never an agent. The gallery card and
-   posture receipt say "any site" rather than a count (Exh-rxbp).
+   make this choice, in Exhibit itself — never an agent. The edit page hides the
+   site lists while it is on, since they change nothing. The gallery card and
+   posture receipt show a world-map globe with no count, and the popover says
+   "any site" (Exh-rxbp).
 
 The static scan is **transparency, not a wall** (it's evadable). The enforced boundary
 is the browser-level CSP generated from the allowlist; the scan just front-loads the

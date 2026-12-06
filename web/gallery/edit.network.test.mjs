@@ -54,6 +54,7 @@ test("choosing Any site asks first and changes nothing until confirmed", async (
   assert.equal(page.byId("net-mode-select").value, "false", "the select holds its value while asking");
   assert.equal(page.context.artifactDirty(), false);
   assert.equal(page.byId("net-mode-hint").hidden, true);
+  assert.equal(page.byId("origin-decisions").hidden, false, "the site lists stay while asking");
 });
 
 test("cancelling leaves the allowlist on and sends nothing", async () => {
@@ -63,6 +64,7 @@ test("cancelling leaves the allowlist on and sends nothing", async () => {
 
   assert.equal(page.dialog.open, false);
   assert.equal(page.byId("net-mode-select").value, "false");
+  assert.equal(page.byId("origin-decisions").hidden, false);
   assert.equal(page.context.artifactDirty(), false);
   assert.deepEqual(page.api.calls, []);
 });
@@ -75,6 +77,7 @@ test("confirming marks the draft and Save ships network_unrestricted", async () 
   assert.equal(page.dialog.open, false);
   assert.equal(page.byId("net-mode-select").value, "true");
   assert.equal(page.byId("net-mode-hint").hidden, false, "the warning note shows while approval is off");
+  assert.equal(page.byId("origin-decisions").hidden, true, "the site lists change nothing, so they are hidden");
   assert.equal(page.context.artifactDirty(), true);
 
   assert.equal(await page.context.saveEditorChanges(), true);
@@ -88,9 +91,11 @@ test("confirming marks the draft and Save ships network_unrestricted", async () 
 test("turning approval back on needs no confirmation", async () => {
   const page = await loadEdit({ networkUnrestricted: true });
   assert.equal(page.byId("net-mode-select").value, "true");
+  assert.equal(page.byId("origin-decisions").hidden, true);
   await page.choose("false");
 
   assert.equal(page.dialog.open, false);
+  assert.equal(page.byId("origin-decisions").hidden, false, "the kept site lists come back");
   assert.equal(await page.context.saveEditorChanges(), true);
   assert.equal(patches(page.api)[0].network_unrestricted, false);
 });
@@ -109,5 +114,6 @@ test("discard returns a confirmed switch to its saved value", async () => {
   page.context.discardArtifact();
 
   assert.equal(page.byId("net-mode-select").value, "false");
+  assert.equal(page.byId("origin-decisions").hidden, false);
   assert.equal(page.context.artifactDirty(), false);
 });

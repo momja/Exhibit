@@ -56,8 +56,9 @@ func TestPatchNetworkUnrestricted(t *testing.T) {
 	assert.False(t, unrestricted())
 }
 
-// The posture surfaces say "any site" instead of a count, so a library card is
-// not left reading "1 site" for an artifact that can reach every site.
+// The posture surfaces show the world-map globe with no count, so a library
+// card is not left reading "1 site" for an artifact that can reach every site.
+// The popover says it in words.
 func TestCapabilityViewNamesUnrestrictedNetwork(t *testing.T) {
 	r := newTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "A", "body": "<html><body>a</body></html>"})
@@ -73,4 +74,25 @@ func TestCapabilityViewNamesUnrestrictedNetwork(t *testing.T) {
 	require.NoError(t, pageTemplates.ExecuteTemplate(&out, "capabilityCluster", v))
 	assert.Contains(t, out.String(), "ph-globe-hemisphere-west")
 	assert.Contains(t, out.String(), "Network — any site")
+	assert.NotContains(t, out.String(), "capability-count", "the glyph carries no label or count")
+}
+
+// While approval is off the site lists change nothing, so the edit page loads
+// with them hidden, and shows them when approval is on.
+func TestEditPageHidesOriginDecisionsWhileUnrestricted(t *testing.T) {
+	r := newTestRouter(t)
+	id := createArtifact(t, r, map[string]any{"title": "A", "body": "<html><body>a</body></html>", "network_allowlist": []string{"https://cdn.example.com"}})
+	editPage := func() string {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/artifacts/"+id+"/edit", nil))
+		require.Equal(t, http.StatusOK, w.Code)
+		return w.Body.String()
+	}
+
+	assert.Contains(t, editPage(), `<div id="origin-decisions">`)
+
+	require.NoError(t, r.cfg.Store.UpdateArtifact(context.Background(), defaultOwnerID, id, map[string]any{"network_unrestricted": true}))
+	page := editPage()
+	assert.Contains(t, page, `<div id="origin-decisions" hidden>`)
+	assert.Contains(t, page, "https://cdn.example.com", "the kept allowlist is still rendered, only hidden")
 }

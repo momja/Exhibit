@@ -150,6 +150,8 @@ document.getElementById('geo-select').addEventListener('change', function(e) {
 let networkUnrestrictedDirty = false;
 const netModeSelect = document.getElementById('net-mode-select');
 const netModeHint = document.getElementById('net-mode-hint');
+// The origin decisions, which "Any site" keeps but makes moot, so hides.
+const originDecisions = document.getElementById('origin-decisions');
 const netModeDialog = document.getElementById('network-unrestricted-modal');
 const netModeModal = netModeDialog && modalFor(netModeDialog);
 
@@ -163,6 +165,7 @@ function setNetworkUnrestricted(value) {
 function renderNetworkMode() {
   netModeSelect.value = String(networkUnrestricted);
   netModeHint.hidden = !networkUnrestricted;
+  originDecisions.hidden = networkUnrestricted;
 }
 
 renderNetworkMode();

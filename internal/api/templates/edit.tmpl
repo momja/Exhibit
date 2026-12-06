@@ -71,7 +71,11 @@
             <i class="ph ph-caret-down" aria-hidden="true"></i>
           </span>
         </label>
-        <p class="form-help network-unrestricted-note" id="net-mode-hint"{{if not .NetworkUnrestricted}} hidden{{end}}><i class="ph ph-warning" aria-hidden="true"></i> Site approval is off. This tool can send and load data from any site, including its saved data. The sites below are kept for when you turn approval back on.</p>
+        <p class="form-help network-unrestricted-note" id="net-mode-hint"{{if not .NetworkUnrestricted}} hidden{{end}}><i class="ph ph-warning" aria-hidden="true"></i> Site approval is off. This tool can send and load data from any site, including its saved data.</p>
+        {{/* While "Any site" is on the decisions below change nothing, so they
+             are not shown. They return, as they were, when approval is turned
+             back on. */}}
+        <div id="origin-decisions"{{if .NetworkUnrestricted}} hidden{{end}}>
         <div id="origin-lists"
              hx-get="/partials/edit-origins?artifact={{.ID}}"
              hx-trigger="exhibit:origin-draft-changed from:body"
@@ -83,6 +87,7 @@
             <input type="text" id="al-add-input" class="field" placeholder="https://example.com">
             <button type="button" class="btn btn-sec icon-btn" id="al-add-btn" aria-label="Add site" title="Add site"><i class="ph ph-plus" aria-hidden="true"></i></button>
           </div>
+        </div>
         </div>
       </div>
       <div class="security-col">
