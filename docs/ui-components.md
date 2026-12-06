@@ -883,8 +883,12 @@ the label remains available to assistive technology. Include shared components C
 and `componentScripts`.
 The read-only single-line field keeps long values horizontally scrollable and
 places a Phosphor copy icon inside its right edge. Its `copy-field` controller
-copies the current input value, announces success with a temporary check icon,
+copies the current input value, confirms success with a temporary check icon,
 and selects the text with manual-copy guidance if clipboard access fails.
+The status line is reserved: it keeps its height while empty, so showing a
+failure never moves the content below the field. Success shows no text because
+the check icon already says it; the line stays a live region, so screen readers
+still announce it. Keep failure messages short enough for a phone-width field.
 Each instance owns its feedback and cleans up on removal; htmx-inserted fields
 connect automatically. Connected agents uses it for MCP endpoint, Claude Code,
 and the newly issued token; sharing uses it for public links and widget embed code.
