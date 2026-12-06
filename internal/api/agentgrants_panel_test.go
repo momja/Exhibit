@@ -135,7 +135,8 @@ func TestAgentGrantsBrowserConnectionInstructionsBeforeIssuing(t *testing.T) {
 					}
 					if id := attrs["id"]; id == "agent-mcp-url" || id == "agent-mcp-command" {
 						assert.False(t, hidden, "%s must be visible before issuing a token", id)
-						fields[id] = attrs["value"]
+						require.NotNil(t, node.FirstChild, "%s must carry its value as text", id)
+						fields[id] = node.FirstChild.Data
 					}
 					for child := node.FirstChild; child != nil; child = child.NextSibling {
 						visit(child, hidden)
