@@ -1,6 +1,6 @@
 ---
 id: Exh-d59k
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-06T21:05:00Z
@@ -22,3 +22,8 @@ Showing or clearing the copy field status never changes the component's height
 or the position of content below it, at desktop and phone widths. The feedback
 stays one line and remains announced to assistive technology.
 
+## Notes
+
+**2026-12-06T21:10:54Z**
+
+The copy field now reserves its feedback line. `.copy-field-status` keeps a one-line height while empty, so showing or clearing a failure never moves the content below the field; the message is clipped to that line rather than wrapping. Success shows no text at all: the check icon already confirms it, and the status stays a live region, so screen readers still hear "Copied." The failure copy is now "Could not copy. Select and copy." so it fits a phone-width field without clipping. Browser coverage asserts the component height and the position of the row below it at 1280/390/320 in both color schemes.
