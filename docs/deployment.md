@@ -924,21 +924,11 @@ database, so you would have two libraries that never converge, and each would
 serve half your requests. Keep `fly scale count 1` and do not add a second
 volume.
 
-`fly.toml` stops the machine when it goes idle (`auto_stop_machines = "stop"`,
-`min_machines_running = 0`) and lets the proxy start it again on the next
-request. Both settings are the switch: `min_machines_running` is a floor on
-running machines in the primary region, so leaving it at 1 on a single-machine
-app makes that machine the floor and nothing ever stops.
-
-What you trade away is the first request after an idle period, which waits for
-a boot. On a library that publishes shares that request is often somebody
-else's, arriving on a link with no account behind it. Set
-`auto_stop_machines = "off"` if you would rather pay for the idle time than
-hand anyone a cold start.
-
-An idle stop is a real shutdown, so it takes any in-flight agent turn with it:
-sessions live in memory, and a transcript is only written when a turn settles.
-av-rcwx covers draining on signal and persisting mid-turn.
+`fly.toml` keeps the machine running while idle (`auto_stop_machines = "off"`).
+This avoids cold starts for shared links and keeps in-memory agent sessions
+available between requests. The machine still incurs compute charges while
+idle. With `auto_start_machines = true`, Fly Proxy can start a stopped machine
+when a request arrives.
 
 #### Backups
 
