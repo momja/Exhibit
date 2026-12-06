@@ -100,7 +100,10 @@
      banners (design §2, "Progress and outcomes"). One status region for the
      whole feature; the actions are persistent and only E reveals them. */}}
 {{define "modifyNotice"}}<div id="modify-notice" class="banner banner-info modify-notice" role="status" hidden>
-  <i class="ph ph-paint-brush-household" aria-hidden="true"></i>
+  {{/* The brush boils while a run works (Exh-s8yu): modify-shell.css swaps the
+       glyph for three baked drawings it cycles from #modify-mode's data-run.
+       Inline so it takes the notice's text colour. Otherwise, the glyph. */}}
+  <i class="ph ph-paint-brush-household boil-rest" aria-hidden="true"></i>{{inlineSVG "phosphor/paint-brush-household-boil.svg"}}
   <div class="banner-body"><span id="modify-status"></span></div>
   <div class="modify-notice-actions">
     <button type="button" class="banner-action" id="modify-view-changes" hidden>What changed</button>
@@ -135,7 +138,7 @@
     <button type="button" id="modify-history-open" class="modify-history-open modify-float-btn" aria-label="History" title="Earlier conversations" aria-controls="history" aria-expanded="false"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i></button>
     <button type="button" id="modify-history-close" class="modify-history-close modify-float-btn" aria-label="Back to current chat" title="Back to current chat" aria-controls="history"><i class="ph ph-arrow-left" aria-hidden="true"></i><span class="modify-history-close-label">Current chat</span></button>
     <div class="modify-conversation-title">
-      <p class="modify-conversation-sub"><span class="modify-conversation-dot" aria-hidden="true"></span><span id="modify-conversation-status"></span></p>
+      <p class="modify-conversation-sub"><i class="ph ph-paint-brush-household boil-rest" aria-hidden="true"></i>{{inlineSVG "phosphor/paint-brush-household-boil.svg"}}<span id="modify-conversation-status"></span></p>
       {{/* Stop belongs with the run it stops, beside its status (Exh-xj41).
            The session shows and hides it. */}}
       <button type="button" class="btn btn-sec modify-stop modify-float-btn" id="modify-stop" aria-label="Stop" title="Stop" hidden><i class="ph ph-stop" aria-hidden="true"></i><span class="modify-stop-label">Stop</span></button>

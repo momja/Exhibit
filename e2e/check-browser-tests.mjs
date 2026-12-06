@@ -39,6 +39,7 @@ const required = new Set([
   // preview, and the notice slots beside them.
   'TestModifyMarkdownBrowser',
   'TestTranscriptBrowserInModify',
+  'TestBoilingIndicatorBrowser',
 ]);
 for (const line of readFileSync(new URL('./artifacts/go-tests.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean)) {
   const event = JSON.parse(line);

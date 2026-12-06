@@ -673,11 +673,31 @@ sign-in form, user menu, and account/security panels.
 glyph's baseline to whole device pixels, so a spinning webfont icon turns about
 a point a fraction of a pixel off its own center and wobbles; the agent
 workspace's ring sat 0.13-0.21px above its pivot. A rotating indicator is
-therefore an inlined SVG path, centered in its viewBox at any pixel ratio —
-which is also why the conversation's in-flight state is a written **Working…**
-status in the app's notice stack rather than a spinner. A static icon is
-unaffected and stays a glyph. The details caret in `components.css` dodges the
-same offset by swapping two glyphs instead of rotating one.
+therefore an inlined SVG path, centered in its viewBox at any pixel ratio. A
+static icon is unaffected and stays a glyph. The details caret in
+`components.css` dodges the same offset by swapping two glyphs instead of
+rotating one.
+
+**The agent's working indicator boils (Exh-s8yu).** Nothing rotates there:
+while a run is sending or working, Modify's brush (paint-brush-household) is
+redrawn three slightly different ways and cycled at 8 fps, the hand-drawn line
+boil. It is the icon beside the conversation's status and in the **Working…**
+notice in Use. Otherwise (idle, waiting on an answer, or an outcome in the
+notice) the same places show the ordinary Phosphor glyph, so the hand-drawn
+brush only ever means "working". The frames are baked
+by the icon build (`web/icons/boil.mjs`) from the pinned `@phosphor-icons/core`
+drawing with seeded noise, so every build writes the same bytes, into
+`phosphor/paint-brush-household-boil.svg`: the three frames side by side as a
+filmstrip, one 256-unit cell apart, behind a viewBox that shows one cell.
+`modify.tmpl` inlines it with `{{inlineSVG …}}`, so no script holds path data
+and the icon takes `currentColor`. `modify-shell.css` slides the strip a whole
+cell at a time with one `steps(3)` animation, and swaps it with the glyph,
+both keyed on `#modify-mode[data-run]`.
+One animation is what makes "exactly one frame shows" hold at every instant;
+three per-frame visibility animations leave a gap at each hand-off that WebKit
+renders as a blank frame. This is the only boiling icon; a new one is another
+`bakeBoil` call in `web/icons/build.mjs`, never frames drawn in the browser or
+shipped as raster.
 
 ## 10. Auth
 
