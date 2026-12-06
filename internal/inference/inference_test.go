@@ -537,18 +537,36 @@ func TestRateLimitsRefuseWithoutSpending(t *testing.T) {
 	}
 }
 
-func TestStartupRequiresAChatModelInPlatformMode(t *testing.T) {
-	s, _, _ := newTestService(t, func(c *Config) { c.ChatModel = "" })
-	if err := s.CheckStartup(context.Background()); err == nil || !strings.Contains(err.Error(), "INFERENCE_MODEL") {
-		t.Fatalf("err = %v", err)
+func TestPlatformModelsAreCheckedOnDemand(t *testing.T) {
+	ctx := context.Background()
+	s, rt, _ := newTestService(t, func(c *Config) { c.DecisionModel = "chat-1" })
+	rt.resolveErr = ErrRuntimeUnavailable
+	if av := s.CachedAvailability(ctx, owner); !av.Pending || av.Payer != "platform" {
+		t.Fatalf("cold Settings availability = %+v", av)
 	}
-	s, _, _ = newTestService(t, func(c *Config) { c.DecisionModel = "chat-1" })
-	if err := s.CheckStartup(context.Background()); err == nil || !strings.Contains(err.Error(), "classifier") {
-		t.Fatalf("err = %v", err)
+	if !s.InstanceMayReadImages() {
+		t.Fatal("agent guidance cannot assume that the unverified model is text-only")
 	}
-	s, _, _ = newTestService(t, nil)
-	if err := s.CheckStartup(context.Background()); err != nil {
-		t.Fatal(err)
+	if _, err := s.Run(ctx, completeCall(owner)); code(err) != CodeUnavailable {
+		t.Fatalf("worker startup failure = %v", err)
+	}
+	rt.resolveErr = nil
+	if av := s.Availability(ctx, owner); !av.Complete || av.Decide || av.Pending {
+		t.Fatalf("availability after retry = %+v", av)
+	}
+	if av := s.CachedAvailability(ctx, owner); !av.Complete || av.Decide || av.Pending {
+		t.Fatalf("cached Settings availability = %+v", av)
+	}
+	if _, err := s.Run(ctx, completeCall(owner)); err != nil {
+		t.Fatalf("valid chat model failed: %v", err)
+	}
+	call := Call{ViewerID: owner, ArtifactID: "a", Kind: KindDecide,
+		Payload: json.RawMessage(`{"state":{},"questions":{"ok":{"type":"bool","instructions":"Check this","criteria":{"true":"yes","false":"no"}}}}`)}
+	if _, err := s.Run(ctx, call); code(err) != CodeUnavailable {
+		t.Fatalf("invalid classifier = %v", err)
+	}
+	if rt.calls() != 1 {
+		t.Fatalf("provider calls = %d, want 1", rt.calls())
 	}
 }
 

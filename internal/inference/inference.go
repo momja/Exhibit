@@ -25,7 +25,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -170,6 +169,8 @@ type Availability struct {
 	// Reason explains an empty availability: "disabled", "no_key" or
 	// "unavailable".
 	Reason string `json:"reason,omitempty"`
+	// Pending is used by Settings when the catalog has not been queried yet.
+	Pending bool `json:"-"`
 }
 
 // Kinds lists the available kinds.
@@ -221,94 +222,56 @@ func (s *Service) Enabled() bool { return s != nil && s.cfg.Enabled }
 // PlatformMode reports whether the instance pays.
 func (s *Service) PlatformMode() bool { return s != nil && s.cfg.Platform != nil }
 
-// CheckStartup verifies the platform configuration against the runtime's
-// catalog. INFERENCE_MODEL is required in platform mode and must resolve to a
-// chat model; INFERENCE_DECISION_MODEL, when set, must resolve to a
-// classifier. Unset, decide is simply unavailable. The caller makes an error
-// fatal, like a malformed AGENT_PROVIDER.
-func (s *Service) CheckStartup(ctx context.Context) error {
-	if !s.Enabled() || s.cfg.Platform == nil {
-		return nil
-	}
-	if s.cfg.ChatModel == "" {
-		return errors.New("INFERENCE_ENABLED is set in platform mode but INFERENCE_MODEL is not")
-	}
-	if info, err := s.resolve(ctx, s.cfg.Platform.Provider, KindComplete, s.cfg.ChatModel); err != nil {
-		return fmt.Errorf("check INFERENCE_MODEL: %w", err)
-	} else if !info.Found {
-		return errors.New("INFERENCE_MODEL does not name a chat model for AGENT_PROVIDER")
-	}
-	if s.cfg.DecisionModel != "" {
-		if info, err := s.resolve(ctx, s.cfg.Platform.Provider, KindDecide, s.cfg.DecisionModel); err != nil {
-			return fmt.Errorf("check INFERENCE_DECISION_MODEL: %w", err)
-		} else if !info.Found {
-			return errors.New("INFERENCE_DECISION_MODEL does not name a classifier model for AGENT_PROVIDER")
-		}
-	}
-	return nil
-}
-
-// payer is a resolved payer: who, with what, and which models.
+// payer identifies the credential and whose allowance a call uses.
 type payer struct {
 	cred   Credential
 	paidBy string
-	models map[Kind]string
-	// images is whether complete() may carry images for this payer.
-	images bool
 }
 
-// resolvePayer answers "who pays, and with which models" for a viewer. Errors
-// are *Error values ready for the browser, except a store failure.
-func (s *Service) resolvePayer(ctx context.Context, viewerID int64) (*payer, error) {
-	if !s.Enabled() {
-		return nil, errUnavailable
+func (s *Service) payerFor(ctx context.Context, viewerID int64) (payer, error) {
+	if !s.Enabled() || viewerID <= 0 {
+		return payer{}, errUnavailable
 	}
-	if viewerID <= 0 {
-		return nil, errUnavailable
-	}
-	p := &payer{models: map[Kind]string{}}
 	if s.cfg.Platform != nil {
-		p.cred, p.paidBy = *s.cfg.Platform, store.PaidByPlatform
-		p.models[KindComplete] = s.cfg.ChatModel
-		if s.cfg.DecisionModel != "" {
-			p.models[KindDecide] = s.cfg.DecisionModel
-		}
-		p.images = s.platformImages(ctx)
-		return p, nil
+		return payer{cred: *s.cfg.Platform, paidBy: store.PaidByPlatform}, nil
 	}
 	cred, ok, err := s.cfg.Keys(ctx, viewerID)
 	if err != nil {
 		// Whatever the store or decryption said stays in the log: the
 		// caller gets a stable code and server-authored words.
 		slog.ErrorContext(ctx, "inference key lookup failed", slog.String("err", err.Error()))
-		return nil, refuse(CodeProviderError, "Your AI key could not be read. Try again later.")
+		return payer{}, refuse(CodeProviderError, "Your AI key could not be read. Try again later.")
 	}
 	if !ok || cred.APIKey == "" {
-		return nil, refuse(CodeNoKey, "Add your own AI key to use AI in artifacts.")
+		return payer{}, refuse(CodeNoKey, "Add your own AI key to use AI in artifacts.")
 	}
-	p.cred, p.paidBy = cred, store.PaidByUser
-	for _, kind := range Kinds {
-		for _, candidate := range []string{s.configuredModel(kind), defaultModel(kind, cred.Provider)} {
-			if candidate == "" {
-				continue
+	return payer{cred: cred, paidBy: store.PaidByUser}, nil
+}
+
+type modelLookup func(context.Context, string, Kind, string) (ModelInfo, error)
+
+func (s *Service) modelFor(ctx context.Context, p payer, kind Kind, lookup modelLookup) (string, ModelInfo, error) {
+	candidates := []string{s.configuredModel(kind)}
+	if p.paidBy == store.PaidByUser {
+		candidates = append(candidates, defaultModel(kind, p.cred.Provider))
+	}
+	for _, model := range candidates {
+		if model == "" {
+			continue
+		}
+		info, err := lookup(ctx, p.cred.Provider, kind, model)
+		if err != nil {
+			return "", ModelInfo{}, err
+		}
+		if info.Found {
+			// The platform guardrail screens text only.
+			if p.paidBy == store.PaidByPlatform && s.cfg.Guardrail != nil {
+				info.Images = false
 			}
-			info, err := s.resolve(ctx, cred.Provider, kind, candidate)
-			if err != nil {
-				slog.WarnContext(ctx, "inference model resolution failed", slog.String("err", err.Error()))
-				return nil, mapRuntimeError(ctx, err)
-			}
-			if info.Found {
-				p.models[kind] = candidate
-				if kind == KindComplete {
-					// User-paid calls are never screened, so the model
-					// alone decides.
-					p.images = info.Images
-				}
-				break
-			}
+			return model, info, nil
 		}
 	}
-	return p, nil
+	return "", ModelInfo{}, nil
 }
 
 func (s *Service) configuredModel(kind Kind) string {
@@ -318,15 +281,18 @@ func (s *Service) configuredModel(kind Kind) string {
 	return s.cfg.ChatModel
 }
 
-// resolve asks the runtime's catalog about a model for a provider and kind,
-// caching the answer: the catalog is offline and pinned, so an answer cannot
-// change while the process runs.
+func (s *Service) cachedModel(key resolveKey) (ModelInfo, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	info, cached := s.resolved[key]
+	return info, cached
+}
+
+// resolve caches catalog answers, including absent models. The catalog is
+// offline and pinned for the lifetime of the server. Runtime errors can recover.
 func (s *Service) resolve(ctx context.Context, provider string, kind Kind, model string) (ModelInfo, error) {
 	key := resolveKey{provider, kind, model}
-	s.mu.Lock()
-	info, cached := s.resolved[key]
-	s.mu.Unlock()
-	if cached {
+	if info, cached := s.cachedModel(key); cached {
 		return info, nil
 	}
 	info, err := s.cfg.Runtime.Resolve(ctx, provider, kind, model)
@@ -336,52 +302,52 @@ func (s *Service) resolve(ctx context.Context, provider string, kind Kind, model
 	s.mu.Lock()
 	s.resolved[key] = info
 	s.mu.Unlock()
+	if !info.Found && s.cfg.Platform != nil {
+		slog.WarnContext(ctx, "configured artifact AI model not found in catalog", "kind", kind)
+	}
 	return info, nil
 }
 
-// platformImages reports whether platform-paid complete() calls may carry
-// images. The guardrail screens text only, so an instance that screens
-// platform-paid input refuses images rather than let them pass unscreened.
-// A catalog that cannot be asked right now answers no; the answer is cached
-// once it is known.
-func (s *Service) platformImages(ctx context.Context) bool {
-	if s.cfg.Platform == nil || s.cfg.Guardrail != nil {
-		return false
-	}
-	info, err := s.resolve(ctx, s.cfg.Platform.Provider, KindComplete, s.cfg.ChatModel)
-	if err != nil {
-		slog.WarnContext(ctx, "inference image capability unknown", slog.String("err", err.Error()))
-		return false
-	}
-	return info.Images
+var errCatalogPending = errors.New("inference catalog lookup pending")
+
+// CachedAvailability serves Settings without starting the worker. The
+// capabilities become known when an artifact asks about AI.
+func (s *Service) CachedAvailability(ctx context.Context, viewerID int64) Availability {
+	return s.availability(ctx, viewerID, func(_ context.Context, provider string, kind Kind, model string) (ModelInfo, error) {
+		if info, cached := s.cachedModel(resolveKey{provider, kind, model}); cached {
+			return info, nil
+		}
+		return ModelInfo{}, errCatalogPending
+	})
 }
 
-// Availability reports what a viewer may use. A store or runtime failure is
-// reported as unavailable rather than an error, so a page always renders.
+// Availability checks the catalog when an artifact asks what AI it can use.
 func (s *Service) Availability(ctx context.Context, viewerID int64) Availability {
+	return s.availability(ctx, viewerID, s.resolve)
+}
+
+func (s *Service) availability(ctx context.Context, viewerID int64, lookup modelLookup) Availability {
 	if !s.Enabled() {
 		return Availability{Reason: "disabled"}
 	}
-	p, err := s.resolvePayer(ctx, viewerID)
+	p, err := s.payerFor(ctx, viewerID)
 	if err != nil {
 		var refusal *Error
 		if errors.As(err, &refusal) && refusal.Code == CodeNoKey {
 			return Availability{Reason: "no_key"}
 		}
-		if !errors.As(err, &refusal) {
-			slog.WarnContext(ctx, "inference availability", slog.String("err", err.Error()))
-		}
 		return Availability{Reason: "unavailable"}
 	}
-	a := Availability{Complete: p.models[KindComplete] != "", Decide: p.models[KindDecide] != ""}
-	a.Images = a.Complete && p.images
-	if !a.Complete && !a.Decide {
-		a.Reason = "unavailable"
-		return a
-	}
-	a.Payer = "own_key"
+	a := Availability{Payer: "own_key"}
 	if p.paidBy == store.PaidByPlatform {
 		a.Payer = "platform"
+	}
+	chat, chatInfo, chatErr := s.modelFor(ctx, p, KindComplete, lookup)
+	decision, _, decisionErr := s.modelFor(ctx, p, KindDecide, lookup)
+	a.Complete, a.Decide, a.Images = chat != "", decision != "", chat != "" && chatInfo.Images
+	a.Pending = errors.Is(chatErr, errCatalogPending) || errors.Is(decisionErr, errCatalogPending)
+	if !a.Pending && !a.Complete && !a.Decide {
+		a.Reason = "unavailable"
 	}
 	return a
 }
@@ -404,15 +370,19 @@ func (s *Service) Run(ctx context.Context, call Call) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := s.resolvePayer(ctx, call.ViewerID)
+	p, err := s.payerFor(ctx, call.ViewerID)
 	if err != nil {
 		return nil, err
 	}
-	model := p.models[call.Kind]
+	model, info, err := s.modelFor(ctx, p, call.Kind, s.resolve)
+	if err != nil {
+		slog.WarnContext(ctx, "inference model resolution failed", "err", err.Error())
+		return nil, mapRuntimeError(ctx, err)
+	}
 	if model == "" {
 		return nil, refuse(CodeUnavailable, "This kind of AI call is not available here.")
 	}
-	if req.complete != nil && req.complete.images > 0 && !p.images {
+	if req.complete != nil && req.complete.images > 0 && !info.Images {
 		return nil, refuse(CodeUnavailable, "The AI here cannot read images. Check available().images before sending one.")
 	}
 	release, err := s.rates.admit(call.ViewerID, call.ArtifactID, call.Kind)
@@ -472,7 +442,7 @@ func (s *Service) screen(ctx context.Context, call Call, callID string, input js
 // meter records one provider outcome. Usage missing from a failed or
 // canceled call is recorded as a zero-token row with cost_source none: the
 // call happened and its spend is unknown, which is different from free.
-func (s *Service) meter(call Call, callID string, p *payer, model string, o Outcome) error {
+func (s *Service) meter(call Call, callID string, p payer, model string, o Outcome) error {
 	if !o.Dispatched {
 		return nil
 	}
@@ -590,17 +560,21 @@ func (s *Service) MonthStart() time.Time {
 	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
-// InstanceImages reports whether complete() on this instance can take images,
-// for teaching agents (Exh-v81w). In BYOK mode it depends on each viewer's
-// provider, so the answer is yes and artifacts check available().images.
-func (s *Service) InstanceImages(ctx context.Context) bool {
+// InstanceMayReadImages tells agents whether to teach image input. Until a
+// platform model has been checked, and in BYOK mode, the artifact checks
+// available().images before enabling image input.
+func (s *Service) InstanceMayReadImages() bool {
 	if !s.Enabled() {
 		return false
 	}
 	if s.cfg.Platform == nil {
 		return true
 	}
-	return s.cfg.ChatModel != "" && s.platformImages(ctx)
+	if s.cfg.Guardrail != nil || s.cfg.ChatModel == "" {
+		return false
+	}
+	info, cached := s.cachedModel(resolveKey{s.cfg.Platform.Provider, KindComplete, s.cfg.ChatModel})
+	return !cached || info.Images
 }
 
 // InstanceKinds is what this instance can offer anybody, for teaching agents

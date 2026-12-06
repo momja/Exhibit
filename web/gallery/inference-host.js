@@ -47,9 +47,18 @@ export function connectInferenceHost({ artifactId, title }) {
 
   function stateFor(id, channel, headers, fresh = false) {
     if (fresh || !states.has(channel)) {
-      states.set(channel, viewerFetch('/api/artifacts/' + encodeURIComponent(id) + '/inference', { headers })
+      const pending = viewerFetch('/api/artifacts/' + encodeURIComponent(id) + '/inference', { headers })
         .then(r => (r.ok ? r.json() : {}))
-        .catch(() => ({})));
+        .catch(() => ({}))
+        .then(state => {
+          // The first request can hit a worker that failed to start. Let the
+          // next request retry without disturbing a newer refresh.
+          if ((!state.enabled || state.reason === 'unavailable') && states.get(channel) === pending) {
+            states.delete(channel);
+          }
+          return state;
+        });
+      states.set(channel, pending);
     }
     return states.get(channel);
   }

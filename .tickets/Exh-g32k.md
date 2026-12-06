@@ -1,6 +1,6 @@
 ---
 id: Exh-g32k
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-06T20:37:16Z

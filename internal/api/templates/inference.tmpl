@@ -56,13 +56,17 @@
   {{if eq .Reason "no_key"}}
   <p class="settings-copy">Tools in your Gallery can use AI once you add your own AI key. Requests are then billed to your provider account.</p>
   <div class="settings-foot"><a class="btn btn-sec" href="/settings#agent"><i class="ph ph-key" aria-hidden="true"></i> Add an AI key</a></div>
-  {{else if or .Complete .Decide}}
+  {{else if or .Complete .Decide .Pending}}
   <p class="settings-copy">{{if eq .Payer "platform"}}Tools you allow can use AI. Requests come out of your Exhibit AI allowance, which the agent also uses.{{else}}Tools you allow can use AI with your own AI key. Requests are billed to your provider account.{{end}} A tool shared with you uses your allowance, never its owner’s.</p>
+  {{if .Pending}}
+  <p class="settings-copy">The available AI features are checked when a tool requests them.</p>
+  {{else}}
   <dl class="settings-facts">
     <dt>Text answers</dt><dd>{{if .Complete}}Available{{else}}Not available{{end}}</dd>
     <dt>Quick judgments</dt><dd>{{if .Decide}}Available{{else}}Not available{{end}}</dd>
     <dt>Reading images</dt><dd>{{if .Images}}Available{{else}}Not available{{end}}</dd>
   </dl>
+  {{end}}
   {{else}}
   <p class="settings-copy">AI is not available right now. Tools that use it will say so and keep working without it.</p>
   {{end}}

@@ -16,7 +16,9 @@ const built = name => pathToFileURL(path.join(here, '../../internal/api/assets/g
 
 // One page: an AI frame with its channel, an owner who has allowed and
 // consented, and fetch answering the state read, then send() for the POST.
-function page(send) {
+const availableState = { enabled: true, owner: true, approved: true, consented: true, complete: true, images: true };
+
+function page(send, getState = () => availableState) {
   const listeners = {};
   const frame = { dataset: { artifactChannel: 'chan' }, contentWindow: { postMessage() {} }, hasAttribute: () => true };
   const element = () => ({ hidden: false, textContent: '', dataset: {}, addEventListener() {}, removeEventListener() {}, querySelector: () => null });
@@ -33,18 +35,18 @@ function page(send) {
   };
   globalThis.fetch = async (url, options = {}) => {
     if ((options.method ?? 'GET') === 'GET') {
-      return { ok: true, json: async () => ({ enabled: true, owner: true, approved: true, consented: true, complete: true, images: true }) };
+      return { ok: true, json: async () => getState() };
     }
     return send(url, options);
   };
   return {
     // Posts one call and resolves with every reply it got, once its port closed.
-    call(payload) {
+    call(payload, op = 'complete') {
       return new Promise(resolve => {
         const replies = [];
         const port = { postMessage: r => replies.push(r), close: () => resolve(replies) };
         listeners.message({
-          data: { __avInference: true, artifactId: 'a1', channel: 'chan', op: 'complete', payload },
+          data: { __avInference: true, artifactId: 'a1', channel: 'chan', op, payload },
           ports: [port],
           source: frame.contentWindow,
         });
@@ -76,6 +78,18 @@ test('a failure inside the host still answers the call, once', async () => {
   try {
     const replies = await p.call({ prompt: 'Hi' });
     assert.deepEqual(replies, [{ ok: false, error: { code: 'provider_error', message: 'The AI request failed.' } }]);
+  } finally {
+    stop();
+  }
+});
+
+test('an artifact can retry after the worker was unavailable', async () => {
+  let lookups = 0;
+  const p = page(null, () => ++lookups === 1 ? { enabled: true, reason: 'unavailable' } : availableState);
+  const stop = connectInferenceHost({ artifactId: () => 'a1', title: () => 'Tool' });
+  try {
+    assert.deepEqual(await p.call(null, 'available'), [{ ok: true, value: { complete: false, decide: false, images: false } }]);
+    assert.deepEqual(await p.call(null, 'available'), [{ ok: true, value: { complete: true, decide: false, images: true } }]);
   } finally {
     stop();
   }
