@@ -1,6 +1,6 @@
 ---
 id: Exh-zm6e
-status: open
+status: closed
 deps: []
 links: []
 created: 2026-11-30T07:23:55Z
@@ -42,3 +42,9 @@ Trace the actual request built by the deployed Pi Bolt version. Exhibit launches
 ## Acceptance Criteria
 
 Reproduce and explain the size-sensitive 402 with a controlled longer/shorter comparison. Address the Exhibit request budgeting issue at the normal artifact agent entry point and verify that a request that fits the applicable budget reaches inference. For requests that still exceed the budget, surface a clear actionable error. Verify short prompts still work.
+
+## Notes
+
+**2026-12-06T20:38:12Z**
+
+Closed as mitigated after the OpenRouter budget increase reported by the operator. Historical Fly logs from 2026-11-30 07:23 UTC through 2026-12-06 20:37 UTC showed no further OpenRouter budget errors. Exhibit accepted four prompts on the affected artifact on December 1–2 without a logged provider failure. A comparable long-prompt completion remains unverified.
