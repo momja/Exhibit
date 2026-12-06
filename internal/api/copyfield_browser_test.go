@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/momja/Exhibit/internal/chromium"
@@ -48,6 +49,38 @@ func TestCopyFieldBrowser(t *testing.T) {
 		ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](expression))
 		require.NoError(t, err)
 		require.True(t, ok, expression)
+	}
+	resetScroll := func() {
+		t.Helper()
+		run(chromedp.Evaluate[chromedp.Void](`(() => { const field=document.getElementById('agent-mcp-url'); field.blur(); field.value=field.value; field.setSelectionRange(0,0); field.scrollLeft=0; })()`))
+		run(chromedp.Poll[chromedp.Void](`document.getElementById('agent-mcp-url').scrollLeft === 0`, chromedp.WithPollingTimeout(3*time.Second)))
+	}
+	swipe := func() {
+		t.Helper()
+		rect, err := chromedp.Run(ctx, chromedp.Evaluate[struct{ Left, Right, Y float64 }](`(() => {
+			const r=document.getElementById('agent-mcp-url').getBoundingClientRect();
+			return {Left:r.left,Right:r.right,Y:r.top+r.height/2};
+		})()`))
+		require.NoError(t, err)
+		_, err = chromedp.Call(ctx, emulation.SetTouchEmulationEnabled, emulation.SetTouchEmulationEnabledParams{Enabled: true, MaxTouchPoints: 1})
+		require.NoError(t, err)
+		start, end := rect.Right-60, rect.Left+24
+		for i := 0; i <= 10; i++ {
+			kind := input.DispatchTouchEventTypeTouchMove
+			if i == 0 {
+				kind = input.DispatchTouchEventTypeTouchStart
+			}
+			x := start + (end-start)*float64(i)/10
+			_, err = chromedp.Call(ctx, input.DispatchTouchEvent, input.DispatchTouchEventParams{
+				Type: kind, TouchPoints: []*input.TouchPoint{{X: x, Y: rect.Y}},
+			})
+			require.NoError(t, err)
+			time.Sleep(16 * time.Millisecond)
+		}
+		_, err = chromedp.Call(ctx, input.DispatchTouchEvent, input.DispatchTouchEventParams{Type: input.DispatchTouchEventTypeTouchEnd})
+		require.NoError(t, err)
+		_, err = chromedp.Call(ctx, emulation.SetTouchEmulationEnabled, emulation.SetTouchEmulationEnabledParams{Enabled: false})
+		require.NoError(t, err)
 	}
 	run(chromedp.Navigate(srv.URL), chromedp.Poll[chromedp.Void](`window.application?.controllers.length === 3`))
 	run(chromedp.Evaluate[chromedp.Void](`window.copied=[];Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>copied.push(text)}})`))
@@ -88,13 +121,34 @@ func TestCopyFieldBrowser(t *testing.T) {
 			_, err = chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}}})
 			require.NoError(t, err)
 			check(`document.documentElement.scrollWidth <= innerWidth`)
-			check(`Array.from(document.querySelectorAll('.copy-field')).every(field=>{const input=field.querySelector('input').getBoundingClientRect(), button=field.querySelector('button').getBoundingClientRect();return button.left>=input.left && button.right<=input.right && button.top>=input.top && button.bottom<=input.bottom})`)
+			check(`Array.from(document.querySelectorAll('.copy-field')).every(field=>{const box=field.querySelector('.copy-field-box').getBoundingClientRect(), input=field.querySelector('.copy-field-input').getBoundingClientRect(), button=field.querySelector('button').getBoundingClientRect();return input.right<=button.left+0.5 && button.left>=box.left && button.right<=box.right && button.top>=box.top && button.bottom<=box.bottom})`)
 			// A message fills the reserved line without growing the field or
 			// wrapping into a second line at any supported width.
 			run(chromedp.Evaluate[chromedp.Void](`window.heights=Array.from(document.querySelectorAll('.copy-field')).map(field=>field.getBoundingClientRect().height);document.querySelectorAll('.copy-field-status').forEach(status=>{status.firstElementChild.textContent='Could not copy. Select and copy.';status.firstElementChild.classList.remove('sr-only')})`))
 			check(`Array.from(document.querySelectorAll('.copy-field')).every((field,index)=>Math.abs(field.getBoundingClientRect().height-window.heights[index])<0.5)`)
 			check(`Array.from(document.querySelectorAll('.copy-field-status')).filter(status=>status.getClientRects().length>0).every(status=>{const rect=status.getBoundingClientRect(),line=parseFloat(getComputedStyle(status).lineHeight);return Math.abs(rect.height-line)<0.5 && status.scrollWidth<=status.clientWidth+1})`)
 			run(chromedp.Evaluate[chromedp.Void](`document.querySelectorAll('.copy-field-status').forEach(status=>{status.firstElementChild.textContent='';status.firstElementChild.classList.add('sr-only')})`))
+			check(`document.getElementById('agent-mcp-url').tagName === 'TEXTAREA' && getComputedStyle(document.getElementById('agent-mcp-url')).overflowX === 'auto'`)
+			if width == 390 && scheme == "light" {
+				// Touch reveals the clipped value; copy still returns every byte.
+				eval := func(expression string) { run(chromedp.Evaluate[chromedp.Void](expression)) }
+				check(`document.getElementById('agent-mcp-url').scrollWidth > document.getElementById('agent-mcp-url').clientWidth`)
+				eval(`scrollTo(0,0)`)
+				resetScroll()
+				swipe()
+				run(chromedp.Poll[chromedp.Void](`document.getElementById('agent-mcp-url').scrollLeft > 0`, chromedp.WithPollingTimeout(3*time.Second)))
+				check(`document.getElementById('agent-mcp-url').value === "https://exhibit-mcp.fly.dev/mcp?literal='\"<&"`)
+				run(chromedp.Click(chromedp.CSS(`#agent-mcp-url-copy i`)), chromedp.Poll[chromedp.Void](`copied.length === 4`))
+				check(`copied[3] === document.getElementById('agent-mcp-url').value`)
+				eval(`copied.length=3`)
+
+				// Keyboard reaches the end of the same native scrollport.
+				resetScroll()
+				run(chromedp.Focus(chromedp.CSS(`#agent-mcp-url`)), chromedp.KeyEvent(kb.End))
+				run(chromedp.Poll[chromedp.Void](`document.getElementById('agent-mcp-url').scrollLeft > 0`, chromedp.WithPollingTimeout(3*time.Second)))
+				check(`(() => { const field=document.getElementById('agent-mcp-url'); return field.scrollLeft >= field.scrollWidth-field.clientWidth-1; })()`)
+
+			}
 			if dir := os.Getenv("COPY_FIELD_SCREENSHOT_DIR"); dir != "" {
 				require.NoError(t, os.MkdirAll(dir, 0755))
 				shot, err := chromedp.Run(ctx, chromedp.FullScreenshot(90))

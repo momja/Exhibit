@@ -590,12 +590,17 @@ input[type=checkbox]:disabled{opacity:.55;cursor:not-allowed}
 
 @media(max-width:767px){.capability-popover-manage{min-height:44px}}
 
-/* Single-line read-only text with an inset clipboard action. */
-.copy-field{margin-top:var(--space-4);min-width:0}
+/* Single-line read-only text with an inset clipboard action. The value is a
+ * textarea with wrapping off, so touch, trackpad and keyboard scrolling reveal
+ * the whole value. The action keeps its own column, so text never scrolls under
+ * the copy icon; the scrollbar stays hidden because a 44px field has no room. */
+.copy-field{--copy-field-height:var(--control-height);--copy-field-action:42px;margin-top:var(--space-4);min-width:0}
 .copy-field-label{display:block;margin-bottom:var(--space-2);font-size:0.8125rem;font-weight:600}
-.copy-field-box{position:relative}
-.copy-field-input{width:100%;min-width:0;padding-right:48px;font-family:monospace;font-size:0.8125rem}
-.copy-field-action{position:absolute;right:1px;top:1px;bottom:1px;width:42px;display:flex;align-items:center;justify-content:center;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--color-ink-soft);cursor:pointer;font-size:1.125rem}
+.copy-field-box{display:flex;align-items:stretch;box-sizing:border-box;min-height:var(--copy-field-height);border:1px solid var(--color-field-border);border-radius:var(--radius-md);background:var(--color-field)}
+.copy-field-box:focus-within{border-color:var(--brand-blue)}
+.copy-field-input{display:block;flex:1 1 auto;width:auto;min-width:0;min-height:0;padding-block:max(0px,calc((var(--copy-field-height) - 2px - 1.4em)/2));padding-inline:var(--space-4) var(--space-2);border:0;border-radius:0;background:transparent;overflow-x:auto;overflow-y:hidden;white-space:pre;resize:none;scrollbar-width:none;font-family:monospace;font-size:var(--field-code-font-size);line-height:1.4}
+.copy-field-input::-webkit-scrollbar{display:none}
+.copy-field-action{flex:0 0 var(--copy-field-action);width:var(--copy-field-action);display:flex;align-items:center;justify-content:center;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--color-ink-soft);cursor:pointer;font-size:1.125rem}
 .copy-field-action:hover{color:var(--color-ink);background:var(--color-ground)}
 .copy-field-action:focus-visible{outline:2px solid var(--color-accent);outline-offset:-3px}
 .copy-field-action:disabled{cursor:wait}
@@ -606,7 +611,7 @@ input[type=checkbox]:disabled{opacity:.55;cursor:not-allowed}
  * ties the reserved height to this line's actual line box, so the space stays
  * right wherever the typography comes from. */
 .copy-field .copy-field-status{min-height:1.4em;min-height:1lh;margin:var(--space-2) 0 0;font-size:0.8125rem;line-height:1.4;color:var(--color-ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media(max-width:600px){.copy-field-input{min-height:46px}.copy-field-action{width:44px}.copy-field-input{padding-right:50px}}
+@media(max-width:600px),(pointer:coarse){.copy-field{--copy-field-height:46px;--copy-field-action:44px}}
 /* Page headline (Exh-wjqh): the one Fraunces title per page. Apply to a single
  * element; Exh-odyv and Exh-90b2 decide where. Weight 600 is the only instance
  * web/fonts ships, so font-synthesis:none stops a heavier page rule from

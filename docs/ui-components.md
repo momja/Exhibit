@@ -881,10 +881,12 @@ unique `ID`, visible `Label`, accessible `CopyLabel` (for example, "Copy URL"),
 and literal `Value`. Set `HideLabel` when adjacent context already names the field;
 the label remains available to assistive technology. Include shared components CSS
 and `componentScripts`.
-The read-only single-line field keeps long values horizontally scrollable and
-places a Phosphor copy icon inside its right edge. Its `copy-field` controller
-copies the current input value, confirms success with a temporary check icon,
-and selects the text with manual-copy guidance if clipboard access fails.
+The read-only single-line field is a textarea with wrapping off, so touch,
+trackpad and keyboard scrolling reveal the whole value. Its text viewport ends
+before the copy action, so the icon never covers the value. It places a
+Phosphor copy icon inside the field's right edge, copies the current value,
+confirms success with a temporary check icon, and selects the text with
+manual-copy guidance if clipboard access fails.
 The status line is reserved: it keeps its height while empty, so showing a
 failure never moves the content below the field. Success shows no text because
 the check icon already says it; the line stays a live region, so screen readers

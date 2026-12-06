@@ -1,7 +1,8 @@
 package api
 
 // copyFieldView supplies a labelled, read-only single-line value with an inline
-// clipboard action. IDs must be unique within the document.
+// clipboard action. The value scrolls horizontally instead of truncating. IDs
+// must be unique within the document.
 type copyFieldView struct {
 	ID        string
 	Label     string
