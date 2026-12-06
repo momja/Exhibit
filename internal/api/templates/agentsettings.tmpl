@@ -1,0 +1,54 @@
+{{/* Settings → Agent (Exh-mwgn). The one place a self-hosted owner sets up the
+     agent: provider, model, thinking level and the API key. Data:
+     agentSettingsView (agentsettings.go); the values themselves are loaded by
+     web/gallery/agent-settings-controller.js from GET /api/agent/key, so this
+     partial renders the form and not a second copy of what is saved.
+
+     Rendered only in BYOK mode. In platform mode the instance holds the
+     credential and the key route does not exist, so there is nothing here. */}}
+{{define "agentSettingsPanel"}}<section class="card" id="agent" aria-labelledby="agent-heading" data-controller="agent-settings">
+  <h3 class="settings-h3" id="agent-heading"><i class="ph ph-key" aria-hidden="true"></i> Agent</h3>
+  <p class="settings-copy">The agent builds and changes artifacts with your own AI provider key. Requests are billed to your provider account. The key is encrypted on the Exhibit server and is never shown again.</p>
+  <p class="settings-copy agent-settings-current" id="agent-current" data-agent-settings-target="current" hidden></p>
+  <form class="settings-form agent-settings-form" data-action="submit->agent-settings#save">
+    <label class="settings-label" for="agent-provider">Provider</label>
+    <select class="field" id="agent-provider" data-agent-settings-target="provider" data-action="change->agent-settings#providerChanged">
+      <option value="anthropic">Anthropic</option>
+      <option value="openai">OpenAI</option>
+      <option value="google">Google Gemini</option>
+      <option value="openrouter">OpenRouter</option>
+      <option value="opencode-go">OpenCode Go</option>
+      {{if .MockEnabled}}<option value="exhibit-mock">Exhibit Mock (testing)</option>{{end}}
+    </select>
+    <label class="settings-label" for="agent-model">Model</label>
+    <input class="field" type="text" id="agent-model" data-agent-settings-target="model" list="agent-model-suggestions" placeholder="e.g. claude-sonnet-4-5" autocomplete="off">
+    <datalist id="agent-model-suggestions" data-agent-settings-target="suggestions"></datalist>
+    <label class="settings-label" for="agent-thinking">Thinking level</label>
+    <select class="field" id="agent-thinking" data-agent-settings-target="thinking" aria-describedby="agent-thinking-help">
+      <option value="">Use server default</option>
+      <option value="off">Off</option>
+      <option value="minimal">Minimal</option>
+      <option value="low">Low</option>
+      <option value="medium">Medium</option>
+      <option value="high">High</option>
+      <option value="xhigh">Extra high</option>
+      <option value="max">Max</option>
+    </select>
+    <p class="settings-copy settings-note" id="agent-thinking-help">Higher levels can take longer. Available levels depend on the model. Applies to new or resumed conversations.</p>
+    <label class="settings-label" for="agent-secret">API key</label>
+    <div class="agent-secret-field">
+      <input class="field" type="password" id="agent-secret" data-agent-settings-target="secret" placeholder="sk-…" autocomplete="off"
+             data-action="keydown->agent-settings#maskedKeydown paste->agent-settings#maskedPaste">
+      {{/* The masked field is read-only, so nothing tapped or pressed in it opens
+           a phone's keyboard, and the backspace that clears the stand-in on a
+           desktop can arrive from Android as "Unidentified". Replacing the key
+           needs neither. */}}
+      <button class="btn btn-sec" type="button" id="agent-replace" data-agent-settings-target="replace" data-action="agent-settings#replaceKey" hidden><i class="ph ph-pencil-simple" aria-hidden="true"></i> Replace key</button>
+    </div>
+    <div class="settings-foot">
+      <button class="btn" type="submit" id="agent-save" data-agent-settings-target="save"><i class="ph ph-floppy-disk" aria-hidden="true"></i> Save agent settings</button>
+      <button class="btn btn-danger btn-danger-soft" type="button" id="agent-remove" data-agent-settings-target="remove" data-action="agent-settings#remove" hidden><i class="ph ph-trash" aria-hidden="true"></i> Remove API key</button>
+    </div>
+  </form>
+  <p class="settings-status is-empty" id="agent-status" data-agent-settings-target="status" role="status" aria-live="polite"></p>
+</section>{{end}}

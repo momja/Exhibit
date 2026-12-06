@@ -81,21 +81,15 @@ func TestNetworkOriginBrowserKeepsApprovedStylesheetAlongsideConnections(t *test
 		require.NoError(t, err)
 		require.True(t, ok, expression)
 	}
-	for _, path := range []string{"/artifacts/" + id, "/agent?artifact=" + id} {
-		callsBefore := stylesheetCalls.Load()
-		run(chromedp.Navigate(app.URL + path))
-		require.Eventually(t, func() bool { return stylesheetCalls.Load() > callsBefore }, 5*time.Second, 10*time.Millisecond)
-		if path == "/agent?artifact="+id {
-			// This fixture has no model API key; dismiss the agent's independent
-			// first-use dialog before interacting with the preview's notice.
-			run(chromedp.Poll[chromedp.Void](`document.getElementById('key-modal').open`),
-				chromedp.Click(chromedp.CSS(`#key-cancel`)))
-		}
-		check(`!document.getElementById('net-modal').open`)
-	}
+	callsBefore := stylesheetCalls.Load()
+	run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+	require.Eventually(t, func() bool { return stylesheetCalls.Load() > callsBefore }, 5*time.Second, 10*time.Millisecond)
+	check(`!document.getElementById('net-modal').open`)
+	// The agent preview pane used to be the second surface here; it went with the
+	// workspace page (Exh-xj41), leaving this one page and one policy.
 	after, err := ro.cfg.Store.ListOriginDecisions(t.Context(), 1, id)
 	require.NoError(t, err)
-	assert.Equal(t, before, after, "both pages use the saved approval without rewriting it")
+	assert.Equal(t, before, after, "the page uses the saved approval without rewriting it")
 
 	// Attaching connections cannot veto an ordinary new-origin approval.
 	ordinaryID := createArtifact(t, ro, map[string]any{
@@ -105,7 +99,7 @@ func TestNetworkOriginBrowserKeepsApprovedStylesheetAlongsideConnections(t *test
 		_, err = ro.cfg.Connections.Grant(t.Context(), 1, ordinaryID, connectors.GrantRequest{ConnectionID: connection.ID})
 		require.NoError(t, err)
 	}
-	callsBefore := stylesheetCalls.Load()
+	callsBefore = stylesheetCalls.Load()
 	run(chromedp.Navigate(app.URL+"/artifacts/"+ordinaryID), chromedp.Poll[chromedp.Void](`
 document.getElementById('net-modal')?.open`))
 	check(`document.getElementById('net-title').innerText === 'Allow network access?'`)

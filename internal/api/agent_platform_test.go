@@ -100,49 +100,6 @@ func TestPlatformModeLeavesStoredKeysAlone(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `"provider":"anthropic"`)
 }
 
-// The page renders no key control at all — absent, not disabled — and names
-// neither the provider nor the model the instance runs.
-func TestPlatformModeAgentPageHasNoKeyUI(t *testing.T) {
-	r := newTestRouter(t)
-	enablePlatformMode(r)
-	r.cfg.MockEnabled = true // the provider select's mock option, if it rendered
-
-	req := httptest.NewRequest("GET", "/agent", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-	body := w.Body.String()
-
-	for _, absent := range []string{
-		"key-btn", "key-modal", "key-provider", "key-model", "key-secret", "key-thinking",
-		"openKeyModal()", "Your key is encrypted on the Exhibit server",
-		"exhibit-mock", "platform-secret-key",
-	} {
-		assert.NotContains(t, body, absent, "platform mode must not render %q", absent)
-	}
-	assert.Contains(t, body, "const BYOK = false", "page JS must know not to ask for a key")
-}
-
-// BYOK renders all of it, so the assertions above test the switch and not a
-// typo in an element id.
-func TestBYOKAgentPageRendersKeyUI(t *testing.T) {
-	r := newTestRouter(t)
-	r.cfg.MockEnabled = true
-
-	req := httptest.NewRequest("GET", "/agent", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-	body := w.Body.String()
-
-	for _, present := range []string{
-		"key-btn", "key-modal", "key-provider", "key-model", "key-secret", "key-thinking",
-		"Your key is encrypted on the Exhibit server", "const BYOK = true",
-	} {
-		assert.Contains(t, body, present)
-	}
-}
-
 // Availability is a separate signal from the credential, and it comes first:
 // with no pi binary this is a 503 in either mode, never a key error. That
 // ordering is what keeps "the agent is off on this server" from being reported

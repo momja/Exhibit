@@ -66,9 +66,12 @@ main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
 a.btn{text-decoration:none}
 
 /* --- ingest feedback: status line, scan result, snapshot report --------- */
-#status{margin-top:var(--space-4);font-size:0.8125rem;color:var(--color-ink-mid)}
-#status a{color:var(--color-link);text-decoration:underline}
-#status a:hover{color:var(--color-link-hover)}
+/* Both panels report into the same kind of line: the ingest form's status and
+ * the agent panel's, which says why a create was refused or where the new
+ * artifact went. */
+#status,#agent-status{font-size:0.8125rem;color:var(--color-ink-mid)}
+#status a,#agent-status a{color:var(--color-link);text-decoration:underline}
+#status a:hover,#agent-status a:hover{color:var(--color-link-hover)}
 #scan-result{margin-top:var(--space-4);background:var(--color-subtle);border:1px solid var(--color-hairline);border-radius:var(--radius-md);padding:var(--space-5);font-size:0.8125rem;display:none}
 .scan-note{color:var(--color-muted);margin:var(--space-1) 0 var(--space-3)}
 .scan-actions{display:flex;gap:var(--space-3);margin-top:var(--space-4)}
@@ -107,8 +110,8 @@ a.btn{text-decoration:none}
 @media (max-width:767px){
   .lede h2{font-size:var(--page-title-size)}
   .lede p,.route b{font-size:var(--text-primary);line-height:1.5}
-  .route-note,.ingest-label,.snapshot-row,#status,#scan-result{font-size:var(--text-secondary);line-height:1.5}
-  .lede,.route,.ingest-label,#status,#scan-result{overflow-wrap:anywhere;min-width:0}
+  .route-note,.ingest-label,.snapshot-row,#status,#agent-status,#scan-result{font-size:var(--text-secondary);line-height:1.5}
+  .lede,.route,.ingest-label,#status,#agent-status,#scan-result{overflow-wrap:anywhere;min-width:0}
 }
 
 .snapshot-row small{display:block;margin-top:4px}
@@ -117,8 +120,8 @@ a.btn{text-decoration:none}
 .field-error{margin-top:8px;color:var(--color-danger);font-size:var(--text-secondary);line-height:1.5}
 .field-error[hidden]{display:none}
 [aria-invalid=true]{border-color:var(--color-danger)}
-#status:not(:empty){margin-top:16px;padding:12px 14px;border-radius:var(--radius-md);background:var(--color-info-tint);color:var(--color-info-ink);line-height:1.5}
-#status.is-error:not(:empty){background:var(--color-danger-tint);color:var(--color-danger-ink)}
+#status:not(:empty),#agent-status:not(:empty){margin-top:var(--space-4);padding:12px 14px;border-radius:var(--radius-md);background:var(--color-info-tint);color:var(--color-info-ink);line-height:1.5}
+#status.is-error:not(:empty),#agent-status.is-error:not(:empty){background:var(--color-danger-tint);color:var(--color-danger-ink)}
 .route:disabled{cursor:default;opacity:.7}
 @media(max-width:640px){.ingest-foot button[type=submit]{order:-1}}
 

@@ -194,12 +194,12 @@ func (ro *Router) agentSessionOpts(w http.ResponseWriter, r *http.Request) (agen
 		return agent.CreateOpts{}, false
 	}
 	if k == nil {
-		writeError(w, http.StatusPreconditionFailed, "no API key configured — add one in agent settings")
+		writeError(w, http.StatusPreconditionFailed, "no API key configured — add one in Settings")
 		return agent.CreateOpts{}, false
 	}
 	apiKey, err := ro.cfg.Secrets.Decrypt(k.KeyCiphertext)
 	if err != nil {
-		writeError(w, http.StatusPreconditionFailed, "stored API key is unreadable — re-enter it in agent settings")
+		writeError(w, http.StatusPreconditionFailed, "stored API key is unreadable — re-enter it in Settings")
 		return agent.CreateOpts{}, false
 	}
 	return agent.CreateOpts{
@@ -311,9 +311,13 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 }
 
 func (ro *Router) streamResponse(s *agent.Session, includeBaseline bool) (map[string]any, error) {
-	resp := map[string]any{"stream_id": s.StreamID}
+	state := s.AttachmentState()
+	resp := map[string]any{
+		"stream_id": s.StreamID, "running": state.Running,
+		"stream_sequence": state.Sequence, "prepared": state.Prepared,
+	}
 	if includeBaseline {
-		snapshot := s.AttachmentSnapshot()
+		snapshot := state.Transcript
 		transcript, err := renderPage("agentTranscriptRows", snapshot.Messages)
 		if err != nil {
 			return nil, err
@@ -391,6 +395,13 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 	if s == nil {
 		return
 	}
+	prompt := s.Prompt
+	if r.URL.Query().Get("idle_only") == "1" {
+		if _, ok := agentStreamCursor(w, r, s); !ok {
+			return
+		}
+		prompt = s.PromptIdle
+	}
 	var req agentPromptRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -407,8 +418,9 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		descriptors = append(descriptors, descriptor)
 	}
-	if err := s.Prompt(r.Context(), req.Message, images, descriptors); err != nil {
-		if errors.Is(err, agent.ErrQuestionPending) || errors.Is(err, agent.ErrConnectorPending) || errors.Is(err, agent.ErrInteractionStopping) {
+	if err := prompt(r.Context(), req.Message, images, descriptors); err != nil {
+		if errors.Is(err, agent.ErrQuestionPending) || errors.Is(err, agent.ErrConnectorPending) ||
+			errors.Is(err, agent.ErrInteractionStopping) || errors.Is(err, agent.ErrPromptWhileRunning) {
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
@@ -448,7 +460,7 @@ func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {
 // The alternative shape — answer 204 unconditionally and close only what the
 // caller owns — is equally silent about whose session exists, but it would give
 // this route a refusal rule of its own; one rule for all four is worth more than
-// an idempotent DELETE to a caller (`resetSession` in agent.js) that discards
+// an idempotent DELETE to a caller (the Modify session's release on page exit) that discards
 // the status either way.
 func (ro *Router) closeAgentSession(w http.ResponseWriter, r *http.Request) {
 	s := ro.agentSession(w, r)

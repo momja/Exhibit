@@ -260,6 +260,23 @@ test('connecting asks the frame for its mode, once', async () => {
   assert.equal(page.frame.contentWindow.posted.filter(m => m.ask === true).length, 1, 'later heights do not ask again');
 });
 
+// While Modify holds the bar nothing is re-measured, but the frame that just
+// loaded in it has still never been told a height: the locked branch answers
+// every message rather than only the connect-time question.
+test('a frame that reloads while Modify holds the bar still gets its height', async () => {
+  const page = await loadControls();
+  const reserve = page.bodyStyle['--pip-reserve'];
+  await page.document.dispatchEvent({ type: 'exhibit:modify-bar-lock', detail: { locked: true } });
+  const told = page.heights().length;
+
+  // The reloaded frame announces its own mode, as one does after load.
+  await page.bar({ __avBar: 'mode', mode: 'overlay' });
+
+  assert.equal(page.heights().length, told + 1, 'the message is answered');
+  assert.equal(page.heights().at(-1), 70, 'with the height the locked bar still occupies');
+  assert.equal(page.bodyStyle['--pip-reserve'], reserve, 'and nothing about the band is re-decided');
+});
+
 test('the shipped pill\'s saved placement is cleared on connect', async () => {
   const page = await loadControls();
   assert.deepEqual(page.removed, ['exhibit.pipControls']);

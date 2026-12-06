@@ -1,0 +1,1724 @@
+/* Modify mode's agent session: admission, the conversation stream, questions
+ * and Stop (Exh-64uv, package D).
+ *
+ * One artifact, one bounded session, one prompt in flight. Send claims a
+ * session prepared by session-preparation.js (eager startup on explicit entry,
+ * 90-second deadline, late startup disposed) and admits the change through
+ * `beforeSend`, the version preflight package E owns. A second request waits in
+ * a single removable slot; it is sent automatically only after a settle that
+ * this page can prove was its own, quiet turn. Anything uncertain — a dropped
+ * stream, a Stop, a POST whose answer was lost, a prompt this page did not send
+ * — holds the slot for the person (design §0.1, §2).
+ *
+ * The stream is the existing agent session SSE: a single-use ticket per
+ * connection, a fresh ticket per reconnect, exponential backoff. Nothing here
+ * needs new events.
+ *
+ * Two shapes leave this module:
+ *   onRun({phase, sessionId, queued, pending, stageLabel?})   — A's run state
+ *   onFinished({draftId, sessionId, startSeq, artifactSaved, widgetSaved,
+ *               stateChanged, outcome, complete, anchor})     — E's outcome
+ * and `submit(draft)` answers `{kind:"accepted"|"queued"|"held"|"rejected",
+ * message?}`, which is how C knows whether to clear the submitted text.
+ *
+ * It also owns the run's own controls, because it owns the run: Stop is live
+ * exactly while a turn is in flight, and the queue's Restore/Send exactly while
+ * its slot is held for review. Nothing else knows those two facts.
+ *
+ * Two entry points besides Send (Exh-xj41, package C) read a conversation
+ * instead of writing one:
+ *
+ *   attachExisting(sessionId)  watch a run the server validated and another tab
+ *                              started, through the same ticket/SSE path, which
+ *                              creates no session and deletes none; and
+ *   resume({conversationId, rollbackTo, expectedHead, historyMessages})
+ *                              continue a kept conversation, restoring a version
+ *                              first when History asked for one.
+ *
+ * An observer owns nothing: it never prompts, never queues and never Stops, so
+ * `submit` answers a pending question (lead decision 2) and refuses everything
+ * else. That ownership is stated in every `onRun` payload (`observing`), so the
+ * shell's chrome and this module cannot disagree about who is driving.
+ */
+import { apiFetch, apiEventSource } from './api-module.js';
+import { createSessionPreparation } from './session-preparation.js';
+import { createTranscript, messageTextOf } from './modify-conversation.js';
+
+// --- The prompt contract (design §3) ---------------------------------------
+// The person's words travel as `message`; each mark travels as its own
+// `snippets` entry, which the server hands to the model as a tool result. The
+// bounds below are the contract, not a suggestion: a large selection must not
+// turn into an unbounded prompt, and nothing captured inside the artifact is
+// ever spliced into the message where the model would read it as instruction.
+const MAX_MARKS = 8;
+// A mark may carry a bounded raster of what it points at (Exh-xj41, package E).
+// The API's limits are the ones below (internal/api/agentprompt.go); an image
+// over them is dropped rather than failing the whole request, because the words
+// and the descriptors are still a complete request.
+const MAX_IMAGES = 8;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES = 16 * 1024 * 1024;
+const MARK_IMAGE_MIME = 'image/png';
+const SNIPPET_BUDGET_BYTES = 64 * 1024;
+const MAX_ELEMENTS = 4;
+const SELECTOR_MAX_CHARACTERS = 512;
+const TEXT_MAX_CHARACTERS = 200;
+const OUTER_HTML_MAX_CHARACTERS = 2000;
+const CLASS_MAX_CHARACTERS = 80;
+const MAX_CLASSES = 8;
+const TAG_MAX_CHARACTERS = 40;
+const ID_MAX_CHARACTERS = 120;
+// The one note a marked request may carry beyond the person's words: some of the
+// marks did not fit the snippet budget, and the model should know that the
+// picture it has is partial. It is not the person's sentence — transcripts strip
+// it, server and page alike.
+const TRIMMED_NOTE = '(Some marked context was trimmed to fit this request.)';
+
+const EVENTS_RETRY_MS = 1000;
+const EVENTS_RETRY_MAX_MS = 15000;
+const TICKET_REFRESH_TIMEOUT_MS = 10000;
+const QUESTION_MOUNT_TIMEOUT_MS = 8000;
+const QUESTION_POLL_MS = 80;
+
+const QUEUED_STATUS = 'Sends when this change settles.';
+const ASKING_HELD = 'Exhibit is waiting for your answer. Reply to the question first, then send this change.';
+const HELD_STATUS = 'Waiting for you to confirm sending this change.';
+const UNCERTAIN_STATUS = 'The request may not have reached the agent. Check the conversation before sending it again.';
+
+const OBSERVING_NOTICE = 'Watching a conversation another tab is running. You can answer Exhibit’s questions here.';
+const RELOADED_NOTICE = 'Reconnected to your conversation.';
+const OBSERVING_READ_ONLY = 'This conversation is being run somewhere else. Watch it, or continue it once it settles.';
+const SHARED_BUSY = 'That conversation is still running in another tab. Stop it there, or continue its current version.';
+const SWITCH_BUSY = 'Finish or stop the change in flight before continuing another conversation.';
+const SWITCH_PENDING = 'A conversation switch is already in progress.';
+const HISTORY_READ_ONLY = 'Return to the current conversation before sending a change.';
+const PAGE_CLOSING = 'This page is closing.';
+const SLOT_BUSY = 'Remove or restore the waiting change before continuing another conversation.';
+const ASKING_BUSY = 'Answer or skip Exhibit’s question before continuing another conversation.';
+const STALE_CHOICE = 'The artifact changed since you chose that version. Choose again.';
+const RESTORE_UNCERTAIN = 'The restore may not have finished. Check the artifact’s version before trying again.';
+const CREATE_UNCERTAIN = 'Could not tell whether that conversation started. Check before trying again.';
+const OBSERVER_LOST = 'Lost the connection to this conversation.';
+// A watched run keeps retrying a short while, because the tab running it may be
+// reconnecting too. After this many failures the conversation is over here:
+// the person can still read what was kept of it.
+const OBSERVER_RECONNECT_LIMIT = 3;
+
+// --- Small pure helpers ----------------------------------------------------
+
+function clip(value, max) {
+  const text = typeof value === 'string' ? value : '';
+  return text.length > max ? text.slice(0, max) : text;
+}
+
+function clipped(value, max) {
+  return (typeof value === 'string' ? value : '').length > max;
+}
+
+// The budget is bytes, and a page script has no encoder it can rely on.
+function utf8ByteLength(text) {
+  let bytes = 0;
+  for (const character of text) {
+    const code = character.codePointAt(0);
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+function finiteOrZero(value) {
+  return Number.isFinite(value) ? Math.round(value) : 0;
+}
+
+function boundedRect(rect) {
+  return {
+    x: finiteOrZero(rect?.x), y: finiteOrZero(rect?.y),
+    width: finiteOrZero(rect?.width), height: finiteOrZero(rect?.height)
+  };
+}
+
+function markLabel(mark) {
+  return Number.isFinite(mark?.number) ? String(mark.number) : '?';
+}
+
+// What a base64 string decodes to, without decoding it: the caps are on the
+// decoded image, and the encoded text is what the page already holds.
+function base64DecodedBytes(data) {
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+  return Math.floor(data.length * 3 / 4) - padding;
+}
+
+// The rasters that travel with a request: one per mark that has one, in mark
+// order, within the API's three caps. A mark whose image is too large is left
+// out and its descriptor still describes the target, so nothing is lost but the
+// picture.
+function buildImages(marks) {
+  const images = [];
+  let total = 0;
+  for (const mark of marks) {
+    if (images.length >= MAX_IMAGES) break;
+    const image = mark?.image;
+    if (!image || typeof image.data !== 'string' || !image.data) continue;
+    const mimeType = typeof image.mimeType === 'string' ? image.mimeType : MARK_IMAGE_MIME;
+    if (mimeType !== MARK_IMAGE_MIME) continue;
+    const bytes = base64DecodedBytes(image.data);
+    if (bytes <= 0 || bytes > MAX_IMAGE_BYTES) continue;
+    if (total + bytes > MAX_TOTAL_IMAGE_BYTES) continue;
+    total += bytes;
+    images.push({ data: image.data, mime_type: mimeType });
+  }
+  return images;
+}
+
+// One descriptor, cut to the field caps. A cut field says so, so the model can
+// tell incomplete context from complete context.
+function boundedElement(element) {
+  if (!element) return null;
+  const bounded = {
+    selector: clip(element.selector, SELECTOR_MAX_CHARACTERS),
+    tag: clip(element.tag, TAG_MAX_CHARACTERS),
+    id: clip(element.id, ID_MAX_CHARACTERS),
+    classes: (Array.isArray(element.classes) ? element.classes : [])
+      .slice(0, MAX_CLASSES).map(name => clip(name, CLASS_MAX_CHARACTERS)),
+    text: clip(element.text, TEXT_MAX_CHARACTERS),
+    outerHTML: clip(element.outerHTML, OUTER_HTML_MAX_CHARACTERS),
+    rect: boundedRect(element.rect),
+    coverage: Number.isFinite(element.coverage) ? element.coverage : 0
+  };
+  const trimmed = clipped(element.selector, SELECTOR_MAX_CHARACTERS)
+    || clipped(element.tag, TAG_MAX_CHARACTERS)
+    || clipped(element.text, TEXT_MAX_CHARACTERS)
+    || clipped(element.outerHTML, OUTER_HTML_MAX_CHARACTERS)
+    || (Array.isArray(element.classes)
+      && (element.classes.length > MAX_CLASSES || element.classes.some(name => clipped(name, CLASS_MAX_CHARACTERS))));
+  if (trimmed) bounded.truncated = true;
+  return bounded;
+}
+
+// One mark as its own snippet string: its number (the same number the notes and
+// the conversation use), the gesture, the viewport region and up to four
+// descriptors. A mark that resolved no element is an explicit region-only
+// entry rather than an empty list the model has to guess about.
+function boundedMark(mark) {
+  const elements = (Array.isArray(mark.elements) ? mark.elements : [])
+    .slice(0, MAX_ELEMENTS).map(boundedElement).filter(Boolean);
+  const bounded = {
+    mark: mark.number,
+    gesture: clip(mark.gesture, 40) || 'point',
+    rect: boundedRect(mark.rect),
+    elements
+  };
+  if (!elements.length) bounded.regionOnly = true;
+  return bounded;
+}
+
+function buildSnippets(marks) {
+  const snippets = [];
+  let bytes = 0;
+  let trimmed = false;
+  for (const mark of marks) {
+    const snippet = JSON.stringify(boundedMark(mark));
+    const size = utf8ByteLength(snippet);
+    if (snippets.length && bytes + size > SNIPPET_BUDGET_BYTES) { trimmed = true; break; }
+    snippets.push(snippet);
+    bytes += size;
+  }
+  if (bytes > SNIPPET_BUDGET_BYTES) trimmed = true;
+  return { snippets, trimmed };
+}
+
+// What the person sees in their own bubble: their words, and a note only if a
+// mark carries one (the compact field has none — a mark is context).
+function spokenText(text, marks) {
+  const lines = [];
+  if (text) lines.push(text);
+  for (const mark of marks) {
+    const note = String(mark.note || '').trim();
+    if (note) lines.push('Mark ' + markLabel(mark) + ': ' + note);
+  }
+  return lines.join('\n');
+}
+
+// Build the request one draft becomes, or refuse it with a reason the person
+// can act on. Refusal keeps the draft; nothing is sent on a guess.
+//
+// The words are the request. Marks are context the person pointed at, so they
+// are carried beside the text rather than as lines of their own. Nothing here
+// says what a mark means to the model: the server appends its own selection
+// notice to a prompt that carries one, and that is where the model is told the
+// marks are numbered (Exh-xj41). An instruction composed here would travel as
+// the person's own message — it was, and every transcript, observer tab and
+// conversation title read it back as something they had typed.
+function buildModifyRequest(draft) {
+  const text = String(draft?.text || '').trim();
+  const marks = (Array.isArray(draft?.marks) ? draft.marks : []).filter(Boolean);
+  // Marks without words are not a request: the field keeps Send disabled until
+  // there are words, and this refuses anything that reaches the session anyway.
+  if (!text) return { ok: false, reason: 'Type what should change.' };
+  const detached = marks.find(mark => mark.detached);
+  if (detached) {
+    return { ok: false, reason: 'Mark ' + markLabel(detached) + ' points at something that is no longer there. Mark it again.' };
+  }
+  const carried = marks.slice(0, MAX_MARKS);
+
+  const messageLines = [text];
+  for (const mark of carried) {
+    const note = String(mark.note || '').trim();
+    if (note) messageLines.push('Mark ' + markLabel(mark) + ': ' + note);
+  }
+  const { snippets, trimmed } = buildSnippets(carried);
+  // The trimmed note is a paragraph of its own, the shape the server's notices
+  // take, so transcripts can show the person's words without it.
+  const message = messageLines.join('\n') + (trimmed ? '\n\n' + TRIMMED_NOTE : '');
+  const images = buildImages(carried);
+  return {
+    ok: true,
+    draft,
+    request: { draftId: draft?.id ?? null, message, body: { message, images, snippets } },
+    display: spokenText(text, carried)
+  };
+}
+
+// The server appends the fixed selection notice to a prompt that carries a
+// selection, and the echoed message is that same text, so the submitted message
+// is a prefix of what comes back.
+function carriesSubmittedPrompt(echo, submitted) {
+  const normalize = value => String(value || '').replace(/\r\n/g, '\n').trim();
+  const left = normalize(echo);
+  const right = normalize(submitted);
+  if (!right) return !left;
+  return left.startsWith(right);
+}
+
+// --- The session -----------------------------------------------------------
+
+// onAdmitted(draft) runs when a queued request stops owning its marks: the send
+// has carried them into the prompt, or the slot holding them was removed. Either
+// way the composer has already dropped their notes, so the pen drops the marks.
+// A fresh Send does not call it — the composer clears the marks it accepted.
+//
+// onObserverEnded(sessionId) runs once when a watched conversation can no longer
+// be watched (its stream closed or expired) or when the person asks for its
+// saved transcript. onExternalChange() runs when something changed the artifact
+// without this page sending it — a confirmed restore, or a save observed while
+// watching — so package E can catch the frame up.
+export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
+  onRestoreDraft, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange }) {
+  const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
+  const artifact = String(artifactId || '');
+  const transcript = createTranscript({ messages: find('messages') });
+  const ui = {
+    reply: find('modify-reply'),
+    stop: find('modify-stop'),
+    workspace: find('modify-workspace'),
+    savedConversation: find('modify-view-saved-conversation'),
+    queue: find('modify-queue'),
+    queuePrompt: find('modify-queue-prompt'),
+    queueStatus: find('modify-queue-status'),
+    queueRemove: find('modify-queue-remove'),
+    queueRestore: find('modify-queue-restore'),
+    queueSend: find('modify-queue-send')
+  };
+
+  let sessionId = null;
+  // Owner of the stream: this page sends through it, or merely watches it.
+  let observing = false;
+  let observedRunning = false;
+  let observedSettled = false;
+  let observedThrough = 0;       // running state from the ticket covers events through this sequence
+  let observedIdlePending = false;
+  let observerRetries = 0;
+  let observerEnded = null;      // the session id onObserverEnded has already named
+  let reloadedOwn = false;       // watching this page's own conversation after a reload
+  let remembered = null;         // the session the address names (saved_session)
+  let watchedEnded = null;       // the conversation last watched, for its kept transcript
+  let switching = null;          // a pending attach or resume owns this token
+  const preparedCandidates = new Map(); // saved conversation ID -> process this page started
+  let startupFailure = 'Could not start an agent session.';
+  let phase = 'idle';            // idle | sending | working | asking
+  let admitted = null;           // the request this page sent and has not seen settle
+  let slot = null;               // { draft, request, display, held, reason }
+  let stageLabel = '';
+  let leaving = false;
+  let disposed = false;
+  let gapReported = false;
+  let replyBusy = false;
+  let replySerial = 0;
+  const pendingQuestions = new Map();   // requestId -> interaction kind
+  const questionPolls = new Map();      // requestId -> timer id
+  const listeners = [];
+
+  const preparation = createSessionPreparation({
+    async start() {
+      const response = await apiFetch('/api/agent/sessions',
+        { method: 'POST', body: JSON.stringify({ artifact_id: artifact }) });
+      const started = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = new Error(started.error || 'Could not start an agent session.');
+        error.status = response.status;
+        throw error;
+      }
+      return started;
+    },
+    // An unclaimed session is closed in preparation; a claimed one is this
+    // page's to close, which it does on pagehide and on dispose.
+    close(session) { closeSession(session?.id); }
+  });
+
+  function sessionPath(id = sessionId) {
+    return '/api/agent/sessions/' + encodeURIComponent(id);
+  }
+
+  function closeSession(id) {
+    if (!id) return;
+    apiFetch(sessionPath(id), { method: 'DELETE', keepalive: leaving }).catch(() => {});
+  }
+
+  function publishRun() {
+    if (disposed) return;
+    const label = stageLabel;
+    stageLabel = '';
+    if (typeof onRun !== 'function') return;
+    onRun({ phase, sessionId, queued: !!slot, pending: [...pendingQuestions.keys()],
+      observing, ...(label ? { stageLabel: label } : {}) });
+  }
+
+  // Save and connection-request notices are body-level facts about this
+  // artifact, so the panel's htmx fragments refresh whether this page sent the
+  // turn or is watching one. Filtered here, because a session's events name the
+  // artifact it is bound to and this page owns exactly one.
+  function notifyPage(type) {
+    const body = document.body;
+    if (!body?.dispatchEvent) return;
+    body.dispatchEvent(new CustomEvent(type, { detail: { artifactId: artifact } }));
+  }
+
+  function setPhase(next) {
+    if (phase === next) return;
+    phase = next;
+    renderControls();
+    publishRun();
+  }
+
+  // Stop belongs to the turn, so it is live exactly while one is in flight. It
+  // is hidden rather than merely disabled: a control with nothing to stop must
+  // not look as though it has. An observer has nothing to stop by definition.
+  function renderControls() {
+    if (ui.stop) ui.stop.hidden = observing || (phase !== 'sending' && phase !== 'working' && phase !== 'asking');
+    // Send on a held row waits for the request in flight; a button that would
+    // do nothing is not offered.
+    if (ui.queueSend) ui.queueSend.hidden = !slot?.held || !!admitted || observing || !!switching;
+  }
+
+  // --- The queued / held slot (design §0.1 item 5, §2) ----------------------
+
+  // The row is the only place a waiting request can be read or acted on, so it
+  // states everything about it: what it says, why it is waiting, and the two
+  // actions the person has once it is no longer going to send itself.
+  function renderSlot() {
+    const held = !!slot?.held;
+    if (ui.queue) {
+      ui.queue.hidden = !slot;
+      ui.queue.dataset.held = String(held);
+    }
+    if (ui.queuePrompt) ui.queuePrompt.textContent = slot?.display || '';
+    if (ui.queueStatus) {
+      ui.queueStatus.textContent = !slot ? '' : held ? (slot.reason || HELD_STATUS) : QUEUED_STATUS;
+    }
+    if (ui.queueRestore) ui.queueRestore.hidden = !held;
+    renderControls();
+  }
+
+  function fillSlot(entry, { held, reason }) {
+    slot = { draft: entry.draft, request: entry.request, display: entry.display,
+      held, reason: reason || '' };
+    renderSlot();
+    publishRun();
+  }
+
+  function releaseSlot() {
+    slot = null;
+    renderSlot();
+  }
+
+  // The request leaves the queue with whatever it was holding: the marks go with
+  // it. Restore is the opposite case — the draft, notes and all, goes back to
+  // the composer and its marks stay in the pen.
+  function releaseSlotMarks(draft) {
+    if (typeof onAdmitted === 'function') onAdmitted(draft);
+  }
+
+  // Send a request that has been waiting in the slot. It is no longer the
+  // queue's once admission starts, so the row goes first and comes back only
+  // if admission could not accept it.
+  async function admitSlot(entry) {
+    releaseSlot();
+    const result = await admit(entry);
+    if (disposed || leaving) return result;
+    if (result.kind === 'accepted') releaseSlotMarks(entry.draft);
+    else if (!slot) fillSlot(entry, { held: true, reason: result.message });
+    publishRun();
+    return result;
+  }
+
+  // A failure of any kind holds the waiting change: nothing advances on a guess
+  // about what happened to the request before it (design §2).
+  function holdQueuedSlot(reason) {
+    if (slot && !slot.held) fillSlot(slot, { held: true, reason });
+  }
+
+  // --- Admission ------------------------------------------------------------
+
+  function admissionRefusal() {
+    if (disposed || leaving || suspended) return PAGE_CLOSING;
+    if (switching) return SWITCH_PENDING;
+    if (root?.dataset?.modifyReadingHistory === 'true') return HISTORY_READ_ONLY;
+    return null;
+  }
+
+  async function gateFor(draft) {
+    if (typeof beforeSend !== 'function') return { ok: true, headSeq: draft?.frameVersionSeq ?? null };
+    let gate;
+    try {
+      gate = await beforeSend(draft);
+    } catch (refusal) {
+      // The preflight refuses with a reason the person can act on.
+      return { ok: false, reason: refusal?.message || 'Could not check the artifact’s current version. Try again.' };
+    }
+    if (!gate || typeof gate !== 'object') {
+      return { ok: false, reason: 'Could not check the artifact’s current version. Try again.' };
+    }
+    const marked = Array.isArray(draft?.marks) && draft.marks.length > 0;
+    if (marked) {
+      if (!Number.isFinite(gate.headSeq)) {
+        return { ok: false, reason: 'Could not check the artifact’s current version. Try again.' };
+      }
+      // Marks are captured against one document version. A version that is no
+      // longer the head means the code they point at may have moved, and old
+      // coordinates must never be resolved against new code (design §2, §5).
+      const movedOn = gate.frameCurrent === false || draft.marks.some(mark =>
+        mark && mark.versionSeq != null && mark.versionSeq !== gate.headSeq);
+      if (movedOn) {
+        return { ok: false, hold: true,
+          reason: 'The artifact changed since you marked it. Load the update and mark again, or send the note without marks.' };
+      }
+    }
+    return { ok: true, headSeq: gate.headSeq ?? draft?.frameVersionSeq ?? null };
+  }
+
+  function beginRun(entry, headSeq) {
+    admitted = {
+      draftId: entry.request.draftId,
+      request: entry.request,
+      display: entry.display,
+      sessionId,
+      startSeq: headSeq,
+      artifactSaved: false, widgetSaved: false, stateChanged: false,
+      complete: true, echoMatched: false, external: false,
+      stopRequested: false, failure: false, outcome: null, anchor: null, finished: false
+    };
+    return admitted;
+  }
+
+  // Fresh and queued requests share the same admission and version checks.
+  async function admit(entry) {
+    const refusal = admissionRefusal();
+    if (refusal) return rejectedSwitch(refusal);
+    if (observing && !reclaimReloaded()) return { kind: 'rejected', message: OBSERVING_READ_ONLY };
+    const run = beginRun(entry, null);
+    setPhase('sending');
+    publishRun();
+
+    const gate = await gateFor(entry.draft);
+    const gateRefusal = admissionRefusal();
+    if (admitted !== run) return rejectedSwitch(gateRefusal || 'The conversation changed. Try again.');
+    if (gateRefusal || !gate.ok) {
+      admitted = null;
+      setPhase('idle');
+      holdQueuedSlot(gateRefusal || gate.reason);
+      publishRun();
+      return { kind: !gateRefusal && gate.hold ? 'held' : 'rejected', message: gateRefusal || gate.reason };
+    }
+    run.startSeq = gate.headSeq;
+
+    const opened = await openSession();
+    const startRefusal = admissionRefusal();
+    if (admitted !== run) return rejectedSwitch(startRefusal || 'The conversation changed. Try again.');
+    if (!opened || startRefusal) {
+      admitted = null;
+      setPhase('idle');
+      holdQueuedSlot(startRefusal || startupFailure);
+      publishRun();
+      return rejectedSwitch(startRefusal || startupFailure);
+    }
+    // The first send is what starts the session, so the run learns its id now.
+    run.sessionId = sessionId;
+    const query = new URLSearchParams({ idle_only: '1' });
+    if (streamId) query.set('stream_id', streamId);
+
+    let response = null;
+    let uncertain = false;
+    try {
+      response = await apiFetch(sessionPath() + '/prompt?' + query,
+        { method: 'POST', body: JSON.stringify(entry.request.body) });
+    } catch {
+      uncertain = true;
+    }
+    if (disposed || leaving || sessionId !== run.sessionId) {
+      return response?.ok ? { kind: 'accepted' } : rejectedSwitch(PAGE_CLOSING);
+    }
+    if (response?.ok) {
+      rememberSession(run.sessionId);
+      // SSE can settle or open a question before the prompt response arrives.
+      if (admitted === run && phase === 'sending') setPhase('working');
+      return { kind: 'accepted' };
+    }
+    if (admitted !== run) return { kind: 'held', message: UNCERTAIN_STATUS };
+    if (uncertain) {
+      // Never retried automatically: the request may have landed, and the
+      // stream may yet deliver its turn.
+      admitted = null;
+      run.complete = false;
+      run.outcome = 'unknown';
+      transcript.addNotice(UNCERTAIN_STATUS);
+      holdQueuedSlot(UNCERTAIN_STATUS);
+      finishRun(run);
+      return { kind: 'held', message: UNCERTAIN_STATUS };
+    }
+    const failure = await response.json().catch(() => ({}));
+    if (admitted === run && !disposed && !leaving) {
+      admitted = null;
+      setPhase('idle');
+      holdQueuedSlot('The previous change was not accepted.');
+      publishRun();
+    }
+    return rejectedSwitch(failure.error || 'The agent could not accept this change.');
+  }
+
+  function reportStartFailure(error) {
+    startupFailure = error?.message || startupFailure;
+    transcript.addError(startupFailure);
+    // A missing or refused key is set up in Settings (Exh-mwgn), not here.
+    if (error?.status === 412 && ui.workspace) ui.workspace.hidden = false;
+    return startupFailure;
+  }
+
+  async function openSession() {
+    if (sessionId) return true;
+    try {
+      const started = await preparation.claim();
+      if (!started) return false;      // discarded while the startup was pending
+      if (admissionRefusal()) {
+        preparation.discard();
+        return false;
+      }
+      preparation.release();
+      adoptSession(started);
+      return true;
+    } catch (error) {
+      if (!disposed && !leaving) reportStartFailure(error);
+      return false;
+    }
+  }
+
+  // --- Run completion -------------------------------------------------------
+
+  function finishRun(run) {
+    if (!run || run.finished) return;
+    run.finished = true;
+    if (admitted === run) admitted = null;
+    const outcome = run.outcome || (run.stopRequested ? 'stopped' : run.failure ? 'failed' : 'done');
+    const complete = run.complete && run.echoMatched && !run.external;
+    const result = {
+      draftId: run.draftId,
+      sessionId: run.sessionId,
+      startSeq: run.startSeq,
+      artifactSaved: run.artifactSaved,
+      widgetSaved: run.widgetSaved,
+      stateChanged: run.stateChanged,
+      outcome,
+      complete,
+      anchor: run.anchor || transcript.anchor()
+    };
+    // The server cancels a settled turn's questions.
+    pendingQuestions.clear();
+    for (const timer of questionPolls.values()) clearTimeout(timer);
+    questionPolls.clear();
+    // Only a settle this page can prove was its own, clean turn may advance the
+    // queued change. A failure, a Stop, an incomplete stream or somebody else's
+    // prompt holds it until the person says to send it (design §2).
+    if (slot && !slot.held && (outcome !== 'done' || !complete)) {
+      fillSlot(slot, { held: true, reason: heldReason(outcome, complete) });
+    }
+    setPhase('idle');
+    publishRun();
+    Promise.resolve()
+      .then(() => (!disposed && !leaving ? onFinished?.(result) : undefined))
+      .catch(() => {})
+      .then(() => maybeAutoAdmit())
+      .catch(() => {});
+  }
+
+  function heldReason(outcome, complete) {
+    if (outcome === 'stopped') return 'You stopped this change.';
+    if (outcome === 'failed' || outcome === 'unknown') return 'The previous change did not finish cleanly.';
+    if (!complete) return 'The previous change could not be confirmed.';
+    return HELD_STATUS;
+  }
+
+  async function maybeAutoAdmit() {
+    if (disposed || leaving || !slot || slot.held || admitted || phase !== 'idle') return;
+    const refusal = admissionRefusal();
+    if (refusal) {
+      holdQueuedSlot(refusal);
+      return;
+    }
+    await admitSlot(slot);
+  }
+
+  // --- The conversation stream ---------------------------------------------
+
+  let eventSource = null;
+  let retryMs = EVENTS_RETRY_MS;
+  let retryTimer = null;
+  let ticketController = null;
+  // The replay cursor (Exh-j8wc): which process the stream belongs to, the last
+  // retained event this page applied, and the transcript prefix it installed
+  // and has not yet seen confirmed. A reconnect asks for what came after the
+  // cursor, so nothing already on screen is drawn twice.
+  let streamId = null;
+  let lastSequence = 0;
+  let attachmentRows = null;
+  let suspended = false;         // in the back-forward cache: the session is kept
+
+  function beginStream(started) {
+    streamId = started?.stream_id ?? null;
+    lastSequence = Number(started?.transcript_since) || 0;
+    attachmentRows = null;
+  }
+
+  function streamQuery() {
+    const query = new URLSearchParams({ since: String(lastSequence) });
+    if (streamId) query.set('stream_id', streamId);
+    if (attachmentRows !== null) query.set('attach', '1');
+    return '?' + query;
+  }
+
+  function closeEvents() {
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+    if (ticketController) { ticketController.abort(); ticketController = null; }
+    if (eventSource) { eventSource.close(); eventSource = null; }
+  }
+
+  function connectEvents(ticket) {
+    const watching = sessionId;
+    if (suspended) return;
+    const source = apiEventSource(sessionPath(watching) + '/events' + streamQuery(), ticket);
+    eventSource = source;
+    // The role is not part of the stream's identity: a watched conversation
+    // that becomes this page's own (after its turn settles, or a reload's)
+    // keeps reading the same stream. Every change of conversation closes it.
+    const current = () => eventSource === source && sessionId === watching;
+    source.onopen = () => {
+      if (!current()) return;
+      retryMs = EVENTS_RETRY_MS;
+      observerRetries = 0;
+      gapReported = false;
+    };
+    const receive = (event) => {
+      if (!current()) return;
+      const attachment = event.type === 'exhibit_attachment';
+      let payload;
+      try { payload = JSON.parse(event.data); } catch { return; }
+      // Once an event has been applied the prefix is confirmed; a later stream
+      // cannot replace rows the page may have built on.
+      if (attachment && attachmentRows === null) return;
+      if (payload?.type === 'exhibit_message') {
+        // A coalesced Markdown snapshot carries no id of its own: it updates an
+        // open block without advancing the cursor.
+        if (transcript.assistantOpen()) handleEvent(payload);
+        return;
+      }
+      const sequence = Number(event.lastEventId);
+      if (sequence > 0) {
+        if (sequence <= lastSequence) return;
+        lastSequence = sequence;
+      }
+      if (attachment) {
+        // Retention passed the prefix's cursor between the ticket and this
+        // stream: the server's settled rows replace the ones installed.
+        if (typeof payload === 'string') transcript.replaceRows(attachmentRows, payload);
+        attachmentRows = null;
+        // Replacement can skip the settle newer than the ticket's state. Read
+        // a fresh state before making this conversation writable.
+        if (observing && sequence > observedThrough) reconnectEvents({ quiet: true });
+        else completeObservedReplay();
+        return;
+      }
+      if (sequence > 0) attachmentRows = null;
+      handleEvent(payload, sequence);
+      completeObservedReplay();
+    };
+    source.onmessage = receive;
+    if (attachmentRows !== null) source.addEventListener?.('exhibit_attachment', receive);
+    source.onerror = () => { if (current()) reconnectEvents(); };
+  }
+
+  // A gap is both a fact about this run and a rule about what may follow it:
+  // nothing this page does automatically, and no save or Undo attributable to
+  // it (design §0.1 item 1, §5). The reconnect resumes after the cursor
+  // (Exh-j8wc), so what this page already read about the turn — its echo
+  // included — stands, and only what came after is replayed.
+  function noteStreamGap() {
+    const run = admitted;
+    if (run && !run.finished) run.complete = false;
+    if (slot && !slot.held) fillSlot(slot, { held: true, reason: 'Held: the connection to the agent dropped.' });
+    if (!gapReported) transcript.addNotice('Lost the connection to the agent. Reconnecting…');
+    gapReported = true;
+    publishRun();
+  }
+
+  function reconnectEvents({ quiet = false } = {}) {
+    if (suspended || !sessionId || retryTimer || disposed || leaving) return;
+    if (observing) {
+      observedSettled = false;
+      observedIdlePending = false;
+    }
+    if (!quiet) noteStreamGap();
+    closeEvents();
+    // A watched run is over here once its stream stops coming back: this page
+    // may not start it again, and must not delete it either.
+    if (observing && ++observerRetries > OBSERVER_RECONNECT_LIMIT) {
+      const ended = sessionId;
+      endObservation(OBSERVER_LOST);
+      reportObservationEnded(ended);
+      return;
+    }
+    const wait = retryMs;
+    retryMs = Math.min(retryMs * 2, EVENTS_RETRY_MAX_MS);
+    retryTimer = setTimeout(async () => {
+      retryTimer = null;
+      if (!sessionId) return;
+      const watching = sessionId;
+      const controller = new AbortController();
+      ticketController = controller;
+      const timeout = setTimeout(() => controller.abort(), TICKET_REFRESH_TIMEOUT_MS);
+      let response = null;
+      try {
+        response = await apiFetch(sessionPath(watching) + '/ticket' + streamQuery(),
+          { method: 'POST', signal: controller.signal });
+      } catch { /* offline, aborted or timed out: try again with more backoff */ }
+      const data = response?.ok ? await response.json().catch(() => ({})) : null;
+      clearTimeout(timeout);
+      if (ticketController !== controller || sessionId !== watching) return;
+      ticketController = null;
+      if (!response || !response.ok) {
+        // 404 means the session is gone (closed or reaped): stop retrying.
+        if (response && response.status === 404) { handleEvent({ type: 'exhibit_session_closed' }); return; }
+        reconnectEvents();
+        return;
+      }
+      if (!data.sse_ticket) { reconnectEvents(); return; }
+      if (observing) readObservedSnapshot(data);
+      connectEvents(data.sse_ticket);
+      completeObservedReplay();
+    }, wait);
+  }
+
+  // A pending question belongs after the conversation that led to it. After an
+  // observer's reset the replay rebuilds that conversation below the surviving
+  // card (the questions module's, kept with any half-written answer), so each
+  // replayed event moves the card back to the end.
+  function keepQuestionsLast() {
+    const list = find('messages');
+    const cards = Array.from(list?.querySelectorAll?.('.agent-questions[data-pending="true"]') || []);
+    for (const card of cards) {
+      if (card.parentNode !== list || list.lastElementChild === card) continue;
+      // Moving a node takes focus out of it; an answer being typed keeps its
+      // focus and caret.
+      const active = document.activeElement;
+      const inside = active && card.contains?.(active);
+      const start = inside ? active.selectionStart : null;
+      const end = inside ? active.selectionEnd : null;
+      list.appendChild(card);
+      if (inside) {
+        active.focus?.({ preventScroll: true });
+        if (start != null) active.setSelectionRange?.(start, end);
+      }
+    }
+  }
+
+  // What an observer's transcript is before any of its stream has been read:
+  // the settled rows the attachment carried, then what this page is doing.
+  function installObservedTranscript(attached, notice) {
+    transcript.clear();
+    attachmentRows = transcript.installRows(attached?.transcript_html || '');
+    transcript.addNotice(notice);
+  }
+
+  // The page's address names the conversation it is sending into, so a reload
+  // can attach to the same running process instead of closing it (Exh-f6ok).
+  // Only a conversation this page owns is recorded; watching one leaves the
+  // address it arrived with.
+  function rememberSession(id) {
+    const location = window.location;
+    if (!location?.href || typeof window.history?.replaceState !== 'function') return;
+    let url;
+    try { url = new URL(location.href); } catch { return; }
+    if (id) {
+      url.searchParams.delete('live');
+      url.searchParams.delete('conversation');
+      url.searchParams.set('saved_session', id);
+    } else {
+      url.searchParams.delete('saved_session');
+    }
+    if (url.href !== location.href) window.history.replaceState(window.history.state, '', url);
+    remembered = id || null;
+  }
+
+  function adoptSession(started) {
+    const previous = sessionId;
+    sessionId = started.id;
+    beginStream(started);
+    if (remembered && remembered !== sessionId) rememberSession(null);
+    clearQuestions();
+    if (previous) {
+      transcript.clear();
+      transcript.addNotice('This is a new conversation. The earlier messages are in your previous conversation.');
+    }
+    document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
+      { detail: { sessionId, previousSessionId: previous } }));
+    connectEvents(started.sse_ticket);
+    publishRun();
+  }
+
+  // Leaving the observer role, or never entering it: what a watched stream said
+  // about its turn is not a fact about the next one.
+  function leaveObservation() {
+    observing = false;
+    reloadedOwn = false;
+    observedRunning = false;
+    observedSettled = false;
+    observedThrough = 0;
+    observedIdlePending = false;
+    observerRetries = 0;
+    if (ui.savedConversation) ui.savedConversation.hidden = true;
+  }
+
+  function clearQuestions() {
+    pendingQuestions.clear();
+    for (const timer of questionPolls.values()) clearTimeout(timer);
+    questionPolls.clear();
+  }
+
+  // Watch a conversation this page did not start (Exh-xj41). Its transcript is
+  // whatever the stream replays, which is why the retained backlog has to be
+  // rich enough to rebuild a turn; nothing is created, prompted or deleted.
+  //
+  // A reload of this page's own conversation (Exh-f6ok) attaches the same way,
+  // because the turn it left running is still the process's, but the session
+  // stays this page's: once that turn has settled the page writes to it again.
+  function adoptObserved(id, attached, { reloaded = false } = {}) {
+    const previous = sessionId;
+    const owned = previous && !observing;
+    closeEvents();
+    leaveObservation();
+    sessionId = id;
+    observing = true;
+    reloadedOwn = reloaded;
+    observerEnded = null;
+    watchedEnded = null;
+    clearQuestions();
+    beginStream(attached);
+    installObservedTranscript(attached, reloaded ? RELOADED_NOTICE : OBSERVING_NOTICE);
+    if (reloaded) rememberSession(id);
+    document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
+      { detail: { sessionId, previousSessionId: previous } }));
+    releasePrevious(previous, owned);
+    readObservedSnapshot(attached);
+    renderControls();
+    connectEvents(attached.sse_ticket);
+    completeObservedReplay();
+    publishRun();
+  }
+
+  // A reloaded page takes its conversation back once no turn of it is running:
+  // its own Stop and Send return, and the session is closed with the page again.
+  function reclaimReloaded() {
+    if (!observing || !reloadedOwn || !observedSettled || switching || pendingQuestions.size || !eventSource) return false;
+    leaveObservation();
+    renderControls();
+    publishRun();
+    return true;
+  }
+
+  // Continue a kept conversation in the session the server has just resumed.
+  // The transcript is seeded from the server-rendered messages History was
+  // showing — the authenticated render of what was persisted — so they are
+  // cloned rather than rebuilt, and the new turn appends to them.
+  function adoptResumed(started, historyMessages) {
+    const previous = sessionId;
+    const owned = previous && !observing;
+    closeEvents();
+    leaveObservation();
+    sessionId = started.id;
+    beginStream(started);
+    clearQuestions();
+    transcript.clear();
+    // The process's own starting transcript is the boundary its replay begins
+    // after (Exh-j8wc), so it is what the conversation shows; History's render
+    // of the same messages is the fallback when the server sent none.
+    if (typeof started.transcript_html === 'string' && started.transcript_html.trim()) {
+      attachmentRows = transcript.installRows(started.transcript_html);
+    } else {
+      transcript.seed(historyMessages);
+    }
+    rememberSession(sessionId);
+    document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
+      { detail: { sessionId, previousSessionId: previous } }));
+    releasePrevious(previous, owned);
+    renderControls();
+    connectEvents(started.sse_ticket);
+    setPhase('idle');
+    publishRun();
+  }
+
+  // One conversation in place of another: a startup this page began for a
+  // conversation nobody sent into is no longer needed, and a session this page
+  // owned is closed the way the page used to close its own chat when it moved on
+  // (Exh-xj41). What this page was only *watching* is somebody else's, and the
+  // candidate that was just adopted is the one being continued — neither is ever
+  // deleted here.
+  function releasePrevious(previous, owned) {
+    preparation.discard();
+    // A resume can hand back the session this page was already in, so the
+    // adopted id itself is never closed.
+    if (owned && previous && previous !== sessionId) closeSession(previous);
+  }
+
+  // Stop watching, keeping what the transcript has and offering the kept
+  // conversation in its place. The session itself is untouched: it belongs to
+  // whoever is running it.
+  function endObservation(reason) {
+    if (!observing || !sessionId) return;
+    const ended = sessionId;
+    watchedEnded = ended;
+    closeEvents();
+    if (remembered === ended) rememberSession(null);
+    leaveObservation();
+    sessionId = null;
+    clearQuestions();
+    document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
+      { detail: { sessionId: null, previousSessionId: ended } }));
+    if (reason) {
+      // Nothing more can arrive here, but what was kept of the conversation
+      // can still be read, and that is the way on.
+      transcript.addNotice(reason);
+      if (ui.savedConversation) ui.savedConversation.hidden = false;
+    }
+    refreshExternalChange();
+    setPhase('idle');
+    publishRun();
+  }
+
+  // Named once per watched conversation, whichever way it ended, so a shell that
+  // opens the kept transcript in answer cannot be asked to open it twice. The
+  // person's own View saved conversation press is the exception: it is a fresh
+  // instruction, and it reaches the shell even after the stream already did.
+  function reportObservationEnded(sessionIdToReport, forced = false) {
+    const ended = sessionIdToReport || sessionId || watchedEnded;
+    if (!ended) return;
+    if (!forced && observerEnded === ended) return;
+    observerEnded = ended;
+    if (typeof onObserverEnded === 'function') onObserverEnded(ended);
+  }
+
+  function dropSession(reason) {
+    if (!sessionId) return;
+    const ended = sessionId;
+    closeEvents();
+    sessionId = null;
+    clearQuestions();
+    const run = admitted;
+    if (run) {
+      // The turn may still have committed something; this page cannot know.
+      run.complete = false;
+      run.outcome = 'unknown';
+      finishRun(run);
+    }
+    if (remembered === ended) rememberSession(null);
+    document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
+      { detail: { sessionId: null, previousSessionId: ended } }));
+    if (reason) transcript.addNotice(reason);
+    setPhase('idle');
+    publishRun();
+  }
+
+  function handleEvent(ev, sequence = 0) {
+    if (!sessionId) return;
+    const echo = ev.type === 'message_end' && ev.message?.role === 'user' ? messageTextOf(ev.message) : null;
+    const userText = echo === null ? undefined : matchEcho(echo);
+    document.dispatchEvent(new CustomEvent('exhibit:agent-event', { detail: { sessionId, event: ev } }));
+    transcript.renderEvent(ev, { userText });
+    if (observing) keepQuestionsLast();
+    bookkeep(ev, observing && sequence > 0 && sequence <= observedThrough);
+    if (admitted && !admitted.finished) admitted.anchor = transcript.anchor() || admitted.anchor;
+  }
+
+  // The server echoes the prompt this page sent. Anything else that reaches the
+  // conversation while a turn is in flight is somebody's external work, and
+  // makes this run unfit for automatic sending or Undo (design §4, §5). After a
+  // gap the replay re-delivers earlier turns' prompts too, so an unmatched
+  // prompt there is not evidence of anything and is left unattributed.
+  function matchEcho(text) {
+    const run = admitted;
+    if (!run || run.finished) return undefined;
+    if (run.echoMatched) { noteExternalWork(); return undefined; }
+    if (!carriesSubmittedPrompt(text, run.request.message)) {
+      if (run.complete) noteExternalWork();
+      return undefined;
+    }
+    run.echoMatched = true;
+    return run.display;
+  }
+
+  function noteExternalWork() {
+    const run = admitted;
+    if (!run || run.external) return;
+    run.external = true;
+    run.complete = false;
+    if (slot && !slot.held) fillSlot(slot, { held: true, reason: 'Another request reached this conversation.' });
+    transcript.addNotice('Another request reached this conversation. This change will not be sent automatically.');
+  }
+
+  function bookkeep(ev, historical) {
+    switch (ev.type) {
+      case 'agent_start':
+        if (admitted && !admitted.finished) setPhase('working');
+        // A replayed start is how an observer learns the run is still going.
+        else if (observing && !historical) { observedRunning = true; observedSettled = false; setPhase('working'); }
+        break;
+      case 'agent_end': {
+        if (!admitted || admitted.finished || ev.willRetry) break;
+        // Failed messages may be retried automatically; only the last one counts.
+        const message = ev.messages?.findLast?.(item => item.role === 'assistant');
+        if (message?.stopReason === 'error') admitted.failure = true;
+        break;
+      }
+      case 'exhibit_stream_gap':
+        // Retention dropped events this page never read. The block being
+        // streamed may come back whole in what follows, and the run cannot be
+        // vouched for: its echo may be among what was lost (design §0.1 item 1).
+        transcript.dropOpenAssistant();
+        transcript.addNotice('Some earlier live updates are no longer available.');
+        if (admitted && !admitted.finished) { admitted.complete = false; admitted.gapped = true; }
+        // What was lost may include a turn's start. A watching page assumes one
+        // is running until a settle says otherwise, so a reload never sends
+        // into it.
+        if (observing && !historical) {
+          observedRunning = true;
+          observedSettled = false;
+          setPhase('working');
+        }
+        break;
+      case 'agent_settled':
+        // A settle closes this run only when it belongs to it: our own turn, or
+        // the foreign turn this page saw. The cursor means nothing earlier is
+        // replayed, but a turn whose echo was lost to retention still settles
+        // here (design §0.1 item 1).
+        if (admitted && (admitted.echoMatched || admitted.external || admitted.gapped)) finishRun(admitted);
+        else if (observing && !historical) noteObservedSettle();
+        break;
+      case 'exhibit_interaction':
+        handleInteraction(ev);
+        break;
+      case 'exhibit_artifact_saved':
+        if (ev.artifactId === artifact) {
+          notifyPage('exhibit:artifact-saved');
+        }
+        if (admitted?.echoMatched && ev.artifactId === artifact) admitted.artifactSaved = true;
+        break;
+      case 'exhibit_widget_saved':
+        if (admitted?.echoMatched && (!ev.artifactId || ev.artifactId === artifact)) admitted.widgetSaved = true;
+        break;
+      case 'exhibit_state_changed':
+        if (admitted?.echoMatched && (!ev.artifactId || ev.artifactId === artifact)) admitted.stateChanged = true;
+        break;
+      case 'exhibit_connection_requested':
+        if (ev.artifactId === artifact) notifyPage('exhibit:connection-requested');
+        break;
+      case 'exhibit_spend_cap':
+      case 'extension_error':
+        if (admitted) admitted.failure = true;
+        break;
+      case 'exhibit_session_closed':
+        if (observing) {
+          const watched = sessionId;
+          endObservation('This conversation ended. What was kept of it is still here.');
+          reportObservationEnded(watched);
+        } else {
+          dropSession('This agent session ended. Your next message starts a new one.');
+        }
+        break;
+    }
+  }
+
+  function readObservedSnapshot(data) {
+    if (typeof data.running !== 'boolean') return;
+    observedThrough = Math.max(lastSequence, Number(data.stream_sequence) || 0);
+    observedRunning = data.running;
+    observedSettled = false;
+    observedIdlePending = !data.running;
+    if (observedRunning) settleQuestionPhase();
+  }
+
+  function completeObservedReplay() {
+    if (!observing || !observedIdlePending || lastSequence < observedThrough) return;
+    observedIdlePending = false;
+    markObservedIdle();
+  }
+
+  function refreshExternalChange() {
+    if (!disposed && !leaving && !suspended) onExternalChange?.();
+  }
+
+  // A settle or idle snapshot is a chance to check the head even if retention
+  // discarded the save. The outcome service compares against its frame baseline.
+  function markObservedIdle() {
+    observedRunning = false;
+    observedSettled = true;
+    settleQuestionPhase();
+    refreshExternalChange();
+  }
+
+  function noteObservedSettle() {
+    markObservedIdle();
+    reclaimReloaded();
+  }
+
+  // --- Questions and other interactions ------------------------------------
+
+  // Every typed interaction the agent waits on (questions, a private API
+  // connector approval) is the run's asking phase; agent-interactions.js mounts
+  // its card. Only a question can be answered from the reply box: free text is
+  // never an approval (Exh-leka, #317).
+  function handleInteraction(ev) {
+    const requestId = ev.requestId;
+    if (!requestId) return;
+    if (!ev.pending || ev.blocking === false) {
+      pendingQuestions.delete(requestId);
+      stopQuestionPoll(requestId);
+      settleQuestionPhase();
+      return;
+    }
+    pendingQuestions.set(requestId, ev.kind || 'questions');
+    if (admitted || observing) setPhase('asking');
+    publishRun();
+    watchQuestionMount(requestId);
+  }
+
+  // After a question settles the run is whatever it was: a turn in flight, an
+  // observed turn still going, or nothing.
+  function settleQuestionPhase() {
+    if (pendingQuestions.size) setPhase('asking');
+    else if (admitted || (observing && observedRunning)) setPhase('working');
+    else setPhase('idle');
+    publishRun();
+  }
+
+  function stopQuestionPoll(requestId) {
+    const timer = questionPolls.get(requestId);
+    if (timer) clearTimeout(timer);
+    questionPolls.delete(requestId);
+  }
+
+  // onQuestionReady comes after the form is actually in the page, because A
+  // decides both focus and the surface it forces. The retry control is the
+  // target when the form could not be loaded.
+  function watchQuestionMount(requestId) {
+    const watching = sessionId;
+    const deadline = Date.now() + QUESTION_MOUNT_TIMEOUT_MS;
+    const poll = () => {
+      questionPolls.delete(requestId);
+      if (disposed || leaving || sessionId !== watching || !pendingQuestions.has(requestId)) return;
+      const card = document.getElementById('agent-interaction-' + requestId);
+      if (card?.querySelector?.('form')) {
+        onQuestionReady?.({ sessionId: watching, requestId,
+          focusTarget: '#agent-interaction-' + requestId + (card.querySelector?.('legend') ? ' legend' : '') });
+        return;
+      }
+      const loadError = document.getElementById('interaction-load-error');
+      const retry = document.getElementById('interaction-retry');
+      if (retry && loadError && !loadError.hidden) {
+        onQuestionReady?.({ sessionId: watching, requestId, focusTarget: '#interaction-retry' });
+        return;
+      }
+      if (Date.now() >= deadline) return;
+      questionPolls.set(requestId, setTimeout(poll, QUESTION_POLL_MS));
+    };
+    questionPolls.set(requestId, setTimeout(poll, 0));
+  }
+
+  function onQuestionResolved(event) {
+    const detail = event.detail || {};
+    if (!sessionId || detail.sessionId !== sessionId || !detail.requestId) return;
+    if (!pendingQuestions.has(detail.requestId)) return;
+    pendingQuestions.delete(detail.requestId);
+    stopQuestionPoll(detail.requestId);
+    settleQuestionPhase();
+  }
+
+  // A reply to a waiting agent goes through the question endpoint, never
+  // through admission: a second prompt cannot answer a pending question, and a
+  // question reply is not a change request.
+  async function answerQuestion(entry) {
+    const requestId = [...pendingQuestions].find(([, kind]) => kind === 'questions')?.[0];
+    if (!requestId) return { kind: 'rejected', message: 'Respond to Exhibit’s request in the conversation first.' };
+    const text = String(entry.draft?.text || '').trim();
+    if (!text) return { kind: 'rejected', message: 'Type your answer to the agent’s question.' };
+    const detail = { sessionId, requestId, message: text, images: [], snippets: [] };
+    const process = streamId;
+    document.dispatchEvent(new CustomEvent('exhibit:question-message', { detail }));
+    if (!detail.response) return { kind: 'rejected', message: 'The question is still loading. Try again in a moment.' };
+    setPhase('asking');
+    publishRun();
+    try {
+      const accepted = await detail.response;
+      if (!accepted) return { kind: 'rejected', message: 'Could not send your answer. Try again.' };
+      if (!disposed && !leaving && sessionId === detail.sessionId && streamId === process) {
+        pendingQuestions.delete(requestId);
+        stopQuestionPoll(requestId);
+        settleQuestionPhase();
+      }
+      return { kind: 'accepted' };
+    } finally {
+      publishRun();
+    }
+  }
+
+  // --- Public surface -------------------------------------------------------
+
+  async function prepare() {
+    if (admissionRefusal() || observing) return false;
+    if (sessionId) return true;
+    try {
+      const started = await preparation.prepare();
+      return !!started && !admissionRefusal();
+    } catch (error) {
+      if (!admissionRefusal()) reportStartFailure(error);
+      return false;
+    }
+  }
+
+  async function submit(draft) {
+    const refusal = admissionRefusal();
+    if (refusal) return rejectedSwitch(refusal);
+    const entry = buildModifyRequest(draft);
+    if (!entry.ok) return { kind: 'rejected', message: entry.reason };
+    // Watching somebody else's run, the one thing this page may still send is
+    // an answer to the agent's own question (Exh-xj41 lead decision 2): the
+    // question route is its own and cannot collide with the run. A reload of
+    // this page's own conversation with no turn running is not watching: it
+    // takes the conversation back here, because a trimmed replay may never
+    // deliver the settle that would have done it (Exh-f6ok).
+    if (observing && !reclaimReloaded()) {
+      if (pendingQuestions.size && !(Array.isArray(entry.draft?.marks) && entry.draft.marks.length)) {
+        return answerQuestion(entry);
+      }
+      return { kind: 'rejected', message: OBSERVING_READ_ONLY };
+    }
+    // A question is answered, not queued behind. Asking for a change while the
+    // agent waits for an answer would answer the question with the request and
+    // drop the marks on the floor, so that case is held instead.
+    if (pendingQuestions.size) {
+      if (Array.isArray(entry.draft?.marks) && entry.draft.marks.length) {
+        return { kind: 'held', message: ASKING_HELD };
+      }
+      return answerQuestion(entry);
+    }
+    if (admitted) {
+      if (slot) return { kind: 'rejected', message: 'One change is already waiting. Remove it before queueing another.' };
+      fillSlot(entry, { held: false });
+      return { kind: 'queued' };
+    }
+    if (slot) return { kind: 'rejected', message: 'A change is already waiting to be sent.' };
+    // A fresh send that could not be admitted leaves its draft in the composer:
+    // putting a second copy in the queue row would fork the same request in two
+    // places, and the composer's copy is the one the person can edit.
+    const result = await admit(entry);
+    publishRun();
+    return result;
+  }
+
+  async function stop() {
+    const run = admitted;
+    // Stop is the run owner's control; an observer stops nothing.
+    if (observing || !sessionId || !run || run.finished) return;
+    run.stopRequested = true;
+    if (slot && !slot.held) fillSlot(slot, { held: true, reason: 'You stopped this change.' });
+    stageLabel = 'Stopping…';
+    publishRun();
+    try {
+      await apiFetch(sessionPath() + '/abort', { method: 'POST' });
+    } catch {
+      if (!disposed && !leaving && admitted === run) {
+        transcript.addError('Could not reach the agent to stop it. It may still be working.');
+      }
+    }
+  }
+
+  // --- Reading somebody else's conversation (Exh-xj41) ----------------------
+
+  function artifactPath() {
+    return '/api/artifacts/' + encodeURIComponent(artifact);
+  }
+
+  function readVersionSeq() {
+    return apiFetch(artifactPath(), { headers: { Accept: 'application/json' } })
+      .then(response => response?.ok ? response.json() : null)
+      .then(body => typeof body?.version_seq === 'number' ? body.version_seq : null)
+      .catch(() => null);
+  }
+
+  // Watch the session the detail page validated for this owner and artifact
+  // (Exh-xj41). A ticket is the whole attachment: this path creates no session
+  // and deletes none, so introducing this tab to the run cannot change it.
+  async function attachExisting(id, { reloaded = false } = {}) {
+    const target = String(id || '').trim();
+    if (disposed || leaving || suspended) return cancelledSwitch();
+    if (!target) return { kind: 'missing' };
+    if (switching) return rejectedSwitch(SWITCH_PENDING);
+    // A conversation this page is already in needs no attachment.
+    if (target === sessionId) return { kind: 'attached' };
+    if (sessionId || admitted || slot) {
+      return { kind: 'rejected', message: 'This page is already in a conversation. Finish it before attaching to another.' };
+    }
+    // A startup this page began for a conversation nobody sent into is not
+    // needed once the person is watching somebody else's.
+    const readingHistory = root?.dataset?.modifyReadingHistory === 'true';
+    const change = beginSwitch(() => readingHistory === (root?.dataset?.modifyReadingHistory === 'true'));
+    preparation.discard();
+    try {
+      const response = await apiFetch(sessionPath(target) + '/ticket', { method: 'POST' }).catch(() => null);
+      const attached = response?.ok ? await response.json().catch(() => ({})) : null;
+      if (!switchIsCurrent(change)) return cancelledSwitch();
+      if (attached?.sse_ticket) {
+        adoptObserved(target, attached, { reloaded });
+        return { kind: 'attached' };
+      }
+      // The caller falls back to what was kept of the conversation.
+      refreshExternalChange();
+      if (!response || response.status === 404) return { kind: 'missing' };
+      return rejectedSwitch('Could not open that conversation.');
+    } finally {
+      finishSwitch(change);
+    }
+  }
+
+  function rejectedSwitch(message) {
+    return { kind: 'rejected', message };
+  }
+
+  function cancelledSwitch() {
+    return { ...rejectedSwitch('The conversation switch was cancelled.'), cancelled: true };
+  }
+
+  function beginSwitch(isCurrent) {
+    switching = { isCurrent };
+    renderControls();
+    return switching;
+  }
+
+  function switchIsCurrent(change) {
+    return switching === change && !change.cancelled && !disposed && !leaving && !suspended
+      && pendingQuestions.size === 0 && change.isCurrent?.() !== false;
+  }
+
+  function finishSwitch(change) {
+    if (switching !== change) return;
+    switching = null;
+    if (!disposed && !leaving) renderControls();
+  }
+
+  // Continue a kept conversation (Exh-xj41): History has chosen one, maybe with
+  // a version to restore first. Switching is serialized against everything this
+  // page has in flight, because a new conversation and an old turn cannot share
+  // one artifact.
+  async function resume(request = {}) {
+    const { conversationId, rollbackTo, expectedHead, historyMessages, isCurrent } = request;
+    if (disposed || leaving || suspended) return cancelledSwitch();
+    if (switching) return rejectedSwitch(SWITCH_PENDING);
+    // A waiting change is the more specific obstruction, so it is named first.
+    if (slot) return rejectedSwitch(SLOT_BUSY);
+    if (admitted) return rejectedSwitch(SWITCH_BUSY);
+    if (pendingQuestions.size) return rejectedSwitch(ASKING_BUSY);
+    const target = String(conversationId || '').trim();
+    if (!target) return rejectedSwitch('That conversation could not be found.');
+    // Versions start at 1; the History card spells "no rollback" as 0, so only
+    // a positive sequence is a version to restore.
+    const rollback = Number.isInteger(rollbackTo) && rollbackTo > 0 ? rollbackTo : null;
+
+    const readingHistory = root?.dataset?.modifyReadingHistory === 'true';
+    const change = beginSwitch(() => historyMessages?.isConnected !== false && isCurrent?.() !== false
+      && (!readingHistory || root?.dataset?.modifyReadingHistory === 'true'));
+    try {
+      if (!switchIsCurrent(change)) return cancelledSwitch();
+      // This page's own conversation: continue it where it is, restoring a
+      // version first if History asked for one. A handed-off live session only
+      // becomes writable once its stream shows the turn settled; until then the
+      // tab that started it still owns the run.
+      if (target === sessionId) {
+        if (observing && (!observedSettled || (rollback !== null && !reloadedOwn))) return rejectedSwitch(SHARED_BUSY);
+        if (rollback !== null) {
+          const currentStream = streamId;
+          const refused = await restoreFirst(change, rollback, expectedHead, async () =>
+            (!currentStream || await idleTicket(target, currentStream))
+              && target === sessionId && streamId === currentStream);
+          if (refused) return refused;
+          if (!switchIsCurrent(change) || target !== sessionId) return cancelledSwitch();
+        }
+        if (observing) {
+          leaveObservation();
+          renderControls();
+          publishRun();
+        }
+        rememberSession(sessionId);
+        return { kind: 'continued' };
+      }
+
+      // The candidate comes first: a missing key or a failed startup must not
+      // leave a restored artifact with no conversation to continue it in.
+      let response = null;
+      try {
+        response = await apiFetch('/api/agent/sessions', { method: 'POST',
+          body: JSON.stringify({ artifact_id: artifact, resume_session_id: target }) });
+      } catch {
+        if (!switchIsCurrent(change)) return cancelledSwitch();
+        return { kind: 'uncertain', message: CREATE_UNCERTAIN };
+      }
+      const candidate = await response.json().catch(() => ({}));
+      if (!switchIsCurrent(change)) return cancelledSwitch();
+      if (!response.ok) return rejectedSwitch(candidate.error || 'Could not continue that conversation.');
+      const candidateStream = candidate.stream_id;
+      const preparedHere = candidate.id === target && candidateStream
+        && preparedCandidates.get(target) === candidateStream
+        && candidate.prepared === true && candidate.running === false;
+      if (response.status === 200 && !preparedHere) {
+        if (rollback !== null) return rejectedSwitch(SHARED_BUSY);
+        if (!candidate.sse_ticket) return rejectedSwitch('Could not open that conversation.');
+        adoptObserved(candidate.id || target, candidate);
+        return { kind: 'observing', message: SHARED_BUSY };
+      }
+      if (!candidate.id || !candidate.sse_ticket) return rejectedSwitch('Could not continue that conversation.');
+      if (response.status === 201 && candidate.id === target && candidateStream
+        && candidate.prepared === true && candidate.running === false) {
+        preparedCandidates.set(target, candidateStream);
+      }
+
+      const candidateTicket = () => candidateStream
+        ? idleTicket(candidate.id, candidateStream, { prepared: true })
+        : candidate.sse_ticket;
+      if (rollback !== null) {
+        const refused = await restoreFirst(change, rollback, expectedHead, candidateTicket);
+        if (refused) return refused;
+      }
+      if (!switchIsCurrent(change)) return cancelledSwitch();
+      const ticket = await candidateTicket();
+      if (!switchIsCurrent(change)) return cancelledSwitch();
+      if (!ticket) {
+        return rejectedSwitch(rollback === null ? SHARED_BUSY
+          : 'The version was restored, but the conversation is no longer available to continue.');
+      }
+      preparedCandidates.delete(target);
+      adoptResumed({ ...candidate, sse_ticket: ticket }, historyMessages);
+      return { kind: 'continued' };
+    } finally {
+      finishSwitch(change);
+    }
+  }
+
+  async function idleTicket(id, process, { prepared = false } = {}) {
+    const query = new URLSearchParams({ stream_id: process, since: '0' });
+    try {
+      const response = await apiFetch(sessionPath(id) + '/ticket?' + query, { method: 'POST' });
+      const state = response.ok ? await response.json() : null;
+      if (state?.stream_id === process && state.running === false && (!prepared || state.prepared === true)) {
+        return state.sse_ticket;
+      }
+    } catch {
+      // The lease could have expired or this tab could be offline.
+    }
+    return null;
+  }
+
+  // Restore the version History chose, or say why not. Returns a refusal in the
+  // caller's result shape, or null once the artifact is at the chosen version.
+  // The candidate session stays alive either way: it is a resumable conversation
+  // another tab may already have attached to, so it is never deleted here.
+  async function restoreFirst(change, seq, expectedHead, isIdle) {
+    if (Number.isFinite(expectedHead)) {
+      const head = await readVersionSeq();
+      if (!switchIsCurrent(change)) return cancelledSwitch();
+      if (head === null) return rejectedSwitch('Couldn’t check the artifact’s latest version. Try again.');
+      if (head !== expectedHead) return { kind: 'stale', message: STALE_CHOICE };
+    }
+    const idle = await isIdle();
+    if (!switchIsCurrent(change)) return cancelledSwitch();
+    if (!idle) return rejectedSwitch(SHARED_BUSY);
+    let response = null;
+    try {
+      response = await apiFetch(artifactPath() + '/versions/' + seq + '/restore', { method: 'POST' });
+    } catch {
+      // The answer was lost, so the head may or may not have moved. The frame is
+      // caught up from the head the server actually has — the outcome service
+      // re-reads the version before it touches the artifact (Exh-xj41) — and the
+      // restore itself is never repeated here.
+      refreshExternalChange();
+      return switchIsCurrent(change) ? { kind: 'uncertain', message: RESTORE_UNCERTAIN } : cancelledSwitch();
+    }
+    if (response.ok) {
+      refreshExternalChange();
+      return null;
+    }
+    if (response.status === 409) {
+      // The only benign conflict: the artifact is already where it was going,
+      // which makes the choice a no-op rather than a failure.
+      const conflict = await response.json().catch(() => ({}));
+      if (conflict.code === 'already_current') {
+        refreshExternalChange();
+        return null;
+      }
+    }
+    if (!switchIsCurrent(change)) return cancelledSwitch();
+    return rejectedSwitch('Could not restore v' + seq + '. Check the artifact and try again.');
+  }
+
+  // --- Wiring ---------------------------------------------------------------
+
+  function listen(target, type, handler) {
+    if (!target?.addEventListener) return;
+    target.addEventListener(type, handler);
+    listeners.push(() => target.removeEventListener(type, handler));
+  }
+
+  function wireReply() {
+    const form = ui.reply;
+    const input = form?.querySelector?.('textarea');
+    if (!input) return;
+    const send = async () => {
+      const text = String(input.value || '').trim();
+      if (!text || replyBusy || disposed) return;
+      replyBusy = true;
+      try {
+        const result = await submit({ id: 'modify-reply-' + (++replySerial), text, marks: [],
+          frameGeneration: null, frameVersionSeq: null });
+        if (disposed || leaving) return;
+        if (result.kind === 'accepted' || result.kind === 'queued') {
+          if (String(input.value || '').trim() === text) input.value = '';
+        } else if (result.message) {
+          transcript.addError(result.message);
+        }
+      } finally {
+        replyBusy = false;
+      }
+    };
+    listen(form, 'submit', event => { event.preventDefault?.(); return send(); });
+    listen(input, 'keydown', event => {
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault?.();
+      return send();
+    });
+    const button = form.querySelector('button[type="submit"], [data-modify-reply-send], button');
+    listen(button, 'click', event => { event.preventDefault?.(); return send(); });
+  }
+
+  function wireQueue() {
+    listen(ui.queueRemove, 'click', () => {
+      if (!slot || observing) return;
+      const removed = slot;
+      releaseSlot();
+      releaseSlotMarks(removed.draft);
+      publishRun();
+    });
+    listen(ui.queueRestore, 'click', () => {
+      if (!slot || observing) return;
+      const entry = slot;
+      const restored = typeof onRestoreDraft === 'function' ? onRestoreDraft(entry.draft) : undefined;
+      if (restored === false) {
+        if (ui.queueStatus) ui.queueStatus.textContent = 'Finish or clear the draft in the composer first.';
+        return;
+      }
+      releaseSlot();
+      publishRun();
+    });
+    listen(ui.queueSend, 'click', async () => {
+      if (!slot || admitted || observing || admissionRefusal()) return;
+      await admitSlot(slot);
+    });
+  }
+
+  function onPageHide(event) {
+    if (switching) switching.cancelled = true;
+    if (event?.persisted) {
+      // The same document can come back from the back-forward cache with its
+      // transcript and open turn (Exh-yxlw): keep the session and the cursor,
+      // so the replay continues those rows.
+      suspended = true;
+      closeEvents();
+      return;
+    }
+    leaving = true;
+    closeEvents();
+    clearQuestions();
+    preparation.discard();
+    // An unclaimed startup is closed, and so is a session nothing was sent
+    // into. One the address names is left to the server's turn, idle and
+    // capacity limits, because a pagehide is also a reload and the reload
+    // attaches to it again (Exh-f6ok). A session this page only watched is
+    // somebody else's to close.
+    const kept = !event?.disposing && remembered && remembered === sessionId;
+    if (!observing && !kept) closeSession(sessionId);
+  }
+
+  function onPageShow(event) {
+    leaving = false;
+    suspended = false;
+    if (!event?.persisted || !sessionId) return;
+    retryMs = EVENTS_RETRY_MS;
+    reconnectEvents({ quiet: true });
+  }
+
+  // The person asking for the kept conversation: stop watching and name the
+  // session once, so the shell can open its transcript.
+  function onViewSavedConversation(event) {
+    event?.preventDefault?.();
+    if (switching) return;
+    const ended = sessionId || watchedEnded;
+    if (!ended) return;
+    endObservation('');
+    watchedEnded = ended;
+    if (ui.savedConversation) ui.savedConversation.hidden = true;
+    reportObservationEnded(ended, true);
+  }
+
+  listen(ui.stop, 'click', event => { event.preventDefault?.(); return stop(); });
+  listen(ui.savedConversation, 'click', onViewSavedConversation);
+  listen(document, 'exhibit:interaction-resolved', onQuestionResolved);
+  listen(window, 'pagehide', onPageHide);
+  listen(window, 'pageshow', onPageShow);
+  wireReply();
+  wireQueue();
+  renderControls();
+  renderSlot();
+
+  function dispose() {
+    if (disposed) return;
+    onPageHide({ disposing: true });
+    disposed = true;
+    for (const remove of listeners) remove();
+    listeners.length = 0;
+    transcript.dispose();
+  }
+
+  publishRun();
+  return { prepare, submit, attachExisting, resume, dispose };
+}

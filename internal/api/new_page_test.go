@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/momja/Exhibit/internal/agent"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -69,7 +70,8 @@ func TestNewPageCarriesTheAgentBriefForm(t *testing.T) {
 	r := newTestRouter(t)
 	page := getPage(t, r, "/new")
 
-	assert.Contains(t, page, `<form class="card ingest-panel" id="agent-panel" novalidate>`)
+	assert.Contains(t, page, `<form class="card ingest-panel" id="agent-panel" novalidate`,
+		"the brief is a form; which server this is rides on the same element")
 	assert.Contains(t, page, `<input class="field" type="text" id="agent-title" name="title"`)
 	assert.Contains(t, page, `<textarea id="agent-description" name="description" required`)
 	assert.Contains(t, page, `<button class="btn" type="submit"><i class="ph ph-robot" aria-hidden="true"></i> Start building</button>`)
@@ -79,36 +81,85 @@ func TestNewPageCarriesTheAgentBriefForm(t *testing.T) {
 	assert.Contains(t, page, `<form class="card ingest-panel" id="ingest-panel" novalidate hidden>`)
 }
 
-// The brief crosses to /agent in sessionStorage, never a query string: it is
-// the user's own content, and a URL is copied into this server's request log,
-// the operator's proxy log and browser history. agent.js consumes it once.
-func TestNewPageHandsTheBriefOverOutOfBandOfTheURL(t *testing.T) {
+// The brief crosses to the artifact's own page in sessionStorage, never a query
+// string: it is the user's own content, and a URL is copied into this server's
+// request log, the operator's proxy log and browser history. Exh-xj41 made that
+// page the artifact in Modify, and made the create happen here first so a build
+// has a durable version, quota and failure recovery from its first moment.
+func TestNewPageHandsTheBuildBriefOffOutOfBandOfTheURL(t *testing.T) {
 	r := newTestRouter(t)
 	newJS := galleryAsset(t, r, "/assets/gallery/new.js")
-	agentJS := galleryAsset(t, r, "/assets/gallery/agent.js")
 
-	assert.Contains(t, newJS, `const BRIEF_KEY = 'exhibit:agent-brief';`)
-	assert.Contains(t, newJS, `sessionStorage.setItem(BRIEF_KEY, JSON.stringify(brief));`)
-	assert.Contains(t, newJS, `location.href = '/agent';`)
-	assert.NotContains(t, newJS, `/agent?`, "the brief must never travel in the URL")
+	assert.Contains(t, newJS, `import { storeBuildBrief } from './modify-build.js';`)
+	assert.Contains(t, newJS, `storeBuildBrief({ artifactId: id, title, description });`)
+	assert.Contains(t, newJS, `location.href = '/artifacts/' + encodeURIComponent(id) + BUILD_URL_FLAGS;`)
+	assert.Contains(t, newJS, `const BUILD_URL_FLAGS = '?modify=1&build=1';`)
+	assert.NotContains(t, newJS, `'/agent'`, "the old agent page is not an entry point any more")
+	assert.NotContains(t, newJS, `'/agent?'`, "the brief must never travel in the URL")
 
-	assert.Contains(t, agentJS, `const BRIEF_KEY = 'exhibit:agent-brief';`)
-	assert.Contains(t, agentJS, `sessionStorage.removeItem(BRIEF_KEY);`)
-	// One entry per brief field, so a new field on the form is one line here.
-	assert.Contains(t, agentJS, `const BRIEF_FIELDS = [`)
-	assert.Contains(t, agentJS, `{key: 'description', label: 'What it should do'}`)
+	// Storage is asked before the POST, not after: an artifact nothing can hand
+	// a brief to would be a dead end that still spent a quota entry.
+	probe := strings.Index(newJS, `if (!buildStorageWorks())`)
+	create := strings.Index(newJS, `resp = await apiFetch('/api/artifacts'`)
+	require.NotEqual(t, -1, probe)
+	require.NotEqual(t, -1, create)
+	assert.Less(t, probe, create, "the hand-off storage is checked before anything is created")
 }
 
-// Start building sends the brief. The next page is not a second submit button,
-// including on the no-key path: there the composer is filled, the key modal
-// opens, and saving a key spends the waiting brief.
-func TestAgentPageSendsTheBriefItArrivesWith(t *testing.T) {
+// Build with agent creates first and hands off second. The artifact starts as a
+// fixed, self-contained placeholder that says what it is waiting for, carries no
+// part of the brief, and is what the first build replaces.
+func TestNewPageCreatesAPlaceholderArtifactBeforeHandingOff(t *testing.T) {
 	r := newTestRouter(t)
-	agentJS := galleryAsset(t, r, "/assets/gallery/agent.js")
+	newJS := galleryAsset(t, r, "/assets/gallery/new.js")
 
-	assert.Contains(t, agentJS, `if (opening) send();`)
-	assert.Contains(t, agentJS, `briefAwaitingKey = !!opening;`)
-	assert.Contains(t, agentJS, `if (briefAwaitingKey) {`)
+	assert.Contains(t, newJS, `body: JSON.stringify({ title: title || 'Untitled artifact', body: BUILD_PLACEHOLDER_BODY })`)
+	assert.Contains(t, newJS, `'<h1>Waiting for its first build.</h1>'`)
+	assert.Contains(t, newJS, `'<style>'`, "the placeholder must be self-contained")
+
+	// Fixed means fixed: the shell is a constant of its own, so no part of the
+	// brief can reach the stored document through it.
+	start := strings.Index(newJS, "const BUILD_PLACEHOLDER_BODY")
+	end := strings.Index(newJS, `].join('\n');`)
+	require.NotEqual(t, -1, start)
+	require.NotEqual(t, -1, end)
+	placeholder := newJS[start:end]
+	assert.NotContains(t, placeholder, "+", "the shell interpolates nothing")
+	assert.NotContains(t, placeholder, "${")
+}
+
+// Building is the one route a server without an agent cannot offer, and a
+// disabled control that says nothing reads as a broken page: the page's view
+// records which server this is on the form, and new.js turns Build off and
+// explains it there. Paste HTML and page URLs stay usable either way.
+func TestNewPageGatesBuildOnAgentAvailability(t *testing.T) {
+	// newTestRouter is an instance with no agent at all: cfg.Agent is nil.
+	plain := newTestRouter(t)
+	page := getPage(t, plain, "/new")
+	assert.Contains(t, page, `<form class="card ingest-panel" id="agent-panel" novalidate data-agent-available="false">`,
+		"a server with no agent says so, rather than offering a Build that would be refused")
+	assert.Contains(t, page, `id="agent-status" role="status" aria-live="polite" aria-atomic="true"`)
+
+	// Anything but "false" is an agent-capable server, so one with an agent says
+	// nothing at all rather than saying "true".
+	running := newTestRouter(t)
+	running.cfg.Agent = &agent.Manager{}
+	assert.NotContains(t, getPage(t, running, "/new"), "data-agent-available")
+}
+
+// A definite refusal is not a reason to lose the brief, and an ambiguous one is
+// not a reason to create a second artifact on a guess.
+func TestNewPageKeepsTheBriefThroughFailures(t *testing.T) {
+	r := newTestRouter(t)
+	newJS := galleryAsset(t, r, "/assets/gallery/new.js")
+
+	assert.Contains(t, newJS, `Couldn’t create the artifact: `)
+	assert.Contains(t, newJS, `Check Search before trying again.`)
+	assert.Contains(t, newJS, `Check Search rather than creating it again.`)
+	// Created but the hand-off did not land: offer the artifact, never a second
+	// create.
+	assert.Contains(t, newJS, `link.href = '/artifacts/' + encodeURIComponent(id) + '?modify=1';`)
+	assert.Contains(t, newJS, `function showBuildRecovery(id)`)
 }
 
 // The ingest panel is the whole ingest form the gallery index used to carry:

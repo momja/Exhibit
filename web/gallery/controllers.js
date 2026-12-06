@@ -50,8 +50,18 @@ application.register('artifact-export', ArtifactExportController);
 import CopyFieldController from './copy-field-controller.js';
 application.register('copy-field', CopyFieldController);
 
+import AgentSettingsController from './agent-settings-controller.js';
+application.register('agent-settings', AgentSettingsController);
+
 import AgentQuestionsController from './agent-questions-controller.js';
 application.register('agent-questions', AgentQuestionsController);
 
 import AgentAPIConnectorController from './agent-api-connector-controller.js';
 application.register('agent-api-connector', AgentAPIConnectorController);
+
+// Only pages that render Modify download its composer, pen, and agent session.
+if (document.querySelector('[data-controller~="modify-shell"]')) {
+  import('./modify-shell-controller.js').then(({ default: ModifyShellController }) => {
+    application.register('modify-shell', ModifyShellController);
+  });
+}

@@ -1,0 +1,289 @@
+{{/* Modify mode (Exh-64uv): the owner's chrome for changing an artifact by
+     telling the agent about it (docs/designs/modify-mode.md).
+
+     Rendered only for the owner of an artifact on an instance with an agent
+     configured — detailPageData.Modify. detail.tmpl opens #modify-mode around
+     the artifact bar, the stage and the notices for that visitor, and includes
+     the rest of this file after them; components.tmpl renders the pill inside
+     the existing artifact bar.
+
+     Every hook another package binds to is listed in design §5, and the
+     behaviour lives in five modules: modify-shell.js (layout, intent, glow and
+     gesture, this package), modify-marks.js (pen and capture), modify-composer.js
+     (the request and its marks), modify-session.js (runs, transcript and
+     questions) and modify-outcome.js (progress, refresh and Undo). This file is
+     only markup, so the five can be wired in one place without any of them
+     owning the page's structure.
+
+     History (Exh-xj41) is the sixth: modify-history.js reads the conversations
+     kept with this artifact into #history, and decides which of the panel's two
+     views is showing. Its fragments are shared with the rest of the app
+     (agent-conversation.tmpl), so the list, a saved conversation and the card
+     that continues one have a single definition. */}}
+
+{{/* The pill that replaces the artifact bar's controls while Modify is open
+     (design §1). It lives inside #pip, which is what pip.js measures and what
+     the band follows, so the mode change costs no re-layout of the artifact.
+     Nothing here is hidden or shown by script: #modify-mode[data-intent] and the
+     stylesheet decide, so the pill cannot disagree with the root's state.
+
+     One message field, always present in Modify, is the whole draft: the mark
+     chips, the words that would be sent and the two controls that fill and send
+     them. There is no second field, no per-mark note and no sheet to open, so
+     there is nothing for a person to find before they can say what they want.
+     Done is quiet (it is the way out) and the pen is the one toggle whose state
+     is worth a fill. */}}
+{{define "modifyPill"}}<div id="modify-pill" class="modify-pill" role="group" aria-label="Modify controls">
+  <button type="button" class="modify-pill-btn" id="modify-done" aria-label="Done modifying" title="Done modifying"><i class="ph ph-x" aria-hidden="true"></i></button>
+  <button type="button" class="modify-pill-btn" id="modify-pen-toggle" aria-pressed="false" aria-label="Pen" title="Pen"><i class="ph ph-pencil-simple-line" aria-hidden="true"></i></button>
+  {{/* The field. It is a form so Send submits it; Enter sends through the
+       composer's own key handler (a textarea never submits on Enter), with
+       Shift+Enter a newline and nothing during IME composition. On a phone the
+       grid draws the words above ✕ and the pen, so reading order there differs
+       from focus order (✕, pen, then the field); that is accepted to keep one
+       markup for both layouts, with ✕ and the pen first. The chips ride on their own
+       line above the text, so a mark's number is beside the sentence that names
+       it, and Mic and Send stay inside the box where the writing happens.
+
+       Mic is not usable until the browser's speech recognition is detected:
+       hidden is inert, and a control that cannot listen must not look as though
+       it does. */}}
+  <form id="modify-compose" class="modify-field" autocomplete="off">
+    <div id="modify-notes" class="modify-notes"></div>
+    <div class="modify-field-row">
+      <textarea id="modify-request" class="modify-request" rows="1" placeholder="Describe the change…" aria-label="Describe the change"></textarea>
+      <div class="modify-field-actions">
+        <button type="button" class="modify-field-btn" id="modify-mic" aria-pressed="false" aria-label="Say a change" title="Say a change" hidden><i class="ph ph-microphone" aria-hidden="true"></i></button>
+        <button type="submit" class="modify-field-btn modify-send" id="modify-send" aria-label="Send" title="Send" disabled><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
+      </div>
+    </div>
+    {{/* A mark is a token: its number, in the same red circle the ink uses, and
+         a removal control. The label is a button because tapping it writes the
+         mark's name into the sentence. */}}
+    <template id="modify-mark-chip"><span class="modify-chip"><button type="button" data-mark-label></button><button type="button" data-mark-remove aria-label="Remove this mark">×</button></span></template>
+  </form>
+  {{/* The conversation's word is desktop-only: on a phone the grabber below is
+       the thumb's way in, and the pill has to fit 320px. */}}
+  <button type="button" class="modify-pill-btn modify-conversation-btn" id="modify-conversation-open" aria-label="Conversation" title="Conversation" aria-controls="modify-conversation" aria-expanded="false"><i class="ph ph-chat-circle-text" aria-hidden="true"></i><span class="modify-pill-label-wide">Conversation</span></button>
+  {{/* What floats directly above the pill: one line for anything genuine the
+       draft has to say, and the one-time speech notice. Absolutely positioned
+       out of the pill's row (the stylesheet owns that), so neither changes the
+       height the bar is measured by. The queued request has its own row over the
+       bar, because the conversation shows it too. */}}
+  <div id="modify-draft" class="modify-pill-above">
+    <p id="modify-draft-status" class="modify-draft-status" role="status"></p>
+    <p id="modify-voice-disclosure" class="modify-voice-disclosure" hidden>Speech is recognized by your browser, which may send the audio to its speech service. Typing always works.</p>
+    <div id="modify-listening" class="modify-listening" role="status" aria-live="polite" hidden>
+      <span class="modify-listening-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="modify-listening-text"><span id="modify-listening-idle" hidden>Listening</span><span id="modify-listening-text"></span></span>
+      <button type="button" id="modify-listening-stop" class="modify-listening-stop" hidden>Stop</button>
+      <button type="button" id="modify-listening-cancel" class="modify-listening-cancel" hidden>Cancel</button>
+    </div>
+  </div>
+</div>{{end}}
+
+{{/* Layers over the live frame, inside #modify-stage: the edge glow (this
+     package), the ink (B) and the pen's capture surface (B). All three are
+     siblings of the iframe and never its parents, so no layout of the artifact
+     is disturbed by them and the frame keeps its node, its src and its browsing
+     context through every transition. */}}
+{{define "modifyStageLayers"}}<svg id="modify-ink" class="modify-layer modify-ink" width="100%" height="100%" aria-hidden="true" focusable="false"></svg>
+<div id="modify-pen" class="modify-layer modify-pen" aria-hidden="true"></div>{{end}}
+
+{{/* The edge light sits outside the stage, not over it: the artifact is inset a
+     little in Modify, and the light is drawn in that margin, around the
+     artifact and never across it. The shell keeps its box on the stage's own
+     (untransformed) box. */}}
+{{define "modifyGlow"}}<div id="modify-glow" class="modify-glow" aria-hidden="true"><canvas class="modify-glow-wide"></canvas><canvas class="modify-glow-mid"></canvas><canvas class="modify-glow-line"></canvas></div>{{end}}
+
+{{/* Progress and outcome, in the page's notice stack beside the existing
+     banners (design §2, "Progress and outcomes"). One status region for the
+     whole feature; the actions are persistent and only E reveals them. */}}
+{{define "modifyNotice"}}<div id="modify-notice" class="banner banner-info modify-notice" role="status" hidden>
+  <i class="ph ph-paint-brush-household" aria-hidden="true"></i>
+  <div class="banner-body"><span id="modify-status"></span></div>
+  <div class="modify-notice-actions">
+    <button type="button" class="banner-action" id="modify-view-changes" hidden>What changed</button>
+    <button type="button" class="banner-action" id="modify-load-update" hidden>Load update</button>
+    <button type="button" class="banner-action" id="modify-undo" hidden>Undo</button>
+    <a class="banner-action" id="modify-versions-link" hidden>Version history</a>
+    <button type="button" class="modify-notice-dismiss" id="modify-dismiss" aria-label="Dismiss"><i class="ph ph-x" aria-hidden="true"></i></button>
+  </div>
+</div>{{end}}
+
+{{/* The conversation: it owns the whole window at every width, read in one
+     column, and the artifact floats over it as a live picture the shell docks
+     in a corner or tucks against an edge (modifyFloat below, design §1).
+
+     The transcript is D's to fill, from the two templates below and the
+     assistant's existing one: text through textContent, and only the
+     authenticated server's Markdown through htmx. */}}
+{{define "modifyConversation"}}<section id="modify-conversation" class="modify-conversation" aria-labelledby="modify-conversation-heading">
+  {{/* No bar (Exh-xj41, device feedback): the conversation runs to the top
+       edge and its few controls float over it. History on the left, the way
+       out of Modify on the right, and between them only while a turn runs
+       its status and Stop. The heading stays for assistive technology and as
+       the place focus lands, but is not drawn: the page says what it is.
+
+       History (Exh-xj41): the conversations kept with this artifact, read
+       without starting, prompting or restoring anything. The two buttons swap
+       places from the root's data-modify-reading-history, so which view is
+       showing is never a class a script has to remember to remove. Reading is
+       not leaving: the live transcript stays in memory behind this. */}}
+  <header class="modify-conversation-head">
+    <h2 id="modify-conversation-heading" class="sr-only" tabindex="-1">Conversation</h2>
+    <button type="button" id="modify-history-open" class="modify-history-open modify-float-btn" aria-label="History" title="Earlier conversations" aria-controls="history" aria-expanded="false"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i></button>
+    <button type="button" id="modify-history-close" class="modify-history-close modify-float-btn" aria-label="Back to current chat" title="Back to current chat" aria-controls="history"><i class="ph ph-arrow-left" aria-hidden="true"></i><span class="modify-history-close-label">Current chat</span></button>
+    <div class="modify-conversation-title">
+      <p class="modify-conversation-sub"><span class="modify-conversation-dot" aria-hidden="true"></span><span id="modify-conversation-status"></span></p>
+      {{/* Stop belongs with the run it stops, beside its status (Exh-xj41).
+           The session shows and hides it. */}}
+      <button type="button" class="btn btn-sec modify-stop modify-float-btn" id="modify-stop" aria-label="Stop" title="Stop" hidden><i class="ph ph-stop" aria-hidden="true"></i><span class="modify-stop-label">Stop</span></button>
+    </div>
+    {{/* The same way out as the pill's Done: it leaves Modify, not just the
+         conversation. The picture is the way back to the artifact. */}}
+    <button type="button" id="modify-conversation-close" class="modify-conversation-close modify-float-btn" aria-label="Done modifying" title="Done modifying"><i class="ph ph-x" aria-hidden="true"></i></button>
+  </header>
+  <div class="modify-transcript">
+    {{/* The live conversation, and the panel's one scroll area with it. While
+         History is open this is hidden and inert rather than emptied: a draft,
+         a queued request, a pending question and the answers already given are
+         all still here when the person comes back. */}}
+    <div id="modify-current-conversation" class="modify-current-conversation">
+      <template id="agent-message-template">{{template "agentMessage" ""}}</template>
+      <template id="modify-user-message"><div class="modify-message modify-message-user" data-message-content></div></template>
+      <template id="modify-tool-message"><div class="modify-tool" data-message-content></div></template>
+      <div id="messages" class="modify-messages" role="log" aria-label="Conversation"></div>
+      <div id="interaction-load-error" role="status" hidden>Could not load an agent request. <button type="button" id="interaction-retry">Try again</button></div>
+      {{/* What the artifact's own source asks the network for, and what the
+           agent asked to connect, kept beside the reply control: both are about
+           the change being made, and both are refreshed from the route that
+           already answers them. Fixed artifact-scoped URLs, so the trigger and
+           the target cannot drift apart, and hx-sync because a save can fire
+           more than one trigger at once.
+
+           Informational only: nothing here approves anything, and the runtime
+           prompt inside the artifact frame still owns per-site decisions. */}}
+      <div class="modify-notices">
+        <div id="agent-network-warnings" class="modify-notice-slot"
+             hx-get="/partials/network-warnings?artifact={{.ID | urlquery}}"
+             hx-trigger="load, exhibit:artifact-saved from:body, exhibit:network-warnings-changed from:body"
+             hx-swap="innerHTML" hx-sync="this:replace"></div>
+        <div id="agent-connection-requests" class="modify-notice-slot"
+             hx-get="/partials/agent-connection-requests?artifact={{.ID | urlquery}}"
+             hx-trigger="load, exhibit:artifact-saved from:body, exhibit:connection-requested from:body, exhibit:connections-changed from:body"
+             hx-swap="innerHTML" hx-sync="this:replace"></div>
+      </div>
+    </div>
+    {{/* History's views are server-rendered fragments swapped into this one
+         element (agent-conversation.tmpl): the list, or one saved
+         conversation read-only with the card that decides how it continues. */}}
+    <div id="history" class="modify-history" hx-sync="this:replace" inert></div>
+    {{/* History's own feedback: a fragment that could not be fetched says so
+         here, with the retry that asks again, rather than leaving the previous
+         view on screen looking current. */}}
+    <p id="modify-history-feedback" class="modify-history-feedback" role="status" hidden><span id="modify-history-message"></span> <button type="button" class="modify-history-retry" id="modify-history-retry" hidden>Try again</button></p>
+  </div>
+  <div class="modify-conversation-foot">
+    {{/* A build handed over from New (Exh-xj41, package A) reports here: what
+         it refused, and the way to review the request that would not send.
+         The words are the build's; nothing here starts anything. */}}
+    <div id="modify-build-status" class="modify-build-status" role="status" hidden><span id="modify-build-message"></span> <button type="button" class="btn btn-sm btn-sec" id="modify-build-review" hidden>Review request</button></div>
+    {{/* Offered by the session when an observed conversation's stream ends
+         (Exh-xj41, package C): what it watched is now the saved transcript. */}}
+    <button type="button" class="modify-view-saved" id="modify-view-saved-conversation" hidden>View saved conversation</button>
+    {{/* The reply is the same draft as the artifact's field (Exh-xj41): typed
+         in either place, sent from either, with the same marks. Marks are made
+         on the artifact, so the line says how many go with this change and is
+         the way back to them. The shell fills it, and the status under it. */}}
+    <p id="modify-draft-carry" class="modify-draft-carry" hidden><i class="ph ph-paint-brush-household" aria-hidden="true"></i><span id="modify-draft-carry-text"></span> <button type="button" class="modify-draft-carry-return" id="modify-draft-carry-return">Review marks</button></p>
+    <p id="modify-reply-status" class="modify-reply-status" role="status"></p>
+    <form id="modify-reply" class="modify-reply" autocomplete="off">
+      <label class="modify-reply-label" id="modify-reply-label" for="modify-reply-text">Reply to Exhibit</label>
+      <textarea id="modify-reply-text" rows="1" placeholder="Describe the change…"></textarea>
+      <button type="submit" class="btn" aria-label="Send reply" title="Send reply"><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
+    </form>
+    {{/* Shown only when the agent cannot start for want of an API key: the key
+         is set up in Settings (Exh-mwgn). The conversation itself lives here. */}}
+    <a id="modify-workspace" class="modify-workspace" href="/settings#agent" hidden>Set up your API key in Settings <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
+  </div>
+</section>{{end}}
+
+{{/* The floating artifact's handle (Exh-xj41). The live frame is scaled into a
+     corner over the conversation; it is a picture there, inert and out of the
+     tab order, so this host button is laid exactly over it and is the one
+     thing to press. A tap returns to the artifact, a drag moves it to another
+     corner, a release against a side edge tucks it away with a sliver left
+     showing, and the arrow keys do the same. It sits outside the conversation
+     because the picture is drawn above the conversation, and so must it be. */}}
+{{define "modifyFloat"}}<button type="button" id="modify-float" class="modify-float" aria-label="Back to {{.Title}}" aria-describedby="modify-float-hint" aria-controls="modify-conversation" data-label-open="Back to {{.Title}}" data-label-tucked="Show {{.Title}}"><span class="modify-float-badge" aria-hidden="true"><i class="ph ph-arrows-out-simple"></i></span><span class="modify-float-tab" aria-hidden="true"><img class="modify-float-tab-icon" src="{{.Favicon}}" alt="" width="16" height="16" draggable="false"><i class="ph ph-caret-left"></i></span></button><span id="modify-float-hint" class="sr-only">Drag or use the arrow keys to move it to another corner, or against a side to tuck it away.</span>{{end}}
+
+{{/* The conversation's handle, in the host's chrome at the bottom left, aligned
+     with the artifact bar and clear of the home indicator (design §1, "Phone
+     pull"). touch-action:none is set on this button alone — the outer screen
+     edge stays free for the system's own gestures, and nothing else on the page
+     claims a touch move. The glyph is the conversation itself: an up chevron
+     beside Done read as a control for the pill rather than for the transcript.
+     A small caret over the glyph says which way it pulls. Open, it shows the
+     same expand glyph as the floating picture's badge: both bring the artifact
+     back.
+
+     It stays where it is while the conversation is open, beside the reply, and
+     is then the way back (Exh-xj41): one control in one place opens and closes
+     the conversation, and it is always under the thumb. */}}
+{{define "modifyGrabber"}}<button type="button" id="modify-grabber" class="modify-grabber" aria-label="Open conversation" aria-controls="modify-conversation" aria-expanded="false" title="Conversation"><span class="modify-grabber-open" aria-hidden="true"><i class="ph ph-caret-up modify-grabber-cue"></i><i class="ph ph-chats-circle"></i></span></button>{{end}}
+
+{{/* The queued request's single slot, reachable from both the composer and the
+     conversation (D owns it). Rendered once, above the bar, so it is in the same
+     place whichever surface is showing. */}}
+{{define "modifyQueue"}}<div id="modify-queue" class="modify-queue" hidden>
+  <p class="modify-queue-text"><strong>Queued</strong> <span id="modify-queue-prompt"></span></p>
+  <p id="modify-queue-status" class="modify-queue-status" role="status"></p>
+  <div class="modify-queue-actions">
+    <button type="button" class="btn btn-sec" id="modify-queue-remove">Remove</button>
+    <button type="button" class="btn btn-sec" id="modify-queue-restore" hidden>Restore to draft</button>
+    <button type="button" class="btn" id="modify-queue-send" hidden>Send queued change</button>
+  </div>
+</div>{{end}}
+
+{{/* Restoring a version replaces code and saved data (design §2, "Undo"). E
+     opens this through the shared modal controller and owns what the two
+     buttons do; the words say what the server will do. */}}
+{{define "modifyUndoDialog"}}<dialog id="modify-undo-dialog" class="modal-dialog" aria-labelledby="modify-undo-title" data-controller="modal">
+  <h2 id="modify-undo-title">Restore this version?</h2>
+  <p id="modify-undo-copy">This restores code and saved data to an earlier version and may discard data saved since then.</p>
+  <p id="modify-undo-status" class="modify-undo-status" data-permission-status role="status"></p>
+  <div class="modal-actions">
+    <span class="spacer"></span>
+    <button type="button" class="btn btn-sec" data-modal-dismiss>Cancel</button>
+    <button type="button" class="btn" id="modify-undo-confirm">Restore</button>
+  </div>
+</dialog>{{end}}
+
+{{/* An earlier version, looked at before deciding to return to one (Exh-xj41).
+     The card in a saved conversation says Preview vN; htmx swaps the existing
+     versionViewer fragment into this dialog's slot, and the shared modal
+     controller opens the dialog and hands focus back to that button on close.
+
+     The frame in the fragment is the render surface's version document, not
+     this page's live artifact frame: it has its own id, its own sandbox and its
+     own token, and nothing done in it is saved. The live frame behind the
+     dialog is untouched — its node, its src and its browsing context — so
+     closing this costs no reload of what the person was working in. */}}
+{{define "modifyVersionDialog"}}<dialog id="modify-version-dialog" class="modal-dialog modal-sheet modify-version-dialog" aria-labelledby="modify-version-dialog-title" data-controller="modal">
+  <div class="modal-header"><h2 id="modify-version-dialog-title">Earlier version</h2>{{template "modalClose"}}</div>
+  <div class="modal-body" id="modify-version-viewer-slot"></div>
+</dialog>{{end}}
+
+{{/* Everything Modify adds below the notices. The pill (with its field and the
+     status above it) and the stage layers are rendered elsewhere — inside the bar
+     and inside the stage — because they belong to those boxes; these are the
+     pieces that float over the page. */}}
+{{define "modifyShell"}}{{template "modifyGrabber" .}}
+{{template "modifyConversation" .}}
+{{template "modifyFloat" .}}
+{{/* The queued request's one slot sits above the bar, where the conversation
+     can reach it too (the pill is hidden there). The shell measures the bar into
+     --modify-bar-height so the row follows a field that grew. */}}
+<div id="modify-queue-row" class="modify-draft">{{template "modifyQueue" .}}</div>
+{{template "modifyUndoDialog" .}}{{template "modifyVersionDialog" .}}{{end}}

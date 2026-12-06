@@ -489,7 +489,7 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
   }
 
   // Both delegate to state-api.js, the one definition of these URLs shared
-  // with the storage-bridge listeners in detail.js and agent.js. State keys
+  // with the storage-bridge listener in detail.js. State keys
   // are arbitrary artifact-chosen text, so the key travels as a query value
   // rather than a path segment — see that file for why a key of ".." made
   // this URL delete the artifact (av-hh1o).
