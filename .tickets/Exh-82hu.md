@@ -1,6 +1,6 @@
 ---
 id: Exh-82hu
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-06T20:36:35Z
@@ -11,4 +11,3 @@ assignee: Max Omdal
 # Keep the Fly Machine running when idle
 
 Disable Fly Proxy idle autostop so Exhibit stays available when traffic drops.
-
