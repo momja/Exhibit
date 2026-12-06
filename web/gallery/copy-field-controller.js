@@ -16,7 +16,15 @@ export default class extends Controller {
   reset() {
     this.buttonTarget.disabled = false;
     this.iconTarget.className = 'ph ph-copy';
-    this.statusTarget.textContent = '';
+    this.announce('', false);
+  }
+
+  // The status is one live region: a success message stays screen-reader-only
+  // because the check icon already confirms it, while a failure is shown inside
+  // the line the component reserves, so neither moves the page.
+  announce(message, visible) {
+    this.statusTarget.textContent = message;
+    this.statusTarget.classList.toggle('sr-only', !visible);
   }
 
   async copy() {
@@ -29,13 +37,13 @@ export default class extends Controller {
       await navigator.clipboard.writeText(this.inputTarget.value);
       if (this.connection !== connection) return;
       this.iconTarget.className = 'ph ph-check';
-      this.statusTarget.textContent = 'Copied.';
+      this.announce('Copied.', false);
       this.resetTimer = setTimeout(() => this.reset(), 2000);
     } catch {
       if (this.connection !== connection) return;
       this.inputTarget.focus();
       this.inputTarget.select();
-      this.statusTarget.textContent = 'Could not copy. Copy the selected text manually.';
+      this.announce('Could not copy. Select and copy.', true);
     } finally {
       if (this.connection === connection) this.buttonTarget.disabled = false;
     }
