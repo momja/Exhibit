@@ -599,11 +599,13 @@ input[type=checkbox]:disabled{opacity:.55;cursor:not-allowed}
 .copy-field-action:hover{color:var(--color-ink);background:var(--color-ground)}
 .copy-field-action:focus-visible{outline:2px solid var(--color-accent);outline-offset:-3px}
 .copy-field-action:disabled{cursor:wait}
-/* The status line is reserved: it keeps its height while empty, so showing a
+/* The status line is reserved: it keeps its line of height while empty, so a
  * failure never moves the page below the field. Success needs no text (the
- * check icon confirms it), and the message stays on one line because the line
- * clips rather than wraps. */
-.copy-field-status{min-height:1.4em;margin:var(--space-2) 0 0;font-size:0.8125rem;line-height:1.4;color:var(--color-ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ * check icon confirms it), and the message clips instead of wrapping. The
+ * selector outranks generic paragraph rules - a dialog's, for one - and `1lh`
+ * ties the reserved height to this line's actual line box, so the space stays
+ * right wherever the typography comes from. */
+.copy-field .copy-field-status{min-height:1.4em;min-height:1lh;margin:var(--space-2) 0 0;font-size:0.8125rem;line-height:1.4;color:var(--color-ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:600px){.copy-field-input{min-height:46px}.copy-field-action{width:44px}.copy-field-input{padding-right:50px}}
 /* Page headline (Exh-wjqh): the one Fraunces title per page. Apply to a single
  * element; Exh-odyv and Exh-90b2 decide where. Weight 600 is the only instance

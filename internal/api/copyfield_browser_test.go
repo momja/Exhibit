@@ -158,6 +158,13 @@ func TestShareCopyFieldsBrowser(t *testing.T) {
 			b.check(`document.activeElement.id==='share-widget-embed' && document.activeElement.selectionEnd===document.activeElement.value.length`)
 			b.eval(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>copied.push(text)}});document.getElementById('share-widget-embed-copy').click()`)
 			b.wait(`document.getElementById('share-widget-embed-status').textContent==='' && document.getElementById('share-link-url-status').textContent===''`)
+			// The modal's generic paragraph rule sets a taller line, so only the
+			// reserved line itself keeps the fields from growing here.
+			b.eval(`window.heights=[...document.querySelectorAll('.copy-field')].map(field=>field.getBoundingClientRect().height)`)
+			b.eval(`document.querySelectorAll('.copy-field-status').forEach(status=>{status.firstElementChild.textContent='Could not copy. Select and copy.';status.firstElementChild.classList.remove('sr-only')})`)
+			b.check(`[...document.querySelectorAll('.copy-field')].every((field,index)=>Math.abs(field.getBoundingClientRect().height-window.heights[index])<0.5)`)
+			b.check(`[...document.querySelectorAll('.copy-field-status')].filter(status=>status.getClientRects().length>0).every(status=>{const rect=status.getBoundingClientRect(),line=parseFloat(getComputedStyle(status).lineHeight);return Math.abs(rect.height-line)<0.5 && status.scrollWidth<=status.clientWidth+1})`)
+			b.eval(`document.querySelectorAll('.copy-field-status').forEach(status=>{status.firstElementChild.textContent='';status.firstElementChild.classList.add('sr-only')})`)
 			b.eval(`document.getElementById('share-close').focus();document.querySelectorAll('.copy-field-input').forEach(input=>{input.scrollLeft=0})`)
 
 			for _, scheme := range []string{"light", "dark"} {
