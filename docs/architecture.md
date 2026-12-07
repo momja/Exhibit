@@ -48,7 +48,8 @@ The only way data changes. Full route reference: `api.md`.
   `geolocation_approved`, named once in `store.ApprovalColumns`, which drives a
   strict-boolean check in both handler and store),
   `share_state_mode` (checked against `store.ValidShareStateMode` in handler *and*
-  store, av-6xjd), other scalars. A changed body is a new blob and a new version (§3.3b);
+  store, av-6xjd), `network_unrestricted` (strict boolean, owner-only from the
+  app page, refused to agents, Exh-rxbp), other scalars. A changed body is a new blob and a new version (§3.3b);
   an identical one writes nothing. The response carries the new footprint and
   `footprint_changed`, which re-runs the approval gate. If the previous body's
   bytes are missing the write still goes through (it is the repair) and
@@ -181,7 +182,10 @@ it safe behind the no-auth share path (§7).
   question is the only one a new directive raises. `worker-src` is explicit because
   its absence fails silently (av-x01o). `form-action 'self'` plus the allowlist is
   explicit because it never inherits `default-src`, and the sandbox keeps
-  `allow-forms`. One *system* source is neither bucket: the artifact's own asset path,
+  `allow-forms`. An artifact whose owner switched site approval off
+  (`network_unrestricted`, Exh-rxbp) gets `http: https: ws: wss:` in place of
+  its allowlist under those same directives; the relay and the permission
+  reporter keep the real allowlist. `security.md` §2. One *system* source is neither bucket: the artifact's own asset path,
   added to every directive an asset loads under (script, style, img, font, media,
   connect; av-20fk, av-oz40). It is never stored as a decision and never shown in
   the allowlist editor. The render origin is dropped from every scan result and

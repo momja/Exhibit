@@ -623,6 +623,23 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Switching the allowlist off is the widest network grant an artifact can
+	// hold (Exh-rxbp), so like inference_approved it is the owner's decision in
+	// Exhibit's own chrome: never an agent's, and never a cross-site request's.
+	if v, ok := updates["network_unrestricted"]; ok {
+		if _, isBool := v.(bool); !isBool {
+			writeError(w, http.StatusBadRequest, "network_unrestricted must be a boolean")
+			return
+		}
+		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
+			writeError(w, http.StatusBadRequest, "network_unrestricted is set by the artifact's owner, not by an agent")
+			return
+		}
+		if !ro.fromAppPage(r) {
+			writeError(w, http.StatusForbidden, "network_unrestricted is set only in Exhibit itself")
+			return
+		}
+	}
 	if v, ok := updates["share_attribution"]; ok {
 		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
 			writeError(w, http.StatusBadRequest, "share_attribution is set by the owner")

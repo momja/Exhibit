@@ -23,11 +23,13 @@
  *   microphoneApproved - persisted first-use microphone approval (mutable)
  *   geolocationApproved - persisted first-use location approval (mutable)
  *   inferenceApproved  - persisted first-use AI approval (mutable, Exh-zue3)
+ *   networkUnrestricted - the "any site" switch: allowlist off (mutable, Exh-rxbp)
  */
 
 import { connectInferenceHost } from './inference-host.js';
 import { apiFetch, apiEventSource } from './api-module.js';
 import { registerEditorSection, editorChanged, saveEditorChanges } from './editor-session.js';
+import { modalFor } from './modal.js';
 
 // --- CodeMirror islands ----------------------------------------------------
 // Both source fields get the same editor: the artifact's own body and its
@@ -140,6 +142,49 @@ document.getElementById('geo-select').addEventListener('change', function(e) {
   renderSecurityPanel();
 });
 
+// Network access (Exh-rxbp). "Any site" switches the allowlist off, so the
+// select never widens on its own: choosing it opens the confirmation dialog
+// and the select stays on "Only allowed sites" unless the owner confirms.
+// Narrowing back needs no confirmation. Like every other control here, the
+// answer is a working copy until Save, and ships only when it was touched.
+let networkUnrestrictedDirty = false;
+const netModeSelect = document.getElementById('net-mode-select');
+const netModeHint = document.getElementById('net-mode-hint');
+// The origin decisions, which "Any site" keeps but makes moot, so hides.
+const originDecisions = document.getElementById('origin-decisions');
+const netModeDialog = document.getElementById('network-unrestricted-modal');
+const netModeModal = netModeDialog && modalFor(netModeDialog);
+
+function setNetworkUnrestricted(value) {
+  networkUnrestricted = value;
+  networkUnrestrictedDirty = true;
+  renderNetworkMode();
+  renderSecurityPanel();
+}
+
+function renderNetworkMode() {
+  netModeSelect.value = String(networkUnrestricted);
+  netModeHint.hidden = !networkUnrestricted;
+  originDecisions.hidden = networkUnrestricted;
+}
+
+renderNetworkMode();
+netModeSelect.addEventListener('change', function(e) {
+  if (e.target.value !== 'true') {
+    setNetworkUnrestricted(false);
+    return;
+  }
+  if (networkUnrestricted) return;
+  // Hold the visible answer at the current value until the dialog says yes:
+  // a dismissed dialog must leave nothing to undo.
+  renderNetworkMode();
+  netModeModal.show(netModeSelect);
+});
+document.getElementById('network-unrestricted-confirm').addEventListener('click', function() {
+  netModeModal.close();
+  setNetworkUnrestricted(true);
+});
+
 const originLists = document.getElementById('origin-lists');
 let sourceFootprint = [...INITIAL_SOURCE_FOOTPRINT];
 originLists.addEventListener('htmx:config:request', function(e) {
@@ -198,8 +243,9 @@ function renderSecurityPanel() {
   document.body.dispatchEvent(new CustomEvent('exhibit:origin-draft-changed'));
 
   const allowedFeatures = [downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved, inferenceApproved].filter(Boolean).length;
+  const sites = networkUnrestricted ? 'any site' : allowlist.length + (allowlist.length === 1 ? ' site' : ' sites');
   document.getElementById('security-summary-text').textContent =
-    '· ' + allowlist.length + (allowlist.length === 1 ? ' site' : ' sites') +
+    '· ' + sites +
     ' · ' + allowedFeatures + (allowedFeatures === 1 ? ' feature allowed' : ' features allowed');
   editorChanged();
 }
@@ -214,7 +260,8 @@ function artifactDraft() {
     title: document.getElementById('title').value,
     body: document.getElementById('body').value,
     allowlist: [...allowlist], unapproved: [...unapproved], blocked: [...blocked], forgotten: [...forgotten],
-    downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved, inferenceApproved
+    downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved, inferenceApproved,
+    networkUnrestricted
   };
 }
 
@@ -223,7 +270,7 @@ function artifactDirty() {
   const {title: savedTitle, body: savedBody, ...savedSettings} = savedArtifact;
   // Sources can be many megabytes. Compare their strings directly rather
   // than serializing another copy on every input event.
-  return linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 || title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
+  return networkUnrestrictedDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 || title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
 }
 
 function discardArtifact() {
@@ -235,11 +282,13 @@ function discardArtifact() {
   linksApproved = draft.linksApproved; cameraApproved = draft.cameraApproved;
   microphoneApproved = draft.microphoneApproved; geolocationApproved = draft.geolocationApproved;
   inferenceApproved = draft.inferenceApproved;
+  networkUnrestricted = draft.networkUnrestricted;
+  renderNetworkMode();
   if (aiSelect) aiSelect.value = String(inferenceApproved);
   for (const [id, value] of [['dl-select', downloadsApproved], ['clip-select', clipboardApproved], ['link-select', linksApproved], ['cam-select', cameraApproved], ['mic-select', microphoneApproved], ['geo-select', geolocationApproved]]) {
     document.getElementById(id).value = String(value);
   }
-  linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = false;
+  linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = networkUnrestrictedDirty = false;
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
   document.getElementById('source-network-warnings').hidden = false;
@@ -274,6 +323,7 @@ async function save() {
   if (microphoneApprovedDirty) payload.microphone_approved = microphoneApproved;
   if (geolocationApprovedDirty) payload.geolocation_approved = geolocationApproved;
   if (inferenceApprovedDirty) payload.inference_approved = inferenceApproved;
+  if (networkUnrestrictedDirty) payload.network_unrestricted = networkUnrestricted;
   const resp = await apiFetch('/api/artifacts/' + ID, {
     method: 'PATCH',
     body: JSON.stringify(payload)
@@ -301,6 +351,7 @@ async function save() {
   if (microphoneApproved === submitted.microphoneApproved) microphoneApprovedDirty = false;
   if (geolocationApproved === submitted.geolocationApproved) geolocationApprovedDirty = false;
   if (inferenceApproved === submitted.inferenceApproved) inferenceApprovedDirty = false;
+  if (networkUnrestricted === submitted.networkUnrestricted) networkUnrestrictedDirty = false;
   document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));
   if (data.footprint_changed) pendingSourceFootprint = data.network_footprint || [];
   pendingSourceWarnings = data.network_warnings || [];

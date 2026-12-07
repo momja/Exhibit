@@ -38,6 +38,7 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"detail.geolocation.test.mjs",
 		"edit.origins.test.mjs",
 		"edit.concurrency.test.mjs",
+		"edit.network.test.mjs",
 		"edit.versions.test.mjs",
 		"state-export.test.mjs",
 		"assets-export.test.mjs",

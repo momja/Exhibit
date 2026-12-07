@@ -56,6 +56,26 @@
     <summary id="security-summary">{{template "panelCaret"}} <span>Permissions <span class="security-summary-note" id="security-summary-text"></span></span></summary>
     <div class="panel-body security-body">
       <div class="security-col">
+        {{/* Network access (Exh-rxbp): "Any site" switches the allowlist off
+             and the render CSP permits every network request. Widening it
+             asks first, in #network-unrestricted-modal; narrowing it does
+             not. The allow and block rows below are kept either way, so
+             switching back restores them. */}}
+        <label class="row">
+          <span class="spacer field-label">Network access</span>
+          <span class="feature-select">
+            <select id="net-mode-select" class="select" aria-describedby="net-mode-hint">
+              <option value="false">Only allowed sites</option>
+              <option value="true">Any site</option>
+            </select>
+            <i class="ph ph-caret-down" aria-hidden="true"></i>
+          </span>
+        </label>
+        <p class="form-help network-unrestricted-note" id="net-mode-hint"{{if not .NetworkUnrestricted}} hidden{{end}}><i class="ph ph-warning" aria-hidden="true"></i> Site approval is off. This tool can send and load data from any site, including its saved data.</p>
+        {{/* While "Any site" is on the decisions below change nothing, so they
+             are not shown. They return, as they were, when approval is turned
+             back on. */}}
+        <div id="origin-decisions"{{if .NetworkUnrestricted}} hidden{{end}}>
         <div id="origin-lists"
              hx-get="/partials/edit-origins?artifact={{.ID}}"
              hx-trigger="exhibit:origin-draft-changed from:body"
@@ -67,6 +87,7 @@
             <input type="text" id="al-add-input" class="field" placeholder="https://example.com">
             <button type="button" class="btn btn-sec icon-btn" id="al-add-btn" aria-label="Add site" title="Add site"><i class="ph ph-plus" aria-hidden="true"></i></button>
           </div>
+        </div>
         </div>
       </div>
       <div class="security-col">
@@ -324,6 +345,21 @@
 </div>
 </main>
 {{template "editorLeaveDialog"}}
+{{/* Confirms switching the allowlist off (Exh-rxbp). Outside every htmx
+     region, as the shared modal requires. Cancel is the initial focus: the
+     safe answer is the one Enter gives. */}}
+<dialog id="network-unrestricted-modal" class="modal-dialog modal-wide" aria-labelledby="network-unrestricted-title" aria-describedby="network-unrestricted-body" data-controller="modal">
+  <h2 id="network-unrestricted-title">Allow requests to any site?</h2>
+  <div id="network-unrestricted-body">
+    <p><strong>{{.Title}}</strong> will be able to send and load data from any site on the internet, without asking. That includes its saved data and anything you type into it.</p>
+    <p>Only do this for a tool you trust. Your list of allowed sites is kept, and you can turn approval back on under Permissions. The change takes effect when you save.</p>
+  </div>
+  <div class="modal-actions">
+    <span class="spacer"></span>
+    <button type="button" class="btn btn-sec" id="network-unrestricted-cancel" autofocus data-modal-dismiss>Cancel</button>
+    <button type="button" class="btn" id="network-unrestricted-confirm"><i class="ph ph-globe-hemisphere-west" aria-hidden="true"></i> Allow any site</button>
+  </div>
+</dialog>
 {{template "componentScripts"}}
 {{/* components.js carries the widget-tile health watcher (av-fafu), which the
      widget panel's preview needs like any other page rendering a tile. */}}
@@ -358,6 +394,7 @@ let cameraApproved = {{if .CameraApproved}}true{{else}}false{{end}};
 let microphoneApproved = {{if .MicrophoneApproved}}true{{else}}false{{end}};
 let geolocationApproved = {{if .GeolocationApproved}}true{{else}}false{{end}};
 let inferenceApproved = {{if .InferenceApproved}}true{{else}}false{{end}};
+let networkUnrestricted = {{if .NetworkUnrestricted}}true{{else}}false{{end}};
 </script>
 <script src="{{asset "gallery/api.js"}}"></script>
 <script type="module" src="{{asset "gallery/edit.js"}}"></script>

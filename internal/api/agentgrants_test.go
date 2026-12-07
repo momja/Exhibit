@@ -242,6 +242,13 @@ func TestLibraryGrantRefusesOtherRouteFamilies(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "A", a.Title)
 	assert.False(t, a.InferenceApproved)
+	// Switching the allowlist off is the owner's decision too (Exh-rxbp).
+	w = doWithToken(t, r, "PATCH", "/api/artifacts/"+id, issued.Token, map[string]any{"network_unrestricted": true, "title": "hijacked"})
+	require.Equal(t, 400, w.Code, w.Body.String())
+	a, err = r.cfg.Store.GetArtifact(context.Background(), defaultOwnerID, id)
+	require.NoError(t, err)
+	assert.Equal(t, "A", a.Title)
+	assert.False(t, a.NetworkUnrestricted)
 }
 
 func TestAgentGrantRevocationAndDigestOnlyStorage(t *testing.T) {
