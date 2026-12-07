@@ -241,6 +241,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (request && request.value.trim() === submitted.text) {
       request.value = '';
       autoGrow();
+      // The conversation mirrors the draft through input events.
+      if (typeof Event === 'function') request.dispatchEvent?.(new Event('input', { bubbles: true }));
     }
   }
 
