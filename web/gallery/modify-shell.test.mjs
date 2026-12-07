@@ -55,6 +55,7 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
       fire(type, event = {}) {
         for (const fn of listeners[type] || []) fn({ type, preventDefault() {}, stopPropagation() {}, ...event });
       },
+      dispatchEvent(event) { el.fire(event.type, event); },
       listenerCount(type) { return (listeners[type] || []).length; },
       setAttribute(name, value) { attrs[name] = String(value); },
       removeAttribute(name) { delete attrs[name]; },
@@ -145,6 +146,7 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
     ...manualTimers,
     ...(ResizeObserver ? { ResizeObserver } : {}),
     Date: PageDate,
+    Event: class { constructor(type) { this.type = type; } },
     localStorage: storage === null
       ? { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } }
       : {
@@ -168,6 +170,7 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
   harness.window.location.pathname = '/artifacts/abc123';
   // A recording document: the shell dispatches the bar lock on it and listens
   // for keys and visibility there.
+  harness.document.getElementById = page.byId;
   harness.document.addEventListener = (type, fn) => { (documentListeners[type] ||= []).push(fn); };
   harness.document.removeEventListener = (type, fn) => { documentListeners[type] = (documentListeners[type] || []).filter((other) => other !== fn); };
   harness.document.dispatchEvent = async (event) => {
@@ -1041,6 +1044,42 @@ test('a forced question on a wide window gives focus back to the Conversation bu
   page.shell.setRun({ phase: 'working' });
   assert.equal(page.root.dataset.surface, 'artifact');
   assert.equal(page.active(), page.byId('modify-conversation-open'), 'not the grabber a wide window hides');
+});
+
+test('an automatically sent build brief clears from the open conversation reply', async () => {
+  const page = buildPage();
+  const briefStorage = new Map();
+  page.harness.context.sessionStorage = {
+    getItem: key => briefStorage.get(key),
+    setItem: (key, value) => briefStorage.set(key, value),
+    removeItem: key => briefStorage.delete(key)
+  };
+  const { connectModifyComposer } = await page.harness.loadModule(path.join(path.dirname(SHELL_JS), 'modify-composer.js'));
+  const { connectModifyShell } = await page.harness.loadModule(SHELL_JS);
+  const { storeBuildBrief, startModifyBuild } = await page.harness.loadModule(path.join(path.dirname(SHELL_JS), 'modify-build.js'));
+  const reply = page.byId('modify-reply-text');
+  const request = page.byId('modify-request');
+  request.value = '';
+  const sent = [];
+  let replyDuringAdmission;
+  const composer = connectModifyComposer({
+    root: page.root,
+    marks: { getState: () => null },
+    submit(draft) {
+      sent.push(draft.text);
+      replyDuringAdmission = reply.value;
+      return { kind: 'accepted' };
+    }
+  });
+  const shell = connectModifyShell({ root: page.root, services: { ...page.services, composer } });
+  shell.enter({ prepare: false });
+  storeBuildBrief({ artifactId: 'abc123', title: 'Session timer', description: 'A timer for work and breaks.' });
+  assert.equal(await startModifyBuild({ root: page.root, artifactId: 'abc123', shell, composer }), true);
+
+  assert.deepEqual(sent, ['Build this tool, replacing the placeholder page.\n\nTitle: Session timer\n\nA timer for work and breaks.']);
+  assert.equal(replyDuringAdmission, sent[0], 'the reply holds the brief while admission is pending');
+  assert.equal(request.value, '');
+  assert.equal(reply.value, '', 'the conversation reply clears with the canonical draft');
 });
 
 test('the reply is the artifact\'s draft, sent with its marks, and steps aside for a question', async () => {
