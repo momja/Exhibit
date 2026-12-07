@@ -277,6 +277,8 @@ func (ro *Router) galleryNew(w http.ResponseWriter, r *http.Request) {
 // viewer with no grant gets (nil, nil) — the 404 page, indistinguishable from
 // an artifact that never existed.
 func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
+	// A response for this URL depends on both the viewer and revocable access.
+	w.Header().Set("Cache-Control", "no-store")
 	id := urlParamID(r, "artifactID")
 	viewerID := ownerIDFromCtx(r.Context())
 	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(viewerID), id)
@@ -285,6 +287,9 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
+		if r.Header.Get("HX-Request") == "" && ro.redirectToPublicArtifact(w, r, id) {
+			return
+		}
 		ro.notFound(w, r)
 		return
 	}
@@ -977,13 +982,7 @@ type sharePanelView struct {
 
 func (view sharePanelView) ArtifactLinkField() copyFieldView {
 	return copyFieldView{
-		ID: "share-artifact-url", Label: "Artifact link", Value: view.ArtifactURL, CopyLabel: "Copy artifact link",
-	}
-}
-
-func (view sharePanelView) PublicLinkField() copyFieldView {
-	return copyFieldView{
-		ID: "share-link-url", Label: "Public view link", Value: view.Shares.Link.URL, HideLabel: true, CopyLabel: "Copy public view link",
+		ID: "share-artifact-url", Label: "Artifact link", Value: view.ArtifactURL, CopyLabel: "Copy link",
 	}
 }
 

@@ -901,8 +901,7 @@ the check icon already says it; the line stays a live region, so screen readers
 still announce it. Keep failure messages short enough for a phone-width field.
 Each instance owns its feedback and cleans up on removal; htmx-inserted fields
 connect automatically. Connected agents uses it for MCP endpoint, Claude Code,
-and the newly issued token. Sharing uses it for the artifact link, public view
-link, and widget embed code. When the native share button and its copy field
+and the newly issued token. Sharing uses it for the artifact link and widget embed code. When the native share button and its copy field
 sit in different parts of a dialog, render `copyFieldContent` and place both
 within the same `copy-field` controller. The native share button is an optional
 `shareButton` target with a `data-share-title`. Token values remain browser-only

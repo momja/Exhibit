@@ -85,7 +85,7 @@ test('owner attribution selection persists through the server-rendered share pan
  await expect(page.locator('#share-body')).toBeEnabled();
  await expect(page.locator('#share-attribution')).toHaveValue('show');
  expect((await (await api.get(`/api/artifacts/${artifact.id}`)).json()).share_attribution).toBe('show');
- await expect(page.locator('#share-attribution-help')).toContainText('Only affects the public /s/ link');
+ await expect(page.locator('#share-attribution-help')).toContainText('Only affects the public view');
  await expect(page.locator('#share-attribution-help')).toContainText('plain attribution text');
  await page.screenshot({path:`${evidence}/${info.project.name}-panel-show.png`});
  await page.locator('#share-attribution').selectOption('hide');

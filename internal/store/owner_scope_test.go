@@ -480,6 +480,7 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		"SetAgentKey":               "carries the owner in AgentKey.OwnerID",
 		"GetArtifactUnscoped":       "deliberate render/share exception (av-c5aq)",
 		"GetAnonymousShareUnscoped": "deliberate share exception (architecture §7); narrowed to the link (av-lrae)",
+		"FindPublicShareID":         "resolves only an explicitly published link ID, with no artifact metadata or grants",
 
 		// The non-owner read accessor (av-lrae). It takes a ViewerID and not
 		// an owner, and that is the point rather than an omission: the two

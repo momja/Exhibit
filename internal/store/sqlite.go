@@ -1518,6 +1518,15 @@ func (s *SQLiteStore) GetAnonymousShareUnscoped(ctx context.Context, id string) 
 		"SELECT id, artifact_id FROM share_links WHERE id=?", id)
 }
 
+func (s *SQLiteStore) FindPublicShareID(ctx context.Context, artifactID string) (string, error) {
+	var shareID string
+	err := s.db.QueryRowContext(ctx, "SELECT id FROM share_links WHERE artifact_id=?", artifactID).Scan(&shareID)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return shareID, err
+}
+
 func (s *SQLiteStore) getShareWhere(ctx context.Context, query string, args ...any) (*Share, error) {
 	row := s.db.QueryRowContext(ctx, query, args...)
 	var sh Share

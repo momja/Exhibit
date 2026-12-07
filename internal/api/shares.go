@@ -188,6 +188,20 @@ func (ro *Router) createShare(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, resp)
 }
 
+// redirectToPublicArtifact is called only after the scoped page is ruled out.
+func (ro *Router) redirectToPublicArtifact(w http.ResponseWriter, r *http.Request, artifactID string) bool {
+	shareID, err := ro.cfg.Store.FindPublicShareID(r.Context(), artifactID)
+	if err != nil {
+		serverError(w, r, "public artifact link lookup", err)
+		return true
+	}
+	if shareID == "" {
+		return false
+	}
+	http.Redirect(w, r, ro.shareURL(shareID), http.StatusFound)
+	return true
+}
+
 // shareURL is where an anonymous link is served: the render origin, which is
 // the whole point of the two-origin model — a share hands somebody untrusted
 // code, and it must not run where the app's cookies live. One definition so

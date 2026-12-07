@@ -67,7 +67,7 @@ export default class extends Controller {
       });
     } catch (error) {
       if (this.connection === connection && error.name !== 'AbortError') {
-        this.statusTarget.textContent = 'Could not open the share sheet. Use the copy button to copy the link.';
+        this.announce('Could not share. Use Copy link.', true);
       }
     } finally {
       if (this.connection === connection) this.sharing = false;

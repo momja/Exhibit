@@ -1276,8 +1276,13 @@ ingest-time transform, degrades to a report, and never seeds the allowlist.
 Anonymous links live in `share_links(id, artifact_id)`; directed grants in
 `share_grants(artifact_id, recipient_id, created_at)`, with no grant id (Exh-grj9).
 `GET /s/:shareId` resolves only a link id and serves the read-only render surface
-and CSP with no app auth: holding the link is the authorization. Recipients sign
-in and open the ordinary artifact URL. Migration 039 keeps existing link ids,
+and CSP with no app auth: holding the link is the authorization. The sharing
+panel copies and sends one app-origin URL, `/artifacts/:artifactId`. The app
+serves the existing page to owners and signed-in recipients. Other visitors
+get a temporary, non-cacheable redirect to the render origin while a public
+link row exists. The lookup returns only the public link ID. Private artifact
+data, edits and grants remain scoped. With Public view disabled, visitors
+follow the usual sign-in and access checks. Migration 039 keeps existing link ids,
 including the keys of cached OG snapshots; Down regenerates discarded grant ids
 while preserving relative grant order. The `.html` export is the service-free fallback.
 

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '../fixtures';
-import { appOrigin, renderOrigin } from '../environment';
+import { appOrigin } from '../environment';
 
-test('header Share always sends the artifact link and Public view copies its own URL', async ({ page, artifacts }) => {
+test('Share and Copy use one artifact URL across both access settings', async ({ page, artifacts }) => {
   const recipient = `reader-${randomUUID()}`;
   const user = await page.request.post('/api/admin/users', {
     data: { username: recipient, password: 'test-account-password' },
@@ -37,7 +37,7 @@ test('header Share always sends the artifact link and Public view copies its own
   const panel = page.getByRole('dialog', { name: 'Share artifact' });
   const input = panel.getByRole('textbox', { name: 'Artifact link' });
   const share = panel.getByRole('button', { name: 'Share artifact link' });
-  const copy = panel.getByRole('button', { name: 'Copy artifact link' });
+  const copy = panel.getByRole('button', { name: 'Copy link' });
   await expect(input).toHaveValue(artifactURL);
   await expect(share).toBeVisible();
   await panel.locator('#share-add-input').fill(recipient);
@@ -55,13 +55,13 @@ test('header Share always sends the artifact link and Public view copies its own
   await share.click();
   await expect(panel.locator('#share-artifact-url-status')).toBeEmpty();
   await share.click();
-  await expect(panel.locator('#share-artifact-url-status')).toContainText('Use the copy button');
+  await expect(panel.locator('#share-artifact-url-status')).toContainText('Use Copy link');
   await expect(copy).toBeEnabled();
 
   await panel.locator('#share-link-toggle').check();
-  const publicInput = panel.getByRole('textbox', { name: 'Public view link', exact: true });
-  await expect(publicInput).toHaveValue(new RegExp(`^${renderOrigin}/s/`));
-  const publicURL = await publicInput.inputValue();
+  await expect(panel.locator('#share-artifact-access')).toContainText('Anyone with the link can open the public view.');
+  await expect(panel.getByRole('textbox', { name: 'Public view link', exact: true })).toHaveCount(0);
+  await expect(input).toHaveValue(artifactURL);
   await share.click();
   const calls = await page.evaluate(() => Reflect.get(window, 'shareCalls'));
   expect(calls).toEqual([artifactURL, artifactURL, artifactURL, artifactURL].map(url => ({
@@ -69,9 +69,8 @@ test('header Share always sends the artifact link and Public view copies its own
   })));
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await panel.getByRole('button', { name: 'Copy public view link' }).click();
-  await expect(panel.locator('#share-link-url-status')).toHaveText('Copied.');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(publicURL);
+  await copy.click();
+  await expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(artifactURL);
 
   // A browser without Web Share can still copy the artifact URL.
   await page.evaluate(() => sessionStorage.setItem('disableWebShare', 'true'));
