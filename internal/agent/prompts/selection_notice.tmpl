@@ -1,2 +1,4 @@
-{{/* Appended to a prompt when the user has selected elements in the preview. Data: .Count, the number selected. */ -}}
-{{if eq .Count 1}}(The user selected 1 element in the artifact preview — read it with get_selection.){{else}}(The user selected {{.Count}} elements in the artifact preview — read them with get_selection.){{end}}
+{{/* Appended to a prompt when the user has selected elements in the preview. Data: .Count, the number selected.
+
+     The second sentence is the whole of what the client used to add to the user's own message (Exh-xj41): marks are numbered, so the model can tell which one a sentence names, and the change should be surgical. It lives here, where it is server-authored and stripped again on the way back out, rather than in the text the person is shown as their own words. */ -}}
+{{if eq .Count 1}}(The user selected 1 element in the artifact preview — read it with get_selection. The marks are numbered, so make small targeted edits.){{else}}(The user selected {{.Count}} elements in the artifact preview — read them with get_selection. The marks are numbered, so make small targeted edits.){{end}}

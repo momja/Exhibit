@@ -79,6 +79,11 @@ func (ro *Router) networkApprovalPartial(w http.ResponseWriter, r *http.Request)
 	}
 	view := networkApprovalView{ID: artifact.ID, New: r.URL.Query().Get("mode") == "new", Warnings: scanner.Warnings(body, artifact.SourceURL)}
 	origins := networkFootprint(body, ro.cfg.RenderOrigin)
+	if artifact.NetworkUnrestricted {
+		// Site approval is off (Exh-rxbp): every origin is already reachable,
+		// so there is nothing to ask about. Warnings still render.
+		origins = nil
+	}
 	sort.Strings(origins)
 	for _, origin := range origins {
 		if !approved[origin] {

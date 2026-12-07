@@ -160,6 +160,8 @@ artifacts(
   microphone_approved,     --   document's Permissions-Policy (§6.3)
   geolocation_approved,    -- likewise for location, and the same header
   widget_blob_id,          -- the card's widget document; empty = default tile (§5.5)
+  network_unrestricted,    -- owner switched site approval off: the render
+                           --   CSP admits every network request (§6.2)
   share_state_mode         -- whose state a recipient writes: their own, or the
                            -- owner's shared board. One answer per ARTIFACT, not
                            -- per grant, which would admit one recipient on their
@@ -438,6 +440,17 @@ source of truth:
    and can be overridden (Allow) or dropped entirely (Forget) rather than reading as
    merely undecided.
 
+6. **Switching approval off.** For a tool they trust, the owner may set the
+   artifact's network access to **Any site** under Edit → Permissions. It asks
+   first, in the app's own chrome, saying what it means: the tool can send and
+   load data from any site, saved data included. While it is on, the render
+   CSP admits every network request and nothing is prompted; the allowlist is
+   kept and comes back when approval is turned on again. Only the owner can
+   make this choice, in Exhibit itself — never an agent. The edit page hides the
+   site lists while it is on, since they change nothing. The gallery card and
+   posture receipt show a world-map globe with no count, and the popover says
+   "any site" (Exh-rxbp).
+
 The static scan is **transparency, not a wall** (it's evadable). The enforced boundary
 is the browser-level CSP generated from the allowlist; the scan just front-loads the
 "approve these domains" decision so the common case needs no runtime interruption.
@@ -642,23 +655,30 @@ what the artifact may reach.
 ### 8.6 Pick a conversation back up
 
 The conversations you had with the agent about an artifact are kept with it, each
-tied to the version of the artifact it was last working against (§8.5). From the
-agent's chat window, History lists them and shows any one as it went.
+tied to the version of the artifact it was last working against (§8.5). They are part
+of the artifact, not a separate window you go to: **History**, in the conversation on
+the artifact's own page, lists them and shows any one as it went. There is no
+separate agent page to open, and opening an artifact never starts a conversation.
 
-**The default is a new conversation.** The chat opens as one, on an artifact with any
-number of conversations kept: nothing is picked back up on its own, and neither is
-anything resumed by looking — reading a conversation in History starts nothing. An
-earlier conversation is continued only by choosing it there and saying so.
+**The default is a new conversation.** The conversation opens as one, on an artifact
+with any number of conversations kept: nothing is picked back up on its own, and
+neither is anything resumed by looking — reading a conversation in History starts
+nothing, and a link to one is a link to read it. An earlier conversation is continued
+only by choosing it there and saying so.
 
 Continuing one is a decision about the artifact, so it is put to you as one — and you
-can look at the version it would return to first (§8.5), in the preview beside the
-conversation, before choosing. If the artifact has moved on since, you choose: **roll back** to that version and continue —
+can look at the version it would return to first (§8.5), in the live preview beside the
+conversation, before choosing. If the artifact has moved on since, you choose: **restore that version and continue** —
 the artifact's code and saved data return as that version left them, recorded as a
-new version so nothing is lost — or **continue without rolling back**, which leaves
-the artifact alone. Rolling back is what the conversation was about, so it is the
-primary choice; leaving the artifact as it is is the way out of it, and never the
-primary one. Either way the agent is told the artifact may have changed and reads it
-again before it changes anything.
+new version so nothing is lost — or **continue with the current version**, which leaves
+the artifact alone. Restoring is what the conversation was about, so it is the primary
+choice; leaving the artifact as it is is the way out of it, and never the primary one.
+Either way the agent is told the artifact may have changed and reads it again before it
+changes anything.
+
+A conversation about a running change can also be watched rather than joined, from
+Activity: the page follows the turn and shows when Exhibit needs an answer, without
+taking the run over.
 
 ### 8.7 Use your own agent
 

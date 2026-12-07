@@ -60,28 +60,6 @@ func TestAgentKeyLifecycle(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `"configured":false`)
 }
 
-// The agent page's header back link must mirror the two ways it's reached
-// rather than always pointing at the gallery: the add-artifact page's "Build
-// with agent" tile links to bare /agent, so back must return to /new; the
-// detail page's "Edit with agent" link carries ?artifact=<id>, so back
-// must return to that artifact's detail page. A hardcoded "/" back link
-// strands a visitor who went add-artifact -> agent -> back on the gallery
-// instead of where they came from.
-func TestAgentPageBackLinkMirrorsEntryPoint(t *testing.T) {
-	r := newTestRouter(t)
-
-	page := getPage(t, r, "/agent")
-	assert.Contains(t, page, `class="app-header-back app-header-back-collapse" href="/new" title="Back"`)
-
-	id := createArtifact(t, r, map[string]any{
-		"title":             "Modify me",
-		"body":              "<html><body>hi</body></html>",
-		"network_allowlist": []string{},
-	})
-	page = getPage(t, r, "/agent?artifact="+id)
-	assert.Contains(t, page, `class="app-header-back app-header-back-collapse" href="/artifacts/`+id+`" title="Back"`)
-}
-
 // Saving with an empty api_key should keep the existing key while still
 // updating the model — the fix for Exh-454g, where changing only the model
 // used to require re-entering the API key.
@@ -250,16 +228,3 @@ func TestDebugRequestLogNeverContainsTheServiceToken(t *testing.T) {
 // two real accounts and a live pi subprocess (av-ep8k). The stream's half of it
 // is that redeeming a ticket resolves the owner the ticket was minted for, so
 // agentSession applies the same check here as everywhere else.
-
-func TestAgentPageServes(t *testing.T) {
-	r := newTestRouter(t)
-	req := httptest.NewRequest("GET", "/agent", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-	assert.True(t, strings.Contains(w.Body.String(), "Agent API key"))
-	assert.Contains(t, w.Body.String(), `id="agent-layout"`)
-	assert.Contains(t, w.Body.String(), `id="agent-pane-resizer" role="separator" tabindex="0"`)
-	assert.Contains(t, w.Body.String(), `aria-controls="pane-chat"`)
-	assert.Contains(t, w.Body.String(), `<script type="module" src="`+assetURL("gallery/agent-resize.js")+`"></script>`)
-}

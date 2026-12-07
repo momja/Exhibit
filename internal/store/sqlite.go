@@ -130,7 +130,7 @@ func scanArtifact(rows interface{ Scan(...any) error }, extra ...any) (*Artifact
 	var a Artifact
 	// Scan timestamps as any — the modernc sqlite driver may return them as time.Time or string
 	var createdAt, updatedAt any
-	columns := []any{&a.ID, &a.OwnerID, &a.Title, &a.SourceBlobID, &a.SourceURL, &a.Tier, &createdAt, &updatedAt, &a.DownloadsApproved, &a.ClipboardApproved, &a.LinksApproved, &a.CameraApproved, &a.MicrophoneApproved, &a.GeolocationApproved, &a.InferenceApproved, &a.WidgetBlobID, &a.ShareStateMode, &a.ShareAttribution, &a.ShareGrantCount, &a.SharePublicLink, &a.VersionSeq}
+	columns := []any{&a.ID, &a.OwnerID, &a.Title, &a.SourceBlobID, &a.SourceURL, &a.Tier, &createdAt, &updatedAt, &a.DownloadsApproved, &a.ClipboardApproved, &a.LinksApproved, &a.CameraApproved, &a.MicrophoneApproved, &a.GeolocationApproved, &a.InferenceApproved, &a.NetworkUnrestricted, &a.WidgetBlobID, &a.ShareStateMode, &a.ShareAttribution, &a.ShareGrantCount, &a.SharePublicLink, &a.VersionSeq}
 	err := rows.Scan(append(columns, extra...)...)
 	if err != nil {
 		return nil, err
@@ -152,8 +152,8 @@ func scanArtifact(rows interface{ Scan(...any) error }, extra ...any) (*Artifact
 //
 // Sharing indicators are derived from indexed tables on every read (Exh-grj9),
 // so badges follow link/grant writes and cascades without rollup triggers.
-const artifactCols = "id, owner_id, title, source_blob_id, source_url, tier, created_at, updated_at, downloads_approved, clipboard_approved, links_approved, camera_approved, microphone_approved, geolocation_approved, inference_approved, widget_blob_id, share_state_mode, share_attribution, (SELECT COUNT(*) FROM share_grants g WHERE g.artifact_id = artifacts.id), EXISTS (SELECT 1 FROM share_links l WHERE l.artifact_id = artifacts.id), (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = artifacts.id)"
-const artifactColsA = "a.id, a.owner_id, a.title, a.source_blob_id, a.source_url, a.tier, a.created_at, a.updated_at, a.downloads_approved, a.clipboard_approved, a.links_approved, a.camera_approved, a.microphone_approved, a.geolocation_approved, a.inference_approved, a.widget_blob_id, a.share_state_mode, a.share_attribution, (SELECT COUNT(*) FROM share_grants g WHERE g.artifact_id = a.id), EXISTS (SELECT 1 FROM share_links l WHERE l.artifact_id = a.id), (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = a.id)"
+const artifactCols = "id, owner_id, title, source_blob_id, source_url, tier, created_at, updated_at, downloads_approved, clipboard_approved, links_approved, camera_approved, microphone_approved, geolocation_approved, inference_approved, network_unrestricted, widget_blob_id, share_state_mode, share_attribution, (SELECT COUNT(*) FROM share_grants g WHERE g.artifact_id = artifacts.id), EXISTS (SELECT 1 FROM share_links l WHERE l.artifact_id = artifacts.id), (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = artifacts.id)"
+const artifactColsA = "a.id, a.owner_id, a.title, a.source_blob_id, a.source_url, a.tier, a.created_at, a.updated_at, a.downloads_approved, a.clipboard_approved, a.links_approved, a.camera_approved, a.microphone_approved, a.geolocation_approved, a.inference_approved, a.network_unrestricted, a.widget_blob_id, a.share_state_mode, a.share_attribution, (SELECT COUNT(*) FROM share_grants g WHERE g.artifact_id = a.id), EXISTS (SELECT 1 FROM share_links l WHERE l.artifact_id = a.id), (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = a.id)"
 
 func (s *SQLiteStore) PutArtifact(ctx context.Context, a *Artifact) error {
 	now := a.CreatedAt
@@ -477,6 +477,10 @@ var updatableArtifactColumns = map[string]bool{
 	"microphone_approved":  true,
 	"geolocation_approved": true,
 	"inference_approved":   true,
+	// Whether the allowlist is consulted at all (Exh-rxbp). Not an approval
+	// column — it is not a first-use decision — but a boolean all the same, and
+	// checked as one below.
+	"network_unrestricted": true,
 	// Whose state a recipient writes (av-6xjd). It became writable here when
 	// the owner got a control for it; the value is checked below rather than
 	// merely allowed, because unlike a title this column is read as an enum by
@@ -541,7 +545,7 @@ func updateArtifactTx(ctx context.Context, tx *sql.Tx, ownerID int64, id string,
 			// whoever sent the request.
 			return fmt.Errorf("update artifact: %q: %w", k, ErrNotUpdatable)
 		}
-		if approvalArtifactColumns[k] {
+		if approvalArtifactColumns[k] || k == "network_unrestricted" {
 			// These columns are INTEGER 0/1; a non-bool here would store a value
 			// that later fails the bool scan and bricks reads of the artifact.
 			if _, ok := v.(bool); !ok {

@@ -1,17 +1,15 @@
 import { test, expect } from '../fixtures';
 
-test('creation validation names and focuses the field for each method', async ({ page }) => {
+test('without Pi, Build explains why it is disabled and import validation still works', async ({ page }) => {
   let submissions = 0;
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/artifacts') submissions++;
   });
   await page.goto('/new');
-  await page.getByRole('button', { name: 'Start building', exact: true }).click();
-  const description = page.getByRole('textbox', { name: 'What should it do?', exact: true });
-  await expect(description).toBeFocused();
-  await expect(description).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.locator('#agent-description-error')).toBeVisible();
-  await expect(page.locator('#status')).toBeEmpty();
+  await expect(page.getByRole('button', { name: 'Start building', exact: true })).toBeDisabled();
+  const buildStatus = page.locator('#agent-panel').getByRole('status');
+  await expect(buildStatus).toBeVisible();
+  await expect(buildStatus).toHaveText('Building with the agent is not available on this server. Add HTML or a page URL instead.');
 
   await page.locator('[data-mode=paste]').click();
   const source = page.getByRole('textbox', { name: 'HTML source', exact: true });
@@ -27,6 +25,9 @@ test('creation validation names and focuses the field for each method', async ({
   await expect(page.locator('#status')).toBeEmpty();
   await page.getByRole('button', { name: 'Add to Gallery', exact: true }).click();
   await expect(url).toBeFocused();
+  await expect(url).toHaveAttribute('aria-invalid', 'true');
+  await expect(url).toHaveAttribute('aria-describedby', 'url-input-error');
+  await expect(page.locator('#url-input-error')).toHaveText('Enter a URL first.');
   await expect(page.locator('#status')).toBeEmpty();
   await url.fill('not a page address');
   await page.getByRole('button', { name: 'Add to Gallery', exact: true }).click();

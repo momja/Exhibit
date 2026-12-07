@@ -70,19 +70,49 @@ export function connectFloatingHeader(root) {
     const gap = parseFloat(getComputedStyle(pill).getPropertyValue('--pip-gap')) || 0;
     return Math.max(0, Math.round(innerHeight - pill.getBoundingClientRect().top + gap));
   }
+  // The frame's height for this bar state. In band mode it is told 0, so an
+  // artifact that opted in somewhere else still lays out correctly here. The
+  // frame's origin is opaque, so '*'.
+  function tellFrame(ask) {
+    const frame = artifactFrame();
+    if (!frame || !frame.contentWindow) return;
+    // While Modify owns the bar it says how much of the set-back artifact its
+    // taller bar covers (modifyCover); otherwise the band's own height.
+    const covered = barLocked && modifyCover !== null ? modifyCover : reserve;
+    const height = { __avBarHeight: overlay ? covered : 0 };
+    frame.contentWindow.postMessage(ask === true ? { ...height, ask: true } : height, '*');
+  }
+
+  // Whether Modify owns the bar (Exh-64uv). While it does, this controller
+  // stops deciding anything about the band: the pill is a different control set
+  // in the same place, and re-measuring would resize the artifact under the
+  // person's hands mid-mark. It keeps listening to the frame and reconciles the
+  // moment the mode ends.
+  let barLocked = false;
+  let modifyCover = null;
+  listen(document, 'exhibit:modify-bar-cover', function (e) {
+    const height = e.detail?.height;
+    modifyCover = Number.isFinite(height) ? height : null;
+    tellFrame();
+  });
+
   // ask: the frame answers with its mode (on connect, in case the frame
   // announced it before this listener existed).
   function applyBar(ask) {
+    if (barLocked) {
+      // Nothing about the band is re-decided, but every message is still
+      // answered: a frame that reloaded while the bar was locked has never been
+      // told a height, and its own bar needs one.
+      tellFrame(ask);
+      return;
+    }
     document.body.classList.toggle('pip-inset', !overlay);
     // Under reduced motion the band stays at its full height while the bar
     // shrinks, so the artifact is never resized by a state change.
     const frozen = !overlay && compact && reducedMotion?.matches && reserve > 0;
     if (!frozen) reserve = measureReserve();
     document.body.style.setProperty('--pip-reserve', reserve + 'px');
-    const frame = artifactFrame();
-    // In band mode the frame is told 0, so an artifact that opted in somewhere
-    // else still lays out correctly here. The frame's origin is opaque, so '*'.
-    if (frame && frame.contentWindow) frame.contentWindow.postMessage(ask === true ? { __avBarHeight: overlay ? reserve : 0, ask: true } : { __avBarHeight: overlay ? reserve : 0 }, '*');
+    tellFrame(ask);
   }
   // The bar's size changes with its state (animated, so on every frame of the
   // transition), with the text size, and when the posture mark gains a glyph.
@@ -107,6 +137,7 @@ export function connectFloatingHeader(root) {
   let hoverOpened = false;
   let leaveTimer = 0;
   function setCompact(next) {
+    if (barLocked) return;
     if (next && (anyPopupOpen() || pill.contains(document.activeElement))) return;
     if (next === compact) return;
     compact = next;
@@ -115,6 +146,27 @@ export function connectFloatingHeader(root) {
     followTransition();
   }
   function expand() { hoverOpened = false; clearTimeout(leaveTimer); setCompact(false); }
+
+  // Modify's shell holds and releases the bar through this one event (design
+  // §5, browser event contracts): nothing inside the artifact changes layout.
+  listen(document, 'exhibit:modify-bar-lock', function (e) {
+    const locked = e.detail?.locked === true;
+    if (locked === barLocked) return;
+    if (locked) {
+      // The pill replaces the bar's controls and needs the bar's full height, so
+      // the bar comes back before the lock freezes it. setCompact defers to the
+      // lock, which is why this runs first.
+      closePopups();
+      setCompact(false);
+    }
+    barLocked = locked;
+    // On lock, the reservation the person was already using stays exactly as it
+    // was measured; on release, the bar takes over again from where it is.
+    if (!barLocked) {
+      applyBar();
+      followTransition();
+    }
+  });
 
   listen(window, 'message', function (e) {
     const frame = artifactFrame();

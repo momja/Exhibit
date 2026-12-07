@@ -108,3 +108,70 @@ func TestInvalidAgentPromptNeverWritesToSubprocess(t *testing.T) {
 		assert.Empty(t, b, "validation must precede every subprocess write")
 	}
 }
+
+func TestAgentPromptIdleOnlyRefusesSteeringButPreservesAPISteering(t *testing.T) {
+	r := newTestRouter(t)
+	root := t.TempDir()
+	writes := filepath.Join(root, "writes")
+	script := filepath.Join(root, "pi")
+	require.NoError(t, os.WriteFile(script, []byte(`#!/bin/sh
+count=0
+while IFS= read -r line; do
+	id=$(printf '%s\n' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+	case "$line" in
+		*'"type":"prompt"'*)
+			count=$((count + 1))
+			printf '%s\n' "$line" >> '`+writes+`'
+			case "$count" in
+				1) printf '%s\n' '{"type":"agent_start"}' ;;
+				2) printf '%s\n' '{"type":"agent_settled"}' ;;
+			esac
+			;;
+	esac
+	printf '{"type":"response","id":"%s","success":true}\n' "$id"
+done
+`), 0700))
+	manager, err := agent.New(agent.Config{PiBin: script, WorkRoot: root, Credentials: agentscope.NewRegistry()}, r.cfg.Store)
+	require.NoError(t, err)
+	r.cfg.Agent = manager
+	session, err := manager.Create(context.Background(), agent.CreateOpts{OwnerID: defaultOwnerID, Provider: "anthropic", APIKey: "test"})
+	require.NoError(t, err)
+	t.Cleanup(func() { manager.Close(defaultOwnerID, session.ID) })
+
+	sessionPath := "/api/agent/sessions/" + session.ID
+	promptPath := sessionPath + "/prompt"
+	modifyPrompt := promptPath + "?idle_only=1&stream_id=" + session.StreamID
+	body := map[string]string{"message": "Change the heading"}
+
+	w := doJSON(t, r, "POST", modifyPrompt, body)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	w = doJSON(t, r, "POST", sessionPath+"/ticket?since=0", nil)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"running":true`)
+	assert.Contains(t, w.Body.String(), `"stream_sequence":1`)
+	assert.Contains(t, w.Body.String(), `"prepared":false`)
+	assert.NotContains(t, w.Body.String(), "transcript_html")
+
+	w = doJSON(t, r, "POST", modifyPrompt, body)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	w = doJSON(t, r, "POST", promptPath+"?idle_only=1&stream_id=expired", body)
+	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+	w = doJSON(t, r, "POST", promptPath, body)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+
+	w = doJSON(t, r, "POST", sessionPath+"/ticket", nil)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"running":false`)
+	assert.Contains(t, w.Body.String(), `"stream_sequence":2`)
+	assert.Contains(t, w.Body.String(), `"transcript_since":0`)
+
+	w = doJSON(t, r, "POST", modifyPrompt, body)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	sent, err := os.ReadFile(writes)
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(string(sent)), "\n")
+	require.Len(t, lines, 3, "neither rejected request reached the subprocess")
+	assert.NotContains(t, lines[0], "streamingBehavior")
+	assert.Contains(t, lines[1], `"streamingBehavior":"steer"`)
+	assert.NotContains(t, lines[2], "streamingBehavior")
+}

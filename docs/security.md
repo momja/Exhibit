@@ -205,8 +205,8 @@ av-c5aq):
 Where a token is minted matters for both cost and staleness:
 
 - **Frames** — gallery card tiles, the detail page's viewer, the edit page's
-  widget panel, the agent preview pane, and the `/partials/*` fragments — get
-  their token minted **during the page render**, in memory, with the key already
+  widget panel, and the `/partials/*` fragments — get their token minted
+  **during the page render**, in memory, with the key already
   loaded. A gallery of forty cards costs forty HMACs and no extra I/O.
 - **Links** ("Open in new tab") carry **no token at all**. They point at the app
   origin's `/artifacts/:id/open`, which mints and redirects at click time. A
@@ -683,14 +683,11 @@ performed. Nothing about the document's principal would refuse it. So:
    resync, because a snapshot is how the data *was* and a resync is the host posting
    in how it *is*. Honest: the document does not claim to save, and it says so when
    it declines to (below).
-2. **The host does not hear it.** The chat page's bridges listen to `#pv-frame` and
-   nothing else, and the version viewer's frame is a different element carrying no
-   such id (the partial's comment and a test hold that line). While a version
-   shows there is no artifact frame, so a message its code sends — including a
-   `__avState` message forged by hand, which no shim flag can stop — is not heard.
-   The edit page has no artifact bridge at all. This is structural, not a flag a
-   handler must remember to check, and it is the half that makes the claim true of
-   hostile code.
+2. **The bridges check the live frame's window.** Modify keeps the live artifact
+   frame mounted while the version viewer opens a separate iframe in its dialog.
+   The artifact page accepts state writes from the live iframe's
+   `contentWindow`. The version frame has its own window, so its state messages
+   are ignored. The edit page has no artifact state bridge.
 3. **The document has no real origin, however it is loaded.** The response carries a
    CSP `sandbox allow-scripts allow-forms` of its own. The frame is sandboxed too,
    but a version URL opened top-level would otherwise be a real-origin document on
@@ -707,10 +704,9 @@ that would have been saved" has one definition — is reported to the host as
 the page. It is drawn as the capability warning is (§1.1 — the same `.banner-warn`, the
 same collapsed Details), in the page's own chrome and never in the artifact's DOM,
 which the artifact could forge, and it says that nothing is saved until the version is
-the active one and names the way there: *Restore* on the edit page, *Roll back* in the
-chat. What the person did in the preview is discarded, not carried into the
-restore — a restore puts back exactly what the version left, which is what makes
-"what you viewed is what you get" a property rather than a hope.
+the active one. The edit page offers **Restore** and Modify History offers
+**Restore vN and continue**. A restore puts back the version's saved data.
+Changes made during preview are discarded.
 
 That is a deliberate hole in "the host does not hear it", and what makes it safe to
 make is how little the hole carries:
@@ -725,11 +721,9 @@ make is how little the hole carries:
   effect: un-hiding a fixed sentence. Nothing in the message chooses what is revealed,
   where, or what is written, so a notice the artifact forges is no worse than the
   notice appearing.
-- **Nothing about the three barriers changed.** The version frame still carries no
-  `#pv-frame`, so no state, network or picker bridge listens to it, and the CSP sandbox
-  still gives it no real origin. A forged `__avState` is still not heard. The notice
-  cannot be spent as a write because it is not shaped like one and nothing that writes
-  reads it.
+- **The notice only changes the banner.** State writes still require the
+  live frame's source window. The version response's CSP sandbox keeps it on
+  an opaque origin.
 
 It fires on the first write the view refuses *whoever caused it*: a tool that writes
 defaults at startup raises the notice as the view opens. That is accurate — it tried to
@@ -906,6 +900,25 @@ Points of stance embedded in that policy:
   approves are written. A runtime attempt to reach anything else is blocked by
   the browser and then surfaced by the runtime prompt below.
 
+- **The owner may switch the allowlist off for one artifact** (Exh-rxbp).
+  `artifacts.network_unrestricted` replaces the approved origins with the
+  scheme sources `http: https: ws: wss:` under exactly the directives the
+  allowlist builds (`script-src`, `worker-src`, `style-src`, `img-src`,
+  `font-src`, `media-src`, `connect-src`, `form-action`). Nothing else in the
+  envelope changes: `default-src 'none'`, `frame-ancestors`, the sandbox, the
+  `Permissions-Policy` and every capability bridge are as before, and the
+  frame is still an opaque origin with no app credential. Scheme sources
+  rather than `*`, because `*` does not reliably match `ws:`/`wss:`. It is the
+  widest network grant an artifact can hold, so it is set the way
+  `inference_approved` is: a strict boolean, refused to every agent credential
+  (400) and to a cross-site browser request (403, `fromAppPage`), and the edit
+  page asks first in a shared native modal. Turning it on keeps the allow and
+  block rows, so turning it off restores the previous policy. While it is on,
+  the runtime prompt has nothing to report and the network approval gate
+  lists no origins. It applies wherever the artifact's CSP does: the framed
+  and direct render, its widget, and its public share. The relay ZIP export
+  still carries only the allowlist.
+
 ### 2.1 The runtime permission prompt (av-kmwj)
 
 The CSP has already blocked the request by the time anyone is asked about it.
@@ -1019,17 +1032,15 @@ Five properties of the reporter are load-bearing:
   blocked request and its redirect chain are visible at all. Whether silence
   is the right answer, or whether a non-deciding notice pointing back at
   app-origin chrome would be worth the habit it teaches, is av-tan0.
-- **The agent chat page hosts it too** (av-6xvs). Its preview pane is on the
-  app origin under our own template with the artifact in the same sandboxed
-  cross-origin frame, which is the whole precondition — it simply had none of
-  the prompt, so an artifact reaching an unapproved origin while being built
-  there failed silently. Both pages now install one module
-  (`network-prompt.js`) over one dialog partial, so a later fix to either
-  cannot land on one surface and miss the other. Its remaining gap is the
-  *other* bridges: downloads, clipboard, external links, camera/microphone
-  and location are still absent there, and each is a distinct capability
-  with its own approval, so they belong together in one piece of work rather
-  than arriving one at a time.
+- **Every embedding surface shares one module** (av-6xvs, Exh-xj41). The
+  conversation and the artifact viewer are the same page now, on the app origin,
+  with the artifact in the same sandboxed cross-origin frame — the whole
+  precondition for the prompt. It installs one module (`network-prompt.js`) over
+  one dialog partial, so a later fix cannot land on one surface and miss the
+  other. The workspace page that used to be the second surface is gone; its
+  preview pane never had the *other* bridges (downloads, clipboard, external
+  links, camera/microphone, location), and those live only on the artifact page,
+  each with its own approval.
 
 ## 3. Vendoring: snapshot on import, never live-linked
 

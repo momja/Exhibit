@@ -22,13 +22,17 @@ import (
 
 // fakeInferenceRuntime answers every call and counts them.
 type fakeInferenceRuntime struct {
-	mu   sync.Mutex
-	jobs []inference.Job
+	mu      sync.Mutex
+	jobs    []inference.Job
+	lookups int
 	// textOnly makes every model one that cannot read images.
 	textOnly bool
 }
 
 func (f *fakeInferenceRuntime) Resolve(context.Context, string, inference.Kind, string) (inference.ModelInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lookups++
 	return inference.ModelInfo{Found: true, Images: !f.textOnly}, nil
 }
 
@@ -238,7 +242,7 @@ func paddedPNG(n int) []byte {
 
 func TestSettingsListsAndRevokesAIPermissions(t *testing.T) {
 	in := newGrantedInstance(t)
-	withPlatformInference(t, in.ro)
+	rt := withPlatformInference(t, in.ro)
 	ctx := context.Background()
 	require.NoError(t, in.ro.cfg.Store.UpdateArtifact(ctx, in.ownerOne, in.granted, map[string]any{"inference_approved": true}))
 	require.NoError(t, in.ro.cfg.Store.SetInferenceConsent(ctx, store.ViewerID(in.ownerTwo), in.granted, true))
@@ -246,6 +250,8 @@ func TestSettingsListsAndRevokesAIPermissions(t *testing.T) {
 	page := in.get(t, "/settings", in.cookieTwo)
 	require.Equal(t, http.StatusOK, page.Code)
 	body := page.Body.String()
+	assert.Zero(t, rt.lookups, "loading Settings should not query the inference worker")
+	assert.Contains(t, body, "The available AI features are checked when a tool requests them.")
 	assert.Contains(t, body, "AI in artifacts")
 	assert.Contains(t, body, "Shared with you")
 	assert.Contains(t, body, `data-ai-revoke="`+in.granted+`"`)

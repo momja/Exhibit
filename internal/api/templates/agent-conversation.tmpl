@@ -1,0 +1,135 @@
+{{/* The conversations an artifact has kept, as one conversation (Exh-xj41).
+
+     These partials were the agent workspace's History pane until the workspace
+     closed; they live here now because Modify's History panel renders the same
+     thing, from the same routes (GET /partials/agent-history and
+     /partials/agent-transcript, transcripts.go), and a second definition would
+     be a second chance for the two to disagree about what was said.
+
+     The page-neutral rule for everything in this file: the markup carries the
+     data and the htmx request, never a page's function. Both of those survived
+     the move: a fragment is swapped into #history wherever it is rendered, and
+     a button that acts on a conversation says what it means through a data
+     attribute (data-resume, data-history-list, data-history-transcript,
+     data-history-preview) that the page's own module binds. So nothing here names a global, and a late
+     swap into a closed panel cannot run a handler that no longer exists.
+
+     A fragment also keeps its own scroll position and focus target: #history-view
+     is the one element each view focuses when it replaces another, so a person
+     navigating list → transcript → list is never dropped at the top of a page
+     with no idea which view they are in. */}}
+
+{{/* agentHistory is the list: every conversation kept with the artifact,
+     newest first, each saying what it was about, when, and which version of the
+     artifact it was last working against. Rendered by GET /partials/agent-history
+     (transcripts.go) into #history, which is the only place it exists.
+     Data: agentHistoryData.
+
+     The way back out of History is the panel's own control (Modify's header
+     carries it), not a button here: this list is one of History's views, not a
+     page the list can leave. */}}
+{{define "agentHistory"}}<div class="history-view" id="history-view" data-history-view="list" data-history-artifact="{{.ArtifactID}}" role="region" aria-label="Previous conversations" tabindex="-1">
+<div class="history-bar">
+  <h2>Previous conversations</h2>
+</div>
+{{if .Items}}<ul class="history-list">
+  {{range .Items}}<li><button type="button" class="history-item" data-history-transcript="{{.SessionID}}">
+    <span class="history-item-title">{{.Title}}</span>
+    <span class="history-item-meta">{{template "conversationMeta" .}}</span>
+  </button></li>{{end}}
+</ul>{{else}}<p class="history-empty">No earlier conversations about this artifact.</p>{{end}}
+</div>{{end}}
+
+{{/* agentTranscript is one stored conversation, read-only: the same bubbles and
+     tool chips the live chat draws, from the projection of what was said
+     (agent.Messages) — never the stored session file. Data: agentTranscriptData.
+
+     #history-messages is the element a continuation adopts: the module that
+     continues a conversation hands these server-rendered nodes to the live
+     transcript rather than re-fetching or re-rendering them, so the resumed
+     conversation starts from exactly what the person was reading. */}}
+{{define "agentTranscript"}}<div class="history-view" id="history-view" data-history-view="transcript" data-history-artifact="{{.ArtifactID}}" data-history-session="{{.SessionID}}" role="region" aria-label="Saved conversation" tabindex="-1">
+<div class="history-bar">
+  <button type="button" class="history-back" data-history-list><i class="ph ph-arrow-left"></i> History</button>
+</div>
+<div class="history-head">
+  <h2 class="history-title">{{.Title}}</h2>
+  <p class="history-meta">{{template "conversationMeta" .}}</p>
+</div>
+<div class="history-messages" id="history-messages">
+  {{if .Messages}}{{template "agentTranscriptRows" .Messages}}{{else}}<p class="history-empty">No messages in this conversation.</p>{{end}}
+</div>
+{{template "agentResume" .}}
+</div>{{end}}
+
+{{/* agentResume is how a stored conversation is continued — and the one place a
+     person decides what happens to the artifact when they do (av-b4yh).
+
+     The conversation was last working against one version of the artifact and
+     the artifact may have moved on. If it has, continuing offers two things and
+     states what each costs. Rolling back is the primary action: it puts the
+     artifact's code and saved data back as that version left them, recorded as
+     a new version so nothing is lost, and the click on a button that says so is
+     the confirmation — nothing changes before it. Continuing without rolling
+     back is the escape: a plain secondary button, never the primary one, which
+     leaves the artifact alone and starts the agent from it as it is, told that
+     it may have changed.
+
+     Before choosing, the person can look at the version they would return to:
+     Preview vN swaps it, running and with the data it had, into the page's
+     version slot (the versionViewer partial). It is a look and nothing more —
+     nothing done in it is saved — and the card's own buttons remain the only
+     things that change the artifact. The slot belongs to the page, and the page
+     opens whatever it holds in its own modal; the request itself is markup.
+
+     The card carries the head it was rendered against (data-head-seq) so the
+     page can ask the server to restore only if that is still the head it read:
+     the choice is made against what the person was shown, not against a head
+     that moved while they were deciding.
+
+     Everything else is a note, not a missing button: a conversation kept before
+     they could be continued says so, and so does an instance with no agent.
+     Data: agentTranscriptData; the page's history module does the rest. */}}
+{{define "agentResume"}}{{if not .Resumable}}<p class="resume-note">This older conversation can be read but not continued.</p>
+{{else if not .AgentEnabled}}<p class="resume-note">The agent is unavailable. You can still read past conversations.</p>
+{{else if or .Current (eq .VersionSeq 0)}}<div class="resume-card" id="resume-card" data-head-seq="{{.HeadSeq}}">
+  <button type="button" class="btn" data-resume="{{.SessionID}}" data-rollback="0"><i class="ph ph-chat-circle"></i> Continue this conversation</button>
+  <p class="resume-status" id="resume-status" role="status" aria-live="polite"></p>
+</div>
+{{else}}<div class="resume-card" id="resume-card" data-head-seq="{{.HeadSeq}}">
+  <p class="resume-lede">This conversation last used <strong>v{{.VersionSeq}}</strong>. The artifact is now at <strong>v{{.HeadSeq}}</strong>.</p>
+  <button type="button" class="resume-view" data-history-preview="{{.VersionSeq}}"
+          hx-get="/partials/version-viewer?artifact={{.ArtifactID | urlquery}}&amp;seq={{.VersionSeq}}" hx-target="#modify-version-viewer-slot" hx-swap="innerHTML"><i class="ph ph-eye"></i> Preview v{{.VersionSeq}}</button>
+  <button type="button" class="btn" data-resume="{{.SessionID}}" data-rollback="{{.VersionSeq}}"><i class="ph ph-arrow-counter-clockwise"></i> Restore v{{.VersionSeq}} and continue</button>
+  <p class="resume-explain">Puts the artifact’s code and saved data back as v{{.VersionSeq}} left them. It is recorded as a new version, so nothing is lost, and you can undo it from the Versions list.</p>
+  <button type="button" class="btn btn-sec" data-resume="{{.SessionID}}" data-rollback="0">Continue with current version</button>
+  <p class="resume-explain">Leaves the artifact as it is now. The agent is told it may have changed, and reads it again before changing anything.</p>
+  <button type="button" class="resume-cancel" data-history-list>Cancel</button>
+  <p class="resume-status" id="resume-status" role="status" aria-live="polite"></p>
+</div>{{end}}{{end}}
+
+{{/* conversationMeta is the one line under a conversation's title: the artifact
+     version it was last working against (and whether that is still the one
+     the artifact is at), and when it last ran. */}}
+{{define "conversationMeta"}}{{if .VersionSeq}}Based on v{{.VersionSeq}}{{if .Current}} · current{{end}} · {{end}}<time datetime="{{.WhenISO}}">{{.When}}</time>{{end}}
+
+{{/* One definition for history and the live transcript. Live text exists only
+     in the browser until the conversation is saved; the transcript module clones
+     this shell; htmx swaps server-rendered Markdown into its content slot,
+     leaving actions untouched. The source attribute preserves Markdown when
+     copying. Add buttons here and a handler in the page's message actions for
+     future message tools. */}}
+{{define "agentMessage"}}<div class="agent-message" data-agent-message>
+  <div class="msg assistant" data-message-content>{{template "agentMessageBody" .}}</div>
+  <div class="message-actions" role="group" aria-label="Message actions">
+    <button type="button" class="message-action" data-message-action="copy" aria-label="Copy message text"><i class="ph ph-copy" aria-hidden="true"></i><span class="message-action-label" aria-hidden="true">Copy text</span></button>
+    <span class="message-action-status" role="status" aria-live="polite" aria-atomic="true"></span>
+  </div>
+</div>{{end}}
+
+{{define "agentMessageBody"}}<div data-message-source="{{.}}">{{agentMarkdown .}}</div>{{end}}
+
+{{/* One transcript row per stored message: History's read-only view, and the
+     settled prefix a live attachment installs before its replay (Exh-j8wc), so
+     a reloaded or watching page draws rows exactly as History does. */}}
+{{define "agentTranscriptRows"}}{{range .}}{{if eq .Role "questions"}}{{template "agentQuestionHistory" .Questions}}{{else if eq .Role "tool"}}<div class="tool-chip {{if .Failed}}fail{{else}}done{{end}}"><i class="ph {{if .Failed}}ph-x-circle{{else}}ph-check-circle{{end}}"></i> {{.Text}}</div>{{else if eq .Role "assistant"}}{{template "agentMessage" .Text}}{{else}}<div class="msg {{.Role}}">{{.Text}}{{if .Images}}<span class="history-images">{{.Images}} image{{if ne .Images 1}}s{{end}} attached</span>{{end}}</div>{{end}}{{end}}{{end}}

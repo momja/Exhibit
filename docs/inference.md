@@ -197,9 +197,9 @@ is refused without the dialog returning; reloading asks again.
 
 ## Where people see it
 
-- **Artifact page / agent preview / version preview**: the prompt above; a
-  banner when the owner has not allowed AI (recipient), when there is no key
-  (link to add one) or when the allowance is spent (with its reset date).
+- **Artifact page and version preview**: the prompt above; a banner when the
+  owner has not allowed AI (recipient), when there is no key (a link to Settings)
+  or when the allowance is spent (with its reset date).
 - **Edit → Permissions**: an AI row beside Downloads … Location, shown when
   the instance offers AI.
 - **Posture receipt and gallery card**: a sparkle glyph and "AI — Can send
@@ -219,9 +219,14 @@ is refused without the dialog returning; reloading asks again.
 | Variable | Default | Meaning |
 |---|---|---|
 | `INFERENCE_ENABLED` | `false` | Turns `window.exhibit.ai` on |
-| `INFERENCE_MODEL` | *(unset)* | Chat model for `complete()`, a Pi catalog id for `AGENT_PROVIDER` (e.g. `openai/gpt-4.1-nano` on OpenRouter). **Required in platform mode**; must resolve or startup fails |
-| `INFERENCE_DECISION_MODEL` | *(unset)* | Classifier model for `decide()` (e.g. `typesafe/jev-1.14` on OpenRouter). Optional; unset, decide is unavailable. Set, it must resolve to a classifier or startup fails |
+| `INFERENCE_MODEL` | *(unset)* | Chat model for `complete()`, a Pi catalog id for `AGENT_PROVIDER` (e.g. `openai/gpt-4.1-nano` on OpenRouter). **Required in platform mode**. Artifact AI is disabled if missing. An unrecognized model makes `complete()` unavailable |
+| `INFERENCE_DECISION_MODEL` | *(unset)* | Classifier model for `decide()` (e.g. `typesafe/jev-1.14` on OpenRouter). Optional. `decide()` is available when the configured model resolves to a classifier |
 | `INFERENCE_MOCK_URL` | *(unset)* | Tests and demos only: send every provider request to this mock server (`cmd/mockllm`) |
+
+Exhibit starts the inference worker and checks the model catalog when an artifact
+first calls `available()`, `complete()` or `decide()`. A worker or catalog failure
+is reported through the artifact AI API. Settings displays cached capabilities
+after their first lookup.
 
 Providers follow the agent. With `AGENT_API_KEY` + `AGENT_PROVIDER` the
 instance pays (platform mode); otherwise each viewer's own stored agent key
@@ -230,7 +235,7 @@ for that viewer's provider and a per-provider default otherwise. Platform-paid
 calls and agent calls share the same spend totals. The configured
 `AGENT_SPEND_CAP_OWNER_CENTS` applies separately to each viewer, and
 `AGENT_SPEND_CAP_INSTANCE_CENTS` bounds the instance total. Account-specific
-cap overrides are deferred. Platform mode requires at least one of these caps.
+cap overrides are deferred. Platform mode requires at least one of these caps to offer artifact AI.
 User-paid calls are outside the operator's caps. With `GUARDRAIL_*` set,
 Exhibit screens the full input before each platform-paid call, including
 schema repairs. Each screen makes one provider request. A refusal, invalid
@@ -249,7 +254,7 @@ larger image calls before the inference handler; the artifact then sees
 The optional MCP service learns what to teach connected agents from
 `EXHIBIT_AI_KINDS`. Add `images` beside `complete` (`complete,images`) when the
 core offers images; `images` without `complete` is refused at startup. The
-built-in agent needs no setting: the core works this out from the catalog.
+built-in agent teaches artifacts to check `available().images` before accepting image input.
 
 **Which models read images.** Pi's catalog lists each model's input types, and
 `available().images` follows it: in platform mode for `INFERENCE_MODEL`, in
@@ -262,7 +267,7 @@ Per-call belts, whoever pays: 30 calls a minute per viewer and 60 per artifact
 
 ## Runtime
 
-One warm Pi process (`internal/inference/worker.go`, extension
+One on-demand Pi process (`internal/inference/worker.go`, extension
 `ext/inference.ts`) serves every call through Pi's model registry and its own
 provider adapters — the decision of spike [Exh-urrg](../.tickets/Exh-urrg.md).
 It is separate from the agent's session manager. Each call carries its own key,

@@ -437,6 +437,13 @@ POST   /api/artifacts/:id/origins            Decide one origin
 DELETE /api/artifacts/:id/origins?origin=…   Forget one decision (back to undecided)
 ```
 
+`PATCH /api/artifacts/:id` with `network_unrestricted: true` switches site
+approval off altogether (Exh-rxbp): the render CSP then admits every
+`http:`/`https:`/`ws:`/`wss:` request, and the allow and block rows are kept for
+when it is switched back to `false`. It is a strict boolean, answered 400 for
+any agent credential and 403 for a cross-site browser request, like
+`inference_approved`.
+
 `PATCH /api/artifacts/:id` with `network_allowlist` carries the whole approved
 set and is what the edit page's Save uses. These routes decide a **single**
 origin, and the difference is what they can express, not only how wide they are.
@@ -629,10 +636,12 @@ tool it has — and every other route answers 403. Its owner comes from the
 same credential, so the owner-scoped store calls bound it to one tenant on top
 of that. `snippets` entries are element descriptors
 captured inside the artifact — untrusted text the model reads as the result of
-its `get_selection` tool rather than as part of `message`. See `docs/security.md` §5. The chat UI lives at `/agent`
-(`/agent?artifact=<id>` to modify an existing artifact); snippet mode
-(Ctrl+Shift+S) lets you click an element in the live preview and attach its
-screenshot + selector to your next prompt. See [docs/agent.md](./docs/agent.md).
+its `get_selection` tool rather than as part of `message`. See `docs/security.md` §5. The conversation is on the artifact page
+(`/artifacts/:id?modify=1`, `designs/modify-mode.md`); the retired agent
+workspace's address, `GET /agent`, is a 302 onto it. `prompt` also accepts
+`images: [{data, mime_type}]` (PNG/JPEG/GIF/WebP; at most 8, 5 MiB each and
+16 MiB decoded in total), which is how a mark's bounded raster travels — there
+is no general file upload. See [docs/agent.md](./docs/agent.md).
 
 ## Artifact AI (experimental, Exh-zue3)
 

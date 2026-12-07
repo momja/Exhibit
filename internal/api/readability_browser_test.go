@@ -12,7 +12,6 @@ import (
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/require"
 )
@@ -147,11 +146,18 @@ const readabilityLayoutChecks = `(() => {
  return failures;
 })()`
 
-// Relative field tokens also reach the agent composer and the saved-data
+// Relative field tokens also reach Modify's composer and the saved-data
 // choices. Exercise those consumers at doubled text size, not just /new.
+//
+// The field is the pill's, on the artifact page (Exh-64uv, Exh-xj41): the agent
+// workspace's own composer and its split pane are gone. Modify is entered by
+// setting the root's intent, because this router runs no pi sidecar and the
+// entry that would start one is not what this test is about — the layout is,
+// and the stylesheet keys it off exactly that attribute.
 func TestEnlargedFieldsBrowser(t *testing.T) {
 	ro := newTestRouter(t)
 	id := createTestArtifact(t, ro, "Enlarged fields")
+	ro.cfg.Agent = &agent.Manager{} // Presence only: the pill renders, no sidecar starts.
 	app := httptest.NewServer(ro)
 	defer app.Close()
 	ro.cfg.AppOrigin = app.URL
@@ -161,15 +167,15 @@ func TestEnlargedFieldsBrowser(t *testing.T) {
 				b := newModalBrowser(t, width)
 				_, err := chromedp.Call(b.ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: theme}}})
 				require.NoError(t, err)
-				b.run(chromedp.EmulateViewport(width, 568, chromedp.EmulateTouch), chromedp.Navigate(app.URL+"/agent"))
-				b.wait(`window.closeKeyModal && document.getElementById('input')`)
-				b.eval(`window.closeKeyModal();document.documentElement.style.fontSize='200%';
-     const input=document.getElementById('input');input.value='First line of a longer message\nSecond line of a longer message\nThird line';input.dispatchEvent(new Event('input',{bubbles:true}))`)
+				b.run(chromedp.EmulateViewport(width, 568, chromedp.EmulateTouch), chromedp.Navigate(app.URL+"/artifacts/"+id))
+				b.wait(`window.apiFetch && document.getElementById('modify-pill')`)
+				b.eval(`document.getElementById('modify-mode').dataset.intent='modify';document.documentElement.style.fontSize='200%';
+     const input=document.getElementById('modify-request');input.value='First line of a longer message\nSecond line of a longer message\nThird line';input.dispatchEvent(new Event('input',{bubbles:true}))`)
 				b.check(`(() => {
-     const input=document.getElementById('input'), style=getComputedStyle(input), box=input.getBoundingClientRect(), row=input.closest('.compose-row').getBoundingClientRect(), send=document.getElementById('send-btn').getBoundingClientRect();
-     return matchMedia('(pointer:coarse)').matches && parseFloat(style.fontSize)>=32 && parseFloat(style.lineHeight)>=parseFloat(style.fontSize)*1.2 && box.left>=row.left && box.right<=row.right && row.right<=innerWidth && box.top>=document.querySelector('.app-header').getBoundingClientRect().bottom && box.bottom<=innerHeight && send.top>=0 && send.bottom<=innerHeight;
+     const input=document.getElementById('modify-request'), style=getComputedStyle(input), box=input.getBoundingClientRect(), pill=document.getElementById('modify-pill').getBoundingClientRect(), send=document.getElementById('modify-send').getBoundingClientRect();
+     return matchMedia('(pointer:coarse)').matches && parseFloat(style.fontSize)>=32 && parseFloat(style.lineHeight)>=parseFloat(style.fontSize)*1.2 && box.left>=pill.left-1 && box.right<=pill.right+1 && pill.left>=-1 && pill.right<=innerWidth+1 && pill.top>=0 && pill.bottom<=innerHeight && send.top>=0 && send.bottom<=innerHeight && document.documentElement.scrollWidth<=innerWidth;
     })()`)
-				b.capture("Exh-h9m4/agent-"+theme, width)
+				b.capture("Exh-h9m4/modify-"+theme, width)
 				b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
 				b.wait(`window.apiFetch && document.getElementById('share-open')`)
 				b.eval(`document.documentElement.style.fontSize='200%';document.getElementById('share-open').click()`)
@@ -187,69 +193,7 @@ func TestEnlargedFieldsBrowser(t *testing.T) {
 	}
 }
 
-// Both notices load through their real htmx partials. Their combined height
-// must leave the enlarged composer usable, including on a short phone.
-func TestEnlargedComposerNoticesBrowser(t *testing.T) {
-	ro := newTestRouter(t)
-	st := ro.cfg.Store.(*store.SQLiteStore)
-	ro.cfg.Relay.Enabled = true
-	ro.cfg.Connections = connectors.New(connectors.Config{CustomEnabled: true, Store: st, Box: ro.cfg.Secrets})
-	app := httptest.NewServer(ro)
-	defer app.Close()
-	ro.cfg.AppOrigin = app.URL
-	for _, fixture := range []struct {
-		name, body, input string
-		warnings          int
-	}{
-		{"short", `<script>fetch('https://api.example.test/', {mode:'no-cors'})</script>`, "First\nSecond\nThird", 1},
-		{"wrapped", `<script>fetch('https://corsproxy.io/', {mode:'no-cors'})</script>`, "First line of a longer message\nSecond line of a longer message\nThird line", 2},
-	} {
-		id := createArtifact(t, ro, map[string]any{"title": "Composer notices", "body": fixture.body})
-		_, err := st.RequestArtifactConnection(context.Background(), 1, id, "bearer", "Show my saved reading list")
-		require.NoError(t, err)
-		for _, enabled := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s/agent-enabled=%t", fixture.name, enabled), func(t *testing.T) {
-				ro.cfg.Agent = nil
-				if enabled {
-					ro.cfg.Agent = &agent.Manager{} // Only presence is read; no sidecar starts.
-				}
-				b := newModalBrowser(t, 320)
-				b.run(chromedp.EmulateViewport(320, 568, chromedp.EmulateTouch), chromedp.Navigate(app.URL+"/agent?artifact="+id))
-				b.wait(fmt.Sprintf(`window.closeKeyModal && document.querySelectorAll('[data-network-warning]').length === %d && document.querySelectorAll('#agent-connection-requests a').length === 2`, fixture.warnings))
-				b.eval(fmt.Sprintf(`window.closeKeyModal();document.documentElement.style.fontSize='200%%';const input=document.getElementById('input');input.value=%q;input.dispatchEvent(new Event('input',{bubbles:true}))`, fixture.input))
-				b.capture("Exh-h9m4/notices-"+fixture.name+fmt.Sprintf("-%t", enabled), 320)
-				checkControls := func() {
-					t.Helper()
-					failures, err := chromedp.Run(b.ctx, chromedp.Evaluate[[]string](`(() => {
-     const failures=[];
-     if (!matchMedia('(pointer:coarse)').matches || parseFloat(getComputedStyle(document.getElementById('input')).fontSize)<32) failures.push('text enlargement not applied');
-     if (document.documentElement.scrollWidth>innerWidth) failures.push('horizontal overflow');
-     for (const id of ['input','send-btn']) {
-      const element=document.getElementById(id),box=element.getBoundingClientRect();
-      if (box.top<document.querySelector('.app-header').getBoundingClientRect().bottom || box.bottom>innerHeight || !element.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))) failures.push(id+' clipped: '+box.top+'..'+box.bottom);
-     }
-     return failures;
-    })()`))
-					require.NoError(t, err)
-					require.Empty(t, failures)
-				}
-				checkControls()
-				// Native focus must reveal both account actions without moving the
-				// input or Send out of view. The warning and request text stay present.
-				// Notices scroll in their own capped region, so enlarged text can make
-				// an item taller than that region. A focused item must then fill all of
-				// it, unobstructed, and the rest is reached by scrolling.
-				for _, selector := range []string{"#agent-network-warnings strong", "#agent-network-warnings li:last-child", "#agent-connection-requests a:first-of-type", "#agent-connection-requests a:last-of-type"} {
-					b.eval(fmt.Sprintf(`{const item=document.querySelector(%q);item.focus();item.scrollIntoView({block:'nearest'})}`, selector))
-					b.check(fmt.Sprintf(`(() => {const item=document.querySelector(%q),box=item.getBoundingClientRect(),region=item.closest('.composer-notices')?.getBoundingClientRect()??{top:0,bottom:innerHeight,height:innerHeight};const top=Math.max(box.top,region.top,0),bottom=Math.min(box.bottom,region.bottom,innerHeight);return bottom-top>=Math.min(box.height,region.height)-1 && [top+1,(top+bottom)/2,bottom-1].every(y=>item.contains(document.elementFromPoint(box.x+box.width/2,y)))})()`, selector))
-					checkControls()
-				}
-				b.check(`document.querySelector('.connection-request-notice').textContent.includes('Show my saved reading list') && document.querySelector('[data-network-warning="no_cors"]').textContent.includes('opaque, unreadable')`)
-				b.run(chromedp.Navigate(app.URL + "/agent"))
-				b.wait(`window.closeKeyModal && document.getElementById('input')`)
-				b.eval(`window.closeKeyModal()`)
-				b.check(`(() => {const composer=document.querySelector('.composer'),row=document.querySelector('.compose-row');return !document.querySelector('#agent-network-warnings section,#agent-connection-requests section') && row.getBoundingClientRect().top-composer.getBoundingClientRect().top<=20})()`)
-			})
-		}
-	}
-}
+// Both notices beside the composer now belong to the Modify panel (Exh-xj41,
+// package B), and their viewport coverage is asserted against that markup by
+// the Modify conversation's own browser test. The suite that used to live here
+// drove the agent workspace's composer, which no longer exists.

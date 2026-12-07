@@ -27,6 +27,7 @@ type aiSettingsView struct {
 	Complete bool
 	Decide   bool
 	Images   bool
+	Pending  bool
 	// Allowance is set in platform mode.
 	Allowance *aiAllowanceView
 	Usage     []aiUsageRow
@@ -125,14 +126,14 @@ func (ro *Router) aiSettings(r *http.Request) (*aiSettingsView, error) {
 	}
 	ctx := r.Context()
 	viewer := ownerIDFromCtx(ctx)
-	av := ro.cfg.Inference.Availability(ctx, viewer)
+	av := ro.cfg.Inference.CachedAvailability(ctx, viewer)
 	perms, err := ro.aiPermissions(r)
 	if err != nil {
 		return nil, err
 	}
 	since := ro.cfg.Inference.MonthStart()
 	view := &aiSettingsView{Payer: av.Payer, Reason: av.Reason, Complete: av.Complete, Decide: av.Decide,
-		Images: av.Images, MonthName: since.Format("January"), Permissions: perms}
+		Images: av.Images, Pending: av.Pending, MonthName: since.Format("January"), Permissions: perms}
 	usage, err := ro.cfg.Store.InferenceUsageByArtifact(ctx, viewer, since)
 	if err != nil {
 		return nil, err

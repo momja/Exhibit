@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"embed"
+	"regexp"
 	"strings"
 	"text/template"
 
@@ -142,10 +143,16 @@ func buildSystemPrompt(override string, aiKinds []string, opts CreateOpts) strin
 	return role + networkGuidance(opts) + inferenceGuidance(aiKinds, opts) + modePrompt(opts) + guidance + "\n\n" + dataContract
 }
 
-// selectionNotice is the fixed sentence appended to a prompt that carries a
-// selection. It states that elements were selected and where to read them; it
-// carries none of their content, which is untrusted and arrives only through
-// get_selection.
+// selectionNotice is the fixed text appended to a prompt that carries a
+// selection. It states that elements were selected, where to read them, and
+// what the request's numbered marks mean; it carries none of their content,
+// which is untrusted and arrives only through get_selection.
+//
+// It is also where the client's own instruction used to live (Exh-xj41): the
+// host page appended "Marks refer to the numbered selections…" to the person's
+// message, so every transcript, observer tab and conversation title showed it as
+// their words. Nothing here knows what the client typed, so the client stopped
+// typing it and this notice says the same thing instead.
 func selectionNotice(n int) string {
 	return renderPrompt("selection_notice", struct{ Count int }{n})
 }
@@ -158,3 +165,26 @@ func selectionNotice(n int) string {
 // It is fixed text, authored here, so it can sit in the user's message like the
 // selection notice does — nothing in it comes from the artifact.
 var resumedNotice = renderPrompt("resumed_notice", nil)
+
+// selectionNoticePattern matches selectionNotice for any count, so the person's
+// own words can be recovered from a prompt that carries one. The second
+// sentence about numbered marks is optional because a conversation kept before
+// it existed still ends at "get_selection." — those prompts are read back too.
+var selectionNoticePattern = regexp.MustCompile(`\n\n\(The user selected \d+ elements? in the artifact preview — read (?:it|them) with get_selection(?:\. The marks are numbered, so make small targeted edits)?\.\)$`)
+
+// trimmedNotePattern matches the note the host page appends when a request's
+// marked context did not all fit in the payload. The page writes it and the
+// person never does, so it is stripped like the session's own notices.
+var trimmedNotePattern = regexp.MustCompile(`\n\n\(Some marked context was trimmed to fit this request\.\)$`)
+
+// withoutHostNotices returns what the person wrote, without the notes the model
+// was given about the request: the session's selection and resume notices, and
+// the host page's note that some marked context was trimmed. They are
+// instructions and facts about the request, not the person's message, and a
+// transcript or a conversation title that showed them would read as though the
+// person had typed them (Exh-xj41).
+func withoutHostNotices(text string) string {
+	text = strings.TrimSuffix(text, "\n\n"+resumedNotice)
+	text = selectionNoticePattern.ReplaceAllString(text, "")
+	return trimmedNotePattern.ReplaceAllString(text, "")
+}

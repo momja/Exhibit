@@ -1,6 +1,6 @@
 ---
 id: Exh-fkla
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-11-05T03:54:02Z
@@ -18,3 +18,9 @@ Add persisted Bazarre draft isolation for all imports and update candidates. Dra
 
 Anonymous public gallery/API/search/detail/render/widget/share/export cannot read drafts; guest grants and prior tokens cannot bypass; owner can remix/test; explicit Keep in gallery persists visibility without deleting parent; duplicate draft remains private; tests cover public mode and all changed surfaces.
 
+
+## Notes
+
+**2026-11-26T05:56:52Z**
+
+Closed as obsolete. Bazarre was not built, so the Bazarre import and remix-candidate flow this ticket covered never shipped. Reassess candidate privacy if that flow returns.

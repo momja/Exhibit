@@ -619,7 +619,16 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 			return
 		}
 	}
-	csp := buildCSP(allowed, rd.cfg.AppOrigin, assetBase, frameAncestors...)
+	// An owner who switched the allowlist off (Exh-rxbp) gets scheme sources in
+	// place of origins, under exactly the directives the allowlist builds.
+	// Only the CSP changes: the relay and the permission reporter keep the
+	// real allowlist, which is what they were built around, and the reporter
+	// has nothing to report while every network request is permitted.
+	cspSources := allowed
+	if a.NetworkUnrestricted {
+		cspSources = unrestrictedNetworkSources
+	}
+	csp := buildCSP(cspSources, rd.cfg.AppOrigin, assetBase, frameAncestors...)
 	if versionView || protected {
 		// The page that embeds a version frame gives it sandbox="allow-scripts
 		// allow-forms" and nothing reaches the frame's storage from there — but
@@ -725,7 +734,11 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	if !viewer.Anonymous && viewer.ViewerID > 0 {
 		artifactChannel = rd.cfg.Tokens.ArtifactChannel(a.ID, viewer.ViewerID)
 	}
-	out := injectPreambleWithHostMode(body, a.ID, rd.cfg.AppOrigin, state, origins, widget, viewer.Anonymous, versionView, manifest, doc.attribution, doc.publicShare, artifactChannel, a.VersionSeq)
+	// Modify is the owner's tool (Exh-64uv, design §3). A grant recipient's
+	// render is authenticated but is not the owner's, so it must not carry a
+	// capture branch that answers questions about its disposable markup.
+	ownerView := !viewer.Anonymous && viewer.ViewerID == viewer.OwnerID
+	out := injectPreambleWithHostMode(body, a.ID, rd.cfg.AppOrigin, state, origins, widget, viewer.Anonymous, versionView, ownerView, manifest, doc.attribution, doc.publicShare, artifactChannel, a.VersionSeq)
 	if rd.cfg.RelayEnabled && !widget && !versionView && !viewer.Anonymous && doc.headMeta == "" {
 		out = injectRelay(out, rd.cfg.AppOrigin, a.ID, allowed)
 	}
@@ -820,6 +833,13 @@ func (rd *Renderer) originPolicyFor(r *http.Request, a *store.Artifact) (originP
 	}
 	return policy, nil
 }
+
+// unrestrictedNetworkSources stand in for the allowlist when the owner has
+// switched it off (Exh-rxbp). Scheme sources rather than '*': '*' does not
+// match ws:/wss: in every engine still in use, and naming the four network
+// schemes says exactly what is permitted — any host over the network, and
+// still nothing the local, no-egress bucket does not already allow.
+var unrestrictedNetworkSources = []string{"http:", "https:", "ws:", "wss:"}
 
 // buildCSP generates a per-artifact Content-Security-Policy header value
 // from the artifact's network allowlist. appOrigin is who may embed this page
@@ -2727,15 +2747,21 @@ const widgetHealthScript = `<script>
 // to fix. It sits beside state because it is the same kind of thing: per-render
 // data the shim must hold before the artifact's first line runs, not a mode
 // flag.
+//
+// ownerView says the viewer authorized this render and is the artifact's owner —
+// the one principal who has Modify (Exh-64uv). A grant recipient is
+// authenticated but is not, so their render carries the picker without the
+// capture branch; injectPreamble assumes it, because its callers are tests and
+// the preview paths that predate sharing.
 func injectPreamble(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView bool, assetManifest map[string]string, versionSeq ...int) string {
-	return injectPreambleWithHostMode(body, artifactID, appOrigin, state, origins, widget, anonymous, versionView, assetManifest, false, false, "", versionSeq...)
+	return injectPreambleWithHostMode(body, artifactID, appOrigin, state, origins, widget, anonymous, versionView, true, assetManifest, false, false, "", versionSeq...)
 }
 
 // injectPreambleWithHostMode explicitly distinguishes an attributed public share
 // from an app-hosted frame. Public shares inline the owner's saved state but
 // have no authenticated viewer/host to persist through or answer capabilities.
 // Native unsupported APIs reject under browser policy; no host reply is awaited.
-func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView bool, assetManifest map[string]string, noHost, publicShare bool, artifactChannel string, versionSeq ...int) string {
+func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView, ownerView bool, assetManifest map[string]string, noHost, publicShare bool, artifactChannel string, versionSeq ...int) string {
 	bridges := bridgeScript
 	if !noHost && !publicShare && !widget && !anonymous {
 		channel, _ := json.Marshal(artifactChannel)
@@ -2800,7 +2826,15 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 		// The snippet element-picker (Exh-edjk) rides along with the shim: inert
 		// until the app-origin host activates it, so it costs nothing for plain
 		// renders and share views.
-		shim += "\n" + snippetScript(appOrigin)
+		//
+		// Its modify-mark branch (Exh-64uv) goes only where Modify can exist:
+		// the owner's own live preview of an artifact in this app. A public
+		// share viewed in a frame, a grant recipient's render (authenticated,
+		// but no Modify), an anonymous visitor, a widget and a version view all
+		// have no Modify UI and no head sequence to mark against, so they carry
+		// the picker without the capture branch.
+		capture := !noHost && !publicShare && !widget && !anonymous && !versionView && ownerView
+		shim += "\n" + snippetScript(appOrigin, capture, version)
 	}
 
 	// The out-of-line asset manifest (av-20fk), last in the preamble so it

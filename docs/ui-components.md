@@ -100,7 +100,6 @@ and floating-header interactions and disconnect/reconnect.
 [Editor](screenshots/Exh-arf2/editor-desktop.png) ·
 [Accounts](screenshots/Exh-arf2/admin-desktop.png) ·
 [Add artifact](screenshots/Exh-arf2/new-desktop.png) ·
-[Agent](screenshots/Exh-arf2/agent-desktop.png) ·
 [Not found](screenshots/Exh-arf2/notfound-desktop.png) ·
 [Viewer](screenshots/Exh-arf2/viewer-desktop.png) ·
 [Sign in](screenshots/Exh-arf2/login-desktop.png)
@@ -245,7 +244,15 @@ Network & permissions uses the editor's14px group headings and shared field
 captions. Local Add/Allow actions remain secondary to page Save. The origin
 field has a persistent caption and a short example; the server-rendered origin
 partial explains an empty allowlist and replaces that note as draft rows change.
-On phones, an origin occupies its own line above the decision actions. Wrapped
+On phones, an origin occupies its own line above the decision actions.
+The Network access select (Exh-rxbp) leads the sites column. Choosing Any site
+opens `#network-unrestricted-modal`, a shared `modal` consumer with Cancel as
+initial focus; the select keeps its value until Allow any site is pressed, and
+narrowing back to Only allowed sites asks nothing. Like the feature selects, the
+answer is a working copy sent with Save, and only when touched. While Any site
+is selected, `#origin-decisions` (the site lists and the add field) is hidden
+and a warning note shows; the lists return unchanged when approval is turned
+back on. Wrapped
 security summaries keep the disclosure chevron aligned with the first line.
 
 `checkModalVisuals` compares rendered dialogs with the matching shared shell
@@ -607,20 +614,24 @@ Heading, body, checkbox and footer styling use shared defaults.
 [Long content at 390×400](screenshots/Exh-9xfp/short-content/390.png) ·
 [Expanded explanation and Done at 390×400](screenshots/Exh-9xfp/short-actions/390.png)
 
-The BYOK API-key dialog uses `modal`, initially focuses the secret field, and
-forgets its editable secret on close. Saving/deleting uses `run` and a native fieldset to lock the working copy
-until the request and key-status refresh settle; server errors retain the form. Platform mode renders no
-key dialog and never starts key operations. The native module binds the key
-controls; compatibility exports remain for other existing page integrations.
-`TestAgentKeyModalBrowser` exercises pending Escape and a server failure with
-an empty-field screenshot (no credentials).
-
-Key explanatory paragraphs use shared body typography. The current-key summary
-keeps its bordered metadata box so an existing masked credential is distinct
-from editable fields. Read-only fields use the shared state styling.
-
-[API key desktop](screenshots/Exh-uxyy/1280.png) ·
-[API key phone](screenshots/Exh-uxyy/390.png)
+Agent setup (Exh-mwgn) is a page form rather than a dialog. The registered
+`agent-settings` controller lives on the Settings page's `#agent` section: it
+loads `GET /api/agent/key`, saves with `PUT`, removes with `DELETE`, and reports
+every outcome in one `role="status"` line. That line is rendered empty rather
+than hidden or inserted with its text, so the live region exists when a save
+lands in it; empty is a class (`.is-empty`) that removes its box, not its
+element. The masked key is a read-only stand-in; changing provider clears it
+rather than reusing a secret entered for another provider, and a Replace key
+button beside the field clears it without a keyboard — the only way to replace a
+key on a phone, where a read-only input opens none. Fields are ordinary
+`.field`s (16px on touch, 44px targets); `#agent` carries a `scroll-margin-top`
+so the app bar's sticky height does not hide the heading every `/settings#agent`
+link lands on. The section loads no script of its own: `profile.js` imports
+`controllers.js`, which registers the controller. Platform mode renders no
+section at all. `TestAgentSettingsBrowser` covers load, an in-place refusal,
+save, replacing a key, a server error and removal at both widths;
+`agent-settings-controller.test.mjs` covers the feature logic in the miniature
+DOM.
 
 Gallery filters compose `filter-sheet` (trigger-to-instance routing) with
 `modal` on the stable sheet. Only options swap; bottom-sheet sizing and safe
@@ -676,7 +687,8 @@ The browser measures that the three labels need more than the default 374px
 content area and fit the wide frame's 434px content area.
 [Actions at 390×240](screenshots/Exh-yrgf/short-actions/390.png)
 
-Runtime network prompts are one imported ES module used by detail and agent.
+Runtime network prompts are one imported ES module, installed by the artifact
+page — the one surface that embeds a render document (Exh-xj41).
 `modal:closed` advances exactly one queued report, so a late block reply cannot
 consume the next origin. Allow clears the old queue and refreshes capabilities
 before reloading the current frame. Reports retain their artifact and frame
@@ -757,7 +769,7 @@ and the successful continuation through direct-open.
 [Location desktop](screenshots/Exh-7hh4/1280.png) ·
 [Location phone](screenshots/Exh-7hh4/390.png)
 
-Direct-open uses the shared handle for both viewer and agent. The feature
+Direct-open uses the shared handle on the artifact page. The feature
 retains viewer/artifact-scoped preferences, synchronous blank-tab claiming,
 opener severance, blocked-popup retry, approval callbacks and exactly-once
 promise settlement. Cancellation/disconnection closes unused placeholders. Its
@@ -877,10 +889,16 @@ unique `ID`, visible `Label`, accessible `CopyLabel` (for example, "Copy URL"),
 and literal `Value`. Set `HideLabel` when adjacent context already names the field;
 the label remains available to assistive technology. Include shared components CSS
 and `componentScripts`.
-The read-only single-line field keeps long values horizontally scrollable and
-places a Phosphor copy icon inside its right edge. Its `copy-field` controller
-copies the current input value, announces success with a temporary check icon,
-and selects the text with manual-copy guidance if clipboard access fails.
+The read-only single-line field is a textarea with wrapping off, so touch,
+trackpad and keyboard scrolling reveal the whole value. Its text viewport ends
+before the copy action, so the icon never covers the value. It places a
+Phosphor copy icon inside the field's right edge, copies the current value,
+confirms success with a temporary check icon, and selects the text with
+manual-copy guidance if clipboard access fails.
+The status line is reserved: it keeps its height while empty, so showing a
+failure never moves the content below the field. Success shows no text because
+the check icon already says it; the line stays a live region, so screen readers
+still announce it. Keep failure messages short enough for a phone-width field.
 Each instance owns its feedback and cleans up on removal; htmx-inserted fields
 connect automatically. Connected agents uses it for MCP endpoint, Claude Code,
 and the newly issued token. Sharing uses it for the artifact link, public view

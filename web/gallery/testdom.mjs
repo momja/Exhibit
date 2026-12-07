@@ -63,9 +63,18 @@ function makeElement(id, onFocus = () => {}) {
     setAttribute() {},
     removeAttribute() {},
     getAttribute() { return null; },
-    appendChild(child) { el.children.push(child); return child; },
-    replaceChildren(...children) { el.children = children; },
-    remove() {},
+    // Children remember their parent and remove themselves from it, because a
+    // module that clears its own markup (`transcript.clear()`) is only testable
+    // if the node actually leaves the tree it was appended to.
+    appendChild(child) { child.parent = el; el.children.push(child); return child; },
+    replaceChildren(...children) { el.children = children.map((child) => { child.parent = el; return child; }); },
+    remove() {
+      const parent = el.parent;
+      if (!parent) return;
+      const at = parent.children.indexOf(el);
+      if (at >= 0) parent.children.splice(at, 1);
+      el.parent = null;
+    },
     querySelector() { return null; },
     querySelectorAll() { return []; },
     closest() { return null; },
@@ -94,7 +103,7 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
   };
   for (const [id, props] of Object.entries(initial)) Object.assign(byId(id), props);
 
-  const frame = makeElement("artifact-frame", onFocus);
+  const frame = byId("live-artifact-frame");
   // The frame's window is the identity every bridge in detail.js checks
   // (`e.source === frame.contentWindow`), since a sandboxed frame's origin is
   // the string "null" and proves nothing.

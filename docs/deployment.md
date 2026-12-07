@@ -59,7 +59,7 @@ Env vars, all optional except `AUTH_TOKEN`.
 | `MAX_REQUEST_BODY_BYTES` | `33554432` (32 MiB) | The global request-body ceiling, in bytes. OAuth POST endpoints additionally cap bodies at 64 KiB before parsing. A bigger one is refused `413` before it is read. The default fits a snapshot that vendored a wasm runtime, exported and pasted back, with room to spare. A write peaks at about ten times its size in memory, so lower it on a small machine. Anything but a positive number is a **startup failure**; there is no value that turns the limit off |
 | `LOG_LEVEL` / `DEBUG` | `info` | `debug`/`info`/`warn`/`error`; `DEBUG=1` forces debug |
 | `PI_BIN` | `pi` | Path to the AI agent executable. The Docker image ships pinned Pi Bolt under `pi` and `pi-bolt`; source installs may set an absolute path or `pi-bolt` |
-| `AGENT_THINKING_LEVEL` | `medium` | Thinking baseline: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Hosted/platform sessions use only this setting. BYOK owners may override it on the API-key page. Invalid values fail startup; Pi adjusts valid levels to the model's capabilities |
+| `AGENT_THINKING_LEVEL` | `medium` | Thinking baseline: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Hosted/platform sessions use only this setting. BYOK owners may override it in Settings → Agent. Invalid values fail startup; Pi adjusts valid levels to the model's capabilities |
 | `EXHIBIT_SECRET` | auto | Encrypts stored agent API keys and derives the OAuth client-ID signing key; auto-generated if unset |
 | `AGENT_API_KEY` | *(unset)* | The instance's **own** provider key for the AI agent. Unset = bring-your-own-key, the default and what every existing instance does. Set = platform mode; read [§4.1](#41-letting-the-instance-supply-the-agent-key-platform-mode) before you set it |
 | `AGENT_PROVIDER` | *(unset)* | Which provider `AGENT_API_KEY` belongs to — `anthropic`, `openai`, `google`, `openrouter`, `opencode-go`. **Required** when the key is set; missing or unrecognized is a startup failure, not a surprise at the first session |
@@ -811,7 +811,7 @@ token and consent POSTs also enforce a 64 KiB body cap (`413` on overrun), even
 when the global upload limit is higher. The 5-minute timeout is what a 32 MiB
 upload needs on a slow (~1 Mbit/s) uplink. Responses have
 no time limit, because the AI agent streams its replies over a connection that
-stays open as long as the chat page does.
+stays open as long as the artifact page's conversation does.
 
 ### 5.1 One port, two hostnames
 
@@ -924,21 +924,11 @@ database, so you would have two libraries that never converge, and each would
 serve half your requests. Keep `fly scale count 1` and do not add a second
 volume.
 
-`fly.toml` stops the machine when it goes idle (`auto_stop_machines = "stop"`,
-`min_machines_running = 0`) and lets the proxy start it again on the next
-request. Both settings are the switch: `min_machines_running` is a floor on
-running machines in the primary region, so leaving it at 1 on a single-machine
-app makes that machine the floor and nothing ever stops.
-
-What you trade away is the first request after an idle period, which waits for
-a boot. On a library that publishes shares that request is often somebody
-else's, arriving on a link with no account behind it. Set
-`auto_stop_machines = "off"` if you would rather pay for the idle time than
-hand anyone a cold start.
-
-An idle stop is a real shutdown, so it takes any in-flight agent turn with it:
-sessions live in memory, and a transcript is only written when a turn settles.
-av-rcwx covers draining on signal and persisting mid-turn.
+`fly.toml` keeps the machine running while idle (`auto_stop_machines = "off"`).
+This avoids cold starts for shared links and keeps in-memory agent sessions
+available between requests. The machine still incurs compute charges while
+idle. With `auto_start_machines = true`, Fly Proxy can start a stopped machine
+when a request arrives.
 
 #### Backups
 

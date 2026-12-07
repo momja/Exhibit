@@ -215,9 +215,10 @@ func TestTheCardOffersToViewTheVersionItWouldRollBackTo(t *testing.T) {
 
 	frag := getPage(t, r, "/partials/agent-transcript?artifact="+id+"&session=sess-1")
 
-	view := `hx-get="/partials/version-viewer?artifact=` + id + `&amp;seq=1" hx-target="#pane-preview" hx-swap="innerHTML"`
+	view := `hx-get="/partials/version-viewer?artifact=` + id + `&amp;seq=1" hx-target="#modify-version-viewer-slot" hx-swap="innerHTML"`
 	assert.Contains(t, frag, view)
-	assert.Contains(t, frag, `onclick="showPane('preview')"`, "on a phone the preview is another screen")
+	assert.Contains(t, frag, `data-history-preview="1"`, "the page opens its own modal for the swap")
+	assert.NotContains(t, frag, "onclick=", "a fragment carries data and htmx, never a page's function")
 	assert.Contains(t, frag, "Preview v1")
 
 	// It is offered before the decision it informs, and it is not a way to make

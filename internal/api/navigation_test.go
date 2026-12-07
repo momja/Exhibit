@@ -209,10 +209,10 @@ func TestConnectedPrivateRenderRequiresTrustedFrameAndPublicShareIsExplicit(t *t
 	require.Equal(t, http.StatusOK, page.Code, page.Body.String())
 	assert.Contains(t, page.Header().Get("Content-Security-Policy"), "/a/"+id)
 	assert.Contains(t, page.Body.String(), `id="direct-open-toolbar" disabled`)
-	preview := doJSON(t, ro, http.MethodGet, "/agent?artifact="+id, nil)
-	require.Equal(t, http.StatusOK, preview.Code, preview.Body.String())
-	assert.Contains(t, preview.Body.String(), "data-relay-src=")
-	assert.Contains(t, preview.Body.String(), `data-relay-host-target="framePolicy"`)
+	// A connected artifact's frame is served only under the page's own frame
+	// policy (asserted above), and the agent-preview pane that used to assert the
+	// same thing from a second surface went with the workspace page (Exh-xj41).
+	assert.Contains(t, page.Body.String(), `id="capability-warning-headline">This feature is unavailable in the connected preview.`)
 	_, err = service.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: c.ID})
 	require.NoError(t, err)
 	w := doJSON(t, ro, http.MethodPost, "/api/shares", map[string]string{"artifact_id": id})

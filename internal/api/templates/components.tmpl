@@ -73,9 +73,17 @@
   {{/* Opens the share modal (av-esa1). .Share gates it on the same value that
        decides whether the modal is rendered at all, so the control and its
        target cannot disagree about who is an owner. */}}
-  {{if not .ReadOnly}}<a class="pip-btn pip-edit" href="/artifacts/{{.ID}}/edit" aria-label="Edit artifact" title="Edit artifact"><i class="ph ph-pencil-simple" aria-hidden="true"></i></a>{{end}}
+  {{/* Modify (Exh-64uv) replaces the pencil shortcut wherever the instance can
+       run an agent for this owner: the bar's primary action is now changing the
+       artifact by talking to Exhibit, and the source editor moved into the menu
+       beside it as "Edit source". A recipient and an instance with no agent keep
+       the pencil, because neither has a conversation to open. */}}
+  {{if .Modify}}<button type="button" class="pip-btn pip-modify" id="modify-enter" data-modify-enter aria-label="Modify" title="Modify"><i class="ph ph-paint-brush-household" aria-hidden="true"></i></button>{{else if not .ReadOnly}}<a class="pip-btn pip-edit" href="/artifacts/{{.ID}}/edit" aria-label="Edit artifact" title="Edit artifact"><i class="ph ph-pencil-simple" aria-hidden="true"></i></a>{{end}}
   {{if .CanShare}}<button type="button" class="pip-btn" id="share-open" aria-label="Share" title="Share"><i class="ph ph-share-network" aria-hidden="true"></i></button>{{end}}
   <button type="button" class="pip-btn" id="pip-more" data-artifact-export-target="menu" aria-label="More actions" title="More" aria-expanded="false" aria-controls="pip-menu"><i class="ph ph-dots-three-vertical" aria-hidden="true"></i></button>
+  {{/* The pill takes the bar's place while Modify is open: same box, same
+       measurement, no re-layout of the artifact under the person's hands. */}}
+  {{if .Modify}}{{template "modifyPill"}}{{end}}
 </div>
 {{/* The info card: facts about the artifact, opened from the posture button. The
      receipt stays for everyone, and the link to change it does not. What this
@@ -114,8 +122,17 @@
        writes on, so what the page offers and what the page may send cannot
        drift apart. */}}
   {{if not .ReadOnly}}
-  <a href="/artifacts/{{.ID}}/edit"><i class="ph ph-pencil-simple" aria-hidden="true"></i> Edit</a>
-  <a href="/agent?artifact={{.ID}}"><i class="ph ph-robot" aria-hidden="true"></i> Edit with agent</a>
+  {{/* Two entries, two jobs (design §4): Modify is the conversation, and the
+       source editor stays reachable for the cases a conversation cannot reach
+       — a broken artifact, or a change the agent should not make. The Modify
+       anchor carries a real URL so opening it in a new tab works, and the page
+       script takes over the same-tab activation. */}}
+  {{if .Modify}}<a href="/artifacts/{{.ID}}?modify=1" data-modify-enter><i class="ph ph-paint-brush-household" aria-hidden="true"></i> Modify</a>{{end}}
+  <a href="/artifacts/{{.ID}}/edit"><i class="ph ph-pencil-simple" aria-hidden="true"></i> Edit source</a>
+  {{/* The portable copy (av-vnkt): one file with every stored payload folded
+       back in, depending on no origin and no running instance. A plain link,
+       because the response is an attachment — no JS, and it works from the
+       page a visitor is already on. */}}
   <a href="/api/artifacts/{{.ID}}/export" download title="Downloads this artifact and its assets, without saved data or connected accounts. AI features are turned off in downloaded copies." data-artifact-export-target="download"><i class="ph ph-download-simple" aria-hidden="true"></i> <span>Download HTML<small class="action-menu-help">Includes assets. No saved data, account access or AI.</small></span></a>
   <button type="button" hidden data-artifact-export-target="open" data-action="artifact-export#open" aria-haspopup="dialog"><i class="ph ph-share-network" aria-hidden="true"></i> <span>Save or share HTML<small class="action-menu-help">Includes assets. No saved data, account access or AI.</small></span></button>
   {{if .SourceURL}}<button type="button" onclick="refetchSource()"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i> Update from source</button>{{end}}
@@ -145,8 +162,8 @@
 {{define "copyFieldContent"}}
   <label class="copy-field-label{{if .HideLabel}} sr-only{{end}}" for="{{.ID}}">{{.Label}}</label>
   <div class="copy-field-box">
-    <input class="field copy-field-input" id="{{.ID}}" value="{{.Value}}" readonly autocomplete="off" spellcheck="false" data-copy-field-target="input" aria-describedby="{{.ID}}-status">
+    <textarea class="field copy-field-input" id="{{.ID}}" rows="1" wrap="off" readonly autocomplete="off" spellcheck="false" data-copy-field-target="input" aria-describedby="{{.ID}}-status">{{.Value}}</textarea>
     <button id="{{.ID}}-copy" class="copy-field-action" type="button" aria-label="{{.CopyLabel}}" title="{{.CopyLabel}}" data-action="copy-field#copy" data-copy-field-target="button"><i class="ph ph-copy" aria-hidden="true" data-copy-field-target="icon"></i></button>
   </div>
-  <p class="copy-field-status" id="{{.ID}}-status" role="status" data-copy-field-target="status"></p>
+  <p class="copy-field-status" id="{{.ID}}-status"><span class="sr-only" role="status" aria-live="polite" data-copy-field-target="status"></span></p>
 {{end}}

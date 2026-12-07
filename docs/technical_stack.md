@@ -446,8 +446,9 @@ multiple instances, keyboard/focus, actual htmx swaps, and disconnect/reconnect;
 `TestGalleryActionMenuDuplicationBrowser` covers the feature event and modal
 focus boundary. The shared modal migration suites cover tags, sharing, keys,
 filters, entitlements, editor leave, runtime permissions and direct-open, including
-native nesting and reconnect. `network-prompt.js` is now imported by the detail
-and agent ES modules rather than loaded as a classic global. CI requires these
+native nesting and reconnect. `network-prompt.js` is imported by the artifact
+page's ES module rather than loaded as a classic global (the conversation it was
+also shared with now lives on that page, Exh-xj41). CI requires these
 browser suites to execute. Set `CHROMIUM_TEST_BINARY` if the helper cannot find a locally
 installed browser. The existing Node suites continue covering feature logic.
 
@@ -504,11 +505,10 @@ it won over a hand-rolled fetch-and-swap helper. The rules it must follow:
   content, the v4 defaults stand. Page JS listens for `htmx:after:swap`
   (the v4 event name).
 
-Shipped consumers: the agent surface's preview pane, re-rendered after every
-agent save (`architecture.md` §3.7, `docs/agent.md`); the artifact edit
-page's widget panel, which swaps `/partials/card-widget` after a save so the
-tile refreshes without a reload that would drop the CodeMirror buffer beside it
-(`docs/widgets.md`); and the detail page's posture mark and receipt, which
+Shipped consumers: the artifact edit page's widget panel, which swaps
+`/partials/card-widget` after a save so the tile refreshes without a reload that
+would drop the CodeMirror buffer beside it (`docs/widgets.md`); and the detail
+page's posture mark and receipt, which
 swap `/partials/capability-cluster` when the runtime network prompt fires
 `exhibit:capabilities-changed` after an origin approval (av-mf1x) — the frame
 reloads transparently under the widened CSP, and the controls follow without
@@ -521,8 +521,9 @@ routes (`architecture.md` §3.5). The gallery's `gallery-widgets.js` module unlo
 widget documents beyond a 400px viewport buffer and remounts their existing
 server-created iframe nodes on return (av-1a9m). Reloads go through an
 owner-scoped app-origin redirect to obtain a fresh render token; initial loads
-keep their direct render URL. The edit and agent previews keep their own
-lifecycles. Gallery duplication dispatches the scoped,
+keep their direct render URL. The artifact page's own frame keeps its own
+lifecycle: it is refreshed through the Modify preview adapter, never swapped
+(Exh-64uv). Gallery duplication dispatches the scoped,
 bubbling `exhibit:artifacts-changed` event; the gallery controller retains its
 query and resets paging before firing the form's existing htmx search trigger.
 The modal and card markup remain server templates (`artifact-duplication.md`).
@@ -670,12 +671,33 @@ sign-in form, user menu, and account/security panels.
 
 **Anything that rotates is a path, not a glyph (av-c7hu).** Browsers snap a
 glyph's baseline to whole device pixels, so a spinning webfont icon turns about
-a point a fraction of a pixel off its own center and wobbles; on the agent
-page's spinner the ring sat 0.13-0.21px above its pivot. That spinner is
-therefore Phosphor's `circle-notch` path inlined as an SVG (`spinnerIcon` in
-`web/gallery/agent.js`), centered in its viewBox at any pixel ratio. A static
-icon is unaffected and stays a glyph. The details caret in `components.css`
-dodges the same offset by swapping two glyphs instead of rotating one.
+a point a fraction of a pixel off its own center and wobbles; the agent
+workspace's ring sat 0.13-0.21px above its pivot. A rotating indicator is
+therefore an inlined SVG path, centered in its viewBox at any pixel ratio. A
+static icon is unaffected and stays a glyph. The details caret in
+`components.css` dodges the same offset by swapping two glyphs instead of
+rotating one.
+
+**The agent's working indicator boils (Exh-s8yu).** Nothing rotates there:
+while a run is sending or working, Modify's brush (paint-brush-household) is
+redrawn three slightly different ways and cycled at 8 fps, the hand-drawn line
+boil. It is the icon beside the conversation's status and in the **Working…**
+notice in Use. Otherwise (idle, waiting on an answer, or an outcome in the
+notice) the same places show the ordinary Phosphor glyph, so the hand-drawn
+brush only ever means "working". The frames are baked
+by the icon build (`web/icons/boil.mjs`) from the pinned `@phosphor-icons/core`
+drawing with seeded noise, so every build writes the same bytes, into
+`phosphor/paint-brush-household-boil.svg`: the three frames side by side as a
+filmstrip, one 256-unit cell apart, behind a viewBox that shows one cell.
+`modify.tmpl` inlines it with `{{inlineSVG …}}`, so no script holds path data
+and the icon takes `currentColor`. `modify-shell.css` slides the strip a whole
+cell at a time with one `steps(3)` animation, and swaps it with the glyph,
+both keyed on `#modify-mode[data-run]`.
+One animation is what makes "exactly one frame shows" hold at every instant;
+three per-frame visibility animations leave a gap at each hand-off that WebKit
+renders as a blank frame. This is the only boiling icon; a new one is another
+`bakeBoil` call in `web/icons/build.mjs`, never frames drawn in the browser or
+shipped as raster.
 
 ## 10. Auth
 
