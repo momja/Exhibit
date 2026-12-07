@@ -1,6 +1,6 @@
 ---
 id: mct-fj8r
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-07T02:03:29Z
