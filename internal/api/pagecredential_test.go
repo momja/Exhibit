@@ -133,6 +133,7 @@ var appOriginGETRoutePaths = []pageRoute{
 	{route: "/api/connections", path: "/api/connections"},
 	{route: "/api/connections/oauth/github/callback", path: "/api/connections/oauth/github/callback"},
 	{route: "/api/artifacts/{artifactID}/assets", path: "/api/artifacts/{id}/assets"},
+	{route: "/api/artifacts/{artifactID}/actions", path: "/api/artifacts/{id}/actions"},
 	{route: "/api/artifacts/{artifactID}/assets/export", path: "/api/artifacts/{id}/assets/export"},
 	{route: "/api/artifacts/{artifactID}/export", path: "/api/artifacts/{id}/export"},
 	{route: "/api/artifacts/{artifactID}/origins", path: "/api/artifacts/{id}/origins"},

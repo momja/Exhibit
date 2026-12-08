@@ -216,6 +216,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/connections", scopedByHandler: true, coveredBy: "connections_test.go", why: "connection owner is the resolved session viewer and cannot be chosen in a query; covered by TestConnectionSurfacesFollowTheSessionViewer"},
 	{route: "/api/connections/oauth/github/callback", scopedByHandler: true, coveredBy: "connections_test.go", why: "callback resolves the live session and verifies one-shot state bound to browser flow; covered by TestConnectionOAuthCallbackRejectsForgedNavigation"},
 	{route: "/api/artifacts/{artifactID}/assets", why: "API group, covered by owner_scope_test.go"},
+	{route: "/api/artifacts/{artifactID}/actions", why: "API group, covered by owner_scope_test.go and actions_test.go"},
 	{route: "/api/artifacts/{artifactID}/assets/export", why: "Owner-scoped asset archive, covered by assets_export_test.go and sharegrant_page_test.go"},
 	{route: "/api/artifacts/{artifactID}/export", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/origins", why: "API group, covered by owner_scope_test.go"},

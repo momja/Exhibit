@@ -127,6 +127,8 @@ func TestArtifactRoutes404ForAnotherOwner(t *testing.T) {
 		{"GET transcript", "GET", "/api/artifacts/%s/transcripts/some-session", nil},
 		{"GET versions", "GET", "/api/artifacts/%s/versions", nil},
 		{"POST restore version", "POST", "/api/artifacts/%s/versions/1/restore", nil},
+		{"GET actions", "GET", "/api/artifacts/%s/actions", nil},
+		{"POST action", "POST", "/api/artifacts/%s/actions", []byte(`{"name":"add_run","args":{"minutes":20}}`)},
 	}
 
 	for _, tc := range cases {
