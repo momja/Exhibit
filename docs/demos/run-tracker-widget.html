@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; --text: #1f2a1c; --muted: #5a6453; --accent: #1f2a1c; --track: #e0d6bd; }
+  @media (prefers-color-scheme: dark) { :root { --text: #efe8d6; --muted: #a09b8d; --accent: #efe8d6; --track: #2c3258; } }
+  body { display: flex; flex-direction: column; justify-content: center; padding: 14px 18px; box-sizing: border-box; color: var(--text); }
+  .label { color: var(--muted); font-size: 13px; }
+  .big { font-size: 34px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; border-radius: 99px; background: var(--track); overflow: hidden; margin-top: 10px; }
+  .bar span { display: block; height: 100%; background: var(--accent); }
+</style>
+</head>
+<body>
+<div class="label" id="label">This week</div>
+<div class="big" id="total">0 min</div>
+<div class="bar"><span id="fill" style="width:0%"></span></div>
+<script>
+function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function weekStart(text) { var d = new Date(text + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymd(d); }
+var runs = [];
+try { runs = JSON.parse(localStorage.getItem('runs') || '[]'); } catch (e) {}
+var goal = Number(localStorage.getItem('weekly_goal')) || 150;
+var start = weekStart(ymd(new Date()));
+var total = runs.filter(function (r) { return weekStart(r.date) === start; }).reduce(function (s, r) { return s + r.minutes; }, 0);
+if (runs.length === 0) {
+  document.getElementById('total').textContent = 'No runs yet';
+} else {
+  document.getElementById('total').textContent = total + ' min';
+  document.getElementById('label').textContent = 'This week · goal ' + goal + ' min';
+}
+document.getElementById('fill').style.width = Math.min(100, Math.round(total / goal * 100)) + '%';
+</script>
+</body>
+</html>

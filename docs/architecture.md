@@ -88,6 +88,12 @@ The only way data changes. Full route reference: `api.md`.
   idempotent. The only route
   family a grantee may write (av-v991): handlers resolve one principal, the viewer,
   and the store's `…AsViewer` methods decide whose rows that means.
+- `GET/POST /api/artifacts/:id/actions` (Exh-vgx4): list the actions the
+  artifact's own code defines, or run one (`{name, args}`). The run loads the
+  artifact top-level in the headless browser with the caller's state inlined and
+  writes back only the keys its handler changed, through the state store. The
+  artifact's refusal is a 422 with its message; no browser is 503.
+  Agents change saved data only this way. [artifact-actions.md](artifact-actions.md).
 - `GET …/export`: the artifact as one self-contained file, assets folded back in as
   `data:` URIs (av-vnkt). The file is the canonical artifact; the URL form is
   internal and is materialized wherever the artifact leaves the service. One failed
@@ -215,6 +221,10 @@ it safe behind the no-auth share path (§7).
     `--exhibit-bar` from the host's `{__avBarHeight}` (checked origin, source and
     range). No authority: a forged message only resizes Exhibit's own bar and
     band. Framed, host-present, non-widget renders; [artifact-bar.md](artifact-bar.md) §4.
+  - **Actions runtime** (Exh-vgx4): `window.exhibit.actions` (`define`,
+    `call`, `list`) and a non-configurable runner hook, in every render and
+    export. One JSON Schema subset validator checks a button's call and an
+    agent's alike. [artifact-actions.md](artifact-actions.md).
   - **`data:` fetch shim** (agaf-02xs): answers `fetch(data:…)` in-frame, because
     WebKit refuses large `data:` fetches from an opaque origin. Must install before
     any artifact script.
@@ -783,7 +793,8 @@ owner check — and a malformed segment is a 404 rather than something repaired.
 - **Headless browser**: optional Chromium over CDP (`CHROMIUM_CDP_URL`,
   `internal/chromium`), out of the main image and shared by server features,
   each in its own browser contexts. Share link previews are the first (av-rclm);
-  unset, they use the logo card.
+  unset, they use the logo card. Artifact actions are the second (Exh-vgx4):
+  unset, the action routes answer 503 and the artifacts' own buttons still work.
 - **MCP service** (Exh-uhvu, Exh-354p): `exhibit-mcp` is a separate process from
   the same image, enabled by Compose profile `mcp`. It holds no database or
   secrets of its own. Each request verifies the caller's bearer through the
@@ -807,7 +818,7 @@ Full flow: `agent.md`.
 - **Single write path**: built-in tools disabled; one extension
   (`internal/agent/ext/exhibit.ts`) whose tools (`create_artifact`,
   `write_artifact`, `edit_artifact`, `get_artifact`, `get_state`, `set_state`,
-  `delete_state`, `set_widget`, `edit_widget`, `get_widget`, `get_selection`) call
+  `delete_state`, `list_actions`, `call_action`, `set_widget`, `edit_widget`, `get_widget`, `get_selection`) call
   the HTTP API or read selected elements. `ask_user` uses Pi's interactive RPC
   channel for chat questions (`agent.md`). Output is scanned like any ingest,
   never auto-approved.
@@ -906,8 +917,8 @@ accepted cross-artifact prompt-injection risk: `security.md` §5 (Exh-17a5).
   grants remain listed for revocation and the empty panel disappears. The panel
   refreshes through `/partials/agent-grants` on `exhibit:agent-grants-changed`.
 - **One owner's own artifacts** (Exh-l2xj): `agentScopeAllows` admits library
-  search/create, artifact get/patch, widget read/write, saved-state reads and
-  asset metadata reads. Incoming shares and other owners' artifacts are 404.
+  search/create, artifact get/patch, widget read/write, saved-state reads,
+  artifact actions (Exh-vgx4) and asset metadata reads. Incoming shares and other owners' artifacts are 404.
   Saved-data writes and erasure are refused because they have no independently
   restorable versions. Account/admin, pages, shares/grants, origins, history/
   restore, deletion, tags/collections and import/export stay outside the route

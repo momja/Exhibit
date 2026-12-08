@@ -115,14 +115,20 @@ function limitFrom413(text: string): number {
 	}
 }
 
-async function api(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<any> {
-	const payload = body === undefined ? undefined : JSON.stringify(body);
+/** Refuses a request body over the instance's limit before anything is sent. */
+function checkBodySize(method: string, path: string, payload: string | undefined): number {
 	// Bytes on the wire, which is what the limit counts. The string's length
 	// is in UTF-16 units and would undercount anything outside ASCII.
 	const size = payload === undefined ? 0 : Buffer.byteLength(payload, "utf8");
 	if (MAX_BODY_BYTES > 0 && size > MAX_BODY_BYTES) {
 		throw tooLargeError(method, path, size, MAX_BODY_BYTES);
 	}
+	return size;
+}
+
+async function api(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<any> {
+	const payload = body === undefined ? undefined : JSON.stringify(body);
+	const size = checkBodySize(method, path, payload);
 	let resp: Response;
 	try {
 		resp = await fetch(API + path, {
@@ -580,6 +586,104 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
+	/**
+	 * The actions this session's artifact defines (Exh-vgx4), or null when
+	 * this instance cannot run them (no headless browser). Agents change the
+	 * data of an artifact that defines actions only through them: the tool's
+	 * own code decides what a change means, and a raw key write bypasses it.
+	 */
+	async function definedActions(target: string): Promise<any[] | null> {
+		try {
+			const r = await api("GET", "/api/artifacts/" + encodeURIComponent(target) + "/actions");
+			return Array.isArray(r?.actions) ? r.actions : [];
+		} catch (error: any) {
+			if (error?.status === 503) return null;
+			throw error;
+		}
+	}
+
+	async function refuseRawWriteIfActions(target: string) {
+		const actions = await definedActions(target);
+		if (actions && actions.length > 0) {
+			throw new Error(
+				"This artifact defines actions (" + actions.map((a: any) => a.name).join(", ") + "), so its saved data " +
+					"changes only through them: the tool's own code decides what a change means. Use list_actions and " +
+					"call_action instead. If no action fits, add one to the artifact's source first.",
+			);
+		}
+	}
+
+	function formatActions(actions: any[]): string {
+		if (actions.length === 0) {
+			return "This artifact defines no actions. To make its data changeable through actions, define them in its " +
+				"source with exhibit.actions.define (see ACTIONS in your instructions).";
+		}
+		return "Actions this artifact defines (call them with call_action):\n\n" + actions.map((a: any) =>
+			`--- action: ${a.name} ---\ndescription: ${String(a.description ?? "").slice(0, 2000)}\nparams: ${JSON.stringify(a.params ?? {})}`,
+		).join("\n\n");
+	}
+
+	pi.registerTool({
+		name: "list_actions",
+		label: "List artifact actions",
+		description:
+			"List the actions this session's artifact defines: the changes its own code makes to its saved data, " +
+			"each with a description and a JSON Schema for its arguments. Call before changing the artifact's data.",
+		parameters: Type.Object({}),
+		async execute() {
+			const target = requireBoundArtifact();
+			const actions = await definedActions(target);
+			if (actions === null) {
+				return ok("This Exhibit instance cannot run artifact actions (it has no headless browser).", {
+					exhibit: "actions_listed", artifactId: target, actions: [],
+				});
+			}
+			return ok(formatActions(actions), {
+				exhibit: "actions_listed", artifactId: target, actions: actions.map((a: any) => a.name),
+			});
+		},
+	});
+
+	pi.registerTool({
+		name: "call_action",
+		label: "Call artifact action",
+		description:
+			"Run one of the artifact's actions, by name, with arguments matching the params schema list_actions " +
+			"returned. It runs the same code the tool's own buttons run, so the change is validated and saved exactly " +
+			"as if the person had made it in the tool. A refusal carries the tool's own message.",
+		parameters: Type.Object({
+			name: Type.String({ description: "An action name from list_actions" }),
+			args: Type.Optional(Type.Object({}, { additionalProperties: true, description: "The action's arguments, matching its params schema; omit when it takes none" })),
+		}),
+		async execute(_id, params) {
+			const target = requireBoundArtifact();
+			let r: any;
+			try {
+				r = await api("POST", "/api/artifacts/" + encodeURIComponent(target) + "/actions", {
+					name: params.name, args: params.args ?? {},
+				});
+			} catch (error: any) {
+				if (error?.status === 422 || error?.status === 503 || error?.status === 502) {
+					const message = error?.data?.error || "the action could not run";
+					throw new Error(`${params.name} was not applied: ${message}. Nothing was saved.`);
+				}
+				throw error;
+			}
+			const keys: string[] = Array.isArray(r?.changed_keys) ? r.changed_keys : [];
+			let text = `Ran ${params.name}. ` + (keys.length
+				? "Saved data keys changed: " + keys.map(k => JSON.stringify(k)).join(", ") + "."
+				: "It changed no saved data.");
+			const result = r?.result === undefined || r?.result === null ? "" : JSON.stringify(r.result);
+			if (result) text += "\nresult: " + result.slice(0, 4000);
+			return ok(text, {
+				exhibit: "state_changed",
+				artifactId: target,
+				action: "action",
+				key: params.name,
+			});
+		},
+	});
+
 	pi.registerTool({
 		name: "set_state",
 		label: "Set state key",
@@ -596,10 +700,11 @@ export default function (pi: ExtensionAPI) {
 		}),
 		async execute(_id, params) {
 			const target = requireBoundArtifact();
-			await api("PUT", "/api/artifacts/" + encodeURIComponent(target) + "/state", {
-				key: params.key,
-				value: params.value,
-			});
+			const path = "/api/artifacts/" + encodeURIComponent(target) + "/state";
+			const write = { key: params.key, value: params.value };
+			checkBodySize("PUT", path, JSON.stringify(write));
+			await refuseRawWriteIfActions(target);
+			await api("PUT", path, write);
 			return ok(`Set state key ${JSON.stringify(params.key)}.`, {
 				exhibit: "state_changed",
 				artifactId: target,
@@ -623,6 +728,7 @@ export default function (pi: ExtensionAPI) {
 		}),
 		async execute(_id, params) {
 			const target = requireBoundArtifact();
+			await refuseRawWriteIfActions(target);
 			// Presence, not truthiness: "" is a legitimate Web Storage key, and
 			// a falsy test would route a request to delete it into erase-all.
 			if (params.key !== undefined) {

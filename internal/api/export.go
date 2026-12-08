@@ -65,7 +65,7 @@ func (ro *Router) exportArtifact(w http.ResponseWriter, r *http.Request) {
 		doc = export.RelayNote(doc, scanner.FetchOrigins(body))
 	}
 	// Last, so the AI stand-in is the first script in the file (Exh-i902).
-	doc = export.DisableAI(doc)
+	doc = export.DisableAI(export.InstallActions(doc))
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+exportFilename(a.Title)+`"`)

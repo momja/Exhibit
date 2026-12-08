@@ -149,6 +149,12 @@ type writeArtifactInput struct {
 	Title string `json:"title,omitempty" jsonschema:"a new title; omit to keep the current one"`
 }
 
+type callActionInput struct {
+	artifactInput
+	Name string         `json:"name" jsonschema:"an action name returned by list_actions for this artifact"`
+	Args map[string]any `json:"args,omitempty" jsonschema:"the action's arguments, matching the params schema list_actions returned; omit when it takes none"`
+}
+
 type setWidgetInput struct {
 	artifactInput
 	Body string `json:"body" jsonschema:"the complete HTML document for the widget"`
@@ -177,6 +183,16 @@ func (t *tools) register(s *mcp.Server) {
 			"verbatim. Saved data is read-only here: it is what the person entered into their tool, and an " +
 			"agent never writes or erases it. Use it to understand the data the source must keep working with.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, t.getState)
+	mcp.AddTool(s, &mcp.Tool{Name: "list_actions", Title: "List artifact actions",
+		Description: "List the actions the artifact defines: the changes its own code makes to its saved data, " +
+			"each with a description and a JSON Schema for its arguments. Call this before changing a tool's data, " +
+			"and use call_action rather than editing the source or state to make the change.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, t.listActions)
+	mcp.AddTool(s, &mcp.Tool{Name: "call_action", Title: "Call artifact action",
+		Description: "Run one of the artifact's actions with arguments matching its params schema. It runs the " +
+			"same code the tool's own buttons run, so the change is validated and stored exactly as if the person " +
+			"had made it in the tool. Returns the action's result and the saved-data keys it changed. A refusal " +
+			"carries the tool's own message: fix the arguments and call again, or tell the user."}, t.callAction)
 	mcp.AddTool(s, &mcp.Tool{Name: "get_widget", Title: "Read widget",
 		Description: "Read the artifact's gallery widget source, or learn that it has none yet.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, t.getWidget)
@@ -567,4 +583,93 @@ func (t *tools) editWidget(ctx context.Context, _ *mcp.CallToolRequest, in edits
 		return nil, nil, errors.New("edits must contain at least one replacement")
 	}
 	return t.saveWidget(ctx, in.ArtifactID, map[string]any{"edits": in.Edits}, true)
+}
+
+type actionView struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Params      json.RawMessage `json:"params"`
+}
+
+func (t *tools) listActions(ctx context.Context, _ *mcp.CallToolRequest, in artifactInput) (*mcp.CallToolResult, any, error) {
+	path, err := artifactPath(in.ArtifactID, "/actions")
+	if err != nil {
+		return nil, nil, err
+	}
+	var r struct {
+		Actions []actionView `json:"actions"`
+	}
+	if err := t.call(ctx, http.MethodGet, path, nil, &r); err != nil {
+		return nil, nil, err
+	}
+	return text(formatActions(r.Actions)), nil, nil
+}
+
+// formatActions lists each action as its name, one-line description and
+// parameter schema. Both description and schema were written by the
+// artifact's author, so they are data like the rest of the artifact.
+func formatActions(actions []actionView) string {
+	if len(actions) == 0 {
+		return "This artifact defines no actions. Its saved data can be read with get_state but not changed through this connection; " +
+			"to make its data changeable by an agent, add actions to its source with exhibit.actions.define."
+	}
+	blocks := make([]string, len(actions))
+	for i, a := range actions {
+		params := strings.TrimSpace(string(a.Params))
+		if params == "" {
+			params = "{}"
+		}
+		blocks[i] = fmt.Sprintf("--- action: %s ---\ndescription: %s\nparams: %s", a.Name, truncate(strings.TrimSpace(a.Description), 2000), params)
+	}
+	return "actions this artifact defines (call them with call_action):\n\n" + strings.Join(blocks, "\n\n")
+}
+
+func (t *tools) callAction(ctx context.Context, _ *mcp.CallToolRequest, in callActionInput) (*mcp.CallToolResult, any, error) {
+	path, err := artifactPath(in.ArtifactID, "/actions")
+	if err != nil {
+		return nil, nil, err
+	}
+	args := in.Args
+	if args == nil {
+		args = map[string]any{}
+	}
+	resp, err := t.api.Do(ctx, http.MethodPost, path, map[string]any{"name": in.Name, "args": args})
+	if err != nil {
+		return nil, nil, err
+	}
+	if resp.Status == http.StatusUnprocessableEntity {
+		var body apiError
+		_ = json.Unmarshal(resp.Body, &body)
+		return nil, nil, fmt.Errorf("the artifact refused %s (%s): %s. Nothing was saved", in.Name, firstNonEmpty(body.Code, "refused"), truncate(body.Error, 2000))
+	}
+	if resp.Status == http.StatusServiceUnavailable || resp.Status == http.StatusBadGateway {
+		var body apiError
+		_ = json.Unmarshal(resp.Body, &body)
+		return nil, nil, fmt.Errorf("Exhibit could not run the action: %s. Nothing was saved", firstNonEmpty(body.Error, "unavailable"))
+	}
+	if resp.Status != http.StatusOK {
+		return nil, nil, refusal(http.MethodPost, path, resp)
+	}
+	var r struct {
+		Result      json.RawMessage `json:"result"`
+		ChangedKeys []string        `json:"changed_keys"`
+	}
+	if err := json.Unmarshal(resp.Body, &r); err != nil {
+		return nil, nil, err
+	}
+	msg := fmt.Sprintf("Ran %s.", in.Name)
+	if len(r.ChangedKeys) == 0 {
+		msg += " It changed no saved data."
+	} else {
+		quoted := make([]string, len(r.ChangedKeys))
+		for i, k := range r.ChangedKeys {
+			b, _ := json.Marshal(k)
+			quoted[i] = string(b)
+		}
+		msg += " Saved data keys changed: " + strings.Join(quoted, ", ") + "."
+	}
+	if result := strings.TrimSpace(string(r.Result)); result != "" && result != "null" {
+		msg += "\nresult: " + truncate(result, 4000)
+	}
+	return text(msg), nil, nil
 }

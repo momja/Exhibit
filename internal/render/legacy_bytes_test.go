@@ -47,11 +47,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "99a263d55b7ca8f93d40c14d2dc6c6499f3054c38ed99515628c1cd7883010cf",
-		"widget":                   "677c972ac710039eeb45678f9774cebf04269747dd758028d82e07396cdea518",
-		"share-widget":             "ecc1a8111194a9f0810efc476d43fd7b6101e4ada1319e143db121cba63d436f",
-		"share":                    "f4a6b5dd639702cf80d188b2a90efaea3c3c46fe4f20b14c7e8df883c06d9dcc",
-		"version":                  "dd27115ed299c31ef3947d7d95631250b79f1223ff47c44488ba24ae0eed1407",
+		"artifact-and-direct-open": "14443af87390efbac0eda0254ce0c568a96f6138f50edfe663e82fbc5ed81a8a",
+		"widget":                   "526e074baa3fd13477053722f726b6f5c85ef8fc1f1eb0ee71eb3127f673f2a6",
+		"share-widget":             "2d6d9e886e40d1ebc782f221c7a55e548b154fd205a8ceb28df549c676dd84a0",
+		"share":                    "95a95da07180e5c142f141639da953befa6bcaaa30ab846e15bcfe15863c9d17",
+		"version":                  "40410abd5839919bd366bfef73b98479be45bb674b752a63ec04b2d5d98863d3",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)

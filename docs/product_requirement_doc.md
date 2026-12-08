@@ -380,6 +380,19 @@ Because the widget is another self-contained file under the artifact's own
 envelope, it costs the "it's just a file" thesis nothing. Full design:
 `docs/widgets.md`.
 
+### 5.6 Actions: one way to change the data, for people and agents
+
+A tool's saved data is its own format, so an agent asked to "add a 20 minute
+run" should not have to reverse-engineer that format and write keys by hand.
+Instead an artifact names the changes it accepts as **actions** — a name, a
+description, an argument schema and a handler — with
+`window.exhibit.actions.define`, and its own buttons call them. An agent lists
+the actions and calls one; Exhibit runs the same handler in a headless copy of
+the tool and keeps exactly the changes it made. One implementation, one set of
+rules, whoever is asking. Discovery is observation, like the storage shim: the
+actions are whatever the loaded tool defined, never a scan of its source.
+Design: `artifact-actions.md`.
+
 ## 6. Security model
 
 For tiers 1 and 2 the artifact runs **in the visitor's browser, not on the server** —
@@ -692,7 +705,8 @@ API as the built-in agent. Every source or widget change is a version you can
 restore.
 
 The connection covers **your own library**, not artifacts shared with you. It
-can read saved data to understand a tool, but cannot write or erase it: a saved
+can read saved data to understand a tool, and changes it only through the tool's own
+actions (§5.6); it never writes or erases saved data directly: a saved
 note has no independently restorable version of its own. Sharing and deletion
 remain yours. Treat the connected agent like a device you leave signed in;
 Settings lists every connection and its last use, and revoking one stops its

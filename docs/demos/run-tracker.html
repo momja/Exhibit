@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run Tracker</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f1e6; --surface: #fffaf0; --text: #1f2a1c; --muted: #5f6857;
+    --line: #e2d8c3; --accent: #2f6fc4; --accent-ink: #ffffff; --track: #e9e0cc;
+    --danger: #b3361f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14182e; --surface: #1c2140; --text: #efe8d6; --muted: #a39f92;
+      --line: #2e3460; --accent: #7fb0ef; --accent-ink: #10142a; --track: #2a3058;
+      --danger: #f0846c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 24px 16px 40px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+  .week { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .big { font-size: 2.4rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+  .goal { color: var(--muted); }
+  .bar { height: 10px; border-radius: 99px; background: var(--track); overflow: hidden; margin-top: 12px; }
+  .bar > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .3s; }
+  form { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+  label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
+  input { font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+          border-radius: 10px; padding: 9px 10px; min-width: 0; }
+  input[type=number] { width: 7.5em; }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 10px 16px; background: var(--accent);
+           color: var(--accent-ink); font-weight: 600; cursor: pointer; }
+  button.link { background: none; color: var(--muted); padding: 4px 8px; font-weight: 400; }
+  button.link:hover { color: var(--danger); }
+  .error { color: var(--danger); min-height: 1.4em; margin: 8px 0 0; font-size: .9rem; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); }
+  li:first-child { border-top: 0; }
+  .mins { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .date { color: var(--muted); font-size: .9rem; }
+  .empty { color: var(--muted); text-align: center; padding: 16px 0; }
+  .goal-form input { width: 6.5em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Run Tracker</h1>
+  <p class="sub">Just the time you ran. Nothing else.</p>
+
+  <section class="card" aria-labelledby="week-label">
+    <div class="week">
+      <div>
+        <div id="week-label" class="goal">This week</div>
+        <div class="big" id="week-total">0 min</div>
+      </div>
+      <div class="goal" id="goal-text"></div>
+    </div>
+    <div class="bar" role="progressbar" aria-labelledby="week-label" id="goal-bar" aria-valuemin="0" aria-valuemax="100"><span id="goal-fill" style="width:0%"></span></div>
+  </section>
+
+  <section class="card">
+    <form id="add-form">
+      <label>Minutes <input id="minutes" type="number" min="1" max="1440" step="1" required inputmode="numeric" placeholder="30"></label>
+      <label>Day <input id="date" type="date"></label>
+      <button type="submit">Log run</button>
+    </form>
+    <p class="error" id="add-error" role="alert"></p>
+  </section>
+
+  <section class="card">
+    <ul id="runs"></ul>
+  </section>
+
+  <section class="card">
+    <form id="goal-form" class="goal-form">
+      <label>Weekly goal (minutes) <input id="goal" type="number" min="1" max="10080" step="1" inputmode="numeric"></label>
+      <button type="submit">Set goal</button>
+    </form>
+    <p class="error" id="goal-error" role="alert"></p>
+  </section>
+</main>
+
+<script>
+// ---- The tool's data and its rules --------------------------------------
+// Saved data: "runs" is a JSON list of { id, minutes, date } (date is
+// YYYY-MM-DD, local), newest last; "weekly_goal" is minutes as text.
+// Every change below is an action, so a button and an agent both go
+// through the same code and the same checks.
+
+var MAX_MINUTES_PER_DAY = 1440;
+
+function readRuns() {
+  try { var v = JSON.parse(localStorage.getItem('runs') || '[]'); return Array.isArray(v) ? v : []; }
+  catch (e) { return []; }
+}
+function writeRuns(runs) { localStorage.setItem('runs', JSON.stringify(runs)); }
+function readGoal() { var g = Number(localStorage.getItem('weekly_goal')); return g > 0 ? g : 150; }
+
+function today() {
+  var d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function weekStart(dateText) {
+  var d = new Date(dateText + 'T12:00:00');
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // Monday
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function newId() { return 'run_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function weekTotal(runs, day) {
+  var start = weekStart(day);
+  return runs.filter(function (r) { return weekStart(r.date) === start; })
+             .reduce(function (sum, r) { return sum + r.minutes; }, 0);
+}
+
+exhibit.actions.define('add_run', {
+  description: 'Log a run. Only its duration is tracked, in whole minutes. The day defaults to today. ' +
+    'A day can hold at most 24 hours of running in total.',
+  params: {
+    type: 'object',
+    properties: {
+      minutes: { type: 'integer', minimum: 1, maximum: MAX_MINUTES_PER_DAY, description: 'How long the run took, in whole minutes' },
+      date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'The day of the run as YYYY-MM-DD; omit for today' }
+    },
+    required: ['minutes'],
+    additionalProperties: false
+  }
+}, function (args) {
+  var date = args.date || today();
+  if (isNaN(new Date(date + 'T12:00:00'))) throw new Error(date + ' is not a real day');
+  var runs = readRuns();
+  var sameDay = runs.filter(function (r) { return r.date === date; })
+                    .reduce(function (sum, r) { return sum + r.minutes; }, 0);
+  if (sameDay + args.minutes > MAX_MINUTES_PER_DAY) {
+    throw new Error(date + ' already has ' + sameDay + ' minutes logged; a day holds at most ' + MAX_MINUTES_PER_DAY);
+  }
+  var run = { id: newId(), minutes: args.minutes, date: date };
+  runs.push(run);
+  writeRuns(runs);
+  render();
+  return { run: run, week_total_minutes: weekTotal(runs, date), weekly_goal_minutes: readGoal() };
+});
+
+exhibit.actions.define('delete_run', {
+  description: 'Remove one logged run, by the id add_run returned (also visible in the saved "runs" data).',
+  params: {
+    type: 'object',
+    properties: { id: { type: 'string', minLength: 1, description: 'The id of the run to remove' } },
+    required: ['id'],
+    additionalProperties: false
+  }
+}, function (args) {
+  var runs = readRuns();
+  var run = runs.find(function (r) { return r.id === args.id; });
+  if (!run) throw new Error('There is no run with id ' + args.id);
+  writeRuns(runs.filter(function (r) { return r.id !== args.id; }));
+  render();
+  return { removed: run };
+});
+
+exhibit.actions.define('set_weekly_goal', {
+  description: 'Set how many minutes of running the week should add up to.',
+  params: {
+    type: 'object',
+    properties: { minutes: { type: 'integer', minimum: 1, maximum: 10080, description: 'The weekly goal, in minutes' } },
+    required: ['minutes'],
+    additionalProperties: false
+  }
+}, function (args) {
+  localStorage.setItem('weekly_goal', String(args.minutes));
+  render();
+  return { weekly_goal_minutes: args.minutes, week_total_minutes: weekTotal(readRuns(), today()) };
+});
+
+// ---- The page ------------------------------------------------------------
+function $(id) { return document.getElementById(id); }
+
+function render() {
+  var runs = readRuns();
+  var goal = readGoal();
+  var total = weekTotal(runs, today());
+  $('week-total').textContent = total + ' min';
+  $('goal-text').textContent = 'Goal ' + goal + ' min';
+  var pct = Math.min(100, Math.round(total / goal * 100));
+  $('goal-fill').style.width = pct + '%';
+  $('goal-bar').setAttribute('aria-valuenow', String(pct));
+  if (document.activeElement !== $('goal')) $('goal').value = goal;
+
+  var list = $('runs');
+  list.textContent = '';
+  if (runs.length === 0) {
+    var empty = document.createElement('li');
+    empty.className = 'empty';
+    empty.textContent = 'No runs logged yet.';
+    list.appendChild(empty);
+    return;
+  }
+  runs.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }).forEach(function (r) {
+    var li = document.createElement('li');
+    var left = document.createElement('div');
+    var mins = document.createElement('span');
+    mins.className = 'mins';
+    mins.textContent = r.minutes + ' min';
+    var date = document.createElement('div');
+    date.className = 'date';
+    date.textContent = new Date(r.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    left.append(mins, date);
+    var del = document.createElement('button');
+    del.className = 'link';
+    del.type = 'button';
+    del.textContent = 'Remove';
+    del.setAttribute('aria-label', 'Remove the ' + r.minutes + ' minute run on ' + r.date);
+    del.addEventListener('click', function () {
+      exhibit.actions.call('delete_run', { id: r.id }).catch(function (e) { $('add-error').textContent = e.message; });
+    });
+    li.append(left, del);
+    list.appendChild(li);
+  });
+}
+
+$('date').value = today();
+$('add-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  $('add-error').textContent = '';
+  var args = { minutes: Number($('minutes').value) };
+  if ($('date').value) args.date = $('date').value;
+  exhibit.actions.call('add_run', args).then(function () {
+    $('minutes').value = '';
+  }, function (err) { $('add-error').textContent = err.message; });
+});
+$('goal-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  $('goal-error').textContent = '';
+  exhibit.actions.call('set_weekly_goal', { minutes: Number($('goal').value) })
+    .catch(function (err) { $('goal-error').textContent = err.message; });
+});
+// Another device, or an agent, changed the data: show it.
+window.addEventListener('storage', render);
+render();
+</script>
+</body>
+</html>

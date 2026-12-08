@@ -815,6 +815,13 @@ held to three rules:
   picture on the next request, and every preview response is `no-store`. What
   a chat app already fetched is its own copy and out of reach.
 
+**Artifact actions use the same browser, the same way** (Exh-vgx4). Each run is
+a fresh context confined by `ReachOnly` to the render origin, loading a
+top-level render under a token minted for the caller. The artifact's allowlist
+does not apply here either, so a handler runs offline. The difference from a
+preview is that the result is not published: it goes back to the authenticated
+caller as data, and its state changes are written as that caller.
+
 Pinned by `internal/render/opengraph_test.go` (the tags, escaping, the four
 share states, the cache and its revocation), `internal/ogsnap/ogsnap_test.go`
 (a snapshot is taken under the restriction) and
@@ -1668,7 +1675,8 @@ manage grants, so it cannot extend its own connection's lifetime.
 
 **One credential, one owner's own artifacts.** `agentScopeAllows` admits
 listing/searching and creating artifacts, reading and PATCHing them, read-only
-state and asset metadata, and widget reads/writes. Owner-scoped queries exclude
+state and asset metadata, widget reads/writes, and the artifact's own actions
+(Exh-vgx4, below). Owner-scoped queries exclude
 other owners and artifacts shared with this owner alike (`404`). Routes outside
 that allowlist are refused, including shares, artifact deletion, versions and
 restore, account/admin operations, and pages. The MCP tools are narrower still
@@ -1680,9 +1688,23 @@ artifact. A stale revision refuses the save; the agent must read again and
 reapply its change. Every source or widget change is a restorable version with
 `origin=agent`; its message is the grant's label and its session is `grant:<id>`,
 resolved from the grant row, never supplied by the caller. Saved data is
-read-only in both the tools and the library-grant route policy. A state write or
-erasure creates no version of its own, so allowing one would promise recovery
-that source and widget history cannot provide.
+never written raw, in both the tools and the library-grant route policy. A
+state write or erasure creates no version of its own, so allowing one would
+promise recovery that source and widget history cannot provide.
+
+**Actions are the one way an agent changes saved data** (Exh-vgx4,
+[artifact-actions.md](artifact-actions.md)). They are state writes, and the
+reasoning above still holds for them: an action's change has no version and no
+undo beyond whatever the tool itself offers (the demo's `delete_run`). What
+changes is who decides the format. The artifact's own handler validates the
+arguments and writes the data exactly as its buttons would, so an agent cannot
+store something the tool would not. The bound is therefore the set of actions
+the owner's tools define: a prompt-injected agent can do through `call_action`
+whatever those tools' buttons can do, across the library, and nothing else. An
+artifact that defines no actions stays read-only to agents. The run itself
+happens in the operator's headless browser under §1.10's confinement, with the
+caller's state inlined into a top-level render that persists nothing itself;
+the API writes back only the keys the handler changed.
 
 **Untrusted text is still data, but the blast radius is the library.** The MCP
 server's instructions contain no artifact text. Source, titles, tags, state and
@@ -1692,8 +1714,8 @@ user's client decides how to present and obey those instructions. **One poisoned
 artifact can steer an external agent into editing other artifacts in the same
 library.** This is accepted residual risk, not something tool-result roles or
 revision checks eliminate. The enforced bounds are the owner's own artifacts,
-read-only saved data, restorable source/widget changes, and no share or artifact
-deletion routes. There are no MCP tools for network allowlist or capability
+saved data changed only through the tools' own actions, restorable source/widget
+changes, and no share or artifact deletion routes. There are no MCP tools for network allowlist or capability
 approvals. That last limit is a tool-surface decision, not an API prohibition:
 an agent bearer can still PATCH `network_allowlist` and capability approval
 fields, just as Pi's bearer can. Source/widget history does not restore those

@@ -176,6 +176,7 @@ var appOriginGETRoutes = []getRoute{
 	// Out-of-line assets (av-20fk): a read of what an artifact stores beside
 	// its body — metadata only, never the bytes, and it mutates nothing.
 	{route: "/api/artifacts/{artifactID}/assets"},
+	{route: "/api/artifacts/{artifactID}/actions"}, // lists definitions; running one is POST
 	{route: "/api/artifacts/{artifactID}/assets/export"},
 	// The self-contained export (av-vnkt): a read that materializes the
 	// artifact into one file. It writes nothing.

@@ -95,7 +95,9 @@ one you mean before changing anything (Exh-q6xo).
 | `get_artifact(artifact_id)` | Read source, title, allowlist and asset metadata; remember source and widget revisions |
 | `edit_artifact(artifact_id, edits)` | Targeted `{oldText, newText}` replacements; each old text must match exactly once, and edits must not touch or overlap |
 | `write_artifact(artifact_id, body[, title])` | Replace the complete source, optionally retitling it; for full rewrites |
-| `get_state(artifact_id)` | Read stored key/value strings verbatim; saved data is read-only |
+| `get_state(artifact_id)` | Read stored key/value strings verbatim; saved data is never written directly |
+| `list_actions(artifact_id)` | The changes the artifact's code defines for its data: names, descriptions, argument schemas (Exh-vgx4) |
+| `call_action(artifact_id, name[, args])` | Run one through the tool's own handler; the only way to change saved data over MCP |
 | `get_widget(artifact_id)` | Read the gallery tile and its revision, or learn that none exists |
 | `set_widget(artifact_id, body)` | Save a complete gallery tile after `get_widget` or `get_artifact` |
 | `edit_widget(artifact_id, edits)` | Targeted replacements in a tile whose text was read with `get_widget` |
@@ -408,6 +410,17 @@ it's asked to store. A `set_state`/`delete_state` call emits a synthetic
 the same htmx fragment swap `exhibit_artifact_saved` drives (below): state is
 inlined into the document at render time, so the pane would otherwise stay
 stale after an edit.
+
+### Actions come first (Exh-vgx4)
+
+On an artifact that defines actions, `set_state` and `delete_state` are
+refused before anything is sent: the extension asks `GET …/actions` first and
+points the model at `list_actions` / `call_action`, which run the tool's own
+handler ([artifact-actions.md](artifact-actions.md)). `call_action` emits the
+same `exhibit_state_changed` event, so the preview follows. Raw writes remain
+for artifacts with no actions, and when the instance has no headless browser
+to run them. This is a rule of the built-in harness, not of the API: a Pi
+credential can still `PUT …/state`, as the edit page's state inspector does.
 
 ## Widgets (av-fafu)
 
