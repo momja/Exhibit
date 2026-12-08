@@ -283,6 +283,9 @@ var agentSubResources = map[string][]string{
 	"state":  {http.MethodGet, http.MethodPut, http.MethodDelete},
 	"widget": {http.MethodGet, http.MethodPut, http.MethodDelete},
 	"assets": {http.MethodGet},
+	// Actions run the artifact's own code for a change to its data
+	// (Exh-vgx4): the same handler its buttons call, never a raw write.
+	"actions": {http.MethodGet, http.MethodPost},
 	// Metadata and a pending UI request only. Actual credential acquisition,
 	// recipes, grants and dismissal remain outside an agent's authority.
 	"agent-connections":   {http.MethodGet, http.MethodPost},
@@ -295,9 +298,13 @@ var agentSubResources = map[string][]string{
 // their tools; it is not versioned, so an agent's write could not be undone
 // the way a source or widget change can. Pi sessions keep their state tools.
 var libraryAgentSubResources = map[string][]string{
-	"state":  {http.MethodGet},
-	"widget": agentSubResources["widget"],
-	"assets": agentSubResources["assets"],
+	"state": {http.MethodGet},
+	// An action is the exception to "never writes saved data": it is the
+	// tool's own code making a change a person could make with its buttons,
+	// validated by the tool, rather than an agent's idea of the format.
+	"actions": agentSubResources["actions"],
+	"widget":  agentSubResources["widget"],
+	"assets":  agentSubResources["assets"],
 }
 
 // urlParamID returns the decoded path parameter named key, so store lookups

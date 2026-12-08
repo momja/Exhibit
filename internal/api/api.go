@@ -161,6 +161,9 @@ type Config struct {
 	// nil — no CHROMIUM_CDP_URL — means there is none, and each feature falls
 	// back on its own terms. Read by ChromiumFromEnv (chromium.go).
 	Chromium *chromium.Browser
+	// ActionRunner overrides the runner artifact actions use (Exh-vgx4).
+	// nil means one built on Chromium, or none when there is no browser.
+	ActionRunner ActionRunner
 	// MaxRequestBodyBytes bounds every request body the app surface accepts
 	// (av-ombn); a larger one is answered 413. Zero means
 	// DefaultMaxRequestBodyBytes, never "unbounded". Read from the
@@ -198,6 +201,9 @@ type Router struct {
 	oauthClientKey [32]byte
 	oauthCodes     *oauthCodeStore
 	relayRuntime   *relayRuntime
+	// actions runs artifact actions and remembers what each source defines
+	// (actions.go, Exh-vgx4).
+	actions actionsState
 	// A reset and a frame state write must not interleave between policy
 	// validation and mutation. Deployment is one binary and one SQLite file.
 	connectionDataMu sync.Mutex
@@ -649,6 +655,12 @@ func (ro *Router) setupRoutes() {
 				r.Put("/state", ro.setState)
 				r.Delete("/state", ro.deleteState)
 				r.Post("/state/import", ro.importState)
+				// Artifact actions (Exh-vgx4): the changes the artifact's
+				// own code defines for its data, so an agent changes it the
+				// way the tool's buttons do. The name travels in the body,
+				// keeping this one agent sub-resource.
+				r.Get("/actions", ro.listActions)
+				r.Post("/actions", ro.callAction)
 				// Out-of-line assets (av-20fk). Written by ingest or an
 				// owner-only ZIP import. The delete is the owner's escape hatch for the one
 				// case no rule can decide — a payload whose feature they

@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/momja/Exhibit/internal/artifactactions"
 	"github.com/momja/Exhibit/internal/artifacticon"
 	"github.com/momja/Exhibit/internal/blob"
 	"github.com/momja/Exhibit/internal/rendertoken"
@@ -2815,7 +2816,7 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 	}
 	// The unavailable window.exhibit.ai stand-in goes in every render, before
 	// the bridges, which replace it where a host can serve calls (Exh-zue3).
-	shim := fmt.Sprintf(shimTemplate, artifactID, version, appOrigin, widget, anonymous, versionView, allowedJSON, blockedJSON, stateJSON, standin.Script, bridges)
+	shim := fmt.Sprintf(shimTemplate, artifactID, version, appOrigin, widget, anonymous, versionView, allowedJSON, blockedJSON, stateJSON, standin.Script+artifactactions.Script, bridges)
 	if widget {
 		// No snippet picker: it exists so the user can point at an element in
 		// the *artifact* preview and hand it to the agent. A widget frame is

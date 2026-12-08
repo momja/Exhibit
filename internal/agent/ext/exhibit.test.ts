@@ -242,7 +242,7 @@ function needExhibit(t) {
 }
 
 /** Stub fetch routing on method+path; records every call. */
-function makeFetch({ body, title = "T", patchResult, widgetBody = null, widgetPutResult = null }) {
+function makeFetch({ body, title = "T", patchResult, widgetBody = null, widgetPutResult = null, actions = [], actionResult = null }) {
 	const calls = [];
 	const fetch = async (url, opts) => {
 		calls.push({ url, method: opts?.method, body: opts?.body });
@@ -252,6 +252,18 @@ function makeFetch({ body, title = "T", patchResult, widgetBody = null, widgetPu
 		}
 		if (opts?.method === "GET" && path === "/api/artifacts/artifact-1/assets") {
 			return { ok: true, text: async () => JSON.stringify({ assets: [] }) };
+		}
+		if (path === "/api/artifacts/artifact-1/actions") {
+			if (opts?.method === "GET") return { ok: true, text: async () => JSON.stringify({ actions }) };
+			if (opts?.method === "POST") {
+				if (actionResult === null) {
+					return { ok: false, status: 422, text: async () => JSON.stringify({ error: "args.minutes must be at least 1", code: "invalid_args" }) };
+				}
+				return { ok: true, text: async () => JSON.stringify(actionResult) };
+			}
+		}
+		if (opts?.method === "PUT" && path === "/api/artifacts/artifact-1/state") {
+			return { ok: true, status: 204, text: async () => "" };
 		}
 		if (opts?.method === "PATCH" && path === "/api/artifacts/artifact-1") {
 			return { ok: true, text: async () => JSON.stringify(patchResult) };
@@ -836,3 +848,70 @@ for (const resource of ['artifact', 'widget']) {
     });
   });
 }
+
+describe("artifact actions (Exh-vgx4)", () => {
+	const ADD_RUN = {
+		name: "add_run",
+		description: "Log a run. Only its duration is tracked.",
+		params: { type: "object", properties: { minutes: { type: "number", minimum: 1 } }, required: ["minutes"] },
+	};
+	async function withFetch(fetch, fn) {
+		const origFetch = globalThis.fetch;
+		globalThis.fetch = fetch;
+		try { return await fn(); } finally { globalThis.fetch = origFetch; }
+	}
+
+	it("lists the artifact's actions with their schemas", async () => {
+		const pi = makePi();
+		await exhibitMod.default(pi);
+		const { fetch } = makeFetch({ body: "<p>x</p>", actions: [ADD_RUN] });
+		const out = await withFetch(fetch, () => pi.tools.get("list_actions").execute("l", {}));
+		assert.match(out.content[0].text, /--- action: add_run ---/);
+		assert.match(out.content[0].text, /"minimum":1/);
+		assert.deepEqual(out.details.actions, ["add_run"]);
+	});
+
+	it("calls an action and reports it as a state change the preview refreshes on", async () => {
+		const pi = makePi();
+		await exhibitMod.default(pi);
+		const { calls, fetch } = makeFetch({ body: "<p>x</p>", actions: [ADD_RUN],
+			actionResult: { result: { id: "r1", minutes: 20 }, changed_keys: ["runs"] } });
+		const out = await withFetch(fetch, () => pi.tools.get("call_action").execute("c", { name: "add_run", args: { minutes: 20 } }));
+		const post = calls.find(c => c.method === "POST");
+		assert.deepEqual(JSON.parse(post.body), { name: "add_run", args: { minutes: 20 } });
+		assert.match(out.content[0].text, /Ran add_run\. Saved data keys changed: "runs"\./);
+		assert.match(out.content[0].text, /"id":"r1"/);
+		assert.equal(out.details.exhibit, "state_changed");
+	});
+
+	it("passes the artifact's refusal on, saying nothing was saved", async () => {
+		const pi = makePi();
+		await exhibitMod.default(pi);
+		const { fetch } = makeFetch({ body: "<p>x</p>", actions: [ADD_RUN] });
+		await withFetch(fetch, () => assert.rejects(
+			pi.tools.get("call_action").execute("c", { name: "add_run", args: { minutes: 0 } }),
+			/add_run was not applied: args\.minutes must be at least 1\. Nothing was saved\./,
+		));
+	});
+
+	it("refuses a raw state write on an artifact that defines actions", async () => {
+		const pi = makePi();
+		await exhibitMod.default(pi);
+		const { calls, fetch } = makeFetch({ body: "<p>x</p>", actions: [ADD_RUN] });
+		await withFetch(fetch, () => assert.rejects(
+			pi.tools.get("set_state").execute("s", { key: "runs", value: "[]" }),
+			/defines actions \(add_run\).*call_action/,
+		));
+		assert.ok(!calls.some(c => c.method === "PUT"), "no raw write sent");
+		await withFetch(fetch, () => assert.rejects(pi.tools.get("delete_state").execute("d", { key: "runs" }), /call_action/));
+		assert.ok(!calls.some(c => c.method === "DELETE"), "no raw delete sent");
+	});
+
+	it("still writes state on an artifact with no actions", async () => {
+		const pi = makePi();
+		await exhibitMod.default(pi);
+		const { calls, fetch } = makeFetch({ body: "<p>x</p>" });
+		await withFetch(fetch, () => pi.tools.get("set_state").execute("s", { key: "k", value: "v" }));
+		assert.ok(calls.some(c => c.method === "PUT"));
+	});
+});

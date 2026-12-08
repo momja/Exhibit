@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/momja/Exhibit/internal/artifactactions"
 	"github.com/momja/Exhibit/internal/inference/standin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -89,8 +90,8 @@ func TestExportOfAnArtifactWithNoAssetsIsTheBodyPlusTheAIStandIn(t *testing.T) {
 
 	w := exportGet(t, r, resp.Artifact.ID)
 	require.Equal(t, http.StatusOK, w.Code)
-	want := `<!DOCTYPE html><html><head>` + standin.Tag + `</head><body>hello</body></html>`
-	assert.Equal(t, want, w.Body.String(), "export adds only the stand-in when there is nothing to fold in")
+	want := `<!DOCTYPE html><html><head>` + standin.Tag + artifactactions.Tag + `</head><body>hello</body></html>`
+	assert.Equal(t, want, w.Body.String(), "export adds only the AI stand-in and the actions runtime when there is nothing to fold in")
 	assert.Contains(t, w.Header().Get("Content-Disposition"), `filename="Plain.html"`)
 }
 

@@ -231,6 +231,10 @@ func toolLabel(name string, args map[string]any) string {
 		return "Reading widget"
 	case "get_state":
 		return "Reading saved data"
+	case "list_actions":
+		return "Reading the artifact's actions"
+	case "call_action":
+		return `Running action "` + str("name", "") + `"`
 	case "set_state":
 		return `Setting saved data key "` + str("key", "") + `"`
 	case "delete_state":

@@ -478,6 +478,22 @@ DELETE /api/artifacts/:id/state?key=K   Remove one key's row
 DELETE /api/artifacts/:id/state         Erase every state row you hold on the artifact
 ```
 
+### Actions (Exh-vgx4)
+
+```
+GET  /api/artifacts/:id/actions   {"actions":[{"name","description","params"}]}
+POST /api/artifacts/:id/actions   {"name":"add_run","args":{"minutes":20}}
+                                  -> {"result":<handler's return>,"changed_keys":["runs"]}
+```
+
+Runs the artifact's own handler in the headless browser with the caller's state
+and writes back only the keys it changed, as the caller. `422` carries the
+artifact's refusal (`{"error","code"}`, codes `invalid_args`, `unknown_action`,
+`action_failed`, `too_many_changes`, `artifact_unavailable`); `503
+actions_unavailable` means no `CHROMIUM_CDP_URL`; `502 runner_failed` means the
+run did not complete. Nothing is written on any of them. Reachable by Pi and MCP
+library grants. Design: [artifact-actions.md](artifact-actions.md).
+
 State rows are keyed by `(artifact, viewer, key)` (av-q0ub), and every route
 here addresses **your own** rows: a `GET` returns your state, not the union of
 every viewer's, and the second `DELETE` erases yours, not the artifact's.
