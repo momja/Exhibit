@@ -30,8 +30,8 @@
     <input type="hidden" name="code_challenge" value="{{.CodeChallenge}}">
     <input type="hidden" name="code_challenge_method" value="S256">
     {{if .Resource}}<input type="hidden" name="resource" value="{{.Resource}}">{{end}}
-    <button class="btn login-submit" type="submit" name="decision" value="allow"><i class="ph ph-check" aria-hidden="true"></i> Approve</button>
-    <button class="btn btn-sec login-submit" type="submit" name="decision" value="deny" formnovalidate>Deny</button>
+    <button class="btn login-submit" type="submit" name="decision" value="allow"><i class="ph ph-check" aria-hidden="true"></i> {{msg "templates.oauthConsent.approve"}}</button>
+    <button class="btn btn-sec login-submit" type="submit" name="decision" value="deny" formnovalidate>{{msg "templates.oauthConsent.deny"}}</button>
   </form>
   {{end}}
 </main>

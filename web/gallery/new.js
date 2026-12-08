@@ -1,3 +1,4 @@
+import { msg } from './messages.js';
 import { apiFetch } from './api-module.js';
 import { storeBuildBrief } from './modify-build.js';
 
@@ -95,7 +96,7 @@ const BUILD_PLACEHOLDER_BODY = [
   '<head>',
   '<meta charset="utf-8">',
   '<meta name="viewport" content="width=device-width,initial-scale=1">',
-  '<title>Waiting for its first build</title>',
+  '<title>' + esc(msg("new.placeholder_title")) + '</title>',
   '<style>',
   'html{color-scheme:light dark}',
   'body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:Canvas;color:CanvasText;font:16px/1.6 system-ui,sans-serif}',
@@ -106,8 +107,8 @@ const BUILD_PLACEHOLDER_BODY = [
   '</head>',
   '<body>',
   '<main>',
-  '<h1>Waiting for its first build.</h1>',
-  '<p>This is a placeholder. Your first request replaces it with the artifact you described.</p>',
+  '<h1>' + esc(msg("new.placeholder_heading")) + '</h1>',
+  '<p>' + esc(msg("new.placeholder_description")) + '</p>',
   '</main>',
   '</body>',
   '</html>',
@@ -125,40 +126,40 @@ async function startBuild(event) {
   const descriptionField = document.getElementById('agent-description');
   const title = titleField.value.trim();
   const description = descriptionField.value.trim();
-  if (!description) { showFieldError(descriptionField, 'Describe what you want the artifact to do.'); return; }
+  if (!description) { showFieldError(descriptionField, msg("new.describe_what_you_want_the_artifact")); return; }
 
   // Asked before anything is created: a brief that cannot be stored would leave
   // an artifact nothing can build, so the check belongs before the POST rather
   // than after it.
   if (!buildStorageWorks()) {
-    showBuildError('This browser is blocking the storage that carries your brief to the new artifact. Allow site data for this site, then try again.');
+    showBuildError(msg("new.this_browser_is_blocking_the_storage"));
     return;
   }
 
-  setBuildStatus('Creating your artifact…', false);
+  setBuildStatus(msg("new.creating_your_artifact"), false);
   lockBuild(true);
   try {
     let resp;
     try {
       resp = await apiFetch('/api/artifacts', {
         method: 'POST',
-        body: JSON.stringify({ title: title || 'Untitled artifact', body: BUILD_PLACEHOLDER_BODY })
+        body: JSON.stringify({ title: title || msg("new.untitled_artifact"), body: BUILD_PLACEHOLDER_BODY })
       });
     } catch (err) {
       // Offline, DNS, a dropped connection: the artifact may or may not exist.
       // Never create a second one on a guess.
-      showBuildError('Couldn’t reach the server, so the artifact may or may not have been created. Check Search before trying again.');
+      showBuildError(msg("new.couldn_t_reach_the_server_so"));
       return;
     }
     if (!resp.ok) {
       // A refusal is definite — nothing was created — so the brief stays where
       // it is and the form stays usable.
-      showBuildError('Couldn’t create the artifact: ' + (await errorMessage(resp)));
+      showBuildError(msg("new.create_failed", { reason: await errorMessage(resp) }));
       return;
     }
     const id = await createdId(resp);
     if (!id) {
-      showBuildError('The artifact was created, but the server’s answer could not be read. Check Search rather than creating it again.');
+      showBuildError(msg("new.the_artifact_was_created_but_the"));
       return;
     }
     // The artifact exists now: one id, one page, and no second create whatever
@@ -172,7 +173,7 @@ async function startBuild(event) {
       showBuildRecovery(id);
       return;
     }
-    setBuildStatus('Opening your artifact…', false);
+    setBuildStatus(msg("new.opening_your_artifact"), false);
     buildComplete = true;
     location.href = '/artifacts/' + encodeURIComponent(id) + BUILD_URL_FLAGS;
   } finally {
@@ -238,10 +239,10 @@ function showBuildError(message) {
 function showBuildRecovery(id) {
   const status = document.getElementById('agent-status');
   status.classList.remove('is-error');
-  status.textContent = 'The artifact is saved, but this browser would not store your brief for it. Copy your description, then open it in Modify. ';
+  status.textContent = msg("new.the_artifact_is_saved_but_this");
   const link = document.createElement('a');
   link.href = '/artifacts/' + encodeURIComponent(id) + '?modify=1';
-  link.textContent = 'Open in Modify';
+  link.textContent = msg("new.open_in_modify");
   status.appendChild(link);
 }
 
@@ -256,7 +257,7 @@ function applyAgentAvailability() {
   for (const field of panel.querySelectorAll('.ingest-field input,.ingest-field textarea,.ingest-foot button')) {
     if (field.type === 'submit') { field.disabled = true; field.setAttribute('aria-disabled', 'true'); }
   }
-  showBuildError('Building with the agent is not available on this server. Add HTML or a page URL instead.');
+  showBuildError(msg("new.building_with_the_agent_is_not"));
 }
 
 document.getElementById('agent-panel').addEventListener('submit', startBuild);
@@ -331,20 +332,20 @@ async function ingest() {
   let payload;
   if (currentMode === 'url') {
     const url = document.getElementById('url-input').value.trim();
-    if (!url) { showFieldError(document.getElementById('url-input'), 'Enter a URL first.'); return; }
+    if (!url) { showFieldError(document.getElementById('url-input'), msg("new.enter_a_url_first")); return; }
     try {
       if (!['http:', 'https:'].includes(new URL(url).protocol)) throw new Error('protocol');
-    } catch { showFieldError(document.getElementById('url-input'), 'Enter a full http:// or https:// page URL.'); return; }
+    } catch { showFieldError(document.getElementById('url-input'), msg("new.enter_a_full_http_or_https")); return; }
     const snapshot = document.getElementById('snapshot-toggle').checked;
     payload = {title: title || '', url, snapshot, network_allowlist: []};
   } else {
     const body = document.getElementById('body').value.trim();
-    if (!body) { showFieldError(document.getElementById('body'), 'Paste HTML first.'); return; }
-    payload = {title: title || 'Untitled', body, network_allowlist: []};
+    if (!body) { showFieldError(document.getElementById('body'), msg("new.paste_html_first")); return; }
+    payload = {title: title || msg("new.untitled"), body, network_allowlist: []};
   }
 
   status.textContent = currentMode === 'url' && payload.snapshot
-    ? 'Fetching the page and its files…' : 'Adding artifact…';
+    ? msg("new.fetching_the_page_and_its_files") : msg("new.adding_artifact");
   lockIngest(true);
   try {
     let resp;
@@ -357,7 +358,7 @@ async function ingest() {
       // The request never completed — offline, DNS, a dropped connection. Say so
       // rather than leaving the last progress message on screen, which reads as a
       // hang and is indistinguishable from a slow snapshot.
-      showIngestError('Couldn’t reach the server. Check your connection and try again.');
+      showIngestError(msg("new.couldn_t_reach_the_server_check"));
       return;
     }
 
@@ -367,7 +368,7 @@ async function ingest() {
     // nothing catching it the status stayed on 'Fetching page and snapshotting
     // assets…' forever. A dead URL looked identical to a slow one.
     if (!resp.ok) {
-      showIngestError('Couldn’t add the artifact: ' + (await errorMessage(resp)));
+      showIngestError(msg("new.add_failed", { reason: await errorMessage(resp) }));
       return;
     }
 
@@ -375,7 +376,7 @@ async function ingest() {
     try {
       data = await resp.json();
     } catch (err) {
-      showIngestError('Couldn’t read the server’s response. Try again.');
+      showIngestError(msg("new.couldn_t_read_the_server_s"));
       return;
     }
 
@@ -388,7 +389,7 @@ async function ingest() {
       // The artifact is saved but network-blocked (CSP connect-src 'none').
       // Pause here for explicit approval — nothing is added to the allowlist,
       // and no origin gains network access, until the user decides.
-      status.textContent = 'Saved. Review network access before continuing.';
+      status.textContent = msg("new.saved_review_network_access_before_continuing");
       showApproval(id);
       return;
     }
@@ -409,9 +410,9 @@ function esc(s) {
 }
 
 function fmtBytes(n) {
-  if (n < 1024) return n + ' B';
-  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
-  return (n / 1048576).toFixed(1) + ' MB';
+  if (n < 1024) return msg("new.bytes", { value: n });
+  if (n < 1048576) return msg("new.kilobytes", { value: (n / 1024).toFixed(1) });
+  return msg("new.megabytes", { value: (n / 1048576).toFixed(1) });
 }
 
 // A snapshot report is worth stopping for only when something did not vendor:
@@ -429,31 +430,31 @@ function snapshotHasProblems(rep) {
 function renderSnapshotReport(rep) {
   if (!rep) return '';
   if (!rep.applied) {
-    return '<div class="snapshot-report"><strong>Couldn’t save the page’s files</strong>. The original page was saved, but its files still need network access.' +
+    return '<div class="snapshot-report"><strong>' + esc(msg("new.snapshot_failed_title")) + '</strong>. ' + esc(msg("new.snapshot_failed")) +
       (rep.error ? '<div class="snapshot-bad">' + esc(rep.error) + '</div>' : '') +
       '</div>';
   }
   const urls = rep.vendored_urls || [];
-  let html = '<div class="snapshot-report"><strong>Saved files</strong>' +
-    '<div class="snapshot-line">' + urls.length + ' asset' + (urls.length === 1 ? '' : 's') +
-    ' saved with the artifact (' + fmtBytes(rep.vendored_bytes || 0) + ').</div>';
+  let html = '<div class="snapshot-report"><strong>' + esc(msg("new.snapshot_saved_files")) + '</strong>' +
+    '<div class="snapshot-line">' + esc(msg(urls.length === 1 ? "new.snapshot_one_saved" : "new.snapshot_many_saved", {
+      count: urls.length, size: fmtBytes(rep.vendored_bytes || 0)
+    })) + '</div>';
   if (urls.length > 0) {
-    html += '<details class="snapshot-line"><summary>Saved assets</summary>' +
+    html += '<details class="snapshot-line"><summary>' + esc(msg("new.snapshot_saved_assets")) + '</summary>' +
       '<ul class="snapshot-list">' +
       urls.map(u => '<li><code>' + esc(u) + '</code></li>').join('') +
       '</ul></details>';
   }
   const fails = rep.failures || [];
   if (fails.length > 0) {
-    html += '<div class="snapshot-bad">' + fails.length + ' asset' + (fails.length === 1 ? '' : 's') +
-      ' could not be saved. These files still need network access:</div>' +
+    html += '<div class="snapshot-bad">' + esc(msg(fails.length === 1 ? "new.snapshot_one_failed" : "new.snapshot_many_failed", { count: fails.length })) + '</div>' +
       '<ul class="snapshot-list">' +
       fails.map(f => '<li><code>' + esc(f.ref) + '</code> — ' + esc(f.kind) +
         (f.detail ? ' (' + esc(f.detail) + ')' : '') + '</li>').join('') +
       '</ul>';
   }
   if ((rep.residual_origins || []).length === 0) {
-    html += '<div class="snapshot-good">The scan found no remaining external references.</div>';
+    html += '<div class="snapshot-good">' + esc(msg("new.snapshot_complete")) + '</div>';
   }
   return html + '</div>';
 }
@@ -475,7 +476,7 @@ async function approveOrigins(id) {
   const selected = Array.from(document.querySelectorAll('.al-origin:checked')).map(c => c.value);
   const status = document.getElementById('status');
   status.classList.remove('is-error');
-  status.textContent = 'Applying…';
+  status.textContent = msg("new.applying");
   lockIngest(true);
   try {
     const response = await apiFetch('/api/artifacts/' + id, {
@@ -485,7 +486,7 @@ async function approveOrigins(id) {
     if (!response.ok) throw new Error(await errorMessage(response));
     finishIngest(id);
   } catch (error) {
-    showIngestError('Couldn’t update allowed sites: ' + error.message);
+    showIngestError(msg("new.sites_update_failed", { reason: error.message }));
   } finally {
     lockIngest(false);
   }
@@ -501,10 +502,10 @@ function finishIngest(id) {
   const status = document.getElementById('status');
   const href = '/artifacts/' + id;
   if (snapshotNeedsAttention) {
-    status.textContent = '✓ Saved — ';
+    status.textContent = msg("new.saved");
     const link = document.createElement('a');
     link.href = href;
-    link.textContent = 'View artifact';
+    link.textContent = msg("new.view_artifact");
     status.appendChild(link);
     const scanDiv = document.getElementById('scan-result');
     scanDiv.style.display = 'block';
@@ -512,7 +513,7 @@ function finishIngest(id) {
     document.getElementById('network-approval').replaceChildren();
     return;
   }
-  status.textContent = '✓ Saved — opening artifact…';
+  status.textContent = msg("new.saved_opening_artifact");
   location.href = href;
 }
 

@@ -10,7 +10,8 @@
   {{if and .Advanced .Enabled (not .ExpiredRequest) (not .Reconnect) (not .Preview) (not .Setup)}}{{template "connectionAdvancedSetup" .}}{{end}}
   <section id="connection-workspace" hx-get="{{.WorkspaceURL}}" hx-trigger="exhibit:connections-changed from:body" hx-swap="innerHTML">{{template "connectionsBody" .}}</section>
 </main>
-<script>const TOKEN={{.Token}}; const READ_ONLY={{if .ReadOnly}}true{{else}}false{{end}};</script><script src="{{asset "gallery/api.js"}}"></script>{{template "componentScripts"}}
+<script>const TOKEN={{.Token}}; const READ_ONLY={{if .ReadOnly}}true{{else}}false{{end}};</script><script type="module" src="{{asset "gallery/messages.js"}}"></script>
+<script src="{{asset "gallery/api.js"}}"></script>{{template "componentScripts"}}
 </body></html>{{end}}
 
 {{define "connectionsBody"}}

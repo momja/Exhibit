@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 type agentInteractionData struct {
@@ -25,7 +26,7 @@ func (ro *Router) agentInteraction(w http.ResponseWriter, r *http.Request) {
 	}
 	interaction, ok := s.Interaction(chi.URLParam(r, "requestID"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "interaction not found")
+		writeError(w, http.StatusNotFound, messages.Text("server.api.agentquestions.interactionNotFound"))
 		return
 	}
 	data := agentInteractionData{Interaction: interaction, SessionID: s.ID}
@@ -75,7 +76,7 @@ func (ro *Router) agentAnswerQuestions(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, agent.ErrInvalidAnswer):
 			writeError(w, http.StatusBadRequest, err.Error())
 		default:
-			writeError(w, http.StatusBadGateway, "Could not send your answers. Please try again.")
+			writeError(w, http.StatusBadGateway, messages.Text("server.api.agentquestions.couldNotSendAnswersPleaseTry"))
 		}
 		return
 	}
@@ -95,7 +96,7 @@ func (ro *Router) agentInteractionAction(w http.ResponseWriter, r *http.Request)
 	}
 	interaction, ok := s.Interaction(chi.URLParam(r, "requestID"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "interaction not found")
+		writeError(w, http.StatusNotFound, messages.Text("server.api.agentquestions.interactionNotFound"))
 		return
 	}
 	switch interaction.Kind {
@@ -104,7 +105,7 @@ func (ro *Router) agentInteractionAction(w http.ResponseWriter, r *http.Request)
 	case agent.InteractionAPIConnector:
 		ro.agentAPIConnectorAction(w, r, s, interaction)
 	default:
-		writeError(w, http.StatusBadRequest, "unsupported interaction action")
+		writeError(w, http.StatusBadRequest, messages.Text("server.api.agentquestions.unsupportedInteractionAction"))
 	}
 }
 
@@ -128,7 +129,7 @@ func (ro *Router) agentQuestionInteractionAction(w http.ResponseWriter, r *http.
 	if writeInteractionResult(w, err) {
 		return
 	}
-	writeError(w, http.StatusBadGateway, "Could not send your response. Please try again.")
+	writeError(w, http.StatusBadGateway, messages.Text("server.api.agentquestions.couldNotSendResponsePleaseTry"))
 }
 
 // Only lifecycle errors retire a browser form. Domain conflicts remain

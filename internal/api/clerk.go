@@ -5,6 +5,8 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // Only public configuration reaches templates. The secret key stays in auth.Clerk.
@@ -58,11 +60,11 @@ func (ro *Router) renderClerkLogin(w http.ResponseWriter, r *http.Request, mode 
 	if next == "" {
 		next = "/"
 	}
-	title := "Sign in"
+	title := messages.Text("server.api.clerk.signIn")
 	if mode == "signup" {
-		title = "Create account"
+		title = messages.Text("server.api.clerk.createAccount")
 	} else if mode == "logout" {
-		title = "Sign out"
+		title = messages.Text("server.api.clerk.signOut")
 	}
 	// The sign-out page redirects straight back, so it neither plays the
 	// descent nor spends it; it re-arms it for the sign-in page that follows.

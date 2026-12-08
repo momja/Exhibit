@@ -14,6 +14,7 @@ import (
 	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/export"
 	"github.com/momja/Exhibit/internal/portableui"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/scanner"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -459,7 +460,7 @@ func (ro *Router) connectionsPartial(w http.ResponseWriter, r *http.Request) {
 
 func (ro *Router) exportRelayBundle(w http.ResponseWriter, r *http.Request) {
 	if !ro.cfg.Relay.Enabled {
-		writeError(w, 404, "experimental relay is disabled")
+		writeError(w, 404, messages.Text("server.api.status.experimentalRelayDisabled"))
 		return
 	}
 	viewer := ownerIDFromCtx(r.Context())
@@ -470,7 +471,7 @@ func (ro *Router) exportRelayBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		writeError(w, 404, "artifact not found")
+		writeError(w, 404, messages.Text("server.api.status.artifactNotFound"))
 		return
 	}
 	body, err := ro.readBlobString(r.Context(), a.SourceBlobID)

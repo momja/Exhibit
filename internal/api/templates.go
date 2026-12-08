@@ -7,6 +7,7 @@ import (
 
 	"github.com/momja/Exhibit/internal/color"
 	"github.com/momja/Exhibit/internal/portableui"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // templatesFS carries the gallery page templates in the binary. Unlike the
@@ -30,6 +31,7 @@ var pageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 	"themeChrome":         portableui.Chrome,
 	"themeChoices":        themeChoices,
 	"themeName":           themeName,
+	"msg":                 messages.Text,
 	"inlineSVG":           inlineSVG,
 	"agentMarkdown":       agentMarkdown,
 	"tagColorName":        color.PresetName,

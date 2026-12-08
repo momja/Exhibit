@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -83,7 +84,7 @@ func (ro *Router) createAgentGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ro.mayManageAgentGrants(r) {
-		writeError(w, http.StatusForbidden, "agent grants are issued from a signed-in session")
+		writeError(w, http.StatusForbidden, messages.Text("server.api.agentgrants.agentGrantsIssuedSignedSession"))
 		return
 	}
 	token, digest, err := agentscope.NewPersistedToken()
@@ -98,7 +99,7 @@ func (ro *Router) createAgentGrant(w http.ResponseWriter, r *http.Request) {
 	g, err := createGrant(r.Context(), ownerIDFromCtx(r.Context()),
 		normalizeAgentGrantLabel(req.Label), "", digest)
 	if errors.Is(err, store.ErrNotFound) {
-		http.Error(w, "not found", http.StatusNotFound)
+		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if err != nil {
@@ -111,7 +112,7 @@ func (ro *Router) createAgentGrant(w http.ResponseWriter, r *http.Request) {
 
 func (ro *Router) listAgentGrants(w http.ResponseWriter, r *http.Request) {
 	if !ro.mayManageAgentGrants(r) {
-		writeError(w, http.StatusForbidden, "agent grants require a signed-in session")
+		writeError(w, http.StatusForbidden, messages.Text("server.api.agentgrants.agentGrantsRequireSignedSession"))
 		return
 	}
 	grants, err := ro.cfg.Store.ListAgentGrants(r.Context(), ownerIDFromCtx(r.Context()))
@@ -126,13 +127,13 @@ func (ro *Router) listAgentGrants(w http.ResponseWriter, r *http.Request) {
 // a 401, because nothing resolves it any more.
 func (ro *Router) deleteAgentGrant(w http.ResponseWriter, r *http.Request) {
 	if !ro.mayManageAgentGrants(r) {
-		writeError(w, http.StatusForbidden, "read-only visitor may not mutate")
+		writeError(w, http.StatusForbidden, messages.Text("server.api.status.readOnlyVisitorMayNotMutate"))
 		return
 	}
 	err := ro.cfg.Store.DeleteAgentGrant(r.Context(), ownerIDFromCtx(r.Context()),
 		urlParamID(r, "grantID"))
 	if errors.Is(err, store.ErrNotFound) {
-		http.Error(w, "not found", http.StatusNotFound)
+		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if err != nil {
@@ -147,7 +148,7 @@ func (ro *Router) deleteAgentGrant(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) agentCredential(w http.ResponseWriter, r *http.Request) {
 	g := agentGrantFromCtx(r.Context())
 	if g == nil {
-		writeError(w, http.StatusForbidden, "an agent credential is required")
+		writeError(w, http.StatusForbidden, messages.Text("server.api.agentgrants.agentCredentialRequired"))
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")

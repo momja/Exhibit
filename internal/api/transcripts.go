@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -55,7 +56,7 @@ func (ro *Router) getTranscript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t == nil {
-		writeError(w, http.StatusNotFound, "conversation not found")
+		writeError(w, http.StatusNotFound, messages.Text("server.api.status.conversationNotFound"))
 		return
 	}
 	writeJSON(w, http.StatusOK, transcriptResponse{Transcript: *t, HeadSeq: head, Messages: agent.Messages(t)})
@@ -104,7 +105,7 @@ type conversationView struct {
 
 // untitledConversation stands in for a conversation with no first prompt on
 // record, which only a malformed row has.
-const untitledConversation = "Untitled conversation"
+var untitledConversation = messages.Text("server.api.transcripts.untitledConversation")
 
 func newConversationView(t store.Transcript, headSeq int) conversationView {
 	title := t.Title

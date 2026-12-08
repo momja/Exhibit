@@ -9,6 +9,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/momja/Exhibit/internal/messages"
 	"log/slog"
 	"os"
 	"runtime/debug"
@@ -17,7 +18,7 @@ import (
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if len(os.Args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: exhibit-mcp")
+		fmt.Fprintln(os.Stderr, messages.Text("cmd.exhibitMcp.usage"))
 		os.Exit(2)
 	}
 	if err := serve(); err != nil {

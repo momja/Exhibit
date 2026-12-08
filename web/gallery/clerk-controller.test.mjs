@@ -1,8 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import english from './messages-en.js';
 
-const source = (await readFile(new URL('./clerk-controller.js', import.meta.url), 'utf8'))
+// The controller reads its status copy through msg(). In a browser that comes
+// from messages.js; here the imports are stripped to data-URL modules, so the
+// same English catalog is inlined instead and the assertions still see the
+// shipped copy.
+const stubMsg = (source) => source.replace(
+  "import { msg } from './messages.js';",
+  'const MESSAGES = ' + JSON.stringify(english) +
+  '; const msg = (key, params) => { const template = MESSAGES[key]; if (template === undefined) return key; ' +
+  'return params === undefined ? template : template.replace(/\\{([A-Za-z0-9_]+)\\}/g, (m, name) => Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : m); };'
+);
+
+const source = stubMsg(await readFile(new URL('./clerk-controller.js', import.meta.url), 'utf8'))
   .replace("import { Controller } from '../stimulus/stimulus.js';", 'const Controller = class {};')
   .replace("import { clerkClient, clerkClientAfterLoad } from './clerk-client.js';", 'const clerkClient = async () => globalThis.testClerk; const clerkClientAfterLoad = clerkClient;')
   .replace("import { clerkUserButtonOptions } from './clerk-menu.js';", 'const clerkUserButtonOptions = () => ({});')
@@ -33,7 +45,7 @@ for (const failure of ['denied', 'network']) {
 // Exh-g0fx: the account button waits for the page; login pages do not.
 test('only the account button defers loading Clerk', async () => {
   const calls = [];
-  const deferred = (await readFile(new URL('./clerk-controller.js', import.meta.url), 'utf8'))
+  const deferred = stubMsg(await readFile(new URL('./clerk-controller.js', import.meta.url), 'utf8'))
     .replace("import { Controller } from '../stimulus/stimulus.js';", 'const Controller = class {};')
     .replace("import { clerkClient, clerkClientAfterLoad } from './clerk-client.js';",
       "const clerkClient = async () => { globalThis.clerkCalls.push('now'); return globalThis.testClerk; }; const clerkClientAfterLoad = async () => { globalThis.clerkCalls.push('after-load'); return globalThis.testClerk; };")

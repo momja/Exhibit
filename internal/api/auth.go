@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/auth"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -111,7 +112,7 @@ func (ro *Router) setupAuthRoutes(r chi.Router) {
 		r.Get("/auth/clerk/ready", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			if _, ok := ro.sessionUser(r); !ok {
-				http.Error(w, "Your account cannot access Exhibit. Contact the administrator.", http.StatusForbidden)
+				http.Error(w, messages.Text("server.api.auth.accountCannotAccessExhibitContactAdministrator"), http.StatusForbidden)
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
@@ -160,12 +161,12 @@ func (ro *Router) authLogin(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) authStartSSO(w http.ResponseWriter, r *http.Request) {
 	state, err := auth.NewState()
 	if err != nil {
-		http.Error(w, "login unavailable", http.StatusInternalServerError)
+		http.Error(w, messages.Text("server.api.auth.loginUnavailable"), http.StatusInternalServerError)
 		return
 	}
 	verifier, err := auth.NewVerifier()
 	if err != nil {
-		http.Error(w, "login unavailable", http.StatusInternalServerError)
+		http.Error(w, messages.Text("server.api.auth.loginUnavailable"), http.StatusInternalServerError)
 		return
 	}
 	ro.setCookie(w, stateCookieName, state, loginFlowTTL)
@@ -434,7 +435,7 @@ type loginPageData struct {
 // safeNext — it is rendered into a hidden field and posted straight back.
 func (ro *Router) renderLogin(w http.ResponseWriter, r *http.Request, status int, next, username, errMsg string) {
 	data := loginPageData{
-		Header:   paintedAuthHeader("Sign in"),
+		Header:   paintedAuthHeader(messages.Text("server.api.auth.signIn")),
 		Favicon:  template.URL(exhibitLogoDataURI),
 		Next:     next,
 		Username: username,
@@ -465,17 +466,17 @@ func (ro *Router) failLogin(w http.ResponseWriter, msg string, attrs ...slog.Att
 		args = append(args, a)
 	}
 	slog.Warn("login failed", args...)
-	message := "Could not sign in. Return to sign in and try again."
+	message := messages.Text("server.api.auth.couldNotSignIn")
 	switch msg {
 	case "login expired — start again", "login state mismatch", "identity provider returned no code":
-		message = "Your sign-in attempt expired or could not be verified. Start sign-in again."
+		message = messages.Text("server.api.auth.signInExpired")
 	case "identity provider refused the login":
-		message = "Your sign-in provider declined the request. Return to sign in to try again."
+		message = messages.Text("server.api.auth.providerDeclined")
 	case "this account cannot sign in":
-		message = "This account cannot sign in. Contact the person who manages this Exhibit instance."
+		message = messages.Text("server.api.auth.accountCannotSignIn")
 	}
 	page, err := renderPage("loginFailure", loginPageData{
-		Header: paintedAuthHeader("Sign-in failed"), Favicon: template.URL(exhibitLogoDataURI), Error: message,
+		Header: paintedAuthHeader(messages.Text("server.api.auth.signInFailed")), Favicon: template.URL(exhibitLogoDataURI), Error: message,
 	})
 	if err != nil {
 		slog.Error("render sign-in failure", slog.String("err", err.Error()))

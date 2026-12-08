@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -33,7 +34,7 @@ func (ro *Router) createCollection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Name == "" {
-		http.Error(w, "name is required", http.StatusBadRequest)
+		http.Error(w, messages.Text("server.api.collections.nameRequired"), http.StatusBadRequest)
 		return
 	}
 
@@ -99,9 +100,9 @@ func (ro *Router) listTags(w http.ResponseWriter, r *http.Request) {
 func writeTagError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "not found")
+		writeError(w, http.StatusNotFound, messages.Text("server.api.status.notFound"))
 	case errors.Is(err, store.ErrDuplicateName):
-		writeError(w, http.StatusConflict, "a tag with that name already exists")
+		writeError(w, http.StatusConflict, messages.Text("server.api.collections.tagNameAlreadyExists"))
 	default:
 		slog.ErrorContext(r.Context(), "tag mutation failed",
 			slog.String("err", err.Error()),
@@ -121,7 +122,7 @@ func (ro *Router) createTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Name == "" {
-		writeError(w, http.StatusBadRequest, "name is required")
+		writeError(w, http.StatusBadRequest, messages.Text("server.api.collections.nameRequired"))
 		return
 	}
 
@@ -160,7 +161,7 @@ func (ro *Router) updateTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Name != nil && *req.Name == "" {
-		writeError(w, http.StatusBadRequest, "name cannot be empty")
+		writeError(w, http.StatusBadRequest, messages.Text("server.api.collections.nameCannotEmpty"))
 		return
 	}
 

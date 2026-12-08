@@ -3,6 +3,7 @@
  */
 import { apiFetch } from './api-module.js';
 import { modalFor } from './modal.js';
+import { msg } from './messages.js';
 
 const panel = document.getElementById('tags-panel');
 if (panel) connectTags(panel);
@@ -22,7 +23,7 @@ function connectTags(panel) {
   let originalColor = '';
   let focusTagID = null;
 
-  function status(message = 'Adding or removing a tag saves immediately.') {
+  function status(message = msg('tags.statusHint')) {
     byId('tag-status').textContent = message;
   }
 
@@ -87,7 +88,7 @@ function connectTags(panel) {
       status('');
       return;
     }
-    if (retried) status('Tags refreshed.');
+    if (retried) status(msg('tags.refreshed'));
     for (const [id, message] of retainedErrors) setError(id, message);
     if (!focusTagID || modal.open) return;
     const pencil = [...panel.querySelectorAll('[data-action="edit-tag"]')]
@@ -126,7 +127,7 @@ function connectTags(panel) {
     const prefix = editing ? 'tag-edit' : 'tag-add';
     const name = byId(nameID).value.trim();
     const color = byId(prefix + '-color-hex').value.trim();
-    nameError(nameID, errorID, name ? '' : 'Name is required.');
+    nameError(nameID, errorID, name ? '' : msg('tags.nameRequired'));
     if (!name) { byId(nameID).focus(); return null; }
     if (!validColor(color)) {
       byId(prefix + '-color-controls').dispatchEvent(new CustomEvent('color-picker:refresh'));
@@ -157,14 +158,14 @@ function connectTags(panel) {
   }
 
   async function detach(tagID) {
-    await runPanel('Removing tag…', async () => {
+    await runPanel(msg('tags.removing'), async () => {
       const response = await request('/api/tags/' + encodeURIComponent(tagID) + '/artifacts/' + encodeURIComponent(artifactID), 'DELETE');
       if (!response?.ok) {
-        setError('tag-list-error', await errorOf(response, 'Could not remove the tag. Try again.'));
+        setError('tag-list-error', await errorOf(response, msg('tags.removeFailed')));
         status();
         return;
       }
-      status('Tag removed from this artifact.');
+      status(msg('tags.removed'));
       refresh(tagID);
     });
   }
@@ -177,18 +178,18 @@ function connectTags(panel) {
     if (panelPending) return;
     const tagID = byId('tag-add-select')?.value;
     if (!tagID) {
-      setError('tag-add-error', 'Choose an existing tag to add.');
+      setError('tag-add-error', msg('tags.chooseExisting'));
       byId('tag-add-select')?.focus();
       return;
     }
-    await runPanel('Adding tag…', async () => {
+    await runPanel(msg('tags.adding'), async () => {
       const response = await attach(tagID);
       if (!response?.ok) {
-        setError('tag-add-error', await errorOf(response, 'Could not add the tag. Try again.'));
+        setError('tag-add-error', await errorOf(response, msg('tags.addFailed')));
         status();
         return;
       }
-      status('Tag added.');
+      status(msg('tags.added'));
       refresh(tagID);
     });
   }
@@ -201,15 +202,15 @@ function connectTags(panel) {
     const details = readDetails('create');
     if (!details) return;
     let focusName = false;
-    await runPanel('Creating tag…', async () => {
-      byId('tag-create-label').textContent = 'Creating…';
+    await runPanel(msg('tags.creating'), async () => {
+      byId('tag-create-label').textContent = msg('tags.creatingLabel');
       try {
         const response = await request('/api/tags', 'POST', details);
         if (!response?.ok) {
           if (response?.status === 409) {
-            nameError('tag-add-name', 'tag-create-name-error', await errorOf(response, 'A tag with this name already exists.'));
+            nameError('tag-add-name', 'tag-create-name-error', await errorOf(response, msg('tags.exists')));
             focusName = true;
-          } else setError('tag-create-error', await errorOf(response, 'Could not create the tag. Try again.'));
+          } else setError('tag-create-error', await errorOf(response, msg('tags.createFailed')));
           status();
           return;
         }
@@ -217,15 +218,15 @@ function connectTags(panel) {
         byId('tag-add-name').value = '';
         const attached = await attach(created.id);
         if (!attached?.ok) {
-          setError('tag-add-error', 'Tag created, but not added. ' + await errorOf(attached, 'Choose it above to try again.'));
-          status('Tag created. Choose it above to add it.');
+          setError('tag-add-error', msg('tags.createdNotAdded', { error: await errorOf(attached, msg('tags.chooseToRetry')) }));
+          status(msg('tags.createdChoose'));
           // The new tag must become available, and the nearby error must survive.
           refresh(created.id);
           return;
         }
-        status('Tag created and added.');
+        status(msg('tags.createdAdded'));
         refresh(created.id);
-      } finally { byId('tag-create-label').textContent = 'Create and add tag'; }
+      } finally { byId('tag-create-label').textContent = msg('tags.createAndAdd'); }
     });
     if (focusName) byId('tag-add-name').focus();
   }
@@ -245,7 +246,7 @@ function connectTags(panel) {
     byId('tag-edit-save').hidden = deleting;
     byId('tag-delete-cancel').hidden = !deleting;
     byId('tag-edit-confirm-delete').hidden = !deleting;
-    byId('tag-edit-title').textContent = deleting ? 'Delete tag?' : 'Edit tag';
+    byId('tag-edit-title').textContent = deleting ? msg('tags.deleteTitle') : msg('tags.editTitle');
     modal.setAttribute('aria-describedby', deleting ? 'tag-delete-help' : 'tag-edit-scope');
     if (focus) byId(deleting ? 'tag-delete-cancel' : 'tag-edit-delete').focus();
   }
@@ -275,15 +276,15 @@ function connectTags(panel) {
     const labelID = deleting ? 'tag-delete-label' : 'tag-edit-save-label';
     const errorID = deleting ? 'tag-delete-error' : 'tag-edit-error';
     setError(errorID, '');
-    byId(labelID).textContent = deleting ? 'Deleting…' : 'Saving…';
-    byId('tag-edit-status').textContent = deleting ? 'Deleting tag…' : 'Saving tag…';
+    byId(labelID).textContent = deleting ? msg('tags.deletingLabel') : msg('tags.savingLabel');
+    byId('tag-edit-status').textContent = deleting ? msg('tags.deleting') : msg('tags.saving');
     modal.setAttribute('aria-busy', 'true');
     let focusName = false;
     try {
       const saved = await editor.run(async () => {
         const response = await request('/api/tags/' + encodeURIComponent(editingTagID), method, details);
         if (!response?.ok) {
-          const message = await errorOf(response, deleting ? 'Could not delete the tag. Try again.' : 'Could not save the tag. Try again.');
+          const message = await errorOf(response, deleting ? msg('tags.deleteFailed') : msg('tags.saveFailed'));
           if (!deleting && response?.status === 409) {
             nameError('tag-edit-name', 'tag-edit-name-error', message);
             focusName = true;
@@ -294,13 +295,13 @@ function connectTags(panel) {
         return true;
       });
       if (saved) {
-        status(deleting ? 'Tag deleted from your Gallery.' : 'Tag saved across your Gallery.');
+        status(deleting ? msg('tags.deleted') : msg('tags.saved'));
         editor.close();
         refresh(editingTagID);
       } else if (focusName) byId('tag-edit-name').focus();
     } finally {
       modal.removeAttribute('aria-busy');
-      byId(labelID).textContent = deleting ? 'Delete tag' : 'Save tag';
+      byId(labelID).textContent = deleting ? msg('tags.deleteButton') : msg('tags.saveButton');
       syncSave();
     }
   }
@@ -327,12 +328,12 @@ function connectTags(panel) {
   });
   panel.addEventListener('input', event => {
     if (event.target.id === 'tag-add-name') {
-      nameError('tag-add-name', 'tag-create-name-error', event.target.value.trim() ? '' : 'Name is required.');
+      nameError('tag-add-name', 'tag-create-name-error', event.target.value.trim() ? '' : msg('tags.nameRequired'));
       setError('tag-create-error', '');
       syncCreate();
     }
     if (event.target.id === 'tag-edit-name') {
-      nameError('tag-edit-name', 'tag-edit-name-error', event.target.value.trim() ? '' : 'Name is required.');
+      nameError('tag-edit-name', 'tag-edit-name-error', event.target.value.trim() ? '' : msg('tags.nameRequired'));
       setError('tag-edit-error', '');
       syncSave();
     }

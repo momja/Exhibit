@@ -16,6 +16,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -40,7 +41,7 @@ func TestRelayBrowserResumesThrottledReadAndStopsOnAbortOrNavigation(t *testing.
 		}
 		mode, _ := json.Marshal(r.URL.Query().Get("mode"))
 		app, _ := json.Marshal(appURL)
-		script := strings.Replace(string(runtime), "__EXHIBIT_RELAY_CONFIG__", fmt.Sprintf(`{"app_origin":%s,"artifact_id":"app-1","origins":["https://api.example.test"]}`, app), 1)
+		script := strings.Replace(messages.ExpandScript(string(runtime)), "__EXHIBIT_RELAY_CONFIG__", fmt.Sprintf(`{"app_origin":%s,"artifact_id":"app-1","origins":["https://api.example.test"]}`, app), 1)
 		fmt.Fprintf(w, `<!doctype html><head><script>%s</script></head><body><script>
 const app=%s, mode=%s, controller=new AbortController();
 addEventListener('message',event=>{if(event.source===parent&&event.origin===app&&event.data==='abort')controller.abort();});

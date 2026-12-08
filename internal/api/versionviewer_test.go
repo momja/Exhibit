@@ -1,6 +1,7 @@
 package api
 
 import (
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -95,7 +96,7 @@ func TestTheVersionViewerHasAHiddenWarningForAToolThatTriesToSave(t *testing.T) 
 		// in the same style (and picks up any change to it).
 		assert.Contains(t, frag, `class="banner banner-warn" id="version-viewer-unsaved" role="alert" hidden>`, name)
 		assert.Contains(t, frag, `<i class="ph ph-warning" aria-hidden="true"></i>`, name)
-		assert.Contains(t, frag, "Changes aren't saved while you preview v2.", name)
+		assert.Contains(t, html.UnescapeString(frag), "Changes aren't saved while you preview v2.", name)
 		assert.Contains(t, frag, "to make it the active version.", name)
 		assert.Contains(t, frag, `<details class="banner-details">`, name)
 	}

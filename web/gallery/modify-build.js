@@ -1,3 +1,5 @@
+import { msg } from './messages.js';
+
 // The one-shot hand-off from New to Modify (Exh-xj41, package A).
 //
 // "Build with agent" creates an artifact first and then hands the brief to the
@@ -20,7 +22,7 @@ const BUILD_BRIEF_KEY = 'exhibit:modify-build-brief';
 // person's own message and names the conversation in History, so it is said in
 // their words: what to build, then the title and description verbatim. The
 // agent already knows the artifact is a placeholder to replace.
-const BUILD_INSTRUCTION = 'Build this tool, replacing the placeholder page.';
+const BUILD_INSTRUCTION = msg("modify.build.build_this_tool_replacing_the_placeholder");
 
 // storeBuildBrief writes the hand-off record for one created artifact. It is
 // the only writer of the key, and it may throw: the browser can refuse
@@ -66,7 +68,7 @@ export async function startModifyBuild({ root, artifactId, shell, composer, buil
   try {
     result = await composer.sendDraft();
   } catch {
-    result = { kind: 'rejected', message: 'Could not send your brief — it is still in the message field.' };
+    result = { kind: 'rejected', message: msg("modify.build.could_not_send_your_brief_it") };
   }
 
   if (result?.kind === 'accepted' || result?.kind === 'queued') {
@@ -77,7 +79,7 @@ export async function startModifyBuild({ root, artifactId, shell, composer, buil
   // conversation covers. Say why here and offer the way back to them; nothing
   // is retried automatically, because the first request may already exist.
   setStatus(status, message, review,
-    result?.message || 'Your brief is still here — review it and send when you are ready.', true);
+    result?.message || msg("modify.build.your_brief_is_still_here_review"), true);
   review?.addEventListener?.('click', event => {
     event?.preventDefault?.();
     shell?.closeConversation?.();
@@ -90,7 +92,7 @@ export async function startModifyBuild({ root, artifactId, shell, composer, buil
 // buildPrompt is the fixed instruction followed by the answers New collected.
 // An empty title is left out rather than rendered as a blank line.
 function buildPrompt({ title, description }) {
-  const heading = title ? 'Title: ' + title : '';
+  const heading = title ? msg("modify.build.title", { title }) : '';
   return [BUILD_INSTRUCTION, heading, description].filter(part => part !== '').join('\n\n');
 }
 

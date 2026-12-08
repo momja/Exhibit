@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -47,7 +48,7 @@ func (ro *Router) editOriginsPartial(w http.ResponseWriter, r *http.Request) {
 	var view editOriginsView
 	if draft := r.URL.Query().Get("draft"); r.URL.Query().Has("draft") {
 		if err := json.Unmarshal([]byte(draft), &view); err != nil {
-			http.Error(w, "invalid origin draft", http.StatusBadRequest)
+			http.Error(w, messages.Text("server.api.editorigins.invalidOriginDraft"), http.StatusBadRequest)
 			return
 		}
 	} else {

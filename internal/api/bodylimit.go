@@ -48,6 +48,7 @@ import (
 	"strings"
 
 	"github.com/momja/Exhibit/internal/humanize"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 const envMaxRequestBodyBytes = "MAX_REQUEST_BODY_BYTES"
@@ -74,7 +75,7 @@ func MaxRequestBodyBytesFromEnv() (int64, error) {
 	}
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || n <= 0 {
-		return 0, fmt.Errorf("%s must be a positive number of bytes, got %q", envMaxRequestBodyBytes, raw)
+		return 0, fmt.Errorf(messages.Text("server.api.bodylimit.positiveNumberBytes"), envMaxRequestBodyBytes, raw)
 	}
 	return n, nil
 }

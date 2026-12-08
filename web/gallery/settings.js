@@ -24,6 +24,7 @@ import { modalFor } from './modal.js';
  * one source of truth instead of two.
  */
 import { apiFetch } from './api-module.js';
+import { msg } from './messages.js';
 
 (function() {
   const status = document.getElementById('admin-status');
@@ -45,11 +46,11 @@ import { apiFetch } from './api-module.js';
       const parsed = JSON.parse(body);
       if (parsed && parsed.error) return parsed.error;
     } catch (e) { /* not JSON — use the text as-is */ }
-    return body.trim() || ('Request failed (' + response.status + ')');
+    return body.trim() || msg('settings.requestFailed', { status: response.status });
   }
 
   async function patchUser(id, changes, doing) {
-    say(doing + '…', false);
+    say(msg('settings.doing', { doing }), false);
     const r = await apiFetch('/api/admin/users/' + encodeURIComponent(id), {
       method: 'PATCH',
       body: JSON.stringify(changes)
@@ -70,19 +71,18 @@ import { apiFetch } from './api-module.js';
     const name = button.dataset.userName;
 
     if (button.dataset.action === 'password') {
-      const password = window.prompt('New password for ' + name + ' (at least 8 characters).\n\n' +
-        'Tell them out of band — nothing is emailed.');
+      const password = window.prompt(msg('settings.passwordPrompt', { name }));
       if (password === null) return;
-      patchUser(id, {password: password}, 'Setting the password');
+      patchUser(id, {password: password}, msg('settings.settingPassword'));
       return;
     }
     if (button.dataset.action === 'role') {
       const promoting = button.dataset.admin !== 'true';
-      patchUser(id, {is_admin: promoting}, promoting ? 'Promoting ' + name : 'Demoting ' + name);
+      patchUser(id, {is_admin: promoting}, promoting ? msg('settings.promoting', { name }) : msg('settings.demoting', { name }));
       return;
     }
     if (button.dataset.action === 'enable') {
-      patchUser(id, {disabled: false}, 'Enabling ' + name);
+      patchUser(id, {disabled: false}, msg('settings.enabling', { name }));
       return;
     }
     if (button.dataset.action === 'entitlement') {
@@ -96,10 +96,10 @@ import { apiFetch } from './api-module.js';
       // this same page a moment later.
       const mine = String(SELF_ID) === String(id);
       const warning = mine
-        ? 'Disable your own account? You will be signed out immediately and will not be able to sign back in.'
-        : 'Disable ' + name + '? They are signed out everywhere immediately. Nothing is deleted.';
+        ? msg('settings.disableSelf')
+        : msg('settings.disableOther', { name });
       if (!window.confirm(warning)) return;
-      patchUser(id, {disabled: true}, 'Disabling ' + name);
+      patchUser(id, {disabled: true}, msg('settings.disabling', { name }));
     }
   });
 
@@ -174,7 +174,7 @@ import { apiFetch } from './api-module.js';
     // the dialog and without closing it, so the person typing can correct what
     // they typed instead of reopening the row and starting again.
     if (limit === 'invalid') {
-      complain('A storage limit is a whole number of bytes, or empty to put this account back on the instance default.');
+      complain(msg('settings.storageInvalid'));
       return;
     }
     complain('');
@@ -190,12 +190,12 @@ import { apiFetch } from './api-module.js';
         if (!response.ok) { complain(await failureText(response)); return; }
         return true;
       } catch {
-        complain('Could not reach the server. Your fields are kept; try again.');
+        complain(msg('settings.unreachable'));
       }
     });
     if (saved) {
       editor.close();
-      say('Saved the entitlement for ' + who, false);
+      say(msg('settings.entitlementSaved', { name: who }), false);
       window.location.reload();
     }
   });
@@ -203,8 +203,8 @@ import { apiFetch } from './api-module.js';
   document.getElementById('create-user')?.addEventListener('click', async function() {
     const username = document.getElementById('new-username').value.trim();
     const password = document.getElementById('new-password').value;
-    if (!username) { say('A login name is required.', true); return; }
-    say('Creating the account…', false);
+    if (!username) { say(msg('settings.loginRequired'), true); return; }
+    say(msg('settings.creatingAccount'), false);
     const r = await apiFetch('/api/admin/users', {
       method: 'POST',
       body: JSON.stringify({

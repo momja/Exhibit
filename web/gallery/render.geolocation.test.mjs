@@ -34,7 +34,11 @@ function gateSource() {
   assert.notEqual(start, -1, "the geolocation gate's section marker moved");
   const end = go.indexOf("// ---- File System Access picker polyfill", start);
   assert.notEqual(end, -1, "the section after the geolocation gate moved");
-  return go.slice(start, end);
+  const catalog = JSON.parse(readFileSync(path.join(here, "../../internal/messages/en.runtime.json"), "utf8"));
+  return go.slice(start, end).replace(/__EXHIBIT_MESSAGE__\("([a-z0-9._-]+)"\)/g, (_, key) => {
+    assert.ok(Object.hasOwn(catalog, key), `Missing runtime message ${key}`);
+    return JSON.stringify(catalog[key]);
+  });
 }
 
 // What the browser exposes, as far as the gate touches it. The constructor
