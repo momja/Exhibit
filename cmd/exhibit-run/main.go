@@ -14,13 +14,14 @@ import (
 	"time"
 
 	"github.com/momja/Exhibit/internal/bundle"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:8787", "listen address (loopback by default)")
-	publicHost := flag.String("public-host", "", "additional exact host:port accepted by the local runner")
+	addr := flag.String("addr", "127.0.0.1:8787", messages.Text("cmd.exhibitRun.addrFlag"))
+	publicHost := flag.String("public-host", "", messages.Text("cmd.exhibitRun.publicHostFlag"))
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: exhibit-run [-addr host:port] [-public-host name:port] <app.zip | directory>")
+		fmt.Fprintln(os.Stderr, messages.Text("cmd.exhibitRun.usage"))
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -64,8 +65,8 @@ func main() {
 	if *publicHost != "" {
 		display = *publicHost
 	}
-	log.Printf("%q is running at http://%s/", app.Manifest.Title, display)
-	log.Printf("Open Connections in the page to enter local credentials; saved data: %s", statePath)
+	log.Printf(messages.Text("cmd.exhibitRun.running"), app.Manifest.Title, display)
+	log.Printf(messages.Text("cmd.exhibitRun.credentialsHint"), statePath)
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 25 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 64 << 10}
 	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)

@@ -30,6 +30,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -111,9 +112,10 @@ func injectManifest(body string, manifest map[string]string) (string, error) {
       : (input && typeof input === 'object' ? input.signal : null);
     if (!signal || !signal.aborted) return null;
     if (signal.reason !== undefined) return signal.reason;
+    var message = ` + messages.ScriptLiteral("runtime.fetch.aborted") + `;
     return typeof DOMException === 'function'
-      ? new DOMException('The user aborted a request.', 'AbortError')
-      : new Error('The user aborted a request.');
+      ? new DOMException(message, 'AbortError')
+      : new Error(message);
   }
 
   function responseFromDataURI(uri) {

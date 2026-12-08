@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/momja/Exhibit/internal/inference"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -49,19 +50,19 @@ type aiAllowanceView struct {
 // something was spent.
 func allowanceUsed(a inference.Allowance) string {
 	if !a.Spent {
-		return "Nothing used yet"
+		return messages.Text("server.api.inferenceSettings.nothingUsedYet")
 	}
-	used := fmt.Sprintf("%d%% used", a.UsedPercent)
+	used := messages.Text("server.api.inferenceSettings.percentUsed", a.UsedPercent)
 	if a.UsedPercent == 0 {
-		used = "Less than 1% used"
+		used = messages.Text("server.api.inferenceSettings.lessThanOnePercentUsed")
 	}
 	switch a.InferenceShare {
 	case 100:
-		return used + ", all of it by tools"
+		return messages.Text("server.api.inferenceSettings.usedAllByTools", used)
 	case 0:
-		return used + ", all of it by the agent"
+		return messages.Text("server.api.inferenceSettings.usedAllByAgent", used)
 	}
-	return fmt.Sprintf("%s, %d%% of that by tools and the rest by the agent", used, a.InferenceShare)
+	return messages.Text("server.api.inferenceSettings.usedSplit", used, a.InferenceShare)
 }
 
 type aiUsageRow struct {
@@ -77,9 +78,9 @@ type aiUsageRow struct {
 // code.
 func (r aiUsageRow) KindLabel() string {
 	if r.Kind == string(inference.KindDecide) {
-		return "Judgments"
+		return messages.Text("server.api.inferenceSettings.kindJudgments")
 	}
-	return "Text"
+	return messages.Text("server.api.inferenceSettings.kindText")
 }
 
 // aiPermissionsView is the swappable list: the region htmx refreshes after a

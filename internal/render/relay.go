@@ -4,10 +4,14 @@ import (
 	_ "embed"
 	"encoding/json"
 	"strings"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 //go:embed relay.js
-var relayJS string
+var relaySource string
+
+var relayJS = messages.ExpandScript(relaySource)
 
 func injectRelay(body, appOrigin, artifactID string, origins []string) string {
 	config, _ := json.Marshal(struct {

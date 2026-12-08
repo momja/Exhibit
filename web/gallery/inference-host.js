@@ -1,6 +1,7 @@
 import { modalFor } from './modal.js';
 import { viewerFetch, apiFetch } from './api-module.js';
 import { prepareCompletePayload, UNREADABLE } from './complete-payload.js';
+import { msg } from './messages.js';
 
 /* Host half of window.exhibit.ai (Exh-zue3).
  *
@@ -30,8 +31,8 @@ import { prepareCompletePayload, UNREADABLE } from './complete-payload.js';
  */
 
 const REFUSED = {
-  unavailable: 'AI is not available here.',
-  not_approved: 'This tool has not been allowed to use AI.',
+  unavailable: msg('inference.unavailable'),
+  not_approved: msg('inference.notApproved'),
 };
 
 export function connectInferenceHost({ artifactId, title }) {
@@ -93,8 +94,8 @@ export function connectInferenceHost({ artifactId, title }) {
       const titleEl = dialog.querySelector('[data-ai-artifact-title]');
       if (titleEl && title) titleEl.textContent = title() || titleEl.textContent;
       dialog.querySelector('[data-ai-payer]').textContent = st.payer === 'own_key'
-        ? 'Requests are billed to your own AI key.'
-        : (st.owner ? 'Requests use your Exhibit AI allowance.' : 'Requests use your own Exhibit AI allowance, not the owner’s.');
+        ? msg('inference.payerOwnKey')
+        : (st.owner ? msg('inference.payerOwnerAllowance') : msg('inference.payerRecipientAllowance'));
       status.textContent = '';
       allow.disabled = false;
       let settled = false;
@@ -113,7 +114,7 @@ export function connectInferenceHost({ artifactId, title }) {
           ? apiFetch(path, { method: 'PATCH', headers, body: JSON.stringify({ inference_approved: true }) })
           : viewerFetch(path + '/inference/consent', { method: 'PUT', headers })).catch(() => null);
         if (!res || !res.ok) {
-          status.textContent = '✗ Could not save your choice. Try again.';
+          status.textContent = msg('inference.saveChoiceFailed');
           allow.disabled = false;
           return;
         }
@@ -139,7 +140,7 @@ export function connectInferenceHost({ artifactId, title }) {
     const st = await stateFor(id, channel, headers);
     const usable = st.enabled && (st.owner || st.approved);
     const notAllowed = st.enabled && !st.owner && !st.approved;
-    const OWNER_NOTE = 'This tool uses AI, but its owner has not allowed that. Only the owner can turn it on.';
+    const OWNER_NOTE = msg('inference.ownerNote');
     if (d.op === 'available') {
       // A tool that checks first never calls, so this is where a recipient
       // learns why its AI controls are off — in Exhibit's chrome, once.
@@ -151,7 +152,7 @@ export function connectInferenceHost({ artifactId, title }) {
       } });
       return;
     }
-    const fail = (code, message) => reply({ ok: false, error: { code, message: message || REFUSED[code] || 'The AI request failed.' } });
+    const fail = (code, message) => reply({ ok: false, error: { code, message: message || REFUSED[code] || msg('inference.failed') } });
     if (!st.enabled) { fail('unavailable'); return; }
     // Only the owner can change this, so it is said before anything the
     // viewer could fix, such as adding a key.
@@ -161,13 +162,13 @@ export function connectInferenceHost({ artifactId, title }) {
       return;
     }
     if (!st.complete && !st.decide && st.reason === 'no_key') {
-      showBanner('no_key', 'This tool tried to use AI, but you have not added an AI key yet.', true);
-      fail('no_key', 'Add your own AI key to use AI in artifacts.');
+      showBanner('no_key', msg('inference.noKeyBanner'), true);
+      fail('no_key', msg('inference.addKey'));
       return;
     }
     if (!st.consented) {
-      if (declined.has(channel)) { fail('not_approved', 'AI use was not allowed.'); return; }
-      if (!(await ask(id, channel, headers, st, frame))) { fail('not_approved', 'AI use was not allowed.'); return; }
+      if (declined.has(channel)) { fail('not_approved', msg('inference.notAllowed')); return; }
+      if (!(await ask(id, channel, headers, st, frame))) { fail('not_approved', msg('inference.notAllowed')); return; }
     }
     let payload = d.payload ?? null;
     if (d.op === 'complete') {
@@ -185,19 +186,19 @@ export function connectInferenceHost({ artifactId, title }) {
     const res = await viewerFetch('/api/artifacts/' + encodeURIComponent(id) + '/inference', {
       method: 'POST', headers, body: requestBody,
     }).catch(() => null);
-    if (!res) { fail('provider_error', 'The AI request could not be sent.'); return; }
+    if (!res) { fail('provider_error', msg('inference.notSent')); return; }
     // The body limit answers before the inference handler, in its own shape.
     // Over it, the request was too large to send at all: the artifact can fix
     // that, for instance by sending smaller images (Exh-v81w).
     if (res.status === 413) {
-      fail('invalid_request', 'This AI request is too large for this Exhibit. Send less with it, such as fewer or smaller images.');
+      fail('invalid_request', msg('inference.tooLarge'));
       return;
     }
     const body = await res.json().catch(() => ({}));
     if (res.ok) { reply({ ok: true, value: body.value }); return; }
     const err = body.error && typeof body.error === 'object' ? body.error : { code: 'provider_error' };
-    if (err.code === 'limit_reached') showBanner('limit', err.message || 'The AI allowance is used up for this month.');
-    if (err.code === 'no_key') showBanner('no_key', 'This tool tried to use AI, but you have not added an AI key yet.', true);
+    if (err.code === 'limit_reached') showBanner('limit', err.message || msg('inference.limitReached'));
+    if (err.code === 'no_key') showBanner('no_key', msg('inference.noKeyBanner'), true);
     if (err.code === 'not_approved') stateFor(id, channel, headers, true); // a decision changed elsewhere
     fail(err.code || 'provider_error', err.message);
   }
@@ -225,7 +226,7 @@ export function connectInferenceHost({ artifactId, title }) {
     handle(frame, d, reply).catch(() => {}).finally(() => {
       if (!answered) {
         try {
-          reply({ ok: false, error: { code: 'provider_error', message: 'The AI request failed.' } });
+          reply({ ok: false, error: { code: 'provider_error', message: msg('inference.failed') } });
         } catch { /* the port is gone */ }
       }
       port.close();

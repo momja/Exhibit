@@ -1,5 +1,7 @@
 // Sections own their working copies and persistence. Navigation asks this one
 // interface whether leaving is safe, without knowing how each section saves.
+import { msg } from './messages.js';
+
 const sections = new Map();
 let saving = null;
 let saveIssue = '';
@@ -40,13 +42,13 @@ export function saveEditorChanges() {
     try {
       for (const section of sections.values()) {
         if (section.isDirty() && await section.save() !== true) {
-          saveIssue = section.saveMessage?.() || 'Some changes need your attention. Review the messages in the editor before leaving.';
+          saveIssue = section.saveMessage?.() || msg('editorSession.unsavedAttention');
           return false;
         }
       }
       return ![...sections.values()].some(section => section.isDirty());
     } catch (error) {
-      saveIssue = 'Could not save: ' + error.message;
+      saveIssue = msg('editorSession.saveFailed', { error: error.message });
       document.getElementById('status').textContent = saveIssue;
       return false;
     }

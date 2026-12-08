@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/momja/Exhibit/internal/color"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // templatesFS carries the gallery page templates in the binary. Unlike the
@@ -25,6 +26,7 @@ var templatesFS embed.FS
 // yields the cacheable, build-versioned URL (assets.go).
 var pageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 	"asset":         assetURL,
+	"msg":           messages.Text,
 	"inlineSVG":     inlineSVG,
 	"agentMarkdown": agentMarkdown,
 	"tagColorName":  color.PresetName,

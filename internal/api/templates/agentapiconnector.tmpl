@@ -1,32 +1,32 @@
 {{define "agentAPIConnectorBody"}}
-  <h3 class="question-heading">Review API connection</h3>
-  <p>The agent proposed this advanced API connection. Check the destination yourself before sharing a key.</p>
+  <h3 class="question-heading">{{msg "templates.agentAPIConnector.heading"}}</h3>
+  <p>{{msg "templates.agentAPIConnector.intro"}}</p>
   <div class="connector-destination">
-    <span>Your key will be sent to</span>
+    <span>{{msg "templates.agentAPIConnector.key_sent_to"}}</span>
     <strong>{{.Proposal.Spec.Origin}}</strong>
-    <span>{{if eq .Proposal.Spec.Auth "bearer"}}Bearer token in Authorization{{else}}API key in {{.Proposal.Spec.Header}}{{end}}</span>
+    <span>{{if eq .Proposal.Spec.Auth "bearer"}}{{msg "templates.agentAPIConnector.bearer"}}{{else}}{{msg "templates.agentAPIConnector.api_key_in" .Proposal.Spec.Header}}{{end}}</span>
   </div>
-  <details class="connector-reason"><summary>Agent proposal: {{.Proposal.Spec.Name}}</summary><p>{{.Proposal.Spec.Reason}}</p></details>
+  <details class="connector-reason"><summary>{{msg "templates.agentAPIConnector.agent_proposal" .Proposal.Spec.Name}}</summary><p>{{.Proposal.Spec.Reason}}</p></details>
   {{if and .Pending (eq .Proposal.State "pending")}}
-  <p class="connector-trust-warning">An agent can be misled into suggesting a malicious domain. A familiar name is not proof that this destination is safe.</p>
+  <p class="connector-trust-warning">{{msg "templates.agentAPIConnector.trust_warning"}}</p>
   <form data-controller="agent-api-connector" data-action="submit->agent-api-connector#approve" autocomplete="off">
-    <label class="connector-key">API key or token
+    <label class="connector-key">{{msg "templates.agentAPIConnector.key_label"}}
       <input type="password" data-agent-api-connector-target="key" required maxlength="16384" autocomplete="off" data-1p-ignore data-lpignore="true" spellcheck="false" autocapitalize="none" aria-describedby="connector-key-note-{{.ID}}">
     </label>
-    <p id="connector-key-note-{{.ID}}">Entered here, your key stays private from the agent and chat history.</p>
+    <p id="connector-key-note-{{.ID}}">{{msg "templates.agentAPIConnector.key_note"}}</p>
     <label class="connector-trust">
       <input type="checkbox" data-agent-api-connector-target="trust" data-origin="{{.Proposal.Spec.Origin}}" required>
-      <span>I trust <strong>{{.Proposal.Spec.Origin}}</strong> with my key.</span>
+      <span>{{msg "templates.agentAPIConnector.trust_prefix"}} <strong>{{.Proposal.Spec.Origin}}</strong> {{msg "templates.agentAPIConnector.trust_suffix"}}</span>
     </label>
-    <p>This creates a connection in your account. Allowing this artifact to use it is a separate step in <a href="/connections?artifact={{.Proposal.ArtifactID}}">Connections</a>. Requests may read or change data according to your key’s permissions.</p>
+    <p>{{msg "templates.agentAPIConnector.creates_prefix"}} <a href="/connections?artifact={{.Proposal.ArtifactID}}">{{msg "templates.common.connections"}}</a>{{msg "templates.agentAPIConnector.creates_suffix"}}</p>
     <div class="question-actions">
-      <button type="submit" class="btn">Approve connection</button>
-      <button type="button" class="btn btn-sec" data-action="agent-api-connector#deny">Decline</button>
+      <button type="submit" class="btn">{{msg "templates.agentAPIConnector.approve"}}</button>
+      <button type="button" class="btn btn-sec" data-action="agent-api-connector#deny">{{msg "templates.agentAPIConnector.decline"}}</button>
     </div>
     <p class="interaction-status" role="status" aria-live="polite"></p>
   </form>
   {{else}}
-  <p class="{{if .Pending}}connector-outcome{{else}}interaction-status{{end}}" role="status">{{if eq .Proposal.State "approved"}}Connection ready. <a href="/connections?artifact={{.Proposal.ArtifactID}}">Review artifact access in Connections</a>.{{else if eq .Proposal.State "disconnected"}}This connection was removed. <a href="/connections?artifact={{.Proposal.ArtifactID}}">Review Connections to reconnect</a>.{{else if eq .Proposal.State "denied"}}Connection declined. No key was shared.{{else}}This request has ended. No connection was approved.{{end}}</p>
-  {{if .Pending}}<form data-controller="agent-api-connector" data-action="submit->agent-api-connector#resume"><p>{{if .DeliveryPending}}Your decision was saved.{{else}}A decision already exists for this connection.{{end}} Send its outcome to the agent to continue.</p><button type="submit" class="btn">Continue</button><p class="interaction-status" role="status" aria-live="polite"></p></form>{{end}}
+  <p class="{{if .Pending}}connector-outcome{{else}}interaction-status{{end}}" role="status">{{if eq .Proposal.State "approved"}}{{msg "templates.agentAPIConnector.approved_ready"}} <a href="/connections?artifact={{.Proposal.ArtifactID}}">{{msg "templates.agentAPIConnector.approved_link"}}</a>.{{else if eq .Proposal.State "disconnected"}}{{msg "templates.agentAPIConnector.disconnected"}} <a href="/connections?artifact={{.Proposal.ArtifactID}}">{{msg "templates.agentAPIConnector.disconnected_link"}}</a>.{{else if eq .Proposal.State "denied"}}{{msg "templates.agentAPIConnector.denied"}}{{else}}{{msg "templates.agentAPIConnector.ended"}}{{end}}</p>
+  {{if .Pending}}<form data-controller="agent-api-connector" data-action="submit->agent-api-connector#resume"><p>{{if .DeliveryPending}}{{msg "templates.agentAPIConnector.decision_saved"}}{{else}}{{msg "templates.agentAPIConnector.decision_exists"}}{{end}} {{msg "templates.agentAPIConnector.send_outcome"}}</p><button type="submit" class="btn">{{msg "templates.common.continue"}}</button><p class="interaction-status" role="status" aria-live="polite"></p></form>{{end}}
   {{end}}
 {{end}}

@@ -30,10 +30,10 @@
   window.parent.postMessage({ __exhibitRelayChannel: true }, config.app_origin, [channel.port2]);
 
   function connectionRequest(action, connectionId) {
-    if (pending.size >= 16) return Promise.reject(new TypeError('Too many pending Exhibit requests.'));
+    if (pending.size >= 16) return Promise.reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.too_many_pending_exhibit_requests")));
     var id = session + '-connection-' + (++sequence);
     return new Promise(function (resolve, reject) {
-      var timer = setTimeout(function () { pending.delete(id); reject(new TypeError('Exhibit connection request timed out.')); }, 15000);
+      var timer = setTimeout(function () { pending.delete(id); reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.exhibit_connection_request_timed_out"))); }, 15000);
       pending.set(id, function (data) {
         clearTimeout(timer); pending.delete(id);
         if (data.error) reject(new TypeError(data.error)); else resolve(data.connection);
@@ -58,13 +58,13 @@
           target.protocol !== 'https:' || config.origins.indexOf(target.origin) < 0) {
         return nativeFetch.call(window, input, init);
       }
-      if (mode === 'same-origin') return Promise.reject(new TypeError('A same-origin request cannot reach another origin.'));
+      if (mode === 'same-origin') return Promise.reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.a_same_origin_request_cannot_reach")));
       request = new Request(input, init);
     } catch (error) {
       return Promise.reject(error);
     }
-    if (request.signal.aborted) return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
-    if (pending.size >= 16) return Promise.reject(new TypeError('Too many pending Exhibit relay requests.'));
+    if (request.signal.aborted) return Promise.reject(new DOMException(__EXHIBIT_MESSAGE__("runtime.relay.the_operation_was_aborted"), 'AbortError'));
+    if (pending.size >= 16) return Promise.reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.too_many_pending_exhibit_relay_requests")));
     var id = session + '-' + (++sequence);
     return new Promise(function (resolve, reject) {
       var timer;
@@ -76,7 +76,7 @@
       function abort() {
         cleanup();
         post({ __exhibitRelayAbort: true, id: id });
-        reject(new DOMException('The operation was aborted.', 'AbortError'));
+        reject(new DOMException(__EXHIBIT_MESSAGE__("runtime.relay.the_operation_was_aborted"), 'AbortError'));
       }
       pending.set(id, function (data) {
         cleanup();
@@ -90,7 +90,7 @@
           Object.defineProperty(response, 'url', { value: result.url });
           Object.defineProperty(response, 'redirected', { value: result.url !== request.url });
           resolve(response);
-        } catch (error) { reject(new TypeError('Invalid Exhibit relay response.')); }
+        } catch (error) { reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.invalid_exhibit_relay_response"))); }
       });
       request.signal.addEventListener('abort', abort, { once: true });
       // Human consent can take time. The actual HTTP exchange has its own
@@ -98,12 +98,12 @@
       timer = setTimeout(function () {
         cleanup();
         post({ __exhibitRelayAbort: true, id: id });
-        reject(new TypeError('Exhibit relay permission or request timed out.'));
+        reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.exhibit_relay_permission_or_request_timed")));
       }, 180000);
       var bodyPromise = request.body ? request.arrayBuffer() : Promise.resolve(new ArrayBuffer(0));
       bodyPromise.then(function (buffer) {
         if (!pending.has(id)) return;
-        if (buffer.byteLength > 1048576) throw new TypeError('Exhibit relay requests are limited to 1 MiB.');
+        if (buffer.byteLength > 1048576) throw new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.exhibit_relay_requests_are_limited_to"));
         var headers = {};
         request.headers.forEach(function (value, key) { headers[key] = value; });
         post({

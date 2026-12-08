@@ -1,7 +1,7 @@
 {{/* Include once on an app page using shared controllers. The native module
      imports only app-origin assets, starts one application, and registers
      controllers explicitly. htmx fragments contain markup only. */}}
-{{define "modalClose"}}<button type="button" class="btn btn-sec icon-btn modal-close" data-modal-dismiss aria-label="Close"><i class="ph ph-x" aria-hidden="true"></i></button>{{end}}
+{{define "modalClose"}}<button type="button" class="btn btn-sec icon-btn modal-close" data-modal-dismiss aria-label="{{msg "templates.common.close"}}"><i class="ph ph-x" aria-hidden="true"></i></button>{{end}}
 
 {{define "componentScripts"}}<script type="module" src="{{asset "gallery/controllers.js"}}"></script>{{end}}
 
@@ -12,7 +12,7 @@
   data-action="focusout->action-menu#focusOut keydown->action-menu#navigate action-menu:opened@window->action-menu#closeOther">
   <button type="button" class="btn btn-sec icon-btn{{if .TriggerClass}} {{.TriggerClass}}{{end}}" id="{{.ID}}-trigger"
     data-action-menu-target="trigger" data-action="action-menu#toggle"
-    aria-label="{{.Label}}" title="Actions" aria-haspopup="menu" aria-expanded="false" aria-controls="{{.ID}}"><i class="ph ph-dots-three-vertical" aria-hidden="true"></i></button>
+    aria-label="{{.Label}}" title="{{msg "templates.common.actions"}}" aria-haspopup="menu" aria-expanded="false" aria-controls="{{.ID}}"><i class="ph ph-dots-three-vertical" aria-hidden="true"></i></button>
   <div class="action-menu action-menu-panel{{if .PanelClass}} {{.PanelClass}}{{end}}" id="{{.ID}}" role="menu" aria-labelledby="{{.ID}}-trigger" data-action-menu-target="menu" hidden>
     {{range .Items}}{{if .Href}}<a href="{{.Href}}" role="menuitem" tabindex="-1" data-action-menu-target="item" data-action="action-menu#select">{{if .Icon}}<i class="ph {{.Icon}}" aria-hidden="true"></i> {{end}}{{.Label}}</a>
     {{else}}<button type="button" role="menuitem" tabindex="-1" data-action-menu-target="item" data-action="action-menu#select" data-action-menu-event-param="{{.Event}}" data-action-menu-payload-param="{{.Payload}}">{{if .Icon}}<i class="ph {{.Icon}}" aria-hidden="true"></i> {{end}}{{.Label}}</button>{{end}}{{end}}
@@ -41,7 +41,7 @@
 </header>{{end}}
 
 {{define "appHeaderAction"}}{{if .Href}}<a class="btn{{if not .Primary}} btn-sec{{end}}{{if .IconOnly}} icon-btn{{end}}{{if .DesktopOnly}} app-header-desktop-action{{end}}" href="{{.Href}}" aria-label="{{.Label}}" title="{{.Label}}">{{template "appHeaderActionContent" .}}</a>
-{{else}}{{if .SaveEditor}}<div class="editor-save-controls"><span class="editor-save-status" id="editor-save-status" role="status" aria-live="polite" aria-atomic="true" data-unsaved-changes-target="status">Saved</span>{{end}}<button type="button" class="btn{{if or (not .Primary) .SaveEditor}} btn-sec{{end}}{{if .IconOnly}} icon-btn{{end}}"{{if .ID}} id="{{.ID}}"{{end}}{{if .SaveEditor}} data-save-editor data-unsaved-changes-target="saveButton" data-action="unsaved-changes#save" disabled aria-busy="false" aria-describedby="editor-save-status"{{end}} aria-label="{{.Label}}" title="{{.Label}}">{{template "appHeaderActionContent" .}}</button>{{if .SaveEditor}}<p class="editor-save-message" role="alert" data-unsaved-changes-target="saveMessage" hidden><i class="ph ph-warning" aria-hidden="true"></i><span data-unsaved-changes-target="saveMessageText"></span></p></div>{{end}}{{end}}{{end}}
+{{else}}{{if .SaveEditor}}<div class="editor-save-controls"><span class="editor-save-status" id="editor-save-status" role="status" aria-live="polite" aria-atomic="true" data-unsaved-changes-target="status">{{msg "templates.common.saved"}}</span>{{end}}<button type="button" class="btn{{if or (not .Primary) .SaveEditor}} btn-sec{{end}}{{if .IconOnly}} icon-btn{{end}}"{{if .ID}} id="{{.ID}}"{{end}}{{if .SaveEditor}} data-save-editor data-unsaved-changes-target="saveButton" data-action="unsaved-changes#save" disabled aria-busy="false" aria-describedby="editor-save-status"{{end}} aria-label="{{.Label}}" title="{{.Label}}">{{template "appHeaderActionContent" .}}</button>{{if .SaveEditor}}<p class="editor-save-message" role="alert" data-unsaved-changes-target="saveMessage" hidden><i class="ph ph-warning" aria-hidden="true"></i><span data-unsaved-changes-target="saveMessageText"></span></p></div>{{end}}{{end}}{{end}}
 
 {{define "appHeaderActionContent"}}{{if .Icon}}<i class="ph {{.Icon}}" aria-hidden="true"></i>{{end}}{{if not .IconOnly}}<span class="header-link-label"{{if .LabelID}} id="{{.LabelID}}"{{end}}>{{.Label}}</span>{{end}}{{end}}
 
@@ -51,8 +51,8 @@
      labelled group, not a toolbar: a toolbar promises one Tab stop with arrow
      keys between its controls, and these are ordinary Tab stops. */}}
 {{define "floatingAppHeader"}}<header class="app-header-floating" data-app-header data-controller="floating-header{{if not .ReadOnly}} artifact-export{{end}}">
-<div class="pip" id="pip" role="group" aria-label="Artifact controls">
-  <a class="pip-btn" href="/" aria-label="Starred" title="Starred"><i class="ph ph-star" aria-hidden="true"></i></a>
+<div class="pip" id="pip" role="group" aria-label="{{msg "templates.common.artifact_controls"}}">
+  <a class="pip-btn" href="/" aria-label="{{msg "templates.common.starred"}}" title="{{msg "templates.common.starred"}}"><i class="ph ph-star" aria-hidden="true"></i></a>
   <span class="pip-sep"></span>
   {{/* The posture button opens the info card and summarizes the cluster (Exh-ghuv). The mark is an htmx
        target (av-mf1x): after a runtime origin approval the prompt fires
@@ -60,7 +60,7 @@
        the card each take their half of the same fragment. For a recipient
        htmx is not loaded and these attributes are inert, since they cannot
        approve anything and so there is nothing to refresh. */}}
-  <button type="button" class="pip-title" id="pip-title" title="About this artifact" aria-labelledby="pip-info-title pip-posture" aria-expanded="false" aria-controls="pip-info">
+  <button type="button" class="pip-title" id="pip-title" title="{{msg "templates.common.about_artifact"}}" aria-labelledby="pip-info-title pip-posture" aria-expanded="false" aria-controls="pip-info">
     <span id="pip-posture"
           hx-get="/partials/capability-cluster?artifact={{.ID}}"
           hx-trigger="exhibit:capabilities-changed from:body"
@@ -78,9 +78,9 @@
        artifact by talking to Exhibit, and the source editor moved into the menu
        beside it as "Edit source". A recipient and an instance with no agent keep
        the pencil, because neither has a conversation to open. */}}
-  {{if .Modify}}<button type="button" class="pip-btn pip-modify" id="modify-enter" data-modify-enter aria-label="Modify" title="Modify"><i class="ph ph-paint-brush-household" aria-hidden="true"></i></button>{{else if not .ReadOnly}}<a class="pip-btn pip-edit" href="/artifacts/{{.ID}}/edit" aria-label="Edit artifact" title="Edit artifact"><i class="ph ph-pencil-simple" aria-hidden="true"></i></a>{{end}}
-  {{if .CanShare}}<button type="button" class="pip-btn" id="share-open" aria-label="Share" title="Share"><i class="ph ph-share-network" aria-hidden="true"></i></button>{{end}}
-  <button type="button" class="pip-btn" id="pip-more" data-artifact-export-target="menu" aria-label="More actions" title="More" aria-expanded="false" aria-controls="pip-menu"><i class="ph ph-dots-three-vertical" aria-hidden="true"></i></button>
+  {{if .Modify}}<button type="button" class="pip-btn pip-modify" id="modify-enter" data-modify-enter aria-label="{{msg "templates.common.modify"}}" title="{{msg "templates.common.modify"}}"><i class="ph ph-paint-brush-household" aria-hidden="true"></i></button>{{else if not .ReadOnly}}<a class="pip-btn pip-edit" href="/artifacts/{{.ID}}/edit" aria-label="{{msg "templates.common.edit_artifact"}}" title="{{msg "templates.common.edit_artifact"}}"><i class="ph ph-pencil-simple" aria-hidden="true"></i></a>{{end}}
+  {{if .CanShare}}<button type="button" class="pip-btn" id="share-open" aria-label="{{msg "templates.common.share"}}" title="{{msg "templates.common.share"}}"><i class="ph ph-share-network" aria-hidden="true"></i></button>{{end}}
+  <button type="button" class="pip-btn" id="pip-more" data-artifact-export-target="menu" aria-label="{{msg "templates.common.more_actions"}}" title="{{msg "templates.common.more"}}" aria-expanded="false" aria-controls="pip-menu"><i class="ph ph-dots-three-vertical" aria-hidden="true"></i></button>
   {{/* The pill takes the bar's place while Modify is open: same box, same
        measurement, no re-layout of the artifact under the person's hands. */}}
   {{if .Modify}}{{template "modifyPill"}}{{end}}
@@ -96,9 +96,9 @@
      Outside the bar rather than inside it: the bar is transformed and
      blurred, and either makes it the containing block of a fixed-position
      child, which would pin the card to the bar instead of the window. */}}
-<div class="pip-popup pip-info" id="pip-info" role="region" aria-label="About this artifact" tabindex="-1" hidden>
+<div class="pip-popup pip-info" id="pip-info" role="region" aria-label="{{msg "templates.common.about_artifact"}}" tabindex="-1" hidden>
   <h1 class="pip-info-title font-headline" id="pip-info-title">{{.Title}}</h1>
-  <div class="pip-info-meta">Created {{.Created}}</div>
+  <div class="pip-info-meta">{{msg "templates.common.created" .Created}}</div>
   <div id="capability-cluster"
        hx-get="/partials/capability-cluster?artifact={{.ID}}"
        hx-trigger="exhibit:capabilities-changed from:body"
@@ -106,8 +106,8 @@
        hx-swap="innerHTML">{{template "capabilityPopover" .Capability}}</div>
 </div>
 <div class="pip-popup pip-menu action-menu" id="pip-menu" hidden>
-  <button type="button" id="direct-open-toolbar"{{if .ConnectionProtected}} disabled title="Connected data is available in the isolated Exhibit preview."{{end}}><i class="ph ph-arrow-square-out" aria-hidden="true"></i> {{if .ConnectionProtected}}Connected preview only{{else}}Open in new tab{{end}}</button>
-  {{if or .RelayEnabled .ConnectionProtected}}<a href="/connections?artifact={{.ID}}"><i class="ph ph-plugs-connected" aria-hidden="true"></i> {{if .RelayEnabled}}Connections{{else}}Saved data{{end}}</a>{{end}}
+  <button type="button" id="direct-open-toolbar"{{if .ConnectionProtected}} disabled title="{{msg "templates.common.connected_data_unavailable"}}"{{end}}><i class="ph ph-arrow-square-out" aria-hidden="true"></i> {{if .ConnectionProtected}}{{msg "templates.common.connected_preview_only"}}{{else}}{{msg "templates.common.open_in_new_tab"}}{{end}}</button>
+  {{if or .RelayEnabled .ConnectionProtected}}<a href="/connections?artifact={{.ID}}"><i class="ph ph-plugs-connected" aria-hidden="true"></i> {{if .RelayEnabled}}{{msg "templates.common.connections"}}{{else}}{{msg "templates.common.saved_data"}}{{end}}</a>{{end}}
   {{/* Everything from here to the divider belongs to the artifact's OWNER
        (av-awr4). A recipient reached this page through a grant, which is read
        access to the artifact and nothing else, so each of these would answer
@@ -127,15 +127,15 @@
        — a broken artifact, or a change the agent should not make. The Modify
        anchor carries a real URL so opening it in a new tab works, and the page
        script takes over the same-tab activation. */}}
-  {{if .Modify}}<a href="/artifacts/{{.ID}}?modify=1" data-modify-enter><i class="ph ph-paint-brush-household" aria-hidden="true"></i> Modify</a>{{end}}
-  <a href="/artifacts/{{.ID}}/edit"><i class="ph ph-pencil-simple" aria-hidden="true"></i> Edit source</a>
+  {{if .Modify}}<a href="/artifacts/{{.ID}}?modify=1" data-modify-enter><i class="ph ph-paint-brush-household" aria-hidden="true"></i> {{msg "templates.common.modify"}}</a>{{end}}
+  <a href="/artifacts/{{.ID}}/edit"><i class="ph ph-pencil-simple" aria-hidden="true"></i> {{msg "templates.common.edit_source"}}</a>
   {{/* The portable copy (av-vnkt): one file with every stored payload folded
        back in, depending on no origin and no running instance. A plain link,
        because the response is an attachment — no JS, and it works from the
        page a visitor is already on. */}}
-  <a href="/api/artifacts/{{.ID}}/export" download title="Downloads this artifact and its assets, without saved data or connected accounts. AI features are turned off in downloaded copies." data-artifact-export-target="download"><i class="ph ph-download-simple" aria-hidden="true"></i> <span>Download HTML<small class="action-menu-help">Includes assets. No saved data, account access or AI.</small></span></a>
-  <button type="button" hidden data-artifact-export-target="open" data-action="artifact-export#open" aria-haspopup="dialog"><i class="ph ph-share-network" aria-hidden="true"></i> <span>Save or share HTML<small class="action-menu-help">Includes assets. No saved data, account access or AI.</small></span></button>
-  {{if .SourceURL}}<button type="button" onclick="refetchSource()"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i> Update from source</button>{{end}}
+  <a href="/api/artifacts/{{.ID}}/export" download title="{{msg "templates.common.download_title"}}" data-artifact-export-target="download"><i class="ph ph-download-simple" aria-hidden="true"></i> <span>{{msg "templates.common.download_html"}}<small class="action-menu-help">{{msg "templates.common.includes_assets_help"}}</small></span></a>
+  <button type="button" hidden data-artifact-export-target="open" data-action="artifact-export#open" aria-haspopup="dialog"><i class="ph ph-share-network" aria-hidden="true"></i> <span>{{msg "templates.common.save_or_share_html"}}<small class="action-menu-help">{{msg "templates.common.includes_assets_help"}}</small></span></button>
+  {{if .SourceURL}}<button type="button" onclick="refetchSource()"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i> {{msg "templates.common.update_from_source"}}</button>{{end}}
   {{end}}
 </div>
 
@@ -144,16 +144,16 @@
 
 {{define "artifactExportDialog"}}<dialog id="artifact-export-dialog" class="modal-dialog" aria-labelledby="artifact-export-title"
   data-controller="modal" data-artifact-export-target="dialog" data-action="modal:closed->artifact-export#reset">
-  <h2 id="artifact-export-title">Save or share HTML</h2>
+  <h2 id="artifact-export-title">{{msg "templates.common.save_or_share_html"}}</h2>
   <p role="status" data-artifact-export-target="status"></p>
   <div hidden data-artifact-export-target="fallback">
-    <p>Copy the artifact address and paste it into Safari. Open More actions and choose Download HTML.</p>
-    <label for="artifact-export-address">Artifact address</label>
+    <p>{{msg "templates.common.safari_fallback"}}</p>
+    <label for="artifact-export-address">{{msg "templates.common.address"}}</label>
     <input type="text" id="artifact-export-address" readonly data-artifact-export-target="address">
   </div>
   <div class="modal-actions">
-    <button type="button" class="btn btn-sec" autofocus data-modal-dismiss>Close</button>
-    <button type="button" class="btn" data-artifact-export-target="shareButton" data-action="artifact-export#share" disabled>Open share sheet</button>
+    <button type="button" class="btn btn-sec" autofocus data-modal-dismiss>{{msg "templates.common.close"}}</button>
+    <button type="button" class="btn" data-artifact-export-target="shareButton" data-action="artifact-export#share" disabled>{{msg "templates.common.open_share_sheet"}}</button>
   </div>
 </dialog>{{end}}
 

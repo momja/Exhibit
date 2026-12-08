@@ -1,4 +1,5 @@
 import { connectModifyMarks } from './modify-marks.js';
+import { msg } from './messages.js';
 import { connectModifyComposer } from './modify-composer.js';
 import { connectModifySession } from './modify-session.js';
 import { connectModifyOutcome } from './modify-outcome.js';
@@ -18,7 +19,7 @@ import { connectModifyOutcome } from './modify-outcome.js';
 // stylesheet hides the reply form, the composer's field and Send, and Stop; this
 // is the refusal that holds if any of them is reachable another way, such as by
 // a page script or a keyboard before the sheet has loaded.
-export const NO_AGENT_REFUSAL = 'This server has no agent, so this conversation is read-only.';
+export const NO_AGENT_REFUSAL = msg("modify.services.this_server_has_no_agent_so");
 
 // The refusal a send earns on a page with no agent behind it, or null when this
 // page can send. `root` is #modify-mode, whose data-modify-history comes from the

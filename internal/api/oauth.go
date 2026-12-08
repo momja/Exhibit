@@ -20,6 +20,7 @@ import (
 	"golang.org/x/net/idna"
 
 	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -223,13 +224,13 @@ func validRedirectURI(raw string) error {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || !u.IsAbs() {
-		return fmt.Errorf("redirect URI %q is not an absolute URI", raw)
+		return fmt.Errorf(messages.Text("server.api.oauth.redirectURIAbsoluteURI"), raw)
 	}
 	if u.User != nil {
 		return errors.New("redirect URI must not contain credentials")
 	}
 	if u.Fragment != "" || strings.Contains(raw, "#") {
-		return fmt.Errorf("redirect URI %q has a fragment", raw)
+		return fmt.Errorf(messages.Text("server.api.oauth.redirectURIHasFragment"), raw)
 	}
 	// Require the ASCII spelling rather than silently rewriting redirect URIs:
 	// exact matching and the destination shown to the owner must agree. In
@@ -254,16 +255,16 @@ func validRedirectURI(raw string) error {
 	switch strings.ToLower(u.Scheme) {
 	case "https":
 		if u.Hostname() == "" {
-			return fmt.Errorf("redirect URI %q has no host", raw)
+			return fmt.Errorf(messages.Text("server.api.oauth.redirectURIHasHost"), raw)
 		}
 		return nil
 	case "http":
 		if !isLoopbackHost(u.Hostname()) {
-			return fmt.Errorf("redirect URI %q: plain http is allowed only on the loopback interface", raw)
+			return fmt.Errorf(messages.Text("server.api.oauth.redirectURIPlainHttpAllowedOnly"), raw)
 		}
 		return nil
 	case "javascript", "data", "file", "vbscript", "about", "blob", "filesystem":
-		return fmt.Errorf("redirect URI %q uses a scheme that is not allowed", raw)
+		return fmt.Errorf(messages.Text("server.api.oauth.redirectURIUsesSchemeAllowed"), raw)
 	}
 	return nil
 }
@@ -456,16 +457,16 @@ func (ro *Router) authorizeDecision(w http.ResponseWriter, r *http.Request) {
 	// protect no-login deployments and same-site sibling origins.
 	if origins := r.Header.Values("Origin"); len(origins) > 0 {
 		if len(origins) != 1 || origins[0] != ro.cfg.AppOrigin {
-			http.Error(w, "cross-origin consent is not accepted", http.StatusForbidden)
+			http.Error(w, messages.Text("server.api.oauth.crossOriginConsentNotAccepted"), http.StatusForbidden)
 			return
 		}
 	} else if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" || site == "same-site" {
-		http.Error(w, "cross-origin consent is not accepted", http.StatusForbidden)
+		http.Error(w, messages.Text("server.api.oauth.crossOriginConsentNotAccepted"), http.StatusForbidden)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "invalid form", bodyReadStatus(err))
+		http.Error(w, messages.Text("server.api.oauth.invalidForm"), bodyReadStatus(err))
 		return
 	}
 	req, e := ro.parseAuthzRequest(r.PostForm)
@@ -483,7 +484,7 @@ func (ro *Router) authorizeDecision(w http.ResponseWriter, r *http.Request) {
 		return
 	case "allow":
 	default:
-		ro.renderConsent(w, r, http.StatusBadRequest, oauthConsentData{Error: "Choose Approve or Deny."})
+		ro.renderConsent(w, r, http.StatusBadRequest, oauthConsentData{Error: messages.Text("server.api.oauth.chooseApproveOrDeny")})
 		return
 	}
 	ownerID := ownerIDFromCtx(r.Context())
@@ -493,7 +494,7 @@ func (ro *Router) authorizeDecision(w http.ResponseWriter, r *http.Request) {
 		sessionOwner: principalFromCtx(r.Context()).Kind == PrincipalSession,
 	})
 	if errors.Is(err, errOAuthOwnerCodeLimit) {
-		ro.renderConsent(w, r, http.StatusTooManyRequests, oauthConsentData{Error: "Too many pending authorizations for your account. Complete a pending connection or wait five minutes and try again."})
+		ro.renderConsent(w, r, http.StatusTooManyRequests, oauthConsentData{Error: messages.Text("server.api.oauth.tooManyPendingAuthorizations")})
 		return
 	}
 	if err != nil {

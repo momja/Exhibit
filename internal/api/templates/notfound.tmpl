@@ -10,7 +10,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Not found — Exhibit</title>
+<title>{{msg "templates.notFound.title"}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
 {{template "pwaHead"}}
 {{template "fontsHead"}}
@@ -30,12 +30,12 @@
     <img class="exhibit-404__frame" src="{{.LogoImage}}" width="293" height="363" alt="">
   </figure>
   <div class="exhibit-404__copy">
-    <p class="exhibit-404__eyebrow">ERROR 404</p>
-    <h2 class="exhibit-404__headline font-headline">Page not found</h2>
-    <p class="exhibit-404__body">This page may have moved or been deleted. Check the link or search your Gallery.</p>
-    <details class="exhibit-404__path"><summary>Technical details</summary><code>{{.RequestedPath}}</code></details>
+    <p class="exhibit-404__eyebrow">{{msg "templates.notFound.error"}}</p>
+    <h2 class="exhibit-404__headline font-headline">{{msg "templates.notFound.headline"}}</h2>
+    <p class="exhibit-404__body">{{msg "templates.notFound.body"}}</p>
+    <details class="exhibit-404__path"><summary>{{msg "templates.notFound.details"}}</summary><code>{{.RequestedPath}}</code></details>
     <div class="exhibit-404__actions">
-      <a class="btn" href="/"><i class="ph ph-arrow-left"></i> Back to Gallery</a>
+      <a class="btn" href="/"><i class="ph ph-arrow-left"></i> {{msg "templates.notFound.back"}}</a>
       {{/* Ingest is its own page now (av-qo0j) — this used to point at a
            /#upload fragment on the gallery index that no longer exists. */}}
     </div>
@@ -43,13 +43,13 @@
          runs it through the FTS5 search — no JS, and the same query the
          gallery's own search box would have produced. */}}
     <form class="exhibit-404__find" action="/" method="get">
-      <label class="exhibit-404__find-label" for="q">Or search the Gallery</label>
+      <label class="exhibit-404__find-label" for="q">{{msg "templates.notFound.search"}}</label>
       <div class="exhibit-404__search">
         <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
         {{/* type=text, not type=search: the gallery's own search box is a
              text input, and Safari's search-field appearance ignores the
              padding that makes room for the leading icon. */}}
-        <input class="field" type="text" id="q" name="q" placeholder="Search artifacts…" autocomplete="off" aria-label="Search artifacts">
+        <input class="field" type="text" id="q" name="q" placeholder="{{msg "templates.notFound.search_placeholder"}}" autocomplete="off" aria-label="{{msg "templates.common.search_artifacts"}}">
       </div>
     </form>
   </div>

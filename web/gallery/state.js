@@ -26,6 +26,7 @@
 import { apiFetch } from './api-module.js';
 import { withStateOperation } from './state-operations.js';
 import { registerEditorSection, editorChanged } from './editor-session.js';
+import { msg } from './messages.js';
 
 (function () {
   const panel = document.getElementById('state-panel');
@@ -40,12 +41,12 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
   const MAX_OBJECT_DEPTH = 3;
 
   const TYPE_LABELS = {
-    string: 'text',
-    number: 'number',
-    boolean: 'true/false',
-    list: 'list',
-    records: 'records',
-    object: 'object',
+    string: msg('state.type.text'),
+    number: msg('state.type.number'),
+    boolean: msg('state.type.trueFalse'),
+    list: msg('state.type.list'),
+    records: msg('state.type.records'),
+    object: msg('state.type.object'),
   };
 
   let entries = [];   // working copy; see parseEntry
@@ -213,7 +214,7 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
   }
 
   function markDirty() {
-    setStatus('Unsaved changes');
+    setStatus(msg('state.unsaved'));
   }
 
   // --- controls ---------------------------------------------------------
@@ -284,16 +285,16 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
       const row = el('div', 'state-list-row');
       row.appendChild(buildControl(item, { kind: typeof item }, depth + 1,
         v => { items[i] = v; }, restructure));
-      row.appendChild(moveButton('ph-arrow-up', 'Move up', i > 0,
+      row.appendChild(moveButton('ph-arrow-up', msg('state.moveUp'), i > 0,
         () => { swap(items, i, i - 1); markDirty(); restructure(); }));
-      row.appendChild(moveButton('ph-arrow-down', 'Move down', i < items.length - 1,
+      row.appendChild(moveButton('ph-arrow-down', msg('state.moveDown'), i < items.length - 1,
         () => { swap(items, i, i + 1); markDirty(); restructure(); }));
-      row.appendChild(iconButton('ph-x', 'Remove item', 'btn btn-sm btn-sec',
+      row.appendChild(iconButton('ph-x', msg('state.removeItem'), 'btn btn-sm btn-sec',
         () => { items.splice(i, 1); markDirty(); restructure(); }));
       box.appendChild(row);
     });
-    if (!items.length) box.appendChild(hint('empty list'));
-    box.appendChild(addButton('Add item', () => {
+    if (!items.length) box.appendChild(hint(msg('state.emptyList')));
+    box.appendChild(addButton(msg('state.addItem'), () => {
       items.push(zeroFor(node.item));
       markDirty();
       restructure();
@@ -309,11 +310,11 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
       const label = el('span', 'text-sm muted');
       label.textContent = '#' + (i + 1);
       head.append(label, el('span', 'spacer'),
-        moveButton('ph-arrow-up', 'Move up', i > 0,
+        moveButton('ph-arrow-up', msg('state.moveUp'), i > 0,
           () => { swap(items, i, i - 1); markDirty(); restructure(); }),
-        moveButton('ph-arrow-down', 'Move down', i < items.length - 1,
+        moveButton('ph-arrow-down', msg('state.moveDown'), i < items.length - 1,
           () => { swap(items, i, i + 1); markDirty(); restructure(); }),
-        iconButton('ph-x', 'Remove record', 'btn btn-sm btn-sec',
+        iconButton('ph-x', msg('state.removeRecord'), 'btn btn-sm btn-sec',
           () => { items.splice(i, 1); markDirty(); restructure(); }));
       card.appendChild(head);
       node.columns.forEach(col => {
@@ -323,7 +324,7 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
       });
       box.appendChild(card);
     });
-    box.appendChild(addButton('Add record', () => {
+    box.appendChild(addButton(msg('state.addRecord'), () => {
       const blank = {};
       node.columns.forEach(col => { blank[col.key] = zeroFor(col.type); });
       items.push(blank);
@@ -339,11 +340,11 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
       const control = buildControl(obj[field.key], field.node, depth + 1,
         v => { obj[field.key] = v; }, restructure);
       const wrap = labelledField(field.key, control);
-      wrap.appendChild(iconButton('ph-x', 'Remove property', 'btn btn-sm btn-sec',
+      wrap.appendChild(iconButton('ph-x', msg('state.removeProperty'), 'btn btn-sm btn-sec',
         () => { delete obj[field.key]; markDirty(); restructure(); }));
       box.appendChild(wrap);
     });
-    if (!node.fields.length) box.appendChild(hint('no properties'));
+    if (!node.fields.length) box.appendChild(hint(msg('state.noProperties')));
     box.appendChild(propertyAdder(obj, depth, restructure));
     return box;
   }
@@ -364,13 +365,13 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
     const box = el('div', 'state-adder');
     const name = el('input', 'field state-input');
     name.type = 'text';
-    name.placeholder = 'New property';
+    name.placeholder = msg('state.newProperty');
     const type = typeSelect(depth + 1);
     const add = () => {
       const key = name.value.trim();
-      if (!key) { setStatus('Give the new property a name.'); return; }
+      if (!key) { setStatus(msg('state.propertyNameRequired')); return; }
       if (Object.prototype.hasOwnProperty.call(obj, key)) {
-        setStatus('Property "' + key + '" already exists.');
+        setStatus(msg('state.propertyExists', { key }));
         return;
       }
       obj[key] = zeroFor(type.value);
@@ -380,15 +381,15 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
     name.addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.preventDefault(); add(); }
     });
-    box.append(name, type, addButton('Add property', add));
+    box.append(name, type, addButton(msg('state.addProperty'), add));
     return box;
   }
 
   function typeSelect(depth) {
     const sel = el('select', 'select state-type-select');
-    const kinds = [['string', 'Text'], ['number', 'Number'], ['boolean', 'True/false'], ['list', 'List']];
+    const kinds = [['string', msg('state.select.text')], ['number', msg('state.select.number')], ['boolean', msg('state.select.trueFalse')], ['list', msg('state.select.list')]];
     // Only offer a nested object while one would still render as fields.
-    if (depth < MAX_OBJECT_DEPTH) kinds.push(['object', 'Object']);
+    if (depth < MAX_OBJECT_DEPTH) kinds.push(['object', msg('state.select.object')]);
     kinds.forEach(([value, label]) => {
       const opt = document.createElement('option');
       opt.value = value;
@@ -407,7 +408,7 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
   function readOnlyView(value) {
     const box = el('div', 'state-readonly');
     const note = el('div', 'text-sm muted');
-    note.textContent = 'This value can be viewed or deleted, but not edited here.';
+    note.textContent = msg('state.readOnlyNote');
     const pre = document.createElement('pre');
     pre.textContent = JSON.stringify(value, null, 2);
     box.append(note, pre);
@@ -426,16 +427,16 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
     key.textContent = entry.key;
     key.title = entry.key;
     const badge = el('span', 'badge state-type');
-    badge.textContent = node ? TYPE_LABELS[node.kind] : 'read-only';
+    badge.textContent = node ? TYPE_LABELS[node.kind] : msg('state.readOnlyBadge');
     head.append(key, badge, el('span', 'spacer'));
 
     if (entry.deleted) {
       const note = el('span', 'text-sm muted');
-      note.textContent = 'deleted on save';
-      head.append(note, iconButton('ph-arrow-counter-clockwise', 'Keep this key',
+      note.textContent = msg('state.deletedOnSave');
+      head.append(note, iconButton('ph-arrow-counter-clockwise', msg('state.keepKey'),
         'btn btn-sm btn-sec', () => { entry.deleted = false; render(); markDirty(); }));
     } else {
-      head.appendChild(iconButton('ph-trash', 'Delete this key', 'btn btn-sm btn-sec', () => {
+      head.appendChild(iconButton('ph-trash', msg('state.deleteKey'), 'btn btn-sm btn-sec', () => {
         // A key added in this session was never written, so dropping it needs
         // no server round-trip and leaves nothing to undo on Save.
         if (entry.saved === null) entries = entries.filter(e => e !== entry);
@@ -466,17 +467,17 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
     const box = el('div', 'state-empty');
     box.appendChild(icon('ph-database'));
     const text = document.createElement('span');
-    text.textContent = 'No saved data yet. Add a key to enter data manually.';
+    text.textContent = msg('state.empty');
     box.appendChild(text);
     return box;
   }
 
   function updateSummary() {
-    if (!loaded) { summaryEl.textContent = 'Saved data'; return; }
+    if (!loaded) { summaryEl.textContent = msg('state.savedData'); return; }
     const live = entries.filter(e => !e.deleted).length;
     summaryEl.textContent = live
-      ? 'Saved data · ' + live + (live === 1 ? ' key' : ' keys')
-      : 'Saved data · empty';
+      ? msg(live === 1 ? 'state.summaryOne' : 'state.summaryMany', { count: live })
+      : msg('state.summaryEmpty');
   }
 
   // --- API --------------------------------------------------------------
@@ -503,18 +504,18 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
 
   async function loadState() {
     const sequence = ++loadSequence;
-    setStatus('Loading…');
+    setStatus(msg('state.loading'));
     let resp;
     try {
       resp = await api('GET', stateURL());
     } catch (err) {
       if (sequence !== loadSequence) return;
-      setStatus('✗ Could not load saved data: ' + err.message);
+      setStatus(msg('state.loadFailed', { error: err.message }));
       return;
     }
     if (sequence !== loadSequence) return;
     if (!resp.ok) {
-      setStatus('✗ Could not load saved data: ' + resp.statusText);
+      setStatus(msg('state.loadFailed', { error: resp.statusText }));
       return;
     }
     const data = await resp.json().catch(() => ({}));
@@ -528,20 +529,20 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
   async function saveState() {
     const doomed = entries.filter(e => e.deleted && e.saved !== null);
     const changed = entries.filter(e => !e.deleted && isChanged(e));
-    if (!doomed.length && !changed.length) { setStatus('Nothing to save.'); return true; }
-    setStatus('Saving…');
+    if (!doomed.length && !changed.length) { setStatus(msg('state.nothingToSave')); return true; }
+    setStatus(msg('state.saving'));
     try {
       // Deletes first: a key removed and re-added in one session must end up
       // written, not deleted. Each write is its own request — a handful of
       // keys per artifact makes batching cost more clarity than it saves.
       for (const entry of doomed) {
         const resp = await api('DELETE', stateDeleteURL(entry.key));
-        if (!resp.ok) throw new Error('deleting "' + entry.key + '": ' + resp.statusText);
+        if (!resp.ok) throw new Error(msg('state.deleteError', { key: entry.key, status: resp.statusText }));
       }
       for (const entry of changed) {
         const value = serialize(entry);
         const resp = await api('PUT', stateURL(), { key: entry.key, value });
-        if (!resp.ok) throw new Error('saving "' + entry.key + '": ' + resp.statusText);
+        if (!resp.ok) throw new Error(msg('state.saveError', { key: entry.key, status: resp.statusText }));
         entry.saved = value; // a retry after a later failure re-sends only the rest
       }
     } catch (err) {
@@ -551,7 +552,7 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
     }
     entries = entries.filter(e => !e.deleted);
     render();
-    setStatus('✓ Saved. Reload the artifact to use this data.');
+    setStatus(msg('state.saved'));
     return true;
   }
 
@@ -561,27 +562,24 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
   function cancelEdits() {
     entries = entries.filter(e => e.saved !== null).map(e => parseEntry(e.key, e.saved));
     render();
-    setStatus('Edits discarded.');
+    setStatus(msg('state.editsDiscarded'));
   }
 
   async function eraseAll() {
-    const ok = window.confirm(
-      'Erase current saved data for “' + TITLE + '”?\n\n' +
-      'This permanently deletes the current saved data. Older versions and open pages may still hold copies. ' +
-      'The artifact and its permissions stay unchanged.');
+    const ok = window.confirm(msg('state.eraseConfirm', { title: TITLE }));
     if (!ok) return;
-    setStatus('Erasing…');
+    setStatus(msg('state.erasing'));
     let resp;
     try {
       resp = await api('DELETE', stateDeleteURL());
     } catch (err) {
-      setStatus('✗ Erase failed: ' + err.message);
+      setStatus(msg('state.eraseFailed', { error: err.message }));
       return;
     }
-    if (!resp.ok) { setStatus('✗ Erase failed: ' + resp.statusText); return; }
+    if (!resp.ok) { setStatus(msg('state.eraseFailed', { error: resp.statusText })); return; }
     entries = [];
     render();
-    setStatus('✓ Current saved data erased.');
+    setStatus(msg('state.erased'));
   }
 
   // --- wiring -----------------------------------------------------------
@@ -591,8 +589,8 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
 
   function addKey() {
     const key = addKeyInput.value.trim();
-    if (!key) { setStatus('Give the new key a name.'); return; }
-    if (entries.some(e => e.key === key)) { setStatus('Key "' + key + '" already exists.'); return; }
+    if (!key) { setStatus(msg('state.keyNameRequired')); return; }
+    if (entries.some(e => e.key === key)) { setStatus(msg('state.keyExists', { key })); return; }
     const kind = addTypeSelect.value;
     entries.push({
       key,

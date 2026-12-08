@@ -1,12 +1,14 @@
 // Keep Clerk's Profile and Security intact. Exhibit settings have their own
 // page, reached from this same account menu rather than a second header button.
+import { msg } from './messages.js';
+
 export function clerkUserButtonOptions() {
   return {
     appearance: { elements: {
       userButtonTrigger: { width: 'var(--header-control-size)', height: 'var(--header-control-size)', padding: 0, boxSizing: 'border-box' },
     } },
     customMenuItems: [{
-      label: 'Settings',
+      label: msg('clerk.menuSettings'),
       href: '/settings',
       mountIcon(element) {
         const glyph = document.createElement('i');

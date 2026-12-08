@@ -48,6 +48,7 @@ import (
 	"strings"
 
 	"github.com/momja/Exhibit/internal/humanize"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 const envMaxRequestBodyBytes = "MAX_REQUEST_BODY_BYTES"
@@ -74,7 +75,7 @@ func MaxRequestBodyBytesFromEnv() (int64, error) {
 	}
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || n <= 0 {
-		return 0, fmt.Errorf("%s must be a positive number of bytes, got %q", envMaxRequestBodyBytes, raw)
+		return 0, fmt.Errorf(messages.Text("server.api.bodylimit.positiveNumberBytes"), envMaxRequestBodyBytes, raw)
 	}
 	return n, nil
 }
@@ -165,7 +166,7 @@ func readImportFile(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 		if errors.As(err, &tooLarge) {
 			writeBodyTooLarge(w, tooLarge.Limit)
 		} else {
-			writeError(w, http.StatusBadRequest, "could not read import file")
+			writeError(w, http.StatusBadRequest, messages.Text("server.api.bodylimit.couldNotReadImportFile"))
 		}
 		return nil, false
 	}
@@ -194,7 +195,7 @@ type bodyTooLargeResponse struct {
 
 func writeBodyTooLarge(w http.ResponseWriter, limit int64) {
 	writeJSON(w, http.StatusRequestEntityTooLarge, bodyTooLargeResponse{
-		Error:      "request body too large: this instance accepts at most " + humanize.Bytes(limit) + " per request",
+		Error:      messages.Text("server.api.bodylimit.tooLarge", humanize.Bytes(limit)),
 		LimitBytes: limit,
 	})
 }

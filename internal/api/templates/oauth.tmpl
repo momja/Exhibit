@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Connect an agent — Exhibit</title>
+<title>{{msg "templates.oauthConsent.title"}}</title>
 {{template "pwaHead"}}
 {{template "fontsHead"}}
 {{template "clerkScripts" .Clerk}}
@@ -18,9 +18,9 @@
 <main class="login oauth-consent">
   {{if .Error}}<p class="login-error" role="alert"><i class="ph ph-warning-circle" aria-hidden="true"></i> {{.Error}}</p>{{end}}
   {{with .Request}}
-  <p class="login-sub">An application calling itself <strong>“<bdi>{{$.ClientName}}</bdi>”</strong>, returning to <code><bdi>{{$.RedirectHost}}</bdi></code>, wants access to your whole Gallery.</p>
-  <p class="login-sub">Approving lets it search, create, read and edit artifacts and widgets, and read saved data. It cannot share or delete artifacts, or change saved data.</p>
-  <p class="login-sub">It stays connected until you revoke it in <strong>Settings → Connected agents</strong>.</p>
+  <p class="login-sub">{{msg "templates.oauthConsent.application_prefix"}} <strong>“<bdi>{{$.ClientName}}</bdi>”</strong>{{msg "templates.oauthConsent.returning_to"}} <code><bdi>{{$.RedirectHost}}</bdi></code>{{msg "templates.oauthConsent.wants_access"}}</p>
+  <p class="login-sub">{{msg "templates.oauthConsent.approving"}}</p>
+  <p class="login-sub">{{msg "templates.oauthConsent.stays_prefix"}} <strong>{{msg "templates.oauthConsent.stays_target"}}</strong>.</p>
   <form class="login-form" method="post" action="/oauth/authorize">
     <input type="hidden" name="response_type" value="code">
     <input type="hidden" name="client_id" value="{{.ClientID}}">
@@ -29,8 +29,8 @@
     <input type="hidden" name="code_challenge" value="{{.CodeChallenge}}">
     <input type="hidden" name="code_challenge_method" value="S256">
     {{if .Resource}}<input type="hidden" name="resource" value="{{.Resource}}">{{end}}
-    <button class="btn login-submit" type="submit" name="decision" value="allow"><i class="ph ph-check" aria-hidden="true"></i> Approve</button>
-    <button class="btn btn-sec login-submit" type="submit" name="decision" value="deny" formnovalidate>Deny</button>
+    <button class="btn login-submit" type="submit" name="decision" value="allow"><i class="ph ph-check" aria-hidden="true"></i> {{msg "templates.oauthConsent.approve"}}</button>
+    <button class="btn btn-sec login-submit" type="submit" name="decision" value="deny" formnovalidate>{{msg "templates.oauthConsent.deny"}}</button>
   </form>
   {{end}}
 </main>

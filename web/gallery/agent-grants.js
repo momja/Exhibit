@@ -1,6 +1,7 @@
 // Account connections persist through the API. htmx owns the refreshed list;
 // only the newly issued secret and its connection snippets live in this module.
 import { apiFetch } from './api-module.js';
+import { msg } from './messages.js';
 
 function initializeAgentGrantsPanel() {
   const panel = document.getElementById('agent-grants-panel');
@@ -41,7 +42,7 @@ function initializeAgentGrantsPanel() {
     if (busy) return;
     busy = true;
     controls();
-    status('Saving changes…');
+    status(msg('agentGrants.saving'));
     try {
       status(await operation());
     } catch {
@@ -73,8 +74,8 @@ function initializeAgentGrantsPanel() {
       }
       byId('agent-grant-issued').hidden = false;
       byId('agent-grant-label').value = '';
-      return 'Token issued. Copy it before leaving this page.';
-    }, 'Could not issue a token. Try again.');
+      return msg('agentGrants.issued');
+    }, msg('agentGrants.issueFailed'));
   });
 
   panel.addEventListener('click', function(event) {
@@ -95,8 +96,8 @@ function initializeAgentGrantsPanel() {
       // A concurrent revoke has already achieved the requested result.
       if (!response || (!response.ok && response.status !== 404)) throw new Error('revoke failed');
       if (revoke.dataset.grantId === issuedGrantID) forgetToken();
-      return 'Token revoked.';
-    }, 'Could not revoke the token. Try again.');
+      return msg('agentGrants.revoked');
+    }, msg('agentGrants.revokeFailed'));
   });
 
   function settled() {
@@ -109,7 +110,7 @@ function initializeAgentGrantsPanel() {
   panel.addEventListener('htmx:error', function(event) {
     if (event.target.id !== 'agent-grants-body') return;
     settled();
-    status('The list could not refresh. Reload the page to see your connections.');
+    status(msg('agentGrants.refreshFailed'));
   });
   // Also clear the secret before this document enters the back/forward cache.
   window.addEventListener('pagehide', forgetToken);

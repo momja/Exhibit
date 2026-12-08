@@ -24,6 +24,7 @@
  * Nothing here throws: a payload that cannot be read at all comes back
  * refused as UNREADABLE, so the artifact's call always settles.
  */
+import { msg } from './messages.js';
 import { stripImageMetadata, ImageStructureError } from './image-metadata.js';
 
 // The bounds, as the server has them (internal/inference/kinds.go).
@@ -36,34 +37,34 @@ const ACCEPTED = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const MAX_SCHEMA_BYTES = 8 << 10;
 
 // A payload that could not be read at all, for whatever reason. Never quotes it.
-export const UNREADABLE = 'This AI request could not be read.';
+export const UNREADABLE = msg("payload.unreadable");
 
 // The server's refusals, word for word.
 export const MESSAGES = {
-  payloadShape: 'complete() takes { messages, system?, schema?, maxTokens? }.',
-  messageShape: 'Each message is { role, content }.',
-  promptAndMessages: 'Pass either prompt or messages, not both.',
-  messageCount: `complete() needs between 1 and ${MAX_MESSAGES} messages.`,
-  role: 'Each message\'s role must be "user" or "assistant".',
-  lastUser: 'The last message must be from the user.',
-  emptyText: "A message's content must be non-empty text.",
-  contentShape: "A message's content must be text, or a list of { type: 'text', text } and { type: 'image', mimeType, data } parts.",
-  partCount: `A message's content list needs between 1 and ${MAX_PARTS} parts.`,
-  textPart: "A text part is { type: 'text', text } with non-empty text.",
-  imageRole: 'Only user messages may carry images.',
-  imagePart: "An image part is { type: 'image', mimeType, data } with base64 data.",
-  partType: 'A content part\'s type must be "text" or "image".',
-  imageCount: `complete() takes at most ${MAX_IMAGES} images.`,
-  imageTotal: `complete() images are limited to ${MAX_IMAGE_TOTAL_BYTES >> 20} MB in total. Downscale them in a canvas before sending.`,
-  dataURL: "An image's data must be base64, or a base64 data: URL.",
-  dataURLType: "An image's mimeType does not match its data: URL.",
-  imageType: 'Images must be PNG, JPEG or WebP (mimeType image/png, image/jpeg or image/webp).',
-  imageSize: `Each image is limited to ${MAX_IMAGE_BYTES >> 20} MB. Downscale it in a canvas before sending.`,
-  imageBase64: "An image's data must be non-empty base64.",
-  imageAnimated: 'Animated images are not supported. Send a still image.',
-  imageMislabel: mimeType => "An image's data is not the " + mimeType + ' its mimeType says.',
-  imageMalformed: mimeType => "An image's data is not a well-formed " + mimeType + ' file.',
-  schemaSize: `A schema is limited to ${MAX_SCHEMA_BYTES >> 10} KB.`,
+  payloadShape: msg("payload.payloadShape"),
+  messageShape: msg("payload.messageShape"),
+  promptAndMessages: msg("payload.promptAndMessages"),
+  messageCount: msg("payload.messageCount", { count: MAX_MESSAGES }),
+  role: msg("payload.role"),
+  lastUser: msg("payload.lastUser"),
+  emptyText: msg("payload.emptyText"),
+  contentShape: msg("payload.contentShape"),
+  partCount: msg("payload.partCount", { count: MAX_PARTS }),
+  textPart: msg("payload.textPart"),
+  imageRole: msg("payload.imageRole"),
+  imagePart: msg("payload.imagePart"),
+  partType: msg("payload.partType"),
+  imageCount: msg("payload.imageCount", { count: MAX_IMAGES }),
+  imageTotal: msg("payload.imageTotal", { size: MAX_IMAGE_TOTAL_BYTES >> 20 }),
+  dataURL: msg("payload.dataURL"),
+  dataURLType: msg("payload.dataURLType"),
+  imageType: msg("payload.imageType"),
+  imageSize: msg("payload.imageSize", { size: MAX_IMAGE_BYTES >> 20 }),
+  imageBase64: msg("payload.imageBase64"),
+  imageAnimated: msg("payload.imageAnimated"),
+  imageMislabel: mimeType => msg("payload.imageMislabel", { mimeType }),
+  imageMalformed: mimeType => msg("payload.imageMalformed", { mimeType }),
+  schemaSize: msg("payload.schemaSize", { size: MAX_SCHEMA_BYTES >> 10 }),
 };
 
 class Refusal extends Error {}

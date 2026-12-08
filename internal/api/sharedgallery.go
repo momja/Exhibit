@@ -6,13 +6,14 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
 var sharedGallery = galleryDefinition{
-	ID: "shared-gallery", Title: "Shared", PagePath: "/shared", FragmentPath: "/partials/gallery-grid/shared",
+	ID: "shared-gallery", Title: messages.Text("server.api.sharedgallery.title"), PagePath: "/shared", FragmentPath: "/partials/gallery-grid/shared",
 	Select: selectAllShared, NoFilters: true,
-	Empty: galleryEmptyState{Icon: "ph-share-network", Message: "Nothing shared yet", Hint: "Share one of your artifacts, or ask someone to share with you."},
+	Empty: galleryEmptyState{Icon: "ph-share-network", Message: messages.Text("server.api.sharedgallery.empty"), Hint: messages.Text("server.api.sharedgallery.emptyHint")},
 }
 
 func selectAllShared(ro *Router, r *http.Request, offset, limit int, query string) ([]galleryCard, url.Values, error) {

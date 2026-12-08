@@ -1,4 +1,5 @@
 import { apiFetch, viewerFetch } from './api-module.js';
+import { msg } from './messages.js';
 
 /* Settings → AI in artifacts (Exh-zue3). Stop withdraws a tool's permission
  * to use AI at this person's expense: for their own tool it clears the
@@ -19,9 +20,9 @@ document.addEventListener('click', async event => {
   const el = status();
   if (!res || !res.ok) {
     button.disabled = false;
-    if (el) { el.hidden = false; el.textContent = '✗ Could not stop that tool using AI. Try again.'; }
+    if (el) { el.hidden = false; el.textContent = msg('aiSettings.stopFailed'); }
     return;
   }
-  if (el) { el.hidden = false; el.textContent = 'Stopped. The tool will ask again if it needs AI.'; }
+  if (el) { el.hidden = false; el.textContent = msg('aiSettings.stopped'); }
   document.body.dispatchEvent(new CustomEvent('exhibit:ai-permissions-changed', { bubbles: true }));
 });

@@ -48,6 +48,7 @@ import (
 	"strings"
 
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -112,7 +113,7 @@ func EntitlementsFromEnv() (Entitlements, error) {
 		if raw := strings.TrimSpace(os.Getenv(item.name)); raw != "" {
 			n, err := strconv.Atoi(raw)
 			if err != nil || n < 0 {
-				return Entitlements{}, fmt.Errorf("%s must be a non-negative count", item.name)
+				return Entitlements{}, fmt.Errorf(messages.Text("server.api.entitlements.nonNegativeCount"), item.name)
 			}
 			*item.dest = n
 		}
@@ -121,7 +122,7 @@ func EntitlementsFromEnv() (Entitlements, error) {
 	if raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 0 {
-			return Entitlements{}, fmt.Errorf("%s must be a non-negative number of bytes, got %q", envEntitlementsDefaultBytes, raw)
+			return Entitlements{}, fmt.Errorf(messages.Text("server.api.entitlements.nonNegativeNumberBytes"), envEntitlementsDefaultBytes, raw)
 		}
 		e.DefaultStorageBytes = n
 	} else if e.Enforced {

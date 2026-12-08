@@ -13,13 +13,15 @@
 // on the inference runtime.
 package standin
 
+import "github.com/momja/Exhibit/internal/messages"
+
 // Script is the stand-in as plain JavaScript, idempotent, for splicing into an
 // existing preamble <script>.
-const Script = `
+var Script = messages.ExpandScript(`
   (function() {
     var exhibit = window.exhibit = window.exhibit || {};
     function unavailable() {
-      var e = new Error('AI is not available here.');
+      var e = new Error(__EXHIBIT_MESSAGE__("runtime.ai.unavailable"));
       e.name = 'ExhibitAIError';
       e.code = 'unavailable';
       return Promise.reject(e);
@@ -39,8 +41,8 @@ const Script = `
       };
     }
   })();
-`
+`)
 
 // Tag is Script as a standalone <script> element, for documents that have no
 // preamble of their own (exports).
-const Tag = "<script>/* Exhibit AI is not available in exported copies. */" + Script + "</script>"
+var Tag = "<script>/* Exhibit AI is not available in exported copies. */" + Script + "</script>"

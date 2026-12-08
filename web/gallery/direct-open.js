@@ -1,4 +1,5 @@
 import { modalFor } from './modal.js';
+import { msg } from './messages.js';
 
 // App-origin gate for top-level artifact opens. Markup and copy live in the
 // template. Mark new tabs so /open can check current data policies separately
@@ -82,7 +83,7 @@ async function open(request, saveChoice) {
   }
   request.tab = tab;
   if (!tab) {
-    show('Your browser blocked the new tab. Allow popups for Exhibit and try again.');
+    show(msg('directOpen.popupBlocked'));
     return;
   }
   try {
@@ -105,7 +106,7 @@ async function open(request, saveChoice) {
     tab.close();
     if (pending !== request) return;
     request.tab = null;
-    show('Unable to open the artifact. Try again.');
+    show(msg('directOpen.openFailed'));
   }
 }
 

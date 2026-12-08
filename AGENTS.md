@@ -14,6 +14,15 @@ This file provides instructions and context for AI coding agents working on this
 - **Updating a page after load:** when a change alters what part of a page shows, the server re-renders that region from its template partial and htmx swaps it in. Page JS dispatches the event that says something changed and does not build the markup. See `docs/technical_stack.md` §9.
 - **Reusable UI behavior:** use Stimulus controllers registered in `web/gallery/controllers.js`, composed with Go template partials and shared CSS. See `docs/ui-components.md` for registration, lifecycle, action-menu usage, and browser tests.
 
+## Message Catalogs
+
+- Add or edit first-party user-facing copy in the English message catalog for the surface that renders it. This includes accessibility text, page metadata, prompts shown to users, and error messages.
+- Use `{{msg "key"}}` in Go templates and `messages.Text("key")` in Go. Put their English values in `internal/messages/en.templates.json` and `internal/messages/en.server.json`, respectively.
+- In gallery and editor JavaScript, import `msg` from the gallery message helper and add the English value to `web/gallery/messages-en.js`. Pass named values for placeholders such as `{title}`.
+- For JavaScript embedded by Go, use `__EXHIBIT_MESSAGE__("key")` in source processed with `messages.ExpandScript` and add the English value to `internal/messages/en.runtime.json`. The same catalog supplies standalone runner templates and export instructions.
+- Use stable keys that describe the surface and purpose. Put the whole phrase in the catalog and pass dynamic values as separate arguments so translators can reorder them. Keep template messages as plain text so contextual escaping stays active.
+- Keep user-authored content, protocol identifiers, and internal diagnostics in their existing sources.
+
 ## Version Control
 - Always keep the main worktree clean and on `main`. The only exception is creation/modification of tickets. Those may be committed directly to main.
 - **Never** develop on the `main` branch. Use the standard branch names `feature/{id}/{description}` or `bug/{id}/{description}` where `id` is the ticket ID.

@@ -2,8 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
+// The module is imported from a data: URL, so every relative import it makes
+// must be rewritten to an absolute one. Both point at the real files: the
+// status copy these tests assert on is the shipped English catalog, not a stub.
+const absolute = (name) => JSON.stringify(new URL(name, import.meta.url).href);
 const source = (await readFile(new URL('./clerk-client.js', import.meta.url), 'utf8'))
-  .replace("'./clerk-appearance.js'", JSON.stringify(new URL('./clerk-appearance.js', import.meta.url).href));
+  .replace("'./clerk-appearance.js'", absolute('./clerk-appearance.js'))
+  .replace("'./messages.js'", absolute('./messages.js'));
 
 for (const stage of ['script download', 'SDK initialization']) {
   test(`Clerk reports a timeout during ${stage}`, async t => {

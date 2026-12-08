@@ -1,5 +1,7 @@
 // Own an unused session until Send claims it. The fixed startup deadline also
 // bounds Send while the POST is pending; late responses are still disposed.
+import { msg } from './messages.js';
+
 export function createSessionPreparation({ start, close, expireAfter = 90_000,
   schedule = setTimeout, cancel = clearTimeout, now = Date.now }) {
   let current = null;
@@ -14,7 +16,7 @@ export function createSessionPreparation({ start, close, expireAfter = 90_000,
     current = null;
     clearExpiry(attempt);
     if (attempt.session) close(attempt.session);
-    else attempt.reject(new Error('Agent session startup timed out. Send again to retry.'));
+    else attempt.reject(new Error(msg('sessionPreparation.timeout')));
   }
 
   function discard() {

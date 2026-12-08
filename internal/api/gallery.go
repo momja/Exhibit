@@ -21,6 +21,7 @@ import (
 
 	"github.com/momja/Exhibit/internal/artifacticon"
 	"github.com/momja/Exhibit/internal/color"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/scanner"
 	"github.com/momja/Exhibit/internal/store"
@@ -486,11 +487,11 @@ func (ro *Router) openArtifact(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		protected, err := ro.hasConnectionDataPolicies(r.Context(), urls.viewerID, a.ID)
 		if err != nil {
-			http.Error(w, "Connection policy is unavailable.", http.StatusServiceUnavailable)
+			http.Error(w, messages.Text("server.api.status.connectionPolicyUnavailable"), http.StatusServiceUnavailable)
 			return
 		}
 		if protected {
-			http.Error(w, "Connected data is available in the isolated Exhibit preview.", http.StatusForbidden)
+			http.Error(w, messages.Text("server.api.gallery.connectedDataAvailableIsolatedExhibitPreview"), http.StatusForbidden)
 			return
 		}
 	}
@@ -538,7 +539,7 @@ func (ro *Router) widgetSource(r *http.Request, a *store.Artifact) string {
 func fragmentNotFound(w http.ResponseWriter) {
 	fragment, err := renderPage("fragmentError", "Artifact not found. It may have been deleted.")
 	if err != nil {
-		http.Error(w, "artifact not found", http.StatusNotFound)
+		http.Error(w, messages.Text("server.api.status.artifactNotFound"), http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -559,7 +560,7 @@ func fragmentServerError(w http.ResponseWriter, r *http.Request, label string, e
 	)
 	fragment, ferr := renderPage("fragmentError", "Something went wrong.")
 	if ferr != nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, messages.Text("server.api.gallery.internalServerError"), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

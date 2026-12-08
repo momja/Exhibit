@@ -23,6 +23,7 @@ import (
 
 	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/egress"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/origin"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -45,7 +46,7 @@ func experimentalSwitch(name string) (bool, error) {
 	}
 	v, err := strconv.ParseBool(raw)
 	if err != nil {
-		return false, fmt.Errorf("%s must be true or false", name)
+		return false, fmt.Errorf(messages.Text("server.api.relay.trueFalse"), name)
 	}
 	return v, nil
 }
@@ -91,15 +92,15 @@ func (c RelayConfig) Gate(allowed []string, appOrigin string, before ...func(*ur
 func (ro *Router) relayHumanRequest(w http.ResponseWriter, r *http.Request) bool {
 	p := principalFromCtx(r.Context())
 	if p.Kind != PrincipalSession && p.Kind != PrincipalServiceToken {
-		writeError(w, 401, "sign in to use connections and the experimental relay")
+		writeError(w, 401, messages.Text("server.api.relay.signUseConnectionsExperimentalRelay"))
 		return false
 	}
 	if o := r.Header.Get("Origin"); o != "" && o != ro.cfg.AppOrigin {
-		writeError(w, 403, "use Exhibit to configure connections and relay access")
+		writeError(w, 403, messages.Text("server.api.relay.useExhibitConfigureConnectionsRelayAccess"))
 		return false
 	}
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		writeError(w, 403, "cross-site relay requests are refused")
+		writeError(w, 403, messages.Text("server.api.relay.crossSiteRelayRequestsRefused"))
 		return false
 	}
 	return true
@@ -112,7 +113,7 @@ func (ro *Router) relayStore() (store.RelayStore, bool) {
 
 func (ro *Router) relayArtifact(w http.ResponseWriter, r *http.Request) (*store.Artifact, store.RelayStore) {
 	if !ro.cfg.Relay.Enabled {
-		writeError(w, 404, "experimental relay is disabled")
+		writeError(w, 404, messages.Text("server.api.status.experimentalRelayDisabled"))
 		return nil, nil
 	}
 	if !ro.relayHumanRequest(w, r) {
@@ -120,7 +121,7 @@ func (ro *Router) relayArtifact(w http.ResponseWriter, r *http.Request) (*store.
 	}
 	s, ok := ro.relayStore()
 	if !ok {
-		writeError(w, 503, "relay storage is unavailable")
+		writeError(w, 503, messages.Text("server.api.relay.relayStorageUnavailable"))
 		return nil, nil
 	}
 	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(ownerIDFromCtx(r.Context())), urlParamID(r, "artifactID"))
@@ -129,7 +130,7 @@ func (ro *Router) relayArtifact(w http.ResponseWriter, r *http.Request) (*store.
 		return nil, nil
 	}
 	if a == nil {
-		writeError(w, 404, "artifact not found")
+		writeError(w, 404, messages.Text("server.api.status.artifactNotFound"))
 		return nil, nil
 	}
 	return a, s
@@ -201,12 +202,12 @@ func (ro *Router) performRelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(input.BodyBase64) > base64.StdEncoding.EncodedLen(1<<20) {
-		writeError(w, 413, "relay request exceeds 1 MiB")
+		writeError(w, 413, messages.Text("server.api.relay.relayRequestExceeds1MiB"))
 		return
 	}
 	body, err := base64.StdEncoding.DecodeString(input.BodyBase64)
 	if err != nil {
-		writeError(w, 400, "invalid relay body encoding")
+		writeError(w, 400, messages.Text("server.api.relay.invalidRelayBodyEncoding"))
 		return
 	}
 	method := strings.ToUpper(input.Method)
@@ -216,25 +217,25 @@ func (ro *Router) performRelay(w http.ResponseWriter, r *http.Request) {
 	switch method {
 	case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS":
 	default:
-		writeError(w, 400, "unsupported relay method")
+		writeError(w, 400, messages.Text("server.api.relay.unsupportedRelayMethod"))
 		return
 	}
 	if (method == "GET" || method == "HEAD") && len(body) > 0 {
-		writeError(w, 400, "GET and HEAD requests cannot carry a body")
+		writeError(w, 400, messages.Text("server.api.relay.getHEADRequestsCannotCarryBody"))
 		return
 	}
 	req, err := http.NewRequestWithContext(r.Context(), method, input.URL, bytes.NewReader(body))
 	if err != nil {
-		writeError(w, 400, "invalid relay URL")
+		writeError(w, 400, messages.Text("server.api.relay.invalidRelayURL"))
 		return
 	}
 	if len(input.Headers) > 64 {
-		writeError(w, 400, "too many relay headers")
+		writeError(w, 400, messages.Text("server.api.relay.tooManyRelayHeaders"))
 		return
 	}
 	for k, v := range input.Headers {
 		if len(k)+len(v) > 8192 {
-			writeError(w, 400, "relay header is too large")
+			writeError(w, 400, messages.Text("server.api.relay.relayHeaderTooLarge"))
 			return
 		}
 		req.Header.Set(k, v)
@@ -247,7 +248,7 @@ func (ro *Router) performRelay(w http.ResponseWriter, r *http.Request) {
 	response, err := ro.executeRelay(r.Context(), ownerIDFromCtx(r.Context()), a, req)
 	if err != nil {
 		var refusal *relayRefusal
-		status, code, message, denied := http.StatusBadGateway, "relay_failed", "The API request failed. Try again later.", ""
+		status, code, message, denied := http.StatusBadGateway, "relay_failed", messages.Text("server.api.relay.apiRequestFailed"), ""
 		if errors.As(err, &refusal) {
 			status, code, message, denied = refusal.status, refusal.code, refusal.message, refusal.origin
 			if refusal.retryAfter > 0 {
@@ -259,13 +260,13 @@ func (ro *Router) performRelay(w http.ResponseWriter, r *http.Request) {
 				status, code, message, denied = 403, "relay_denied", gate.Reason, gate.Origin
 			}
 			if errors.Is(err, store.ErrConnectionQuota) {
-				status, code, message = 429, "connection_quota", "This connection has reached its daily request limit."
+				status, code, message = 429, "connection_quota", messages.Text("server.api.relay.connectionDailyLimit")
 			}
 			if errors.Is(err, connectors.ErrEgress) {
-				status, code, message = 403, "connection_egress", "The connection does not permit this request or redirect."
+				status, code, message = 403, "connection_egress", messages.Text("server.api.relay.connectionNotPermitted")
 			}
 			if errors.Is(err, connectors.ErrStandin) {
-				status, code, message = 403, "credential_misuse", "A credential stand-in was used outside its approved origin or position. The request was blocked."
+				status, code, message = 403, "credential_misuse", messages.Text("server.api.relay.credentialMisuse")
 			}
 			if vendorCode := managedErrorCode(err); vendorCode != "" {
 				status, code, message, denied = connectors.ErrorStatus(err), vendorCode, vendorErrorMessage(vendorCode), ""
@@ -288,18 +289,18 @@ func (ro *Router) performRelay(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) executeRelay(ctx context.Context, viewer int64, a *store.Artifact, req *http.Request) (response *egress.Response, err error) {
 	s, ok := ro.relayStore()
 	if !ok || !ro.cfg.Relay.Enabled {
-		return nil, &relayRefusal{status: 503, code: "relay_disabled", message: "Experimental relay is disabled."}
+		return nil, &relayRefusal{status: 503, code: "relay_disabled", message: messages.Text("server.api.relay.disabled")}
 	}
 	g, err := s.GetRelayGrant(ctx, viewer, a.ID)
 	if err != nil {
 		return nil, err
 	}
 	if !g.Allowed {
-		return nil, &relayRefusal{status: 403, code: "relay_consent_required", message: "This artifact needs your permission to use the relay."}
+		return nil, &relayRefusal{status: 403, code: "relay_consent_required", message: messages.Text("server.api.relay.consentRequired")}
 	}
 	o, err := origin.NormalizeOrigin(req.URL.Scheme + "://" + req.URL.Host)
 	if err != nil {
-		return nil, &relayRefusal{status: 400, code: "invalid_url", message: "Use an HTTPS API URL."}
+		return nil, &relayRefusal{status: 400, code: "invalid_url", message: messages.Text("server.api.relay.useHttpsUrl")}
 	}
 	if ro.cfg.Connections == nil && ro.cfg.ConnectionPolicy != nil {
 		grants, grantErr := ro.cfg.ConnectionPolicy.Grants(ctx, viewer, a.ID)
@@ -308,7 +309,7 @@ func (ro *Router) executeRelay(ctx context.Context, viewer int64, a *store.Artif
 		}
 		for _, grant := range grants {
 			if slices.Contains(grant.Connection.Origins, o) {
-				return nil, &relayRefusal{status: 403, code: "connections_disabled", message: "Connections are disabled for this instance. Ask the operator to re-enable them before using this connection."}
+				return nil, &relayRefusal{status: 403, code: "connections_disabled", message: messages.Text("server.api.relay.connectionsDisabled")}
 			}
 		}
 	}
@@ -480,18 +481,18 @@ func (ro *Router) relayPolicy(ctx context.Context, viewer int64, a *store.Artifa
 func (ro *Router) requireRelayPolicy(w http.ResponseWriter, r *http.Request, a *store.Artifact) bool {
 	policy, err := ro.relayPolicy(r.Context(), ownerIDFromCtx(r.Context()), a)
 	if err != nil {
-		writeError(w, 503, "Connection policy is unavailable.")
+		writeError(w, 503, messages.Text("server.api.status.connectionPolicyUnavailable"))
 		return false
 	}
 	if !hmac.Equal([]byte(policy), []byte(r.Header.Get("X-Exhibit-Relay-Policy"))) {
-		writeJSON(w, 409, map[string]string{"code": "relay_policy_changed", "error": "Artifact access changed. Reopen the artifact before making API requests."})
+		writeJSON(w, 409, map[string]string{"code": "relay_policy_changed", "error": messages.Text("server.api.relay.accessChanged")})
 		return false
 	}
 	return true
 }
 func relayThrottle(delay time.Duration) *relayRefusal {
 	seconds := int(math.Ceil(delay.Seconds()))
-	return &relayRefusal{status: 429, code: "relay_rate_limited", message: fmt.Sprintf("Relay request limit reached. Try again in %d seconds.", seconds), retryAfter: delay}
+	return &relayRefusal{status: 429, code: "relay_rate_limited", message: messages.Text("server.api.relay.rateLimited", seconds), retryAfter: delay}
 }
 
 // reserveRequest spends all three budgets together, or returns the wait until

@@ -14,15 +14,16 @@ import { loadPageScript, recordingApi } from "./testdom.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const VERSIONS_JS = path.join(here, "../../internal/api/assets/gallery/versions.js");
 
-function load({ confirmAnswer = true, responses = [] } = {}) {
+async function load({ confirmAnswer = true, responses = [] } = {}) {
   const api = recordingApi(responses);
   const seen = { confirms: [], reloads: 0 };
-  const page = loadPageScript(VERSIONS_JS, {
+  const page = loadPageScript([], {
     ID: "art 1",
     apiFetch: api.apiFetch,
     confirm: (msg) => { seen.confirms.push(msg); return confirmAnswer; },
     location: { reload() { seen.reloads++; } }
   });
+  await page.loadModule(VERSIONS_JS);
 
   // One listener on the panel serves every button in it, so a click is
   // delivered to the panel with the target a browser would resolve: whichever
@@ -45,7 +46,7 @@ function load({ confirmAnswer = true, responses = [] } = {}) {
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("restoring asks first, naming the version and what is kept", async () => {
-  const t = load();
+  const t = await load();
   await t.clickRestore(3);
   assert.equal(t.seen.confirms.length, 1);
   assert.match(t.seen.confirms[0], /Restore v3\?/);
@@ -54,7 +55,7 @@ test("restoring asks first, naming the version and what is kept", async () => {
 });
 
 test("a confirmed restore posts to the version's restore route and reloads", async () => {
-  const t = load();
+  const t = await load();
   await t.clickRestore(3);
   await tick();
   assert.deepEqual(t.api.calls.map((c) => [c.method, c.path]),
@@ -63,7 +64,7 @@ test("a confirmed restore posts to the version's restore route and reloads", asy
 });
 
 test("declining sends nothing and leaves the button alone", async () => {
-  const t = load({ confirmAnswer: false });
+  const t = await load({ confirmAnswer: false });
   await t.clickRestore(3);
   await tick();
   assert.equal(t.api.calls.length, 0);
@@ -72,7 +73,7 @@ test("declining sends nothing and leaves the button alone", async () => {
 });
 
 test("a refused restore says why, does not reload, and can be retried", async () => {
-  const t = load({
+  const t = await load({
     responses: [{ ok: false, status: 409, json: async () => ({ error: "that version is already the current one" }) }]
   });
   await t.clickRestore(3);
@@ -87,7 +88,7 @@ test("a refused restore says why, does not reload, and can be retried", async ()
 // The viewer is a fragment swapped into a slot above the list; its "Back to
 // current" button means, on this page, that the slot is emptied.
 test("Back to current empties the viewer and sends nothing", async () => {
-  const t = load();
+  const t = await load();
   const slot = t.byId("version-viewer-slot");
   slot.innerHTML = '<div class="version-viewer">v2, running</div>';
 
@@ -103,7 +104,7 @@ test("Back to current empties the viewer and sends nothing", async () => {
 // same button the rows carry, so it must do the same thing the same way — ask,
 // name the version, send one request — rather than a second code path.
 test("restoring from the viewer is the same restore as the row's", async () => {
-  const t = load();
+  const t = await load();
   await t.clickRestore(2);
   await tick();
 
@@ -115,7 +116,7 @@ test("restoring from the viewer is the same restore as the row's", async () => {
 // A press on anything else in the panel — View among it, whose whole request is
 // in its markup — is not script's to answer.
 test("a click that is neither close nor restore does nothing", async () => {
-  const t = load();
+  const t = await load();
   await t.byId("versions-panel").dispatchEvent({ type: "click", target: { closest: () => null } });
   await tick();
   assert.equal(t.api.calls.length, 0);
@@ -123,7 +124,7 @@ test("a click that is neither close nor restore does nothing", async () => {
 });
 
 test("a viewer opened from far down the list is brought into view", async () => {
-  const t = load();
+  const t = await load();
   const slot = t.byId("version-viewer-slot");
   let shown = null;
   slot.scrollIntoView = (opts) => { shown = opts; };

@@ -1,3 +1,5 @@
+import { msg } from './messages.js';
+
 /* The Modify conversation's transcript (Exh-64uv, package D).
  *
  * Renders the ordered exchange into #messages from the session's SSE events:
@@ -26,17 +28,17 @@ const SHELL_TEMPLATE_IDS = {
 // doing, in the person's words for the artifact, and never quotes model prose
 // or artifact text into the transcript.
 const TOOL_LABELS = {
-  get_selection: 'Reading selection',
-  get_artifact: 'Reading artifact source',
-  write_artifact: 'Writing artifact',
-  edit_artifact: 'Editing artifact',
-  create_artifact: 'Creating artifact',
-  get_widget: 'Reading card widget',
-  set_widget: 'Saving card widget',
-  edit_widget: 'Editing card widget',
-  get_state: 'Reading saved data',
-  set_state: args => args.key ? 'Saving “' + args.key + '”' : 'Saving data',
-  delete_state: args => args.key ? 'Deleting “' + args.key + '”' : 'Erasing saved data'
+  get_selection: msg("modify.conversation.reading_selection"),
+  get_artifact: msg("modify.conversation.reading_artifact_source"),
+  write_artifact: msg("modify.conversation.writing_artifact"),
+  edit_artifact: msg("modify.conversation.editing_artifact"),
+  create_artifact: msg("modify.conversation.creating_artifact"),
+  get_widget: msg("modify.conversation.reading_card_widget"),
+  set_widget: msg("modify.conversation.saving_card_widget"),
+  edit_widget: msg("modify.conversation.editing_card_widget"),
+  get_state: msg("modify.conversation.reading_saved_data"),
+  set_state: args => args.key ? msg("modify.conversation.saving_key", { key: args.key }) : msg("modify.conversation.saving_data"),
+  delete_state: args => args.key ? msg("modify.conversation.deleting_key", { key: args.key }) : msg("modify.conversation.erasing_saved_data")
 };
 
 // The one tool whose progress the transcript must not draw: ask_user opens the
@@ -46,7 +48,7 @@ const SILENT_TOOLS = new Set(['ask_user']);
 export function toolStatusLabel(toolName, args = {}) {
   if (SILENT_TOOLS.has(toolName)) return null;
   const label = TOOL_LABELS[toolName];
-  if (!label) return 'Working';
+  if (!label) return msg("modify.conversation.working");
   return typeof label === 'function' ? label(args) : label;
 }
 
@@ -201,7 +203,7 @@ export function createTranscript({ messages }) {
     const message = ev.messages?.findLast?.(item => item.role === 'assistant');
     if (message?.stopReason !== 'error') return;
     const detail = message.errorMessage ? String(message.errorMessage).slice(0, 300) : '';
-    append('error', detail ? 'Couldn’t finish: ' + detail : 'Couldn’t finish. Try again.');
+    append('error', detail ? msg("modify.conversation.could_not_finish_detail", { detail }) : msg("modify.conversation.could_not_finish_retry"));
   }
 
   function renderEvent(ev, options = {}) {
@@ -235,25 +237,25 @@ export function createTranscript({ messages }) {
         agentEndNotice(ev);
         break;
       case 'exhibit_artifact_saved':
-        append('notice', ev.action === 'created' ? 'Created the artifact.' : 'Saved a change to the artifact.');
+        append('notice', ev.action === 'created' ? msg("modify.conversation.created_the_artifact") : msg("modify.conversation.saved_a_change_to_the_artifact"));
         break;
       case 'exhibit_widget_saved':
-        append('notice', 'Saved the card widget.');
+        append('notice', msg("modify.conversation.saved_the_card_widget"));
         break;
       case 'exhibit_state_changed':
-        append('notice', 'Changed the artifact’s saved data.');
+        append('notice', msg("modify.conversation.changed_the_artifact_s_saved_data"));
         break;
       case 'exhibit_guard_blocked':
         if (ev.message) append('notice', String(ev.message));
         break;
       case 'exhibit_spend_cap':
-        append('error', ev.message || 'Agent spend limit reached.');
+        append('error', ev.message || msg("modify.conversation.agent_spend_limit_reached"));
         break;
       case 'extension_error':
-        append('error', 'The agent encountered an error. Try again.');
+        append('error', msg("modify.conversation.the_agent_encountered_an_error_try"));
         break;
       case 'auto_retry_start':
-        append('notice', 'The AI provider didn’t respond. Retrying (' + ev.attempt + '/' + ev.maxAttempts + ')…');
+        append('notice', msg("modify.conversation.provider_retry", { attempt: ev.attempt, maxAttempts: ev.maxAttempts }));
         break;
     }
   }

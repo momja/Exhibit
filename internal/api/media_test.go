@@ -138,16 +138,16 @@ func TestDetailPageRendersMediaGate(t *testing.T) {
 	require.NoError(t, err)
 	js := string(detailJS)
 	assert.Contains(t, js, "d.__avMedia !== true")
-	assert.Contains(t, js, "setCapabilityApproved('camera_approved', true, 'camera',")
-	assert.Contains(t, js, "setCapabilityApproved('microphone_approved', true, 'microphone',")
+	assert.Contains(t, js, `setCapabilityApproved('camera_approved', true, msg('detail.permission.camera'),`)
+	assert.Contains(t, js, `setCapabilityApproved('microphone_approved', true, msg('detail.permission.microphone'),`)
 	assert.Contains(t, js, "exhibit:open-directly")
 	// Every path settles the artifact's promise — a getUserMedia left pending is
 	// a hang, which is the failure this gate exists to remove. The three that
 	// are easy to forget: an already-approved request (no prompt to show), a
 	// request displaced by a newer one, and an outright denial.
-	assert.Contains(t, js, "if (pendingMedia) replyMedia(pendingMedia, false, 'Permission denied', 'NotAllowedError');")
-	assert.Contains(t, js, "if (req) replyMedia(req, false, 'Permission denied', 'NotAllowedError');")
-	assert.Contains(t, js, "replyMedia(req, true, 'Capture devices are unavailable in the embedded preview")
+	assert.Contains(t, js, "if (pendingMedia) replyMedia(pendingMedia, false, msg(\"detail.media.denied\"), 'NotAllowedError');")
+	assert.Contains(t, js, "if (req) replyMedia(req, false, msg(\"detail.media.denied\"), 'NotAllowedError');")
+	assert.Contains(t, js, `replyMedia(req, true, msg('detail.media.openDirectly'),`)
 
 	// An approved artifact renders with the approvals baked in.
 	a.CameraApproved, a.MicrophoneApproved = true, true

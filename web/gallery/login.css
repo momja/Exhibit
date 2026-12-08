@@ -82,7 +82,7 @@
 .login-headline-carousel{display:inline-block;position:relative;width:3em}
 /* The hidden word supplies the surrounding text's baseline. The clip has
  * extra room above and below it for Fraunces's ascenders and descenders. */
-.login-headline-carousel::before{content:"tools";visibility:hidden}
+.login-headline-carousel::before{content:attr(data-sizing-word);visibility:hidden}
 .login-headline-window{position:absolute;inset:-.14em 0 auto;height:1.30em;overflow:hidden}
 .login-headline-words{position:absolute;inset:0 0 auto;display:grid;grid-auto-rows:1.30em;line-height:.95}
 .login-headline-words span{padding-block-start:.14em;padding-inline-start:.02em}

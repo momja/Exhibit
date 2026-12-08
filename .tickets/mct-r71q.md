@@ -1,6 +1,6 @@
 ---
 id: mct-r71q
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-08T04:16:33Z

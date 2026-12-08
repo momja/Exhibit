@@ -4,6 +4,7 @@
  */
 import { apiFetch } from './api-module.js';
 import { modalFor } from './modal.js';
+import { msg } from './messages.js';
 
 function initializeSharePanel() {
   const panel = document.getElementById('share-panel');
@@ -88,10 +89,10 @@ function initializeSharePanel() {
   async function mutate(operation, failureMessage) {
     if (dialog.pending || needsRefresh) return;
     dialog.pending = true;
-    status('Saving changes…');
+    status(msg('share.saving'));
     try {
       const message = await operation();
-      mutationStatus = message || '✓ Changes saved';
+      mutationStatus = message || msg('share.saved');
     } catch (error) {
       mutationStatus = failureMessage;
       // Even a failed bulk grant may have saved some names before its error.
@@ -137,13 +138,13 @@ function initializeSharePanel() {
       for (const result of data.results) {
         if (['granted', 'already_shared', 'self'].includes(result.status)) continue;
         unresolved.push(result.name);
-        errors.push(result.name + ': ' + (result.status === 'unknown'
-          ? 'no account with that name or address'
-          : result.status === 'ambiguous' ? 'that address matches more than one account' : 'could not grant access'));
+        errors.push(msg('share.grantError', { name: result.name, reason: result.status === 'unknown'
+          ? msg('share.grantUnknown')
+          : result.status === 'ambiguous' ? msg('share.grantAmbiguous') : msg('share.grantFailed') }));
       }
       recipients = unresolved.join(', ');
-      return errors.length ? 'Check these names: ' + errors.join('; ') + '.' : '';
-    }, 'Could not grant access. Your names are still in the field; try again.');
+      return errors.length ? msg('share.grantErrors', { errors: errors.join('; ') }) : '';
+    }, msg('share.grantFailedRetry'));
   });
 
   panel.addEventListener('change', function(e) {
@@ -157,7 +158,7 @@ function initializeSharePanel() {
       return mutate(async () => {
         await request('/api/artifacts/' + encodeURIComponent(artifactID), { method: 'PATCH', body: JSON.stringify({ share_attribution: mode }) });
         saved.attribution = mode;
-      }, 'Could not change attribution. Your previous setting is restored; try again.');
+      }, msg('share.attributionFailed'));
     }
     if (e.target.id === 'share-link-toggle') {
       const enabled = !!e.target.checked;
@@ -172,7 +173,7 @@ function initializeSharePanel() {
           await request('/api/shares/' + encodeURIComponent(saved.linkID), { method: 'DELETE' });
           saved.linkID = '';
         }
-      }, 'Could not change link access. Your previous setting is restored; try again.');
+      }, msg('share.linkFailed'));
     }
     if (e.target.name === 'share-state-mode') {
       const mode = e.target.value;
@@ -180,7 +181,7 @@ function initializeSharePanel() {
       return mutate(async () => {
         await request('/api/artifacts/' + encodeURIComponent(artifactID), { method: 'PATCH', body: JSON.stringify({ share_state_mode: mode }) });
         saved.mode = mode;
-      }, 'Could not change the data mode. Your previous setting is restored; try again.');
+      }, msg('share.modeFailed'));
     }
   });
 
@@ -190,7 +191,7 @@ function initializeSharePanel() {
     const revoke = target.closest ? target.closest('[data-action="revoke"]') : null;
     if (revoke) {
       return mutate(() => request('/api/artifacts/' + encodeURIComponent(artifactID) + '/grants?recipient=' + encodeURIComponent(revoke.dataset.recipientId), { method: 'DELETE' })
-        .then(() => ''), 'Could not revoke access. This person still appears in the list; try again.');
+        .then(() => ''), msg('share.revokeFailed'));
     }
     const button = target.closest ? target.closest('button') : target;
     if (!button) return;
@@ -200,7 +201,7 @@ function initializeSharePanel() {
         const data = await response.json();
         if (!data.share || !data.share.id) throw new Error('missing link id');
         saved.linkID = data.share.id;
-      }, 'Could not replace the link. Try again.');
+      }, msg('share.replaceFailed'));
     }
   });
 
@@ -211,7 +212,7 @@ function initializeSharePanel() {
   function refreshFailed() {
     needsRefresh = true;
     finishRefresh();
-    status('The sharing panel could not refresh. Close and reopen it to retry.');
+    status(msg('share.refreshFailed'));
   }
   panel.addEventListener('htmx:after:request', function(e) {
     if (e.target.id !== 'share-body') return;

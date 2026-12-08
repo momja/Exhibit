@@ -18,10 +18,10 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/momja/Exhibit/internal/humanize"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -124,12 +124,12 @@ type profileConnectionAllowance struct {
 
 func connectionLimitDescription(n int, noun string) string {
 	if n < 0 {
-		return "Unlimited"
+		return messages.Text("server.api.profile.unlimited")
 	}
 	if n == 1 {
-		return "1 " + noun
+		return messages.Text("server.api.profile.oneNoun", noun)
 	}
-	return fmt.Sprintf("%d %ss", n, noun)
+	return messages.Text("server.api.profile.countNoun", n, noun)
 }
 
 // profilePage renders the account surface.
@@ -143,7 +143,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 	// With no login, a public visitor has no authority to view account
 	// connections or receive the operator credential embedded for page JS.
 	if !ro.loginEnabled() && ro.cfg.Public.Enabled && !ro.matchesServiceToken(bearerToken(r)) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		http.Error(w, messages.Text("server.api.status.unauthorized"), http.StatusUnauthorized)
 		return
 	}
 	ctx := r.Context()
@@ -172,8 +172,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		// deletion to act on. The section still renders — it is where the
 		// action lives whichever shape the instance has — with the control
 		// off and the reason attached, exactly as the last-admin case does.
-		acct.DeleteBlocked = "This instance has no login configured, so there is no account to delete. " +
-			"Its Gallery belongs to whoever can reach the origin; removing it is the operator's to do on the host."
+		acct.DeleteBlocked = messages.Text("server.api.profile.noLoginDeleteBlocked")
 	}
 
 	agentGrants, err := ro.agentGrantsPanel(r)
@@ -260,8 +259,7 @@ type deleteAccountRequest struct {
 func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if !sessionAuthed(ctx) {
-		writeError(w, http.StatusNotFound,
-			"account deletion acts on the signed-in account, and this request has none")
+		writeError(w, http.StatusNotFound, messages.Text("server.api.profile.accountDeletionActsSignedAccountRequest"))
 		return
 	}
 	// Redundant today — the only read-only principal is the anonymous public
@@ -270,7 +268,7 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	// the wrong place to be the exception. av-7k7b's read-only *session* is
 	// the case that would make it load-bearing.
 	if principalFromCtx(ctx).ReadOnly {
-		writeError(w, http.StatusForbidden, "read-only visitor may not mutate")
+		writeError(w, http.StatusForbidden, messages.Text("server.api.status.readOnlyVisitorMayNotMutate"))
 		return
 	}
 
@@ -290,7 +288,7 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	// needlessly disconnect the only administrator's external accounts.
 	u, err := ro.cfg.Store.GetUser(ctx, ownerID)
 	if errors.Is(err, store.ErrNotFound) || err == nil && u == nil {
-		writeError(w, 404, "no such account")
+		writeError(w, 404, messages.Text("server.api.profile.noSuchAccount"))
 		return
 	}
 	if err != nil {
@@ -308,12 +306,12 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if last {
-		writeError(w, 409, "this is the only account that can administer this instance. Make another account an admin first, then delete this one.")
+		writeError(w, 409, messages.Text("server.api.profile.onlyAccountAdministerInstanceMakeAnother"))
 		return
 	}
 	if err := ro.revokeAccountConnections(ctx, ownerID); err != nil {
 		slog.WarnContext(ctx, "account deletion waiting for connection revocation", slog.Int64("owner_id", ownerID), slog.String("error", err.Error()))
-		writeError(w, 503, "External account connections could not all be revoked. Your account and Gallery remain. Some connections may already have been disconnected. Re-enable any disabled connector phase, check the provider, and retry deletion.")
+		writeError(w, 503, messages.Text("server.api.profile.externalAccountConnectionsCouldNotAll"))
 		return
 	}
 	var queued []string
@@ -334,12 +332,10 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "no such account")
+		writeError(w, http.StatusNotFound, messages.Text("server.api.profile.noSuchAccount"))
 		return
 	case errors.Is(err, store.ErrLastAdmin):
-		writeError(w, http.StatusConflict,
-			"this is the only account that can administer this instance. "+
-				"Make another account an admin first, then delete this one.")
+		writeError(w, http.StatusConflict, messages.Text("server.api.profile.onlyAccountAdministerInstanceMakeAnother2"))
 		return
 	case err != nil:
 		serverError(w, r, "delete account", err)
@@ -378,7 +374,7 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if identityErr != nil {
-		writeJSON(w, http.StatusAccepted, map[string]string{"message": "Your Exhibit account and Gallery have been deleted. Your sign-in account is still being deleted; Exhibit will retry automatically. You can sign out now."})
+		writeJSON(w, http.StatusAccepted, map[string]string{"message": messages.Text("server.api.profile.accountDeletionPending")})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -459,9 +455,7 @@ func (ro *Router) fillDeleteSection(ctx context.Context, u *store.User, acct *pr
 		return err
 	}
 	if last {
-		acct.DeleteBlocked = "You are the only account that can administer this instance. " +
-			"Deleting it would leave nobody able to create an account, re-enable one, or reset a password — " +
-			"and no account left to promote. Make someone else an admin first."
+		acct.DeleteBlocked = messages.Text("server.api.profile.lastAdminDeleteBlocked")
 	}
 	return nil
 }
@@ -498,10 +492,10 @@ func (ro *Router) isLastEnabledAdmin(ctx context.Context, u *store.User) (bool, 
 func countPhrase(n int64, singular, plural string) string {
 	switch n {
 	case 0:
-		return "no " + plural
+		return messages.Text("server.api.profile.noNoun", plural)
 	case 1:
-		return "1 " + singular
+		return messages.Text("server.api.profile.oneNoun", singular)
 	default:
-		return strconv.FormatInt(n, 10) + " " + plural
+		return messages.Text("server.api.profile.countNounSingular", n, plural)
 	}
 }

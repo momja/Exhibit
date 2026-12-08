@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{.Title}} — Exhibit</title>
+<title>{{msg "templates.detail.title" .Title}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
 {{template "pwaHead"}}
 {{template "fontsHead"}}
@@ -82,15 +82,15 @@
     {{/* The default headline, true of everything the sandbox itself causes. A
          capability that opening the artifact directly does NOT fix — a blocked
          redirect (av-kmwj) — replaces it from CAPABILITY_COPY. */}}
-    <span id="capability-warning-headline">{{if .ConnectionProtected}}This feature is unavailable in the connected preview.{{else}}This artifact needs a feature the preview can’t provide. Open it in a new tab to use it.{{end}}</span>
+    <span id="capability-warning-headline">{{if .ConnectionProtected}}{{msg "templates.detail.unavailable_connected"}}{{else}}{{msg "templates.detail.unavailable"}}{{end}}</span>
     {{/* detail.js fills #capability-warning-detail with the specific failure once
          the shim reports it (the capability and, when known, its resource). */}}
     <details class="banner-details">
-      <summary>Details</summary>
+      <summary>{{msg "templates.common.details"}}</summary>
       <p id="capability-warning-detail"></p>
     </details>
   </div>
-  <button type="button" class="banner-action" id="direct-open-banner"{{if .ConnectionProtected}} disabled title="Connected data is available in the isolated Exhibit preview."{{end}}><i class="ph ph-arrow-square-out" aria-hidden="true"></i> {{if .ConnectionProtected}}Connected preview only{{else}}Open in new tab{{end}}</button>
+  <button type="button" class="banner-action" id="direct-open-banner"{{if .ConnectionProtected}} disabled title="{{msg "templates.common.connected_data_unavailable"}}"{{end}}><i class="ph ph-arrow-square-out" aria-hidden="true"></i> {{if .ConnectionProtected}}{{msg "templates.common.connected_preview_only"}}{{else}}{{msg "templates.common.open_in_new_tab"}}{{end}}</button>
 </div>
 {{/* The recipient's answer to a CSP-blocked origin (av-awr4): explain, do not
      ask. Only the artifact's owner may widen its allowlist, so the runtime
@@ -121,8 +121,8 @@
          runtime from the frame's own blocked requests. */}}
     <span id="origin-blocked-headline"></span>
     <details class="banner-details">
-      <summary>Details</summary>
-      <p>Only the owner can allow new sites for this artifact. Ask them to review the sites listed below.</p>
+      <summary>{{msg "templates.common.details"}}</summary>
+      <p>{{msg "templates.detail.owner_only"}}</p>
       <div id="origin-blocked-list"></div>
     </details>
   </div>
@@ -143,9 +143,9 @@
 <div id="state-changed-banner" class="banner banner-info" role="status" hidden>
   <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>
   <div class="banner-body">
-    <span>This artifact’s saved data changed elsewhere. Reload to use the latest data; unsaved input may be lost.</span>
+    <span>{{msg "templates.detail.state_changed"}}</span>
   </div>
-  <button type="button" class="banner-action" id="state-changed-reload"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i> Reload artifact</button>
+  <button type="button" class="banner-action" id="state-changed-reload"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i> {{msg "templates.detail.reload_artifact"}}</button>
 </div>
 {{/* Status from the page's own requests: an approval that failed to save, a
      refetch in progress or its result. Empty most of the time, and an empty
@@ -177,39 +177,39 @@
 
 <dialog id="dl-modal" class="modal-dialog" aria-labelledby="dl-title"
   data-controller="modal">
-    <h2 id="dl-title">Allow downloads?</h2>
-    <p><strong>{{.Title}}</strong> wants to download <code id="dl-filename"></code>.</p>
-    <p>Allowing lets this artifact save files to your device from now on. You can change this under Edit → Permissions.</p>
+    <h2 id="dl-title">{{msg "templates.detail.allow_downloads"}}</h2>
+    <p><strong>{{.Title}}</strong> {{msg "templates.detail.wants_download"}} <code id="dl-filename"></code>.</p>
+    <p>{{msg "templates.detail.downloads_copy"}}</p>
     <p data-permission-status role="status" aria-live="polite"></p>
     <div class="modal-actions">
       <span class="spacer"></span>
-      <button type="button" class="btn btn-sec" id="dl-block" autofocus data-modal-dismiss>Block</button>
-      <button type="button" class="btn" id="dl-allow"><i class="ph ph-download-simple"></i> Allow downloads</button>
+      <button type="button" class="btn btn-sec" id="dl-block" autofocus data-modal-dismiss>{{msg "templates.common.block"}}</button>
+      <button type="button" class="btn" id="dl-allow"><i class="ph ph-download-simple"></i> {{msg "templates.detail.allow_downloads_btn"}}</button>
     </div>
 </dialog>
 
 <dialog id="clip-modal" class="modal-dialog" aria-labelledby="clip-title"
   data-controller="modal">
-    <h2 id="clip-title">Allow clipboard access?</h2>
-    <p><strong>{{.Title}}</strong> wants to <span id="clip-direction">use</span> your clipboard.</p>
-    <p>Allowing lets this artifact read and write your clipboard from now on. You can change this under Edit → Permissions.</p>
+    <h2 id="clip-title">{{msg "templates.detail.allow_clipboard"}}</h2>
+    <p><strong>{{.Title}}</strong> {{msg "templates.detail.wants_to"}} <span id="clip-direction">{{msg "templates.detail.use"}}</span> {{msg "templates.detail.your_clipboard"}}</p>
+    <p>{{msg "templates.detail.clipboard_copy"}}</p>
     <p data-permission-status role="status" aria-live="polite"></p>
     <div class="modal-actions">
       <span class="spacer"></span>
-      <button type="button" class="btn btn-sec" id="clip-block" autofocus data-modal-dismiss>Block</button>
-      <button type="button" class="btn" id="clip-allow"><i class="ph ph-clipboard-text"></i> Allow clipboard</button>
+      <button type="button" class="btn btn-sec" id="clip-block" autofocus data-modal-dismiss>{{msg "templates.common.block"}}</button>
+      <button type="button" class="btn" id="clip-allow"><i class="ph ph-clipboard-text"></i> {{msg "templates.detail.allow_clipboard_btn"}}</button>
     </div>
 </dialog>
 
 <dialog id="link-modal" class="modal-dialog" aria-labelledby="link-title"
   data-controller="modal">
-    <h2 id="link-title">Allow opening links?</h2>
-    <p>You are opening a link to <code id="link-host">example.com</code>. Allowing lets this artifact open external links from now on, including links to other sites. Only allow sites you trust; Exhibit cannot verify their safety. You can change this under Edit → Permissions.</p>
+    <h2 id="link-title">{{msg "templates.detail.allow_links"}}</h2>
+    <p>{{msg "templates.detail.opening_link"}} <code id="link-host">example.com</code>{{msg "templates.detail.links_copy"}}</p>
     <p data-permission-status role="status" aria-live="polite"></p>
     <div class="modal-actions">
       <span class="spacer"></span>
-      <button type="button" class="btn btn-sec" id="link-block" autofocus data-modal-dismiss>Block</button>
-      <button type="button" class="btn" id="link-allow"><i class="ph ph-arrow-square-out"></i> Allow links</button>
+      <button type="button" class="btn btn-sec" id="link-block" autofocus data-modal-dismiss>{{msg "templates.common.block"}}</button>
+      <button type="button" class="btn" id="link-allow"><i class="ph ph-arrow-square-out"></i> {{msg "templates.detail.allow_links_btn"}}</button>
     </div>
 </dialog>
 {{/* Camera / microphone first-use approval (av-mv3k). One modal for both
@@ -226,14 +226,14 @@
      available answer. */}}
 <dialog id="media-modal" class="modal-dialog" aria-labelledby="media-title"
   data-controller="modal">
-    <h2 id="media-title">Allow device access?</h2>
-    <p><strong>{{.Title}}</strong> wants to use <span id="media-devices">your camera</span>.</p>
-    <p>Allowing opens this artifact in a new tab to use the requested device. Your browser will also ask for permission. Exhibit remembers your approval; you can change it under Edit → Permissions.</p>
+    <h2 id="media-title">{{msg "templates.detail.allow_device"}}</h2>
+    <p><strong>{{.Title}}</strong> {{msg "templates.detail.wants_use"}} <span id="media-devices">{{msg "templates.detail.your_camera"}}</span>.</p>
+    <p>{{msg "templates.detail.device_copy"}}</p>
     <p data-permission-status role="status" aria-live="polite"></p>
     <div class="modal-actions">
       <span class="spacer"></span>
-      <button type="button" class="btn btn-sec" id="media-block" autofocus data-modal-dismiss>Block</button>
-      <button type="button" class="btn" id="media-allow"><i id="media-icon" class="ph ph-camera"></i> Allow and open</button>
+      <button type="button" class="btn btn-sec" id="media-block" autofocus data-modal-dismiss>{{msg "templates.common.block"}}</button>
+      <button type="button" class="btn" id="media-allow"><i id="media-icon" class="ph ph-camera"></i> {{msg "templates.detail.allow_and_open"}}</button>
     </div>
 </dialog>
 {{/* Location first-use approval (av-f446). The camera prompt's sibling, and
@@ -247,14 +247,14 @@
      location permission on the artifact's behalf. */}}
 <dialog id="geo-modal" class="modal-dialog" aria-labelledby="geo-title"
   data-controller="modal">
-    <h2 id="geo-title">Allow location access?</h2>
-    <p><strong>{{.Title}}</strong> wants to know your location.</p>
-    <p>The preview does not share your location. Allowing opens this artifact in a new tab, where your browser will also ask for permission. Exhibit remembers your approval; you can change it under Edit → Permissions.</p>
+    <h2 id="geo-title">{{msg "templates.detail.allow_location"}}</h2>
+    <p><strong>{{.Title}}</strong> {{msg "templates.detail.wants_location"}}</p>
+    <p>{{msg "templates.detail.location_copy"}}</p>
     <p data-permission-status role="status" aria-live="polite"></p>
     <div class="modal-actions">
       <span class="spacer"></span>
-      <button type="button" class="btn btn-sec" id="geo-block" autofocus data-modal-dismiss>Block</button>
-      <button type="button" class="btn" id="geo-allow"><i class="ph ph-map-pin"></i> Allow and open</button>
+      <button type="button" class="btn btn-sec" id="geo-block" autofocus data-modal-dismiss>{{msg "templates.common.block"}}</button>
+      <button type="button" class="btn" id="geo-allow"><i class="ph ph-map-pin"></i> {{msg "templates.detail.allow_and_open"}}</button>
     </div>
 </dialog>
 
@@ -314,6 +314,7 @@ let cameraApproved = {{if .Capability.CameraApproved}}true{{else}}false{{end}};
 let microphoneApproved = {{if .Capability.MicrophoneApproved}}true{{else}}false{{end}};
 let geolocationApproved = {{if .Capability.GeolocationApproved}}true{{else}}false{{end}};
 </script>
+<script type="module" src="{{asset "gallery/messages.js"}}"></script>
 <script src="{{asset "gallery/api.js"}}"></script>
 <script src="{{asset "gallery/components.js"}}"></script>
 <script src="{{asset "gallery/state-api.js"}}"></script>

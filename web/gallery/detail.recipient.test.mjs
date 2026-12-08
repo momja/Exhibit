@@ -38,6 +38,18 @@ const DETAIL_JS = [
   path.join(ASSETS, "state-api.js"),
 ];
 const API_JS = path.join(ASSETS, "api.js");
+const MESSAGES_JS = path.join(ASSETS, "messages.js");
+
+// A page serves api.js as a classic script and messages.js as a module beside
+// it. The classic script parses first and the module runs after, but refused()
+// reads msg() only when it is called, so loading the catalog after the script
+// is the same order a browser gives it — and it keeps the refusal copy the
+// shipped English one.
+async function loadAPIPage(globals) {
+  const page = loadPageScript([API_JS], globals);
+  await page.loadModule(MESSAGES_JS);
+  return page;
+}
 
 const ID = "art-1";
 const OPEN_URL = "/artifacts/art-1/open";
@@ -296,7 +308,7 @@ test("the owner's session prompts and writes", async () => {
 // a rule with a hole in it.
 test("api.js refuses a read-only visitor's writes before the network sees them", async () => {
   const sent = [];
-  const { window } = loadPageScript([API_JS], {
+  const { window } = await loadAPIPage({
     TOKEN: "",
     READ_ONLY: true,
     STATE_WRITABLE: true,
@@ -331,7 +343,7 @@ test("api.js refuses a read-only visitor's writes before the network sees them",
 // "read-only, but not really".
 test("api.js lets a read-only visitor write state, and only state", async () => {
   const sent = [];
-  const { window } = loadPageScript([API_JS], {
+  const { window } = await loadAPIPage({
     TOKEN: "",
     READ_ONLY: true,
     STATE_WRITABLE: true,
@@ -349,7 +361,7 @@ test("api.js lets a read-only visitor write state, and only state", async () => 
 
 test("an anonymous visitor writes no state either", async () => {
   const sent = [];
-  const { window } = loadPageScript([API_JS], {
+  const { window } = await loadAPIPage({
     TOKEN: "",
     READ_ONLY: true,
     STATE_WRITABLE: false,
@@ -364,7 +376,7 @@ test("an anonymous visitor writes no state either", async () => {
 
   // A page that never declares the flag at all is the same answer, because the
   // default has to be the one that withholds.
-  const undeclared = loadPageScript([API_JS], {
+  const undeclared = await loadAPIPage({
     TOKEN: "", READ_ONLY: false,
     fetch: () => Promise.resolve({ ok: true })
   });

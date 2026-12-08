@@ -1,4 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
+import { msg } from './messages.js';
 
 export default class extends Controller {
   static targets = ['input', 'button', 'icon', 'status'];
@@ -37,13 +38,13 @@ export default class extends Controller {
       await navigator.clipboard.writeText(this.inputTarget.value);
       if (this.connection !== connection) return;
       this.iconTarget.className = 'ph ph-check';
-      this.announce('Copied.', false);
+      this.announce(msg('copyField.copied'), false);
       this.resetTimer = setTimeout(() => this.reset(), 2000);
     } catch {
       if (this.connection !== connection) return;
       this.inputTarget.focus();
       this.inputTarget.select();
-      this.announce('Could not copy. Select and copy.', true);
+      this.announce(msg('copyField.failed'), true);
     } finally {
       if (this.connection === connection) this.buttonTarget.disabled = false;
     }

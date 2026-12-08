@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/momja/Exhibit/internal/inference"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -147,7 +148,7 @@ func (ro *Router) runInference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		http.Error(w, "not found", http.StatusNotFound)
+		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if refusal := ro.inferenceGate(r.Context(), a, viewer); refusal != nil {
@@ -207,17 +208,17 @@ func (ro *Router) inferenceGate(ctx context.Context, a *store.Artifact, viewer s
 // has no consent row: their decision is inference_approved, set by PATCH.
 func (ro *Router) setInferenceConsent(w http.ResponseWriter, r *http.Request) {
 	if !inferencePrincipalAllowed(r.Context()) {
-		http.Error(w, "not found", http.StatusNotFound)
+		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if !ro.fromAppPage(r) {
-		writeError(w, http.StatusForbidden, "AI consent is given only in Exhibit itself")
+		writeError(w, http.StatusForbidden, messages.Text("server.api.inference.aiConsentGivenOnlyExhibitItself"))
 		return
 	}
 	viewer := stateViewer(r)
 	artifactID := urlParamID(r, "artifactID")
 	if !ro.inferenceViewerMatches(r, artifactID) {
-		writeError(w, http.StatusForbidden, "Reload the page to change AI consent as the signed-in viewer")
+		writeError(w, http.StatusForbidden, messages.Text("server.api.inference.reloadPageChangeAIConsentSigned"))
 		return
 	}
 	allowed := r.Method == http.MethodPut
@@ -228,17 +229,17 @@ func (ro *Router) setInferenceConsent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if a == nil {
-			http.Error(w, "not found", http.StatusNotFound)
+			http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
 			return
 		}
 		if a.OwnerID == int64(viewer) {
-			writeError(w, http.StatusBadRequest, "the owner approves AI use with inference_approved")
+			writeError(w, http.StatusBadRequest, messages.Text("server.api.inference.ownerApprovesAIUseInferenceApproved"))
 			return
 		}
 	}
 	err := ro.cfg.Store.SetInferenceConsent(r.Context(), viewer, artifactID, allowed)
 	if errors.Is(err, store.ErrNotFound) {
-		http.Error(w, "not found", http.StatusNotFound)
+		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if err != nil {
@@ -298,7 +299,7 @@ func (ro *Router) getInferenceState(w http.ResponseWriter, r *http.Request) {
 	viewer := stateViewer(r)
 	artifactID := urlParamID(r, "artifactID")
 	if !ro.inferenceViewerMatches(r, artifactID) {
-		writeError(w, http.StatusForbidden, "Reload the artifact to use AI as the signed-in viewer")
+		writeError(w, http.StatusForbidden, messages.Text("server.api.inference.reloadArtifactUseAISignedViewer"))
 		return
 	}
 	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), viewer, artifactID)
@@ -307,7 +308,7 @@ func (ro *Router) getInferenceState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		http.Error(w, "not found", http.StatusNotFound)
+		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	writeJSON(w, http.StatusOK, ro.inferenceStateFor(r.Context(), a, int64(viewer)))

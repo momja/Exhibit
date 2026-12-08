@@ -18,11 +18,14 @@ import (
 	"time"
 
 	"github.com/momja/Exhibit/internal/inference/standin"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/origin"
 )
 
 //go:embed files/serve.mjs
-var serveMJS []byte
+var serveSource string
+
+var serveMJS = []byte(messages.ExpandScript(serveSource))
 
 //go:embed files/shim.js
 var shimSource string
@@ -31,10 +34,12 @@ var shimSource string
 // frozen object. It therefore installs the unavailable AI stand-in first and
 // keeps its window.exhibit.ai, or the page's own stand-in (Exh-i902) would find
 // window.exhibit frozen without one.
-var shimJS = standin.Script + shimSource
+var shimJS = standin.Script + messages.ExpandScript(shimSource)
 
 //go:embed files/host.js
-var hostJS string
+var hostSource string
+
+var hostJS = messages.ExpandScript(hostSource)
 
 //go:embed files/connect.js
 var connectJS string
@@ -89,10 +94,10 @@ func New(title, page string, state map[string]string, origins []string, requirem
 
 func (b *Bundle) validate() error {
 	if b.Manifest.Format != "exhibit-relay" || b.Manifest.FormatVersion != FormatVersion {
-		return errors.New("unsupported Exhibit relay bundle format")
+		return errors.New(messages.Text("runtime.bundle.go.unsupported_exhibit_relay_bundle_format"))
 	}
 	if b.Manifest.Files != (Files{Page: "index.html", State: "state.json"}) {
-		return errors.New("bundle must use the standard page and state files")
+		return errors.New(messages.Text("runtime.bundle.go.bundle_must_use_the_standard_page_and_state"))
 	}
 	origins, err := origin.NormalizeOrigins(b.Manifest.NetworkAllowlist)
 	if err != nil {
@@ -107,19 +112,19 @@ func (b *Bundle) validate() error {
 		requirement := &b.Manifest.Connections[i]
 		o, err := origin.NormalizeOrigin(requirement.Origin)
 		if err != nil || !strings.HasPrefix(o, "https://") || !allowed[o] {
-			return errors.New("local connection origin must be an allowed https origin")
+			return errors.New(messages.Text("runtime.bundle.go.local_connection_origin_must_be_an_allowed_https"))
 		}
 		requirement.Origin = o
 		switch requirement.Kind {
 		case "bearer", "basic", "api-key":
 		default:
-			return errors.New("unsupported local connection kind; export again and reconnect using a generic connection")
+			return errors.New(messages.Text("runtime.bundle.go.unsupported_local_connection_kind_export_again_and_reconnect"))
 		}
 		if requirement.Kind == "api-key" && !credentialHeader(requirement.Header) {
-			return errors.New("invalid API key header")
+			return errors.New(messages.Text("runtime.bundle.go.invalid_api_key_header"))
 		}
 		if requirement.DailyLimit < 0 || requirement.CacheMinutes < 0 || requirement.CacheMinutes > 525600 {
-			return errors.New("invalid connection request or response reuse limit")
+			return errors.New(messages.Text("runtime.bundle.go.invalid_connection_request_or_response_reuse_limit"))
 		}
 	}
 	if b.State == nil {
@@ -133,7 +138,7 @@ func (b *Bundle) Write(w io.Writer, dirName string) error {
 		return err
 	}
 	if dirName == "" || path.Base(dirName) != dirName || strings.ContainsAny(dirName, "\\\x00") || dirName == "." || dirName == ".." {
-		return errors.New("invalid bundle directory name")
+		return errors.New(messages.Text("runtime.bundle.go.invalid_bundle_directory_name"))
 	}
 	manifest, err := json.MarshalIndent(b.Manifest, "", "  ")
 	if err != nil {
@@ -173,50 +178,9 @@ func (b *Bundle) Bytes(dirName string) ([]byte, error) {
 func (b *Bundle) readme() string {
 	origins := strings.Join(b.Manifest.NetworkAllowlist, ", ")
 	if origins == "" {
-		origins = "none"
+		origins = messages.Text("runtime.bundle.no_allowed_origins")
 	}
-	return fmt.Sprintf(`# %s
-
-Run this browser app with Node 18 or newer, Bun, or Deno (with network and file
-permissions):
-
-    node serve.mjs
-
-Open the address printed by the runner. PORT changes the default port, 8787.
-Or run the same folder or ZIP with the Go runner:
-
-    exhibit-run .
-
-Use Connections in the local page to enter credentials again. They stay in the
-runner's memory until it stops; they never reach the app frame or state.json.
-EXHIBIT_CONNECTIONS can optionally hold JSON entries with origin, kind, header,
-secret, username, password, access_url, daily_limit and cache_minutes fields
-instead of using the form. A Basic connection can accept an HTTPS URL
-with embedded credentials; its private base path stays in the runner. Do not put that
-environment variable or a secret file in a shared bundle.
-
-The app can use every approved origin, with or without a connection. Each
-connection adds authentication only for its own origin; it does not change the
-network allowlist. Credentials are never forwarded to another origin during
-redirects. Legacy data_origins metadata and saved policy files are ignored.
-Request limits and response reuse apply while this runner is running; reconnect
-after restarting.
-Older unsupported connector requirements must be exported again and reconnected
-using a generic connection. No setup token is redeemed by the runner.
-
-Allowed relay origins: %s. Both runners require HTTPS, check each redirect and
-block private, loopback, metadata and other reserved addresses. Existing browser
-assets may still load from these origins. The page runs in an opaque sandbox;
-connections and saved data are handled by the local runner. No artifact code
-runs on the server. Saved data persists in state.json; the ZIP runner writes a
-separate .state.json file beside its ZIP. Stop the runner to stop local access.
-
-AI features (window.exhibit.ai) are turned off in exported copies, even when
-online: available() reports nothing available and complete() and decide()
-reject with code "unavailable". This bundle has no AI route and needs no AI
-runtime. index.html keeps the artifact's AI calls unchanged, so you can wire up
-your own AI integration in that source if you want to; Exhibit does not.
-`, b.Manifest.Title, origins)
+	return messages.Text("runtime.bundle.readme", b.Manifest.Title, origins)
 }
 
 // Read accepts a standard ZIP or directory. It never extracts files or follows
@@ -249,23 +213,23 @@ func Read(filename string) (*Bundle, error) {
 				continue
 			}
 			if f.Mode()&os.ModeSymlink != 0 || strings.ContainsAny(f.Name, "\\\x00") || path.Clean(f.Name) != f.Name || strings.HasPrefix(f.Name, "/") {
-				return nil, errors.New("unsafe bundle archive path")
+				return nil, errors.New(messages.Text("runtime.bundle.go.unsafe_bundle_archive_path"))
 			}
 			parts := strings.Split(f.Name, "/")
 			if len(parts) != 2 || parts[0] == ".." || parts[0] == "." {
-				return nil, errors.New("bundle entries require one common directory")
+				return nil, errors.New(messages.Text("runtime.bundle.go.bundle_entries_require_one_common_directory"))
 			}
 			if root == "" {
 				root = parts[0]
 			}
 			if parts[0] != root {
-				return nil, errors.New("bundle entries have different roots")
+				return nil, errors.New(messages.Text("runtime.bundle.go.bundle_entries_have_different_roots"))
 			}
 			if _, exists := entries[parts[1]]; exists {
-				return nil, errors.New("duplicate bundle archive entry")
+				return nil, errors.New(messages.Text("runtime.bundle.go.duplicate_bundle_archive_entry"))
 			}
 			if f.UncompressedSize64 > maxBundleFile {
-				return nil, errors.New("bundle entry exceeds size limit")
+				return nil, errors.New(messages.Text("runtime.bundle.go.bundle_entry_exceeds_size_limit"))
 			}
 			entries[parts[1]] = f
 		}
@@ -313,7 +277,7 @@ func readBounded(r io.Reader, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(b)) > limit {
-		return nil, errors.New("bundle file exceeds size limit")
+		return nil, errors.New(messages.Text("runtime.bundle.go.bundle_file_exceeds_size_limit"))
 	}
 	return b, nil
 }

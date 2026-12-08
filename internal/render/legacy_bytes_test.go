@@ -31,7 +31,8 @@ import (
 // why their bytes are exactly where they were.
 //
 // All five moved once more when the stand-in's available() gained images:
-// false (Exh-v81w), and nothing else.
+// false (Exh-v81w). The message catalogs changed the embedded JavaScript
+// string literals to their JSON-encoded forms.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -47,11 +48,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "99a263d55b7ca8f93d40c14d2dc6c6499f3054c38ed99515628c1cd7883010cf",
-		"widget":                   "677c972ac710039eeb45678f9774cebf04269747dd758028d82e07396cdea518",
-		"share-widget":             "ecc1a8111194a9f0810efc476d43fd7b6101e4ada1319e143db121cba63d436f",
-		"share":                    "f4a6b5dd639702cf80d188b2a90efaea3c3c46fe4f20b14c7e8df883c06d9dcc",
-		"version":                  "dd27115ed299c31ef3947d7d95631250b79f1223ff47c44488ba24ae0eed1407",
+		"artifact-and-direct-open": "0da4de5ff1d77ef83f4441ffae51ba5c1883f532db18f390dfa4284e95c9d473",
+		"widget":                   "ff6bede8043e1bf1ecc9ce75cbcfe463836c3f9a9f5557c1d6c90060b430a7d5",
+		"share-widget":             "151c8d7cc1502e86bd3134d277ec2b3638135666cd7201336a9baafe3fb81996",
+		"share":                    "7f6ff218516c21b7da887da05a928086bb06a2aefed27cd8e8ca359a586cecc9",
+		"version":                  "dbe2a5241219792f641d9c406d178a5d95866f1715bac406eda3070feb5fc820",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)
