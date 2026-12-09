@@ -68,9 +68,12 @@ change.PortableProtocol = &level                                 // body change 
 replacement.PortableProtocol = &level                            // body-changing refetch (ArtifactSnapshot)
 ```
 
-A widget-only version change leaves `VersionChange.PortableProtocol` nil and inherits
-the head's level, and so does a refetch that collected no new body. Duplication copies
-it with the body; restoring re-reads it from the restored version.
+The three sites are `createArtifact` (`internal/api/artifacts.go`), the editor's save and
+an agent edit (`internal/api/versions.go`), and `storeRefetchedSnapshot`
+(`internal/api/refetch.go`). A widget-only version change leaves
+`VersionChange.PortableProtocol` nil and inherits the head's level, and so does a refetch
+that collected no new body. Duplication copies it with the body; restoring re-reads it
+from the restored version.
 
 ## 3. Schema (migration 059)
 
@@ -228,9 +231,10 @@ var ErrStateConflict            = errors.New(…)
 type StateConflictError struct{ Expected, Current string } // errors.Is(err, ErrStateConflict)
 ```
 
-Suggested mapping: inactive → 409/422 "this artifact is not a portable artifact";
-invalid → 400; reused operation id → 409; conflict → 409 with `current` so the client
-can refetch and rebase. `ErrNotFound` stays a 404.
+The shipped mapping (`internal/api/portable_state.go`) is: conflict and reused
+operation id and inactive protocol → 409, each with a machine-readable `code`
+(`state_conflict`, `operation_reused`, `artifact_not_portable`); invalid commit → 400;
+`ErrNotFound` → 404.
 
 ## 5. Revisions
 
