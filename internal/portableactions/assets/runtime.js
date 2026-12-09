@@ -22,6 +22,16 @@
 var ExhibitPortable = (function () {
   'use strict';
 
+  // One runtime per document. A second copy of this script would boot a second
+  // time: two state documents, two htmx extensions and two host listeners over
+  // the same frame. The materialization paths strip their predecessor before
+  // adding this one, so this only catches a document that reached them by
+  // another route (an old export, a hand-edited file). The first copy wins, and
+  // the assignment below hands the same object to the second script.
+  if (window.ExhibitPortable && window.ExhibitPortable.__exhibitPortableRuntime === true) {
+    return window.ExhibitPortable;
+  }
+
   var MANIFEST_ID = 'exhibit-portable-manifest';
   var ACTION_PREFIX = '/portable/action/';
   var FORMAT = 1;
@@ -364,17 +374,92 @@ var ExhibitPortable = (function () {
       } else if (d.type === 'conflict') {
         applySnapshot({ revision: d.revision, state: d.state });
         if (d.retryable === true) {
-          pending = pending.filter(function (op) { return op.operationId !== d.operationId; });
+          // The action is idempotent under its operation id, so the frame — the
+          // only party that can run the handler — re-runs it against the
+          // authoritative snapshot and offers the host the rebased commit. The
+          // pending record stays until `committed`, so nothing is dropped if
+          // this second send also loses its race.
+          replayConflicted(d);
         } else {
           transient.error = { message: 'This copy could not be synced. Your change is still here.', field: null };
         }
         paint('conflict');
       } else if (d.type === 'reconnect') {
-        postHost({ type: 'hello', format: FORMAT, stateKey: stateKey(), revision: revision, hasActions: true });
+        hello();
       } else if (d.type === 'invoke') {
         runInvoked(d);
       }
     });
+  }
+
+  // hello announces that this frame speaks the portable protocol (§5.1). It is
+  // sent at boot and re-sent, with backoff, until a snapshot answers.
+  //
+  // The host is an ordinary page module, and this frame can finish its parse
+  // before that module's message listener exists (a cached frame document, a
+  // slow connection to the page script). A single hello at boot would then be
+  // dropped on the floor and the artifact would spend the rest of its life in
+  // local mode, never receiving the snapshot that makes it collaborative. The
+  // retry is bounded: a host that genuinely does not speak the protocol gets a
+  // handful of quiet messages and then local mode, which is §5.4's answer.
+  // Re-announcing is harmless: the host's snapshot is the same document, and
+  // applying it twice is already a no-op (applySnapshot).
+  var HELLO_RETRY_MS = [300, 1000, 2500, 6000, 12000];
+
+  function hello() {
+    postHost({ type: 'hello', format: FORMAT, stateKey: stateKey(), revision: revision, hasActions: Object.keys(manifest.actions || {}).length > 0 });
+    if (live) return;
+    var attempt = 0;
+    (function again() {
+      if (live || attempt >= HELLO_RETRY_MS.length || !hosted()) return;
+      setTimeout(function () {
+        if (live || !hosted()) return;
+        // A later hello carries the same key; only an edit that replaced the
+        // document changes it, and the host takes the newest hello's key.
+        postHost({ type: 'hello', format: FORMAT, stateKey: stateKey(), revision: revision, hasActions: Object.keys(manifest.actions || {}).length > 0 });
+        attempt++;
+        again();
+      }, HELLO_RETRY_MS[attempt]);
+    })();
+  }
+
+  // replayConflicted re-executes one pending operation the host reported as
+  // retryable. Spec §5.2 lets a `retry: replay` action be re-run on the newest
+  // snapshot without asking; execution lives here, so the frame runs it and
+  // offers the host the rebased commit. The operation keeps its id and date,
+  // which is what makes the re-run a no-op for state that already contains it.
+  function replayConflicted(d) {
+    for (var i = 0; i < pending.length; i++) {
+      var op = pending[i];
+      if (op.operationId !== d.operationId) continue;
+      var action = (manifest.actions || {})[op.action];
+      if (!action) {
+        pending.splice(i, 1);
+        postHost({ type: 'error', operationId: op.operationId, code: 'unknown_action', message: 'Unknown action.' });
+        return;
+      }
+      // Re-execute against the authoritative snapshot, not the reconciled view
+      // applySnapshot just built: committing that view would also carry any
+      // operations queued behind this one before their own turn.
+      var reconciled = state;
+      state = clone(isPlainObject(d.state) ? d.state : {});
+      var outcome = execute(op.action, op.args, { operationId: op.operationId, date: op.date, persist: false });
+      state = reconciled;
+      if (!outcome.ok) {
+        pending.splice(i, 1);
+        transient.error = { message: outcome.message, field: outcome.field || null };
+        postHost({ type: 'error', operationId: op.operationId, code: outcome.code, message: outcome.message });
+        return;
+      }
+      op.baseRevision = d.revision;
+      op.ctx = outcome.ctx;
+      postHost({
+        type: 'commit', operationId: op.operationId, action: op.action, actionVersion: action.version,
+        args: op.args, date: op.date, baseRevision: d.revision, state: outcome.state,
+        retry: action.retry, actionHash: actionHash(action, actions[action.handler || op.action])
+      });
+      return;
+    }
   }
 
   function applySnapshot(d) {
@@ -875,7 +960,7 @@ var ExhibitPortable = (function () {
       booted = true;
       started = true;
       listenToHost();
-      postHost({ type: 'hello', format: FORMAT, stateKey: stateKey(), revision: revision, hasActions: Object.keys(manifest.actions || {}).length > 0 });
+      hello();
       installStandaloneTools();
       installHtmxTransport();
       paint('boot');
@@ -889,6 +974,9 @@ var ExhibitPortable = (function () {
   // call, so the documented order is runtime first (the render surface and the
   // standalone export both emit it that way); define() after boot just paints.
   window.ExhibitPortable = {
+    // The marker the guard above reads. It is on the public object because a
+    // second copy of the script can only see what is on the global.
+    __exhibitPortableRuntime: true,
     define: define,
     error: error,
     escape: escapeHTML,
