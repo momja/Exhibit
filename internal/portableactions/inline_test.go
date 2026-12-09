@@ -148,6 +148,32 @@ func TestInlineIsIdempotentWhenAnExportIsReimported(t *testing.T) {
 	}
 }
 
+func TestASeededExportLosesItsSeedOnTheNextRoundTrip(t *testing.T) {
+	// The seeded export is the one file that carries private history. If it is
+	// reimported and exported again, the clean default must win: the old bootstrap
+	// (and the state inside it) is replaced, not duplicated beside a new one.
+	seeded, found, err := Inline(sampleArtifact(t), InlineOptions{
+		State: json.RawMessage(`{"runs":[{"id":"s1","date":"2026-08-01","km":5,"note":"private"}]}`),
+	})
+	if err != nil || !found {
+		t.Fatalf("found=%v err=%v", found, err)
+	}
+	if !strings.Contains(seeded, `"note":"private"`) {
+		t.Fatal("the seed is expected in the first export")
+	}
+
+	clean, found, err := Inline(seeded, InlineOptions{})
+	if err != nil || !found {
+		t.Fatalf("found=%v err=%v", found, err)
+	}
+	if strings.Contains(clean, `"note":"private"`) || strings.Contains(clean, `"state":{`) {
+		t.Error("a re-export must not carry the previous export's private state")
+	}
+	if got := strings.Count(clean, "window.ExhibitPortableBootstrap="); got != 1 {
+		t.Errorf("bootstrap appears %d times", got)
+	}
+}
+
 func TestHostedReplacesAStandaloneBlockOnReimport(t *testing.T) {
 	exported, found, err := Inline(sampleArtifact(t), InlineOptions{})
 	if err != nil || !found {
