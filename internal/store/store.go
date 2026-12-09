@@ -136,11 +136,12 @@ type Artifact struct {
 	// client can still overwrite its state unconditionally, so an agent write
 	// there would have no revision to lose against.
 	//
-	// Like SourceText this is a write-only fact at ingest: the API detects it
-	// with DetectPortableProtocol from the body it already holds, and the store
-	// persists it. It sits here, and on the version row it came from, because
-	// the head is a version: a restore puts back the level of the code it
-	// restores rather than the level the code being replaced declared.
+	// It is set where the code arrives — the API detects it with
+	// DetectPortableProtocol from the body it already holds — and read back with
+	// the artifact, so a page can decide what to offer. It sits here, and on the
+	// version row it came from, because the head is a version: a restore puts
+	// back the level of the code it restores rather than the level the code
+	// being replaced declared.
 	PortableProtocol int `json:"portable_protocol"`
 	// ShareStateMode says whose state rows a viewer reads and writes on this
 	// artifact (av-lrae, given meaning by av-v991): ShareStateOwn, the

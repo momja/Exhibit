@@ -199,7 +199,7 @@ func DetectPortableProtocol(source string) int {
 			return
 		}
 		if n.Type == html.ElementNode && n.Data == "script" {
-			if v := attrValue(n, "data-exhibit-protocol"); v != "" {
+			if v := getAttr(n, "data-exhibit-protocol"); v != "" {
 				if p, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && p > level {
 					level = p
 				}
@@ -231,18 +231,6 @@ func normalizePortableProtocol(protocol int) int {
 		return PortableProtocolLegacy
 	}
 	return protocol
-}
-
-// attrValue reads one attribute off an element, tolerating the namespace Go's
-// HTML parser keeps for foreign elements (an svg script is still a script, and
-// the attribute name is what matters here).
-func attrValue(n *html.Node, name string) string {
-	for _, a := range n.Attr {
-		if a.Key == name {
-			return a.Val
-		}
-	}
-	return ""
 }
 
 // queryRower is the single-row read both a transaction and the pool satisfy, so
