@@ -9,16 +9,17 @@ package main
 
 import (
 	"fmt"
-	"github.com/momja/Exhibit/internal/messages"
 	"log/slog"
 	"os"
 	"runtime/debug"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if len(os.Args) != 1 {
-		fmt.Fprintln(os.Stderr, messages.Text("cmd.exhibitMcp.usage"))
+		fmt.Fprintln(os.Stderr, messages.Text(messages.EnglishUS, "cmd.exhibitMcp.usage"))
 		os.Exit(2)
 	}
 	if err := serve(); err != nil {

@@ -61,7 +61,7 @@ func TestCapRefusalMessagesNameTheLimitAndItsReset(t *testing.T) {
 
 	owner := &CapRefusal{Which: "owner", LimitMicros: 20_000_000, UsedMicros: 20_100_000, ResetAt: reset}
 	assert.Contains(t, owner.Message(), "$20.00")
-	assert.Contains(t, owner.Message(), "resets on 2026-10-01 00:00 UTC")
+	assert.Contains(t, owner.Message(), "resets on Oct 1, 2026 · 00:00 UTC")
 
 	session := &CapRefusal{Which: "session", LimitMicros: 1_000_000, UsedMicros: 1_200_000}
 	assert.Contains(t, session.Message(), "Start a new conversation")

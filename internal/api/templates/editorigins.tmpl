@@ -5,7 +5,7 @@
   <div id="allowlist-rows">
     {{range .Allowlist}}<div class="allowlist-row text-action-row" data-origin="{{.}}">
       <code title="{{.}}">{{.}}</code>
-      <button type="button" class="btn btn-sec icon-btn" data-action="remove" aria-label="{{msg "templates.editOrigins.remove" .}}" title="{{msg "templates.editOrigins.remove_site"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-sec icon-btn" data-action="remove" aria-label="{{msg "templates.editOrigins.remove" "origin" .}}" title="{{msg "templates.editOrigins.removeSite"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
     </div>{{else}}<p class="form-help allowlist-empty">{{msg "templates.editOrigins.none"}}</p>{{end}}
   </div>
   {{if .Unapproved}}
@@ -13,7 +13,7 @@
   <div id="unapproved-rows">
     {{range .Unapproved}}<div class="allowlist-row text-action-row" data-origin="{{.}}">
       <code title="{{.}}">{{.}}</code>
-      <button type="button" class="btn btn-sec icon-btn" data-action="allow" aria-label="{{msg "templates.editOrigins.allow" .}}" title="{{msg "templates.editOrigins.allow_site"}}"><i class="ph ph-check" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-sec icon-btn" data-action="allow" aria-label="{{msg "templates.editOrigins.allow" "origin" .}}" title="{{msg "templates.editOrigins.allowSite"}}"><i class="ph ph-check" aria-hidden="true"></i></button>
     </div>{{end}}
   </div>
   {{end}}
@@ -22,7 +22,7 @@
        reach the CSP; they are listed so a "don't ask again" answer stays
        visible and reversible instead of reading as merely undecided. */}}
   <h3>{{msg "templates.editOrigins.blocked"}}</h3>
-  <p class="text-sm muted">{{msg "templates.editOrigins.ask_again_help"}}</p>
+  <p class="text-sm muted">{{msg "templates.editOrigins.askAgainHelp"}}</p>
   <div id="blocked-rows">
     {{range .Blocked}}<div class="allowlist-row text-action-row" data-origin="{{.}}">
       <code title="{{.}}">{{.}}</code>
@@ -32,8 +32,8 @@
            again (av-kmwj). Without it, "don't ask again" is a one-way
            trap: a blocked origin never prompts on its own. */}}
       <div class="origin-block-actions">
-        <button type="button" class="btn btn-sec" data-action="forget" aria-label="{{msg "templates.editOrigins.ask_again_for" .}}">{{msg "templates.editOrigins.ask_again"}}</button>
-        <button type="button" class="btn btn-sec icon-btn" data-action="allow" aria-label="{{msg "templates.editOrigins.allow" .}}" title="{{msg "templates.editOrigins.allow_site"}}"><i class="ph ph-check" aria-hidden="true"></i></button>
+        <button type="button" class="btn btn-sec" data-action="forget" aria-label="{{msg "templates.editOrigins.askAgainFor" "origin" .}}">{{msg "templates.editOrigins.askAgain"}}</button>
+        <button type="button" class="btn btn-sec icon-btn" data-action="allow" aria-label="{{msg "templates.editOrigins.allow" "origin" .}}" title="{{msg "templates.editOrigins.allowSite"}}"><i class="ph ph-check" aria-hidden="true"></i></button>
       </div>
     </div>{{end}}
   </div>

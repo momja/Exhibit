@@ -1,4 +1,4 @@
-import { msg } from './messages.js';
+import { msg, msgFragment } from './messages.js';
 import { apiFetch } from './api-module.js';
 import { storeBuildBrief } from './modify-build.js';
 
@@ -96,7 +96,7 @@ const BUILD_PLACEHOLDER_BODY = [
   '<head>',
   '<meta charset="utf-8">',
   '<meta name="viewport" content="width=device-width,initial-scale=1">',
-  '<title>' + esc(msg("new.placeholder_title")) + '</title>',
+  '<title>' + esc(msg("new.placeholderTitle")) + '</title>',
   '<style>',
   'html{color-scheme:light dark}',
   'body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:Canvas;color:CanvasText;font:16px/1.6 system-ui,sans-serif}',
@@ -107,8 +107,8 @@ const BUILD_PLACEHOLDER_BODY = [
   '</head>',
   '<body>',
   '<main>',
-  '<h1>' + esc(msg("new.placeholder_heading")) + '</h1>',
-  '<p>' + esc(msg("new.placeholder_description")) + '</p>',
+  '<h1>' + esc(msg("new.placeholderHeading")) + '</h1>',
+  '<p>' + esc(msg("new.placeholderDescription")) + '</p>',
   '</main>',
   '</body>',
   '</html>',
@@ -126,40 +126,40 @@ async function startBuild(event) {
   const descriptionField = document.getElementById('agent-description');
   const title = titleField.value.trim();
   const description = descriptionField.value.trim();
-  if (!description) { showFieldError(descriptionField, msg("new.describe_what_you_want_the_artifact")); return; }
+  if (!description) { showFieldError(descriptionField, msg("new.describeWhatYouWantTheArtifact")); return; }
 
   // Asked before anything is created: a brief that cannot be stored would leave
   // an artifact nothing can build, so the check belongs before the POST rather
   // than after it.
   if (!buildStorageWorks()) {
-    showBuildError(msg("new.this_browser_is_blocking_the_storage"));
+    showBuildError(msg("new.thisBrowserIsBlockingTheStorage"));
     return;
   }
 
-  setBuildStatus(msg("new.creating_your_artifact"), false);
+  setBuildStatus(msg("new.creatingYourArtifact"), false);
   lockBuild(true);
   try {
     let resp;
     try {
       resp = await apiFetch('/api/artifacts', {
         method: 'POST',
-        body: JSON.stringify({ title: title || msg("new.untitled_artifact"), body: BUILD_PLACEHOLDER_BODY })
+        body: JSON.stringify({ title: title || msg("new.untitledArtifact"), body: BUILD_PLACEHOLDER_BODY })
       });
     } catch (err) {
       // Offline, DNS, a dropped connection: the artifact may or may not exist.
       // Never create a second one on a guess.
-      showBuildError(msg("new.couldn_t_reach_the_server_so"));
+      showBuildError(msg("new.couldnTReachTheServerSo"));
       return;
     }
     if (!resp.ok) {
       // A refusal is definite — nothing was created — so the brief stays where
       // it is and the form stays usable.
-      showBuildError(msg("new.create_failed", { reason: await errorMessage(resp) }));
+      showBuildError(msg("new.createFailed", { reason: await errorMessage(resp) }));
       return;
     }
     const id = await createdId(resp);
     if (!id) {
-      showBuildError(msg("new.the_artifact_was_created_but_the"));
+      showBuildError(msg("new.theArtifactWasCreatedButThe"));
       return;
     }
     // The artifact exists now: one id, one page, and no second create whatever
@@ -173,7 +173,7 @@ async function startBuild(event) {
       showBuildRecovery(id);
       return;
     }
-    setBuildStatus(msg("new.opening_your_artifact"), false);
+    setBuildStatus(msg("new.openingYourArtifact"), false);
     buildComplete = true;
     location.href = '/artifacts/' + encodeURIComponent(id) + BUILD_URL_FLAGS;
   } finally {
@@ -239,11 +239,10 @@ function showBuildError(message) {
 function showBuildRecovery(id) {
   const status = document.getElementById('agent-status');
   status.classList.remove('is-error');
-  status.textContent = msg("new.the_artifact_is_saved_but_this");
   const link = document.createElement('a');
   link.href = '/artifacts/' + encodeURIComponent(id) + '?modify=1';
-  link.textContent = msg("new.open_in_modify");
-  status.appendChild(link);
+  link.textContent = msg('new.openItInModify');
+  status.replaceChildren(msgFragment('new.buildRecovery', { link }));
 }
 
 // A server with no agent can still take pasted HTML and page URLs, so only
@@ -257,7 +256,7 @@ function applyAgentAvailability() {
   for (const field of panel.querySelectorAll('.ingest-field input,.ingest-field textarea,.ingest-foot button')) {
     if (field.type === 'submit') { field.disabled = true; field.setAttribute('aria-disabled', 'true'); }
   }
-  showBuildError(msg("new.building_with_the_agent_is_not"));
+  showBuildError(msg("new.buildingWithTheAgentIsNot"));
 }
 
 document.getElementById('agent-panel').addEventListener('submit', startBuild);
@@ -332,20 +331,20 @@ async function ingest() {
   let payload;
   if (currentMode === 'url') {
     const url = document.getElementById('url-input').value.trim();
-    if (!url) { showFieldError(document.getElementById('url-input'), msg("new.enter_a_url_first")); return; }
+    if (!url) { showFieldError(document.getElementById('url-input'), msg("new.enterAUrlFirst")); return; }
     try {
       if (!['http:', 'https:'].includes(new URL(url).protocol)) throw new Error('protocol');
-    } catch { showFieldError(document.getElementById('url-input'), msg("new.enter_a_full_http_or_https")); return; }
+    } catch { showFieldError(document.getElementById('url-input'), msg("new.enterAFullHttpOrHttps")); return; }
     const snapshot = document.getElementById('snapshot-toggle').checked;
     payload = {title: title || '', url, snapshot, network_allowlist: []};
   } else {
     const body = document.getElementById('body').value.trim();
-    if (!body) { showFieldError(document.getElementById('body'), msg("new.paste_html_first")); return; }
+    if (!body) { showFieldError(document.getElementById('body'), msg("new.pasteHtmlFirst")); return; }
     payload = {title: title || msg("new.untitled"), body, network_allowlist: []};
   }
 
   status.textContent = currentMode === 'url' && payload.snapshot
-    ? msg("new.fetching_the_page_and_its_files") : msg("new.adding_artifact");
+    ? msg("new.fetchingThePageAndItsFiles") : msg("new.addingArtifact");
   lockIngest(true);
   try {
     let resp;
@@ -358,7 +357,7 @@ async function ingest() {
       // The request never completed — offline, DNS, a dropped connection. Say so
       // rather than leaving the last progress message on screen, which reads as a
       // hang and is indistinguishable from a slow snapshot.
-      showIngestError(msg("new.couldn_t_reach_the_server_check"));
+      showIngestError(msg("new.couldnTReachTheServerCheck"));
       return;
     }
 
@@ -368,7 +367,7 @@ async function ingest() {
     // nothing catching it the status stayed on 'Fetching page and snapshotting
     // assets…' forever. A dead URL looked identical to a slow one.
     if (!resp.ok) {
-      showIngestError(msg("new.add_failed", { reason: await errorMessage(resp) }));
+      showIngestError(msg("new.addFailed", { reason: await errorMessage(resp) }));
       return;
     }
 
@@ -376,7 +375,7 @@ async function ingest() {
     try {
       data = await resp.json();
     } catch (err) {
-      showIngestError(msg("new.couldn_t_read_the_server_s"));
+      showIngestError(msg("new.couldnTReadTheServerS"));
       return;
     }
 
@@ -389,7 +388,7 @@ async function ingest() {
       // The artifact is saved but network-blocked (CSP connect-src 'none').
       // Pause here for explicit approval — nothing is added to the allowlist,
       // and no origin gains network access, until the user decides.
-      status.textContent = msg("new.saved_review_network_access_before_continuing");
+      status.textContent = msg("new.savedReviewNetworkAccessBeforeContinuing");
       showApproval(id);
       return;
     }
@@ -423,6 +422,18 @@ function snapshotHasProblems(rep) {
   return !rep.applied || (rep.failures || []).length > 0;
 }
 
+// snapshotFailureHTML is one failed asset's list item: its reference as code,
+// then why it failed, as one message.
+function snapshotFailureHTML(failure) {
+  const ref = document.createElement('code');
+  ref.textContent = failure.ref;
+  const item = document.createElement('li');
+  item.append(failure.detail
+    ? msgFragment('new.snapshotFailureDetail', { ref, kind: failure.kind, detail: failure.detail })
+    : msgFragment('new.snapshotFailure', { ref, kind: failure.kind }));
+  return item.outerHTML;
+}
+
 // renderSnapshotReport turns the ingest response's snapshot report into HTML
 // for the scan-result panel: vendored summary, per-asset failures, and whether
 // the artifact came out fully self-contained. Returns '' when the ingest ran
@@ -430,31 +441,31 @@ function snapshotHasProblems(rep) {
 function renderSnapshotReport(rep) {
   if (!rep) return '';
   if (!rep.applied) {
-    return '<div class="snapshot-report"><strong>' + esc(msg("new.snapshot_failed_title")) + '</strong>. ' + esc(msg("new.snapshot_failed")) +
+    return '<div class="snapshot-report"><strong>' + esc(msg("new.snapshotFailedTitle")) + '</strong>' +
+      '<div class="snapshot-line">' + esc(msg("new.snapshotFailed")) + '</div>' +
       (rep.error ? '<div class="snapshot-bad">' + esc(rep.error) + '</div>' : '') +
       '</div>';
   }
   const urls = rep.vendored_urls || [];
-  let html = '<div class="snapshot-report"><strong>' + esc(msg("new.snapshot_saved_files")) + '</strong>' +
-    '<div class="snapshot-line">' + esc(msg(urls.length === 1 ? "new.snapshot_one_saved" : "new.snapshot_many_saved", {
+  let html = '<div class="snapshot-report"><strong>' + esc(msg("new.snapshotSavedFiles")) + '</strong>' +
+    '<div class="snapshot-line">' + esc(msg('new.snapshotSaved', {
       count: urls.length, size: fmtBytes(rep.vendored_bytes || 0)
     })) + '</div>';
   if (urls.length > 0) {
-    html += '<details class="snapshot-line"><summary>' + esc(msg("new.snapshot_saved_assets")) + '</summary>' +
+    html += '<details class="snapshot-line"><summary>' + esc(msg("new.snapshotSavedAssets")) + '</summary>' +
       '<ul class="snapshot-list">' +
       urls.map(u => '<li><code>' + esc(u) + '</code></li>').join('') +
       '</ul></details>';
   }
   const fails = rep.failures || [];
   if (fails.length > 0) {
-    html += '<div class="snapshot-bad">' + esc(msg(fails.length === 1 ? "new.snapshot_one_failed" : "new.snapshot_many_failed", { count: fails.length })) + '</div>' +
+    html += '<div class="snapshot-bad">' + esc(msg('new.snapshotAssetsFailed', { count: fails.length })) + '</div>' +
       '<ul class="snapshot-list">' +
-      fails.map(f => '<li><code>' + esc(f.ref) + '</code> — ' + esc(f.kind) +
-        (f.detail ? ' (' + esc(f.detail) + ')' : '') + '</li>').join('') +
+      fails.map(snapshotFailureHTML).join('') +
       '</ul>';
   }
   if ((rep.residual_origins || []).length === 0) {
-    html += '<div class="snapshot-good">' + esc(msg("new.snapshot_complete")) + '</div>';
+    html += '<div class="snapshot-good">' + esc(msg("new.snapshotComplete")) + '</div>';
   }
   return html + '</div>';
 }
@@ -486,7 +497,7 @@ async function approveOrigins(id) {
     if (!response.ok) throw new Error(await errorMessage(response));
     finishIngest(id);
   } catch (error) {
-    showIngestError(msg("new.sites_update_failed", { reason: error.message }));
+    showIngestError(msg("new.sitesUpdateFailed", { reason: error.message }));
   } finally {
     lockIngest(false);
   }
@@ -502,18 +513,17 @@ function finishIngest(id) {
   const status = document.getElementById('status');
   const href = '/artifacts/' + id;
   if (snapshotNeedsAttention) {
-    status.textContent = msg("new.saved");
     const link = document.createElement('a');
     link.href = href;
-    link.textContent = msg("new.view_artifact");
-    status.appendChild(link);
+    link.textContent = msg("new.viewArtifact");
+    status.replaceChildren(msgFragment('new.saved', { link }));
     const scanDiv = document.getElementById('scan-result');
     scanDiv.style.display = 'block';
     document.getElementById('snapshot-report').innerHTML = snapshotReportHTML;
     document.getElementById('network-approval').replaceChildren();
     return;
   }
-  status.textContent = msg("new.saved_opening_artifact");
+  status.textContent = msg("new.savedOpeningArtifact");
   location.href = href;
 }
 

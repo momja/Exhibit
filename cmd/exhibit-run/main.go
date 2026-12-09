@@ -18,10 +18,10 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:8787", messages.Text("cmd.exhibitRun.addrFlag"))
-	publicHost := flag.String("public-host", "", messages.Text("cmd.exhibitRun.publicHostFlag"))
+	addr := flag.String("addr", "127.0.0.1:8787", messages.Text(messages.EnglishUS, "cmd.exhibitRun.addrFlag"))
+	publicHost := flag.String("public-host", "", messages.Text(messages.EnglishUS, "cmd.exhibitRun.publicHostFlag"))
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, messages.Text("cmd.exhibitRun.usage"))
+		fmt.Fprintln(os.Stderr, messages.Text(messages.EnglishUS, "cmd.exhibitRun.usage"))
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -65,8 +65,8 @@ func main() {
 	if *publicHost != "" {
 		display = *publicHost
 	}
-	log.Printf(messages.Text("cmd.exhibitRun.running"), app.Manifest.Title, display)
-	log.Printf(messages.Text("cmd.exhibitRun.credentialsHint"), statePath)
+	log.Print(messages.Text(messages.EnglishUS, "cmd.exhibitRun.running", "title", app.Manifest.Title, "address", display))
+	log.Print(messages.Text(messages.EnglishUS, "cmd.exhibitRun.credentialsHint", "path", statePath))
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 25 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 64 << 10}
 	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)

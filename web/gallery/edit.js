@@ -26,7 +26,7 @@
  *   networkUnrestricted - the "any site" switch: allowlist off (mutable, Exh-rxbp)
  */
 
-import { msg } from './messages.js';
+import { formatList, msg } from './messages.js';
 import { connectInferenceHost } from './inference-host.js';
 import { apiFetch, apiEventSource } from './api-module.js';
 import { registerEditorSection, editorChanged, saveEditorChanges } from './editor-session.js';
@@ -244,10 +244,10 @@ function renderSecurityPanel() {
   document.body.dispatchEvent(new CustomEvent('exhibit:origin-draft-changed'));
 
   const allowedFeatures = [downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved, inferenceApproved].filter(Boolean).length;
-  const sites = networkUnrestricted ? msg("edit.any_site")
-    : msg(allowlist.length === 1 ? "edit.one_site" : "edit.many_sites", { count: allowlist.length });
+  const sites = networkUnrestricted ? msg("edit.anySite")
+    : msg('edit.sites', { count: allowlist.length });
   document.getElementById('security-summary-text').textContent =
-    msg(allowedFeatures === 1 ? "edit.one_feature" : "edit.many_features", { sites, count: allowedFeatures });
+    msg('edit.features', { sites, count: allowedFeatures });
   editorChanged();
 }
 
@@ -303,7 +303,7 @@ async function save() {
   const title = document.getElementById('title').value.trim();
   const body  = document.getElementById('body').value;
   const status = document.getElementById('status');
-  if (!body.trim()) { status.textContent = msg("edit.html_source_required"); return false; }
+  if (!body.trim()) { status.textContent = msg("edit.htmlSourceRequired"); return false; }
   status.textContent = msg("edit.saving");
   document.getElementById('scan-result').style.display = 'none';
   document.getElementById('source-network-warnings').hidden = false;
@@ -332,8 +332,8 @@ async function save() {
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     status.textContent = resp.status === 409
-      ? msg("edit.source_changed_elsewhere_your_edits_are")
-      : msg("edit.save_failed", { reason: data.error || resp.statusText });
+      ? msg("edit.sourceChangedElsewhereYourEditsAre")
+      : msg("edit.saveFailed", { reason: data.error || resp.statusText });
     return false;
   }
   document.getElementById('body').dataset.revision = data.artifact?.source_revision;
@@ -365,7 +365,7 @@ async function save() {
   renderSecurityPanel();
   if (!originsSaved) return false;
   if (widgetPanel && !(await widgetPanel.save())) {
-    status.textContent = msg("edit.widget_save_partial", { reason: document.getElementById('widget-status').textContent });
+    status.textContent = msg("edit.widgetSavePartial", { reason: document.getElementById('widget-status').textContent });
     return false;
   }
   status.textContent = msg("edit.saved");
@@ -375,7 +375,7 @@ async function save() {
   // never seeded from the scan; only the origins the user selects are written.
   if (pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0) {
     showApproval();
-    status.textContent = msg("edit.saved_review_network_access_before_leaving");
+    status.textContent = msg("edit.savedReviewNetworkAccessBeforeLeaving");
     editorChanged();
     return false;
   }
@@ -400,7 +400,7 @@ async function forgetBlockedOrigins(status, submitted) {
       method: 'DELETE'
     }).catch(() => null);
     if (!r || !r.ok) {
-      status.textContent = msg("edit.reset_block_failed", { origin });
+      status.textContent = msg("edit.resetBlockFailed", { origin });
       return false;
     }
     forgotten = forgotten.filter(o => o !== origin);
@@ -429,7 +429,7 @@ async function approveOrigins() {
     method: 'PATCH',
     body: JSON.stringify({network_allowlist: merged})
   });
-  if (!r.ok) { status.textContent = msg("edit.couldn_t_update_allowed_sites"); return; }
+  if (!r.ok) { status.textContent = msg("edit.couldnTUpdateAllowedSites"); return; }
   applySavedAllowlist(previousAllowlist, merged);
   savedArtifact.allowlist = [...merged];
   Object.assign(savedArtifact, originGroups(merged, savedArtifact.blocked));
@@ -451,7 +451,7 @@ function esc(s) {
 }
 
 async function deleteArtifact() {
-  if (!confirm(msg("edit.delete_confirm", { title: TITLE }))) return;
+  if (!confirm(msg("edit.deleteConfirm", { title: TITLE }))) return;
   const status = document.getElementById('status');
   status.textContent = msg("edit.deleting");
   try {
@@ -460,13 +460,13 @@ async function deleteArtifact() {
     });
     if (!resp.ok) {
       const txt = await resp.text().catch(() => '');
-      status.textContent = msg("edit.delete_response_failed", { reason: txt.trim() || resp.statusText });
+      status.textContent = msg("edit.deleteResponseFailed", { reason: txt.trim() || resp.statusText });
       return;
     }
     document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'));
     window.location.href = '/';
   } catch (e) {
-    status.textContent = msg("edit.delete_request_failed", { reason: e.message });
+    status.textContent = msg("edit.deleteRequestFailed", { reason: e.message });
   }
 }
 
@@ -494,10 +494,11 @@ const widgetPanel = (function() {
   // the artifact has a widget, so keep it honest as the panel changes it.
   function setHasWidget(has) {
     hasWidget = has;
-    const summary = document.getElementById('widget-summary-text');
-    if (summary) summary.textContent = has ? 'custom' : 'default';
+    for (const summary of document.querySelectorAll('[data-widget-summary]')) {
+      summary.hidden = summary.dataset.widgetSummary !== (has ? 'custom' : 'default');
+    }
     const label = document.getElementById('widget-generate-label');
-    if (label) label.textContent = has ? msg("edit.regenerate") : msg("edit.generate_widget");
+    if (label) label.textContent = has ? msg("edit.regenerate") : msg("edit.generateWidget");
   }
 
   async function saveWidget() {
@@ -505,7 +506,7 @@ const widgetPanel = (function() {
     const body = submitted.trim();
     if (!body) {
       if (!hasWidget) { savedWidget = submitted; return true; }
-      status.textContent = msg("edit.widget_html_cannot_be_empty_choose");
+      status.textContent = msg("edit.widgetHtmlCannotBeEmptyChoose");
       return false;
     }
     status.textContent = msg("edit.saving");
@@ -516,7 +517,7 @@ const widgetPanel = (function() {
       });
       if (!r.ok) {
         status.textContent = r.status === 409
-          ? msg("edit.widget_changed_elsewhere_your_edits_are")
+          ? msg("edit.widgetChangedElsewhereYourEditsAre")
           : '✗ ' + ((await r.text().catch(() => '')).trim() || r.statusText);
         return false;
       }
@@ -527,7 +528,7 @@ const widgetPanel = (function() {
       // is already blocked at render — a fact to report, not a pending
       // approval. The allowlist panel above is where it would be granted.
       status.textContent = (data.unapproved_origins || []).length
-        ? msg("edit.widget_saved_blocked", { origins: data.unapproved_origins.join(', ') })
+        ? msg("edit.widgetSavedBlocked", { origins: formatList(data.unapproved_origins) })
         : msg("edit.saved");
       setHasWidget(true);
       refreshPreview();
@@ -540,7 +541,7 @@ const widgetPanel = (function() {
   }
 
   removeBtn.addEventListener('click', async function() {
-    if (!confirm(msg("edit.remove_this_artifact_s_custom_widget"))) return;
+    if (!confirm(msg("edit.removeThisArtifactSCustomWidget"))) return;
     status.textContent = msg("edit.removing");
     try {
       const r = await apiFetch('/api/artifacts/' + ID + '/widget', {
@@ -549,7 +550,7 @@ const widgetPanel = (function() {
       });
       if (!r.ok) {
         status.textContent = r.status === 409
-          ? msg("edit.widget_changed_elsewhere_your_edits_are")
+          ? msg("edit.widgetChangedElsewhereYourEditsAre")
           : '✗ ' + ((await r.text().catch(() => '')).trim() || r.statusText);
         return;
       }
@@ -579,7 +580,7 @@ const widgetPanel = (function() {
       const generationBuffer = src.value;
       generateBtn.disabled = true;
       saveBtn.disabled = true;
-      status.textContent = msg("edit.generating_widget");
+      status.textContent = msg("edit.generatingWidget");
 
       let events = null, timer = null;
       function finish(message) {
@@ -611,7 +612,7 @@ const widgetPanel = (function() {
           '/api/agent/sessions/' + encodeURIComponent(sessionId) + '/events',
           started.sse_ticket);
         timer = setTimeout(function() {
-          finish(msg("edit.timed_out_waiting_for_the_agent"));
+          finish(msg("edit.timedOutWaitingForTheAgent"));
         }, GENERATE_TIMEOUT_MS);
 
         events.onmessage = async function(e) {
@@ -636,8 +637,8 @@ const widgetPanel = (function() {
             setHasWidget(true);
             refreshPreview();
             finish((ev.unapproved || []).length
-              ? msg("edit.widget_generated_blocked", { origins: ev.unapproved.join(', ') })
-              : msg("edit.widget_generated"));
+              ? msg("edit.widgetGeneratedBlocked", { origins: formatList(ev.unapproved) })
+              : msg("edit.widgetGenerated"));
             // One-shot session: the work is done, so don't leave a subprocess
             // alive until the idle reaper gets to it.
             apiFetch('/api/agent/sessions/' + encodeURIComponent(sessionId), {
@@ -653,11 +654,11 @@ const widgetPanel = (function() {
           // The turn ended without a widget: the model declined, errored, or
           // ran out of room. Say so rather than leaving the button spinning.
           if (ev.type === 'exhibit_session_closed') {
-            finish(msg("edit.the_agent_finished_without_saving_a"));
+            finish(msg("edit.theAgentFinishedWithoutSavingA"));
           }
         };
         events.onerror = function() {
-          finish(msg("edit.lost_the_connection_to_the_agent"));
+          finish(msg("edit.lostTheConnectionToTheAgent"));
         };
       } catch (e) {
         finish('✗ ' + e.message);

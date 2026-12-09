@@ -15,11 +15,12 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
 	"github.com/momja/Exhibit/internal/messages"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // This isolates the real host controller and render preamble in separate
@@ -70,7 +71,7 @@ parent.postMessage({testReplacement:true},app);
 			return
 		}
 		config, _ := json.Marshal(map[string]any{"app_origin": appURL, "origins": []string{"https://api.example.test"}, "artifact_id": "app-1"})
-		script := strings.Replace(messages.ExpandScript(string(runtime)), "__EXHIBIT_RELAY_CONFIG__", string(config), 1)
+		script := strings.Replace(messages.ExpandScript(requestLocale(r), string(runtime)), "__EXHIBIT_RELAY_CONFIG__", string(config), 1)
 		fmt.Fprintf(w, `<!doctype html><head><script>%s</script></head><body><script>
 const app=%s;
 Promise.all([

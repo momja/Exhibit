@@ -28,10 +28,10 @@ const SCRATCH_PHRASE = /^(scratch that|never ?mind|delete (that|this)|undo)[.!]?
 // `no-speech` (a pause) and `aborted` (our own stop) are not failures.
 const QUIET_ERRORS = new Set(['no-speech', 'aborted']);
 const ERROR_REASONS = {
-  'not-allowed': msg("modify.voice.microphone_blocked_type_instead"),
-  'service-not-allowed': msg("modify.voice.speech_recognition_is_not_allowed_here"),
-  'audio-capture': msg("modify.voice.no_microphone_was_found_type_instead"),
-  network: msg("modify.voice.speech_recognition_needs_a_connection_type")
+  'not-allowed': msg("modify.voice.microphoneBlockedTypeInstead"),
+  'service-not-allowed': msg("modify.voice.speechRecognitionIsNotAllowedHere"),
+  'audio-capture': msg("modify.voice.noMicrophoneWasFoundTypeInstead"),
+  network: msg("modify.voice.speechRecognitionNeedsAConnectionType")
 };
 
 // The level meter follows the recogniser's own events. A decay timer lets it
@@ -44,10 +44,10 @@ const LEVEL_FALL = 0.14;
 export function dictationRecognition(speech = window) {
   const Recognition = speech?.SpeechRecognition || speech?.webkitSpeechRecognition;
   if (speech?.isSecureContext === false) {
-    return { recognition: null, reason: msg("modify.voice.voice_needs_https_open_the_https") };
+    return { recognition: null, reason: msg("modify.voice.voiceNeedsHttpsOpenTheHttps") };
   }
   if (typeof Recognition !== 'function') {
-    return { recognition: null, reason: msg("modify.voice.this_browser_cannot_transcribe_speech_type") };
+    return { recognition: null, reason: msg("modify.voice.thisBrowserCannotTranscribeSpeechType") };
   }
   return { recognition: Recognition, reason: '' };
 }
@@ -130,7 +130,7 @@ export function connectModifyVoice({
     try {
       recognition = new Recognition();
     } catch {
-      onNotice(msg("modify.voice.voice_did_not_start_type_instead"));
+      onNotice(msg("modify.voice.voiceDidNotStartTypeInstead"));
       return;
     }
     const session = {
@@ -152,7 +152,7 @@ export function connectModifyVoice({
       recognition.start();
     } catch {
       current = null;
-      onNotice(msg("modify.voice.voice_did_not_start_type_instead"));
+      onNotice(msg("modify.voice.voiceDidNotStartTypeInstead"));
       return;
     }
     report();
@@ -195,7 +195,7 @@ export function connectModifyVoice({
       }
       write(result.owner);
       report();
-      onNotice(msg("modify.voice.scratched_only_what_you_typed_is"));
+      onNotice(msg("modify.voice.scratchedOnlyWhatYouTypedIs"));
     }
   }
 
@@ -203,7 +203,7 @@ export function connectModifyVoice({
     if (session !== current) return;
     const code = event?.error;
     if (QUIET_ERRORS.has(code)) return;
-    fail(ERROR_REASONS[code] ?? msg("modify.voice.voice_stopped_type_instead"));
+    fail(ERROR_REASONS[code] ?? msg("modify.voice.voiceStoppedTypeInstead"));
   }
 
   function onEnd(session) {
@@ -263,7 +263,7 @@ export function connectModifyVoice({
   function listen(target) {
     if (disposed) return false;
     if (!supported) {
-      onNotice(msg("modify.voice.this_browser_cannot_transcribe_speech_type"));
+      onNotice(msg("modify.voice.thisBrowserCannotTranscribeSpeechType"));
       return false;
     }
     if (current) {

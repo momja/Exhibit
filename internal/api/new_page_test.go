@@ -113,8 +113,8 @@ func TestNewPageCreatesAPlaceholderArtifactBeforeHandingOff(t *testing.T) {
 	r := newTestRouter(t)
 	newJS := galleryAsset(t, r, "/assets/gallery/new.js")
 
-	assert.Contains(t, newJS, `body: JSON.stringify({ title: title || msg("new.untitled_artifact"), body: BUILD_PLACEHOLDER_BODY })`)
-	assert.Contains(t, newJS, `'<h1>' + esc(msg("new.placeholder_heading")) + '</h1>'`)
+	assert.Contains(t, newJS, `body: JSON.stringify({ title: title || msg("new.untitledArtifact"), body: BUILD_PLACEHOLDER_BODY })`)
+	assert.Contains(t, newJS, `'<h1>' + esc(msg("new.placeholderHeading")) + '</h1>'`)
 	assert.Contains(t, newJS, `'<style>'`, "the placeholder must be self-contained")
 
 	// Fixed means fixed: the shell is a constant of its own, so no part of the
@@ -124,7 +124,7 @@ func TestNewPageCreatesAPlaceholderArtifactBeforeHandingOff(t *testing.T) {
 	require.NotEqual(t, -1, start)
 	require.NotEqual(t, -1, end)
 	placeholder := newJS[start:end]
-	assert.Equal(t, 3, strings.Count(placeholder, `esc(msg("new.placeholder_`), "only the fixed placeholder messages are read")
+	assert.Equal(t, 3, strings.Count(placeholder, `esc(msg("new.placeholder`), "only the fixed placeholder messages are read")
 	assert.NotContains(t, placeholder, "${")
 }
 
@@ -153,9 +153,9 @@ func TestNewPageKeepsTheBriefThroughFailures(t *testing.T) {
 	r := newTestRouter(t)
 	newJS := galleryAsset(t, r, "/assets/gallery/new.js")
 
-	assert.Contains(t, newJS, `showBuildError(msg("new.create_failed"`)
-	assert.Contains(t, newJS, `showBuildError(msg("new.couldn_t_reach_the_server_so"`)
-	assert.Contains(t, newJS, `showBuildError(msg("new.the_artifact_was_created_but_the"`)
+	assert.Contains(t, newJS, `showBuildError(msg("new.createFailed"`)
+	assert.Contains(t, newJS, `showBuildError(msg("new.couldnTReachTheServerSo"`)
+	assert.Contains(t, newJS, `showBuildError(msg("new.theArtifactWasCreatedButThe"`)
 	// Created but the hand-off did not land: offer the artifact, never a second
 	// create.
 	assert.Contains(t, newJS, `link.href = '/artifacts/' + encodeURIComponent(id) + '?modify=1';`)

@@ -1,7 +1,7 @@
 {{define "activityOverview"}}
 <div class="activity-toolbar"><h3>{{msg "templates.activity.running"}}</h3><a class="btn btn-sec" href="/activity" data-gallery-space-link hx-get="/activity" hx-target="#gallery-content" hx-swap="outerHTML" hx-sync="#gallery-shell:replace"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i>{{msg "templates.activity.refresh"}}</a></div>
 {{if .Activity.Running}}<div class="activity-running">{{range .Activity.Running}}{{template "activityItem" .}}{{end}}</div>{{else}}<p class="activity-idle"><i class="ph ph-check-circle" aria-hidden="true"></i>{{msg "templates.activity.idle"}}</p>{{end}}
-<aside class="activity-placeholder"><i class="ph ph-database" aria-hidden="true"></i><div><strong>{{msg "templates.activity.placeholder_title"}} <span>{{msg "templates.activity.coming_soon"}}</span></strong><p>{{msg "templates.activity.placeholder_body"}}</p></div></aside>
+<aside class="activity-placeholder"><i class="ph ph-database" aria-hidden="true"></i><div><strong>{{msg "templates.activity.placeholderTitle"}} <span>{{msg "templates.activity.comingSoon"}}</span></strong><p>{{msg "templates.activity.placeholderBody"}}</p></div></aside>
 <h3 class="activity-heading">{{msg "templates.activity.heading"}}</h3>
 {{end}}
 
@@ -12,6 +12,6 @@
   <span class="activity-icon"><i class="ph {{.Icon}}" aria-hidden="true"></i></span>
   <div class="activity-detail"><div class="activity-meta"><span>{{.Label}}</span>{{if .Version}}<span class="activity-version">v{{.Version}}</span>{{end}}{{if .When}}<time datetime="{{.WhenISO}}">{{.When}}</time>{{end}}</div>
     <h4>{{.Title}}</h4><p>{{.Description}}</p>
-    <span class="activity-destination">{{if .Conversation}}{{msg "templates.activity.open_conversation"}}{{else}}{{msg "templates.activity.view_history"}}{{end}} <i class="ph ph-arrow-up-right" aria-hidden="true"></i></span>
+    <span class="activity-destination">{{if .Conversation}}{{msg "templates.activity.openConversation"}}{{else}}{{msg "templates.activity.viewHistory"}}{{end}} <i class="ph ph-arrow-up-right" aria-hidden="true"></i></span>
   </div>
 </a>{{end}}

@@ -49,18 +49,18 @@
      itself carries no modal-specific state. The swatch/dot backgrounds stay
      inline styles: they are per-tag dynamic values, which classes cannot
      express. Data: []string (hex colors). */}}
-{{define "colorSwatches"}}<div class="color-presets" role="radiogroup" aria-label="{{msg "templates.partials.preset_colors"}}" data-action="keydown->color-picker#navigate">{{range .}}<button type="button" class="color-swatch" role="radio" data-color="{{.}}" data-color-name="{{tagColorName .}}" data-color-picker-target="swatch" data-action="color-picker#choose" style="--swatch-color:{{.}}" aria-label="{{tagColorName .}} ({{.}})" title="{{tagColorName .}}" aria-checked="false" tabindex="-1"><span aria-hidden="true"></span></button>{{end}}</div>{{end}}
+{{define "colorSwatches"}}<div class="color-presets" role="radiogroup" aria-label="{{msg "templates.partials.presetColors"}}" data-action="keydown->color-picker#navigate">{{range .}}<button type="button" class="color-swatch" role="radio" data-color="{{.}}" data-color-name="{{tagColorName .}}" data-color-picker-target="swatch" data-action="color-picker#choose" style="--swatch-color:{{.}}" aria-label="{{msg "templates.partials.swatchLabel" "name" (tagColorName .) "color" .}}" title="{{tagColorName .}}" aria-checked="false" tabindex="-1"><span aria-hidden="true"></span></button>{{end}}</div>{{end}}
 
 {{define "tagColorFields"}}<div class="tag-color-fields" id="{{.Prefix}}-color-controls" data-controller="color-picker" data-action="color-picker:refresh->color-picker#refresh">
   <div class="tag-color-heading"><span class="field-label">{{msg "templates.partials.color"}}</span><span class="color-selection" data-color-picker-target="selection">{{msg "templates.partials.gray"}}</span></div>
   {{template "colorSwatches" .Presets}}
-  <label class="field-label" for="{{.Prefix}}-color-hex">{{msg "templates.partials.custom_color"}}</label>
+  <label class="field-label" for="{{.Prefix}}-color-hex">{{msg "templates.partials.customColor"}}</label>
   <div class="color-custom-row">
-    <span class="color-input-wrap"><input type="color" id="{{.Prefix}}-color-picker" value="{{.DefaultColor}}" aria-label="{{msg "templates.partials.choose_custom_color"}}" data-color-picker-target="picker" data-action="input->color-picker#input"><span class="color-empty" aria-hidden="true" data-color-picker-target="empty" hidden><i class="ph ph-minus"></i></span></span>
+    <span class="color-input-wrap"><input type="color" id="{{.Prefix}}-color-picker" value="{{.DefaultColor}}" aria-label="{{msg "templates.partials.chooseCustomColor"}}" data-color-picker-target="picker" data-action="input->color-picker#input"><span class="color-empty" aria-hidden="true" data-color-picker-target="empty" hidden><i class="ph ph-minus"></i></span></span>
     <input type="text" id="{{.Prefix}}-color-hex" class="field" value="{{.DefaultColor}}" placeholder="#rrggbb" maxlength="7" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{.Prefix}}-color-hint {{.Prefix}}-color-error" data-color-picker-target="hex" data-action="input->color-picker#input">
   </div>
   <div class="tag-field-feedback">
-    <div class="form-help" id="{{.Prefix}}-color-hint" data-color-picker-target="hint">{{msg "templates.partials.color_hint"}}</div>
+    <div class="form-help" id="{{.Prefix}}-color-hint" data-color-picker-target="hint">{{msg "templates.partials.colorHint"}}</div>
     <div id="{{.Prefix}}-color-error" class="form-help tag-field-error" role="alert" data-color-picker-target="error" hidden></div>
   </div>
 </div>{{end}}
@@ -68,28 +68,28 @@
 {{/* editTagModal renames, recolors or deletes a tag library-wide; opened
      from the Tags panel's pencils by tags.js. Data: []string (presets). */}}
 {{define "editTagModal"}}<dialog id="tag-edit-modal" class="modal-dialog modal-sheet tag-edit-dialog" aria-labelledby="tag-edit-title" aria-describedby="tag-edit-scope" data-controller="modal">
-  <div class="modal-header"><h2 id="tag-edit-title">{{msg "templates.partials.edit_tag"}}</h2>{{template "modalClose"}}</div>
-  <div class="modal-body"><fieldset id="tag-edit-fields" class="modal-fields" aria-label="{{msg "templates.partials.tag_details"}}">
-    <p id="tag-edit-scope" class="form-help tag-scope-note">{{msg "templates.partials.tag_scope"}}</p>
+  <div class="modal-header"><h2 id="tag-edit-title">{{msg "templates.partials.editTag"}}</h2>{{template "modalClose"}}</div>
+  <div class="modal-body"><fieldset id="tag-edit-fields" class="modal-fields" aria-label="{{msg "templates.partials.tagDetails"}}">
+    <p id="tag-edit-scope" class="form-help tag-scope-note">{{msg "templates.partials.tagScope"}}</p>
     <div class="tag-name-field">
       <label for="tag-edit-name">{{msg "templates.partials.name"}}</label>
       <input type="text" id="tag-edit-name" maxlength="60" required aria-describedby="tag-edit-name-hint tag-edit-name-error" autofocus>
-      <div class="tag-field-feedback"><div class="form-help" id="tag-edit-name-hint">{{msg "templates.partials.up_to_60"}}</div><div id="tag-edit-name-error" class="form-help tag-field-error" role="alert" hidden></div></div>
+      <div class="tag-field-feedback"><div class="form-help" id="tag-edit-name-hint">{{msg "templates.partials.upTo60"}}</div><div id="tag-edit-name-error" class="form-help tag-field-error" role="alert" hidden></div></div>
     </div>
     {{template "tagColorFields" (tagColors "tag-edit" .)}}
     <div id="tag-edit-error" class="modal-error" role="alert" hidden></div>
-    <div class="tag-delete-entry"><button type="button" class="btn btn-sec btn-danger-outline" id="tag-edit-delete"><i class="ph ph-trash" aria-hidden="true"></i> {{msg "templates.partials.delete_tag_ellipsis"}}</button></div>
+    <div class="tag-delete-entry"><button type="button" class="btn btn-sec btn-danger-outline" id="tag-edit-delete"><i class="ph ph-trash" aria-hidden="true"></i> {{msg "templates.partials.deleteTagEllipsis"}}</button></div>
   </fieldset>
-  <fieldset id="tag-delete-fields" class="modal-fields" aria-label="{{msg "templates.partials.confirm_tag_deletion"}}" hidden>
-    <p>{{msg "templates.partials.delete_tag_prefix"}} <strong id="tag-delete-name"></strong> {{msg "templates.partials.delete_tag_suffix"}}</p>
-    <p id="tag-delete-help" class="form-help">{{msg "templates.partials.delete_tag_help"}}</p>
+  <fieldset id="tag-delete-fields" class="modal-fields" aria-label="{{msg "templates.partials.confirmTagDeletion"}}" hidden>
+    <p>{{msgHTML "templates.partials.deleteTagConfirm" "name" (tag "strong" "" "id" "tag-delete-name")}}</p>
+    <p id="tag-delete-help" class="form-help">{{msg "templates.partials.deleteTagHelp"}}</p>
     <div id="tag-delete-error" class="modal-error" role="alert" hidden></div>
   </fieldset></div>
   <div class="modal-actions modal-footer tag-dialog-footer">
     <button type="button" class="btn btn-sec" id="tag-edit-cancel" data-modal-dismiss>{{msg "templates.common.cancel"}}</button>
-    <button type="button" class="btn" id="tag-edit-save" disabled><i class="ph ph-floppy-disk" aria-hidden="true"></i> <span id="tag-edit-save-label">{{msg "templates.partials.save_tag"}}</span></button>
-    <button type="button" class="btn btn-sec" id="tag-delete-cancel" hidden>{{msg "templates.partials.keep_tag"}}</button>
-    <button type="button" class="btn btn-danger" id="tag-edit-confirm-delete" hidden><i class="ph ph-trash" aria-hidden="true"></i> <span id="tag-delete-label">{{msg "templates.partials.delete_tag"}}</span></button>
+    <button type="button" class="btn" id="tag-edit-save" disabled><i class="ph ph-floppy-disk" aria-hidden="true"></i> <span id="tag-edit-save-label">{{msg "templates.partials.saveTag"}}</span></button>
+    <button type="button" class="btn btn-sec" id="tag-delete-cancel" hidden>{{msg "templates.partials.keepTag"}}</button>
+    <button type="button" class="btn btn-danger" id="tag-edit-confirm-delete" hidden><i class="ph ph-trash" aria-hidden="true"></i> <span id="tag-delete-label">{{msg "templates.partials.deleteTag"}}</span></button>
   </div>
   <span id="tag-edit-status" class="sr-only" role="status"></span>
 </dialog>{{end}}
@@ -140,25 +140,25 @@
   <div class="version-viewer-bar" role="status">
     <i class="ph ph-eye" aria-hidden="true"></i>
     <div class="version-viewer-text">
-      <div class="version-viewer-what">{{msg "templates.partials.viewing"}} <strong>v{{.Seq}}</strong> <span class="version-viewer-meta">· {{.Label}}{{if .Message}} — {{.Message}}{{end}} · <time datetime="{{.WhenISO}}">{{.When}}</time></span></div>
-      <div class="version-viewer-note">{{msg "templates.partials.preview_note"}}</div>
+      <div class="version-viewer-what">{{msgHTML "templates.partials.viewing" "version" (tag "strong" (msg "templates.common.versionLabel" "version" .Seq))}} <span class="version-viewer-meta">· {{.Label}}{{if .Message}} — {{.Message}}{{end}} · <time datetime="{{.WhenISO}}">{{.When}}</time></span></div>
+      <div class="version-viewer-note">{{msg "templates.partials.previewNote"}}</div>
     </div>
     <div class="version-viewer-actions">
-      {{if .Restorable}}<button type="button" class="btn btn-sm" data-action="restore" data-seq="{{.Seq}}"><i class="ph ph-arrow-counter-clockwise"></i> {{msg "templates.partials.restore_version" .Seq}}</button>{{end}}
-      <button type="button" class="btn btn-sm btn-sec" data-action="close-version-viewer">{{msg "templates.partials.back_current"}}</button>
+      {{if .Restorable}}<button type="button" class="btn btn-sm" data-action="restore" data-seq="{{.Seq}}"><i class="ph ph-arrow-counter-clockwise"></i> {{msg "templates.partials.restoreVersion" "version" .Seq}}</button>{{end}}
+      <button type="button" class="btn btn-sm btn-sec" data-action="close-version-viewer">{{msg "templates.partials.backCurrent"}}</button>
     </div>
   </div>
   <div class="banner banner-warn" id="version-viewer-unsaved" role="alert" hidden>
     <i class="ph ph-warning" aria-hidden="true"></i>
     <div class="banner-body">
-      <span>{{msg "templates.partials.unsaved_preview" .Seq .Seq}}</span>
+      <span>{{msg "templates.partials.unsavedPreview" "version" .Seq}}</span>
       <details class="banner-details">
         <summary>{{msg "templates.common.details"}}</summary>
-        <p>{{msg "templates.partials.preview_detail" .Seq}}</p>
+        <p>{{msg "templates.partials.previewDetail" "version" .Seq}}</p>
       </details>
     </div>
   </div>
-  <div class="version-viewer-body"><iframe class="version-viewer-frame" src="{{.FrameURL}}" sandbox="allow-scripts allow-forms" title="{{msg "templates.partials.version_title" .Title .Seq}}" data-ai-frame data-artifact-channel="{{.ArtifactChannel}}"></iframe></div>
+  <div class="version-viewer-body"><iframe class="version-viewer-frame" src="{{.FrameURL}}" sandbox="allow-scripts allow-forms" title="{{msg "templates.partials.versionTitle" "title" .Title "version" .Seq}}" data-ai-frame data-artifact-channel="{{.ArtifactChannel}}"></iframe></div>
 </div>{{end}}
 
 {{/* tagPanelBody is the edit page's Tags panel body: current tags with
@@ -169,31 +169,31 @@
     {{range .Tags}}<li class="tag-edit-item" data-tag-id="{{.ID}}">
       <span class="tag-pill"><span class="tag-dot" style="background:{{.Color}}" aria-hidden="true"></span><span class="tag-pill-label">{{.Name}}</span></span>
       <span class="tag-edit-actions">
-      <button type="button" class="tag-pill-btn" data-action="edit-tag" data-tag-id="{{.ID}}" data-tag-name="{{.Name}}" data-tag-color="{{.Color}}" aria-label="{{msg "templates.partials.edit_tag_aria" .Name}}" title="{{msg "templates.partials.edit_tag_title"}}"><i class="ph ph-pencil-simple" aria-hidden="true"></i></button>
-      <button type="button" class="tag-pill-btn" data-action="detach-tag" data-tag-id="{{.ID}}" aria-label="{{msg "templates.partials.remove_tag_aria" .Name}}" title="{{msg "templates.partials.remove_tag_title"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
+      <button type="button" class="tag-pill-btn" data-action="edit-tag" data-tag-id="{{.ID}}" data-tag-name="{{.Name}}" data-tag-color="{{.Color}}" aria-label="{{msg "templates.partials.editTagAria" "name" .Name}}" title="{{msg "templates.partials.editTagTitle"}}"><i class="ph ph-pencil-simple" aria-hidden="true"></i></button>
+      <button type="button" class="tag-pill-btn" data-action="detach-tag" data-tag-id="{{.ID}}" aria-label="{{msg "templates.partials.removeTagAria" "name" .Name}}" title="{{msg "templates.partials.removeTagTitle"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
       </span>
     </li>{{end}}
-  </ul>{{else}}<p class="text-sm muted">{{msg "templates.partials.no_tags"}}</p>{{end}}
+  </ul>{{else}}<p class="text-sm muted">{{msg "templates.partials.noTags"}}</p>{{end}}
   <div id="tag-list-error" class="text-sm tag-error" role="alert" hidden></div>
-  {{if .Available}}<label for="tag-add-select" class="field-label">{{msg "templates.partials.add_existing"}}</label>
+  {{if .Available}}<label for="tag-add-select" class="field-label">{{msg "templates.partials.addExisting"}}</label>
   <div class="tag-add-row text-action-row">
-    <select id="tag-add-select" class="select" aria-label="{{msg "templates.partials.tag_to_add"}}" aria-describedby="tag-add-error">
-      <option value="">{{msg "templates.partials.choose_tag"}}</option>
+    <select id="tag-add-select" class="select" aria-label="{{msg "templates.partials.tagToAdd"}}" aria-describedby="tag-add-error">
+      <option value="">{{msg "templates.partials.chooseTag"}}</option>
       {{range .Available}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
     </select>
-    <button type="button" class="btn btn-sec icon-btn" id="tag-add-confirm" aria-label="{{msg "templates.partials.add_tag"}}" title="{{msg "templates.partials.add_tag"}}" disabled><i class="ph ph-plus" aria-hidden="true"></i></button>
+    <button type="button" class="btn btn-sec icon-btn" id="tag-add-confirm" aria-label="{{msg "templates.partials.addTag"}}" title="{{msg "templates.partials.addTag"}}" disabled><i class="ph ph-plus" aria-hidden="true"></i></button>
   </div>
-  {{else}}<p class="form-help tag-available-note">{{if .Tags}}{{msg "templates.partials.all_tags_added"}}{{else}}{{msg "templates.partials.create_first"}}{{end}}</p>{{end}}
+  {{else}}<p class="form-help tag-available-note">{{if .Tags}}{{msg "templates.partials.allTagsAdded"}}{{else}}{{msg "templates.partials.createFirst"}}{{end}}</p>{{end}}
   <div id="tag-add-error" class="text-sm tag-error" role="alert" hidden></div>
   <fieldset id="tag-add-create-fields" class="tag-create" aria-labelledby="tag-create-heading">
-    <h3 id="tag-create-heading" class="tag-section-heading">{{msg "templates.partials.create_new_tag"}}</h3>
+    <h3 id="tag-create-heading" class="tag-section-heading">{{msg "templates.partials.createNewTag"}}</h3>
     <div class="tag-name-field">
       <label for="tag-add-name" class="field-label">{{msg "templates.partials.name"}}</label>
       <input type="text" id="tag-add-name" class="field" maxlength="60" required aria-describedby="tag-create-name-hint tag-create-name-error">
-      <div class="tag-field-feedback"><div class="form-help" id="tag-create-name-hint">{{msg "templates.partials.up_to_60"}}</div><div id="tag-create-name-error" class="form-help tag-field-error" role="alert" hidden></div></div>
+      <div class="tag-field-feedback"><div class="form-help" id="tag-create-name-hint">{{msg "templates.partials.upTo60"}}</div><div id="tag-create-name-error" class="form-help tag-field-error" role="alert" hidden></div></div>
     </div>
     {{template "tagColorFields" (tagColors "tag-add" .Presets)}}
-    <button type="button" class="btn" id="tag-create-confirm" disabled><i class="ph ph-plus" aria-hidden="true"></i> <span id="tag-create-label">{{msg "templates.partials.create_and_add"}}</span></button>
+    <button type="button" class="btn" id="tag-create-confirm" disabled><i class="ph ph-plus" aria-hidden="true"></i> <span id="tag-create-label">{{msg "templates.partials.createAndAdd"}}</span></button>
     <div id="tag-create-error" class="text-sm tag-error" role="alert" hidden></div>
   </fieldset>
 </div>{{end}}
@@ -219,7 +219,7 @@
      hover/focus alone just apply a CSS affordance highlight
      (.capability-cluster:hover/:focus-visible) without opening anything.
      Data: capabilityView (gallery.go). */}}
-{{define "capabilityCluster"}}{{if .HasTrigger}}<div class="capability-wrap" data-controller="capability-popover" data-action="capability:changed->capability-popover#sync"><div class="capability-cluster{{if not .Sandboxed}} has-grants{{end}}" tabindex="0" role="button" aria-haspopup="true" aria-expanded="false" aria-describedby="capability-popover-{{.ArtifactID}}" data-capability-trigger{{if .Compact}} aria-label="{{if .Share.Level}}{{msg "templates.partials.permissions_and_sharing"}}{{else}}{{msg "templates.partials.permissions"}}{{end}}"{{end}}>{{if .Sandboxed}}{{if not .Compact}}<span class="capability-glyph"><i class="ph ph-shield-check"></i></span> {{msg "templates.partials.sandboxed"}}{{end}}{{else}}{{if .NetworkUnrestricted}}<span class="capability-glyph"><i class="ph ph-globe-hemisphere-west"></i></span>{{else if .NetworkAllowlist}}<span class="capability-glyph"><i class="ph ph-globe"></i></span><span class="capability-count">{{len .NetworkAllowlist}}</span>{{end}}{{if .DownloadsApproved}}<span class="capability-glyph"><i class="ph ph-download-simple"></i></span>{{end}}{{if .ClipboardApproved}}<span class="capability-glyph"><i class="ph ph-clipboard"></i></span>{{end}}{{if .LinksApproved}}<span class="capability-glyph"><i class="ph ph-arrow-square-out"></i></span>{{end}}{{if .CameraApproved}}<span class="capability-glyph"><i class="ph ph-camera"></i></span>{{end}}{{if .MicrophoneApproved}}<span class="capability-glyph"><i class="ph ph-microphone"></i></span>{{end}}{{if .GeolocationApproved}}<span class="capability-glyph"><i class="ph ph-map-pin"></i></span>{{end}}{{if .InferenceApproved}}<span class="capability-glyph"><i class="ph ph-sparkle"></i></span>{{end}}{{end}}{{if .Share.Level}}<span class="capability-glyph capability-share capability-share-{{.Share.Level}}"><i class="ph {{.Share.Icon}}"></i></span>{{end}}</div>{{template "capabilityPopover" .}}</div>{{end}}{{end}}
+{{define "capabilityCluster"}}{{if .HasTrigger}}<div class="capability-wrap" data-controller="capability-popover" data-action="capability:changed->capability-popover#sync"><div class="capability-cluster{{if not .Sandboxed}} has-grants{{end}}" tabindex="0" role="button" aria-haspopup="true" aria-expanded="false" aria-describedby="capability-popover-{{.ArtifactID}}" data-capability-trigger{{if .Compact}} aria-label="{{if .Share.Level}}{{msg "templates.partials.permissionsAndSharing"}}{{else}}{{msg "templates.partials.permissions"}}{{end}}"{{end}}>{{if .Sandboxed}}{{if not .Compact}}<span class="capability-glyph"><i class="ph ph-shield-check"></i></span> {{msg "templates.partials.sandboxed"}}{{end}}{{else}}{{if .NetworkUnrestricted}}<span class="capability-glyph"><i class="ph ph-globe-hemisphere-west"></i></span>{{else if .NetworkAllowlist}}<span class="capability-glyph"><i class="ph ph-globe"></i></span><span class="capability-count">{{len .NetworkAllowlist}}</span>{{end}}{{if .DownloadsApproved}}<span class="capability-glyph"><i class="ph ph-download-simple"></i></span>{{end}}{{if .ClipboardApproved}}<span class="capability-glyph"><i class="ph ph-clipboard"></i></span>{{end}}{{if .LinksApproved}}<span class="capability-glyph"><i class="ph ph-arrow-square-out"></i></span>{{end}}{{if .CameraApproved}}<span class="capability-glyph"><i class="ph ph-camera"></i></span>{{end}}{{if .MicrophoneApproved}}<span class="capability-glyph"><i class="ph ph-microphone"></i></span>{{end}}{{if .GeolocationApproved}}<span class="capability-glyph"><i class="ph ph-map-pin"></i></span>{{end}}{{if .InferenceApproved}}<span class="capability-glyph"><i class="ph ph-sparkle"></i></span>{{end}}{{end}}{{if .Share.Level}}<span class="capability-glyph capability-share capability-share-{{.Share.Level}}"><i class="ph {{.Share.Icon}}"></i></span>{{end}}</div>{{template "capabilityPopover" .}}</div>{{end}}{{end}}
 
 {{/* postureGlyph is the detail page's posture mark (Exh-ghuv): it sits in
      front of the artifact's title in the floating controls, and the title is
@@ -230,7 +230,7 @@
      in words; the title button names itself from its title and then these
      (aria-labelledby), so a screen reader hears the artifact first. Data:
      capabilityView. */}}
-{{define "postureGlyph"}}<span class="pip-posture" data-posture-glyph>{{if .Sandboxed}}<i class="ph ph-shield-check" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.sandboxed_sentence"}}</span>{{else}}{{if .NetworkUnrestricted}}<i class="ph ph-globe-hemisphere-west" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.network_any_sentence"}}</span>{{else if .NetworkAllowlist}}<i class="ph ph-globe" aria-hidden="true"></i><span class="capability-count" aria-hidden="true">{{len .NetworkAllowlist}}</span><span class="sr-only">{{if eq (len .NetworkAllowlist) 1}}{{msg "templates.partials.network_sites_one" (len .NetworkAllowlist)}}{{else}}{{msg "templates.partials.network_sites_many" (len .NetworkAllowlist)}}{{end}}</span>{{end}}{{if .DownloadsApproved}}<i class="ph ph-download-simple" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.downloads_allowed"}}</span>{{end}}{{if .ClipboardApproved}}<i class="ph ph-clipboard" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.clipboard_allowed"}}</span>{{end}}{{if .LinksApproved}}<i class="ph ph-arrow-square-out" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.links_allowed"}}</span>{{end}}{{if .CameraApproved}}<i class="ph ph-camera" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.camera_allowed"}}</span>{{end}}{{if .MicrophoneApproved}}<i class="ph ph-microphone" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.microphone_allowed"}}</span>{{end}}{{if .GeolocationApproved}}<i class="ph ph-map-pin" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.location_allowed"}}</span>{{end}}{{if .InferenceApproved}}<i class="ph ph-sparkle" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.ai_allowed"}}</span>{{end}}{{end}}</span>{{end}}
+{{define "postureGlyph"}}<span class="pip-posture" data-posture-glyph>{{if .Sandboxed}}<i class="ph ph-shield-check" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.sandboxedSentence"}}</span>{{else}}{{if .NetworkUnrestricted}}<i class="ph ph-globe-hemisphere-west" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.networkAnySentence"}}</span>{{else if .NetworkAllowlist}}<i class="ph ph-globe" aria-hidden="true"></i><span class="capability-count" aria-hidden="true">{{len .NetworkAllowlist}}</span><span class="sr-only">{{msg "templates.partials.networkSites" "count" (len .NetworkAllowlist)}}</span>{{end}}{{if .DownloadsApproved}}<i class="ph ph-download-simple" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.downloadsAllowed"}}</span>{{end}}{{if .ClipboardApproved}}<i class="ph ph-clipboard" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.clipboardAllowed"}}</span>{{end}}{{if .LinksApproved}}<i class="ph ph-arrow-square-out" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.linksAllowed"}}</span>{{end}}{{if .CameraApproved}}<i class="ph ph-camera" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.cameraAllowed"}}</span>{{end}}{{if .MicrophoneApproved}}<i class="ph ph-microphone" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.microphoneAllowed"}}</span>{{end}}{{if .GeolocationApproved}}<i class="ph ph-map-pin" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.locationAllowed"}}</span>{{end}}{{if .InferenceApproved}}<i class="ph ph-sparkle" aria-hidden="true"></i><span class="sr-only">{{msg "templates.partials.aiAllowed"}}</span>{{end}}{{end}}</span>{{end}}
 
 {{/* artifactPosture is what /partials/capability-cluster answers for the
      detail page: the posture mark and the receipt, one fragment. They live in
@@ -270,7 +270,7 @@
      keeps its contents out of the tab order — the widget states a fact, it is
      not a control. The <title> is the accessible name every iframe needs.
      Data: widgetView (gallery.go). */}}
-{{define "cardWidget"}}<div class="card-widget{{if .URL}} has-frame{{end}}"{{if .ReloadURL}} data-gallery-widget data-widget-reload="{{.ReloadURL}}"{{end}}><div class="card-widget-default grain" style="--tile-hue:{{.Hue}}"><span class="card-widget-monogram">{{.Monogram}}</span></div>{{if .URL}}<iframe class="card-widget-frame" {{if .Wrapped}}srcdoc="{{.FrameDocument}}" data-widget-wrapper sandbox="allow-scripts allow-same-origin"{{else}}src="{{.URL}}" sandbox="allow-scripts"{{end}} loading="lazy" tabindex="-1" scrolling="no" title="{{msg "templates.partials.widget_title" .Title}}"></iframe>{{end}}</div>{{end}}
+{{define "cardWidget"}}<div class="card-widget{{if .URL}} has-frame{{end}}"{{if .ReloadURL}} data-gallery-widget data-widget-reload="{{.ReloadURL}}"{{end}}><div class="card-widget-default grain" style="--tile-hue:{{.Hue}}"><span class="card-widget-monogram">{{.Monogram}}</span></div>{{if .URL}}<iframe class="card-widget-frame" {{if .Wrapped}}srcdoc="{{.FrameDocument}}" data-widget-wrapper sandbox="allow-scripts allow-same-origin"{{else}}src="{{.URL}}" sandbox="allow-scripts"{{end}} loading="lazy" tabindex="-1" scrolling="no" title="{{msg "templates.partials.widgetTitle" "title" .Title}}"></iframe>{{end}}</div>{{end}}
 
 {{/* capabilityPopover is the "receipt" for what was approved at ingest
      (spec 6.2) — capabilityCluster's aria-describedby target. One row per
@@ -282,7 +282,7 @@
      visible text and a title. The footer "Manage" link is omitted whenever
      ShowManage is false (the no-owner-session / share case). Data:
      capabilityView (gallery.go). */}}
-{{define "capabilityPopover"}}<div class="capability-popover" id="capability-popover-{{.ArtifactID}}"><div class="capability-popover-header">{{msg "templates.partials.permissions"}}</div>{{if .Sandboxed}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-shield-check"></i></span><span>{{msg "templates.partials.fully_contained"}}</span></div>{{else}}{{if .NetworkUnrestricted}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-globe-hemisphere-west"></i></span><div><div class="capability-popover-label">{{msg "templates.partials.network_any"}}</div><div>{{msg "templates.partials.network_any_detail"}}</div></div></div>{{else if .NetworkAllowlist}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-globe"></i></span><div><div class="capability-popover-label">{{if eq (len .NetworkAllowlist) 1}}{{msg "templates.partials.network_sites_label_one" (len .NetworkAllowlist)}}{{else}}{{msg "templates.partials.network_sites_label_many" (len .NetworkAllowlist)}}{{end}}</div><div class="capability-popover-origins">{{range .NetworkAllowlist}}<code>{{.}}</code>{{end}}</div></div></div>{{end}}{{if .DownloadsApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-download-simple"></i></span><span>{{msg "templates.partials.downloads_detail"}}</span></div>{{end}}{{if .ClipboardApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-clipboard"></i></span><span>{{msg "templates.partials.clipboard_detail"}}</span></div>{{end}}{{if .LinksApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-arrow-square-out"></i></span><span>{{msg "templates.partials.links_detail"}}</span></div>{{end}}{{if .CameraApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-camera"></i></span><span>{{msg "templates.partials.camera_detail"}}</span></div>{{end}}{{if .MicrophoneApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-microphone"></i></span><span>{{msg "templates.partials.microphone_detail"}}</span></div>{{end}}{{if .GeolocationApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-map-pin"></i></span><span>{{msg "templates.partials.location_detail"}}</span></div>{{end}}{{if .InferenceApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-sparkle"></i></span><span>{{msg "templates.partials.ai_detail"}}</span></div>{{end}}{{end}}{{if .Share.Level}}<div class="capability-popover-section"><div class="capability-popover-header">{{msg "templates.partials.sharing"}}</div><div class="capability-popover-row"><span class="capability-glyph"><i class="ph {{.Share.Icon}}"></i></span><div><div class="capability-popover-label">{{.Share.Label}}</div><div>{{.Share.Detail}}</div></div></div></div>{{end}}{{if .ShowManage}}<a class="capability-popover-manage" href="/artifacts/{{.ArtifactID}}/edit#security-panel">{{msg "templates.partials.edit_permissions"}}</a>{{end}}</div>{{end}}
+{{define "capabilityPopover"}}<div class="capability-popover" id="capability-popover-{{.ArtifactID}}"><div class="capability-popover-header">{{msg "templates.partials.permissions"}}</div>{{if .Sandboxed}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-shield-check"></i></span><span>{{msg "templates.partials.fullyContained"}}</span></div>{{else}}{{if .NetworkUnrestricted}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-globe-hemisphere-west"></i></span><div><div class="capability-popover-label">{{msg "templates.partials.networkAny"}}</div><div>{{msg "templates.partials.networkAnyDetail"}}</div></div></div>{{else if .NetworkAllowlist}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-globe"></i></span><div><div class="capability-popover-label">{{msg "templates.partials.networkSitesLabel" "count" (len .NetworkAllowlist)}}</div><div class="capability-popover-origins">{{range .NetworkAllowlist}}<code>{{.}}</code>{{end}}</div></div></div>{{end}}{{if .DownloadsApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-download-simple"></i></span><span>{{msg "templates.partials.downloadsDetail"}}</span></div>{{end}}{{if .ClipboardApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-clipboard"></i></span><span>{{msg "templates.partials.clipboardDetail"}}</span></div>{{end}}{{if .LinksApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-arrow-square-out"></i></span><span>{{msg "templates.partials.linksDetail"}}</span></div>{{end}}{{if .CameraApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-camera"></i></span><span>{{msg "templates.partials.cameraDetail"}}</span></div>{{end}}{{if .MicrophoneApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-microphone"></i></span><span>{{msg "templates.partials.microphoneDetail"}}</span></div>{{end}}{{if .GeolocationApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-map-pin"></i></span><span>{{msg "templates.partials.locationDetail"}}</span></div>{{end}}{{if .InferenceApproved}}<div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-sparkle"></i></span><span>{{msg "templates.partials.aiDetail"}}</span></div>{{end}}{{end}}{{if .Share.Level}}<div class="capability-popover-section"><div class="capability-popover-header">{{msg "templates.partials.sharing"}}</div><div class="capability-popover-row"><span class="capability-glyph"><i class="ph {{.Share.Icon}}"></i></span><div><div class="capability-popover-label">{{.Share.Label}}</div><div>{{.Share.Detail}}</div></div></div></div>{{end}}{{if .ShowManage}}<a class="capability-popover-manage" href="/artifacts/{{.ArtifactID}}/edit#security-panel">{{msg "templates.partials.editPermissions"}}</a>{{end}}</div>{{end}}
 
 {{/* sharePanel is the owner's sharing surface on the artifact detail page
      (av-6xjd). Rendered only when detailPageData.Share is non-nil, which is
@@ -306,8 +306,8 @@
      after the first change. */}}
 {{define "sharePanel"}}<dialog id="share-panel" class="modal-dialog modal-sheet share-modal" aria-labelledby="share-title"
   data-controller="modal">
-    <div class="modal-header"><h2 id="share-title">{{msg "templates.partials.share_artifact"}}</h2>{{template "modalClose"}}</div>
-    <div class="modal-body"><fieldset id="share-body" class="modal-fields" aria-label="{{msg "templates.partials.sharing_controls"}}"
+    <div class="modal-header"><h2 id="share-title">{{msg "templates.partials.shareArtifact"}}</h2>{{template "modalClose"}}</div>
+    <div class="modal-body"><fieldset id="share-body" class="modal-fields" aria-label="{{msg "templates.partials.sharingControls"}}"
          hx-get="/partials/share-panel?artifact={{.ID}}"
          hx-trigger="exhibit:shares-changed from:body"
          hx-swap="innerHTML">{{template "sharePanelBody" .Share}}</fieldset></div>
@@ -328,9 +328,9 @@
 
      Data: sharePanelView (gallery.go). */}}
 {{define "sharePanelBody"}}<div class="share-cols" data-artifact-id="{{.ArtifactID}}">
-  <p class="share-data-note" role="note"><i class="ph ph-info" aria-hidden="true"></i><span>{{msg "templates.partials.share_saved_note"}}</span></p>
+  <p class="share-data-note" role="note"><i class="ph ph-info" aria-hidden="true"></i><span>{{msg "templates.partials.shareSavedNote"}}</span></p>
   <section class="share-col">
-    <h3>{{msg "templates.partials.public_link"}}</h3>
+    <h3>{{msg "templates.partials.publicLink"}}</h3>
     {{/* A toggle, not a create button, because an artifact has exactly one
          anonymous link (a partial unique index, av-lrae): on mints the row and
          shows the URL, off deletes it and the URL dies. Nothing accumulates a
@@ -341,32 +341,32 @@
          to know about it. */}}
     <label class="modal-check">
       <input type="checkbox" id="share-link-toggle" aria-describedby="share-link-permissions"{{if .Shares.Link}} checked data-share-id="{{.Shares.Link.ID}}"{{end}}>
-      <span class="spacer">{{msg "templates.partials.anyone_link"}}<small id="share-link-permissions">{{msg "templates.partials.link_permissions"}}</small></span>
+      <span class="spacer">{{msg "templates.partials.anyoneLink"}}<small id="share-link-permissions">{{msg "templates.partials.linkPermissions"}}</small></span>
     </label>
     <label for="share-attribution">{{msg "templates.partials.attribution"}}</label>
     <select id="share-attribution" class="field" aria-describedby="share-attribution-help">
-      <option value="inherit"{{if or (eq .Attribution "inherit") (eq .Attribution "")}} selected{{end}}>{{if .AttributionDefault}}{{msg "templates.partials.instance_default" (msg "templates.partials.shown")}}{{else}}{{msg "templates.partials.instance_default" (msg "templates.partials.hidden")}}{{end}}</option>
+      <option value="inherit"{{if or (eq .Attribution "inherit") (eq .Attribution "")}} selected{{end}}>{{if .AttributionDefault}}{{msg "templates.partials.instanceDefaultShown"}}{{else}}{{msg "templates.partials.instanceDefaultHidden"}}{{end}}</option>
       <option value="show"{{if eq .Attribution "show"}} selected{{end}}>{{msg "templates.partials.show"}}</option>
       <option value="hide"{{if eq .Attribution "hide"}} selected{{end}}>{{msg "templates.partials.hide"}}</option>
     </select>
-    <p class="form-help" id="share-attribution-help">{{msg "templates.partials.attribution_help"}}</p>
+    <p class="form-help" id="share-attribution-help">{{msg "templates.partials.attributionHelp"}}</p>
     {{if .Shares.Link}}
     {{template "copyField" .PublicLinkField}}
     {{/* Rotation earns its own control: a leaked link wants replacing, and
          toggling off then on gets there while leaving the user unsure it
          worked. One step, and it says outright what it costs. */}}
     <div class="btn-row share-replace-row">
-      <button type="button" class="btn btn-sm btn-sec" id="share-link-replace"><i class="ph ph-arrows-clockwise"></i> {{msg "templates.partials.replace_link"}}</button>
-      <span class="form-help">{{msg "templates.partials.link_stops"}}</span>
+      <button type="button" class="btn btn-sm btn-sec" id="share-link-replace"><i class="ph ph-arrows-clockwise"></i> {{msg "templates.partials.replaceLink"}}</button>
+      <span class="form-help">{{msg "templates.partials.linkStops"}}</span>
     </div>
     {{/* The shared tile (av-ei5h): an iframe snippet for the link's widget,
          or its default tile when it has none (av-cp7j). The URL inside is
          live exactly while this link is — replacing the link replaces it. */}}
     {{if .WidgetEmbed}}
     <details class="state-how-it-works" id="share-widget-details">
-      <summary><i class="ph ph-caret-right state-how-closed" aria-hidden="true"></i><i class="ph ph-caret-down state-how-open" aria-hidden="true"></i> {{msg "templates.partials.embed_widget"}}</summary>
+      <summary><i class="ph ph-caret-right state-how-closed" aria-hidden="true"></i><i class="ph ph-caret-down state-how-open" aria-hidden="true"></i> {{msg "templates.partials.embedWidget"}}</summary>
     {{template "copyField" .WidgetEmbedField}}
-    <p class="form-help">{{msg "templates.partials.embed_help"}}</p>
+    <p class="form-help">{{msg "templates.partials.embedHelp"}}</p>
     </details>
     {{end}}
     {{end}}
@@ -381,55 +381,55 @@
          nobody holds would leave the owner believing their friend has access
          when the friend has none, which is discovered weeks later and by the
          wrong person. */}}
-    <label for="share-add-input" class="text-sm">{{msg "templates.partials.add_people"}}</label>
-    <p class="share-help" id="share-add-help">{{msg "templates.partials.add_help"}}</p>
+    <label for="share-add-input" class="text-sm">{{msg "templates.partials.addPeople"}}</label>
+    <p class="share-help" id="share-add-help">{{msg "templates.partials.addHelp"}}</p>
     <form class="share-add text-action-row" id="share-add-form" method="post" action="/api/shares">
-      <input type="text" id="share-add-input" name="recipients" class="field" aria-describedby="share-add-help" placeholder="{{msg "templates.partials.recipient_placeholder"}}" autocomplete="off" data-1p-ignore data-bwignore="true" data-lpignore="true" data-protonpass-ignore="true" enterkeyhint="done" aria-label="{{msg "templates.partials.recipients_aria"}}">
-      <button type="submit" class="btn icon-btn" aria-label="{{msg "templates.partials.give_access"}}" title="{{msg "templates.partials.give_access"}}"><i class="ph ph-user-plus" aria-hidden="true"></i></button>
+      <input type="text" id="share-add-input" name="recipients" class="field" aria-describedby="share-add-help" placeholder="{{msg "templates.partials.recipientPlaceholder"}}" autocomplete="off" data-1p-ignore data-bwignore="true" data-lpignore="true" data-protonpass-ignore="true" enterkeyhint="done" aria-label="{{msg "templates.partials.recipientsAria"}}">
+      <button type="submit" class="btn icon-btn" aria-label="{{msg "templates.partials.giveAccess"}}" title="{{msg "templates.partials.giveAccess"}}"><i class="ph ph-user-plus" aria-hidden="true"></i></button>
     </form>
-    <div class="share-people-list" tabindex="0" role="region" aria-label="{{msg "templates.partials.people_with_access"}}">
+    <div class="share-people-list" tabindex="0" role="region" aria-label="{{msg "templates.partials.peopleWithAccess"}}">
     <ul class="share-grants" id="share-grants">
       {{range .Shares.Grants}}<li class="share-grant text-action-row" data-recipient-id="{{.RecipientID}}">
         <div>
           <span class="share-grant-name">{{.Name}}</span>
           {{/* Keep disabled accounts visible so their access can still be revoked. */}}
-          {{if .Disabled}}<span class="text-sm muted">{{msg "templates.partials.account_disabled"}}</span>{{end}}
+          {{if .Disabled}}<span class="text-sm muted">{{msg "templates.partials.accountDisabled"}}</span>{{end}}
         </div>
-        <button type="button" class="btn btn-sec icon-btn" data-action="revoke" data-recipient-id="{{.RecipientID}}" aria-label="{{msg "templates.partials.revoke_aria" .Name}}" title="{{msg "templates.partials.revoke"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
+        <button type="button" class="btn btn-sec icon-btn" data-action="revoke" data-recipient-id="{{.RecipientID}}" aria-label="{{msg "templates.partials.revokeAria" "name" .Name}}" title="{{msg "templates.partials.revoke"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
       </li>{{end}}
     </ul>
-    <p class="text-sm muted" id="share-empty"{{if .Shares.Grants}} hidden{{end}}>{{msg "templates.partials.not_shared"}}</p>
+    <p class="text-sm muted" id="share-empty"{{if .Shares.Grants}} hidden{{end}}>{{msg "templates.partials.notShared"}}</p>
     </div>
   </section>
 
   <section class="share-col state-sharing" aria-labelledby="state-sharing-title">
-    <h3 id="state-sharing-title">{{msg "templates.partials.saved_for_people"}}</h3>
+    <h3 id="state-sharing-title">{{msg "templates.partials.savedForPeople"}}</h3>
     <fieldset id="share-state-mode" data-saved-mode="{{if .StateModeShared}}shared{{else}}own{{end}}">
-      <legend class="sr-only">{{msg "templates.partials.saved_for_people"}}</legend>
+      <legend class="sr-only">{{msg "templates.partials.savedForPeople"}}</legend>
       <div class="state-choices">
         <label class="state-choice">
           <input id="share-state-own" type="radio" name="share-state-mode" value="own"{{if not .StateModeShared}} checked{{end}}>
           <span class="state-choice-content">
             {{template "stateModeGlyph" "own"}}
-            <strong>{{msg "templates.partials.separate_data"}}</strong>
-            <span class="state-choice-description">{{msg "templates.partials.separate_data_detail"}}</span>
+            <strong>{{msg "templates.partials.separateData"}}</strong>
+            <span class="state-choice-description">{{msg "templates.partials.separateDataDetail"}}</span>
           </span>
         </label>
         <label class="state-choice">
           <input id="share-state-shared" type="radio" name="share-state-mode" value="shared"{{if .StateModeShared}} checked{{end}}>
           <span class="state-choice-content">
             {{template "stateModeGlyph" "shared"}}
-            <strong>{{msg "templates.partials.shared_data"}}</strong>
-            <span class="state-choice-description">{{msg "templates.partials.shared_data_detail"}}</span>
+            <strong>{{msg "templates.partials.sharedData"}}</strong>
+            <span class="state-choice-description">{{msg "templates.partials.sharedDataDetail"}}</span>
           </span>
         </label>
       </div>
     </fieldset>
-    <p class="share-help form-help">{{msg "templates.partials.review_saved"}}</p>
+    <p class="share-help form-help">{{msg "templates.partials.reviewSaved"}}</p>
     <details class="state-how-it-works" id="state-how-it-works">
-      <summary><i class="ph ph-caret-right state-how-closed" aria-hidden="true"></i><i class="ph ph-caret-down state-how-open" aria-hidden="true"></i> {{msg "templates.partials.what_happens"}}</summary>
-      <p><strong>{{msg "templates.partials.switch_separate"}}</strong> {{msg "templates.partials.switch_separate_detail"}}</p>
-      <p><strong>{{msg "templates.partials.switch_shared"}}</strong> {{msg "templates.partials.switch_shared_detail"}}</p>
+      <summary><i class="ph ph-caret-right state-how-closed" aria-hidden="true"></i><i class="ph ph-caret-down state-how-open" aria-hidden="true"></i> {{msg "templates.partials.whatHappens"}}</summary>
+      <p><strong>{{msg "templates.partials.switchSeparate"}}</strong> {{msg "templates.partials.switchSeparateDetail"}}</p>
+      <p><strong>{{msg "templates.partials.switchShared"}}</strong> {{msg "templates.partials.switchSharedDetail"}}</p>
     </details>
   </section>
 
@@ -457,37 +457,37 @@
      interpolated as markup here. */}}
 {{define "networkPrompt"}}<dialog id="net-modal" class="modal-dialog modal-wide" aria-labelledby="net-title"
   data-controller="modal">
-    <h2 id="net-title">{{msg "templates.partials.allow_network"}}</h2>
-    <p>{{msg "templates.partials.tried_contact"}} <code id="net-origin"></code> {{msg "templates.partials.was_blocked"}}</p>
+    <h2 id="net-title">{{msg "templates.partials.allowNetwork"}}</h2>
+    <p>{{msgHTML "templates.partials.triedContact" "origin" (tag "code" "" "id" "net-origin")}}</p>
     <p class="text-sm muted" id="net-directive"></p>
     <div id="net-warning-list" hx-get="/partials/network-warnings"
          hx-trigger="exhibit:network-origin-warning from:body"
          hx-vals='js:{artifact: document.getElementById("net-warning-list").dataset.artifact}'
          hx-swap="innerHTML" hx-sync="this:replace"></div>
-    <p>{{msg "templates.partials.allow_network_help"}}</p>
+    <p>{{msg "templates.partials.allowNetworkHelp"}}</p>
     <div class="modal-actions">
-      <button type="button" class="btn btn-sec" id="net-never">{{msg "templates.partials.always_block"}}</button>
+      <button type="button" class="btn btn-sec" id="net-never">{{msg "templates.partials.alwaysBlock"}}</button>
       <span class="spacer"></span>
-      <button type="button" class="btn btn-sec" id="net-once" autofocus data-modal-dismiss>{{msg "templates.partials.block_once"}}</button>
-      <button type="button" class="btn" id="net-allow"><i class="ph ph-globe-hemisphere-west"></i> {{msg "templates.partials.allow_site"}}</button>
+      <button type="button" class="btn btn-sec" id="net-once" autofocus data-modal-dismiss>{{msg "templates.partials.blockOnce"}}</button>
+      <button type="button" class="btn" id="net-allow"><i class="ph ph-globe-hemisphere-west"></i> {{msg "templates.partials.allowSite"}}</button>
     </div>
 </dialog>{{end}}
 
 {{define "assetPanelRows"}}
 <div data-artifact-id="{{.ArtifactID}}">
   {{if not .Loaded}}
-    <p class="form-help">{{msg "templates.partials.loading_assets"}}</p>
+    <p class="form-help">{{msg "templates.partials.loadingAssets"}}</p>
   {{else if .Assets}}
-    <p class="form-help">{{if eq (len .Assets) 1}}{{msg "templates.partials.assets_count_one" (len .Assets) .TotalBytes}}{{else}}{{msg "templates.partials.assets_count_many" (len .Assets) .TotalBytes}}{{end}}</p>
+    <p class="form-help">{{msg "templates.partials.assetsCount" "count" (len .Assets) "bytes" .TotalBytes}}</p>
     {{range .Assets}}
       <div class="asset-row">
         <code class="asset-url">{{.SourceURL}}</code>
         <span class="text-sm muted asset-meta">{{.SizeBytes}} B · {{.ContentType}}</span>
-        <button type="button" class="btn btn-sm btn-sec btn-danger-outline" data-delete-asset="{{.ID}}" data-source-url="{{.SourceURL}}" title="{{msg "templates.partials.delete_asset_title"}}" aria-label="{{msg "templates.partials.delete_asset_aria" .SourceURL}}"><i class="ph ph-trash" aria-hidden="true"></i></button>
+        <button type="button" class="btn btn-sm btn-sec btn-danger-outline" data-delete-asset="{{.ID}}" data-source-url="{{.SourceURL}}" title="{{msg "templates.partials.deleteAssetTitle"}}" aria-label="{{msg "templates.partials.deleteAssetAria" "url" .SourceURL}}"><i class="ph ph-trash" aria-hidden="true"></i></button>
       </div>
     {{end}}
   {{else}}
-    <p class="form-help">{{msg "templates.partials.no_assets"}}</p>
+    <p class="form-help">{{msg "templates.partials.noAssets"}}</p>
   {{end}}
 </div>
 {{end}}

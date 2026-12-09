@@ -48,7 +48,7 @@ func (ro *Router) editOriginsPartial(w http.ResponseWriter, r *http.Request) {
 	var view editOriginsView
 	if draft := r.URL.Query().Get("draft"); r.URL.Query().Has("draft") {
 		if err := json.Unmarshal([]byte(draft), &view); err != nil {
-			http.Error(w, messages.Text("server.api.editorigins.invalidOriginDraft"), http.StatusBadRequest)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.editorigins.invalidOriginDraft"), http.StatusBadRequest)
 			return
 		}
 	} else {
@@ -71,7 +71,7 @@ func (ro *Router) editOriginsPartial(w http.ResponseWriter, r *http.Request) {
 		view = newEditOriginsView(networkFootprint(string(body), ro.cfg.RenderOrigin), decisions)
 	}
 	view.ID = artifact.ID
-	page, err := renderPage("editOriginLists", view)
+	page, err := renderPage(requestLocale(r), "editOriginLists", view)
 	if err != nil {
 		serverError(w, r, "edit origins render", err)
 		return

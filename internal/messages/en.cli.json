@@ -1,0 +1,46 @@
+{
+  "cmd.exhibitMcp.maxBodyPositive": "MAX_REQUEST_BODY_BYTES must be a positive integer",
+  "cmd.exhibitMcp.usage": "usage: exhibit-mcp",
+  "cmd.exhibitRun.addrFlag": "listen address (loopback by default)",
+  "cmd.exhibitRun.credentialsHint": "Open Connections in the page to enter local credentials; saved data: {path}",
+  "cmd.exhibitRun.publicHostFlag": "additional exact host:port accepted by the local runner",
+  "cmd.exhibitRun.running": "\"{title}\" is running at http://{address}/",
+  "cmd.exhibitRun.usage": "usage: exhibit-run [-addr host:port] [-public-host name:port] <app.zip | directory>",
+  "cmd.server.createdFirstAdmin": "created {name} (owner id {id}) — the first account on an instance is its admin\n",
+  "cmd.server.createdUser": "created {name} (owner id {id})\n",
+  "cmd.server.disabledUser": "disabled {account} — signed out everywhere, and no further sign-in. `user enable {name}` undoes it.\n",
+  "cmd.server.enabledUser": "enabled {name} — they can sign in again with their existing password\n",
+  "cmd.server.lastAdmin": "\"{name}\" is the last admin who can still sign in — promote or enable another account first",
+  "cmd.server.needsLoginName": "needs a login name",
+  "cmd.server.noAccountOnInstance": "\"{name}\" has no account on this instance — `user list` shows the ones that do",
+  "cmd.server.noAccountsYet": "no accounts yet — the first login on this instance becomes its admin",
+  "cmd.server.noLocalAccount": "\"{name}\" has no local account — `user add` creates one",
+  "cmd.server.nothingStored": "nothing stored",
+  "cmd.server.passwordChanged": "password changed for {name}\n",
+  "cmd.server.passwordPrompt": "Enter the password, then press Enter and ctrl-D:",
+  "cmd.server.passwordPromptFor": "Enter a password for {name}, then press Enter and ctrl-D:",
+  "cmd.server.restartForLogin": "restart the server so it starts requiring a login",
+  "cmd.server.setHashHint": "Set this as LOGIN_PASSWORD_HASH (with LOGIN_USERNAME):",
+  "cmd.server.storageMeasuredLine": {
+    "one": "owner {owner} {size}  {count} blob measured",
+    "other": "owner {owner} {size}  {count} blobs measured"
+  },
+  "cmd.server.storageMeasuredLineUnreadable": {
+    "one": "owner {owner} {size}  {count} blob measured, {unreadable} unreadable (size left as recorded)",
+    "other": "owner {owner} {size}  {count} blobs measured, {unreadable} unreadable (size left as recorded)"
+  },
+  "cmd.server.storageNeedsSubcommand": "needs a subcommand",
+  "cmd.server.storageOnDisk": "on disk",
+  "cmd.server.storageOnDiskLine": {
+    "one": "{label} {size}  {count} blob stored",
+    "other": "{label} {size}  {count} blobs stored"
+  },
+  "cmd.server.storageOwnerLine": {
+    "one": "owner {owner} {size}  {count} blob",
+    "other": "owner {owner} {size}  {count} blobs"
+  },
+  "cmd.server.unknownSubcommand": "unknown subcommand \"{name}\"",
+  "cmd.server.usage": "subcommands:\n  hash-password          print a LOGIN_PASSWORD_HASH value for a password read from stdin\n  user list              list the accounts on this instance\n  user add <name>        provision an account, password read from stdin\n  user passwd <name>     change an account's password, read from stdin\n  user disable <name>    stop an account signing in, and sign it out everywhere\n  user enable <name>     let a disabled account sign in again\n  storage usage          print stored bytes per owner, heaviest first\n  storage recompute      re-measure every stored blob and rewrite the recorded sizes\n",
+  "cmd.server.userAlreadyHasAccount": "\"{name}\" already has an account — `user passwd` changes its password",
+  "cmd.server.userNeedsSubcommand": "needs a subcommand"
+}

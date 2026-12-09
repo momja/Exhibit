@@ -89,7 +89,7 @@ func NewServer(app *Bundle, options ServerOptions) (*Server, error) {
 		return nil, err
 	}
 	if len(options.AllowedHosts) == 0 {
-		return nil, errors.New(messages.Text("runtime.bundle.go.local_runner_requires_explicit_allowed_hosts"))
+		return nil, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.localRunnerRequiresExplicitAllowedHosts"))
 	}
 	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
@@ -98,7 +98,7 @@ func NewServer(app *Bundle, options ServerOptions) (*Server, error) {
 	s := &Server{app: app, options: options, csrf: base64.RawURLEncoding.EncodeToString(token), framePolicy: rand.Text(), hosts: map[string]bool{}, state: map[string]string{}, connections: map[string]localConnection{}, connectionLocks: map[string]*sync.Mutex{}, cache: map[string]cachedResponse{}, active: make(chan struct{}, 8)}
 	for _, host := range options.AllowedHosts {
 		if strings.ContainsAny(host, "/\\?#@ \t\r\n") || host == "" {
-			return nil, errors.New(messages.Text("runtime.bundle.go.invalid_local_runner_host"))
+			return nil, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.invalidLocalRunnerHost"))
 		}
 		s.hosts[strings.ToLower(host)] = true
 	}
@@ -130,7 +130,7 @@ func NewServer(app *Bundle, options ServerOptions) (*Server, error) {
 		var connections []localConnection
 		if err := json.Unmarshal([]byte(options.ConnectionsJSON), &connections); err != nil {
 			s.Close()
-			return nil, errors.New(messages.Text("runtime.bundle.go.exhibit_connections_must_be_a_json_array"))
+			return nil, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.exhibitConnectionsMustBeAJsonArray"))
 		}
 		for _, c := range connections {
 			c, err := s.prepareConnection(c)
@@ -150,11 +150,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	if !s.hosts[strings.ToLower(r.Host)] {
-		http.Error(w, messages.Text("runtime.bundle.go.unrecognized_local_runner_host"), http.StatusForbidden)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.unrecognizedLocalRunnerHost"), http.StatusForbidden)
 		return
 	}
 	if r.Method == "POST" && !s.authorized(r) {
-		s.error(w, messages.Text("runtime.bundle.go.local_request_failed_its_origin_or_session_check"), 403)
+		s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.localRequestFailedItsOriginOrSessionCheck"), 403)
 		return
 	}
 	switch {
@@ -237,7 +237,7 @@ func (s *Server) saveState(w http.ResponseWriter, r *http.Request) {
 		Value string `json:"value"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&operation); err != nil {
-		s.error(w, messages.Text("runtime.bundle.go.invalid_saved_data_operation"), 400)
+		s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.invalidSavedDataOperation"), 400)
 		return
 	}
 	s.mu.Lock()
@@ -254,21 +254,21 @@ func (s *Server) saveState(w http.ResponseWriter, r *http.Request) {
 	case "clear":
 		next = map[string]string{}
 	default:
-		s.error(w, messages.Text("runtime.bundle.go.unknown_saved_data_operation"), 400)
+		s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.unknownSavedDataOperation"), 400)
 		return
 	}
 	raw, err := json.Marshal(next)
 	if err != nil || len(raw) > 8<<20 || len(next) > 10000 {
-		s.error(w, messages.Text("runtime.bundle.go.saved_data_exceeds_the_local_limit"), 413)
+		s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.savedDataExceedsTheLocalLimit"), 413)
 		return
 	}
 	if s.options.StatePath != "" {
 		if err := os.WriteFile(s.options.StatePath+".tmp", raw, 0600); err != nil {
-			s.error(w, messages.Text("runtime.bundle.go.could_not_save_data"), 500)
+			s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.couldNotSaveData"), 500)
 			return
 		}
 		if err := os.Rename(s.options.StatePath+".tmp", s.options.StatePath); err != nil {
-			s.error(w, messages.Text("runtime.bundle.go.could_not_save_data"), 500)
+			s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.couldNotSaveData"), 500)
 			return
 		}
 	}
@@ -276,30 +276,30 @@ func (s *Server) saveState(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-var errLocalQuota = errors.New(messages.Text("runtime.bundle.go.this_connection_s_daily_request_limit_has_been"))
-var errLocalPolicy = errors.New(messages.Text("runtime.bundle.go.connections_changed_reload_the_app"))
+var errLocalQuota = errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.thisConnectionSDailyRequestLimitHasBeen"))
+var errLocalPolicy = errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.connectionsChangedReloadTheApp"))
 
 func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 	select {
 	case s.active <- struct{}{}:
 		defer func() { <-s.active }()
 	default:
-		s.error(w, messages.Text("runtime.bundle.go.the_local_relay_is_busy_try_again"), 429)
+		s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.theLocalRelayIsBusyTryAgain"), 429)
 		return
 	}
 	var input relayRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&input); err != nil {
-		s.error(w, messages.Text("runtime.bundle.go.invalid_relay_request"), 400)
+		s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.invalidRelayRequest"), 400)
 		return
 	}
 	body, err := base64.StdEncoding.DecodeString(input.BodyBase64)
 	if err != nil || len(body) > 1<<20 || len(input.Headers) > 64 {
-		s.error(w, messages.Text("runtime.bundle.go.invalid_relay_body_or_headers"), 400)
+		s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.invalidRelayBodyOrHeaders"), 400)
 		return
 	}
 	req, err := http.NewRequestWithContext(r.Context(), input.Method, input.URL, bytes.NewReader(body))
 	if err != nil {
-		s.error(w, messages.Text("runtime.bundle.go.invalid_relay_url"), 400)
+		s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.invalidRelayUrl"), 400)
 		return
 	}
 	for name, value := range input.Headers {
@@ -307,11 +307,11 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 	}
 	o, err := origin.NormalizeOrigin(req.URL.Scheme + "://" + req.URL.Host)
 	if err != nil {
-		s.error(w, messages.Text("runtime.bundle.go.invalid_relay_origin"), 400)
+		s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.invalidRelayOrigin"), 400)
 		return
 	}
 	if !slices.Contains(s.app.Manifest.NetworkAllowlist, o) {
-		s.error(w, messages.Text("runtime.bundle.go.destination_is_not_in_this_bundle_s_allowlist"), 403)
+		s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.destinationIsNotInThisBundleSAllowlist"), 403)
 		return
 	}
 	// Serialize cache lookup, quota reservation and provider contact for each
@@ -335,7 +335,7 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 	for _, requirement := range s.app.Manifest.Connections {
 		if requirement.Origin == o && !connected {
 			s.mu.Unlock()
-			s.error(w, messages.Text("runtime.bundle.go.connect_this_app_locally_using_connections_in_the"), 409)
+			s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.connectThisAppLocallyUsingConnectionsInThe"), 409)
 			return
 		}
 	}
@@ -355,7 +355,7 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	if connected && connection.BasePath != "" {
 		if !safeAccessPath(req.URL.Path) {
-			s.error(w, messages.Text("runtime.bundle.go.invalid_path_for_this_connection"), 400)
+			s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.invalidPathForThisConnection"), 400)
 			return
 		}
 		req.URL.Path = connection.BasePath + "/" + strings.TrimLeft(req.URL.Path, "/")
@@ -364,7 +364,7 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 	response, err := s.gate.DoAuthorized(r.Context(), req, func(hop *http.Request) error {
 		hopOrigin, err := origin.NormalizeOrigin(hop.URL.Scheme + "://" + hop.URL.Host)
 		if err != nil || !slices.Contains(allowed, hopOrigin) {
-			return errors.New(messages.Text("runtime.bundle.go.destination_is_not_approved_for_this_app"))
+			return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.destinationIsNotApprovedForThisApp"))
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -375,10 +375,10 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		if hopOrigin != o {
-			return errors.New(messages.Text("runtime.bundle.go.connector_redirects_must_stay_at_their_authorized_origin"))
+			return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.connectorRedirectsMustStayAtTheirAuthorizedOrigin"))
 		}
 		if connection.BasePath != "" && (!safeAccessPath(hop.URL.Path) || (hop.URL.Path != connection.BasePath && !strings.HasPrefix(hop.URL.Path, connection.BasePath+"/"))) {
-			return errors.New(messages.Text("runtime.bundle.go.redirect_leaves_the_connection_s_private_base_path"))
+			return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.redirectLeavesTheConnectionSPrivateBasePath"))
 		}
 		// Authorization runs only after this hop passes the common gate. A
 		// cached response costs no call; every provider redirect costs a call.
@@ -409,7 +409,7 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, errLocalPolicy):
 			s.policyError(w)
 		default:
-			s.error(w, messages.Text("runtime.bundle.go.the_local_relay_refused_or_could_not_complete"), 502)
+			s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.theLocalRelayRefusedOrCouldNotComplete"), 502)
 		}
 		return
 	}
@@ -439,7 +439,7 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 func (s *Server) policyError(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": messages.Text("runtime.bundle.go.connections_changed_reloading_the_app"), "reload": true})
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": messages.Text(messages.EnglishUS, "runtime.bundle.go.connectionsChangedReloadingTheApp"), "reload": true})
 }
 
 func scrubLocalResponse(connection localConnection, response *egress.Response) {
@@ -539,11 +539,11 @@ func (s *Server) prepareConnection(c localConnection) (localConnection, error) {
 	if c.AccessURL != "" {
 		access, err := url.Parse(strings.TrimSpace(c.AccessURL))
 		if err != nil || len(c.AccessURL) > 8192 || c.Kind != "basic" || access.Scheme != "https" || access.User == nil || access.RawQuery != "" || access.Fragment != "" || !safeAccessPath(access.Path) {
-			return c, errors.New(messages.Text("runtime.bundle.go.enter_an_https_basic_access_url_with_embedded"))
+			return c, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.enterAnHttpsBasicAccessUrlWithEmbedded"))
 		}
 		accessOrigin, err := origin.NormalizeOrigin(access.Scheme + "://" + access.Host)
 		if err != nil || (c.Origin != "" && accessOrigin != c.Origin) {
-			return c, errors.New(messages.Text("runtime.bundle.go.the_basic_access_url_must_use_this_connection"))
+			return c, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.theBasicAccessUrlMustUseThisConnection"))
 		}
 		c.Origin, c.Username = accessOrigin, access.User.Username()
 		c.Password, _ = access.User.Password()
@@ -552,29 +552,29 @@ func (s *Server) prepareConnection(c localConnection) (localConnection, error) {
 	}
 	o, err := origin.NormalizeOrigin(c.Origin)
 	if err != nil || o != c.Origin || !strings.HasPrefix(o, "https://") || !slices.Contains(s.app.Manifest.NetworkAllowlist, o) {
-		return c, errors.New(messages.Text("runtime.bundle.go.local_connection_requires_an_allowed_normalized_https_origin"))
+		return c, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.localConnectionRequiresAnAllowedNormalizedHttpsOrigin"))
 	}
 	if c.DailyLimit < 0 || c.CacheMinutes < 0 || c.CacheMinutes > 525600 {
-		return c, errors.New(messages.Text("runtime.bundle.go.enter_nonnegative_request_and_response_reuse_limits_reuse"))
+		return c, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.enterNonnegativeRequestAndResponseReuseLimitsReuse"))
 	}
 	switch c.Kind {
 	case "bearer":
 		if c.Secret == "" {
-			return c, errors.New(messages.Text("runtime.bundle.go.enter_a_bearer_token"))
+			return c, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.enterABearerToken"))
 		}
 	case "api-key":
 		if c.Secret == "" || !credentialHeader(c.Header) {
-			return c, errors.New(messages.Text("runtime.bundle.go.enter_an_api_key_and_a_permitted_header"))
+			return c, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.enterAnApiKeyAndAPermittedHeader"))
 		}
 	case "basic":
 		if c.Username == "" || c.Password == "" || strings.Contains(c.Username, ":") {
-			return c, errors.New(messages.Text("runtime.bundle.go.enter_a_basic_access_url_or_a_username"))
+			return c, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.enterABasicAccessUrlOrAUsername"))
 		}
 	default:
-		return c, errors.New(messages.Text("runtime.bundle.go.unsupported_local_connection_kind_reconnect_using_a_generic"))
+		return c, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.unsupportedLocalConnectionKindReconnectUsingAGeneric"))
 	}
 	if strings.ContainsAny(c.Secret+c.Username+c.Password, "\r\n") {
-		return c, errors.New(messages.Text("runtime.bundle.go.credentials_cannot_contain_line_breaks"))
+		return c, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.credentialsCannotContainLineBreaks"))
 	}
 	return c, nil
 }
@@ -620,16 +620,16 @@ func (s *Server) connectPage(w http.ResponseWriter, message string) {
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-	_ = connectTemplate.Execute(w, map[string]any{"Title": s.app.Manifest.Title, "CSRF": s.csrf, "Rows": rows, "Message": message, "Origins": strings.Join(s.app.Manifest.NetworkAllowlist, ", "), "Script": template.JS(connectJS)})
+	_ = connectTemplate.Execute(w, map[string]any{"Title": s.app.Manifest.Title, "CSRF": s.csrf, "Rows": rows, "Message": message, "Origins": messages.List(messages.EnglishUS, s.app.Manifest.NetworkAllowlist), "Script": template.JS(connectJS)})
 }
 func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		s.error(w, messages.Text("runtime.bundle.go.invalid_connection_form"), 400)
+		s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.invalidConnectionForm"), 400)
 		return
 	}
 	var index int
 	if _, err := fmt.Sscanf(r.PostForm.Get("index"), "%d", &index); err != nil || index < 0 || index >= len(s.requirements()) {
-		s.error(w, messages.Text("runtime.bundle.go.unknown_local_connection"), 400)
+		s.error(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.unknownLocalConnection"), 400)
 		return
 	}
 	requirement := s.requirements()[index]
@@ -639,7 +639,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
 		s.clearConnectionCacheLocked(requirement.Origin)
 		s.framePolicy = rand.Text()
 		s.mu.Unlock()
-		s.connectPage(w, messages.Text("runtime.bundle.connection_removed_from_this_runner"))
+		s.connectPage(w, messages.Text(messages.EnglishUS, "runtime.bundle.connectionRemovedFromThisRunner"))
 		return
 	}
 	readLimit := func(name string) (int, error) {
@@ -652,7 +652,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
 	dailyLimit, dailyErr := readLimit("daily_limit")
 	cacheMinutes, cacheErr := readLimit("cache_minutes")
 	if dailyErr != nil || cacheErr != nil {
-		s.connectPage(w, messages.Text("runtime.bundle.go.enter_whole_numbers_for_request_and_response_reuse"))
+		s.connectPage(w, messages.Text(messages.EnglishUS, "runtime.bundle.go.enterWholeNumbersForRequestAndResponseReuse"))
 		return
 	}
 	c, err := s.prepareConnection(localConnection{Origin: requirement.Origin, Kind: r.PostForm.Get("kind"), Header: r.PostForm.Get("header"), Secret: r.PostForm.Get("secret"), Username: r.PostForm.Get("username"), Password: r.PostForm.Get("password"), AccessURL: r.PostForm.Get("access_url"), DailyLimit: dailyLimit, CacheMinutes: cacheMinutes})
@@ -665,7 +665,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
 	s.clearConnectionCacheLocked(c.Origin)
 	s.framePolicy = rand.Text()
 	s.mu.Unlock()
-	s.connectPage(w, messages.Text("runtime.bundle.connected_locally_credentials_remain_in_the"))
+	s.connectPage(w, messages.Text(messages.EnglishUS, "runtime.bundle.connectedLocallyCredentialsRemainInThe"))
 }
 
 func (s *Server) clearConnectionCacheLocked(connectedOrigin string) {
@@ -676,5 +676,14 @@ func (s *Server) clearConnectionCacheLocked(connectedOrigin string) {
 	}
 }
 
-var hostTemplate = template.Must(template.New("host").Funcs(template.FuncMap{"msg": messages.Text}).Parse(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Title}}</title><style>html,body{height:100%;margin:0;font:15px system-ui;background:#f6f7f8;color:#172126}body{display:flex;flex-direction:column}header{display:flex;align-items:center;gap:20px;padding:12px 20px;border-bottom:1px solid #ddd}header strong{flex:1}a{color:#146350}iframe{border:0;width:100%;flex:1;background:white}.label{font-size:12px;color:#5c676c}</style></head><body><header><strong>{{.Title}}</strong><span class="label">{{msg "runtime.bundle.runner_label"}}</span><a href="/__exhibit/connect" target="_blank" rel="noopener">{{msg "runtime.bundle.open_connections"}}</a></header><iframe id="exhibit-app" title="{{.Title}}" sandbox="allow-scripts" src="/__exhibit/render"></iframe><script type="module">{{.Script}}</script></body></html>`))
-var connectTemplate = template.Must(template.New("connect").Funcs(template.FuncMap{"msg": messages.Text}).Parse(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{msg "runtime.bundle.local_connections_1_s" .Title}}</title><style>body{margin:40px auto;padding:0 20px;max-width:720px;font:16px/1.5 system-ui;color:#172126;background:#f6f7f8}a{color:#146350}form{padding:24px;background:white;border:1px solid #dce0e1;border-radius:12px;margin:20px 0}h2{font-size:19px;margin:0}label{display:block;margin:14px 0}input,select,button{font:inherit;padding:9px;border:1px solid #bcc6c5;border-radius:6px;max-width:100%;box-sizing:border-box}input{display:block;width:100%}button{cursor:pointer;background:#146350;color:white;margin-right:8px}.muted{font-size:14px;color:#52615f}.message{padding:12px;background:#e2eee8}code{overflow-wrap:anywhere}small{display:block}</style></head><body><a href="/">{{msg "runtime.bundle.back"}}</a><h1>{{msg "runtime.bundle.local_connections"}}</h1><p>{{msg "runtime.bundle.connect_1_s_on_this_machine" .Title}}</p><p class="muted">{{msg "runtime.bundle.connections_add_authentication_for_their_own" .Origins}}</p>{{if .Message}}<p class="message" role="status">{{.Message}}</p>{{end}}{{range .Rows}}<form method="post" action="/__exhibit/connect" autocomplete="off" data-connection-form><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="index" value="{{.Index}}"><h2>{{.Name}}</h2><code>{{.Origin}}</code><p class="muted">{{if .Connected}}{{msg "runtime.bundle.connected_locally"}}{{else}}{{msg "runtime.bundle.no_local_credentials"}}{{end}}</p><label>{{msg "runtime.bundle.connection_kind"}}<select name="kind"><option value="bearer" {{if eq .Kind "bearer"}}selected{{end}}>{{msg "runtime.bundle.bearer_token"}}</option><option value="api-key" {{if eq .Kind "api-key"}}selected{{end}}>{{msg "runtime.bundle.api_key_header"}}</option><option value="basic" {{if eq .Kind "basic"}}selected{{end}}>{{msg "runtime.bundle.basic_authentication"}}</option></select></label><div data-kinds="bearer api-key"><label>{{msg "runtime.bundle.api_key_or_bearer"}}<input type="password" name="secret" autocomplete="new-password"></label></div><div data-kinds="api-key"><label>{{msg "runtime.bundle.api_key_header"}}<input name="header" value="{{if .Header}}{{.Header}}{{else}}X-API-Key{{end}}"></label></div><div data-kinds="basic"><label>{{msg "runtime.bundle.basic_access_url"}}<input type="password" name="access_url" autocomplete="new-password" placeholder="https://user:password@api.example/private-base"></label><p class="muted">{{msg "runtime.bundle.basic_credentials_hint"}}</p><label>{{msg "runtime.bundle.basic_username"}}<input name="username" autocomplete="off"></label><label>{{msg "runtime.bundle.basic_password"}}<input type="password" name="password" autocomplete="new-password"></label></div><label>{{msg "runtime.bundle.daily_limit"}}<input type="number" name="daily_limit" min="0" step="1" value="{{if .DailyLimit}}{{.DailyLimit}}{{end}}"></label><label>{{msg "runtime.bundle.cache_minutes"}}<input type="number" name="cache_minutes" min="0" max="525600" step="1" value="{{if .CacheMinutes}}{{.CacheMinutes}}{{end}}"></label><small class="muted">{{msg "runtime.bundle.connection_help"}}</small><p><button name="action" value="connect">{{msg "runtime.bundle.connect"}}</button>{{if .Connected}}<button name="action" value="disconnect">{{msg "runtime.bundle.disconnect"}}</button>{{end}}</p></form>{{else}}<p>{{msg "runtime.bundle.no_origins"}}</p>{{end}}<script type="module">{{.Script}}</script></body></html>`))
+// runnerTemplateFuncs renders the runner's own pages in the locale it runs in:
+// English (US) today.
+var runnerTemplateFuncs = template.FuncMap{
+	"lang": func() string { return string(messages.EnglishUS) },
+	"msg": func(key string, args ...any) string {
+		return messages.Text(messages.EnglishUS, key, args...)
+	},
+}
+
+var hostTemplate = template.Must(template.New("host").Funcs(runnerTemplateFuncs).Parse(`<!doctype html><html lang="{{lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Title}}</title><style>html,body{height:100%;margin:0;font:15px system-ui;background:#f6f7f8;color:#172126}body{display:flex;flex-direction:column}header{display:flex;align-items:center;gap:20px;padding:12px 20px;border-bottom:1px solid #ddd}header strong{flex:1}a{color:#146350}iframe{border:0;width:100%;flex:1;background:white}.label{font-size:12px;color:#5c676c}</style></head><body><header><strong>{{.Title}}</strong><span class="label">{{msg "runtime.bundle.runnerLabel"}}</span><a href="/__exhibit/connect" target="_blank" rel="noopener">{{msg "runtime.bundle.openConnections"}}</a></header><iframe id="exhibit-app" title="{{.Title}}" sandbox="allow-scripts" src="/__exhibit/render"></iframe><script type="module">{{.Script}}</script></body></html>`))
+var connectTemplate = template.Must(template.New("connect").Funcs(runnerTemplateFuncs).Parse(`<!doctype html><html lang="{{lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{msg "runtime.bundle.pageTitle" "title" .Title}}</title><style>body{margin:40px auto;padding:0 20px;max-width:720px;font:16px/1.5 system-ui;color:#172126;background:#f6f7f8}a{color:#146350}form{padding:24px;background:white;border:1px solid #dce0e1;border-radius:12px;margin:20px 0}h2{font-size:19px;margin:0}label{display:block;margin:14px 0}input,select,button{font:inherit;padding:9px;border:1px solid #bcc6c5;border-radius:6px;max-width:100%;box-sizing:border-box}input{display:block;width:100%}button{cursor:pointer;background:#146350;color:white;margin-right:8px}.muted{font-size:14px;color:#52615f}.message{padding:12px;background:#e2eee8}code{overflow-wrap:anywhere}small{display:block}</style></head><body><a href="/">{{msg "runtime.bundle.back"}}</a><h1>{{msg "runtime.bundle.localConnections"}}</h1><p>{{msg "runtime.bundle.connectIntro" "title" .Title}}</p><p class="muted">{{msg "runtime.bundle.allowedOrigins" "origins" .Origins}}</p>{{if .Message}}<p class="message" role="status">{{.Message}}</p>{{end}}{{range .Rows}}<form method="post" action="/__exhibit/connect" autocomplete="off" data-connection-form><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="index" value="{{.Index}}"><h2>{{.Name}}</h2><code>{{.Origin}}</code><p class="muted">{{if .Connected}}{{msg "runtime.bundle.connectedLocally"}}{{else}}{{msg "runtime.bundle.noLocalCredentials"}}{{end}}</p><label>{{msg "runtime.bundle.connectionKind"}}<select name="kind"><option value="bearer" {{if eq .Kind "bearer"}}selected{{end}}>{{msg "runtime.bundle.bearerToken"}}</option><option value="api-key" {{if eq .Kind "api-key"}}selected{{end}}>{{msg "runtime.bundle.apiKeyHeader"}}</option><option value="basic" {{if eq .Kind "basic"}}selected{{end}}>{{msg "runtime.bundle.basicAuthentication"}}</option></select></label><div data-kinds="bearer api-key"><label>{{msg "runtime.bundle.apiKeyOrBearer"}}<input type="password" name="secret" autocomplete="new-password"></label></div><div data-kinds="api-key"><label>{{msg "runtime.bundle.apiKeyHeader"}}<input name="header" value="{{if .Header}}{{.Header}}{{else}}X-API-Key{{end}}"></label></div><div data-kinds="basic"><label>{{msg "runtime.bundle.basicAccessUrl"}}<input type="password" name="access_url" autocomplete="new-password" placeholder="https://user:password@api.example/private-base"></label><p class="muted">{{msg "runtime.bundle.basicCredentialsHint"}}</p><label>{{msg "runtime.bundle.basicUsername"}}<input name="username" autocomplete="off"></label><label>{{msg "runtime.bundle.basicPassword"}}<input type="password" name="password" autocomplete="new-password"></label></div><label>{{msg "runtime.bundle.dailyLimit"}}<input type="number" name="daily_limit" min="0" step="1" value="{{if .DailyLimit}}{{.DailyLimit}}{{end}}"></label><label>{{msg "runtime.bundle.cacheMinutes"}}<input type="number" name="cache_minutes" min="0" max="525600" step="1" value="{{if .CacheMinutes}}{{.CacheMinutes}}{{end}}"></label><small class="muted">{{msg "runtime.bundle.connectionHelp"}}</small><p><button name="action" value="connect">{{msg "runtime.bundle.connect"}}</button>{{if .Connected}}<button name="action" value="disconnect">{{msg "runtime.bundle.disconnect"}}</button>{{end}}</p></form>{{else}}<p>{{msg "runtime.bundle.noOrigins"}}</p>{{end}}<script type="module">{{.Script}}</script></body></html>`))

@@ -14,9 +14,10 @@ import (
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/stretchr/testify/require"
+
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/stretchr/testify/require"
 )
 
 func TestCopyFieldBrowser(t *testing.T) {
@@ -34,7 +35,7 @@ func TestCopyFieldBrowser(t *testing.T) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		view, err := ro.agentGrantsPanel(r)
 		require.NoError(t, err)
-		panel, err := renderPage("agentGrantsPanel", view)
+		panel, err := renderPage(requestLocale(r), "agentGrantsPanel", view)
 		require.NoError(t, err)
 		fmt.Fprint(w, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/assets/gallery/tokens.css"><link rel="stylesheet" href="/assets/gallery/components.css"><link rel="stylesheet" href="/assets/gallery/settings.css"><link rel="stylesheet" href="/assets/phosphor/regular.css"></head><body><main style="max-width:760px;margin:24px auto;padding:16px">`, panel, `<p id="copy-field-probe">Content below the copy fields.</p></main><script type="module">import { application } from '/assets/gallery/controllers.js'; window.application=application;</script></body></html>`)
 	})

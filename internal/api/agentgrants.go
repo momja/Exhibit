@@ -17,9 +17,6 @@ import (
 // every version the grant writes.
 const agentGrantLabelMax = 100
 
-// defaultAgentGrantLabel names a grant its owner did not label.
-const defaultAgentGrantLabel = "External agent"
-
 type createAgentGrantRequest struct {
 	Label string `json:"label"`
 }
@@ -69,7 +66,9 @@ func normalizeAgentGrantLabel(label string) string {
 		label = string(r[:agentGrantLabelMax])
 	}
 	if label == "" {
-		return defaultAgentGrantLabel
+		// A grant its owner did not label. The label is stored, so it keeps
+		// the wording of the locale it was created in.
+		return messages.Text(messages.EnglishUS, "server.api.agentgrants.defaultLabel")
 	}
 	return label
 }
@@ -84,7 +83,7 @@ func (ro *Router) createAgentGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ro.mayManageAgentGrants(r) {
-		writeError(w, http.StatusForbidden, messages.Text("server.api.agentgrants.agentGrantsIssuedSignedSession"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.agentgrants.agentGrantsIssuedSignedSession"))
 		return
 	}
 	token, digest, err := agentscope.NewPersistedToken()
@@ -99,7 +98,7 @@ func (ro *Router) createAgentGrant(w http.ResponseWriter, r *http.Request) {
 	g, err := createGrant(r.Context(), ownerIDFromCtx(r.Context()),
 		normalizeAgentGrantLabel(req.Label), "", digest)
 	if errors.Is(err, store.ErrNotFound) {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if err != nil {
@@ -112,7 +111,7 @@ func (ro *Router) createAgentGrant(w http.ResponseWriter, r *http.Request) {
 
 func (ro *Router) listAgentGrants(w http.ResponseWriter, r *http.Request) {
 	if !ro.mayManageAgentGrants(r) {
-		writeError(w, http.StatusForbidden, messages.Text("server.api.agentgrants.agentGrantsRequireSignedSession"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.agentgrants.agentGrantsRequireSignedSession"))
 		return
 	}
 	grants, err := ro.cfg.Store.ListAgentGrants(r.Context(), ownerIDFromCtx(r.Context()))
@@ -127,13 +126,13 @@ func (ro *Router) listAgentGrants(w http.ResponseWriter, r *http.Request) {
 // a 401, because nothing resolves it any more.
 func (ro *Router) deleteAgentGrant(w http.ResponseWriter, r *http.Request) {
 	if !ro.mayManageAgentGrants(r) {
-		writeError(w, http.StatusForbidden, messages.Text("server.api.status.readOnlyVisitorMayNotMutate"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.status.readOnlyVisitorMayNotMutate"))
 		return
 	}
 	err := ro.cfg.Store.DeleteAgentGrant(r.Context(), ownerIDFromCtx(r.Context()),
 		urlParamID(r, "grantID"))
 	if errors.Is(err, store.ErrNotFound) {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if err != nil {
@@ -148,7 +147,7 @@ func (ro *Router) deleteAgentGrant(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) agentCredential(w http.ResponseWriter, r *http.Request) {
 	g := agentGrantFromCtx(r.Context())
 	if g == nil {
-		writeError(w, http.StatusForbidden, messages.Text("server.api.agentgrants.agentCredentialRequired"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.agentgrants.agentCredentialRequired"))
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")

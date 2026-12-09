@@ -11,9 +11,9 @@ import (
 )
 
 var sharedGallery = galleryDefinition{
-	ID: "shared-gallery", Title: messages.Text("server.api.sharedgallery.title"), PagePath: "/shared", FragmentPath: "/partials/gallery-grid/shared",
+	ID: "shared-gallery", Title: messages.Text(messages.EnglishUS, "server.api.sharedgallery.title"), PagePath: "/shared", FragmentPath: "/partials/gallery-grid/shared",
 	Select: selectAllShared, NoFilters: true,
-	Empty: galleryEmptyState{Icon: "ph-share-network", Message: messages.Text("server.api.sharedgallery.empty"), Hint: messages.Text("server.api.sharedgallery.emptyHint")},
+	Empty: galleryEmptyState{Icon: "ph-share-network", Message: messages.Text(messages.EnglishUS, "server.api.sharedgallery.empty"), Hint: messages.Text(messages.EnglishUS, "server.api.sharedgallery.emptyHint")},
 }
 
 func selectAllShared(ro *Router, r *http.Request, offset, limit int, query string) ([]galleryCard, url.Values, error) {

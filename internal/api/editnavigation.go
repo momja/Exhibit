@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -27,24 +28,24 @@ func editorReturn(r *http.Request, artifact *store.Artifact) editNavigation {
 	}
 	u, err := url.Parse(candidate)
 	if err != nil || u.IsAbs() || u.Host != "" || u.User != nil || u.Opaque != "" || u.Fragment != "" || u.RawPath != "" {
-		return editNavigation{URL: "/search", Label: "Search"}
+		return editNavigation{URL: "/search", Label: messages.Text(messages.EnglishUS, "server.api.galleryspaces.search")}
 	}
 	var label string
 	switch u.Path {
 	case "/":
-		label = "Starred"
+		label = messages.Text(messages.EnglishUS, "server.api.galleryspaces.starred")
 	case "/search":
-		label = "Search"
+		label = messages.Text(messages.EnglishUS, "server.api.galleryspaces.search")
 	case "/shared":
-		label = "Shared"
+		label = messages.Text(messages.EnglishUS, "server.api.galleryspaces.shared")
 	case "/shared-by-me":
-		label = "Shared"
+		label = messages.Text(messages.EnglishUS, "server.api.galleryspaces.shared")
 	case "/activity":
-		label = "Activity"
+		label = messages.Text(messages.EnglishUS, "server.api.galleryspaces.activity")
 	case "/artifacts/" + artifact.ID:
 		label = artifact.Title
 	default:
-		return editNavigation{URL: "/search", Label: "Search"}
+		return editNavigation{URL: "/search", Label: messages.Text(messages.EnglishUS, "server.api.galleryspaces.search")}
 	}
 	return editNavigation{URL: u.String(), Label: label}
 }
@@ -65,7 +66,7 @@ func (ro *Router) editVersionsPartial(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "edit versions", err)
 		return
 	}
-	page, err := renderPage("editVersionRows", struct {
+	page, err := renderPage(requestLocale(r), "editVersionRows", struct {
 		ID       string
 		Versions []versionView
 	}{ID: id, Versions: newVersionViews(versions)})

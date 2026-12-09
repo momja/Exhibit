@@ -106,7 +106,7 @@ func TestEditPageHasDeleteConfirmation(t *testing.T) {
 	require.NoError(t, err)
 	// The warning is first-party copy, so the script names it by key and the
 	// English sentence ships in the browser catalog the page loads.
-	assert.Contains(t, string(editJS), `msg("edit.delete_confirm"`)
+	assert.Contains(t, string(editJS), `msg("edit.deleteConfirm"`)
 	editMessages, err := embeddedAssets.ReadFile("assets/gallery/messages-en.js")
 	require.NoError(t, err)
 	assert.Contains(t, string(editMessages), "Its versions, saved data, and share links will be deleted. This cannot be undone.")

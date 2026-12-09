@@ -31,7 +31,7 @@ type agentConnectionProvider struct {
 func (ro *Router) connectionRequestStore(w http.ResponseWriter) store.ConnectionRequestStore {
 	requests, ok := ro.cfg.Store.(store.ConnectionRequestStore)
 	if ro.cfg.Connections == nil || !ro.cfg.Relay.Enabled || !ok {
-		writeError(w, http.StatusNotFound, messages.Text("server.api.agentconnections.experimentalConnectionsNotEnabled"))
+		writeError(w, http.StatusNotFound, messages.Text(messages.EnglishUS, "server.api.agentconnections.experimentalConnectionsNotEnabled"))
 		return nil
 	}
 	return requests
@@ -53,7 +53,7 @@ func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if artifact == nil {
-		writeError(w, http.StatusNotFound, messages.Text("server.api.status.artifactNotFound"))
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		return
 	}
 	connections, err := ro.cfg.Connections.List(r.Context(), ownerID)
@@ -98,7 +98,7 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 	}
 	req.Provider, req.Reason = strings.TrimSpace(req.Provider), strings.TrimSpace(req.Reason)
 	if req.Reason == "" || utf8.RuneCountInString(req.Reason) > 1000 {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.agentconnections.reasonMost1000CharactersRequiredNever"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentconnections.reasonMost1000CharactersRequiredNever"))
 		return
 	}
 	providerEnabled := false
@@ -109,7 +109,7 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	if !providerEnabled {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.agentconnections.chooseEnabledProviderListConnections"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentconnections.chooseEnabledProviderListConnections"))
 		return
 	}
 	artifactID := urlParamID(r, "artifactID")
@@ -117,7 +117,7 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrNotFound):
-			writeError(w, http.StatusNotFound, messages.Text("server.api.status.artifactNotFound"))
+			writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		case errors.Is(err, store.ErrConnectionRequestLimit):
 			writeError(w, http.StatusTooManyRequests, err.Error())
 		default:

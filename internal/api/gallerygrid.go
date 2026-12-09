@@ -72,14 +72,14 @@ type galleryGridData struct {
 // own onboarding action. Reset links keep the normal gallery htmx boundary.
 func (grid galleryGridData) EmptyState() galleryEmptyState {
 	if grid.Query != "" {
-		label := messages.Text("server.api.gallerygrid.clearSearch")
+		label := messages.Text(messages.EnglishUS, "server.api.gallerygrid.clearSearch")
 		if len(grid.Filters.Chips) > 0 {
-			label = messages.Text("server.api.gallerygrid.clearSearchAndFilters")
+			label = messages.Text(messages.EnglishUS, "server.api.gallerygrid.clearSearchAndFilters")
 		}
-		return galleryEmptyState{Icon: "ph-magnifying-glass", Message: messages.Text("server.api.gallerygrid.noSearchMatches"), Hint: messages.Text("server.api.gallerygrid.searchHint"), ActionURL: grid.ResetURL, ActionLabel: label, ResetAction: true}
+		return galleryEmptyState{Icon: "ph-magnifying-glass", Message: messages.Text(messages.EnglishUS, "server.api.gallerygrid.noSearchMatches"), Hint: messages.Text(messages.EnglishUS, "server.api.gallerygrid.searchHint"), ActionURL: grid.ResetURL, ActionLabel: label, ResetAction: true}
 	}
 	if len(grid.Filters.Chips) > 0 {
-		return galleryEmptyState{Icon: "ph-sliders", Message: messages.Text("server.api.gallerygrid.noFilterMatches"), Hint: messages.Text("server.api.gallerygrid.filterHint"), ActionURL: grid.ResetURL, ActionLabel: messages.Text("server.api.gallerygrid.clearFilters"), ResetAction: true}
+		return galleryEmptyState{Icon: "ph-sliders", Message: messages.Text(messages.EnglishUS, "server.api.gallerygrid.noFilterMatches"), Hint: messages.Text(messages.EnglishUS, "server.api.gallerygrid.filterHint"), ActionURL: grid.ResetURL, ActionLabel: messages.Text(messages.EnglishUS, "server.api.gallerygrid.clearFilters"), ResetAction: true}
 	}
 	return grid.Empty
 }
@@ -102,7 +102,7 @@ func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, of
 		return ro.loadActivity(r, grid, offset)
 	}
 	if grid.Empty.Message == "" {
-		grid.Empty.Message = messages.Text("server.api.gallerygrid.emptyGallery")
+		grid.Empty.Message = messages.Text(requestLocale(r), "server.api.gallerygrid.emptyGallery")
 	}
 	// Preserve filter parameters even if choices cannot be loaded for a retry.
 	grid.Parameters = url.Values{}
@@ -167,9 +167,9 @@ func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, of
 				card.Actions = galleryCardActions(card.ArtifactID, card.Title)
 				card.Actions.Items = nil
 			}
-			label, icon, value := "Star", "ph-star", "true"
+			label, icon, value := messages.Text(messages.EnglishUS, "server.api.gallerygrid.star"), "ph-star", "true"
 			if card.Starred {
-				label, icon, value = "Unstar", "ph-star", "false"
+				label, icon, value = messages.Text(messages.EnglishUS, "server.api.gallerygrid.unstar"), "ph-star", "false"
 			}
 			card.Actions.Items = append([]actionMenuItem{menuEvent(label, icon, "exhibit:star", map[string]string{"artifactID": card.ArtifactID, "starred": value})}, card.Actions.Items...)
 		}
@@ -227,7 +227,7 @@ func (ro *Router) serveGalleryGrid(w http.ResponseWriter, r *http.Request, galle
 		var err error
 		offset, err = strconv.Atoi(raw)
 		if err != nil || offset < 0 || offset > int(^uint(0)>>1)-galleryPageSize {
-			http.Error(w, messages.Text("server.api.gallerygrid.invalidGalleryOffset"), http.StatusBadRequest)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.gallerygrid.invalidGalleryOffset"), http.StatusBadRequest)
 			return
 		}
 	}
@@ -246,7 +246,7 @@ func (ro *Router) serveGalleryGrid(w http.ResponseWriter, r *http.Request, galle
 	if offset == 0 && !gallery.NoFilters && r.Header.Get("HX-Request") != "" && status == http.StatusOK {
 		partial = "galleryFilterUpdate"
 	}
-	fragment, err := renderPage(partial, grid)
+	fragment, err := renderPage(requestLocale(r), partial, grid)
 	if err != nil {
 		fragmentServerError(w, r, "gallery grid render", err)
 		return

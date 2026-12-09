@@ -487,11 +487,11 @@ func (ro *Router) openArtifact(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		protected, err := ro.hasConnectionDataPolicies(r.Context(), urls.viewerID, a.ID)
 		if err != nil {
-			http.Error(w, messages.Text("server.api.status.connectionPolicyUnavailable"), http.StatusServiceUnavailable)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.status.connectionPolicyUnavailable"), http.StatusServiceUnavailable)
 			return
 		}
 		if protected {
-			http.Error(w, messages.Text("server.api.gallery.connectedDataAvailableIsolatedExhibitPreview"), http.StatusForbidden)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.gallery.connectedDataAvailableIsolatedExhibitPreview"), http.StatusForbidden)
 			return
 		}
 	}
@@ -537,9 +537,9 @@ func (ro *Router) widgetSource(r *http.Request, a *store.Artifact) string {
 // user-facing fragmentError partial. htmx 4 swaps 4xx responses, so the pane
 // shows this notice instead of keeping a stale view with no explanation.
 func fragmentNotFound(w http.ResponseWriter) {
-	fragment, err := renderPage("fragmentError", "Artifact not found. It may have been deleted.")
+	fragment, err := renderPage(messages.EnglishUS, "fragmentError", messages.Text(messages.EnglishUS, "server.api.gallery.fragmentNotFound"))
 	if err != nil {
-		http.Error(w, messages.Text("server.api.status.artifactNotFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "server.api.status.artifactNotFound"), http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -558,9 +558,9 @@ func fragmentServerError(w http.ResponseWriter, r *http.Request, label string, e
 		slog.String("method", r.Method),
 		slog.String("path", r.URL.Path),
 	)
-	fragment, ferr := renderPage("fragmentError", "Something went wrong.")
+	fragment, ferr := renderPage(requestLocale(r), "fragmentError", messages.Text(requestLocale(r), "server.api.gallery.fragmentFailed"))
 	if ferr != nil {
-		http.Error(w, messages.Text("server.api.gallery.internalServerError"), http.StatusInternalServerError)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.gallery.internalServerError"), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -593,7 +593,7 @@ func (ro *Router) cardWidgetPartial(w http.ResponseWriter, r *http.Request) {
 	if view.URL != "" {
 		view.URL = cacheBust(view.URL)
 	}
-	fragment, err := renderPage("cardWidget", view)
+	fragment, err := renderPage(requestLocale(r), "cardWidget", view)
 	if err != nil {
 		fragmentServerError(w, r, "card widget partial render", err)
 		return
@@ -620,7 +620,7 @@ func (ro *Router) tagPanelPartial(w http.ResponseWriter, r *http.Request) {
 		fragmentServerError(w, r, "tag panel partial list tags", err)
 		return
 	}
-	fragment, err := renderPage("tagPanelBody", newTagPanelView(a, library))
+	fragment, err := renderPage(requestLocale(r), "tagPanelBody", newTagPanelView(a, library))
 	if err != nil {
 		fragmentServerError(w, r, "tag panel partial render", err)
 		return
@@ -660,7 +660,7 @@ func (ro *Router) sharePanelPartial(w http.ResponseWriter, r *http.Request) {
 		fragmentServerError(w, r, "share panel partial shares", err)
 		return
 	}
-	fragment, err := renderPage("sharePanelBody", view)
+	fragment, err := renderPage(requestLocale(r), "sharePanelBody", view)
 	if err != nil {
 		fragmentServerError(w, r, "share panel partial render", err)
 		return
@@ -703,7 +703,7 @@ func (ro *Router) capabilityClusterPartial(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	creds := ro.pageCredentials(r).forArtifactOwnedBy(viewerID, a.OwnerID)
-	fragment, err := renderPage("artifactPosture", newCapabilityView(a, !creds.ReadOnly))
+	fragment, err := renderPage(requestLocale(r), "artifactPosture", newCapabilityView(a, !creds.ReadOnly))
 	if err != nil {
 		fragmentServerError(w, r, "capability cluster partial render", err)
 		return
@@ -768,7 +768,7 @@ type notFoundPageData struct {
 }
 
 func renderNotFoundPage(requestedPath string) (string, error) {
-	return renderPage("notfound", notFoundPageData{
+	return renderPage(messages.EnglishUS, "notfound", notFoundPageData{
 		Header:        notFoundHeader(),
 		Favicon:       template.URL(exhibitLogoDataURI),
 		LogoImage:     template.URL(exhibitHangingLogoDataURI),
@@ -977,11 +977,11 @@ func (view sharePanelView) PublicLinkField() copyFieldView {
 	if view.Shares.Link != nil {
 		value = view.Shares.Link.URL
 	}
-	return copyFieldView{ID: "share-link-url", Label: "Public link", CopyLabel: "Copy public link", Value: value, HideLabel: true}
+	return copyFieldView{ID: "share-link-url", Label: messages.Text(messages.EnglishUS, "server.api.gallery.publicLink"), CopyLabel: messages.Text(messages.EnglishUS, "server.api.gallery.copyPublicLink"), Value: value, HideLabel: true}
 }
 
 func (view sharePanelView) WidgetEmbedField() copyFieldView {
-	return copyFieldView{ID: "share-widget-embed", Label: "Shared widget embed code", CopyLabel: "Copy widget embed code", Value: view.WidgetEmbed, HideLabel: true}
+	return copyFieldView{ID: "share-widget-embed", Label: messages.Text(messages.EnglishUS, "server.api.gallery.widgetEmbed"), CopyLabel: messages.Text(messages.EnglishUS, "server.api.gallery.copyWidgetEmbed"), Value: view.WidgetEmbed, HideLabel: true}
 }
 
 // shareBadgeView is the gallery card's sharing marker (av-6xjd, designed on
@@ -1020,42 +1020,43 @@ type shareBadgeView struct {
 	Detail string
 }
 
+// shareBadgeDetail is one whole message per combination of facts, never
+// sentences joined, so a translation can word each combination as a whole.
+func shareBadgeDetail(loc messages.Locale, grants int, sharedData, link bool) string {
+	switch {
+	case grants == 0:
+		return messages.Text(loc, "server.api.gallery.sharePublicLink")
+	case sharedData && link:
+		return messages.Text(loc, "server.api.gallery.shareGrantsSharedDataAndLink", "count", grants)
+	case sharedData:
+		return messages.Text(loc, "server.api.gallery.shareGrantsSharedData", "count", grants)
+	case link:
+		return messages.Text(loc, "server.api.gallery.shareGrantsOwnDataAndLink", "count", grants)
+	}
+	return messages.Text(loc, "server.api.gallery.shareGrantsOwnData", "count", grants)
+}
+
 func newShareBadgeView(a *store.Artifact) shareBadgeView {
 	grants, link := a.ShareGrantCount, a.SharePublicLink
 	if grants == 0 && !link {
 		return shareBadgeView{}
 	}
 
-	people := strconv.Itoa(grants) + " person"
-	if grants != 1 {
-		people = strconv.Itoa(grants) + " people"
-	}
-	detail := []string{}
-	if grants > 0 {
-		if a.ShareStateMode == store.ShareStateShared {
-			detail = append(detail, people+" can open this artifact and view and update the owner’s saved data.")
-		} else {
-			detail = append(detail, people+" can open this artifact. Each keeps their own data.")
-		}
-	}
-	if link {
-		detail = append(detail, "Anyone with its public link can open it and read the owner’s saved data, but cannot save changes.")
-	}
-
-	badge := shareBadgeView{Detail: strings.Join(detail, " ")}
+	loc := messages.EnglishUS
+	badge := shareBadgeView{Detail: shareBadgeDetail(loc, grants, a.ShareStateMode == store.ShareStateShared, link)}
 	switch {
 	// Write beats read: a named person changing the owner's saved data is
 	// more authority given away than a stranger reading it, which is the
 	// order av-v991's ladder puts them in. The public link, when there is
 	// also one, is still stated in Detail.
 	case grants > 0 && a.ShareStateMode == store.ShareStateShared:
-		badge.Level, badge.Icon, badge.Label = "shared-data", "ph-users-three", "Shared data"
+		badge.Level, badge.Icon, badge.Label = "shared-data", "ph-users-three", messages.Text(loc, "server.api.gallery.shareLabelSharedData")
 	// A link, not a globe: the card's cluster puts this glyph beside the
 	// capability glyphs, where a globe already means network origins.
 	case link:
-		badge.Level, badge.Icon, badge.Label = "public", "ph-link-simple", "Public link"
+		badge.Level, badge.Icon, badge.Label = "public", "ph-link-simple", messages.Text(loc, "server.api.gallery.shareLabelPublicLink")
 	default:
-		badge.Level, badge.Icon, badge.Label = "granted", "ph-user-circle", "Shared with "+strconv.Itoa(grants)
+		badge.Level, badge.Icon, badge.Label = "granted", "ph-user-circle", messages.Text(loc, "server.api.gallery.shareLabelGranted", "count", grants)
 	}
 	return badge
 }
@@ -1134,7 +1135,7 @@ func galleryTemplate(r *http.Request) string {
 }
 
 func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool) (string, error) {
-	return renderPage(name, galleryPageData{
+	return renderPage(messages.EnglishUS, name, galleryPageData{
 		Favicon:         template.URL(exhibitLogoDataURI),
 		Header:          galleryHeader(grid, isAdmin, creds.Clerk),
 		Grid:            grid,
@@ -1160,8 +1161,8 @@ type newPageData struct {
 }
 
 func renderNewPage(creds pageCredentials, agentUnavailable bool) (string, error) {
-	return renderPage("new", newPageData{
-		Header:           subpageHeader("Add artifact"),
+	return renderPage(messages.EnglishUS, "new", newPageData{
+		Header:           subpageHeader(messages.Text(messages.EnglishUS, "server.api.gallery.addArtifact")),
 		Favicon:          template.URL(exhibitLogoDataURI),
 		AgentUnavailable: agentUnavailable,
 		pageCredentials:  creds,
@@ -1308,7 +1309,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 	header := artifactHeader(a, creds.ReadOnly, share != nil, modify)
 	header.Floating.RelayEnabled = creds.RelayEnabled
 	header.Floating.ConnectionProtected = policy.Protected
-	return renderPage("detail", detailPageData{
+	return renderPage(messages.EnglishUS, "detail", detailPageData{
 		Header:              header,
 		Favicon:             template.URL(artifacticon.DataURI(a.Tags)),
 		Share:               share,
@@ -1412,27 +1413,33 @@ type versionView struct {
 	HasState bool
 }
 
-// versionOriginLabels say what produced a version, in the panel's words.
-var versionOriginLabels = map[string]string{
-	store.VersionInitial: "Created",
-	store.VersionEdit:    "Edited",
-	store.VersionAgent:   "Agent",
-	store.VersionRefetch: "Refetched",
-	store.VersionRestore: "Restored",
+// versionOriginLabel says what produced a version, in the panel's words. An
+// origin this build does not know is shown as it is stored.
+func versionOriginLabel(loc messages.Locale, origin string) string {
+	switch origin {
+	case store.VersionInitial:
+		return messages.Text(loc, "server.api.gallery.versionInitial")
+	case store.VersionEdit:
+		return messages.Text(loc, "server.api.gallery.versionEdit")
+	case store.VersionAgent:
+		return messages.Text(loc, "server.api.gallery.versionAgent")
+	case store.VersionRefetch:
+		return messages.Text(loc, "server.api.gallery.versionRefetch")
+	case store.VersionRestore:
+		return messages.Text(loc, "server.api.gallery.versionRestore")
+	}
+	return origin
 }
 
 func newVersionViews(versions []store.Version) []versionView {
 	out := make([]versionView, 0, len(versions))
 	for _, v := range versions {
-		label := versionOriginLabels[v.Origin]
-		if label == "" {
-			label = v.Origin
-		}
+		label := versionOriginLabel(messages.EnglishUS, v.Origin)
 		out = append(out, versionView{
 			Seq:      v.Seq,
 			Label:    label,
 			Message:  v.Message,
-			When:     v.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			When:     messages.Date(messages.EnglishUS, v.CreatedAt.UTC(), messages.DateTimeUTC),
 			WhenISO:  v.CreatedAt.UTC().Format(time.RFC3339),
 			Current:  v.Current,
 			HasState: v.HasState,
@@ -1454,13 +1461,13 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		inst = instance[0]
 	}
 	if navigation.URL == "" {
-		navigation = editNavigation{URL: "/search", Label: "Search"}
+		navigation = editNavigation{URL: "/search", Label: messages.Text(messages.EnglishUS, "server.api.galleryspaces.search")}
 	}
 	// Only origins with no decision at all are "referenced, not approved" —
 	// a blocked origin is a decision already made and belongs in Blocked.
 	footprint := networkFootprint(src, urls.origin)
 	origins := newEditOriginsView(footprint, decisions)
-	return renderPage("edit", editPageData{
+	return renderPage(messages.EnglishUS, "edit", editPageData{
 		Header:              editorHeader(a.ID, navigation),
 		Return:              navigation,
 		NetworkWarnings:     scanner.Warnings(src, a.SourceURL),

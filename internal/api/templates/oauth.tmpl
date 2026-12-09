@@ -1,5 +1,5 @@
 {{define "oauthConsent"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -18,9 +18,9 @@
 <main class="login oauth-consent">
   {{if .Error}}<p class="login-error" role="alert"><i class="ph ph-warning-circle" aria-hidden="true"></i> {{.Error}}</p>{{end}}
   {{with .Request}}
-  <p class="login-sub">{{msg "templates.oauthConsent.application_prefix"}} <strong>“<bdi>{{$.ClientName}}</bdi>”</strong>{{msg "templates.oauthConsent.returning_to"}} <code><bdi>{{$.RedirectHost}}</bdi></code>{{msg "templates.oauthConsent.wants_access"}}</p>
+  <p class="login-sub">{{msgHTML "templates.oauthConsent.application" "name" (tag "strong" (tag "bdi" $.ClientName)) "host" (tag "code" (tag "bdi" $.RedirectHost))}}</p>
   <p class="login-sub">{{msg "templates.oauthConsent.approving"}}</p>
-  <p class="login-sub">{{msg "templates.oauthConsent.stays_prefix"}} <strong>{{msg "templates.oauthConsent.stays_target"}}</strong>.</p>
+  <p class="login-sub">{{msgHTML "templates.oauthConsent.stays" "place" (tag "strong" (msg "templates.oauthConsent.staysTarget"))}}</p>
   <form class="login-form" method="post" action="/oauth/authorize">
     <input type="hidden" name="response_type" value="code">
     <input type="hidden" name="client_id" value="{{.ClientID}}">

@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/momja/Exhibit/internal/color"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -45,7 +46,7 @@ func (ro *Router) loadGalleryFilters(r *http.Request, gallery galleryDefinition,
 		if err != nil {
 			return err
 		}
-		section := galleryFilterSection{Label: "Owners"}
+		section := galleryFilterSection{Label: messages.Text(requestLocale(r), "server.api.galleryfilters.owners")}
 		for _, owner := range owners {
 			section.Options = append(section.Options, galleryFilterOption{Name: "owner", Value: strconv.FormatInt(owner.ID, 10), Label: owner.Name})
 		}
@@ -59,11 +60,11 @@ func (ro *Router) loadGalleryFilters(r *http.Request, gallery galleryDefinition,
 		if err != nil {
 			return err
 		}
-		collectionSection := galleryFilterSection{Label: "Collections"}
+		collectionSection := galleryFilterSection{Label: messages.Text(requestLocale(r), "server.api.galleryfilters.collections")}
 		for _, collection := range collections {
 			collectionSection.Options = append(collectionSection.Options, galleryFilterOption{Name: "collection", Value: collection.ID, Label: collection.Name})
 		}
-		tagSection := galleryFilterSection{Label: "Tags"}
+		tagSection := galleryFilterSection{Label: messages.Text(requestLocale(r), "server.api.galleryfilters.tags")}
 		for _, tag := range tags {
 			tagSection.Options = append(tagSection.Options, galleryFilterOption{Name: "tag", Value: tag.Name, Label: tag.Name, Color: color.Normalize(tag.Color)})
 		}

@@ -1,6 +1,6 @@
 {{/* Gallery index (library) page. Data: galleryPageData (gallery.go). */}}
 {{define "gallery"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1{{if .Spaces}},viewport-fit=cover{{end}}">
@@ -17,7 +17,7 @@
 <body>
 <div id="gallery-shell" data-gallery data-controller="gallery filter-sheet scroll-chrome">
 {{template "appHeader" .Header}}
-<p class="gallery-error" data-gallery-navigation-error role="alert" hidden>{{msg "templates.gallery.navigation_error"}}</p>
+<p class="gallery-error" data-gallery-navigation-error role="alert" hidden>{{msg "templates.gallery.navigationError"}}</p>
 {{template "gallerySpaceContent" .}}
 </div>
 
@@ -65,7 +65,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 {{/* Cards share their tile, title, status marks, and action menu with every
      gallery fragment. Card clicks open the viewer; menu actions have their
      own controls and are handled through delegation after htmx swaps. */}}
-<p class="gallery-error" data-gallery-action-error role="alert" hidden>{{msg "templates.gallery.action_error"}}</p>
+<p class="gallery-error" data-gallery-action-error role="alert" hidden>{{msg "templates.gallery.actionError"}}</p>
 {{if .Grid.Activity}}{{template "activityOverview" .Grid}}{{end}}
 {{template "galleryResults" .Grid}}
 </main>

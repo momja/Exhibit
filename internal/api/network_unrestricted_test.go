@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // Exh-rxbp: switching the allowlist off is a strict boolean, set by the owner
@@ -71,7 +73,7 @@ func TestCapabilityViewNamesUnrestrictedNetwork(t *testing.T) {
 	assert.True(t, v.HasTrigger())
 
 	var out strings.Builder
-	require.NoError(t, pageTemplates.ExecuteTemplate(&out, "capabilityCluster", v))
+	require.NoError(t, pageTemplatesFor(messages.EnglishUS).ExecuteTemplate(&out, "capabilityCluster", v))
 	assert.Contains(t, out.String(), "ph-globe-hemisphere-west")
 	assert.Contains(t, out.String(), "Network — any site")
 	assert.NotContains(t, out.String(), "capability-count", "the glyph carries no label or count")

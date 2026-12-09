@@ -32,8 +32,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/humanize"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -222,18 +222,18 @@ func (ro *Router) adminUserView(u *store.User) adminUserView {
 func (ro *Router) storageLimitPhrase(ent store.Entitlement) string {
 	if own := ent.StorageLimitBytes; own != nil {
 		if *own < 0 {
-			return "Unresolved"
+			return messages.Text(messages.EnglishUS, "server.api.admin.unresolved")
 		}
-		return humanize.Bytes(*own)
+		return messages.Bytes(messages.EnglishUS, *own)
 	}
 	allowance, err := ro.cfg.Entitlements.resolve(store.Entitlement{})
 	switch {
 	case err != nil:
-		return "Unresolved"
+		return messages.Text(messages.EnglishUS, "server.api.admin.unresolved")
 	case allowance.Storage.Unlimited:
-		return "Unlimited"
+		return messages.Text(messages.EnglishUS, "server.api.admin.unlimited")
 	default:
-		return humanize.Bytes(allowance.Storage.Bytes)
+		return messages.Bytes(messages.EnglishUS, allowance.Storage.Bytes)
 	}
 }
 
@@ -277,7 +277,7 @@ type createUserRequest struct {
 // makes it, rather than a rule two code paths each implement.
 func (ro *Router) createAdminUser(w http.ResponseWriter, r *http.Request) {
 	if ro.cfg.Clerk != nil {
-		writeError(w, http.StatusForbidden, messages.Text("server.api.admin.hostedAccountsSignUpThroughClerk"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.admin.hostedAccountsSignUpThroughClerk"))
 		return
 	}
 	var req createUserRequest
@@ -286,15 +286,15 @@ func (ro *Router) createAdminUser(w http.ResponseWriter, r *http.Request) {
 	}
 	name := auth.NormalizeLoginName(req.Username)
 	if name == "" {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.admin.loginNameRequired"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.admin.loginNameRequired"))
 		return
 	}
 	if len(req.Password) < minPasswordLength {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.admin.passwordTooShort", minPasswordLength))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.admin.passwordTooShort", "count", minPasswordLength))
 		return
 	}
 	if len(req.Password) > maxPasswordLength {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.admin.passwordTooLong", maxPasswordLength))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.admin.passwordTooLong", "count", maxPasswordLength))
 		return
 	}
 	// The plaintext is hashed here and never travels further: no store call,
@@ -308,7 +308,7 @@ func (ro *Router) createAdminUser(w http.ResponseWriter, r *http.Request) {
 		ExternalID: auth.LocalExternalID(name), Email: name, PasswordHash: hash,
 	})
 	if errors.Is(err, store.ErrDuplicateName) {
-		writeError(w, http.StatusConflict, messages.Text("server.api.admin.loginNameAlreadyHasAccount"))
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.admin.loginNameAlreadyHasAccount"))
 		return
 	}
 	if err != nil {
@@ -425,7 +425,7 @@ func (ro *Router) updateAdminUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ro.cfg.Clerk != nil && req.Password != nil {
-		writeError(w, http.StatusForbidden, messages.Text("server.api.admin.hostedPasswordsManagedThroughClerk"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.admin.hostedPasswordsManagedThroughClerk"))
 		return
 	}
 	// Resolved once, up front: every branch below needs the account to exist,
@@ -441,7 +441,7 @@ func (ro *Router) updateAdminUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if ro.cfg.Clerk != nil && req.IsAdmin != nil && *req.IsAdmin && !isHostedUser(target) {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.admin.onlyClerkAccountAdministerHostedDeployment"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.admin.onlyClerkAccountAdministerHostedDeployment"))
 		return
 	}
 
@@ -451,12 +451,12 @@ func (ro *Router) updateAdminUser(w http.ResponseWriter, r *http.Request) {
 	// here to make it a 400 with a sentence in it rather than a 500 arriving
 	// after a role change has already landed.
 	if limit := req.StorageLimitBytes; limit.Set && limit.Value != nil && *limit.Value < 0 {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.admin.storageLimitNumberBytesCannotNegative"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.admin.storageLimitNumberBytesCannotNegative"))
 		return
 	}
 	for _, limit := range []nullableInt64{req.ConnectionNativeLimit, req.ConnectionOAuthLimit, req.ConnectionVendorLimit, req.RelayScheduleLimit} {
 		if limit.Set && limit.Value != nil && (*limit.Value < 0 || *limit.Value > 1_000_000) {
-			writeError(w, http.StatusBadRequest, messages.Text("server.api.admin.connectionScheduleLimitsCounts01000000"))
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.admin.connectionScheduleLimitsCounts01000000"))
 			return
 		}
 	}
@@ -513,11 +513,11 @@ func (ro *Router) updateAdminUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Password != nil {
 		if len(*req.Password) < minPasswordLength {
-			writeError(w, http.StatusBadRequest, messages.Text("server.api.admin.passwordTooShort", minPasswordLength))
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.admin.passwordTooShort", "count", minPasswordLength))
 			return
 		}
 		if len(*req.Password) > maxPasswordLength {
-			writeError(w, http.StatusBadRequest, messages.Text("server.api.admin.passwordTooLong", maxPasswordLength))
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.admin.passwordTooLong", "count", maxPasswordLength))
 			return
 		}
 		hash, err := auth.HashPassword(*req.Password)
@@ -613,8 +613,8 @@ func (ro *Router) adminUsersPage(w http.ResponseWriter, r *http.Request) {
 	for _, u := range custom {
 		customViews = append(customViews, ro.adminUserView(u))
 	}
-	page, err := renderPage("admin", adminPageData{
-		Header:              subpageHeader("Accounts"),
+	page, err := renderPage(requestLocale(r), "admin", adminPageData{
+		Header:              subpageHeader(messages.Text(requestLocale(r), "server.api.admin.accounts")),
 		Favicon:             template.URL(exhibitLogoDataURI),
 		LogoSVG:             template.HTML(exhibitLogoSVG),
 		Users:               views,
@@ -643,7 +643,7 @@ func (ro *Router) adminUsersPage(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) writeAdminChangeError(w http.ResponseWriter, r *http.Request, label string, err error) {
 	switch {
 	case errors.Is(err, store.ErrLastAdmin):
-		writeError(w, http.StatusConflict, messages.Text("server.api.admin.lastAdminWhoStillSignPromote"))
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.admin.lastAdminWhoStillSignPromote"))
 	case errors.Is(err, store.ErrNotFound):
 		ro.notFound(w, r)
 	default:

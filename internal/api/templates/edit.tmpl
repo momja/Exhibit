@@ -1,10 +1,10 @@
 {{/* Artifact edit page. Data: editPageData (gallery.go). */}}
 {{define "edit"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{msg "templates.edit.title" .Title}}</title>
+<title>{{msg "templates.edit.title" "title" .Title}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
 {{template "pwaHead"}}
 {{template "fontsHead"}}
@@ -25,7 +25,7 @@
 
   {{/* The title is the one field that belongs to no section, so it stays
        above them rather than being buried in one. */}}
-  <label class="field-label" for="title">{{msg "templates.edit.artifact_title"}}</label>
+  <label class="field-label" for="title">{{msg "templates.edit.artifactTitle"}}</label>
   <input type="text" id="title" value="{{.Title}}">
 
   {{/* The page is peer sections — tags, security, state, artifact source,
@@ -38,15 +38,15 @@
   <details class="details-panel" id="tags-panel" data-artifact-id="{{.ID}}">
     <summary>{{template "panelCaret"}} {{msg "templates.edit.tags"}}</summary>
     <div class="panel-body">
-      <p id="tag-status" class="form-help tag-status" role="status" aria-live="polite" aria-atomic="true">{{msg "templates.edit.tag_status"}}</p>
-      <fieldset id="tags-body" class="tag-fields" aria-label="{{msg "templates.edit.tag_controls"}}"
+      <p id="tag-status" class="form-help tag-status" role="status" aria-live="polite" aria-atomic="true">{{msg "templates.edit.tagStatus"}}</p>
+      <fieldset id="tags-body" class="tag-fields" aria-label="{{msg "templates.edit.tagControls"}}"
            hx-get="/partials/tag-panel?artifact={{.ID}}"
            hx-trigger="exhibit:tags-changed from:body, click from:#tag-refresh"
            hx-sync="this:replace"
            hx-swap="innerHTML">{{template "tagPanelBody" .TagPanel}}</fieldset>
       <div id="tag-refresh-notice" hidden>
-        <p class="form-help tag-error" role="alert">{{msg "templates.edit.tag_refresh_error"}}</p>
-        <button type="button" class="btn btn-sec" id="tag-refresh">{{msg "templates.edit.refresh_tags"}}</button>
+        <p class="form-help tag-error" role="alert">{{msg "templates.edit.tagRefreshError"}}</p>
+        <button type="button" class="btn btn-sec" id="tag-refresh">{{msg "templates.edit.refreshTags"}}</button>
       </div>
       {{template "editTagModal" .Presets}}
     </div>
@@ -62,16 +62,16 @@
              not. The allow and block rows below are kept either way, so
              switching back restores them. */}}
         <label class="row">
-          <span class="spacer field-label">{{msg "templates.edit.network_access"}}</span>
+          <span class="spacer field-label">{{msg "templates.edit.networkAccess"}}</span>
           <span class="feature-select">
             <select id="net-mode-select" class="select" aria-describedby="net-mode-hint">
-              <option value="false">{{msg "templates.edit.only_allowed"}}</option>
-              <option value="true">{{msg "templates.edit.any_site"}}</option>
+              <option value="false">{{msg "templates.edit.onlyAllowed"}}</option>
+              <option value="true">{{msg "templates.edit.anySite"}}</option>
             </select>
             <i class="ph ph-caret-down" aria-hidden="true"></i>
           </span>
         </label>
-        <p class="form-help network-unrestricted-note" id="net-mode-hint"{{if not .NetworkUnrestricted}} hidden{{end}}><i class="ph ph-warning" aria-hidden="true"></i> {{msg "templates.edit.network_unrestricted_note"}}</p>
+        <p class="form-help network-unrestricted-note" id="net-mode-hint"{{if not .NetworkUnrestricted}} hidden{{end}}><i class="ph ph-warning" aria-hidden="true"></i> {{msg "templates.edit.networkUnrestrictedNote"}}</p>
         {{/* While "Any site" is on the decisions below change nothing, so they
              are not shown. They return, as they were, when approval is turned
              back on. */}}
@@ -82,10 +82,10 @@
              hx-sync="this:replace"
              hx-swap="innerHTML">{{template "editOriginLists" .}}</div>
         <div class="origin-add">
-          <label class="field-label" for="al-add-input">{{msg "templates.edit.site_to_allow"}}</label>
+          <label class="field-label" for="al-add-input">{{msg "templates.edit.siteToAllow"}}</label>
           <div class="text-action-row origin-add-row">
             <input type="text" id="al-add-input" class="field" placeholder="https://example.com">
-            <button type="button" class="btn btn-sec icon-btn" id="al-add-btn" aria-label="{{msg "templates.edit.add_site"}}" title="{{msg "templates.edit.add_site"}}"><i class="ph ph-plus" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-sec icon-btn" id="al-add-btn" aria-label="{{msg "templates.edit.addSite"}}" title="{{msg "templates.edit.addSite"}}"><i class="ph ph-plus" aria-hidden="true"></i></button>
           </div>
         </div>
         </div>
@@ -96,8 +96,8 @@
           <span class="spacer field-label">{{msg "templates.edit.downloads"}}</span>
           <span class="feature-select">
             <select id="dl-select" class="select">
-              <option value="false">{{msg "templates.edit.ask_first"}}</option>
-              <option value="true">{{msg "templates.edit.always_allow"}}</option>
+              <option value="false">{{msg "templates.edit.askFirst"}}</option>
+              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
             </select>
             <i class="ph ph-caret-down" aria-hidden="true"></i>
           </span>
@@ -106,18 +106,18 @@
           <span class="spacer field-label">{{msg "templates.edit.clipboard"}}</span>
           <span class="feature-select">
             <select id="clip-select" class="select">
-              <option value="false">{{msg "templates.edit.ask_first"}}</option>
-              <option value="true">{{msg "templates.edit.always_allow"}}</option>
+              <option value="false">{{msg "templates.edit.askFirst"}}</option>
+              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
             </select>
             <i class="ph ph-caret-down" aria-hidden="true"></i>
           </span>
         </label>
         <label class="row">
-          <span class="spacer field-label">{{msg "templates.edit.external_links"}}</span>
+          <span class="spacer field-label">{{msg "templates.edit.externalLinks"}}</span>
           <span class="feature-select">
             <select id="link-select" class="select">
-              <option value="false">{{msg "templates.edit.ask_first"}}</option>
-              <option value="true">{{msg "templates.edit.always_allow"}}</option>
+              <option value="false">{{msg "templates.edit.askFirst"}}</option>
+              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
             </select>
             <i class="ph ph-caret-down" aria-hidden="true"></i>
           </span>
@@ -133,8 +133,8 @@
           <span class="spacer field-label">{{msg "templates.edit.camera"}}</span>
           <span class="feature-select">
             <select id="cam-select" class="select">
-              <option value="false">{{msg "templates.edit.ask_first"}}</option>
-              <option value="true">{{msg "templates.edit.always_allow"}}</option>
+              <option value="false">{{msg "templates.edit.askFirst"}}</option>
+              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
             </select>
             <i class="ph ph-caret-down" aria-hidden="true"></i>
           </span>
@@ -143,8 +143,8 @@
           <span class="spacer field-label">{{msg "templates.edit.microphone"}}</span>
           <span class="feature-select">
             <select id="mic-select" class="select">
-              <option value="false">{{msg "templates.edit.ask_first"}}</option>
-              <option value="true">{{msg "templates.edit.always_allow"}}</option>
+              <option value="false">{{msg "templates.edit.askFirst"}}</option>
+              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
             </select>
             <i class="ph ph-caret-down" aria-hidden="true"></i>
           </span>
@@ -155,8 +155,8 @@
           <span class="spacer field-label">{{msg "templates.edit.location"}}</span>
           <span class="feature-select">
             <select id="geo-select" class="select">
-              <option value="false">{{msg "templates.edit.ask_first"}}</option>
-              <option value="true">{{msg "templates.edit.always_allow"}}</option>
+              <option value="false">{{msg "templates.edit.askFirst"}}</option>
+              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
             </select>
             <i class="ph ph-caret-down" aria-hidden="true"></i>
           </span>
@@ -169,13 +169,13 @@
           <span class="spacer field-label">{{msg "templates.edit.ai"}}</span>
           <span class="feature-select">
             <select id="ai-select" class="select" aria-describedby="ai-select-hint">
-              <option value="false">{{msg "templates.edit.ask_first"}}</option>
-              <option value="true">{{msg "templates.edit.always_allow"}}</option>
+              <option value="false">{{msg "templates.edit.askFirst"}}</option>
+              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
             </select>
             <i class="ph ph-caret-down" aria-hidden="true"></i>
           </span>
         </label>
-        <p class="form-help" id="ai-select-hint">{{msg "templates.edit.ai_hint"}}</p>{{end}}
+        <p class="form-help" id="ai-select-hint">{{msg "templates.edit.aiHint"}}</p>{{end}}
       </div>
     </div>
   </details>
@@ -184,45 +184,45 @@
        contents are fetched client-side on first open (state.js), since state
        is cold data no other part of this page needs. */}}
   <details class="details-panel" id="state-panel">
-    <summary id="state-summary">{{template "panelCaret"}} <span id="state-summary-text">{{msg "templates.edit.saved_data"}}</span></summary>
-    <fieldset class="panel-body state-body" id="state-controls" aria-label="{{msg "templates.edit.saved_data_controls"}}">
+    <summary id="state-summary">{{template "panelCaret"}} <span id="state-summary-text">{{msg "templates.edit.savedData"}}</span></summary>
+    <fieldset class="panel-body state-body" id="state-controls" aria-label="{{msg "templates.edit.savedDataControls"}}">
       <p class="form-help">
-        {{msg "templates.edit.saved_data_sync"}}
+        {{msg "templates.edit.savedDataSync"}}
       </p>
       <div id="state-rows"></div>
       <div class="state-add" id="state-add">
-        <input type="text" id="state-add-key" class="field" placeholder="{{msg "templates.edit.new_key"}}">
+        <input type="text" id="state-add-key" class="field" placeholder="{{msg "templates.edit.newKey"}}">
         <select id="state-add-type" class="select">
-          <option value="string">{{msg "templates.edit.type_text"}}</option>
-          <option value="number">{{msg "templates.edit.type_number"}}</option>
-          <option value="boolean">{{msg "templates.edit.type_true_false"}}</option>
-          <option value="list">{{msg "templates.edit.type_list"}}</option>
-          <option value="object">{{msg "templates.edit.type_object"}}</option>
+          <option value="string">{{msg "templates.edit.typeText"}}</option>
+          <option value="number">{{msg "templates.edit.typeNumber"}}</option>
+          <option value="boolean">{{msg "templates.edit.typeTrueFalse"}}</option>
+          <option value="list">{{msg "templates.edit.typeList"}}</option>
+          <option value="object">{{msg "templates.edit.typeObject"}}</option>
         </select>
-        <button type="button" class="btn btn-sm btn-sec" id="state-add-btn"><i class="ph ph-plus"></i> {{msg "templates.edit.add_key"}}</button>
+        <button type="button" class="btn btn-sm btn-sec" id="state-add-btn"><i class="ph ph-plus"></i> {{msg "templates.edit.addKey"}}</button>
       </div>
       <div class="btn-row state-actions">
-        <button type="button" class="btn btn-sm" id="state-save"><i class="ph ph-floppy-disk" aria-hidden="true"></i> {{msg "templates.edit.save_data"}}</button>
-        <button type="button" class="btn btn-sm btn-sec" id="state-cancel"><i class="ph ph-x"></i> {{msg "templates.edit.discard_data"}}</button>
+        <button type="button" class="btn btn-sm" id="state-save"><i class="ph ph-floppy-disk" aria-hidden="true"></i> {{msg "templates.edit.saveData"}}</button>
+        <button type="button" class="btn btn-sm btn-sec" id="state-cancel"><i class="ph ph-x"></i> {{msg "templates.edit.discardData"}}</button>
         <span id="state-status" class="text-sm muted"></span>
       </div>
       <div class="panel-transfer">
-        <button type="button" class="btn btn-sm btn-sec" id="state-export" aria-describedby="state-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.export_data"}}</button>
+        <button type="button" class="btn btn-sm btn-sec" id="state-export" aria-describedby="state-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.exportData"}}</button>
         <div>
-          <p class="form-help" id="state-export-help">{{msg "templates.edit.export_help"}}</p>
+          <p class="form-help" id="state-export-help">{{msg "templates.edit.exportHelp"}}</p>
           <span id="state-export-status" class="text-sm muted" role="status"></span>
         </div>
       </div>
       <div class="panel-transfer">
-        <button type="button" class="btn btn-sm btn-sec" id="state-import" aria-describedby="state-import-help"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.import_data"}}</button>
-        <input type="file" id="state-import-file" accept=".json,application/json" aria-label="{{msg "templates.edit.import_saved_aria"}}" hidden>
+        <button type="button" class="btn btn-sm btn-sec" id="state-import" aria-describedby="state-import-help"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.importData"}}</button>
+        <input type="file" id="state-import-file" accept=".json,application/json" aria-label="{{msg "templates.edit.importSavedAria"}}" hidden>
         <div>
-          <p class="form-help" id="state-import-help">{{msg "templates.edit.import_help"}}</p>
+          <p class="form-help" id="state-import-help">{{msg "templates.edit.importHelp"}}</p>
           <span id="state-import-status" class="text-sm muted" role="status"></span>
         </div>
       </div>
       <div class="btn-row state-danger-actions">
-        <button type="button" class="btn btn-sm btn-sec btn-danger-outline" id="state-erase"><i class="ph ph-warning"></i> {{msg "templates.edit.erase_data"}}</button>
+        <button type="button" class="btn btn-sm btn-sec btn-danger-outline" id="state-erase"><i class="ph ph-warning"></i> {{msg "templates.edit.eraseData"}}</button>
       </div>
     </fieldset>
   </details>
@@ -232,28 +232,28 @@
        all — they are deliberately not in the source below — so it is also the
        only place they can be reclaimed. */}}
   <details class="details-panel" id="assets-panel">
-    <summary id="assets-summary">{{template "panelCaret"}} <span id="assets-summary-text">{{msg "templates.edit.stored_assets"}}</span></summary>
+    <summary id="assets-summary">{{template "panelCaret"}} <span id="assets-summary-text">{{msg "templates.edit.storedAssets"}}</span></summary>
     <div class="panel-body">
       <p class="form-help">
-        {{msg "templates.edit.assets_help"}}
+        {{msg "templates.edit.assetsHelp"}}
       </p>
       <p class="form-help">
-        {{msg "templates.edit.assets_delete_help"}}
+        {{msg "templates.edit.assetsDeleteHelp"}}
       </p>
       <div id="assets-rows" hx-get="/partials/asset-panel?artifact={{.ID}}" hx-trigger="load, exhibit:assets-changed from:body" hx-swap="innerHTML">{{template "assetPanelRows" .AssetPanel}}</div>
       <span id="assets-status" class="text-sm muted"></span>
       <div class="panel-transfer">
-        <button type="button" class="btn btn-sm btn-sec" id="assets-export" aria-describedby="assets-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.export_assets"}}</button>
+        <button type="button" class="btn btn-sm btn-sec" id="assets-export" aria-describedby="assets-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.exportAssets"}}</button>
         <div>
-          <p class="form-help" id="assets-export-help">{{msg "templates.edit.export_assets_help"}}</p>
+          <p class="form-help" id="assets-export-help">{{msg "templates.edit.exportAssetsHelp"}}</p>
           <span id="assets-export-status" class="text-sm muted" role="status"></span>
         </div>
       </div>
       <div class="panel-transfer">
-        <button type="button" class="btn btn-sm btn-sec" id="assets-import" aria-describedby="assets-import-help"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.import_assets"}}</button>
-        <input type="file" id="assets-import-file" accept=".zip,application/zip" aria-label="{{msg "templates.edit.import_assets_aria"}}" hidden>
+        <button type="button" class="btn btn-sm btn-sec" id="assets-import" aria-describedby="assets-import-help"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.importAssets"}}</button>
+        <input type="file" id="assets-import-file" accept=".zip,application/zip" aria-label="{{msg "templates.edit.importAssetsAria"}}" hidden>
         <div>
-          <p class="form-help" id="assets-import-help">{{msg "templates.edit.import_assets_help"}}</p>
+          <p class="form-help" id="assets-import-help">{{msg "templates.edit.importAssetsHelp"}}</p>
           <span id="assets-import-status" class="text-sm muted" role="status"></span>
         </div>
       </div>
@@ -263,12 +263,12 @@
   {{/* The artifact's own source. Saved by the page's Save button below,
        together with the title — one document, one button. */}}
   <details class="details-panel" id="source-panel" open>
-    <summary>{{template "panelCaret"}} {{msg "templates.edit.artifact_source"}}</summary>
+    <summary>{{template "panelCaret"}} {{msg "templates.edit.artifactSource"}}</summary>
     <div class="panel-body">
       <div id="source-network-warnings" hx-get="/partials/network-warnings?artifact={{.ID}}"
            hx-trigger="exhibit:network-warnings-changed from:body"
            hx-swap="innerHTML">{{template "networkWarnings" .NetworkWarnings}}</div>
-      <textarea id="body" aria-label="{{msg "templates.edit.artifact_source"}}" data-revision="{{.SourceRevision}}">{{.Src}}</textarea>
+      <textarea id="body" aria-label="{{msg "templates.edit.artifactSource"}}" data-revision="{{.SourceRevision}}">{{.Src}}</textarea>
       <div id="scan-result" hx-get="/partials/network-approval?artifact={{.ID}}&amp;mode=edit"
            hx-trigger="exhibit:network-approval-changed from:body"
            hx-swap="innerHTML" hx-sync="this:replace"></div>
@@ -285,26 +285,26 @@
        reload (which would drop both editors) and without page JS rebuilding
        markup the partial already owns. */}}
   <details class="details-panel" id="widget-panel">
-    <summary>{{template "panelCaret"}} {{msg "templates.edit.card_widget"}} <span id="widget-summary-text">{{if .WidgetSrc}}{{msg "templates.edit.custom"}}{{else}}{{msg "templates.edit.default"}}{{end}}</span></summary>
+    <summary>{{template "panelCaret"}} <span data-widget-summary="custom"{{if not .WidgetSrc}} hidden{{end}}>{{msg "templates.edit.cardWidgetCustom"}}</span><span data-widget-summary="default"{{if .WidgetSrc}} hidden{{end}}>{{msg "templates.edit.cardWidgetDefault"}}</span></summary>
     <div class="panel-body widget-body">
       <div class="widget-preview">
         <div id="widget-preview-slot"
              hx-get="/partials/card-widget?artifact={{.ID}}"
              hx-trigger="exhibit:widget-saved from:body"
              hx-swap="innerHTML">{{template "cardWidget" .Widget}}</div>
-        <p class="form-help">{{msg "templates.edit.widget_preview"}}</p>
+        <p class="form-help">{{msg "templates.edit.widgetPreview"}}</p>
       </div>
       <div class="widget-source">
-        <label class="field-label" for="widget-src">{{msg "templates.edit.widget_html"}}</label>
+        <label class="field-label" for="widget-src">{{msg "templates.edit.widgetHtml"}}</label>
         <textarea id="widget-src" data-revision="{{.WidgetRevision}}" spellcheck="false" aria-describedby="widget-source-help">{{.WidgetSrc}}</textarea>
-        <p class="form-help" id="widget-source-help">{{msg "templates.edit.widget_help"}}</p>
+        <p class="form-help" id="widget-source-help">{{msg "templates.edit.widgetHelp"}}</p>
         {{/* Generate takes no prompt: the button IS the request, and the whole
              instruction lives server-side (agent.GenerateWidgetPrompt, prompts/generate_widget.tmpl
              plus the session's WidgetOnly system prompt), so there is nothing
              here for a caller to put into the model's context. Disabled with
              its reason in the title when the agent can't run. */}}
         <div class="btn-row">
-          <button type="button" class="btn btn-sm" id="widget-generate"{{if not .CanGenerateWidget}} disabled title="{{.GenerateHint}}"{{end}}><i class="ph ph-sparkle"></i> <span id="widget-generate-label">{{if .WidgetSrc}}{{msg "templates.edit.regenerate"}}{{else}}{{msg "templates.edit.generate_widget"}}{{end}}</span></button>
+          <button type="button" class="btn btn-sm" id="widget-generate"{{if not .CanGenerateWidget}} disabled title="{{.GenerateHint}}"{{end}}><i class="ph ph-sparkle"></i> <span id="widget-generate-label">{{if .WidgetSrc}}{{msg "templates.edit.regenerate"}}{{else}}{{msg "templates.edit.generateWidget"}}{{end}}</span></button>
           <button type="button" class="btn btn-sm btn-sec" id="widget-remove"><i class="ph ph-trash"></i> {{msg "templates.edit.remove"}}</button>
           <span id="widget-status" class="text-sm muted"></span>
         </div>
@@ -323,7 +323,7 @@
     <summary>{{template "panelCaret"}} {{msg "templates.edit.versions"}}</summary>
     <div class="panel-body">
       <p class="form-help">
-        {{msg "templates.edit.versions_help"}}
+        {{msg "templates.edit.versionsHelp"}}
       </p>
       {{/* Where a version being looked at appears (the versionViewer partial,
            fetched by a row's View button). Above the list so it is the first
@@ -337,7 +337,7 @@
   </details>
 
   <div class="btn-row editor-footer">
-    <a class="btn btn-sec" href="{{.Return.URL}}">{{msg "templates.edit.return_to" .Return.Label}}</a>
+    <a class="btn btn-sec" href="{{.Return.URL}}">{{msg "templates.edit.returnTo" "destination" .Return.Label}}</a>
     <span id="status"></span>
     <span class="spacer"></span>
     <button class="btn btn-sec editor-delete" type="button" data-delete-artifact><i class="ph ph-trash" aria-hidden="true"></i> {{msg "templates.edit.delete"}}</button>
@@ -349,15 +349,15 @@
      region, as the shared modal requires. Cancel is the initial focus: the
      safe answer is the one Enter gives. */}}
 <dialog id="network-unrestricted-modal" class="modal-dialog modal-wide" aria-labelledby="network-unrestricted-title" aria-describedby="network-unrestricted-body" data-controller="modal">
-  <h2 id="network-unrestricted-title">{{msg "templates.edit.any_site_title"}}</h2>
+  <h2 id="network-unrestricted-title">{{msg "templates.edit.anySiteTitle"}}</h2>
   <div id="network-unrestricted-body">
-    <p><strong>{{.Title}}</strong> {{msg "templates.edit.any_site_body_prefix"}}</p>
-    <p>{{msg "templates.edit.any_site_body"}}</p>
+    <p>{{msgHTML "templates.edit.anySiteWarning" "title" (tag "strong" .Title)}}</p>
+    <p>{{msg "templates.edit.anySiteBody"}}</p>
   </div>
   <div class="modal-actions">
     <span class="spacer"></span>
     <button type="button" class="btn btn-sec" id="network-unrestricted-cancel" autofocus data-modal-dismiss>{{msg "templates.common.cancel"}}</button>
-    <button type="button" class="btn" id="network-unrestricted-confirm"><i class="ph ph-globe-hemisphere-west" aria-hidden="true"></i> {{msg "templates.edit.allow_any"}}</button>
+    <button type="button" class="btn" id="network-unrestricted-confirm"><i class="ph ph-globe-hemisphere-west" aria-hidden="true"></i> {{msg "templates.edit.allowAny"}}</button>
   </div>
 </dialog>
 {{template "componentScripts"}}

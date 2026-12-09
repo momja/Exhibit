@@ -10,9 +10,9 @@ import (
 )
 
 var searchGallery = galleryDefinition{
-	ID: "search-gallery", Title: messages.Text("server.api.searchgallery.title"), PagePath: "/search", FragmentPath: "/partials/gallery-grid/search",
+	ID: "search-gallery", Title: messages.Text(messages.EnglishUS, "server.api.searchgallery.title"), PagePath: "/search", FragmentPath: "/partials/gallery-grid/search",
 	Select: selectSearchResults, SearchPage: true,
-	Empty: galleryEmptyState{Welcome: true, Message: messages.Text("server.api.searchgallery.welcome"), Hint: messages.Text("server.api.searchgallery.welcomeHint"), ActionURL: "/new", ActionLabel: messages.Text("server.api.searchgallery.createFirstArtifact")},
+	Empty: galleryEmptyState{Welcome: true, Message: messages.Text(messages.EnglishUS, "server.api.searchgallery.welcome"), Hint: messages.Text(messages.EnglishUS, "server.api.searchgallery.welcomeHint"), ActionURL: "/new", ActionLabel: messages.Text(messages.EnglishUS, "server.api.searchgallery.createFirstArtifact")},
 }
 
 func selectSearchResults(ro *Router, r *http.Request, offset, limit int, query string) ([]galleryCard, url.Values, error) {

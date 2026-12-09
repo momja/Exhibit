@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -79,7 +80,7 @@ func (ro *Router) deleteAsset(w http.ResponseWriter, r *http.Request) {
 
 	queued, err := ro.cfg.Store.DeleteArtifactAsset(r.Context(), ownerID, id, assetID)
 	if errors.Is(err, store.ErrNotFound) {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if err != nil {

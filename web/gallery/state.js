@@ -476,7 +476,7 @@ import { msg } from './messages.js';
     if (!loaded) { summaryEl.textContent = msg('state.savedData'); return; }
     const live = entries.filter(e => !e.deleted).length;
     summaryEl.textContent = live
-      ? msg(live === 1 ? 'state.summaryOne' : 'state.summaryMany', { count: live })
+      ? msg('state.summary', { count: live })
       : msg('state.summaryEmpty');
   }
 

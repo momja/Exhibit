@@ -6,7 +6,7 @@
 {{end}}{{end}}
 
 {{define "clerkLogin"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -32,8 +32,8 @@
  <p data-clerk-target="status" role="status">{{msg "templates.clerk.loading"}}</p>
  <div data-clerk-target="mount"></div>
  <div data-clerk-target="recovery" hidden>
-  <button class="btn btn-sec" type="button" data-action="clerk#retry">{{msg "templates.clerk.try_again"}}</button>
-  <a class="btn btn-sec" href="/auth/logout">{{msg "templates.clerk.sign_out_switch"}}</a>
+  <button class="btn btn-sec" type="button" data-action="clerk#retry">{{msg "templates.clerk.tryAgain"}}</button>
+  <a class="btn btn-sec" href="/auth/logout">{{msg "templates.clerk.signOutSwitch"}}</a>
  </div>
 </div>
 <noscript>{{msg "templates.clerk.noscript"}}</noscript>
@@ -50,7 +50,7 @@
   <div class="account-control-feedback">
     <span class="sr-only" data-clerk-target="status" role="status" aria-atomic="true">{{msg "templates.clerk.loading"}}</span>
     <div class="account-control-recovery" data-clerk-target="recovery" hidden>
-      <button class="btn btn-sec" type="button" data-action="clerk#retry">{{msg "templates.clerk.try_again"}}</button>
+      <button class="btn btn-sec" type="button" data-action="clerk#retry">{{msg "templates.clerk.tryAgain"}}</button>
       <a href="/settings">{{msg "templates.common.settings"}}</a>
     </div>
   </div>

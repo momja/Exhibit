@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -33,12 +34,12 @@ func (ro *Router) duplicateArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	requestID, err := uuid.Parse(req.RequestID)
 	if err != nil || requestID == uuid.Nil {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.duplicate.requestIdNonzeroUUID"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.duplicate.requestIdNonzeroUUID"))
 		return
 	}
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Title == "" {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.duplicate.titleRequired"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.duplicate.titleRequired"))
 		return
 	}
 	ownerID := ownerIDFromCtx(r.Context())
@@ -61,7 +62,7 @@ func (ro *Router) duplicateArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		writeError(w, http.StatusNotFound, messages.Text("server.api.status.notFound"))
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.notFound"))
 		return
 	}
 	assets, err := ro.cfg.Store.ListArtifactAssets(r.Context(), ownerID, sourceID)

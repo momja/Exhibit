@@ -18,7 +18,7 @@ type vendorUsageStore interface {
 func (ro *Router) connectorUsage(w http.ResponseWriter, r *http.Request) {
 	s, ok := ro.cfg.Store.(vendorUsageStore)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, messages.Text("server.api.vendorusage.connectorAccountingUnavailable"))
+		writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.api.vendorusage.connectorAccountingUnavailable"))
 		return
 	}
 	now := time.Now().UTC()

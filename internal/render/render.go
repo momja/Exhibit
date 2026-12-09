@@ -18,6 +18,8 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/net/html"
+
 	"github.com/momja/Exhibit/internal/artifacticon"
 	"github.com/momja/Exhibit/internal/blob"
 	"github.com/momja/Exhibit/internal/inference/standin"
@@ -25,7 +27,6 @@ import (
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/momja/Exhibit/internal/tile"
-	"golang.org/x/net/html"
 )
 
 // Config holds the dependencies for the render surface.
@@ -142,7 +143,7 @@ func NoReferrer(next http.Handler) http.Handler {
 // Artifact documents explicitly link their tag-color mosaic icon instead.
 func (rd *Renderer) ServeFavicon(w http.ResponseWriter, r *http.Request) {
 	if rd.cfg.FaviconSVG == "" {
-		http.Error(w, messages.Text("runtime.render.not_found"), http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "image/svg+xml")
@@ -193,14 +194,14 @@ func (rd *Renderer) authorizeScope(w http.ResponseWriter, r *http.Request, id, s
 		// No signer configured: nothing can present a valid token, so nothing
 		// may render. Failing closed is the point — an open render surface is
 		// the vulnerability this gate exists to close.
-		http.Error(w, messages.Text("runtime.render.not_found"), http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
 		return nil, rendertoken.Claims{}, false
 	}
 	viewer, err := rd.cfg.Tokens.Verify(r.URL.Query().Get(rendertoken.Param), scope)
 	if err != nil {
 		slog.InfoContext(r.Context(), "render token rejected",
 			slog.String("artifact_id", id), slog.String("err", err.Error()))
-		http.Error(w, messages.Text("runtime.render.not_found"), http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
 		return nil, rendertoken.Claims{}, false
 	}
 	// Scoped by the token's owner (av-ep8k): the render surface now has an
@@ -209,7 +210,7 @@ func (rd *Renderer) authorizeScope(w http.ResponseWriter, r *http.Request, id, s
 	// therefore already indistinguishable from a nonexistent one here.
 	a, err := rd.cfg.Store.GetArtifact(r.Context(), viewer.OwnerID, id)
 	if err != nil {
-		http.Error(w, messages.Text("runtime.render.internal_error"), http.StatusInternalServerError)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.internalError"), http.StatusInternalServerError)
 		return nil, rendertoken.Claims{}, false
 	}
 	// The owner check is belt to the signature's braces: the token already
@@ -217,17 +218,17 @@ func (rd *Renderer) authorizeScope(w http.ResponseWriter, r *http.Request, id, s
 	// an artifact its owner does not own. Cheap, and it keeps the cross-tenant
 	// guarantee true even if a future minting call site gets the owner wrong.
 	if a == nil || a.OwnerID != viewer.OwnerID {
-		http.Error(w, messages.Text("runtime.render.not_found"), http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
 		return nil, rendertoken.Claims{}, false
 	}
 	if rd.cfg.DocumentPolicy != nil && !viewer.Anonymous {
 		current, protected, err := rd.cfg.DocumentPolicy(r.Context(), viewer.ViewerID, id)
 		if err != nil {
-			http.Error(w, messages.Text("runtime.render.connection_policy_is_unavailable"), http.StatusServiceUnavailable)
+			http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.connectionPolicyIsUnavailable"), http.StatusServiceUnavailable)
 			return nil, rendertoken.Claims{}, false
 		}
 		if (protected || policyPath != "") && !hmac.Equal([]byte(current), []byte(policyPath)) {
-			http.Error(w, messages.Text("runtime.render.artifact_access_changed_reopen_it_through_exhibit"), http.StatusForbidden)
+			http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.artifactAccessChangedReopenItThroughExhibit"), http.StatusForbidden)
 			return nil, rendertoken.Claims{}, false
 		}
 	}
@@ -261,7 +262,7 @@ func (rd *Renderer) ServeShare(w http.ResponseWriter, r *http.Request) {
 		rd.serveShareNotFound(w)
 		return
 	case err != nil:
-		http.Error(w, messages.Text("runtime.render.internal_error"), http.StatusInternalServerError)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.internalError"), http.StatusInternalServerError)
 		return
 	}
 	// The share row is the authorization (architecture.md §7), so this route
@@ -303,10 +304,10 @@ func (rd *Renderer) resolveShare(w http.ResponseWriter, r *http.Request, shareID
 	a, err := rd.lookupShare(r.Context(), shareID)
 	switch {
 	case errors.Is(err, errNoShare):
-		http.Error(w, messages.Text("runtime.render.not_found"), http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
 		return nil, false
 	case err != nil:
-		http.Error(w, messages.Text("runtime.render.internal_error"), http.StatusInternalServerError)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.internalError"), http.StatusInternalServerError)
 		return nil, false
 	}
 	return a, true
@@ -428,7 +429,7 @@ func (rd *Renderer) ServeWidget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.WidgetBlobID == "" {
-		http.Error(w, messages.Text("runtime.render.not_found"), http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
 		return
 	}
 	// Token-gated like /a/:id, and framed only by the gallery card that owns
@@ -464,7 +465,7 @@ func (rd *Renderer) ServeVersion(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "artifactID")
 	seq, err := strconv.Atoi(chi.URLParam(r, "seq"))
 	if err != nil || seq < 1 {
-		http.Error(w, messages.Text("runtime.render.not_found"), http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
 		return
 	}
 	a, viewer, ok := rd.authorizeScope(w, r, id, rendertoken.VersionScope(id, seq))
@@ -475,16 +476,16 @@ func (rd *Renderer) ServeVersion(w http.ResponseWriter, r *http.Request) {
 	// mints a version token for anyone but the owner, and this keeps that true
 	// if a future call site gets it wrong.
 	if viewer.Anonymous || viewer.ViewerID != viewer.OwnerID {
-		http.Error(w, messages.Text("runtime.render.not_found"), http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
 		return
 	}
 	view, err := rd.cfg.Store.GetVersionView(r.Context(), viewer.OwnerID, a.ID, seq)
 	switch {
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrAlreadyCurrent):
-		http.Error(w, messages.Text("runtime.render.not_found"), http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
 		return
 	case err != nil:
-		http.Error(w, messages.Text("runtime.render.internal_error"), http.StatusInternalServerError)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.internalError"), http.StatusInternalServerError)
 		return
 	}
 	rd.serveDoc(w, r, a, document{blobID: view.BodyBlobID, kind: kindVersion, state: view.State, assets: view.Assets}, viewer, nil)
@@ -561,7 +562,7 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 		var err error
 		protected, err = rd.cfg.ConnectionProtected(r.Context(), viewer.ViewerID, a.ID, doc.publicShare)
 		if err != nil {
-			http.Error(w, messages.Text("runtime.render.connection_sharing_policy_is_unavailable"), http.StatusServiceUnavailable)
+			http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.connectionSharingPolicyIsUnavailable"), http.StatusServiceUnavailable)
 			return
 		}
 	}
@@ -573,25 +574,26 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusForbidden)
-		_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><title>%s</title></head><body><h1>%s</h1><p>%s</p><p><a href="%s/artifacts/%s">%s</a></p></body></html>`,
-			stdhtml.EscapeString(messages.Text("runtime.render.private.title")),
-			stdhtml.EscapeString(messages.Text("runtime.render.private.heading")),
-			stdhtml.EscapeString(messages.Text("runtime.render.private.private_preview")),
+		_, _ = fmt.Fprintf(w, `<!doctype html><html lang="%s"><head><meta charset="utf-8"><title>%s</title></head><body><h1>%s</h1><p>%s</p><p><a href="%s/artifacts/%s">%s</a></p></body></html>`,
+			messages.EnglishUS,
+			stdhtml.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.private.title")),
+			stdhtml.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.private.heading")),
+			stdhtml.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.private.privatePreview")),
 			stdhtml.EscapeString(strings.TrimSuffix(rd.cfg.AppOrigin, "/")), stdhtml.EscapeString(url.PathEscape(a.ID)),
-			stdhtml.EscapeString(messages.Text("runtime.render.private.open")),
+			stdhtml.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.private.open")),
 		)
 		return
 	}
 	rc, err := rd.cfg.Blob.Get(r.Context(), doc.blobID)
 	if err != nil {
-		http.Error(w, messages.Text("runtime.render.artifact_body_not_found"), http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.artifactBodyNotFound"), http.StatusNotFound)
 		return
 	}
 	defer rc.Close()
 
 	bodyBytes, err := io.ReadAll(rc)
 	if err != nil {
-		http.Error(w, messages.Text("runtime.render.failed_to_read_artifact_body"), http.StatusInternalServerError)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.failedToReadArtifactBody"), http.StatusInternalServerError)
 		return
 	}
 
@@ -622,7 +624,7 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	if rd.cfg.NetworkOrigins != nil && !viewer.Anonymous {
 		allowed, err = rd.cfg.NetworkOrigins(r.Context(), viewer.ViewerID, a.ID, allowed)
 		if err != nil {
-			http.Error(w, messages.Text("runtime.render.connection_policy_is_unavailable"), http.StatusServiceUnavailable)
+			http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.connectionPolicyIsUnavailable"), http.StatusServiceUnavailable)
 			return
 		}
 	}
@@ -1143,17 +1145,17 @@ func (rd *Renderer) ServeAsset(w http.ResponseWriter, r *http.Request) {
 
 	asset, err := rd.cfg.Store.GetArtifactAssetUnscoped(r.Context(), artifactID, assetID)
 	if err != nil {
-		http.Error(w, messages.Text("runtime.render.internal_error"), http.StatusInternalServerError)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.internalError"), http.StatusInternalServerError)
 		return
 	}
 	if asset == nil {
-		http.Error(w, messages.Text("runtime.render.not_found"), http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
 		return
 	}
 
 	rc, err := rd.cfg.Blob.Get(r.Context(), asset.BlobID)
 	if err != nil {
-		http.Error(w, messages.Text("runtime.render.not_found"), http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
 		return
 	}
 	defer rc.Close()
@@ -1519,8 +1521,8 @@ const shimTemplate = `<script>
 // top-level (a direct render-origin visit or a share) there is no host frame
 // and no sandbox — the document has a real origin where all of this works
 // natively — so none of it installs.
-var localizedFrameLocalScript = messages.ExpandScript(frameLocalScript)
-var bridgeScript = localizedFrameLocalScript + messages.ExpandScript(capabilityBridgeScript)
+var localizedFrameLocalScript = messages.ExpandScript(messages.EnglishUS, frameLocalScript)
+var bridgeScript = localizedFrameLocalScript + messages.ExpandScript(messages.EnglishUS, capabilityBridgeScript)
 
 // aiBridgeScript is window.exhibit.ai's real bridge (Exh-zue3). It is spliced
 // after the capability bridges only for a framed render with a viewer behind
@@ -1570,7 +1572,7 @@ const aiBridgeSource = `
         if (payload !== undefined) {
           try { msg.payload = JSON.parse(JSON.stringify(payload)); }
           catch (err) {
-            reject(aiError('invalid_request', __EXHIBIT_MESSAGE__("runtime.ai.invalid_request")));
+            reject(aiError('invalid_request', __EXHIBIT_MESSAGE__("runtime.ai.invalidRequest")));
             return;
           }
         }
@@ -1583,7 +1585,7 @@ const aiBridgeSource = `
             var d = e.data;
             if (d.ok) { resolve(d.value); return; }
             var error = d.error || {};
-            reject(aiError(error.code || 'provider_error', error.message || __EXHIBIT_MESSAGE__("runtime.ai.request_failed")));
+            reject(aiError(error.code || 'provider_error', error.message || __EXHIBIT_MESSAGE__("runtime.ai.requestFailed")));
           };
           window.parent.postMessage(msg, API_ORIGIN, [response.port2]);
         };
@@ -1831,7 +1833,7 @@ const frameLocalScript = `
 
 `
 
-var aiBridgeScript = messages.ExpandScript(aiBridgeSource)
+var aiBridgeScript = messages.ExpandScript(messages.EnglishUS, aiBridgeSource)
 
 const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (av-yvtb) ----
     // Some browser capabilities cannot work inside this opaque-origin sandbox no
@@ -2173,7 +2175,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
       if (!wantsAudio && !wantsVideo) {
         // What the native call throws for getUserMedia({}) — the artifact's
         // own bug, not a denial, so it must not read as one.
-        return Promise.reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.media.no_tracks_requested")));
+        return Promise.reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.media.noTracksRequested")));
       }
       return new Promise(function(resolve, reject) {
         var id = 'm' + (++mediaSeq);
@@ -2283,7 +2285,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
       if (typeof success !== 'function') {
         // What the native call throws, so an artifact's own bug does not read
         // as a denial.
-        throw new TypeError(__EXHIBIT_MESSAGE__("runtime.geolocation.invalid_callback").replace("{method}", () => method));
+        throw new TypeError(__EXHIBIT_MESSAGE__("runtime.geolocation.invalidCallback").replace("{method}", () => method));
       }
       var id = ++geoSeq;
       geoPending[id] = { error: error };
@@ -2296,7 +2298,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
           if (!p) return;
           delete geoPending[id];
           if (typeof p.error === 'function') {
-            try { p.error(geoError(__EXHIBIT_MESSAGE__("runtime.geolocation.version_unavailable"))); } catch (err) {}
+            try { p.error(geoError(__EXHIBIT_MESSAGE__("runtime.geolocation.versionUnavailable"))); } catch (err) {}
           }
         }, 0);
         return id;
@@ -2388,7 +2390,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
       var closed = false;
       return {
         write: function(data) {
-          if (closed) return Promise.reject(new DOMException(__EXHIBIT_MESSAGE__("runtime.filesystem.stream_closed"), 'InvalidStateError'));
+          if (closed) return Promise.reject(new DOMException(__EXHIBIT_MESSAGE__("runtime.filesystem.streamClosed"), 'InvalidStateError'));
           // Unwrap the WriteParams form { type: 'write'|'seek'|'truncate', data }.
           // Only those three exact type values are treated as WriteParams — a
           // Blob also has a .type property (its MIME), so a broad typeof check
@@ -2440,7 +2442,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
         entries: function() { return dirIterator(node, 'entries'); },
         // Read-only polyfill: the sandbox can't persist writes to disk handles.
         removeEntry: function() {
-          return Promise.reject(new DOMException(__EXHIBIT_MESSAGE__("runtime.filesystem.directory_readonly"), 'NotSupportedError'));
+          return Promise.reject(new DOMException(__EXHIBIT_MESSAGE__("runtime.filesystem.directoryReadonly"), 'NotSupportedError'));
         },
         [Symbol.asyncIterator]: function() { return dirIterator(node, 'entries'); }
       };

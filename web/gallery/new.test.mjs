@@ -24,7 +24,7 @@ const TITLE = "Session timer";
 // it also wires) is a stand-in with the same listener surface.
 function element(id, tag = "div") {
   return {
-    id, tagName: tag.toUpperCase(), type: tag === "button" ? "submit" : undefined,
+    id, nodeType: 1, tagName: tag.toUpperCase(), type: tag === "button" ? "submit" : undefined,
     value: "", textContent: "", hidden: false, disabled: false, readOnly: false,
     attributes: {}, children: [], focused: false, listeners: {},
     classList: { set: new Set(), add(...names) { names.forEach(name => this.set.add(name)); }, remove(...names) { names.forEach(name => this.set.delete(name)); }, toggle(name, on) { if (on) this.set.add(name); else this.set.delete(name); }, contains(name) { return this.set.has(name); } },
@@ -32,6 +32,12 @@ function element(id, tag = "div") {
     setAttribute(name, value) { this.attributes[name] = String(value); },
     getAttribute(name) { return this.attributes[name] ?? null; },
     appendChild(child) { this.children.push(child); return child; },
+    // A message with a link in it arrives as one fragment; its text is the
+    // whole sentence, as a browser would report it.
+    replaceChildren(...nodes) {
+      this.children = nodes.flatMap(node => node.nodeType === 11 ? node.children : [node]);
+      this.textContent = this.children.map(child => child.textContent).join("");
+    },
     addEventListener(type, handler) { (this.listeners[type] ||= []).push(handler); },
     async dispatchEvent(event) {
       event.preventDefault ??= () => { event.defaultPrevented = true; };
@@ -116,9 +122,10 @@ test("a brief the browser would not store stays selectable instead of disabled",
   assert.equal(page.title.readOnly, true);
   assert.equal(page.submit.disabled, true, "no second create");
 
-  assert.match(page.status.textContent, /Copy your description/);
-  assert.equal(page.status.children.at(-1).textContent, "Open in Modify");
-  assert.equal(page.status.children.at(-1).href, "/artifacts/new-build?modify=1");
+  assert.match(page.status.textContent, /Copy your description, then open it in Modify\.$/);
+  const link = page.status.children.find((child) => child.href);
+  assert.equal(link.textContent, "open it in Modify");
+  assert.equal(link.href, "/artifacts/new-build?modify=1");
 });
 
 test("a browser that keeps the brief hands it over instead of recovering", async () => {

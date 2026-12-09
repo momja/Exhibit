@@ -2,7 +2,7 @@ import { modalFor } from './modal.js';
 import { apiFetch, apiStateFetch } from './api-module.js';
 import { networkPrompt } from './network-prompt.js';
 import { connectInferenceHost } from './inference-host.js';
-import { msg } from './messages.js';
+import { formatList, msg, msgFragment } from './messages.js';
 /* Artifact detail (viewer) page script. Served from the app origin at
  * /assets/gallery/detail.js. The page's inline bootstrap <script> defines the
  * per-request globals this file reads (and reassigns) before it loads:
@@ -325,41 +325,41 @@ document.addEventListener('exhibit:modify-preview-request', function (event) {
 // the first occurrence, and we only reveal the banner once.
 //
 // CAPABILITY_COPY maps a capability slug (set by the shim) to its support text:
-// the sentence shown in <details> and the label for the optional resource string
-// the shim attaches (e.g. a worker's script URL). Unknown slugs fall back to a
+// the sentence shown in <details> and the message naming the optional resource
+// string the shim attaches (e.g. a worker's script URL). Unknown slugs fall back to a
 // generic description so an added detection is never left with empty details.
 const CAPABILITY_COPY = {
   camera: {
     detail: msg('detail.capability.cameraDetail'),
-    resourceLabel: msg('detail.capability.device')
+    resourceKey: 'detail.capability.deviceResource'
   },
   microphone: {
     detail: msg('detail.capability.microphoneDetail'),
-    resourceLabel: msg('detail.capability.device')
+    resourceKey: 'detail.capability.deviceResource'
   },
   'camera-microphone': {
     detail: msg('detail.capability.cameraMicrophoneDetail'),
-    resourceLabel: msg('detail.capability.device')
+    resourceKey: 'detail.capability.deviceResource'
   },
   geolocation: {
     detail: msg('detail.capability.geolocationDetail'),
-    resourceLabel: msg('detail.capability.request')
+    resourceKey: 'detail.capability.requestResource'
   },
   'redirected-origin': {
     headline: msg('detail.capability.redirectedHeadline'),
     hideDirectOpen: true,
     detail: msg('detail.capability.redirectedDetail'),
     recipientDetail: msg('detail.capability.redirectedRecipientDetail'),
-    resourceLabel: msg('detail.capability.blockedRequest')
+    resourceKey: 'detail.capability.blockedRequestResource'
   },
   'module-worker': {
     detail: msg('detail.capability.moduleWorkerDetail'),
-    resourceLabel: msg('detail.capability.workerScript')
+    resourceKey: 'detail.capability.workerScriptResource'
   }
 };
 const CAPABILITY_COPY_FALLBACK = {
   detail: msg('detail.capability.fallbackDetail'),
-  resourceLabel: msg('detail.capability.resource')
+  resourceKey: 'detail.capability.otherResource'
 };
 window.addEventListener('message', function(e) {
   const d = e.data;
@@ -390,10 +390,9 @@ window.addEventListener('message', function(e) {
     if (d.resource) {
       const label = document.createElement('div');
       label.className = 'banner-detail-url';
-      label.textContent = msg('detail.capability.resourceLabel', { label: copy.resourceLabel });
       const code = document.createElement('code');
       code.textContent = d.resource;
-      label.appendChild(code);
+      label.append(msgFragment(copy.resourceKey, { resource: code }));
       detail.appendChild(label);
     }
   }
@@ -543,7 +542,8 @@ window.addEventListener('message', function(e) {
   denyPendingClip();
   if (clipDialog.open) clipModal.close();
   pendingClip = req;
-  document.getElementById('clip-direction').textContent = op === 'read' ? msg('detail.clipboard.read') : msg('detail.clipboard.writeTo');
+  // The page renders each wording whole; the request picks which one shows.
+  for (const sentence of clipDialog.querySelectorAll('[data-clipboard-op]')) sentence.hidden = sentence.dataset.clipboardOp !== op;
   document.getElementById('clip-allow').disabled = false;
   clipDialog.querySelector('[data-permission-status]').textContent = '';
   clipModal.show(frame);
@@ -752,9 +752,11 @@ document.addEventListener('exhibit:preview-reloaded', () => {
 // Prose for the devices a request named, for the prompt. The prompt's sentence
 // comes from the server template; this names the devices in the same words its
 // own default does.
-function mediaDeviceLabel(req) {
-  if (req.video && req.audio) return msg('detail.media.yourCameraAndMicrophone');
-  return msg(req.video ? 'detail.media.yourCamera' : 'detail.media.yourMicrophone');
+// mediaDevices names the devices a request wants as the page's
+// data-media-devices values, so the dialog shows the one whole sentence for it.
+function mediaDevices(req) {
+  if (req.video && req.audio) return 'camera microphone';
+  return req.video ? 'camera' : 'microphone';
 }
 
 window.addEventListener('message', function(e) {
@@ -798,7 +800,8 @@ window.addEventListener('message', function(e) {
   // the failure mode this gate exists to remove.
   if (pendingMedia) replyMedia(pendingMedia, false, msg("detail.media.denied"), 'NotAllowedError');
   pendingMedia = req;
-  document.getElementById('media-devices').textContent = mediaDeviceLabel(req);
+  const devices = mediaDevices(req);
+  for (const sentence of mediaDialog.querySelectorAll('[data-media-devices]')) sentence.hidden = sentence.dataset.mediaDevices !== devices;
   document.getElementById('media-icon').className = req.video ? 'ph ph-camera' : 'ph ph-microphone';
   mediaDialog.querySelector('[data-permission-status]').textContent = '';
   mediaModal.show(frame);
@@ -976,7 +979,7 @@ function explainBlockedOrigin(origin) {
   if (headline) {
     headline.textContent = blockedOrigins.length === 1
       ? msg('detail.blockedOrigin.single', { origin })
-      : msg('detail.blockedOrigin.plural', { count: blockedOrigins.length });
+      : msg('detail.blockedOrigin.several', { count: blockedOrigins.length });
   }
   const list = document.getElementById('origin-blocked-list');
   if (list) {
@@ -1054,7 +1057,7 @@ async function refetchSource() {
     }
     // Something here needs reading, so the page stays until the user is done
     // with it rather than reloading out from under them.
-    st.textContent = msg('detail.refetch.updated', { note });
+    st.textContent = note + ' ';
     const reload = document.createElement('button');
     reload.type = 'button';
     reload.textContent = msg('detail.refetch.reload');
@@ -1068,18 +1071,17 @@ async function refetchSource() {
 // refetchNote names what a refetch left for the user to act on: new origins
 // nobody has allowed or refused yet (the response reports them and never
 // approves them, av-b17a), and assets that could not be saved into the file.
-// Empty when there is nothing to say.
+// Empty when there is nothing to say. Each combination is its own whole
+// message, so no sentence is assembled from pieces.
 function refetchNote(data) {
   const unapproved = data.footprint_changed ? (data.undecided_origins || []) : [];
   const failures = (data.snapshot && data.snapshot.failures) || [];
-  const parts = [];
-  if (unapproved.length > 0) {
-    parts.push(msg('detail.refetch.noteOrigins', { origins: unapproved.join(', ') }));
-  }
-  if (failures.length > 0) {
-    parts.push(msg(failures.length === 1 ? 'detail.refetch.noteAssetOne' : 'detail.refetch.noteAssetMany', { count: failures.length }));
-  }
-  return parts.join(' ');
+  const origins = formatList(unapproved);
+  const count = failures.length;
+  if (unapproved.length > 0 && count > 0) return msg('detail.refetch.updatedOriginsAssets', { origins, count });
+  if (unapproved.length > 0) return msg('detail.refetch.updatedOrigins', { origins });
+  if (count > 0) return msg('detail.refetch.updatedAssets', { count });
+  return '';
 }
 
 // Existing server-rendered toolbar action.

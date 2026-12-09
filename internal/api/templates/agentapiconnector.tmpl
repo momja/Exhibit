@@ -2,23 +2,23 @@
   <h3 class="question-heading">{{msg "templates.agentAPIConnector.heading"}}</h3>
   <p>{{msg "templates.agentAPIConnector.intro"}}</p>
   <div class="connector-destination">
-    <span>{{msg "templates.agentAPIConnector.key_sent_to"}}</span>
+    <span>{{msg "templates.agentAPIConnector.keySentTo"}}</span>
     <strong>{{.Proposal.Spec.Origin}}</strong>
-    <span>{{if eq .Proposal.Spec.Auth "bearer"}}{{msg "templates.agentAPIConnector.bearer"}}{{else}}{{msg "templates.agentAPIConnector.api_key_in" .Proposal.Spec.Header}}{{end}}</span>
+    <span>{{if eq .Proposal.Spec.Auth "bearer"}}{{msg "templates.agentAPIConnector.bearer"}}{{else}}{{msg "templates.agentAPIConnector.apiKeyIn" "header" .Proposal.Spec.Header}}{{end}}</span>
   </div>
-  <details class="connector-reason"><summary>{{msg "templates.agentAPIConnector.agent_proposal" .Proposal.Spec.Name}}</summary><p>{{.Proposal.Spec.Reason}}</p></details>
+  <details class="connector-reason"><summary>{{msg "templates.agentAPIConnector.agentProposal" "name" .Proposal.Spec.Name}}</summary><p>{{.Proposal.Spec.Reason}}</p></details>
   {{if and .Pending (eq .Proposal.State "pending")}}
-  <p class="connector-trust-warning">{{msg "templates.agentAPIConnector.trust_warning"}}</p>
+  <p class="connector-trust-warning">{{msg "templates.agentAPIConnector.trustWarning"}}</p>
   <form data-controller="agent-api-connector" data-action="submit->agent-api-connector#approve" autocomplete="off">
-    <label class="connector-key">{{msg "templates.agentAPIConnector.key_label"}}
+    <label class="connector-key">{{msg "templates.agentAPIConnector.keyLabel"}}
       <input type="password" data-agent-api-connector-target="key" required maxlength="16384" autocomplete="off" data-1p-ignore data-lpignore="true" spellcheck="false" autocapitalize="none" aria-describedby="connector-key-note-{{.ID}}">
     </label>
-    <p id="connector-key-note-{{.ID}}">{{msg "templates.agentAPIConnector.key_note"}}</p>
+    <p id="connector-key-note-{{.ID}}">{{msg "templates.agentAPIConnector.keyNote"}}</p>
     <label class="connector-trust">
       <input type="checkbox" data-agent-api-connector-target="trust" data-origin="{{.Proposal.Spec.Origin}}" required>
-      <span>{{msg "templates.agentAPIConnector.trust_prefix"}} <strong>{{.Proposal.Spec.Origin}}</strong> {{msg "templates.agentAPIConnector.trust_suffix"}}</span>
+      <span>{{msgHTML "templates.agentAPIConnector.trust" "origin" (tag "strong" .Proposal.Spec.Origin)}}</span>
     </label>
-    <p>{{msg "templates.agentAPIConnector.creates_prefix"}} <a href="/connections?artifact={{.Proposal.ArtifactID}}">{{msg "templates.common.connections"}}</a>{{msg "templates.agentAPIConnector.creates_suffix"}}</p>
+    <p>{{msgHTML "templates.agentAPIConnector.creates" "connections" (tag "a" (msg "templates.common.connections") "href" (printf "/connections?artifact=%s" (urlquery .Proposal.ArtifactID)))}}</p>
     <div class="question-actions">
       <button type="submit" class="btn">{{msg "templates.agentAPIConnector.approve"}}</button>
       <button type="button" class="btn btn-sec" data-action="agent-api-connector#deny">{{msg "templates.agentAPIConnector.decline"}}</button>
@@ -26,7 +26,7 @@
     <p class="interaction-status" role="status" aria-live="polite"></p>
   </form>
   {{else}}
-  <p class="{{if .Pending}}connector-outcome{{else}}interaction-status{{end}}" role="status">{{if eq .Proposal.State "approved"}}{{msg "templates.agentAPIConnector.approved_ready"}} <a href="/connections?artifact={{.Proposal.ArtifactID}}">{{msg "templates.agentAPIConnector.approved_link"}}</a>.{{else if eq .Proposal.State "disconnected"}}{{msg "templates.agentAPIConnector.disconnected"}} <a href="/connections?artifact={{.Proposal.ArtifactID}}">{{msg "templates.agentAPIConnector.disconnected_link"}}</a>.{{else if eq .Proposal.State "denied"}}{{msg "templates.agentAPIConnector.denied"}}{{else}}{{msg "templates.agentAPIConnector.ended"}}{{end}}</p>
-  {{if .Pending}}<form data-controller="agent-api-connector" data-action="submit->agent-api-connector#resume"><p>{{if .DeliveryPending}}{{msg "templates.agentAPIConnector.decision_saved"}}{{else}}{{msg "templates.agentAPIConnector.decision_exists"}}{{end}} {{msg "templates.agentAPIConnector.send_outcome"}}</p><button type="submit" class="btn">{{msg "templates.common.continue"}}</button><p class="interaction-status" role="status" aria-live="polite"></p></form>{{end}}
+  <p class="{{if .Pending}}connector-outcome{{else}}interaction-status{{end}}" role="status">{{if eq .Proposal.State "approved"}}{{msgHTML "templates.agentAPIConnector.readyReview" "link" (tag "a" (msg "templates.agentAPIConnector.approvedLink") "href" (printf "/connections?artifact=%s" (urlquery .Proposal.ArtifactID)))}}{{else if eq .Proposal.State "disconnected"}}{{msgHTML "templates.agentAPIConnector.removedReview" "link" (tag "a" (msg "templates.agentAPIConnector.disconnectedLink") "href" (printf "/connections?artifact=%s" (urlquery .Proposal.ArtifactID)))}}{{else if eq .Proposal.State "denied"}}{{msg "templates.agentAPIConnector.denied"}}{{else}}{{msg "templates.agentAPIConnector.ended"}}{{end}}</p>
+  {{if .Pending}}<form data-controller="agent-api-connector" data-action="submit->agent-api-connector#resume"><p>{{if .DeliveryPending}}{{msg "templates.agentAPIConnector.decisionSavedContinue"}}{{else}}{{msg "templates.agentAPIConnector.decisionExistsContinue"}}{{end}}</p><button type="submit" class="btn">{{msg "templates.common.continue"}}</button><p class="interaction-status" role="status" aria-live="polite"></p></form>{{end}}
   {{end}}
 {{end}}

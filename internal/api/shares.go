@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+
 	"github.com/momja/Exhibit/internal/auth"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
@@ -110,7 +111,7 @@ const maxBulkRecipients = 100
 
 func (ro *Router) createShare(w http.ResponseWriter, r *http.Request) {
 	if principalFromCtx(r.Context()).ReadOnly {
-		writeError(w, http.StatusForbidden, messages.Text("server.api.status.readOnlyVisitorMayNotMutate"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.status.readOnlyVisitorMayNotMutate"))
 		return
 	}
 	var req createShareRequest
@@ -118,7 +119,7 @@ func (ro *Router) createShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.ArtifactID == "" {
-		http.Error(w, messages.Text("server.api.shares.artifactIdRequired"), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.shares.artifactIdRequired"), http.StatusBadRequest)
 		return
 	}
 	// Any mention of either key is an error, whatever its value — one rule with
@@ -126,11 +127,11 @@ func (ro *Router) createShare(w http.ResponseWriter, r *http.Request) {
 	// deleted through its applicable revoke route; the second, that a share
 	// with no recipient is already the public one.
 	if req.ExpiresAt != nil {
-		http.Error(w, messages.Text("server.api.shares.expiresNoLongerSupportedSharesLive"), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.shares.expiresNoLongerSupportedSharesLive"), http.StatusBadRequest)
 		return
 	}
 	if req.Public != nil {
-		http.Error(w, messages.Text("server.api.shares.publicNoLongerSupportedShareNo"), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.shares.publicNoLongerSupportedShareNo"), http.StatusBadRequest)
 		return
 	}
 
@@ -146,7 +147,7 @@ func (ro *Router) createShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		http.Error(w, messages.Text("server.api.status.artifactNotFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"), http.StatusNotFound)
 		return
 	}
 
@@ -157,7 +158,7 @@ func (ro *Router) createShare(w http.ResponseWriter, r *http.Request) {
 	// above this line (the tombstones, the ownership check) is identical.
 	if len(req.Recipients) > 0 {
 		if req.Replace {
-			writeError(w, http.StatusBadRequest, messages.Text("server.api.shares.replaceAppliesArtifactSPublicLink"))
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.shares.replaceAppliesArtifactSPublicLink"))
 			return
 		}
 		ro.grantShares(w, r, ownerID, req.ArtifactID, req.Recipients)
@@ -172,7 +173,7 @@ func (ro *Router) createShare(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		if errors.Is(err, store.ErrDuplicateShare) {
-			writeError(w, http.StatusConflict, messages.Text("server.api.shares.artifactAlreadyHasPublicLink"))
+			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.shares.artifactAlreadyHasPublicLink"))
 			return
 		}
 		writeArtifactError(w, r, "create share link", err)
@@ -221,7 +222,7 @@ func (ro *Router) grantShares(w http.ResponseWriter, r *http.Request, ownerID in
 		}
 	}
 	if len(handles) > maxBulkRecipients {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.shares.tooManyRecipientsOneRequest"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.shares.tooManyRecipientsOneRequest"))
 		return
 	}
 
@@ -412,7 +413,7 @@ func shareRecipientLabel(u *store.User) string {
 
 func (ro *Router) deleteShare(w http.ResponseWriter, r *http.Request) {
 	if principalFromCtx(r.Context()).ReadOnly {
-		writeError(w, http.StatusForbidden, messages.Text("server.api.status.readOnlyVisitorMayNotMutate"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.status.readOnlyVisitorMayNotMutate"))
 		return
 	}
 	id := chi.URLParam(r, "shareID")
@@ -424,7 +425,7 @@ func (ro *Router) deleteShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sh == nil {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 
@@ -441,17 +442,17 @@ func (ro *Router) deleteShare(w http.ResponseWriter, r *http.Request) {
 // The store keeps the owner predicate in the DELETE itself.
 func (ro *Router) deleteGrant(w http.ResponseWriter, r *http.Request) {
 	if principalFromCtx(r.Context()).ReadOnly {
-		writeError(w, http.StatusForbidden, messages.Text("server.api.status.readOnlyVisitorMayNotMutate"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.status.readOnlyVisitorMayNotMutate"))
 		return
 	}
 	recipients := r.URL.Query()["recipient"]
 	if len(recipients) != 1 {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.shares.oneRecipientRequired"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.shares.oneRecipientRequired"))
 		return
 	}
 	recipientID, err := strconv.ParseInt(recipients[0], 10, 64)
 	if err != nil || recipientID <= 0 {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.shares.recipientPositiveUserId"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.shares.recipientPositiveUserId"))
 		return
 	}
 	if err := ro.cfg.Store.DeleteGrant(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID"), recipientID); err != nil {

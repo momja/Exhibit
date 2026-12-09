@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -190,30 +191,23 @@ func (e *CapRefusal) Error() string { return e.Message() }
 // error body) and the stopped-run notice (a chat line) so the two cannot
 // tell a user different stories.
 func (e *CapRefusal) Message() string {
-	limit, used := formatCents(e.LimitMicros), formatCents(e.UsedMicros)
+	loc := messages.EnglishUS
+	limit, used := messages.Dollars(loc, e.LimitMicros), messages.Dollars(loc, e.UsedMicros)
+	reset := messages.Date(loc, e.ResetAt.UTC(), messages.DateTimeUTC)
 	switch e.Which {
 	case "owner":
-		return fmt.Sprintf("Agent budget reached: %s of your %s monthly agent budget is used. "+
-			"It resets on %s. Your message was not sent.", used, limit, formatReset(e.ResetAt))
+		return messages.Text(loc, "server.agent.cap.owner", "used", used, "limit", limit, "reset", reset)
 	case "instance":
-		return fmt.Sprintf("The instance's monthly agent budget is exhausted (%s of %s used); "+
-			"agent runs stop until it resets on %s.", used, limit, formatReset(e.ResetAt))
+		return messages.Text(loc, "server.agent.cap.instance", "used", used, "limit", limit, "reset", reset)
 	case "session":
-		return fmt.Sprintf("This conversation reached its spend ceiling (%s of %s). "+
-			"Start a new conversation to keep going.", used, limit)
+		return messages.Text(loc, "server.agent.cap.session", "used", used, "limit", limit)
 	case "turn":
-		return fmt.Sprintf("A single agent turn ran past the %d-second wall-clock ceiling and was stopped. "+
-			"Try a smaller request.", e.Seconds)
+		return messages.Text(loc, "server.agent.cap.turn", "count", e.Seconds)
 	default:
 		// "unresolved": the check itself failed, which is not evidence about
 		// any budget — say so rather than claiming a limit was reached.
-		return "The agent spend limit could not be checked, so the request was refused. Try again later."
+		return messages.Text(loc, "server.agent.cap.unresolved")
 	}
-}
-
-func formatCents(micros int64) string {
-	cents := (micros + 5_000) / 10_000
-	return fmt.Sprintf("$%d.%02d", cents/100, cents%100)
 }
 
 func formatReset(t time.Time) string {

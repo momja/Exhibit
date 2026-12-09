@@ -21,7 +21,7 @@ func contentPrecondition(w http.ResponseWriter, r *http.Request, fields map[stri
 	}
 	token, ok := value.(string)
 	if !ok || token == "" {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.contentRevision.nameNonEmptyString", name))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.contentRevision.nameNonEmptyString", "name", name))
 		return nil, false
 	}
 	// No-op detection and targeted edits use this handler's snapshot. A
@@ -40,7 +40,7 @@ func contentPrecondition(w http.ResponseWriter, r *http.Request, fields map[stri
 
 func writePreconditionRequired(w http.ResponseWriter, resource string) {
 	writeJSON(w, http.StatusPreconditionRequired, map[string]string{
-		"error": messages.Text("server.api.contentRevision.readAndRetry", resource, resource),
+		"error": messages.Text(messages.EnglishUS, "server.api.contentRevision.readAndRetry", "resource", resource),
 		"code":  "precondition_required", "resource": resource,
 	})
 }

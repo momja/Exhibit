@@ -12,7 +12,7 @@
      template values, where html/template's contextual escaping keeps them
      text. */}}
 {{define "admin"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -31,8 +31,8 @@
 <main class="settings">
 <div class="lede">
   <h2 class="font-headline">{{msg "templates.admin.heading"}}</h2>
-  {{if .Clerk}}<p>{{msg "templates.admin.clerk_intro"}}</p>{{else}}
-  <p>{{msg "templates.admin.local_intro"}}</p>{{end}}
+  {{if .Clerk}}<p>{{msg "templates.admin.clerkIntro"}}</p>{{else}}
+  <p>{{msg "templates.admin.localIntro"}}</p>{{end}}
 </div>
 
 <div class="card">
@@ -41,7 +41,7 @@
   {{/* Named, because settings.js hangs one delegated listener on it and there
        is now more than one .settings-table on this page. */}}
   <table class="settings-table" id="accounts">
-    <thead><tr><th>{{msg "templates.admin.account"}}</th><th>{{msg "templates.admin.sign_in"}}</th><th>{{msg "templates.admin.role"}}</th><th>{{msg "templates.admin.status"}}</th><th>{{msg "templates.admin.entitlement"}}</th><th class="settings-actions-col">{{msg "templates.admin.actions"}}</th></tr></thead>
+    <thead><tr><th>{{msg "templates.admin.account"}}</th><th>{{msg "templates.admin.signIn"}}</th><th>{{msg "templates.admin.role"}}</th><th>{{msg "templates.admin.status"}}</th><th>{{msg "templates.admin.entitlement"}}</th><th class="settings-actions-col">{{msg "templates.admin.actions"}}</th></tr></thead>
     <tbody>
     {{range .Users}}
     <tr data-user-id="{{.ID}}"{{if .Disabled}} class="is-disabled"{{end}}>
@@ -52,7 +52,7 @@
       {{/* An identity the provider issued has no password here to reset, so
            the row says which kind it is rather than offering a control that
            could not work. */}}
-      <td>{{if eq .Kind "unavailable"}}{{msg "templates.admin.unavailable"}}{{else if eq .Kind "local"}}<i class="ph ph-key" aria-hidden="true"></i> {{msg "templates.admin.password"}}{{else}}<i class="ph ph-shield-check" aria-hidden="true"></i> {{msg "templates.admin.identity_provider"}}{{end}}</td>
+      <td>{{if eq .Kind "unavailable"}}{{msg "templates.admin.unavailable"}}{{else if eq .Kind "local"}}<i class="ph ph-key" aria-hidden="true"></i> {{msg "templates.admin.password"}}{{else}}<i class="ph ph-shield-check" aria-hidden="true"></i> {{msg "templates.admin.identityProvider"}}{{end}}</td>
       <td>{{if .IsAdmin}}<span class="badge badge-admin">{{msg "templates.admin.admin"}}</span>{{else}}{{msg "templates.admin.member"}}{{end}}</td>
       <td>{{if .Disabled}}<span class="badge badge-off">{{msg "templates.admin.disabled"}}</span>{{else}}{{msg "templates.admin.active"}}{{end}}</td>
       {{/* What this account is allowed (av-2p8z). The plan label is shown when
@@ -62,12 +62,12 @@
            came from the row. */}}
       <td class="settings-entitlement">
         {{if .Entitlement.Plan}}<span class="badge">{{.Entitlement.Plan}}</span> {{end}}<span class="settings-limit">{{.StorageLimit}}</span>
-        {{if .Custom}}<span class="badge badge-custom" title="{{msg "templates.admin.custom_title"}}">{{msg "templates.admin.custom"}}</span>{{end}}
+        {{if .Custom}}<span class="badge badge-custom" title="{{msg "templates.admin.customTitle"}}">{{msg "templates.admin.custom"}}</span>{{end}}
         {{if .Entitlement.Ref}}<div class="muted text-sm settings-ref">{{.Entitlement.Ref}}</div>{{end}}
       </td>
       <td class="settings-actions">
-        {{if and (not $.Clerk) (eq .Kind "local")}}<button type="button" class="btn btn-sec btn-sm" data-action="password" data-user-id="{{.ID}}" data-user-name="{{.Name}}"><i class="ph ph-key"></i> {{msg "templates.admin.reset_password"}}</button>{{end}}
-        {{if or (ne .Kind "unavailable") .IsAdmin}}<button type="button" class="btn btn-sec btn-sm" data-action="role" data-user-id="{{.ID}}" data-user-name="{{.Name}}" data-admin="{{.IsAdmin}}">{{if .IsAdmin}}<i class="ph ph-arrow-down"></i> {{msg "templates.admin.demote"}}{{else}}<i class="ph ph-arrow-up"></i> {{msg "templates.admin.make_admin"}}{{end}}</button>{{end}}
+        {{if and (not $.Clerk) (eq .Kind "local")}}<button type="button" class="btn btn-sec btn-sm" data-action="password" data-user-id="{{.ID}}" data-user-name="{{.Name}}"><i class="ph ph-key"></i> {{msg "templates.admin.resetPassword"}}</button>{{end}}
+        {{if or (ne .Kind "unavailable") .IsAdmin}}<button type="button" class="btn btn-sec btn-sm" data-action="role" data-user-id="{{.ID}}" data-user-name="{{.Name}}" data-admin="{{.IsAdmin}}">{{if .IsAdmin}}<i class="ph ph-arrow-down"></i> {{msg "templates.admin.demote"}}{{else}}<i class="ph ph-arrow-up"></i> {{msg "templates.admin.makeAdmin"}}{{end}}</button>{{end}}
         <button type="button" class="btn btn-sec btn-sm" data-action="entitlement" data-user-id="{{.ID}}" data-user-name="{{.Name}}" data-plan="{{.Entitlement.Plan}}" data-ref="{{.Entitlement.Ref}}"{{with .Entitlement.StorageLimitBytes}} data-storage-limit="{{.}}"{{end}}><i class="ph ph-sliders"></i> {{msg "templates.admin.entitlement"}}</button>
         {{if .Disabled}}<button type="button" class="btn btn-sec btn-sm" data-action="enable" data-user-id="{{.ID}}" data-user-name="{{.Name}}"><i class="ph ph-check"></i> {{msg "templates.admin.enable"}}</button>{{else}}<button type="button" class="btn btn-danger btn-sm" data-action="disable" data-user-id="{{.ID}}" data-user-name="{{.Name}}"><i class="ph ph-prohibit"></i> {{msg "templates.admin.disable"}}</button>{{end}}
       </td>
@@ -79,7 +79,7 @@
   {{/* Disabling is the destructive-looking control that is not destructive,
        so the page says what it actually does — otherwise "disable" reads as
        "prevent the next login" and the immediate sign-out is a surprise. */}}
-  <p class="muted text-sm settings-note">{{msg "templates.admin.disable_note"}}</p>
+  <p class="muted text-sm settings-note">{{msg "templates.admin.disableNote"}}</p>
 </div>
 
 {{/* Entitlements (av-2p8z). Two things belong on this page and nowhere else.
@@ -96,15 +96,15 @@
 <div class="card">
   <h3 id="entitlement-title" class="settings-h3">{{msg "templates.admin.entitlements"}}</h3>
   {{if .Entitlements.Enforced}}
-  <p class="muted text-sm">{{msg "templates.admin.enforced_prefix"}} <strong>{{.DefaultStorageLimit}}</strong>{{if .Entitlements.DefaultPlan}}{{msg "templates.admin.enforced_plan_prefix"}} <strong>{{.Entitlements.DefaultPlan}}</strong>{{end}}{{msg "templates.admin.enforced_suffix"}}</p>
+  <p class="muted text-sm">{{if .Entitlements.DefaultPlan}}{{msgHTML "templates.admin.enforcedWithPlan" "limit" (tag "strong" .DefaultStorageLimit) "plan" (tag "strong" .Entitlements.DefaultPlan)}}{{else}}{{msgHTML "templates.admin.enforced" "limit" (tag "strong" .DefaultStorageLimit)}}{{end}}</p>
   {{else}}
   {{/* Said plainly rather than by hiding the controls. An entitlement set now
        is real data that takes effect the moment limits are switched on, and
        an admin who set one and saw nothing happen deserves the reason. */}}
-  <p class="muted text-sm">{{msg "templates.admin.off_prefix"}} (<code>ENTITLEMENTS_ENABLED</code>){{msg "templates.admin.off_suffix"}}</p>
+  <p class="muted text-sm">{{msgHTML "templates.admin.off" "setting" (tag "code" "ENTITLEMENTS_ENABLED")}}</p>
   {{end}}
 
-  <h4 class="settings-h4">{{msg "templates.admin.custom_heading"}}</h4>
+  <h4 class="settings-h4">{{msg "templates.admin.customHeading"}}</h4>
   {{if .Custom}}
   <div class="settings-table-wrap">
   <table class="settings-table">
@@ -119,31 +119,31 @@
            A blank cell here would leave an admin unable to tell whose ceiling
            is raised, so the account id stands in: it is also the id they
            would PATCH. */}}
-      <td>{{if .Name}}<span class="settings-name">{{.Name}}</span>{{else}}<span class="muted">{{msg "templates.admin.account_id" .ID}}</span>{{end}}</td>
+      <td>{{if .Name}}<span class="settings-name">{{.Name}}</span>{{else}}<span class="muted">{{msg "templates.admin.accountId" "id" .ID}}</span>{{end}}</td>
       <td>{{if .Entitlement.Plan}}{{.Entitlement.Plan}}{{else}}<span class="muted">—</span>{{end}}</td>
-      <td>{{if .Entitlement.StorageLimitBytes}}{{.StorageLimit}}{{else}}<span class="muted">{{msg "templates.admin.instance_default"}}</span>{{end}}</td>
+      <td>{{if .Entitlement.StorageLimitBytes}}{{.StorageLimit}}{{else}}<span class="muted">{{msg "templates.admin.instanceDefault"}}</span>{{end}}</td>
       <td>{{if .Entitlement.Ref}}<code>{{.Entitlement.Ref}}</code>{{else}}<span class="muted">—</span>{{end}}</td>
     </tr>
     {{end}}
     </tbody>
   </table>
   </div>
-  <p class="muted text-sm settings-note">{{msg "templates.admin.outside_note"}}</p>
+  <p class="muted text-sm settings-note">{{msg "templates.admin.outsideNote"}}</p>
   {{else}}
-  <p class="muted text-sm">{{msg "templates.admin.every_default"}}</p>
+  <p class="muted text-sm">{{msg "templates.admin.everyDefault"}}</p>
   {{end}}
 </div>
 
 {{if not .Clerk}}<div class="card">
-  <h3 class="settings-h3">{{msg "templates.admin.add_account"}}</h3>
+  <h3 class="settings-h3">{{msg "templates.admin.addAccount"}}</h3>
   <div class="settings-form">
-    <label class="settings-label" for="new-username">{{msg "templates.admin.login_name"}}</label>
-    <input class="field" type="text" id="new-username" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{msg "templates.admin.login_placeholder"}}">
+    <label class="settings-label" for="new-username">{{msg "templates.admin.loginName"}}</label>
+    <input class="field" type="text" id="new-username" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{msg "templates.admin.loginPlaceholder"}}">
     <label class="settings-label" for="new-password">{{msg "templates.admin.password"}}</label>
-    <input class="field" type="password" id="new-password" autocomplete="new-password" placeholder="{{msg "templates.admin.new_password_placeholder"}}">
-    <label class="settings-check"><input type="checkbox" id="new-is-admin"> <span>{{msg "templates.admin.make_admin_check"}}</span></label>
+    <input class="field" type="password" id="new-password" autocomplete="new-password" placeholder="{{msg "templates.admin.newPasswordPlaceholder"}}">
+    <label class="settings-check"><input type="checkbox" id="new-is-admin"> <span>{{msg "templates.admin.makeAdminCheck"}}</span></label>
     <div class="settings-foot">
-      <span class="muted text-sm">{{msg "templates.admin.create_help"}}</span>
+      <span class="muted text-sm">{{msg "templates.admin.createHelp"}}</span>
       <span class="spacer"></span>
       <button class="btn" type="button" id="create-user"><i class="ph ph-user-plus"></i> {{msg "templates.admin.create"}}</button>
     </div>
@@ -161,10 +161,10 @@
   data-controller="modal">
   <form>
   <fieldset class="modal-fields">
-    <h2 id="entitlement-dialog-title">{{msg "templates.admin.entitlement_for"}} <span id="entitlement-who"></span></h2>
+    <h2 id="entitlement-dialog-title">{{msgHTML "templates.admin.entitlementFor" "name" (tag "span" "" "id" "entitlement-who")}}</h2>
     <label for="entitlement-plan">{{msg "templates.admin.plan"}}</label>
-    <input type="text" id="entitlement-plan" autofocus autocomplete="off" spellcheck="false" placeholder="{{msg "templates.admin.plan_placeholder"}}">
-    <label for="entitlement-storage">{{msg "templates.admin.storage_label"}}</label>
+    <input type="text" id="entitlement-plan" autofocus autocomplete="off" spellcheck="false" placeholder="{{msg "templates.admin.planPlaceholder"}}">
+    <label for="entitlement-storage">{{msg "templates.admin.storageLabel"}}</label>
     {{/* type="text", deliberately, with inputmode for the numeric keypad on a
          phone. An <input type="number"> sanitizes its own value: anything that
          is not a valid floating-point number reads back as the empty string,
@@ -172,11 +172,11 @@
          and blank here is a meaningful answer that clears the account's own
          ceiling. Keeping the raw text is what lets a typo be refused instead
          of silently applied as a downgrade. */}}
-    <input type="text" id="entitlement-storage" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="{{msg "templates.admin.storage_placeholder"}}">
-    <p>{{msg "templates.admin.bytes_help"}}</p>
-    <label for="entitlement-ref">{{msg "templates.admin.external_reference"}}</label>
-    <input type="text" id="entitlement-ref" autocomplete="off" spellcheck="false" placeholder="{{msg "templates.admin.ref_placeholder"}}">
-    <p>{{msg "templates.admin.ref_help"}}</p>
+    <input type="text" id="entitlement-storage" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="{{msg "templates.admin.storagePlaceholder"}}">
+    <p>{{msg "templates.admin.bytesHelp"}}</p>
+    <label for="entitlement-ref">{{msg "templates.admin.externalReference"}}</label>
+    <input type="text" id="entitlement-ref" autocomplete="off" spellcheck="false" placeholder="{{msg "templates.admin.refPlaceholder"}}">
+    <p>{{msg "templates.admin.refHelp"}}</p>
     {{/* The dialog's own error line. The page's status region sits behind the
          modal backdrop, so a refusal reported there is a refusal nobody can
          read — and this is the one place where the fix for it is "correct what

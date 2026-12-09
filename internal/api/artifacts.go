@@ -17,12 +17,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/net/html"
+
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/origin"
 	"github.com/momja/Exhibit/internal/scanner"
 	"github.com/momja/Exhibit/internal/snapshot"
 	"github.com/momja/Exhibit/internal/store"
-	"golang.org/x/net/html"
 )
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -79,7 +80,7 @@ func writeArtifactError(w http.ResponseWriter, r *http.Request, label string, er
 		return
 	}
 	if errors.Is(err, store.ErrNotFound) {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if errors.Is(err, store.ErrNotUpdatable) {
@@ -366,13 +367,13 @@ func (ro *Router) createArtifact(w http.ResponseWriter, r *http.Request) {
 		resp, err := http.Get(req.URL) //nolint:noctx
 		if err != nil {
 			slog.WarnContext(r.Context(), "ingest fetch failed", slog.String("url", req.URL), slog.String("err", err.Error()))
-			http.Error(w, messages.Text("server.api.artifacts.failedToFetchURL", err.Error()), http.StatusBadRequest)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.failedToFetchURL", "error", err.Error()), http.StatusBadRequest)
 			return
 		}
 		defer resp.Body.Close()
 		fetched, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 		if err != nil {
-			http.Error(w, messages.Text("server.api.artifacts.failedToReadURLContent", err.Error()), http.StatusBadRequest)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.failedToReadURLContent", "error", err.Error()), http.StatusBadRequest)
 			return
 		}
 		req.Body = string(fetched)
@@ -386,11 +387,11 @@ func (ro *Router) createArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Body == "" {
-		http.Error(w, messages.Text("server.api.artifacts.bodyUrlRequired"), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.bodyUrlRequired"), http.StatusBadRequest)
 		return
 	}
 	if req.Snapshot && req.URL == "" {
-		http.Error(w, messages.Text("server.api.artifacts.snapshotRequiresSourceUrl"), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.snapshotRequiresSourceUrl"), http.StatusBadRequest)
 		return
 	}
 	if req.Tier == 0 {
@@ -537,7 +538,7 @@ func (ro *Router) getArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	if a == nil {
 		slog.DebugContext(r.Context(), "artifact not found", slog.String("id", id))
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 
@@ -546,7 +547,7 @@ func (ro *Router) getArtifact(w http.ResponseWriter, r *http.Request) {
 		rc, err := ro.cfg.Blob.Get(r.Context(), a.SourceBlobID)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
-				writeError(w, http.StatusNotFound, messages.Text("server.api.artifacts.sourceBodyNotFound"))
+				writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.artifacts.sourceBodyNotFound"))
 			} else {
 				serverError(w, r, "get source body", err)
 			}
@@ -586,7 +587,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	// (middleware.go:agentSubResources). The key's presence is the refusal,
 	// whatever its value: a session that could set it could also flip it.
 	if _, ok := updates["share_state_mode"]; ok && principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.artifacts.shareStateModeSetArtifactS"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.shareStateModeSetArtifactS"))
 		return
 	}
 
@@ -599,7 +600,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	for _, field := range store.ApprovalColumns {
 		if v, ok := updates[field]; ok {
 			if _, isBool := v.(bool); !isBool {
-				http.Error(w, messages.Text("server.api.artifacts.fieldMustBeBoolean", field), http.StatusBadRequest)
+				http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.fieldMustBeBoolean", "field", field), http.StatusBadRequest)
 				return
 			}
 		}
@@ -609,17 +610,17 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	// owner's own decision in Exhibit's chrome, never an agent's (Exh-zbwk).
 	if _, ok := updates["inference_approved"]; ok {
 		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
-			writeError(w, http.StatusBadRequest, messages.Text("server.api.artifacts.inferenceApprovedSetArtifactSOwner"))
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.inferenceApprovedSetArtifactSOwner"))
 			return
 		}
 		if !ro.fromAppPage(r) {
-			writeError(w, http.StatusForbidden, messages.Text("server.api.artifacts.inferenceApprovedSetOnlyExhibitItself"))
+			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.artifacts.inferenceApprovedSetOnlyExhibitItself"))
 			return
 		}
 		// The bridge supplies its page-load identity. The manual editor can
 		// save this field on an artifact owned by the current account.
 		if r.Header.Get(inferenceChannelHeader) != "" && !ro.inferenceViewerMatches(r, id) {
-			writeError(w, http.StatusForbidden, messages.Text("server.api.artifacts.reloadPageChangeAIApprovalSigned"))
+			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.artifacts.reloadPageChangeAIApprovalSigned"))
 			return
 		}
 	}
@@ -628,26 +629,26 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	// Exhibit's own chrome: never an agent's, and never a cross-site request's.
 	if v, ok := updates["network_unrestricted"]; ok {
 		if _, isBool := v.(bool); !isBool {
-			writeError(w, http.StatusBadRequest, messages.Text("server.api.artifacts.networkUnrestrictedBoolean"))
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.networkUnrestrictedBoolean"))
 			return
 		}
 		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
-			writeError(w, http.StatusBadRequest, messages.Text("server.api.artifacts.networkUnrestrictedSetArtifactSOwner"))
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.networkUnrestrictedSetArtifactSOwner"))
 			return
 		}
 		if !ro.fromAppPage(r) {
-			writeError(w, http.StatusForbidden, messages.Text("server.api.artifacts.networkUnrestrictedSetOnlyExhibitItself"))
+			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.artifacts.networkUnrestrictedSetOnlyExhibitItself"))
 			return
 		}
 	}
 	if v, ok := updates["share_attribution"]; ok {
 		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
-			writeError(w, http.StatusBadRequest, messages.Text("server.api.artifacts.shareAttributionSetOwner"))
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.shareAttributionSetOwner"))
 			return
 		}
 		mode, isString := v.(string)
 		if !isString || !store.ValidShareAttribution(mode) {
-			writeError(w, http.StatusBadRequest, messages.Text("server.api.artifacts.shareAttributionInheritShowHide"))
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.shareAttributionInheritShowHide"))
 			return
 		}
 	}
@@ -669,7 +670,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	if v, ok := updates["network_allowlist"]; ok {
 		raw, ok := allowlistStrings(v)
 		if !ok {
-			writeError(w, http.StatusBadRequest, messages.Text("server.api.artifacts.networkAllowlistArrayStrings"))
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.networkAllowlistArrayStrings"))
 			return
 		}
 		normalized, err := origin.NormalizeOrigins(raw)
@@ -689,7 +690,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 
@@ -927,11 +928,11 @@ func (ro *Router) refetchArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if a.SourceURL == "" {
-		http.Error(w, messages.Text("server.api.artifacts.artifactHasNoSourceURLRe"), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.artifactHasNoSourceURLRe"), http.StatusBadRequest)
 		return
 	}
 
@@ -950,23 +951,23 @@ func (ro *Router) refetchArtifact(w http.ResponseWriter, r *http.Request) {
 	resp, err := http.Get(a.SourceURL) //nolint:noctx
 	if err != nil {
 		slog.WarnContext(r.Context(), "refetch failed", slog.String("id", id), slog.String("url", a.SourceURL), slog.String("err", err.Error()))
-		http.Error(w, messages.Text("server.api.artifacts.failedToFetchURL", err.Error()), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.failedToFetchURL", "error", err.Error()), http.StatusBadRequest)
 		return
 	}
 	defer resp.Body.Close()
 	// The server answered with something that is not the resource. Store the
 	// error page and the artifact becomes the error page.
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		http.Error(w, messages.Text("server.api.artifacts.refetchSourceReturnedStatus", resp.Status), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.refetchSourceReturnedStatus", "status", resp.Status), http.StatusBadRequest)
 		return
 	}
 	fetched, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 	if err != nil {
-		http.Error(w, messages.Text("server.api.artifacts.failedToReadURLContent", err.Error()), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.failedToReadURLContent", "error", err.Error()), http.StatusBadRequest)
 		return
 	}
 	if len(fetched) == 0 {
-		http.Error(w, messages.Text("server.api.artifacts.refetchSourceReturnedEmptyBodyArtifact"), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.refetchSourceReturnedEmptyBodyArtifact"), http.StatusBadRequest)
 		return
 	}
 	// Read off the header, not the bytes: anything explicitly not-HTML is
@@ -975,7 +976,7 @@ func (ro *Router) refetchArtifact(w http.ResponseWriter, r *http.Request) {
 	// still hold.
 	if ctype := resp.Header.Get("Content-Type"); ctype != "" {
 		if mt, _, merr := mime.ParseMediaType(ctype); merr != nil || (mt != "text/html" && mt != "application/xhtml+xml") {
-			http.Error(w, messages.Text("server.api.artifacts.refetchSourceReturnedContentType", ctype), http.StatusBadRequest)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.refetchSourceReturnedContentType", "type", ctype), http.StatusBadRequest)
 			return
 		}
 	}
@@ -1050,13 +1051,13 @@ func (ro *Router) refetchArtifact(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, asset := range current {
 			if !refreshed[asset.SourceURL] {
-				http.Error(w, messages.Text("server.api.artifacts.refetchCouldNotRefreshAsset", asset.SourceURL), http.StatusBadRequest)
+				http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.refetchCouldNotRefreshAsset", "url", asset.SourceURL), http.StatusBadRequest)
 				return
 			}
 		}
 	}
 	if snapReport.Error != "" && len(current) > 0 {
-		http.Error(w, messages.Text("server.api.artifacts.refetchSnapshotFailed", snapReport.Error), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.refetchSnapshotFailed", "error", snapReport.Error), http.StatusBadRequest)
 		return
 	}
 	assetsChanged := len(collected) > 0 && !sameAssetGeneration(ownerID, collected, current)

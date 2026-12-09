@@ -11,7 +11,7 @@ import (
 //go:embed relay.js
 var relaySource string
 
-var relayJS = messages.ExpandScript(relaySource)
+var relayJS = messages.ExpandScript(messages.EnglishUS, relaySource)
 
 func injectRelay(body, appOrigin, artifactID string, origins []string) string {
 	config, _ := json.Marshal(struct {

@@ -25,7 +25,7 @@ import (
 //go:embed files/serve.mjs
 var serveSource string
 
-var serveMJS = []byte(messages.ExpandScript(serveSource))
+var serveMJS = []byte(messages.ExpandScript(messages.EnglishUS, serveSource))
 
 //go:embed files/shim.js
 var shimSource string
@@ -34,12 +34,12 @@ var shimSource string
 // frozen object. It therefore installs the unavailable AI stand-in first and
 // keeps its window.exhibit.ai, or the page's own stand-in (Exh-i902) would find
 // window.exhibit frozen without one.
-var shimJS = standin.Script + messages.ExpandScript(shimSource)
+var shimJS = standin.Script + messages.ExpandScript(messages.EnglishUS, shimSource)
 
 //go:embed files/host.js
 var hostSource string
 
-var hostJS = messages.ExpandScript(hostSource)
+var hostJS = messages.ExpandScript(messages.EnglishUS, hostSource)
 
 //go:embed files/connect.js
 var connectJS string
@@ -94,10 +94,10 @@ func New(title, page string, state map[string]string, origins []string, requirem
 
 func (b *Bundle) validate() error {
 	if b.Manifest.Format != "exhibit-relay" || b.Manifest.FormatVersion != FormatVersion {
-		return errors.New(messages.Text("runtime.bundle.go.unsupported_exhibit_relay_bundle_format"))
+		return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.unsupportedExhibitRelayBundleFormat"))
 	}
 	if b.Manifest.Files != (Files{Page: "index.html", State: "state.json"}) {
-		return errors.New(messages.Text("runtime.bundle.go.bundle_must_use_the_standard_page_and_state"))
+		return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.bundleMustUseTheStandardPageAndState"))
 	}
 	origins, err := origin.NormalizeOrigins(b.Manifest.NetworkAllowlist)
 	if err != nil {
@@ -112,19 +112,19 @@ func (b *Bundle) validate() error {
 		requirement := &b.Manifest.Connections[i]
 		o, err := origin.NormalizeOrigin(requirement.Origin)
 		if err != nil || !strings.HasPrefix(o, "https://") || !allowed[o] {
-			return errors.New(messages.Text("runtime.bundle.go.local_connection_origin_must_be_an_allowed_https"))
+			return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.localConnectionOriginMustBeAnAllowedHttps"))
 		}
 		requirement.Origin = o
 		switch requirement.Kind {
 		case "bearer", "basic", "api-key":
 		default:
-			return errors.New(messages.Text("runtime.bundle.go.unsupported_local_connection_kind_export_again_and_reconnect"))
+			return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.unsupportedLocalConnectionKindExportAgainAndReconnect"))
 		}
 		if requirement.Kind == "api-key" && !credentialHeader(requirement.Header) {
-			return errors.New(messages.Text("runtime.bundle.go.invalid_api_key_header"))
+			return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.invalidApiKeyHeader"))
 		}
 		if requirement.DailyLimit < 0 || requirement.CacheMinutes < 0 || requirement.CacheMinutes > 525600 {
-			return errors.New(messages.Text("runtime.bundle.go.invalid_connection_request_or_response_reuse_limit"))
+			return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.invalidConnectionRequestOrResponseReuseLimit"))
 		}
 	}
 	if b.State == nil {
@@ -138,7 +138,7 @@ func (b *Bundle) Write(w io.Writer, dirName string) error {
 		return err
 	}
 	if dirName == "" || path.Base(dirName) != dirName || strings.ContainsAny(dirName, "\\\x00") || dirName == "." || dirName == ".." {
-		return errors.New(messages.Text("runtime.bundle.go.invalid_bundle_directory_name"))
+		return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.invalidBundleDirectoryName"))
 	}
 	manifest, err := json.MarshalIndent(b.Manifest, "", "  ")
 	if err != nil {
@@ -176,11 +176,11 @@ func (b *Bundle) Bytes(dirName string) ([]byte, error) {
 }
 
 func (b *Bundle) readme() string {
-	origins := strings.Join(b.Manifest.NetworkAllowlist, ", ")
+	origins := messages.List(messages.EnglishUS, b.Manifest.NetworkAllowlist)
 	if origins == "" {
-		origins = messages.Text("runtime.bundle.no_allowed_origins")
+		origins = messages.Text(messages.EnglishUS, "runtime.bundle.noAllowedOrigins")
 	}
-	return messages.Text("runtime.bundle.readme", b.Manifest.Title, origins)
+	return messages.Text(messages.EnglishUS, "runtime.bundle.readme", "title", b.Manifest.Title, "origins", origins)
 }
 
 // Read accepts a standard ZIP or directory. It never extracts files or follows
@@ -213,23 +213,23 @@ func Read(filename string) (*Bundle, error) {
 				continue
 			}
 			if f.Mode()&os.ModeSymlink != 0 || strings.ContainsAny(f.Name, "\\\x00") || path.Clean(f.Name) != f.Name || strings.HasPrefix(f.Name, "/") {
-				return nil, errors.New(messages.Text("runtime.bundle.go.unsafe_bundle_archive_path"))
+				return nil, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.unsafeBundleArchivePath"))
 			}
 			parts := strings.Split(f.Name, "/")
 			if len(parts) != 2 || parts[0] == ".." || parts[0] == "." {
-				return nil, errors.New(messages.Text("runtime.bundle.go.bundle_entries_require_one_common_directory"))
+				return nil, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.bundleEntriesRequireOneCommonDirectory"))
 			}
 			if root == "" {
 				root = parts[0]
 			}
 			if parts[0] != root {
-				return nil, errors.New(messages.Text("runtime.bundle.go.bundle_entries_have_different_roots"))
+				return nil, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.bundleEntriesHaveDifferentRoots"))
 			}
 			if _, exists := entries[parts[1]]; exists {
-				return nil, errors.New(messages.Text("runtime.bundle.go.duplicate_bundle_archive_entry"))
+				return nil, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.duplicateBundleArchiveEntry"))
 			}
 			if f.UncompressedSize64 > maxBundleFile {
-				return nil, errors.New(messages.Text("runtime.bundle.go.bundle_entry_exceeds_size_limit"))
+				return nil, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.bundleEntryExceedsSizeLimit"))
 			}
 			entries[parts[1]] = f
 		}
@@ -277,7 +277,7 @@ func readBounded(r io.Reader, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(b)) > limit {
-		return nil, errors.New(messages.Text("runtime.bundle.go.bundle_file_exceeds_size_limit"))
+		return nil, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.bundleFileExceedsSizeLimit"))
 	}
 	return b, nil
 }

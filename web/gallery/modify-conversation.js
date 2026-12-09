@@ -28,17 +28,17 @@ const SHELL_TEMPLATE_IDS = {
 // doing, in the person's words for the artifact, and never quotes model prose
 // or artifact text into the transcript.
 const TOOL_LABELS = {
-  get_selection: msg("modify.conversation.reading_selection"),
-  get_artifact: msg("modify.conversation.reading_artifact_source"),
-  write_artifact: msg("modify.conversation.writing_artifact"),
-  edit_artifact: msg("modify.conversation.editing_artifact"),
-  create_artifact: msg("modify.conversation.creating_artifact"),
-  get_widget: msg("modify.conversation.reading_card_widget"),
-  set_widget: msg("modify.conversation.saving_card_widget"),
-  edit_widget: msg("modify.conversation.editing_card_widget"),
-  get_state: msg("modify.conversation.reading_saved_data"),
-  set_state: args => args.key ? msg("modify.conversation.saving_key", { key: args.key }) : msg("modify.conversation.saving_data"),
-  delete_state: args => args.key ? msg("modify.conversation.deleting_key", { key: args.key }) : msg("modify.conversation.erasing_saved_data")
+  get_selection: msg("modify.conversation.readingSelection"),
+  get_artifact: msg("modify.conversation.readingArtifactSource"),
+  write_artifact: msg("modify.conversation.writingArtifact"),
+  edit_artifact: msg("modify.conversation.editingArtifact"),
+  create_artifact: msg("modify.conversation.creatingArtifact"),
+  get_widget: msg("modify.conversation.readingCardWidget"),
+  set_widget: msg("modify.conversation.savingCardWidget"),
+  edit_widget: msg("modify.conversation.editingCardWidget"),
+  get_state: msg("modify.conversation.readingSavedData"),
+  set_state: args => args.key ? msg("modify.conversation.savingKey", { key: args.key }) : msg("modify.conversation.savingData"),
+  delete_state: args => args.key ? msg("modify.conversation.deletingKey", { key: args.key }) : msg("modify.conversation.erasingSavedData")
 };
 
 // The one tool whose progress the transcript must not draw: ask_user opens the
@@ -203,7 +203,7 @@ export function createTranscript({ messages }) {
     const message = ev.messages?.findLast?.(item => item.role === 'assistant');
     if (message?.stopReason !== 'error') return;
     const detail = message.errorMessage ? String(message.errorMessage).slice(0, 300) : '';
-    append('error', detail ? msg("modify.conversation.could_not_finish_detail", { detail }) : msg("modify.conversation.could_not_finish_retry"));
+    append('error', detail ? msg("modify.conversation.couldNotFinishDetail", { detail }) : msg("modify.conversation.couldNotFinishRetry"));
   }
 
   function renderEvent(ev, options = {}) {
@@ -237,25 +237,25 @@ export function createTranscript({ messages }) {
         agentEndNotice(ev);
         break;
       case 'exhibit_artifact_saved':
-        append('notice', ev.action === 'created' ? msg("modify.conversation.created_the_artifact") : msg("modify.conversation.saved_a_change_to_the_artifact"));
+        append('notice', ev.action === 'created' ? msg("modify.conversation.createdTheArtifact") : msg("modify.conversation.savedAChangeToTheArtifact"));
         break;
       case 'exhibit_widget_saved':
-        append('notice', msg("modify.conversation.saved_the_card_widget"));
+        append('notice', msg("modify.conversation.savedTheCardWidget"));
         break;
       case 'exhibit_state_changed':
-        append('notice', msg("modify.conversation.changed_the_artifact_s_saved_data"));
+        append('notice', msg("modify.conversation.changedTheArtifactSSavedData"));
         break;
       case 'exhibit_guard_blocked':
         if (ev.message) append('notice', String(ev.message));
         break;
       case 'exhibit_spend_cap':
-        append('error', ev.message || msg("modify.conversation.agent_spend_limit_reached"));
+        append('error', ev.message || msg("modify.conversation.agentSpendLimitReached"));
         break;
       case 'extension_error':
-        append('error', msg("modify.conversation.the_agent_encountered_an_error_try"));
+        append('error', msg("modify.conversation.theAgentEncounteredAnErrorTry"));
         break;
       case 'auto_retry_start':
-        append('notice', msg("modify.conversation.provider_retry", { attempt: ev.attempt, maxAttempts: ev.maxAttempts }));
+        append('notice', msg("modify.conversation.providerRetry", { attempt: ev.attempt, maxAttempts: ev.maxAttempts }));
         break;
     }
   }

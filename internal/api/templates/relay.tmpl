@@ -1,9 +1,9 @@
 {{define "relayConsent"}}<dialog class="relay-consent" data-relay-host-target="consent" data-action="cancel->relay-host#decline" aria-labelledby="relay-consent-title-{{.ID}}">
   <span class="experimental-label">{{msg "templates.relayConsent.experimental"}}</span>
   <h2 id="relay-consent-title-{{.ID}}">{{msg "templates.relayConsent.title"}}</h2>
-  <p><strong>{{.Title}}</strong> {{msg "templates.relayConsent.wants_contact"}} <code data-relay-host-target="destination"></code>.</p>
-  <p>{{msg "templates.relayConsent.allow_body"}}</p>
-  <p class="muted">{{msg "templates.relayConsent.permission_note"}}</p>
+  <p>{{msgHTML "templates.relayConsent.wantsContact" "title" (tag "strong" .Title) "destination" (tag "code" "" "data-relay-host-target" "destination")}}</p>
+  <p>{{msg "templates.relayConsent.allowBody"}}</p>
+  <p class="muted">{{msg "templates.relayConsent.permissionNote"}}</p>
   <p role="alert" data-relay-host-target="error"></p>
   <div class="relay-dialog-actions"><button type="button" class="btn btn-sec" data-action="relay-host#decline" autofocus>{{msg "templates.common.decline"}}</button><button type="button" class="btn" data-relay-host-target="allow" data-action="relay-host#approve">{{msg "templates.common.allow"}}</button></div>
 </dialog>{{end}}

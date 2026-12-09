@@ -1,25 +1,25 @@
-{{define "networkWarnings"}}{{if .}}<section class="network-warnings" role="status" aria-label="{{msg "templates.network.warnings_label"}}">
+{{define "networkWarnings"}}{{if .}}<section class="network-warnings" role="status" aria-label="{{msg "templates.network.warningsLabel"}}">
   <strong><i class="ph ph-warning" aria-hidden="true"></i> {{msg "templates.network.review"}}</strong>
   <ul>{{range .}}<li data-network-warning="{{.Code}}">{{.Message}}{{if .Origin}} <code>{{.Origin}}</code>{{end}}</li>{{end}}</ul>
 </section>{{end}}{{end}}
 
 {{define "networkApproval"}}
 {{template "networkWarnings" .Warnings}}
-{{if .Origins}}<strong>{{if .New}}{{msg "templates.network.may_contact_new"}}{{else}}{{msg "templates.network.may_contact_saved"}}{{end}}</strong>
-<p class="text-sm muted">{{msg "templates.network.blocked_help"}}</p>
+{{if .Origins}}<strong>{{if .New}}{{msg "templates.network.mayContactNew"}}{{else}}{{msg "templates.network.mayContactSaved"}}{{end}}</strong>
+<p class="text-sm muted">{{msg "templates.network.blockedHelp"}}</p>
 {{range .Origins}}<label class="origin-row"><input type="checkbox" class="al-origin" value="{{.Origin}}"{{if not .Blocked}} checked{{end}}> <code>{{.Origin}}</code>{{if .Blocked}} <span class="text-sm muted">{{msg "templates.network.blocked"}}</span>{{end}}</label>{{end}}
 <div class="scan-actions btn-row">
-  <button type="button" class="btn btn-sm" onclick="{{if .New}}approveOrigins({{.ID}}){{else}}approveOrigins(){{end}}">{{msg "templates.network.allow_selected"}}</button>
-  <button type="button" class="btn btn-sm btn-sec" onclick="{{if .New}}finishIngest({{.ID}}){{else}}finishEdit(){{end}}">{{msg "templates.network.continue_without_allowing"}}</button>
+  <button type="button" class="btn btn-sm" onclick="{{if .New}}approveOrigins({{.ID}}){{else}}approveOrigins(){{end}}">{{msg "templates.network.allowSelected"}}</button>
+  <button type="button" class="btn btn-sm btn-sec" onclick="{{if .New}}finishIngest({{.ID}}){{else}}finishEdit(){{end}}">{{msg "templates.network.continueWithoutAllowing"}}</button>
 </div>
 {{else}}<div class="scan-actions btn-row">
-  <button type="button" class="btn btn-sm btn-sec" onclick="{{if .New}}finishIngest({{.ID}}){{else}}finishEdit(){{end}}">{{msg "templates.network.continue_to_artifact"}}</button>
+  <button type="button" class="btn btn-sm btn-sec" onclick="{{if .New}}finishIngest({{.ID}}){{else}}finishEdit(){{end}}">{{msg "templates.network.continueToArtifact"}}</button>
 </div>{{end}}
 {{end}}
 
-{{define "agentConnectionRequests"}}{{if .Requests}}<section class="connection-request-notice" role="status" aria-label="{{msg "templates.network.connection_requested"}}">
-  <strong><i class="ph ph-plugs-connected" aria-hidden="true"></i> {{msg "templates.network.connection_requested"}}</strong>
+{{define "agentConnectionRequests"}}{{if .Requests}}<section class="connection-request-notice" role="status" aria-label="{{msg "templates.network.connectionRequested"}}">
+  <strong><i class="ph ph-plugs-connected" aria-hidden="true"></i> {{msg "templates.network.connectionRequested"}}</strong>
   {{range .Requests}}<p><b>{{.Provider}}</b> — {{.Reason}}</p><a class="btn btn-sm btn-sec" href="{{.URL}}">{{.Action}}</a>{{end}}
-  <a class="btn btn-sm btn-sec" href="{{.ManageURL}}">{{msg "templates.network.review_accounts"}} <i class="ph ph-arrow-square-out" aria-hidden="true"></i></a>
+  <a class="btn btn-sm btn-sec" href="{{.ManageURL}}">{{msg "templates.network.reviewAccounts"}} <i class="ph ph-arrow-square-out" aria-hidden="true"></i></a>
   <p class="text-sm muted">{{msg "templates.network.personal"}}</p>
 </section>{{end}}{{end}}

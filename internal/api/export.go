@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/momja/Exhibit/internal/export"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/scanner"
@@ -33,7 +34,7 @@ func (ro *Router) exportArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 

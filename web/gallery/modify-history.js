@@ -153,7 +153,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
 
   function showFailure() {
     const saved = state.last?.kind === 'transcript';
-    setFeedback(saved ? msg("modify.history.could_not_load_that_conversation") : msg("modify.history.could_not_load_your_earlier_conversations"), { retry: true });
+    setFeedback(saved ? msg("modify.history.couldNotLoadThatConversation") : msg("modify.history.couldNotLoadYourEarlierConversations"), { retry: true });
     return false;
   }
 
@@ -285,7 +285,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     const conversationId = button?.dataset?.resume || '';
     if (!conversationId || conversationId !== state.session) return false;
     if (typeof session?.resume !== 'function') {
-      setStatus(msg("modify.history.this_conversation_cannot_be_continued_on"));
+      setStatus(msg("modify.history.thisConversationCannotBeContinuedOn"));
       return false;
     }
     const card = button.closest?.('#resume-card') || null;
@@ -320,11 +320,11 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
       case 'uncertain':
         // The answer was lost, so the artifact may or may not have moved. Check
         // where it is and show the choice again; never retry it.
-        await reloadChoice(result.message || msg("modify.history.the_restore_may_not_have_completed"));
+        await reloadChoice(result.message || msg("modify.history.theRestoreMayNotHaveCompleted"));
         return false;
       default:
         unlock();
-        setStatus(result.message || msg("modify.history.that_conversation_was_not_continued"));
+        setStatus(result.message || msg("modify.history.thatConversationWasNotContinued"));
         return false;
     }
   }

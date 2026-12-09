@@ -28,7 +28,7 @@ func (ro *Router) getState(w http.ResponseWriter, r *http.Request) {
 	artifactID := urlParamID(r, "artifactID")
 	w.Header().Set("Cache-Control", "no-store")
 	if channel := r.Header.Get("X-Exhibit-State-Channel"); channel != "" && !ro.artifactChannelMatches(r, artifactID, channel) {
-		writeError(w, http.StatusForbidden, messages.Text("server.api.state.reloadArtifactSyncSavedDataSigned"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.state.reloadArtifactSyncSavedDataSigned"))
 		return
 	}
 
@@ -65,7 +65,7 @@ func (ro *Router) stateFramePolicy(w http.ResponseWriter, r *http.Request, artif
 		return false
 	}
 	if a == nil {
-		writeError(w, http.StatusNotFound, messages.Text("server.api.status.artifactNotFound"))
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		return false
 	}
 	return ro.requireRelayPolicy(w, r, a)
@@ -101,7 +101,7 @@ func (ro *Router) setState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Key == nil {
-		http.Error(w, messages.Text("server.api.state.keyRequired"), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.state.keyRequired"), http.StatusBadRequest)
 		return
 	}
 	key := *req.Key
@@ -167,7 +167,7 @@ func (ro *Router) deleteState(w http.ResponseWriter, r *http.Request) {
 
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		http.Error(w, messages.Text("server.api.state.invalidQueryEncoding"), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.state.invalidQueryEncoding"), http.StatusBadRequest)
 		return
 	}
 
@@ -223,7 +223,7 @@ func (ro *Router) artifactExists(w http.ResponseWriter, r *http.Request, artifac
 		return false
 	}
 	if a == nil {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return false
 	}
 	return true
@@ -237,7 +237,7 @@ func stateWriteVersion(w http.ResponseWriter, r *http.Request) ([]int, bool) {
 	}
 	version, err := strconv.Atoi(r.Header.Get("X-Exhibit-Version"))
 	if err != nil || version < 1 {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.state.invalidStateVersion"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.state.invalidStateVersion"))
 		return nil, false
 	}
 	return []int{version}, true

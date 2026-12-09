@@ -24,7 +24,7 @@ import { msg } from './messages.js';
 import { connectModifyVoice, dictationRecognition, REQUEST_TARGET } from './modify-voice.js';
 
 const SEND_LABEL = msg("modify.composer.send");
-const QUEUE_LABEL = msg("modify.composer.queue_change");
+const QUEUE_LABEL = msg("modify.composer.queueChange");
 // The field grows with its text up to about five lines, then scrolls: a phone
 // keyboard leaves room for a message, not for a page.
 const AUTO_GROW_MAX_PX = 132;
@@ -131,7 +131,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   listen(stopDictation, 'click', () => voice.stop());
-  listen(cancelDictationSend, 'click', () => cancelSendWindow(msg("modify.composer.kept_nothing_was_sent")));
+  listen(cancelDictationSend, 'click', () => cancelSendWindow(msg("modify.composer.keptNothingWasSent")));
 
   setMarks(marks.getState?.() ?? null);
   autoGrow();
@@ -173,7 +173,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   // Only what is worth a line: a mark that points at a document that has gone.
   function hint(snapshot) {
     const stale = snapshot.marks.find(mark => mark.detached);
-    return stale ? msg("modify.composer.mark_outdated", { number: stale.number }) : '';
+    return stale ? msg("modify.composer.markOutdated", { number: stale.number }) : '';
   }
 
   // --------------------------------------------------------------- sending
@@ -184,7 +184,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   async function sendDraft() {
     if (!sendable()) {
       paint();
-      return { kind: 'skipped', message: msg("modify.composer.there_is_nothing_to_send_yet") };
+      return { kind: 'skipped', message: msg("modify.composer.thereIsNothingToSendYet") };
     }
     cancelSendWindow('');
     // Freeze first, while the words are still where the person said them.
@@ -201,9 +201,9 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     try {
       result = await submit(submitted);
     } catch {
-      result = { kind: 'rejected', message: msg("modify.send_failed") };
+      result = { kind: 'rejected', message: msg("modify.sendFailed") };
     }
-    if (disposed) return { kind: 'rejected', message: msg("modify.send_failed") };
+    if (disposed) return { kind: 'rejected', message: msg("modify.sendFailed") };
     sending = false;
     // A queued request keeps holding its marks until it leaves the queue (the
     // session gives them up then); a refused or held one hands them back.
@@ -222,8 +222,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       notice = '';   // the queue card over the bar says it is waiting
     } else {
       notice = result?.message || (result?.kind === 'held'
-        ? msg("modify.composer.held_until_you_review_it_your")
-        : msg("modify.send_failed"));
+        ? msg("modify.composer.heldUntilYouReviewItYour")
+        : msg("modify.sendFailed"));
     }
     paint();
     return result;
@@ -275,8 +275,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     const label = chip.querySelector?.('[data-mark-label]');
     if (label) {
       label.textContent = String(mark.number);
-      label.setAttribute('aria-label', msg("modify.composer.mark_label", { number: mark.number }));
-      label.setAttribute('title', msg("modify.composer.insert_mark_label", { number: mark.number }));
+      label.setAttribute('aria-label', msg("modify.composer.markLabel", { number: mark.number }));
+      label.setAttribute('title', msg("modify.composer.insertMarkLabel", { number: mark.number }));
       on(label, 'click', event => {
         event.preventDefault?.();
         pointAt(mark);
@@ -284,7 +284,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     }
     const remove = chip.querySelector?.('[data-mark-remove]');
     if (remove) {
-      remove.setAttribute('aria-label', msg("modify.composer.remove_mark", { number: mark.number }));
+      remove.setAttribute('aria-label', msg("modify.composer.removeMark", { number: mark.number }));
       on(remove, 'click', event => {
         event.preventDefault?.();
         event.stopPropagation?.();
@@ -312,7 +312,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   function insertReference(mark) {
     if (!request) return;
-    const phrase = msg("modify.composer.mark_reference", { number: mark.number });
+    const phrase = msg("modify.composer.markReference", { number: mark.number });
     const text = String(request.value ?? '');
     const named = new RegExp('\\b' + phrase.replace(/ /g, '\\s+') + '\\b', 'i');
     if (named.test(text)) return;
@@ -442,7 +442,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   // --------------------------------------------------------------- caption
 
   function captionText() {
-    if (sendWindow !== null) return msg("modify.composer.sending_in_a_second_cancel_to");
+    if (sendWindow !== null) return msg("modify.composer.sendingInASecondCancelTo");
     if (voiceNotice) return voiceNotice;
     return captionState.listening ? captionState.text : '';
   }

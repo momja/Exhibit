@@ -12,9 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/store"
 )
 
 var galleryCardPattern = regexp.MustCompile(`data-href="/artifacts/([^"]+)"`)
@@ -129,7 +131,7 @@ func TestGalleryDefinitionKeepsItsOwnFiltersPathsAndEmptyState(t *testing.T) {
 	gallery.Filters.Collections = []string{"empty"}
 	grid, err = ro.loadGalleryGrid(httptest.NewRequest("GET", "/reading", nil), gallery, 0)
 	require.NoError(t, err)
-	body, err := renderPage("galleryGrid", grid)
+	body, err := renderPage(messages.EnglishUS, "galleryGrid", grid)
 	require.NoError(t, err)
 	assert.Contains(t, body, "No artifacts in this gallery.")
 	assert.NotContains(t, body, "/new")

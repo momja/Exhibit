@@ -17,7 +17,7 @@ import "github.com/momja/Exhibit/internal/messages"
 
 // Script is the stand-in as plain JavaScript, idempotent, for splicing into an
 // existing preamble <script>.
-var Script = messages.ExpandScript(`
+var Script = messages.ExpandScript(messages.EnglishUS, `
   (function() {
     var exhibit = window.exhibit = window.exhibit || {};
     function unavailable() {

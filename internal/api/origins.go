@@ -60,7 +60,7 @@ func (ro *Router) setOriginDecision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Decision != store.DecisionAllow && req.Decision != store.DecisionBlock {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.origins.decisionAllowOrBlock"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.origins.decisionAllowOrBlock"))
 		return
 	}
 	source := req.Source
@@ -101,7 +101,7 @@ func (ro *Router) deleteOriginDecision(w http.ResponseWriter, r *http.Request) {
 	// where an empty one is a value that simply matches no row.
 	q := r.URL.Query()
 	if !q.Has("origin") {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.origins.originQueryParameterRequired"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.origins.originQueryParameterRequired"))
 		return
 	}
 

@@ -15,11 +15,13 @@ import (
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/momja/Exhibit/internal/chromium"
+	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/store"
 )
 
 // The agent's working indicator is a brush that boils (Exh-s8yu). Its frames
@@ -72,9 +74,9 @@ func TestInlineSVGRefusesWhatItCannotInline(t *testing.T) {
 // probes either side of every step; the live pass watches it run for real.
 // Both places run on Modify's real templates and stylesheets.
 func TestBoilingIndicatorBrowser(t *testing.T) {
-	conversation, err := renderPage("modifyConversation", struct{ ID string }{"boil-artifact"})
+	conversation, err := renderPage(messages.EnglishUS, "modifyConversation", struct{ ID string }{"boil-artifact"})
 	require.NoError(t, err)
-	notice, err := renderPage("modifyNotice", nil)
+	notice, err := renderPage(messages.EnglishUS, "modifyNotice", nil)
 	require.NoError(t, err)
 	mux := http.NewServeMux()
 	mux.Handle("/assets/", assetsHandler())

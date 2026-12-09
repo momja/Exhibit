@@ -14,12 +14,12 @@
 {{define "inferencePrompt"}}
 <dialog id="ai-modal" class="modal-dialog ai-modal" aria-labelledby="ai-title" data-controller="modal" data-ai-mode="owner">
   <h2 id="ai-title">
-    <span data-ai-copy="owner">{{msg "templates.inference.title_owner"}}</span>
-    <span data-ai-copy="recipient">{{msg "templates.inference.title_recipient"}}</span>
+    <span data-ai-copy="owner">{{msg "templates.inference.titleOwner"}}</span>
+    <span data-ai-copy="recipient">{{msg "templates.inference.titleRecipient"}}</span>
   </h2>
   <p><strong data-ai-artifact-title>{{.}}</strong>
-    <span data-ai-copy="owner">{{msg "templates.inference.body_owner"}}</span>
-    <span data-ai-copy="recipient">{{msg "templates.inference.body_recipient"}}</span>
+    <span data-ai-copy="owner">{{msg "templates.inference.bodyOwner"}}</span>
+    <span data-ai-copy="recipient">{{msg "templates.inference.bodyRecipient"}}</span>
   </p>
   <ul class="ai-facts">
     <li><i class="ph ph-database" aria-hidden="true"></i><span>{{msg "templates.inference.sends"}}</span></li>
@@ -27,13 +27,13 @@
     <li><i class="ph ph-sparkle" aria-hidden="true"></i><span data-ai-payer>{{msg "templates.inference.payer"}}</span></li>
   </ul>
   <p class="ai-revoke-hint">
-    <span data-ai-copy="owner">{{msg "templates.inference.revoke_owner"}}</span>
-    <span data-ai-copy="recipient">{{msg "templates.inference.revoke_recipient"}}</span>
+    <span data-ai-copy="owner">{{msg "templates.inference.revokeOwner"}}</span>
+    <span data-ai-copy="recipient">{{msg "templates.inference.revokeRecipient"}}</span>
   </p>
   <p data-permission-status role="status" aria-live="polite"></p>
   <div class="modal-actions">
     <span class="spacer"></span>
-    <button type="button" class="btn btn-sec" id="ai-block" autofocus data-modal-dismiss>{{msg "templates.inference.not_now"}}</button>
+    <button type="button" class="btn btn-sec" id="ai-block" autofocus data-modal-dismiss>{{msg "templates.inference.notNow"}}</button>
     <button type="button" class="btn" id="ai-allow"><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.inference.allow"}}</button>
   </div>
 </dialog>
@@ -43,7 +43,7 @@
 <div id="ai-banner" class="banner banner-warn" role="status" hidden>
   <i class="ph ph-warning" aria-hidden="true"></i>
   <div class="banner-body"><span id="ai-banner-text"></span></div>
-  <a class="banner-action" id="ai-banner-action" href="/settings#agent" hidden><i class="ph ph-key" aria-hidden="true"></i> {{msg "templates.inference.add_key"}}</a>
+  <a class="banner-action" id="ai-banner-action" href="/settings#agent" hidden><i class="ph ph-key" aria-hidden="true"></i> {{msg "templates.inference.addKey"}}</a>
   <button type="button" class="banner-action" id="ai-banner-dismiss" aria-label="{{msg "templates.common.dismiss"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
 </div>
 {{end}}
@@ -52,19 +52,19 @@
      offers AI. The permission list is the region htmx refreshes after a
      revoke (exhibit:ai-permissions-changed); the rest is read once per load. */}}
 {{define "aiSettingsPanel"}}<section class="card" id="ai-panel" aria-labelledby="ai-heading">
-  <h3 class="settings-h3" id="ai-heading"><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.inference.settings_heading"}}</h3>
+  <h3 class="settings-h3" id="ai-heading"><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.inference.settingsHeading"}}</h3>
   {{if eq .Reason "no_key"}}
-  <p class="settings-copy">{{msg "templates.inference.no_key"}}</p>
-  <div class="settings-foot"><a class="btn btn-sec" href="/settings#agent"><i class="ph ph-key" aria-hidden="true"></i> {{msg "templates.inference.add_ai_key"}}</a></div>
+  <p class="settings-copy">{{msg "templates.inference.noKey"}}</p>
+  <div class="settings-foot"><a class="btn btn-sec" href="/settings#agent"><i class="ph ph-key" aria-hidden="true"></i> {{msg "templates.inference.addAiKey"}}</a></div>
   {{else if or .Complete .Decide .Pending}}
-  <p class="settings-copy">{{if eq .Payer "platform"}}{{msg "templates.inference.payer_platform"}}{{else}}{{msg "templates.inference.payer_own"}}{{end}} {{msg "templates.inference.payer_shared"}}</p>
+  <p class="settings-copy">{{if eq .Payer "platform"}}{{msg "templates.inference.payerPlatformShared"}}{{else}}{{msg "templates.inference.payerOwnShared"}}{{end}}</p>
   {{if .Pending}}
   <p class="settings-copy">{{msg "templates.inference.pending"}}</p>
   {{else}}
   <dl class="settings-facts">
-    <dt>{{msg "templates.inference.text_answers"}}</dt><dd>{{if .Complete}}{{msg "templates.inference.available"}}{{else}}{{msg "templates.inference.not_available"}}{{end}}</dd>
-    <dt>{{msg "templates.inference.quick_judgments"}}</dt><dd>{{if .Decide}}{{msg "templates.inference.available"}}{{else}}{{msg "templates.inference.not_available"}}{{end}}</dd>
-    <dt>{{msg "templates.inference.reading_images"}}</dt><dd>{{if .Images}}{{msg "templates.inference.available"}}{{else}}{{msg "templates.inference.not_available"}}{{end}}</dd>
+    <dt>{{msg "templates.inference.textAnswers"}}</dt><dd>{{if .Complete}}{{msg "templates.inference.available"}}{{else}}{{msg "templates.inference.notAvailable"}}{{end}}</dd>
+    <dt>{{msg "templates.inference.quickJudgments"}}</dt><dd>{{if .Decide}}{{msg "templates.inference.available"}}{{else}}{{msg "templates.inference.notAvailable"}}{{end}}</dd>
+    <dt>{{msg "templates.inference.readingImages"}}</dt><dd>{{if .Images}}{{msg "templates.inference.available"}}{{else}}{{msg "templates.inference.notAvailable"}}{{end}}</dd>
   </dl>
   {{end}}
   {{else}}
@@ -72,12 +72,12 @@
   {{end}}
 
   {{with .Allowance}}{{if .Limited}}
-  <h4 class="settings-h4">{{msg "templates.inference.allowance_heading"}}</h4>
-  <progress class="ai-meter{{if ge .UsedPercent 100}} is-full{{else if ge .UsedPercent 80}} is-high{{end}}" max="100" value="{{.UsedPercent}}" aria-label="{{msg "templates.inference.allowance_used"}}">{{.UsedPercent}}%</progress>
-  <p class="settings-copy settings-note">{{.Used}}. {{if ge .UsedPercent 100}}{{msg "templates.inference.allowance_paused" .ResetOn}}{{else}}{{msg "templates.inference.allowance_reset" .ResetOn}}{{end}}</p>
+  <h4 class="settings-h4">{{msg "templates.inference.allowanceHeading"}}</h4>
+  <progress class="ai-meter{{if ge .UsedPercent 100}} is-full{{else if ge .UsedPercent 80}} is-high{{end}}" max="100" value="{{.UsedPercent}}" aria-label="{{msg "templates.inference.allowanceUsed"}}">{{.UsedPercent}}%</progress>
+  <p class="settings-copy settings-note">{{if ge .UsedPercent 100}}{{msg "templates.inference.allowancePaused" "used" .Used "date" .ResetOn}}{{else}}{{msg "templates.inference.allowanceReset" "used" .Used "date" .ResetOn}}{{end}}</p>
   {{end}}{{end}}
 
-  <h4 class="settings-h4">{{msg "templates.inference.used_in" .MonthName}}</h4>
+  <h4 class="settings-h4">{{msg "templates.inference.usedIn" "month" .MonthName}}</h4>
   {{if .Usage}}<div class="settings-table-wrap">
     <table class="settings-table ai-usage-table">
       <thead><tr><th scope="col">{{msg "templates.inference.tool"}}</th><th scope="col">{{msg "templates.inference.kind"}}</th><th scope="col">{{msg "templates.inference.requests"}}</th>{{if ne .Payer "platform"}}<th scope="col">{{msg "templates.inference.tokens"}}</th>{{end}}</tr></thead>
@@ -86,9 +86,9 @@
         <td>{{.KindLabel}}</td><td>{{.Calls}}</td>{{if $own}}<td>{{.Tokens}}</td>{{end}}
       </tr>{{end}}</tbody>
     </table>
-  </div>{{else}}<p class="muted text-sm">{{msg "templates.inference.no_usage"}}</p>{{end}}
+  </div>{{else}}<p class="muted text-sm">{{msg "templates.inference.noUsage"}}</p>{{end}}
 
-  <h4 class="settings-h4">{{msg "templates.inference.allowed_tools"}}</h4>
+  <h4 class="settings-h4">{{msg "templates.inference.allowedTools"}}</h4>
   <div id="ai-permissions-body" hx-get="/partials/ai-permissions" hx-headers="{{.Permissions.RefreshHeaders}}"
        hx-trigger="exhibit:ai-permissions-changed from:body" hx-swap="innerHTML">{{template "aiPermissionsBody" .Permissions}}</div>
   <p class="settings-status" id="ai-permissions-status" role="status" aria-live="polite" hidden></p>
@@ -96,7 +96,7 @@
 
 {{define "aiPermissionsBody"}}{{if .Permissions}}
 <ul class="ai-permissions">{{range .Permissions}}
-  <li><a class="settings-name" href="/artifacts/{{.ArtifactID}}"><bdi>{{.Title}}</bdi></a> <span class="muted text-sm">{{if .Owned}}{{msg "templates.inference.yours"}}{{else}}{{msg "templates.inference.shared_with_you"}}{{end}}</span>
-    <button class="btn btn-sec btn-sm" type="button" data-ai-revoke="{{.ArtifactID}}" data-ai-owned="{{if .Owned}}true{{else}}false{{end}}" aria-label="{{msg "templates.inference.stop_aria" .Title}}" data-artifact-channel="{{.Channel}}">{{msg "templates.inference.stop"}}</button></li>
+  <li><a class="settings-name" href="/artifacts/{{.ArtifactID}}"><bdi>{{.Title}}</bdi></a> <span class="muted text-sm">{{if .Owned}}{{msg "templates.inference.yours"}}{{else}}{{msg "templates.inference.sharedWithYou"}}{{end}}</span>
+    <button class="btn btn-sec btn-sm" type="button" data-ai-revoke="{{.ArtifactID}}" data-ai-owned="{{if .Owned}}true{{else}}false{{end}}" aria-label="{{msg "templates.inference.stopAria" "title" .Title}}" data-artifact-channel="{{.Channel}}">{{msg "templates.inference.stop"}}</button></li>
 {{end}}</ul>
-{{else}}<p class="muted text-sm">{{msg "templates.inference.no_permissions"}}</p>{{end}}{{end}}
+{{else}}<p class="muted text-sm">{{msg "templates.inference.noPermissions"}}</p>{{end}}{{end}}

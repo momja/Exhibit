@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/store"
 )
 
 func TestSharedGalleryRecipientCardsAndRevocation(t *testing.T) {
@@ -138,12 +140,12 @@ func TestSharedByGallerySelection(t *testing.T) {
 			break
 		}
 	}
-	first, err := renderPage("galleryCard", ownCard)
+	first, err := renderPage(messages.EnglishUS, "galleryCard", ownCard)
 	require.NoError(t, err)
 	assert.Contains(t, first, "return_to=%2Fshared")
 	for _, card := range owned.Cards {
 		if card.ArtifactID == ownCard.ArtifactID {
-			same, err := renderPage("galleryCard", card)
+			same, err := renderPage(messages.EnglishUS, "galleryCard", card)
 			require.NoError(t, err)
 			assert.Equal(t, normalizePerRender(same), strings.ReplaceAll(normalizePerRender(first), "return_to=%2Fshared", "return_to=%2Fsearch"))
 			return
