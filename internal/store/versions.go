@@ -74,9 +74,14 @@ type Version struct {
 	WidgetBlobID string `json:"-"`
 	// HasState reports whether a snapshot of the state this version left behind
 	// exists — true once it has been superseded, false for the head.
-	HasState  bool      `json:"has_state"`
-	Current   bool      `json:"current"`
-	CreatedAt time.Time `json:"created_at"`
+	HasState bool `json:"has_state"`
+	// PortableProtocol is the portable action protocol level this version's body
+	// declared. It travels with the version so a restore puts back the level of
+	// the code it restores, rather than leaving the head claiming a level its
+	// body no longer carries.
+	PortableProtocol int       `json:"portable_protocol"`
+	Current          bool      `json:"current"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 // Provenance records what produced a version. The zero value is a manual edit.
@@ -103,18 +108,23 @@ type VersionChange struct {
 	// SourceText is the body's search shadow (ExtractSearchText). Set it
 	// whenever BodyBlobID is, because the blob store is not reachable from SQL.
 	SourceText *string
+	// PortableProtocol is the portable action level the new body declares
+	// (DetectPortableProtocol on the same body SourceText describes). Nil leaves
+	// the head's level alone, which is what a widget-only change wants: the body
+	// did not move, so the level its code declared did not either.
+	PortableProtocol *int
 }
 
 const versionColumns = `v.seq, v.origin, v.message, v.session_id, v.body_blob_id, v.widget_blob_id,
        v.state_json IS NOT NULL,
        v.seq = (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = v.artifact_id),
-       v.created_at`
+       v.created_at, v.portable_protocol`
 
 func scanVersion(artifactID string, row interface{ Scan(...any) error }) (*Version, error) {
 	v := &Version{ArtifactID: artifactID}
 	var createdAt any
 	if err := row.Scan(&v.Seq, &v.Origin, &v.Message, &v.SessionID, &v.BodyBlobID, &v.WidgetBlobID,
-		&v.HasState, &v.Current, &createdAt); err != nil {
+		&v.HasState, &v.Current, &createdAt, &v.PortableProtocol); err != nil {
 		return nil, err
 	}
 	v.CreatedAt = anyToTime(createdAt)
@@ -179,6 +189,9 @@ type VersionView struct {
 	Assets     []ArtifactAsset
 	BodyBlobID string
 	State      map[string]string
+	// PortableProtocol is the level that version's code declared: what the
+	// artifact's capabilities would be if this version were restored.
+	PortableProtocol int
 }
 
 // GetVersionView returns what looking at an earlier version shows, and changes
@@ -191,10 +204,11 @@ type VersionView struct {
 func (s *SQLiteStore) GetVersionView(ctx context.Context, ownerID int64, artifactID string, seq int) (*VersionView, error) {
 	var body string
 	var snapshot sql.NullString
+	var protocol int
 	err := s.db.QueryRowContext(ctx,
-		`SELECT body_blob_id, state_json FROM artifact_versions
+		`SELECT body_blob_id, state_json, portable_protocol FROM artifact_versions
 		  WHERE artifact_id = ? AND seq = ? AND `+ownedArtifact("artifact_versions"),
-		artifactID, seq, ownerID).Scan(&body, &snapshot)
+		artifactID, seq, ownerID).Scan(&body, &snapshot, &protocol)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -212,7 +226,7 @@ func (s *SQLiteStore) GetVersionView(ctx context.Context, ownerID int64, artifac
 	if err != nil {
 		return nil, err
 	}
-	return &VersionView{BodyBlobID: body, State: state, Assets: assets}, nil
+	return &VersionView{BodyBlobID: body, State: state, Assets: assets, PortableProtocol: protocol}, nil
 }
 
 // CommitVersion makes a change to an artifact's body or widget the new head.
@@ -254,10 +268,11 @@ func (s *SQLiteStore) RestoreVersion(ctx context.Context, ownerID int64, artifac
 
 	var body, widget string
 	var state sql.NullString
+	var protocol int
 	err = tx.QueryRowContext(ctx,
-		`SELECT body_blob_id, widget_blob_id, state_json FROM artifact_versions
+		`SELECT body_blob_id, widget_blob_id, state_json, portable_protocol FROM artifact_versions
 		  WHERE artifact_id = ? AND seq = ? AND `+ownedArtifact("artifact_versions"),
-		artifactID, seq, ownerID).Scan(&body, &widget, &state)
+		artifactID, seq, ownerID).Scan(&body, &widget, &state, &protocol)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -270,6 +285,7 @@ func (s *SQLiteStore) RestoreVersion(ctx context.Context, ownerID int64, artifac
 
 	v, err := commitVersionTx(ctx, tx, ownerID, artifactID, VersionChange{
 		Provenance: p, BodyBlobID: &body, WidgetBlobID: &widget, SourceText: &sourceText,
+		PortableProtocol: &protocol,
 	})
 	if err != nil {
 		return nil, err
@@ -295,12 +311,12 @@ func (s *SQLiteStore) RestoreVersion(ctx context.Context, ownerID int64, artifac
 }
 
 func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID string, c VersionChange) (*Version, error) {
-	var headSeq int
+	var headSeq, headProtocol int
 	var body, widget string
 	err := tx.QueryRowContext(ctx,
-		`SELECT v.seq, v.body_blob_id, v.widget_blob_id FROM artifact_versions v
+		`SELECT v.seq, v.body_blob_id, v.widget_blob_id, v.portable_protocol FROM artifact_versions v
 		  WHERE v.artifact_id = ? AND `+ownedArtifact("v")+`
-		  ORDER BY v.seq DESC LIMIT 1`, artifactID, ownerID).Scan(&headSeq, &body, &widget)
+		  ORDER BY v.seq DESC LIMIT 1`, artifactID, ownerID).Scan(&headSeq, &body, &widget, &headProtocol)
 	if errors.Is(err, sql.ErrNoRows) {
 		// Another owner's artifact and one that never existed are the same
 		// answer here, as everywhere else on this interface.
@@ -347,27 +363,35 @@ func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID 
 	if c.WidgetBlobID != nil {
 		widget = *c.WidgetBlobID
 	}
+	// The level belongs to the body, so it moves only when the body does. A
+	// widget save leaves it alone, and a body write that names no level (a caller
+	// that has not been taught to detect one) keeps the head's rather than
+	// silently deactivating a portable artifact.
+	protocol := headProtocol
+	if c.PortableProtocol != nil && c.BodyBlobID != nil {
+		protocol = normalizePortableProtocol(*c.PortableProtocol)
+	}
 	origin := c.Origin
 	if origin == "" {
 		origin = VersionEdit
 	}
 	seq := headSeq + 1
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO artifact_versions (artifact_id, seq, origin, message, session_id, body_blob_id, widget_blob_id)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		artifactID, seq, origin, c.Message, c.SessionID, body, widget); err != nil {
+		`INSERT INTO artifact_versions (artifact_id, seq, origin, message, session_id, body_blob_id, widget_blob_id, portable_protocol)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		artifactID, seq, origin, c.Message, c.SessionID, body, widget, protocol); err != nil {
 		return nil, err
 	}
 
 	// The head's pointers, in step with the row just written.
 	if c.SourceText != nil {
 		_, err = tx.ExecContext(ctx,
-			`UPDATE artifacts SET source_blob_id = ?, widget_blob_id = ?, source_text = ?, updated_at = datetime('now')
-			  WHERE id = ? AND owner_id = ?`, body, widget, *c.SourceText, artifactID, ownerID)
+			`UPDATE artifacts SET source_blob_id = ?, widget_blob_id = ?, source_text = ?, portable_protocol = ?, updated_at = datetime('now')
+			  WHERE id = ? AND owner_id = ?`, body, widget, *c.SourceText, protocol, artifactID, ownerID)
 	} else {
 		_, err = tx.ExecContext(ctx,
-			`UPDATE artifacts SET source_blob_id = ?, widget_blob_id = ?, updated_at = datetime('now')
-			  WHERE id = ? AND owner_id = ?`, body, widget, artifactID, ownerID)
+			`UPDATE artifacts SET source_blob_id = ?, widget_blob_id = ?, portable_protocol = ?, updated_at = datetime('now')
+			  WHERE id = ? AND owner_id = ?`, body, widget, protocol, artifactID, ownerID)
 	}
 	if err != nil {
 		return nil, err

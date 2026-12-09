@@ -23,7 +23,7 @@ func TestConnectorUpgradeFromShippedMain(t *testing.T) {
 			legacy := &SQLiteStore{db: db}
 			ctx := t.Context()
 			require.Equal(t, version, currentVersion(t, legacy))
-			require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: "existing", OwnerID: 1, Title: "Saved tool", SourceBlobID: "body", Tier: Tier1}))
+			seedLegacyArtifact(t, db, "existing", 1, "Saved tool", "body")
 			require.NoError(t, legacy.SetState(ctx, 1, "existing", 1, "saved", "existing result"))
 			var grantID string
 			if version == 43 {

@@ -519,6 +519,15 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		"DeleteStateAsViewer": "takes the VIEWER; a viewer can only delete on their own behalf (av-v991)",
 		"ClearStateAsViewer":  "takes the VIEWER; erase-all means mine, resolved inside (av-v991, av-q0ub)",
 
+		// The revisioned pair (mct-ioe4) is the same shape as the four above and
+		// for the same reason, with one addition: a commit names the revision it
+		// was computed from, and resolving whose rows that revision belongs to
+		// from the artifact is what stops a caller passing a second principal.
+		// Taking an owner first would reintroduce exactly the parameter that
+		// makes "commit as somebody else" spellable.
+		"ReadPortableState":   "takes the VIEWER; the principal is resolved from share_state_mode (mct-ioe4)",
+		"CommitPortableState": "takes the VIEWER; a viewer can only commit on their own behalf (mct-ioe4)",
+
 		// Artifact inference consent (Exh-zbwk): a recipient's own decision to
 		// spend their own allowance. Viewer-scoped for the same reason as the
 		// state methods above; SetInferenceConsent resolves readability inside.

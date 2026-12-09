@@ -15,7 +15,7 @@ func TestPersonalConnectionUpgradeKeepsSavedResultsAndOwnerAccess(t *testing.T) 
 	require.NoError(t, err)
 	legacy := &SQLiteStore{db: db}
 	ctx := t.Context()
-	require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: "shared-tool", OwnerID: 1, Title: "Connected tool", SourceBlobID: "body", Tier: Tier1}))
+	seedLegacyArtifact(t, db, "shared-tool", 1, "Connected tool", "body")
 	require.NoError(t, legacy.CreateConnection(ctx, &ConnectionRecord{ID: "personal", OwnerID: 1, Name: "Account", Provider: "bearer", Kind: "native", RecipeJSON: `{"origins":["https://api.example.test"]}`, EncryptedSecret: "sealed"}, -1))
 	_, err = db.ExecContext(ctx, `INSERT INTO artifact_connection_grants(artifact_id,connection_id,viewer_id,share_with_recipients) VALUES ('shared-tool','personal',1,1)`)
 	require.NoError(t, err)
@@ -55,7 +55,7 @@ func TestPersonalConnectionUpgradeRetainsSharedStateOwnerProvenance(t *testing.T
 	require.NoError(t, err)
 	legacy := &SQLiteStore{db: db}
 	ctx := t.Context()
-	require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: "shared-data", OwnerID: 1, Title: "Shared results", SourceBlobID: "body", Tier: Tier1}))
+	seedLegacyArtifact(t, db, "shared-data", 1, "Shared results", "body")
 	_, err = db.ExecContext(ctx, `UPDATE artifacts SET share_state_mode='shared' WHERE id='shared-data'`)
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `INSERT INTO artifact_connection_data_policies(artifact_id,connection_id,viewer_id) VALUES ('shared-data','former-recipient-account',2)`)

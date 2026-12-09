@@ -35,6 +35,46 @@ func newMigratedTo(t *testing.T, version int64) string {
 	return f.Name()
 }
 
+// seedLegacyArtifact writes an artifact row at an older schema, the way a store
+// of that vintage would.
+//
+// The upgrade tests below seed through the store's own methods wherever they
+// can, because that is the code which will later read the rows. A column the
+// current code names in its INSERT cannot be written against a schema older than
+// the migration that added it, so an artifact seeded before that migration is
+// seeded in the row shape of the vintage being upgraded — which is what a
+// migration test is actually about: data written before the change.
+func seedLegacyArtifact(t *testing.T, db *sql.DB, id string, ownerID int64, title, body string) {
+	t.Helper()
+	_, err := db.Exec(
+		`INSERT INTO artifacts (id, owner_id, title, source_blob_id, tier) VALUES (?, ?, ?, ?, 1)`,
+		id, ownerID, title, body)
+	require.NoError(t, err)
+}
+
+// commitLegacyVersion records one new version of a legacy-seeded artifact, in
+// the shape commitVersionTx wrote before portable_protocol existed: the outgoing
+// version keeps the assets it left behind, and the head pointers follow the new
+// row.
+func commitLegacyVersion(t *testing.T, db *sql.DB, artifactID, bodyBlobID string) {
+	t.Helper()
+	for _, stmt := range []struct {
+		query string
+		args  []any
+	}{
+		{`INSERT INTO artifact_version_assets
+		    (artifact_id, seq, id, generation_id, source_url, blob_id, content_type, size_bytes, created_at)
+		   SELECT artifact_id, 1, id, generation_id, source_url, blob_id, content_type, size_bytes, created_at
+		     FROM artifact_assets WHERE artifact_id = ?`, []any{artifactID}},
+		{`INSERT INTO artifact_versions (artifact_id, seq, origin, body_blob_id, widget_blob_id)
+		  VALUES (?, 2, 'edit', ?, '')`, []any{artifactID, bodyBlobID}},
+		{`UPDATE artifacts SET source_blob_id = ? WHERE id = ?`, []any{bodyBlobID, artifactID}},
+	} {
+		_, err := db.Exec(stmt.query, stmt.args...)
+		require.NoError(t, err)
+	}
+}
+
 func currentVersion(t *testing.T, s *SQLiteStore) int64 {
 	t.Helper()
 	v, err := goose.GetDBVersion(s.db)

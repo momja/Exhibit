@@ -64,12 +64,13 @@ body text:
 
 ```go
 a.PortableProtocol = store.DetectPortableProtocol(req.Body)      // ingest (POST /api/artifacts)
-change.PortableProtocol = &level                                 // body change (PATCH body, refetch, agent edit)
+change.PortableProtocol = &level                                 // body change (PATCH body, agent edit)
+replacement.PortableProtocol = &level                            // body-changing refetch (ArtifactSnapshot)
 ```
 
 A widget-only version change leaves `VersionChange.PortableProtocol` nil and inherits
-the head's level. Duplication copies it with the body; restoring re-reads it from the
-restored version.
+the head's level, and so does a refetch that collected no new body. Duplication copies
+it with the body; restoring re-reads it from the restored version.
 
 ## 3. Schema (migration 059)
 
@@ -210,6 +211,7 @@ Limits (`ErrInvalidStateCommit` when exceeded):
 | bytes in one key | `MaxPortableStateKeyBytes` = 512 |
 | bytes in one value | `MaxPortableStateValueBytes` = 256 KiB |
 | bytes across one viewer's state | `MaxPortableStateBytes` = 8 MiB |
+| bytes in an operation id / action hash | 200 each |
 | retained receipts per principal | `MaxPortableOperationReceipts` = 256 |
 
 Key and value bounds are checked on the keys the commit names; the two totals are
