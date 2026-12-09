@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
 	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/store"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestPrivateWidgetWrapperPinsOnePathAndKeepsFreshReloadWrapped(t *testing.T) {
@@ -117,7 +118,7 @@ func TestPrivateWidgetBrowserShowsSavedDataAndBlocksSelfNavigation(t *testing.T)
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", parentPolicy)
-		fragment, err := renderPage("cardWidget", view)
+		fragment, err := renderPage(requestLocale(r), "cardWidget", view)
 		require.NoError(t, err)
 		fmt.Fprintf(w, `<!doctype html><html><head><script>window.widgetValue=null;window.widgetReady=false;window.violations=[];addEventListener('message',e=>{if(e.data.testViolation)violations.push(e.data.testViolation);if(e.data.testWidgetValue)widgetValue=e.data.testWidgetValue;if(e.data.__avWidget&&e.data.status==='ready')widgetReady=true;});</script><script src="/assets/gallery/components.js"></script></head><body>%s</body></html>`, fragment)
 	}))

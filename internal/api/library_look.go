@@ -80,7 +80,7 @@ func (ro *Router) libraryLookPartial(w http.ResponseWriter, r *http.Request) {
 		fragmentServerError(w, r, "library look partial lookup", err)
 		return
 	}
-	fragment, err := renderPage("libraryLookBody", store.ResolveLook("", look))
+	fragment, err := renderPage(requestLocale(r), "libraryLookBody", store.ResolveLook("", look))
 	if err != nil {
 		fragmentServerError(w, r, "library look partial render", err)
 		return

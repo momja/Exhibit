@@ -121,7 +121,7 @@ func TestDetailPageRendersMediaGate(t *testing.T) {
 	assert.Contains(t, page, `<dialog id="media-modal" class="modal-dialog"`)
 	assert.Contains(t, page, `aria-labelledby="media-title"`)
 	assert.Contains(t, page, `<h2 id="media-title">Allow device access?</h2>`)
-	assert.Contains(t, page, `<span id="media-devices">`)
+	assert.Contains(t, page, `<p data-media-devices="camera microphone" hidden>`)
 	assert.Contains(t, page, `id="media-allow"`)
 	assert.Contains(t, page, `id="media-block"`)
 	// The copy must say where the grant is actually spent. An "Allow" that

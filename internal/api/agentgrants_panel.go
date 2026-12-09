@@ -3,10 +3,10 @@ package api
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/momja/Exhibit/internal/messages"
 	"net/http"
 	"strings"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -75,8 +75,8 @@ func (ro *Router) agentGrantsPanel(r *http.Request) (*agentGrantsPanelView, erro
 		// Keep operator-configured URLs literal even with shell metacharacters.
 		view.ClaudeCommand = "claude mcp add --transport http exhibit '" + strings.ReplaceAll(view.MCPURL, "'", "'\\''") + "'"
 	}
-	view.MCPURLField = copyFieldView{ID: "agent-mcp-url", Label: messages.Text("server.api.agentgrants.panel.mcpEndpoint"), CopyLabel: messages.Text("server.api.agentgrants.panel.copyUrl"), Value: view.MCPURL}
-	view.CommandField = copyFieldView{ID: "agent-mcp-command", Label: messages.Text("server.api.agentgrants.panel.claudeCode"), CopyLabel: messages.Text("server.api.agentgrants.panel.copyCommand"), Value: view.ClaudeCommand}
+	view.MCPURLField = copyFieldView{ID: "agent-mcp-url", Label: messages.Text(requestLocale(r), "server.api.agentgrants.panel.mcpEndpoint"), CopyLabel: messages.Text(requestLocale(r), "server.api.agentgrants.panel.copyUrl"), Value: view.MCPURL}
+	view.CommandField = copyFieldView{ID: "agent-mcp-command", Label: messages.Text(requestLocale(r), "server.api.agentgrants.panel.claudeCode"), CopyLabel: messages.Text(requestLocale(r), "server.api.agentgrants.panel.copyCommand"), Value: view.ClaudeCommand}
 	for _, grant := range grants {
 		view.Grants = append(view.Grants, newAgentGrantRow(grant))
 	}
@@ -102,7 +102,7 @@ func (ro *Router) agentGrantsPanelPartial(w http.ResponseWriter, r *http.Request
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	fragment, err := renderPage("agentGrantsPanelBody", view)
+	fragment, err := renderPage(requestLocale(r), "agentGrantsPanelBody", view)
 	if err != nil {
 		fragmentServerError(w, r, "agent grants partial render", err)
 		return
@@ -113,5 +113,5 @@ func (ro *Router) agentGrantsPanelPartial(w http.ResponseWriter, r *http.Request
 }
 
 func (view agentGrantsPanelView) TokenField() copyFieldView {
-	return copyFieldView{ID: "agent-grant-token", Label: messages.Text("server.api.agentgrants.panel.token"), CopyLabel: messages.Text("server.api.agentgrants.panel.copyToken")}
+	return copyFieldView{ID: "agent-grant-token", Label: messages.Text(messages.EnglishUS, "server.api.agentgrants.panel.token"), CopyLabel: messages.Text(messages.EnglishUS, "server.api.agentgrants.panel.copyToken")}
 }

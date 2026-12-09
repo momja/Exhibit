@@ -5,13 +5,13 @@
       hx-get="{{.FragmentPath}}" hx-trigger="submit, exhibit:gallery-search"
       hx-target="#{{.ID}}-results" hx-swap="innerHTML" hx-sync="#{{.ID}}:replace">
   {{if .Filters.Sections}}{{template "gallerySearchParameters" .}}{{end}}<i class="ph ph-magnifying-glass search-icon" aria-hidden="true"></i>
-  <input type="text" name="q" data-gallery-query placeholder="{{msg "templates.galleryGrid.placeholder"}}" value="{{.Query}}" autocomplete="off" aria-label="{{msg "templates.common.search_artifacts"}}" aria-keyshortcuts="/">
+  <input type="text" name="q" data-gallery-query placeholder="{{msg "templates.galleryGrid.placeholder"}}" value="{{.Query}}" autocomplete="off" aria-label="{{msg "templates.common.searchArtifacts"}}" aria-keyshortcuts="/">
   <kbd class="search-kbd" aria-hidden="true">/</kbd>
-  <button class="search-clear" type="button" data-gallery-clear aria-label="{{msg "templates.galleryGrid.clear_search"}}" hidden><i class="ph ph-x" aria-hidden="true"></i></button>
+  <button class="search-clear" type="button" data-gallery-clear aria-label="{{msg "templates.galleryGrid.clearSearch"}}" hidden><i class="ph ph-x" aria-hidden="true"></i></button>
 </form>{{end}}
 
-{{define "galleryResults"}}<p class="gallery-error" data-gallery-search-error role="alert" hidden>{{if .Activity}}{{msg "templates.galleryGrid.error_activity"}}{{else}}{{msg "templates.galleryGrid.error_artifacts"}}{{end}}. <button class="btn btn-sec" type="submit" form="{{.ID}}-search">{{msg "templates.common.try_again"}}</button></p>
-<p class="gallery-search-feedback" role="status">{{if .Activity}}{{msg "templates.galleryGrid.loading_activity"}}{{else if .HideSearch}}{{msg "templates.galleryGrid.loading_artifacts"}}{{else}}{{msg "templates.galleryGrid.searching"}}{{end}}</p>
+{{define "galleryResults"}}<p class="gallery-error" data-gallery-search-error role="alert" hidden>{{if .Activity}}{{msg "templates.galleryGrid.errorActivity"}}{{else}}{{msg "templates.galleryGrid.errorArtifacts"}}{{end}} <button class="btn btn-sec" type="submit" form="{{.ID}}-search">{{msg "templates.common.tryAgain"}}</button></p>
+<p class="gallery-search-feedback" role="status">{{if .Activity}}{{msg "templates.galleryGrid.loadingActivity"}}{{else if .HideSearch}}{{msg "templates.galleryGrid.loadingArtifacts"}}{{else}}{{msg "templates.galleryGrid.searching"}}{{end}}</p>
 <p class="sr-only" id="{{.ID}}-status" role="status" aria-live="polite" aria-atomic="true">{{template "galleryResultStatus" .}}</p>
 <div class="grid{{if .Activity}} activity-feed{{end}}" id="{{.ID}}-results" data-gallery-results>{{template "galleryGrid" .}}</div>{{end}}
 
@@ -49,13 +49,13 @@
 {{end}}
 
 {{define "galleryMore"}}<div class="gallery-more">
-  <p class="gallery-error" data-gallery-load-error{{if not .RetryURL}} hidden{{end}}>{{if .Activity}}{{msg "templates.galleryGrid.error_activity_retry"}}{{else}}{{msg "templates.galleryGrid.error_artifacts_retry"}}{{end}}</p>
+  <p class="gallery-error" data-gallery-load-error{{if not .RetryURL}} hidden{{end}}>{{if .Activity}}{{msg "templates.galleryGrid.errorActivityRetry"}}{{else}}{{msg "templates.galleryGrid.errorArtifactsRetry"}}{{end}}</p>
   <button class="btn btn-sec" type="button" data-gallery-page
           hx-get="{{if .RetryURL}}{{.RetryURL}}{{else}}{{.NextURL}}{{end}}"
           hx-trigger="{{if .RetryURL}}click{{else}}revealed, click{{end}}"
           hx-target="closest .gallery-more" hx-swap="outerHTML"
-          hx-sync="#{{.ID}}:abort" hx-disabled-elt="this">{{if .RetryURL}}{{msg "templates.common.try_again"}}{{else}}{{msg "templates.galleryGrid.load_more"}}{{end}}</button>
-  <span class="gallery-loading" role="status">{{if .Activity}}{{msg "templates.galleryGrid.loading_activity"}}{{else}}{{msg "templates.galleryGrid.loading_artifacts"}}{{end}}</span>
+          hx-sync="#{{.ID}}:abort" hx-disabled-elt="this">{{if .RetryURL}}{{msg "templates.common.tryAgain"}}{{else}}{{msg "templates.galleryGrid.loadMore"}}{{end}}</button>
+  <span class="gallery-loading" role="status">{{if .Activity}}{{msg "templates.galleryGrid.loadingActivity"}}{{else}}{{msg "templates.galleryGrid.loadingArtifacts"}}{{end}}</span>
 </div>{{end}}
 
 {{/* The tile, title, tag dots, posture/sharing glyphs and actions have one
@@ -71,23 +71,23 @@
 {{define "gallerySearchParameters"}}<span id="{{.ID}}-search-parameters" hidden>{{range $name, $values := .Parameters}}{{range $values}}<input type="hidden" name="{{$name}}" value="{{.}}">{{end}}{{end}}</span>{{end}}
 
 {{define "galleryFilterOptions"}}{{range .Filters.Sections}}<section class="gallery-filter-section"><h3>{{.Label}}</h3><ul>{{range .Options}}
-<li><a href="{{.PageURL}}" hx-get="{{.FragmentURL}}" data-gallery-filter data-active="{{.Active}}" aria-label="{{if .Active}}{{msg "templates.galleryGrid.remove_filter" .Label}}{{else}}{{msg "templates.galleryGrid.add_filter" .Label}}{{end}}">{{if .Color}}<span class="gallery-filter-dot" style="--tag-color:{{.Color}}" aria-hidden="true"></span>{{end}}<span>{{.Label}}</span>{{if .Active}}<i class="ph ph-check" aria-hidden="true"></i>{{end}}</a></li>
+<li><a href="{{.PageURL}}" hx-get="{{.FragmentURL}}" data-gallery-filter data-active="{{.Active}}" aria-label="{{if .Active}}{{msg "templates.galleryGrid.removeFilter" "label" .Label}}{{else}}{{msg "templates.galleryGrid.addFilter" "label" .Label}}{{end}}">{{if .Color}}<span class="gallery-filter-dot" style="--tag-color:{{.Color}}" aria-hidden="true"></span>{{end}}<span>{{.Label}}</span>{{if .Active}}<i class="ph ph-check" aria-hidden="true"></i>{{end}}</a></li>
 {{end}}</ul></section>{{end}}{{end}}
 
-{{define "galleryFilterChips"}}{{if .Filters.Chips}}<div class="gallery-filter-chips" aria-label="{{msg "templates.galleryGrid.active_filters"}}" hx-target:inherited="#{{.ID}}-results" hx-swap:inherited="innerHTML" hx-sync:inherited="#{{.ID}}:replace" hx-include:inherited="#{{.ID}}-search [name=q]">
-{{range .Filters.Chips}}<a href="{{.PageURL}}" hx-get="{{.FragmentURL}}" data-gallery-filter aria-label="{{msg "templates.galleryGrid.remove_filter" .Label}}">{{.Label}}<i class="ph ph-x" aria-hidden="true"></i></a>{{end}}
-{{if gt (len .Filters.Chips) 1}}<a class="gallery-filter-clear" href="{{.Filters.ClearPageURL}}" hx-get="{{.Filters.ClearFragmentURL}}" data-gallery-filter>{{msg "templates.galleryGrid.clear_all"}}</a>{{end}}
+{{define "galleryFilterChips"}}{{if .Filters.Chips}}<div class="gallery-filter-chips" aria-label="{{msg "templates.galleryGrid.activeFilters"}}" hx-target:inherited="#{{.ID}}-results" hx-swap:inherited="innerHTML" hx-sync:inherited="#{{.ID}}:replace" hx-include:inherited="#{{.ID}}-search [name=q]">
+{{range .Filters.Chips}}<a href="{{.PageURL}}" hx-get="{{.FragmentURL}}" data-gallery-filter aria-label="{{msg "templates.galleryGrid.removeFilter" "label" .Label}}">{{.Label}}<i class="ph ph-x" aria-hidden="true"></i></a>{{end}}
+{{if gt (len .Filters.Chips) 1}}<a class="gallery-filter-clear" href="{{.Filters.ClearPageURL}}" hx-get="{{.Filters.ClearFragmentURL}}" data-gallery-filter>{{msg "templates.galleryGrid.clearAll"}}</a>{{end}}
 </div>{{end}}{{end}}
 
 {{define "galleryFilterSheet"}}<dialog id="{{.ID}}-filter-sheet" class="modal-dialog modal-sheet gallery-filter-sheet" data-filter-sheet-target="dialog" data-controller="modal" aria-labelledby="{{.ID}}-filter-title">
-<div class="gallery-filter-heading modal-header"><h2 id="{{.ID}}-filter-title">{{msg "templates.galleryGrid.filters"}}</h2><button class="btn btn-sec icon-btn" type="button" autofocus data-modal-dismiss aria-label="{{msg "templates.galleryGrid.close_filters"}}"><i class="ph ph-x" aria-hidden="true"></i></button></div>
+<div class="gallery-filter-heading modal-header"><h2 id="{{.ID}}-filter-title">{{msg "templates.galleryGrid.filters"}}</h2><button class="btn btn-sec icon-btn" type="button" autofocus data-modal-dismiss aria-label="{{msg "templates.galleryGrid.closeFilters"}}"><i class="ph ph-x" aria-hidden="true"></i></button></div>
 <div class="modal-body" id="{{.ID}}-sheet-filters" hx-target:inherited="#{{.ID}}-results" hx-swap:inherited="innerHTML" hx-sync:inherited="#{{.ID}}:replace" hx-include:inherited="#{{.ID}}-search [name=q]">{{template "galleryFilterOptions" .}}</div>
 <div class="modal-actions modal-footer"><button class="btn btn-sec gallery-filter-done" type="button" data-modal-dismiss>{{msg "templates.common.done"}}</button></div>
 </dialog>{{end}}
 
 {{/* Successful first-page htmx responses refresh external filter controls
      from the same partials. Paging never duplicates chips or changes controls. */}}
-{{define "galleryResultStatus"}}{{if .Activity}}{{if .NextURL}}{{msg "templates.galleryGrid.activity_more"}}{{else}}{{if eq (len .Activity.Items) 1}}{{msg "templates.galleryGrid.activity_count_one" (len .Activity.Items)}}{{else}}{{msg "templates.galleryGrid.activity_count_many" (len .Activity.Items)}}{{end}}{{msg "templates.galleryGrid.activity_suffix"}}{{end}}{{else}}{{if .NextURL}}{{msg "templates.galleryGrid.artifacts_more"}}{{else}}{{if eq (len .Cards) 1}}{{msg "templates.galleryGrid.artifacts_count_one" (len .Cards)}}{{else}}{{msg "templates.galleryGrid.artifacts_count_many" (len .Cards)}}{{end}}{{if .Query}}{{msg "templates.galleryGrid.matching_query" .Query}}{{end}}.{{end}}{{end}}{{end}}
+{{define "galleryResultStatus"}}{{if .Activity}}{{if .NextURL}}{{msg "templates.galleryGrid.activityMore"}}{{else}}{{msg "templates.galleryGrid.activityLoaded" "count" (len .Activity.Items)}}{{end}}{{else}}{{if .NextURL}}{{msg "templates.galleryGrid.artifactsMore"}}{{else}}{{if .Query}}{{msg "templates.galleryGrid.artifactsMatching" "count" (len .Cards) "query" .Query}}{{else}}{{msg "templates.galleryGrid.artifactsFound" "count" (len .Cards)}}{{end}}{{end}}{{end}}{{end}}
 
 {{define "galleryFilterUpdate"}}{{template "galleryGrid" .}}
 <p hx-swap-oob="innerHTML:#{{.ID}}-status">{{template "galleryResultStatus" .}}</p>

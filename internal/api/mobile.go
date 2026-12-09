@@ -224,7 +224,7 @@ func (ro *Router) revokeDevice(w http.ResponseWriter, r *http.Request) {
 			fragmentServerError(w, r, "load devices", err)
 			return
 		}
-		html, err := renderPage("mobileDevices", devices)
+		html, err := renderPage(requestLocale(r), "mobileDevices", devices)
 		if err != nil {
 			fragmentServerError(w, r, "render devices", err)
 			return

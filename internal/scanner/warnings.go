@@ -6,8 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
 	"golang.org/x/net/html"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // Warning explains a likely networking mistake without treating the static
@@ -41,14 +42,14 @@ func Warnings(body, sourceURL string) []Warning {
 		if pattern.MatchString(lower) {
 			warnings = append(warnings, Warning{
 				Code: "public_cors_proxy", Origin: "https://" + host,
-				Message: messages.Text("scanner.warning.publicCorsProxy"),
+				Message: messages.Text(messages.EnglishUS, "server.scanner.warning.publicCorsProxy"),
 			})
 		}
 	}
 	if noCORSModePattern.MatchString(body) {
 		warnings = append(warnings, Warning{
 			Code:    "no_cors",
-			Message: messages.Text("scanner.warning.noCors"),
+			Message: messages.Text(messages.EnglishUS, "server.scanner.warning.noCors"),
 		})
 	}
 
@@ -67,7 +68,7 @@ func Warnings(body, sourceURL string) []Warning {
 			if resolveOrigin(raw, base) == sourceOrigin {
 				warnings = append(warnings, Warning{
 					Code: "source_site_api", Origin: sourceOrigin,
-					Message: messages.Text("scanner.warning.sourceSiteApi"),
+					Message: messages.Text(messages.EnglishUS, "server.scanner.warning.sourceSiteApi"),
 				})
 				break
 			}

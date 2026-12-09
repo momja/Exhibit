@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -214,13 +215,14 @@ func toolLabel(name string, args map[string]any) string {
 		}
 		return fallback
 	}
+	loc := messages.EnglishUS
 	switch name {
 	case "create_artifact":
-		return `Creating "` + str("title", "artifact") + `"`
+		return messages.Text(loc, "server.agent.tool.creatingArtifact", "title", str("title", "artifact"))
 	case "write_artifact":
-		return "Writing artifact"
+		return messages.Text(loc, "server.agent.tool.writingArtifact")
 	case "edit_artifact":
-		return "Editing artifact"
+		return messages.Text(loc, "server.agent.tool.editingArtifact")
 	case "get_artifact":
 		return "Reading artifact source"
 	case "get_home_widget":
@@ -228,9 +230,9 @@ func toolLabel(name string, args map[string]any) string {
 	case "set_home_widget":
 		return "Saving Home Screen widget"
 	case "set_widget":
-		return "Saving widget"
+		return messages.Text(loc, "server.agent.tool.savingWidget")
 	case "edit_widget":
-		return "Editing widget"
+		return messages.Text(loc, "server.agent.tool.editingWidget")
 	case "get_widget":
 		return "Reading widget"
 	case "list_actions":
@@ -238,14 +240,14 @@ func toolLabel(name string, args map[string]any) string {
 	case "call_action":
 		return "Running " + str("name", "app action")
 	case "get_state":
-		return "Reading saved data"
+		return messages.Text(loc, "server.agent.tool.readingState")
 	case "set_state":
-		return `Setting saved data key "` + str("key", "") + `"`
+		return messages.Text(loc, "server.agent.tool.settingKey", "key", str("key", ""))
 	case "delete_state":
 		if k := str("key", ""); k != "" {
-			return `Deleting saved data key "` + k + `"`
+			return messages.Text(loc, "server.agent.tool.deletingKey", "key", k)
 		}
-		return "Erasing saved data"
+		return messages.Text(loc, "server.agent.tool.erasingState")
 	case "get_selection":
 		return "Reading selected elements"
 	case "codemode":
@@ -253,7 +255,7 @@ func toolLabel(name string, args map[string]any) string {
 	case "get_current_time":
 		return "Checking the time"
 	case "ask_user":
-		return "Asking you"
+		return messages.Text(loc, "server.agent.tool.askingYou")
 	}
 	return name
 }

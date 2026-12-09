@@ -112,7 +112,7 @@ func injectManifest(body string, manifest map[string]string) (string, error) {
       : (input && typeof input === 'object' ? input.signal : null);
     if (!signal || !signal.aborted) return null;
     if (signal.reason !== undefined) return signal.reason;
-    var message = ` + messages.ScriptLiteral("runtime.fetch.aborted") + `;
+    var message = ` + messages.ScriptLiteral(messages.EnglishUS, "runtime.fetch.aborted") + `;
     return typeof DOMException === 'function'
       ? new DOMException(message, 'AbortError')
       : new Error(message);

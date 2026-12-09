@@ -103,7 +103,7 @@ func (ro *Router) editActionsPartial(w http.ResponseWriter, r *http.Request) {
 		fragmentServerError(w, r, "load action settings", err)
 		return
 	}
-	page, err := renderPage("actionSettings", view)
+	page, err := renderPage(requestLocale(r), "actionSettings", view)
 	if err != nil {
 		fragmentServerError(w, r, "render action settings", err)
 		return

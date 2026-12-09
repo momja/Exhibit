@@ -175,7 +175,7 @@ func (ro *Router) mobileAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	action := agent.QuestionAction{Revision: in.Revision, Action: in.Action, Response: agent.QuestionResponse{Answers: in.Answers, Message: in.Message}}
 	err := s.RespondQuestions(r.Context(), in.ID, action)
-	if !writeInteractionResult(w, err) {
+	if !writeInteractionResult(w, r, err) {
 		writeError(w, 502, "check the question before trying again")
 	}
 }

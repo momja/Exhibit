@@ -1,5 +1,5 @@
 {{define "connections"}}<!DOCTYPE html>
-<html lang="en" data-gallery-theme="{{.GalleryTheme}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Connections — Exhibit</title><link rel="icon" type="image/svg+xml" href="{{.Favicon}}">{{template "pwaHead" .GalleryTheme}}{{template "fontsHead"}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}"><link rel="stylesheet" href="{{asset "gallery/tokens.css"}}"><link rel="stylesheet" href="{{asset "gallery/components.css"}}"><link rel="stylesheet" href="{{asset "gallery/settings.css"}}"><link rel="stylesheet" href="{{asset "gallery/connections.css"}}"><link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 {{if and .Preview (not .Artifact)}}<link rel="stylesheet" href="{{asset "gallery/connections-picker.css"}}">{{end}}

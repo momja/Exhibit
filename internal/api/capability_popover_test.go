@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // av-41se: the capability popover is the "receipt" for what an artifact was
@@ -339,7 +341,7 @@ func TestCapabilityPopoverManageLinkGatedByShowManage(t *testing.T) {
 func renderPartial(t *testing.T, name string, data any) (string, error) {
 	t.Helper()
 	var b strings.Builder
-	err := pageTemplates.ExecuteTemplate(&b, name, data)
+	err := pageTemplatesFor(messages.EnglishUS).ExecuteTemplate(&b, name, data)
 	return b.String(), err
 }
 

@@ -116,20 +116,20 @@ func (ro *Router) inferenceViewerMatches(r *http.Request, artifactID string) boo
 }
 
 func (ro *Router) runInference(w http.ResponseWriter, r *http.Request) {
-	unavailable := inferenceErrorBody{Code: inference.CodeUnavailable, Message: "AI is not available here."}
+	unavailable := inferenceErrorBody{Code: inference.CodeUnavailable, Message: messages.Text(requestLocale(r), "server.inference.unavailableHere")}
 	if !inferencePrincipalAllowed(r.Context()) || !ro.cfg.Inference.Enabled() {
 		writeInferenceError(w, http.StatusServiceUnavailable, unavailable)
 		return
 	}
 	if !ro.fromAppPage(r) {
 		writeInferenceError(w, http.StatusForbidden, inferenceErrorBody{Code: inference.CodeNotApproved,
-			Message: "AI requests are accepted only from Exhibit itself."})
+			Message: messages.Text(requestLocale(r), "server.api.inference.appPageOnly")})
 		return
 	}
 	artifactID := urlParamID(r, "artifactID")
 	if !ro.inferenceViewerMatches(r, artifactID) {
 		writeInferenceError(w, http.StatusForbidden, inferenceErrorBody{Code: inference.CodeUnavailable,
-			Message: "Reload the artifact to use AI as the signed-in viewer."})
+			Message: messages.Text(requestLocale(r), "server.api.inference.reloadAsViewer")})
 		return
 	}
 	var req inferenceRequest
@@ -138,7 +138,7 @@ func (ro *Router) runInference(w http.ResponseWriter, r *http.Request) {
 	}
 	kind, ok := inference.ParseKind(req.Kind)
 	if !ok {
-		writeInferenceError(w, http.StatusBadRequest, inferenceErrorBody{Code: inference.CodeInvalidRequest, Message: "Unknown AI method."})
+		writeInferenceError(w, http.StatusBadRequest, inferenceErrorBody{Code: inference.CodeInvalidRequest, Message: messages.Text(requestLocale(r), "server.inference.unknownMethod")})
 		return
 	}
 	viewer := stateViewer(r)
@@ -148,7 +148,7 @@ func (ro *Router) runInference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if refusal := ro.inferenceGate(r.Context(), a, viewer); refusal != nil {
@@ -186,7 +186,7 @@ func (ro *Router) runInference(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) inferenceGate(ctx context.Context, a *store.Artifact, viewer store.ViewerID) *inferenceErrorBody {
 	if !a.InferenceApproved {
 		return &inferenceErrorBody{Code: inference.CodeNotApproved, Needs: "owner_approval",
-			Message: "This tool has not been allowed to use AI."}
+			Message: messages.Text(messages.EnglishUS, "server.api.inference.notApproved")}
 	}
 	if int64(viewer) == a.OwnerID {
 		return nil
@@ -194,11 +194,11 @@ func (ro *Router) inferenceGate(ctx context.Context, a *store.Artifact, viewer s
 	ok, err := ro.cfg.Store.HasInferenceConsent(ctx, viewer, a.ID)
 	if err != nil {
 		slog.ErrorContext(ctx, "inference consent lookup failed: refusing", slog.String("err", err.Error()))
-		return &inferenceErrorBody{Code: inference.CodeUnavailable, Message: "AI is not available right now."}
+		return &inferenceErrorBody{Code: inference.CodeUnavailable, Message: messages.Text(messages.EnglishUS, "server.inference.unavailable")}
 	}
 	if !ok {
 		return &inferenceErrorBody{Code: inference.CodeNotApproved, Needs: "consent",
-			Message: "You have not allowed this tool to use your AI allowance."}
+			Message: messages.Text(messages.EnglishUS, "server.api.inference.noConsent")}
 	}
 	return nil
 }
@@ -208,17 +208,17 @@ func (ro *Router) inferenceGate(ctx context.Context, a *store.Artifact, viewer s
 // has no consent row: their decision is inference_approved, set by PATCH.
 func (ro *Router) setInferenceConsent(w http.ResponseWriter, r *http.Request) {
 	if !inferencePrincipalAllowed(r.Context()) {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if !ro.fromAppPage(r) {
-		writeError(w, http.StatusForbidden, messages.Text("server.api.inference.aiConsentGivenOnlyExhibitItself"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.inference.aiConsentGivenOnlyExhibitItself"))
 		return
 	}
 	viewer := stateViewer(r)
 	artifactID := urlParamID(r, "artifactID")
 	if !ro.inferenceViewerMatches(r, artifactID) {
-		writeError(w, http.StatusForbidden, messages.Text("server.api.inference.reloadPageChangeAIConsentSigned"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.inference.reloadPageChangeAIConsentSigned"))
 		return
 	}
 	allowed := r.Method == http.MethodPut
@@ -229,17 +229,17 @@ func (ro *Router) setInferenceConsent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if a == nil {
-			http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 			return
 		}
 		if a.OwnerID == int64(viewer) {
-			writeError(w, http.StatusBadRequest, messages.Text("server.api.inference.ownerApprovesAIUseInferenceApproved"))
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.inference.ownerApprovesAIUseInferenceApproved"))
 			return
 		}
 	}
 	err := ro.cfg.Store.SetInferenceConsent(r.Context(), viewer, artifactID, allowed)
 	if errors.Is(err, store.ErrNotFound) {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if err != nil {
@@ -299,7 +299,7 @@ func (ro *Router) getInferenceState(w http.ResponseWriter, r *http.Request) {
 	viewer := stateViewer(r)
 	artifactID := urlParamID(r, "artifactID")
 	if !ro.inferenceViewerMatches(r, artifactID) {
-		writeError(w, http.StatusForbidden, messages.Text("server.api.inference.reloadArtifactUseAISignedViewer"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.inference.reloadArtifactUseAISignedViewer"))
 		return
 	}
 	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), viewer, artifactID)
@@ -308,7 +308,7 @@ func (ro *Router) getInferenceState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	writeJSON(w, http.StatusOK, ro.inferenceStateFor(r.Context(), a, int64(viewer)))

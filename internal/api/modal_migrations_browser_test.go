@@ -14,11 +14,12 @@ import (
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/stretchr/testify/require"
+
 	"github.com/momja/Exhibit/internal/auth"
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
 	"github.com/momja/Exhibit/internal/store"
-	"github.com/stretchr/testify/require"
 )
 
 // These checks run the shipped templates/modules against native Chromium
@@ -228,7 +229,7 @@ func TestFilterModalBrowser(t *testing.T) {
 			mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 				fmt.Fprint(w, `<!doctype html><link rel="stylesheet" href="/assets/gallery/tokens.css"><link rel="stylesheet" href="/assets/gallery/components.css"><link rel="stylesheet" href="/assets/gallery/index.css"><link rel="stylesheet" href="/assets/phosphor/regular.css"><body>`)
 				for _, id := range []string{"one", "two"} {
-					sheet, err := renderPage("galleryFilterSheet", galleryGridData{ID: id, Filters: galleryFilters{Sections: []galleryFilterSection{{Label: "Collections", Options: []galleryFilterOption{{Label: "Research", PageURL: "#research"}}}, {Label: "Tags", Options: []galleryFilterOption{{Label: "Work", Color: "#0088ff", Active: true, PageURL: "#work"}}}}}})
+					sheet, err := renderPage(requestLocale(r), "galleryFilterSheet", galleryGridData{ID: id, Filters: galleryFilters{Sections: []galleryFilterSection{{Label: "Collections", Options: []galleryFilterOption{{Label: "Research", PageURL: "#research"}}}, {Label: "Tags", Options: []galleryFilterOption{{Label: "Work", Color: "#0088ff", Active: true, PageURL: "#work"}}}}}})
 					require.NoError(t, err)
 					fmt.Fprintf(w, `<section data-controller="filter-sheet"><button id="%s-trigger" data-filter-sheet-target="trigger" data-action="filter-sheet#open">Filters</button>%s</section>`, id, sheet)
 				}
@@ -496,7 +497,7 @@ func TestMediaModalBrowser(t *testing.T) {
 			b.check(`writes.length===1 && writes[0].camera_approved===true && permissionReplies[0].id==='camera' && permissionReplies[0].name==='NotSupportedError' && tabs[0].opener===null && !document.getElementById('media-modal').open`)
 			b.eval(`permissionReport({__avMedia:true,id:'mic',audio:true,video:false})`)
 			b.wait(`document.getElementById('media-modal').open`)
-			b.check(`document.getElementById('media-devices').textContent==='your microphone' && document.getElementById('media-icon').classList.contains('ph-microphone')`)
+			b.check(`[...document.querySelectorAll('[data-media-devices]')].filter(p => !p.hidden).map(p => p.dataset.mediaDevices).join()==='microphone' && /wants to use your microphone\./.test(document.querySelector('[data-media-devices="microphone"]').textContent) && document.getElementById('media-icon').classList.contains('ph-microphone')`)
 			b.run(chromedp.KeyEvent(kb.Escape))
 			b.wait(`permissionReplies.length===2`)
 			b.check(`permissionReplies[1].id==='mic' && permissionReplies[1].name==='NotAllowedError'`)

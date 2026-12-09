@@ -124,7 +124,7 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 	}
 	req.Provider, req.Reason = strings.TrimSpace(req.Provider), strings.TrimSpace(req.Reason)
 	if req.Reason == "" || utf8.RuneCountInString(req.Reason) > 1000 {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.agentconnections.reasonMost1000CharactersRequiredNever"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentconnections.reasonMost1000CharactersRequiredNever"))
 		return
 	}
 	providers := connectionApps(ro.cfg.Connections.Providers(), ro.cfg.Connections.VendorProviders()).providers
@@ -139,7 +139,7 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrNotFound):
-			writeError(w, http.StatusNotFound, messages.Text("server.api.status.artifactNotFound"))
+			writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		case errors.Is(err, store.ErrConnectionRequestLimit):
 			writeError(w, http.StatusTooManyRequests, err.Error())
 		default:

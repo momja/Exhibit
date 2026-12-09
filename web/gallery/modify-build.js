@@ -22,7 +22,7 @@ const BUILD_BRIEF_KEY = 'exhibit:modify-build-brief';
 // person's own message and names the conversation in History, so it is said in
 // their words: what to build, then the title and description verbatim. The
 // agent already knows the artifact is a placeholder to replace.
-const BUILD_INSTRUCTION = msg("modify.build.build_this_tool_replacing_the_placeholder");
+const BUILD_INSTRUCTION = msg("modify.build.buildThisToolReplacingThePlaceholder");
 
 // storeBuildBrief writes the hand-off record for one created artifact. It is
 // the only writer of the key, and it may throw: the browser can refuse
@@ -68,7 +68,7 @@ export async function startModifyBuild({ root, artifactId, shell, composer, buil
   try {
     result = await composer.sendDraft();
   } catch {
-    result = { kind: 'rejected', message: msg("modify.build.could_not_send_your_brief_it") };
+    result = { kind: 'rejected', message: msg("modify.build.couldNotSendYourBriefIt") };
   }
 
   if (result?.kind === 'accepted' || result?.kind === 'queued') {
@@ -79,7 +79,7 @@ export async function startModifyBuild({ root, artifactId, shell, composer, buil
   // conversation covers. Say why here and offer the way back to them; nothing
   // is retried automatically, because the first request may already exist.
   setStatus(status, message, review,
-    result?.message || msg("modify.build.your_brief_is_still_here_review"), true);
+    result?.message || msg("modify.build.yourBriefIsStillHereReview"), true);
   review?.addEventListener?.('click', event => {
     event?.preventDefault?.();
     shell?.closeConversation?.();

@@ -19,7 +19,7 @@ type storageQuotaError struct {
 }
 
 func (e *storageQuotaError) Error() string {
-	return messages.Text("server.api.storageQuota.exceeded", e.LimitBytes, e.UsageBytes, e.WriteBytes, e.AdditionalBytes)
+	return messages.Text(messages.EnglishUS, "server.api.storageQuota.exceeded", "limit", e.LimitBytes, "usage", e.UsageBytes, "write", e.WriteBytes, "additional", e.AdditionalBytes)
 }
 
 func (e *storageQuotaError) respond(w http.ResponseWriter) {
@@ -92,7 +92,7 @@ func (ro *Router) beginStorageWriteProjected(ctx context.Context, ownerID int64,
 	for _, n := range blobs {
 		if n < 0 || n > math.MaxInt64-size {
 			unlock()
-			return noop, fmt.Errorf("%s", messages.Text("server.api.storagequota.invalidStorageWriteSize"))
+			return noop, fmt.Errorf("%s", messages.Text(messages.EnglishUS, "server.api.storagequota.invalidStorageWriteSize"))
 		}
 		size += n
 	}

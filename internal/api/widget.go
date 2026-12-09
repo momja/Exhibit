@@ -55,16 +55,16 @@ func (ro *Router) getWidget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if a.WidgetBlobID == "" {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": messages.Text("server.api.widget.artifactHasNoWidget"), "body": "", "widget_revision": a.WidgetRevision})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": messages.Text(requestLocale(r), "server.api.widget.artifactHasNoWidget"), "body": "", "widget_revision": a.WidgetRevision})
 		return
 	}
 	rc, err := ro.cfg.Blob.Get(r.Context(), a.WidgetBlobID)
 	if err != nil {
-		http.Error(w, messages.Text("server.api.widget.widgetBodyNotFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.widget.widgetBodyNotFound"), http.StatusNotFound)
 		return
 	}
 	defer rc.Close()
@@ -101,7 +101,7 @@ func (ro *Router) putWidget(w http.ResponseWriter, r *http.Request) {
 		body = *req.Body
 	}
 	if body == "" && len(req.Edits) == 0 {
-		http.Error(w, messages.Text("server.api.widget.bodyRequired"), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.widget.bodyRequired"), http.StatusBadRequest)
 		return
 	}
 
@@ -112,7 +112,7 @@ func (ro *Router) putWidget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 
@@ -120,7 +120,7 @@ func (ro *Router) putWidget(w http.ResponseWriter, r *http.Request) {
 	if len(req.ExpectedWidgetRevision) > 0 {
 		var value any
 		if err := json.Unmarshal(req.ExpectedWidgetRevision, &value); err != nil {
-			writeError(w, http.StatusBadRequest, messages.Text("server.api.widget.invalidExpectedWidgetRevision"))
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.widget.invalidExpectedWidgetRevision"))
 			return
 		}
 		fields["expected_widget_revision"] = value
@@ -132,7 +132,7 @@ func (ro *Router) putWidget(w http.ResponseWriter, r *http.Request) {
 		}
 		var edits any
 		if err := json.Unmarshal(req.Edits, &edits); err != nil {
-			writeError(w, http.StatusBadRequest, messages.Text("server.api.widget.invalidEdits"))
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.widget.invalidEdits"))
 			return
 		}
 		fields["edits"] = edits
@@ -199,7 +199,7 @@ func (ro *Router) deleteWidget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		http.Error(w, messages.Text("server.api.status.notFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	fields := map[string]any{}

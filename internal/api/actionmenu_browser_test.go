@@ -11,9 +11,11 @@ import (
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/stretchr/testify/require"
+
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/stretchr/testify/require"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // The small Node DOM cannot exercise MutationObserver, real focus, or native
@@ -37,9 +39,9 @@ func TestActionMenuBrowser(t *testing.T) {
 		menuEvent("Sort by title", "ph-sort-ascending", "example:sort", map[string]string{"collectionID": "research"}),
 	}}
 	menus := func() string {
-		first, err := renderPage("actionMenu", artifact)
+		first, err := renderPage(messages.EnglishUS, "actionMenu", artifact)
 		require.NoError(t, err)
-		second, err := renderPage("actionMenu", collection)
+		second, err := renderPage(messages.EnglishUS, "actionMenu", collection)
 		require.NoError(t, err)
 		return first + second
 	}
@@ -52,7 +54,7 @@ func TestActionMenuBrowser(t *testing.T) {
 	mux.HandleFunc("GET /append", func(w http.ResponseWriter, r *http.Request) {
 		third := collection
 		third.ID = "appended-actions"
-		fragment, err := renderPage("actionMenu", third)
+		fragment, err := renderPage(requestLocale(r), "actionMenu", third)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

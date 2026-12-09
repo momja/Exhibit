@@ -40,14 +40,12 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/humanize"
 	"github.com/momja/Exhibit/internal/messages"
 )
 
@@ -75,7 +73,7 @@ func MaxRequestBodyBytesFromEnv() (int64, error) {
 	}
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || n <= 0 {
-		return 0, fmt.Errorf(messages.Text("server.api.bodylimit.positiveNumberBytes"), envMaxRequestBodyBytes, raw)
+		return 0, errors.New(messages.Text(messages.EnglishUS, "server.api.bodylimit.positiveNumberBytes", "name", envMaxRequestBodyBytes, "value", raw))
 	}
 	return n, nil
 }
@@ -202,7 +200,7 @@ type bodyTooLargeResponse struct {
 
 func writeBodyTooLarge(w http.ResponseWriter, r *http.Request, limit int64) {
 	response := bodyTooLargeResponse{
-		Error:      "request body too large: this instance accepts at most " + humanize.Bytes(limit) + " per request",
+		Error:      messages.Text(requestLocale(r), "server.api.bodylimit.tooLarge", "size", messages.Bytes(requestLocale(r), limit)),
 		LimitBytes: limit,
 	}
 	// Action callers need to distinguish a definite refusal from a lost

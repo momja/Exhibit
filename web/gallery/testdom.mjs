@@ -21,10 +21,13 @@ import { dirname, resolve } from "node:path";
 
 // An element. Created on first lookup and cached, so a script and its test
 // address the same object without either declaring the page's markup.
-function makeElement(id, onFocus = () => {}) {
+function makeElement(id, onFocus = () => {}, nodeType = 1) {
   const listeners = {};
+  // A fragment's nodes move into the parent, as in the DOM.
+  const flatten = (nodes) => nodes.flatMap((node) => node.nodeType === 11 ? node.children : [node]);
   const el = {
     id,
+    nodeType,
     hidden: false,
     textContent: "",
     title: "",
@@ -67,7 +70,15 @@ function makeElement(id, onFocus = () => {}) {
     // module that clears its own markup (`transcript.clear()`) is only testable
     // if the node actually leaves the tree it was appended to.
     appendChild(child) { child.parent = el; el.children.push(child); return child; },
-    replaceChildren(...children) { el.children = children.map((child) => { child.parent = el; return child; }); },
+    // append and replaceChildren also keep textContent as the children's
+    // text, so a sentence built from a message fragment reads back whole.
+    append(...nodes) {
+      for (const child of flatten(nodes)) { child.parent = el; el.children.push(child); el.textContent += child.textContent; }
+    },
+    replaceChildren(...children) {
+      el.children = flatten(children).map((child) => { child.parent = el; return child; });
+      el.textContent = el.children.map((child) => child.textContent).join("");
+    },
     remove() {
       const parent = el.parent;
       if (!parent) return;
@@ -122,6 +133,8 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
     },
     querySelectorAll() { return []; },
     createElement: (tag) => makeElement(tag),
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
+    createDocumentFragment: () => makeElement("#fragment", () => {}, 11),
     addEventListener(type, fn, capture) {
       const listeners = documentListeners[type] ||= [];
       if (capture === true) listeners.unshift(fn); else listeners.push(fn);

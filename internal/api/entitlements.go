@@ -113,7 +113,7 @@ func EntitlementsFromEnv() (Entitlements, error) {
 		if raw := strings.TrimSpace(os.Getenv(item.name)); raw != "" {
 			n, err := strconv.Atoi(raw)
 			if err != nil || n < 0 {
-				return Entitlements{}, fmt.Errorf(messages.Text("server.api.entitlements.nonNegativeCount"), item.name)
+				return Entitlements{}, errors.New(messages.Text(messages.EnglishUS, "server.api.entitlements.nonNegativeCount", "name", item.name))
 			}
 			*item.dest = n
 		}
@@ -122,7 +122,7 @@ func EntitlementsFromEnv() (Entitlements, error) {
 	if raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 0 {
-			return Entitlements{}, fmt.Errorf(messages.Text("server.api.entitlements.nonNegativeNumberBytes"), envEntitlementsDefaultBytes, raw)
+			return Entitlements{}, errors.New(messages.Text(messages.EnglishUS, "server.api.entitlements.nonNegativeNumberBytes", "name", envEntitlementsDefaultBytes, "value", raw))
 		}
 		e.DefaultStorageBytes = n
 	} else if e.Enforced {

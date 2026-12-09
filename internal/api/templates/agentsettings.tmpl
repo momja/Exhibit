@@ -21,11 +21,11 @@
       {{if .MockEnabled}}<option value="exhibit-mock">{{msg "templates.agentSettings.mock"}}</option>{{end}}
     </select>
     <label class="settings-label" for="agent-model">{{msg "templates.agentSettings.model"}}</label>
-    <input class="field" type="text" id="agent-model" data-agent-settings-target="model" list="agent-model-suggestions" placeholder="{{msg "templates.agentSettings.model_placeholder"}}" autocomplete="off">
+    <input class="field" type="text" id="agent-model" data-agent-settings-target="model" list="agent-model-suggestions" placeholder="{{msg "templates.agentSettings.modelPlaceholder"}}" autocomplete="off">
     <datalist id="agent-model-suggestions" data-agent-settings-target="suggestions"></datalist>
     <label class="settings-label" for="agent-thinking">{{msg "templates.agentSettings.thinking"}}</label>
     <select class="field" id="agent-thinking" data-agent-settings-target="thinking" aria-describedby="agent-thinking-help">
-      <option value="">{{msg "templates.agentSettings.server_default"}}</option>
+      <option value="">{{msg "templates.agentSettings.serverDefault"}}</option>
       <option value="off">{{msg "templates.agentSettings.off"}}</option>
       <option value="minimal">{{msg "templates.agentSettings.minimal"}}</option>
       <option value="low">{{msg "templates.agentSettings.low"}}</option>
@@ -34,8 +34,8 @@
       <option value="xhigh">{{msg "templates.agentSettings.xhigh"}}</option>
       <option value="max">{{msg "templates.agentSettings.max"}}</option>
     </select>
-    <p class="settings-copy settings-note" id="agent-thinking-help">{{msg "templates.agentSettings.thinking_help"}}</p>
-    <label class="settings-label" for="agent-secret">{{msg "templates.agentSettings.api_key"}}</label>
+    <p class="settings-copy settings-note" id="agent-thinking-help">{{msg "templates.agentSettings.thinkingHelp"}}</p>
+    <label class="settings-label" for="agent-secret">{{msg "templates.agentSettings.apiKey"}}</label>
     <div class="agent-secret-field">
       <input class="field" type="password" id="agent-secret" data-agent-settings-target="secret" placeholder="sk-…" autocomplete="off"
              data-action="keydown->agent-settings#maskedKeydown paste->agent-settings#maskedPaste">

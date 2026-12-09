@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,7 +29,7 @@ func (ro *Router) expandSourceEdits(w http.ResponseWriter, r *http.Request, arti
 		return true
 	}
 	if _, mixed := updates["body"]; mixed {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.sourceedits.sendEitherBodyEditsNotBoth"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.sourceedits.sendEitherBodyEditsNotBoth"))
 		return false
 	}
 	resource, blobID, current := "source", artifact.SourceBlobID, artifact.SourceRevision
@@ -43,7 +44,7 @@ func (ro *Router) expandSourceEdits(w http.ResponseWriter, r *http.Request, arti
 	}
 	expected, ok := value.(string)
 	if !ok || expected == "" {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.sourceedits.fieldNonEmptyString", field))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.sourceedits.fieldNonEmptyString", "field", field))
 		return false
 	}
 	if expected != current {
@@ -60,7 +61,7 @@ func (ro *Router) expandSourceEdits(w http.ResponseWriter, r *http.Request, arti
 		return false
 	}
 	if blobID == "" {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.sourceedits.thereNoResourceEditSaveComplete", resource))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.sourceedits.thereNoResourceEditSaveComplete", "resource", resource))
 		return false
 	}
 	reader, err := ro.cfg.Blob.Get(r.Context(), blobID)
@@ -80,7 +81,7 @@ func (ro *Router) expandSourceEdits(w http.ResponseWriter, r *http.Request, arti
 		return false
 	}
 	if strings.TrimSpace(body) == "" {
-		writeError(w, http.StatusBadRequest, messages.Text("server.api.sourceedits.editsLeaveNonemptyDocument"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.sourceedits.editsLeaveNonemptyDocument"))
 		return false
 	}
 	delete(updates, "edits")
@@ -95,14 +96,14 @@ func decodeSourceEdits(raw any) ([]sourceEdit, error) {
 	}
 	var fields []map[string]json.RawMessage
 	if err := json.Unmarshal(encoded, &fields); err != nil || len(fields) == 0 {
-		return nil, fmt.Errorf("%s", messages.Text("server.api.sourceedits.editsNonemptyArrayReplacements"))
+		return nil, fmt.Errorf("%s", messages.Text(messages.EnglishUS, "server.api.sourceedits.editsNonemptyArrayReplacements"))
 	}
 	edits := make([]sourceEdit, len(fields))
 	for i, field := range fields {
 		for name, output := range map[string]*string{"oldText": &edits[i].OldText, "newText": &edits[i].NewText} {
 			value, present := field[name]
 			if !present || string(value) == "null" || json.Unmarshal(value, output) != nil {
-				return nil, fmt.Errorf(messages.Text("server.api.sourceedits.editsString"), i, name)
+				return nil, errors.New(messages.Text(messages.EnglishUS, "server.api.sourceedits.editsString", "index", i, "field", name))
 			}
 		}
 	}
@@ -113,7 +114,7 @@ func decodeSourceEdits(raw any) ([]sourceEdit, error) {
 // applying any replacement. It never guesses which of several matches to use.
 func applySourceEdits(source string, edits []sourceEdit) (string, error) {
 	if len(edits) == 0 {
-		return "", fmt.Errorf("%s", messages.Text("server.api.sourceedits.editsContainLeastOneReplacement"))
+		return "", fmt.Errorf("%s", messages.Text(messages.EnglishUS, "server.api.sourceedits.editsContainLeastOneReplacement"))
 	}
 	type replacement struct {
 		start, end int
@@ -122,22 +123,22 @@ func applySourceEdits(source string, edits []sourceEdit) (string, error) {
 	spans := make([]replacement, 0, len(edits))
 	for i, edit := range edits {
 		if edit.OldText == "" {
-			return "", fmt.Errorf(messages.Text("server.api.sourceedits.editsOldTextEmpty"), i)
+			return "", errors.New(messages.Text(messages.EnglishUS, "server.api.sourceedits.editsOldTextEmpty", "index", i))
 		}
 		start := strings.Index(source, edit.OldText)
 		if start < 0 {
-			return "", fmt.Errorf(messages.Text("server.api.sourceedits.editsDidMatchReadSourceRetry"), i)
+			return "", errors.New(messages.Text(messages.EnglishUS, "server.api.sourceedits.editsDidMatchReadSourceRetry", "index", i))
 		}
 		// Advance one byte rather than len(oldText) to detect overlapping matches.
 		if strings.Contains(source[start+1:], edit.OldText) {
-			return "", fmt.Errorf(messages.Text("server.api.sourceedits.editsMatchedMoreThanOnceInclude"), i)
+			return "", errors.New(messages.Text(messages.EnglishUS, "server.api.sourceedits.editsMatchedMoreThanOnceInclude", "index", i))
 		}
 		spans = append(spans, replacement{start, start + len(edit.OldText), edit.NewText})
 	}
 	sort.Slice(spans, func(i, j int) bool { return spans[i].start < spans[j].start })
 	for i := 1; i < len(spans); i++ {
 		if spans[i].start <= spans[i-1].end {
-			return "", fmt.Errorf("%s", messages.Text("server.api.sourceedits.editsOverlapTouchCombineThemInto"))
+			return "", fmt.Errorf("%s", messages.Text(messages.EnglishUS, "server.api.sourceedits.editsOverlapTouchCombineThemInto"))
 		}
 	}
 	var result strings.Builder

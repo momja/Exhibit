@@ -50,7 +50,7 @@ func (ro *Router) mobileOpen(w http.ResponseWriter, r *http.Request) {
 	id, err := ro.cfg.Store.ResolveHomeLink(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "bindingID"), ro.cfg.AppOrigin, !ro.loginEnabled())
 	if errors.Is(err, store.ErrNotFound) {
 		// Do not disclose whether the binding exists, who owns it or its target.
-		page, err := renderPage("mobilePage", map[string]any{
+		page, err := renderPage(requestLocale(r), "mobilePage", map[string]any{
 			"Header": authPageHeader("Widget unavailable"), "Clerk": nil, "Unavailable": true,
 		})
 		if err != nil {

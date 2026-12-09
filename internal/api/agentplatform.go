@@ -122,7 +122,7 @@ func (ro *Router) platformMode() bool { return ro.cfg.PlatformAgentKey != nil }
 func (ro *Router) byokOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ro.platformMode() {
-			writeError(w, http.StatusNotFound, messages.Text("server.api.status.notFound"))
+			writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.notFound"))
 			return
 		}
 		next.ServeHTTP(w, r)

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"fmt"
 	"log/slog"
 	"math"
 	"net"
@@ -10,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // Login rate limiting (av-t21v).
@@ -312,7 +313,7 @@ func (ro *Router) loginRateLimit(next http.Handler) http.Handler {
 		// that case itself, with the message the handler would have rendered.
 		// An unreadable form is not a password guess and is not charged.
 		if err := r.ParseForm(); err != nil {
-			ro.renderLogin(w, r, bodyReadStatus(err), "", "", "Could not read that form. Try again.")
+			ro.renderLogin(w, r, bodyReadStatus(err), "", "", messages.Text(requestLocale(r), "server.api.auth.formUnreadable"))
 			return
 		}
 		username := r.PostFormValue("username")
@@ -383,21 +384,16 @@ func (ro *Router) throttleLogin(w http.ResponseWriter, r *http.Request, wait tim
 		slog.Int("retry_after_seconds", seconds))
 	w.Header().Set("Retry-After", strconv.Itoa(seconds))
 	ro.renderLogin(w, r, http.StatusTooManyRequests, safeNext(r.PostFormValue("next")), username,
-		fmt.Sprintf("Too many sign-in attempts. Try again in %s.", humanSeconds(seconds)))
+		throttledMessage(requestLocale(r), seconds))
 }
 
-func humanSeconds(seconds int) string {
-	if seconds == 1 {
-		return "a second"
-	}
+// throttledMessage says when the next sign-in attempt may be made: in seconds
+// under a minute, otherwise in whole minutes, rounded up.
+func throttledMessage(loc messages.Locale, seconds int) string {
 	if seconds < 60 {
-		return fmt.Sprintf("%d seconds", seconds)
+		return messages.Text(loc, "server.api.loginratelimit.throttledSeconds", "count", seconds)
 	}
-	minutes := (seconds + 59) / 60
-	if minutes == 1 {
-		return "a minute"
-	}
-	return fmt.Sprintf("%d minutes", minutes)
+	return messages.Text(loc, "server.api.loginratelimit.throttledMinutes", "count", (seconds+59)/60)
 }
 
 // loginStatus records the status the login handler answered with, which is the

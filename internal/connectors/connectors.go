@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/momja/Exhibit/internal/egress"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/origin"
 	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
@@ -139,12 +140,13 @@ type Provider struct {
 func (s *Service) CustomEnabled() bool { return s.cfg.CustomEnabled }
 
 func (s *Service) Providers() []Provider {
+	loc := messages.EnglishUS
 	return []Provider{
-		{"api-key", "API key", "native", "A key injected into a reviewed header at the origin you choose.", "personal", s.cfg.CustomEnabled},
-		{"bearer", "Bearer token", "native", "A token sent in the Authorization header to one origin.", "personal", s.cfg.CustomEnabled},
-		{"basic", "HTTP Basic", "native", "A username and password, or a pasted HTTPS URL containing both. Credentials are sent only to that origin.", "personal", s.cfg.CustomEnabled},
-		{"github", "GitHub", "oauth", "Connect GitHub using the operator's registered OAuth application.", "personal", s.cfg.OAuthEnabled && s.cfg.GitHub.ClientID != "" && s.cfg.GitHub.ClientSecret != ""},
-		{"vendor", "Managed OAuth", "vendor", "Connect a provider approved by this instance's operator.", "personal", s.cfg.VendorEnabled && s.cfg.Vendor.configured()},
+		{"api-key", messages.Text(loc, "server.connectors.provider.apiKey"), "native", messages.Text(loc, "server.connectors.provider.apiKeyDescription"), "personal", s.cfg.CustomEnabled},
+		{"bearer", messages.Text(loc, "server.connectors.provider.bearer"), "native", messages.Text(loc, "server.connectors.provider.bearerDescription"), "personal", s.cfg.CustomEnabled},
+		{"basic", messages.Text(loc, "server.connectors.provider.basic"), "native", messages.Text(loc, "server.connectors.provider.basicDescription"), "personal", s.cfg.CustomEnabled},
+		{"github", messages.Text(loc, "server.connectors.provider.github"), "oauth", messages.Text(loc, "server.connectors.provider.githubDescription"), "personal", s.cfg.OAuthEnabled && s.cfg.GitHub.ClientID != "" && s.cfg.GitHub.ClientSecret != ""},
+		{"vendor", messages.Text(loc, "server.connectors.provider.vendor"), "vendor", messages.Text(loc, "server.connectors.provider.vendorDescription"), "personal", s.cfg.VendorEnabled && s.cfg.Vendor.configured()},
 	}
 }
 
@@ -633,9 +635,11 @@ func (s *Service) describeGrant(ctx context.Context, g store.ConnectionGrantReco
 	if err != nil {
 		return nil, err
 	}
-	consent := "Uses " + meta.Name + ". The provider's permissions for this credential decide what it can read or change. Credentials are sent only to: " + strings.Join(meta.Origins, ", ") + ". Server requests require independently approved origins. If Any site is enabled, the artifact can send results to any site from your browser."
+	loc := messages.EnglishUS
+	origins := messages.List(loc, meta.Origins)
+	consent := messages.Text(loc, "server.connectors.consent", "name", meta.Name, "origins", origins)
 	if meta.DeliveryMode == VendorForward {
-		consent += " Requests and responses pass through " + meta.Engine + " in forward mode."
+		consent = messages.Text(loc, "server.connectors.consentForward", "name", meta.Name, "origins", origins, "engine", meta.Engine)
 	}
 	return &Grant{Connection: *meta, ArtifactID: g.ArtifactID, ViewerID: g.ViewerID, PermittedEgress: g.PermittedEgress, Consent: consent}, nil
 }

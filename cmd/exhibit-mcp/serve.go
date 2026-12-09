@@ -21,7 +21,7 @@ func serve() error {
 	if raw := os.Getenv("MAX_REQUEST_BODY_BYTES"); raw != "" {
 		value, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || value <= 0 {
-			return fmt.Errorf("%s", messages.Text("cmd.exhibitMcp.maxBodyPositive"))
+			return fmt.Errorf("%s", messages.Text(messages.EnglishUS, "cmd.exhibitMcp.maxBodyPositive"))
 		}
 		maxBody = value
 	}

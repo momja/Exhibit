@@ -3,6 +3,8 @@ package agent
 import (
 	"bytes"
 	"encoding/json"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // Model abstraction (av-siqf).
@@ -34,7 +36,7 @@ import (
 // modelIdentityFields are the keys removed from a Pi message envelope.
 var modelIdentityFields = []string{"api", "provider", "model"}
 
-const platformAgentFailureMessage = "The agent could not complete your request. Please try again."
+var platformAgentFailureMessage = messages.Text(messages.EnglishUS, "server.agent.platformFailure")
 
 // redactModelIdentity strips model identifiers and provider failure details
 // from one JSON document. Error text can identify the provider or describe its

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -333,11 +334,11 @@ func TestBudgetDoesNotAccumulatePastTheBurst(t *testing.T) {
 	assert.NotZero(t, l.retryAfter("k"), "still exactly two failures' worth, no more")
 }
 
-func TestHumanSeconds(t *testing.T) {
-	assert.Equal(t, "a second", humanSeconds(1))
-	assert.Equal(t, "30 seconds", humanSeconds(30))
-	assert.Equal(t, "a minute", humanSeconds(60))
-	assert.Equal(t, "2 minutes", humanSeconds(61))
+func TestThrottledMessage(t *testing.T) {
+	assert.Equal(t, "Too many sign-in attempts. Try again in a second.", throttledMessage(messages.EnglishUS, 1))
+	assert.Equal(t, "Too many sign-in attempts. Try again in 30 seconds.", throttledMessage(messages.EnglishUS, 30))
+	assert.Equal(t, "Too many sign-in attempts. Try again in a minute.", throttledMessage(messages.EnglishUS, 60))
+	assert.Equal(t, "Too many sign-in attempts. Try again in 2 minutes.", throttledMessage(messages.EnglishUS, 61))
 }
 
 // --- the keys ----------------------------------------------------------

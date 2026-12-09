@@ -4,7 +4,7 @@
  */
 import { apiFetch } from './api-module.js';
 import { modalFor } from './modal.js';
-import { msg } from './messages.js';
+import { formatList, msg } from './messages.js';
 
 function initializeSharePanel() {
   const panel = document.getElementById('share-panel');
@@ -138,12 +138,12 @@ function initializeSharePanel() {
       for (const result of data.results) {
         if (['granted', 'already_shared', 'self'].includes(result.status)) continue;
         unresolved.push(result.name);
-        errors.push(msg('share.grantError', { name: result.name, reason: result.status === 'unknown'
-          ? msg('share.grantUnknown')
-          : result.status === 'ambiguous' ? msg('share.grantAmbiguous') : msg('share.grantFailed') }));
+        const key = result.status === 'unknown' ? 'share.grantUnknown'
+          : result.status === 'ambiguous' ? 'share.grantAmbiguous' : 'share.grantFailed';
+        errors.push(msg(key, { name: result.name }));
       }
       recipients = unresolved.join(', ');
-      return errors.length ? msg('share.grantErrors', { errors: errors.join('; ') }) : '';
+      return errors.length ? msg('share.grantErrors', { errors: formatList(errors, 'unit') }) : '';
     }, msg('share.grantFailedRetry'));
   });
 

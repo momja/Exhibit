@@ -98,7 +98,7 @@ func (ro *Router) connectionOrigins(ctx context.Context, viewer int64, artifact 
 }
 
 func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error) {
-	v := connectionPageView{Header: subpageHeader("Connections"), Favicon: template.URL(exhibitLogoDataURI), Enabled: ro.cfg.Relay.Enabled, Connections: []connectionCard{}, Grants: []connectors.Grant{}, pageCredentials: ro.pageCredentials(r), SchedulesEnabled: ro.cfg.Relay.SchedulesEnabled}
+	v := connectionPageView{Header: subpageHeader(messages.Text(requestLocale(r), "server.api.connectionsPage.title")), Favicon: template.URL(exhibitLogoDataURI), Enabled: ro.cfg.Relay.Enabled, Connections: []connectionCard{}, Grants: []connectors.Grant{}, pageCredentials: ro.pageCredentials(r), SchedulesEnabled: ro.cfg.Relay.SchedulesEnabled}
 	v.Advanced = r.URL.Query().Get("advanced") == "1"
 	v.SelectedProvider = r.URL.Query().Get("provider")
 	v.AgentEnabled = ro.cfg.Agent != nil
@@ -112,7 +112,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	}
 	if r.URL.Query().Get("connection_error") != "" {
 		v.SetupFailed = true
-		v.Notice = "The account was not connected. Your existing access has not changed. You can try again."
+		v.Notice = messages.Text(requestLocale(r), "server.api.connectionsPage.notConnected")
 	}
 	viewer := ownerIDFromCtx(r.Context())
 	var err error
@@ -120,7 +120,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		v.Operator = true
 		if s, ok := ro.cfg.Store.(vendorUsageStore); ok {
 			now := time.Now().UTC()
-			v.UsagePeriod = now.Format("January 2006") + " · UTC"
+			v.UsagePeriod = messages.Date(requestLocale(r), now, messages.MonthYear)
 			v.VendorUsage, err = s.VendorUsage(r.Context(), now)
 			if err != nil {
 				return v, err
@@ -139,7 +139,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		for i, c := range connections {
 			used := "Never used"
 			if c.LastUsedAt != nil {
-				used = c.LastUsedAt.Local().Format("2 Jan, 15:04")
+				used = messages.Date(requestLocale(r), c.LastUsedAt.Local(), messages.MonthDayTime)
 			}
 			usage, err := ro.cfg.Connections.Usage(r.Context(), viewer, c.ID)
 			if err != nil {
@@ -157,7 +157,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		if v.Artifact == nil {
 			return v, store.ErrNotFound
 		}
-		v.Header.Back = &appHeaderBack{URL: "/artifacts/" + v.Artifact.ID, Label: "Return to artifact", CollapseLabel: true}
+		v.Header.Back = &appHeaderBack{URL: "/artifacts/" + v.Artifact.ID, Label: messages.Text(requestLocale(r), "server.api.connectionsPage.returnToArtifact"), CollapseLabel: true}
 		v.IsOwner = v.Artifact.OwnerID == viewer
 		if !v.IsOwner {
 			owner, err := ro.cfg.Store.GetUser(r.Context(), v.Artifact.OwnerID)
@@ -428,7 +428,7 @@ func (ro *Router) connectionsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.GalleryTheme = theme
-	page, err := renderPage("connections", v)
+	page, err := renderPage(requestLocale(r), "connections", v)
 	if err != nil {
 		serverError(w, r, "connections render", err)
 		return
@@ -448,7 +448,7 @@ func (ro *Router) connectionsPartial(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("preview") == "true" {
 		name = "connectionGrantPreview"
 	}
-	page, err := renderPage(name, v)
+	page, err := renderPage(requestLocale(r), name, v)
 	if err != nil {
 		serverError(w, r, "connections partial", err)
 		return
@@ -460,7 +460,7 @@ func (ro *Router) connectionsPartial(w http.ResponseWriter, r *http.Request) {
 
 func (ro *Router) exportRelayBundle(w http.ResponseWriter, r *http.Request) {
 	if !ro.cfg.Relay.Enabled {
-		writeError(w, 404, messages.Text("server.api.status.experimentalRelayDisabled"))
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.status.experimentalRelayDisabled"))
 		return
 	}
 	viewer := ownerIDFromCtx(r.Context())
@@ -471,7 +471,7 @@ func (ro *Router) exportRelayBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		writeError(w, 404, messages.Text("server.api.status.artifactNotFound"))
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		return
 	}
 	body, err := ro.readBlobString(r.Context(), a.SourceBlobID)

@@ -60,11 +60,11 @@ func (ro *Router) renderClerkLogin(w http.ResponseWriter, r *http.Request, mode 
 	if next == "" {
 		next = "/"
 	}
-	title := messages.Text("server.api.clerk.signIn")
+	title := messages.Text(requestLocale(r), "server.api.clerk.signIn")
 	if mode == "signup" {
-		title = messages.Text("server.api.clerk.createAccount")
+		title = messages.Text(requestLocale(r), "server.api.clerk.createAccount")
 	} else if mode == "logout" {
-		title = messages.Text("server.api.clerk.signOut")
+		title = messages.Text(requestLocale(r), "server.api.clerk.signOut")
 	}
 	// The sign-out page redirects straight back, so it neither plays the
 	// descent nor spends it; it re-arms it for the sign-in page that follows.
@@ -74,7 +74,7 @@ func (ro *Router) renderClerkLogin(w http.ResponseWriter, r *http.Request, mode 
 	} else {
 		descend = ro.playsDescent(w, r)
 	}
-	page, err := renderPage("clerkLogin", struct {
+	page, err := renderPage(requestLocale(r), "clerkLogin", struct {
 		Header  appHeaderView
 		Favicon template.URL
 		Clerk   *clerkView

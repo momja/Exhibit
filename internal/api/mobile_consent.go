@@ -86,7 +86,7 @@ func (ro *Router) mobileConsent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		expires := time.Now().Add(5 * time.Minute).Unix()
-		html, err := renderPage("mobilePage", map[string]any{
+		html, err := renderPage(requestLocale(r), "mobilePage", map[string]any{
 			"Unavailable": false,
 			"Header":      authPageHeader("Connect a device"), "Clerk": ro.clerkView(r), "Issuer": ro.cfg.AppOrigin, "Account": name,
 			"Device": q.Get("device"), "Request": request, "Expires": expires, "Proof": ro.mobileForm(owner, expires, request),

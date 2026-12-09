@@ -30,11 +30,7 @@ async function importFile(kind, file, button, input, status) {
     let response = await apiFetch(url, options);
     let failure = response.ok ? null : await response.json().catch(() => null);
     if (response.status === 409 && failure?.confirmation_required) {
-      const description = kind === 'state' ? msg('storageImport.savedData') : msg('storageImport.storedAssets');
-      if (!window.confirm(
-        msg('storageImport.confirm', { description }) +
-        (kind === 'state' ? msg('storageImport.confirmStateSuffix') : '')
-      )) {
+      if (!window.confirm(msg(kind === 'state' ? 'storageImport.confirmState' : 'storageImport.confirmAssets'))) {
         status.textContent = msg('storageImport.cancelled');
         return;
       }
@@ -50,8 +46,7 @@ async function importFile(kind, file, button, input, status) {
       document.body.dispatchEvent(new Event('exhibit:assets-changed'));
     }
   } catch (error) {
-    status.textContent = msg('storageImport.failed', {
-      kind: kind === 'state' ? msg('storageImport.savedData') : msg('storageImport.assets'),
+    status.textContent = msg(kind === 'state' ? 'storageImport.failedState' : 'storageImport.failedAssets', {
       error: error.message,
     });
     status.classList.add('error');

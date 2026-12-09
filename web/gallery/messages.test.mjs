@@ -14,7 +14,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import english from './messages-en.js';
-import { msg } from './messages.js';
+import { formatList, msg } from './messages.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const scripts = [here, path.join(here, '..', 'editor')];
@@ -88,7 +88,7 @@ function boundNames(objectBody) {
 
 test('a message renders its English phrase with the caller\'s values', () => {
   assert.equal(msg('tags.added'), 'Tag added.');
-  assert.equal(msg('state.summaryMany', { count: 3 }), 'Saved data · 3 keys');
+  assert.equal(msg('payload.imageSize', { size: 4 }), 'Each image is limited to 4 MB. Downscale it in a canvas before sending.');
 });
 
 test('an unknown key is shown, not blanked', () => {
@@ -96,19 +96,75 @@ test('an unknown key is shown, not blanked', () => {
 });
 
 test('a placeholder with no value stays visible', () => {
-  assert.equal(msg('state.summaryMany', { keys: 3 }), 'Saved data · {count} keys');
-  assert.equal(msg('state.summaryMany'), 'Saved data · {count} keys');
+  assert.equal(msg('payload.imageSize', { bytes: 4 }), 'Each image is limited to {size} MB. Downscale it in a canvas before sending.');
+  assert.equal(msg('payload.imageSize'), 'Each image is limited to {size} MB. Downscale it in a canvas before sending.');
 });
 
 test('values may be any type and are not re-scanned for placeholders', () => {
-  assert.equal(msg('state.summaryOne', { count: 1 }), 'Saved data · 1 key');
-  assert.equal(msg('state.summaryOne', { count: '{scope}' }), 'Saved data · {scope} key');
+  assert.equal(msg('payload.imageSize', { size: 4.5 }), 'Each image is limited to 4.5 MB. Downscale it in a canvas before sending.');
+  assert.equal(msg('payload.imageSize', { size: '{scope}' }), 'Each image is limited to {scope} MB. Downscale it in a canvas before sending.');
+});
+
+test('a plural message picks its form from count, in the page locale', () => {
+  assert.equal(msg('state.summary', { count: 1 }), 'Saved data · 1 key');
+  assert.equal(msg('state.summary', { count: 3 }), 'Saved data · 3 keys');
+  assert.equal(msg('state.summary', { count: 0 }), 'Saved data · 0 keys');
+  // count is formatted with the locale's grouping, not printed raw.
+  assert.equal(withLanguage('en-US', () => msg('state.summary', { count: 1234 })), 'Saved data · 1,234 keys');
+  // No count: the general form, with the placeholder left visible.
+  assert.equal(msg('state.summary'), 'Saved data · {count} keys');
+});
+
+test('a list is joined the way the locale writes one', () => {
+  assert.equal(withLanguage('en-US', () => formatList(['a', 'b', 'c'])), 'a, b, and c');
+  assert.equal(withLanguage('en-US', () => formatList(['a', 'b'])), 'a and b');
+  assert.equal(withLanguage('en-US', () => formatList(['a', 'b'], 'unit')), 'a, b');
 });
 
 test('a page language without a catalog falls back to English', () => {
-  for (const lang of ['en', 'en-GB', 'fr', '']) {
+  for (const lang of ['en', 'en-US', 'en-GB', 'fr', '']) {
     assert.equal(withLanguage(lang, () => msg('tags.added')), 'Tag added.', lang);
   }
+});
+
+// Every placeholder any form of an entry names: a translation may need a value
+// in one plural form that English uses in another.
+function placeholders(entry) {
+  const texts = typeof entry === 'string' ? [entry] : Object.values(entry);
+  return [...new Set(texts.flatMap(text => [...text.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(m => m[1])))];
+}
+
+test('plural entries are well formed and whole', () => {
+  const problems = [];
+  for (const [key, entry] of Object.entries(english)) {
+    if (typeof entry === 'string') continue;
+    if (typeof entry.other !== 'string') problems.push(key + ': no "other" form');
+    for (const form of Object.keys(entry)) {
+      if (!['zero', 'one', 'two', 'few', 'many', 'other'].includes(form) && !/^=\d+$/.test(form)) {
+        problems.push(key + ': unknown plural form ' + form);
+      }
+    }
+    if (!placeholders(entry).includes('count')) problems.push(key + ': plural without {count}');
+  }
+  assert.deepEqual(problems, []);
+});
+
+// A sentence assembled from pieces cannot be translated: word order, agreement
+// and punctuation all differ between languages. So no entry is a fragment
+// meant to be glued to another.
+test('messages are whole sentences, not pieces', () => {
+  const problems = [];
+  for (const [key, entry] of Object.entries(english)) {
+    if (/(?:[_.](?:prefix|suffix|before|after|lead|tail)|[a-z](?:Prefix|Suffix|Before|After|Lead|Tail))$/.test(key)) {
+      problems.push(key + ': fragment key');
+    }
+    for (const text of typeof entry === 'string' ? [entry] : Object.values(entry)) {
+      if (text !== text.trimStart() || text.replace(/\n$/, '') !== text.replace(/\n$/, '').trimEnd()) {
+        problems.push(key + ': leading or trailing space');
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
 });
 
 test('every page-script key exists, with exactly the placeholders it passes', () => {
@@ -117,35 +173,44 @@ test('every page-script key exists, with exactly the placeholders it passes', ()
     for (const file of readdirSync(directory)) {
       if (!file.endsWith('.js') || file === 'messages-en.js') continue;
       const source = readFileSync(path.join(directory, file), 'utf8');
-      for (let at = source.indexOf('msg('); at >= 0; at = source.indexOf('msg(', at + 4)) {
+      for (const found of source.matchAll(/(?<![\w.])(msg|msgFragment)\(/g)) {
         // A key chosen by a condition (`msg(one ? 'a' : 'b')`) still names a
         // literal per branch, so only a computed key is skipped.
-        if (/\w/.test(source[at - 1] ?? '')) continue;
-        const call = callBody(source, at + 3);
+        const call = callBody(source, found.index + found[1].length);
         if (call === null) continue;
-        const literal = call.match(/^\s*['"]([^'"]+)['"]/);
+        const choice = call.match(/^\s*[^'"?,]+\?\s*['"]([^'"]+)['"]\s*:\s*['"]([^'"]+)['"]/);
+        const literal = choice || call.match(/^\s*['"]([^'"]+)['"]/);
         if (!literal) continue;
-        const [, key] = literal;
-        const template = english[key];
-        if (template === undefined) {
-          problems.push(path.join(directory, file) + ': missing key ' + key);
-          continue;
-        }
+        const keys = literal.slice(1).filter(Boolean);
         const rest = call.slice(literal[0].length);
         const supplied = rest.match(/^\s*,\s*\{/)
           ? boundNames(callBody(rest, rest.indexOf('{')) ?? '')
           : [];
-        const needed = [...new Set([...String(template).matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(m => m[1]))];
-        const missing = needed.filter(name => !supplied.includes(name));
-        const extra = supplied.filter(name => !needed.includes(name));
-        if (missing.length || extra.length) {
-          problems.push(path.join(directory, file) + ': ' + key +
-            ' needs {' + needed + '} but passes {' + supplied + '}');
+        for (const key of keys) {
+          const template = english[key];
+          if (template === undefined) {
+            problems.push(path.join(directory, file) + ': missing key ' + key);
+            continue;
+          }
+          const needed = placeholders(template);
+          const missing = needed.filter(name => !supplied.includes(name));
+          const extra = supplied.filter(name => !needed.includes(name));
+          if (missing.length || extra.length) {
+            problems.push(path.join(directory, file) + ': ' + key +
+              ' needs {' + needed + '} but passes {' + supplied + '}');
+          }
         }
       }
     }
   }
   assert.deepEqual(problems, []);
+});
+
+// Keys are dotted lowerCamel segments, the same convention as the server's
+// catalogs: the area, then what the message is.
+test('catalog keys are dotted lowerCamel', () => {
+  const bad = Object.keys(english).filter(key => !key.split('.').every(part => /^[a-z][A-Za-z0-9]*$/.test(part)));
+  assert.deepEqual(bad, []);
 });
 
 // A duplicated key is silently overwritten by the second definition, which
@@ -156,4 +221,18 @@ test('the catalog defines each key once', () => {
   const duplicates = defined.filter((key, index) => defined.indexOf(key) !== index);
   assert.deepEqual(duplicates, []);
   assert.equal(defined.length, Object.keys(english).length);
+});
+
+// A key nothing asks for is dead copy a translator would still be paid to
+// translate. Keys are named in page scripts as quoted literals.
+test('every catalog key is used by a page script', () => {
+  let sources = '';
+  for (const directory of scripts) {
+    for (const file of readdirSync(directory)) {
+      if (!file.endsWith('.js') || file === 'messages-en.js' || file.includes('.test.')) continue;
+      sources += readFileSync(path.join(directory, file), 'utf8');
+    }
+  }
+  const unused = Object.keys(english).filter(key => !sources.includes("'" + key + "'") && !sources.includes('"' + key + '"'));
+  assert.deepEqual(unused, []);
 });

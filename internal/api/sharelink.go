@@ -100,7 +100,7 @@ func (ro *Router) renderShareSignIn(w http.ResponseWriter, r *http.Request, shar
 		}
 	}
 	next := "/s/" + url.PathEscape(shareID)
-	page, err := renderPage("shareSignIn", shareSignInData{
+	page, err := renderPage(requestLocale(r), "shareSignIn", shareSignInData{
 		Header:    authPageHeader("Open shared artifact"),
 		Favicon:   template.URL(exhibitLogoDataURI),
 		SignInURL: "/auth/login?next=" + url.QueryEscape(next),
