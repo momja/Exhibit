@@ -469,6 +469,10 @@ func (ro *Router) createArtifact(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:        now,
 		UpdatedAt:        now,
 		SourceText:       store.ExtractSearchText(req.Body),
+		// The protocol level is a property of the code, so it is decided where
+		// the code arrives: ingest. A document that declares no portable marker
+		// is legacy and keeps today's state routes and that is all.
+		PortableProtocol: store.DetectPortableProtocol(req.Body),
 	}
 	// An agent that creates an artifact is the author of its first version; an
 	// ordinary ingest leaves the default ("initial").

@@ -191,9 +191,14 @@ type Router struct {
 	logins *loginLimiter
 	// Provider return URLs are kept server-side to preserve long OAuth queries.
 	loginReturns loginReturnStore
-	// sseTickets authenticates the agent event stream, the one route a
-	// browser cannot send a header on (av-rgp1). See ssetickets.go.
+	// sseTickets authenticates the event streams, the routes a browser cannot
+	// send a header on (av-rgp1). See ssetickets.go.
 	sseTickets *sseTicketStore
+	// stateEventHub fans committed artifact-state changes out to the open pages
+	// watching the same effective principal. In-process and revision-only: a
+	// notification says "refetch", never what the state now is. See
+	// state_events.go.
+	stateEventHub *stateEventHub
 	// OAuth client registrations are signed; pending codes are bounded memory.
 	oauthClientKey [32]byte
 	oauthCodes     *oauthCodeStore
@@ -406,13 +411,14 @@ func NewRouter(cfg Config) *Router {
 		}
 	}
 	r := &Router{
-		stateStore:   cfg.Store,
-		Mux:          chi.NewRouter(),
-		cfg:          cfg,
-		tokens:       renderSigner(cfg.Secrets),
-		logins:       newLoginLimiter(nil),
-		sseTickets:   newSSETicketStore(sseTicketTTL),
-		relayRuntime: newRelayRuntime(),
+		stateStore:    cfg.Store,
+		Mux:           chi.NewRouter(),
+		cfg:           cfg,
+		tokens:        renderSigner(cfg.Secrets),
+		logins:        newLoginLimiter(nil),
+		sseTickets:    newSSETicketStore(sseTicketTTL),
+		stateEventHub: newStateEventHub(),
+		relayRuntime:  newRelayRuntime(),
 	}
 	if cfg.MCPURL != "" {
 		r.oauthClientKey = oauthClientKey(cfg.Secrets)
@@ -615,6 +621,13 @@ func (ro *Router) setupRoutes() {
 	// handler needs, which is why it can sit outside the page group above.
 	ro.Get("/api/agent/sessions/{sessionID}/events", ro.agentEvents)
 
+	// Artifact-state change notifications, on the same terms: the stream
+	// authenticates itself with the session cookie or a single-use ticket, and
+	// the page hands any snapshot it refetches to its frame over postMessage, so
+	// nothing about this route puts artifact code on the app origin. The ticket
+	// is minted inside the authenticated group below (".../state/events/ticket").
+	ro.Get("/api/artifacts/{artifactID}/state/events", ro.stateEvents)
+
 	// Authenticated API routes
 	ro.Group(func(r chi.Router) {
 		r.Use(ro.authMiddleware)
@@ -649,6 +662,17 @@ func (ro *Router) setupRoutes() {
 				r.Put("/state", ro.setState)
 				r.Delete("/state", ro.deleteState)
 				r.Post("/state/import", ro.importState)
+				// Mints the single-use ticket the notification stream presents.
+				// Ordinary authenticated request, so it authorizes the stream's
+				// viewer here rather than trusting a URL.
+				r.Post("/state/events/ticket", ro.stateEventsTicket)
+				// Portable (v2) state: the revision the snapshot was read at is
+				// what makes a commit safe, so these are separate routes from the
+				// unconditional legacy ones above (portable-store-contract §4).
+				// The commit is the only writer that checks a revision; every
+				// other writer — including the legacy routes — advances it.
+				r.Get("/portable-state", ro.getPortableState)
+				r.Post("/portable-state/commit", ro.commitPortableState)
 				// Out-of-line assets (av-20fk). Written by ingest or an
 				// owner-only ZIP import. The delete is the owner's escape hatch for the one
 				// case no rule can decide — a payload whose feature they

@@ -144,6 +144,14 @@ func (ro *Router) restoreVersion(w http.ResponseWriter, r *http.Request) {
 // storeVersionContent records cleanup intent before publishing fresh bytes.
 // A failed commit or a process interruption therefore cannot orphan a save.
 func (ro *Router) storeVersionContent(ctx context.Context, ownerID int64, id, content string, widget bool, change store.VersionChange) (*store.Version, error) {
+	if !widget {
+		// Every body write funnels through here — the editor's save, an agent
+		// edit — so the portable protocol level is stamped once rather than at
+		// each call site. A widget-only change leaves it nil and inherits the
+		// head's level (portable-store-contract §2).
+		protocol := store.DetectPortableProtocol(content)
+		change.PortableProtocol = &protocol
+	}
 	if change.CheckOnly {
 		return ro.cfg.Store.CommitVersion(ctx, ownerID, id, change)
 	}
