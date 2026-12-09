@@ -16,6 +16,14 @@
 //
 //     docker exec <container> /exhibit-actionworker -artifact /tmp/a.html ...
 //
+//   - Serve the server's process transport as `actionworker action-worker`: a
+//     private, length-framed protocol on stdin and stdout that
+//     internal/actionproc starts workers with. The server uses its own
+//     executable for that by default, so this mode exists for a deployment that
+//     would rather run the executor as a separate binary
+//     (EXHIBIT_ACTIONWORKER). It is not an interactive mode: stdout carries
+//     frames, so nothing here writes to it.
+//
 // It is not a service: one invocation, one process, no state. A refusal by the
 // artifact or the arguments exits 0 with an {ok:false} outcome, because that is
 // a result; a runner failure exits 1.
@@ -30,6 +38,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/momja/Exhibit/internal/actionproc"
 	"github.com/momja/Exhibit/internal/actionworker"
 	"github.com/momja/Exhibit/internal/portableactions"
 )
@@ -49,6 +58,18 @@ func main() {
 	timeout := flag.Duration("timeout", actionworker.DefaultTimeout, "wall-clock limit for the invocation")
 	flag.Parse()
 
+	// Worker mode is the same argument the server dispatches: this binary is an
+	// alternative to it for a deployment that would rather run the executor
+	// separately (EXHIBIT_ACTIONWORKER).
+	if flag.Arg(0) == actionproc.WorkerSubcommand {
+		// stdout is the protocol: a failure goes to stderr, where the parent
+		// quotes it, and nothing else is printed.
+		if err := actionproc.Serve(os.Stdin, os.Stdout, actionproc.ServeConfig{}); err != nil {
+			fmt.Fprintf(os.Stderr, "actionworker: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *artifactPath == "" {
 		fail("missing -artifact")
 	}

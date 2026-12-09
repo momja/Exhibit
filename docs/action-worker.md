@@ -12,6 +12,11 @@ It is also the production answer to "select a runner with no DOM or browser
 dependency": there is no Chromium, no CDP endpoint, no Node process and no
 `CHROMIUM_CDP_URL` in this path.
 
+The server does not call this library in its own process. Actions run in worker
+processes of their own, through `internal/actionproc` (§9): Core authorizes,
+resolves the command and commits; the worker only runs the handler. The API
+below is what that worker process runs, and what the CLI runs.
+
 ## 1. What it does, and what it does not
 
 ```go
@@ -199,9 +204,11 @@ docker exec <container> /exhibit-actionworker \
   -artifact /tmp/artifact.html -action log_run -args '{"distance":5}' -today 2026-08-02
 ```
 
-Concurrency is bounded by `actionworker.Config.MaxConcurrent` (default 4), so
-action execution cannot starve the HTTP server. Compilation is lazy; call
-`Warm` once during startup if the first user-visible action should not pay it.
+Inside a worker, concurrency is bounded by `actionworker.Config.MaxConcurrent`
+(default 4) and, in production, by the size of the process pool that owns the
+worker (§9), so action execution cannot starve the HTTP server. Compilation is
+lazy; call `Warm` once during startup if the first user-visible action should not
+pay it.
 
 ## 8. Deliberate limitations
 
@@ -219,3 +226,81 @@ action execution cannot starve the HTTP server. Compilation is lazy; call
 * **The result is not re-validated against the action's `result` schema.** The
   browser does not either; parity is the property worth keeping in this
   release.
+
+## 9. Where the worker runs
+
+`internal/actionworker` is the executor; `internal/actionproc` is the transport
+that keeps it out of Core, which is where
+[portable-artifact-actions.md](designs/portable-artifact-actions.md) §4 puts it.
+Core authorizes the caller, resolves the artifact, the action version, the
+effective date and the operation id, and owns the revision-checked commit. A
+worker only runs the handler and hands back the state and result it produced, so
+"the action ran" and "the change is saved" stay two decisions, and the second one
+is Core's.
+
+**Shape.** One `actionproc.Runner` owns a small pool of worker processes (two by
+default). A call takes a free worker, writes one length-bounded JSON request
+frame to its stdin and reads one length-bounded JSON response frame from its
+stdout. A worker runs one invocation at a time, so the pool size is the
+concurrency bound; a call beyond it queues instead of failing. Every frame is
+preceded by a 4-byte big-endian length, so each side refuses an over-large
+document before allocating it and the stream cannot desynchronize into running
+the wrong artifact's code.
+
+**The worker is the server binary.** By default the worker is the running
+program started with the `action-worker` subcommand, which `cmd/server`
+dispatches before any of its own setup. `make build`, `make run`,
+`go run ./cmd/server` and the container image therefore need no second binary, no
+path configuration and no extra build step — and a worker can never be a
+different revision from the server it serves. `EXHIBIT_ACTIONWORKER` (or
+`actionproc.Config.Executable`) points the pool at `cmd/actionworker` instead,
+which accepts the same argument; that is the only configuration this path has.
+
+**Supervision**, each of which a test in `internal/actionproc` pins:
+
+* **No inherited environment.** A worker starts with an empty environment: no
+  `HOME`, no `PATH` (it is started by absolute path), no credentials and no
+  configuration. The only thing it can do with the request it is handed is run
+  the handler inside its WASM sandbox.
+* **The pipes are the protocol.** stdin and stdout carry frames and nothing else;
+  stderr is not inherited or logged, and the last few KiB are quoted only in the
+  error a failed start or a broken exchange returns.
+* **Deadlines.** A request carries the wall-clock limit it asks for, which the
+  worker holds to its own ceiling (`actionproc.DefaultMaxTimeout`, 30 s) and
+  reports as the format's `timeout` decision. The parent also kills a worker
+  that has not answered shortly after the deadline it asked for, so a wedged
+  worker costs one failed call rather than a hung request.
+* **No implicit retry.** A call that fails is reported. Running an artifact's
+  handler twice for one command is the one thing an action must never do
+  implicitly; a retry is a decision the caller makes with a stable operation id.
+* **A worker ends with the server.** The parent holds the write end of the
+  worker's stdin, so a server that dies is EOF to the worker; a worker killed by
+  its deadline is replaced by the next call.
+
+**What it costs.** The pool exists to avoid paying the QuickJS compilation once
+per request:
+
+| Step | Cost |
+| --- | --- |
+| first action after boot, or after a worker dies | ~1–2 s: process start plus the one-time WASM compilation |
+| every action after that, on a warm worker | ~50 ms: frame round trip, fresh realm, handler |
+| an idle worker | a Go runtime and a compiled module, roughly 20 MB RSS |
+
+A fresh process per action would cost the first row every time. `Warm` compiles
+the whole pool at startup for a deployment that would rather pay it then than on
+a person's first click; the API does not call it, so a server that never runs an
+action never starts a worker at all.
+
+**No browser, unchanged.** Nothing on this path imports Chromium, CDP or Node
+(a test reads the transitive import graph to keep it that way), and the sandbox
+inside the worker is unchanged: the WASM module, the bare JavaScript
+realm and the realm-per-invocation rule in §3 all still apply. The process
+boundary is an addition to that isolation, not a replacement for it — a handler
+that escapes its realm would still have to escape a process with no environment,
+no filesystem and no network before it reached anything of the server's.
+
+The transport's own suite is `go test ./internal/actionproc/`. It runs real
+worker processes — the test binary serves the same protocol, which is the same
+contract `cmd/server` implements — so it pays the engine compilation a few times.
+Under `-race` that compilation is several times slower, which is the only reason
+the suite is slow.

@@ -45,10 +45,11 @@ COPY --from=assets /app/internal/api/assets/ ./internal/api/assets/
 # starts with plain exhibit-mcp; the core server carries no MCP transport.
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/server ./cmd/server
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/exhibit-mcp ./cmd/exhibit-mcp
-# Portable action runner, for one-off invocations against a deployed image.
-# The runner itself is a pure-Go library (QuickJS-NG compiled to WASI, run by
-# wazero, embedded in the binary); this binary is its shell-accessible face.
-# See docs/action-worker.md.
+# Portable action runner: a one-off CLI for a deployed image, and an alternative
+# worker process (EXHIBIT_ACTIONWORKER). The runner itself is a pure-Go library
+# (QuickJS-NG compiled to WASI, run by wazero, embedded in the binary). The
+# server needs neither this binary nor any configuration: it starts its own
+# action-worker subcommand (internal/actionproc). See docs/action-worker.md.
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/exhibit-actionworker ./cmd/actionworker
 
 # --- Native Pi download stage ---
@@ -103,7 +104,8 @@ RUN ln -s /opt/pi-bolt/pi /usr/local/bin/pi \
 COPY --from=builder /bin/server /server
 COPY --from=builder /bin/exhibit-mcp /exhibit-mcp
 # One-shot dev/ops tool for portable artifact actions: no Chromium, no Node, no
-# extra shared libraries. The server runs the same runner in-process.
+# extra shared libraries. The server runs the same runner in a worker process it
+# starts from its own binary, so this copy is optional.
 COPY --from=builder /bin/exhibit-actionworker /exhibit-actionworker
 
 # Data volume for SQLite and blob storage

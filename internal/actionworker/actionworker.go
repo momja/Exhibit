@@ -214,6 +214,14 @@ type Failure struct {
 	Field   string `json:"field,omitempty"`
 }
 
+// TimeoutFailure is the decision a runner reports when an invocation exceeds its
+// wall-clock bound. A caller that enforces the deadline itself — the process
+// worker does, because the bound travels with the request — reports the same
+// decision rather than inventing a second vocabulary for the same outcome.
+func TimeoutFailure() *Failure {
+	return &Failure{Code: CodeTimeout, Message: "The action took too long to run and was stopped."}
+}
+
 // artifactFailure classifies a structural problem with the artifact body.
 func artifactFailure(message string) *Failure {
 	return &Failure{Code: CodeArtifactUnusable, Message: message}
@@ -570,10 +578,7 @@ func (e *engine) run(parent context.Context, prog *program, handler string, requ
 		return harnessResponse{}, parent.Err()
 	}
 	if runCtx.Err() != nil {
-		return harnessResponse{}, &Failure{
-			Code:    CodeTimeout,
-			Message: "The action took too long to run and was stopped.",
-		}
+		return harnessResponse{}, TimeoutFailure()
 	}
 	var failure *Failure
 	if errors.As(err, &failure) {
