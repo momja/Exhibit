@@ -525,8 +525,9 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		// from the artifact is what stops a caller passing a second principal.
 		// Taking an owner first would reintroduce exactly the parameter that
 		// makes "commit as somebody else" spellable.
-		"ReadPortableState":   "takes the VIEWER; the principal is resolved from share_state_mode (mct-ioe4)",
-		"CommitPortableState": "takes the VIEWER; a viewer can only commit on their own behalf (mct-ioe4)",
+		"ReadPortableState":     "takes the VIEWER; the principal is resolved from share_state_mode (mct-ioe4)",
+		"ReadPortableOperation": "takes the VIEWER; one principal's receipt is answered, never another's (mct-ioe4)",
+		"CommitPortableState":   "takes the VIEWER; a viewer can only commit on their own behalf (mct-ioe4)",
 
 		// Artifact inference consent (Exh-zbwk): a recipient's own decision to
 		// spend their own allowance. Viewer-scoped for the same reason as the

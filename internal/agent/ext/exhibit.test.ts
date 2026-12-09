@@ -996,6 +996,34 @@ describe("artifact actions", () => {
 		});
 	});
 
+	it("names the operation id when an answer is ambiguous, so a retry is a no-op", async (t) => {
+		needExhibit(t);
+		const pi = makePi();
+		exhibitMod.default(pi);
+		// A server-side failure is not a decision about the command: it may have
+		// committed before the failure. The id it minted has to reach the model, or
+		// the only next step it can take is a *second* change.
+		await withFetch(async () => ({ ok: false, status: 503, text: async () => "upstream unavailable" }), async () => {
+			await assert.rejects(
+				pi.tools.get("call_action").execute("call", { name: "log_run", args: { distance: 5 } }),
+				(err) => {
+					assert.match(err.message, /log_run may or may not have been saved/);
+					assert.match(err.message, /operation_id op-[0-9a-f-]{36}/, "the minted id is reported so the command can be re-sent");
+					return true;
+				},
+			);
+		});
+		// No answer at all, same rule, and a supplied id is the one that travels.
+		await withFetch(async () => {
+			throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNRESET" } });
+		}, async () => {
+			await assert.rejects(
+				pi.tools.get("call_action").execute("call", { name: "log_run", operation_id: "op-supplied" }),
+				/may or may not have been saved.*operation_id op-supplied.*instead of running again/s,
+			);
+		});
+	});
+
 	it("points a refused raw write at the artifact's actions", async (t) => {
 		needExhibit(t);
 		const pi = makePi();

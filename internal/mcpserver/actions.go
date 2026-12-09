@@ -44,6 +44,7 @@ type callActionInput struct {
 	// it, so a caller whose answer was lost can re-send the same command.
 	OperationID string `json:"operation_id,omitempty" jsonschema:"the command's stable id; reuse it to re-send a command whose outcome is unknown"`
 	Date        string `json:"date,omitempty" jsonschema:"the day the change applies to (YYYY-MM-DD); omit for the artifact's default (usually today)"`
+	Version     int    `json:"version,omitempty" jsonschema:"the action's version from list_actions, to pin the declaration this call was written against"`
 }
 
 type actionCallResult struct {
@@ -111,12 +112,20 @@ func (t *tools) callAction(ctx context.Context, _ *mcp.CallToolRequest, in callA
 	if in.Date != "" {
 		body["date"] = in.Date
 	}
+	if in.Version != 0 {
+		body["version"] = in.Version
+	}
 	resp, err := t.api.Do(ctx, http.MethodPost, path, body)
 	if err != nil {
-		return nil, nil, err
+		// No answer at all, so nothing here can say whether the command landed.
+		// The id is the one thing that makes the next attempt safe, so it rides
+		// in the error: a caller that re-sends with it makes an applied command
+		// replay instead of applying it twice.
+		return nil, nil, fmt.Errorf("%v\noperation_id: %s — re-send with that id: if the command landed, "+
+			"it answers with the original result instead of running again", err, operationID)
 	}
 	if resp.Status != http.StatusOK {
-		return nil, nil, actionRefusal(path, name, resp)
+		return nil, nil, actionRefusal(path, name, operationID, resp)
 	}
 	var result actionCallResult
 	if err := json.Unmarshal(resp.Body, &result); err != nil {
@@ -142,10 +151,17 @@ func (t *tools) callAction(ctx context.Context, _ *mcp.CallToolRequest, in callA
 // next. The API's codes distinguish the recoveries — retry the same command,
 // re-read the source, correct the arguments, or tell the person — and a single
 // "it failed" would lose that.
-func actionRefusal(path, name string, resp *Response) error {
+func actionRefusal(path, name, operationID string, resp *Response) error {
 	var body apiError
 	_ = json.Unmarshal(resp.Body, &body)
 	switch resp.Status {
+	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		// A server-side failure is not a decision about the command: it may have
+		// committed before the failure. Say so, and name the id that makes the
+		// retry a no-op rather than a second change.
+		return fmt.Errorf("%s may or may not have been saved: Exhibit answered %d. "+
+			"Re-send it with operation_id: %s — if it landed, that answers with the original "+
+			"result instead of running again", name, resp.Status, operationID)
 	case http.StatusUnprocessableEntity:
 		switch body.Code {
 		case "not_exposed", "unknown_action":
@@ -168,6 +184,9 @@ func actionRefusal(path, name string, resp *Response) error {
 		case "operation_reused":
 			return fmt.Errorf("that operation id was already used for a different change, so nothing was saved. "+
 				"Call %s again without operation_id", name)
+		case "action_version_changed":
+			return fmt.Errorf("the version you pinned is not the one this artifact declares now, so nothing was saved. "+
+				"Call list_actions, then call %s again with the version it reports", name)
 		default:
 			return fmt.Errorf("this artifact does not accept actions: %s. Its saved data cannot be changed by an agent; "+
 				"tell the user", firstNonEmpty(body.Error, "it is not a portable artifact"))

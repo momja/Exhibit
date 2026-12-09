@@ -18,6 +18,9 @@ export const Type = {
 	String(opts) {
 		return desc("string", opts);
 	},
+	Number(opts) {
+		return desc("number", opts);
+	},
 	Boolean(opts) {
 		return desc("boolean", opts);
 	},

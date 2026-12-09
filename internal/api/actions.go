@@ -31,12 +31,15 @@ import (
 // rules — instead of matching its storage format by hand.
 //
 // These two routes are that surface. Discovery reads the manifest and executes
-// nothing. A call runs the handler in internal/actionworker, which has no
-// browser, no DOM and no network, and commits only the state the handler
-// returned, at the revision it read, through the same store transaction a
-// browser commit uses. Everything the handler's outcome depends on — the state,
-// the source pin, the operation receipt — is decided by that commit, so "it
-// said it worked" and "it is saved" cannot come apart.
+// nothing. A call first asks whether the command already committed, and only if
+// it did not runs the handler in internal/actionworker, which has no browser, no
+// DOM and no network, and commits only the state the handler returned, at the
+// revision it read, through the same store transaction a browser commit uses.
+// Everything the handler's outcome depends on — the state, the source pin, the
+// operation receipt — is decided by that commit, so "it said it worked" and "it
+// is saved" cannot come apart. The receipt is what a *retry* is answered from:
+// the command that landed is reported with the revision and result it produced
+// then, rather than re-run against whatever the artifact has become since.
 //
 // Raw state writes stay outside this interface on portable artifacts: the store
 // refuses an unconditional write there (ErrPortableCommitRequired), which is why
@@ -189,6 +192,13 @@ type actionCallRequest struct {
 	// Today is the caller's local date at admission. Empty uses the server's
 	// local date. Resolved once, so a retry cannot move a run to another day.
 	Today string `json:"today"`
+	// Version pins the declaration version this command was built for. Zero
+	// means "whatever this artifact declares now"; a caller that listed the
+	// actions and chose one can name the version it read, and a declaration that
+	// has moved on since is then refused instead of run under the new rules.
+	// Either way the command's identity records what the caller sent, so a retry
+	// is answered from the receipt rather than from today's manifest.
+	Version int `json:"version"`
 }
 
 // actionCallView is the result of one invocation, reported only after the
@@ -197,14 +207,73 @@ type actionCallRequest struct {
 // Result is the action's own answer — on a replay, the answer the original
 // commit recorded.
 type actionCallView struct {
-	ArtifactID    string          `json:"artifact_id"`
-	Action        string          `json:"action"`
-	ActionVersion int             `json:"action_version"`
+	ArtifactID string `json:"artifact_id"`
+	Action     string `json:"action"`
+	// ActionVersion is the version this call ran or pinned. A replay answered
+	// from a receipt alone cannot know which version the original ran — the
+	// receipt keeps the command's identity, not the source it resolved — so it
+	// is absent rather than naming today's declaration, which may be another.
+	ActionVersion int             `json:"action_version,omitempty"`
 	OperationID   string          `json:"operation_id"`
 	Revision      string          `json:"revision"`
 	Replayed      bool            `json:"replayed"`
 	Retired       bool            `json:"retired"`
 	Result        json.RawMessage `json:"result"`
+}
+
+// actionCommand is the immutable identity of one action command: what the caller
+// asked for, before the state was read or a handler ran. Two sends of the same
+// command share it, and a different argument, day or pinned version does not.
+//
+// Every field is the caller's own request and nothing resolved from the
+// artifact, so a source edit, a version bump in the manifest, a state another
+// command deleted and a later run by somebody else all leave the identity
+// alone. That is what makes it usable as the thing a retry and a race are keyed
+// by: the state a command produced is its effect, not what it asked for, and a
+// command answered from the state it left behind is a different command
+// (mct-ioe4).
+//
+// Date and Today are recorded only when the caller named them. An omitted Today
+// is resolved by the server at admission and differs for a retry that arrives
+// after midnight; including it would turn that retry into a reused id even
+// though the command landed the day it was sent.
+type actionCommand struct {
+	Name    string          `json:"name"`
+	Version int             `json:"version,omitempty"`
+	Args    json.RawMessage `json:"args"`
+	Date    string          `json:"date,omitempty"`
+	Today   string          `json:"today,omitempty"`
+}
+
+// token is the command's identity: a hash of its canonical form, which is what
+// the receipt stores and compares. It is opaque everywhere but here — recorded
+// by the commit, compared by the receipt read, never parsed.
+func (c actionCommand) token() string {
+	payload, err := json.Marshal(c)
+	if err != nil {
+		// Every field is a string or an already-canonical JSON document, so
+		// Marshal cannot fail. A token that matches nothing is the safe reading
+		// of a bug here; one that matched everything would answer a command with
+		// another command's result.
+		return "sha256:unhashable-command"
+	}
+	sum := sha256.Sum256(append([]byte("exhibit-portable-command-v1\x00"), payload...))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// actionAnswer is what a caller is told about one command: where it sits, what
+// it decided, and whether this request is the one that applied it. Both answers
+// a call can reach — the commit it just made, and the receipt of a commit that
+// happened earlier — are reported through this one shape.
+type actionAnswer struct {
+	artifactID  string
+	actionName  string
+	version     int // 0 when the answer comes from a receipt that did not pin one
+	operationID string
+	revision    string
+	result      json.RawMessage
+	replayed    bool
+	retired     bool
 }
 
 // listArtifactActions answers what the artifact declares, without running any
@@ -268,14 +337,22 @@ func exposedActionViews(m *portableactions.Manifest) []actionDeclarationView {
 	return views
 }
 
-// callArtifactAction runs one declared action and commits its effect.
+// callArtifactAction runs one declared action and commits its effect, or answers
+// it from the receipt its first attempt left behind.
 //
-// The order is the contract: authorize, read the source and the state its
-// handlers apply to, invoke the handler outside this process, then commit the
-// complete state it returned at the revision that was read, pinned to the
-// source. Nothing is written before the handler succeeds, and the response is
-// written only after the commit returns — so a 200 means "saved", never
-// "probably saved".
+// The order is the contract: authorize, ask whether this command already
+// committed, and only if it did not, read the source and the state its handler
+// applies to, invoke the handler outside this process, then commit the complete
+// state it returned at the revision that was read, pinned to the source and
+// identified by the command. Nothing is written before the handler succeeds, the
+// response is written only after the commit returns — so a 200 means "saved",
+// never "probably saved" — and a retry never runs the handler at all.
+//
+// The receipt comes first because a re-run cannot answer a retry: it reads the
+// state as it is *now* (another command's, or none), resolves the handler out of
+// the source as it is now (edited, or gone), and can refuse or decide something
+// else entirely. The command landed once; the receipt says what it decided, and
+// only the receipt can (mct-ioe4).
 func (ro *Router) callArtifactAction(w http.ResponseWriter, r *http.Request) {
 	var req actionCallRequest
 	if !decodeJSON(w, r, &req) {
@@ -286,7 +363,7 @@ func (ro *Router) callArtifactAction(w http.ResponseWriter, r *http.Request) {
 			"name must be an action name from GET …/actions", "name")
 		return
 	}
-	args, problem := normalizeActionArgs(req.Args)
+	args, problem := canonicalActionArgs(req.Args)
 	if problem != "" {
 		writeActionRefusal(w, http.StatusBadRequest, actionworker.CodeInvalidArgs, problem, "args")
 		return
@@ -298,12 +375,12 @@ func (ro *Router) callArtifactAction(w http.ResponseWriter, r *http.Request) {
 			"operation_id must be at most 200 printable characters", "operation_id")
 		return
 	}
-	if req.Today == "" {
-		req.Today = time.Now().Format(actionDateLayout)
-	} else if _, err := time.Parse(actionDateLayout, req.Today); err != nil {
-		writeActionRefusal(w, http.StatusBadRequest, actionworker.CodeInvalidArgs,
-			"today must be a date (YYYY-MM-DD)", "today")
-		return
+	if req.Today != "" {
+		if _, err := time.Parse(actionDateLayout, req.Today); err != nil {
+			writeActionRefusal(w, http.StatusBadRequest, actionworker.CodeInvalidArgs,
+				"today must be a date (YYYY-MM-DD)", "today")
+			return
+		}
 	}
 	if req.Date != "" {
 		if _, err := time.Parse(actionDateLayout, req.Date); err != nil {
@@ -312,11 +389,40 @@ func (ro *Router) callArtifactAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.Version < 0 {
+		writeActionRefusal(w, http.StatusBadRequest, actionworker.CodeInvalidArgs,
+			"version must be the declaration version to pin (1 or more)", "version")
+		return
+	}
 
 	a, ok := ro.actionArtifact(w, r, "call artifact action")
 	if !ok {
 		return
 	}
+
+	// The command's identity, fixed before anything is read: it names only what
+	// the caller sent, so it survives every change the artifact can undergo after
+	// the command lands. Everything below either answers it from a receipt or
+	// commits under exactly this token.
+	command := actionCommand{Name: req.Name, Version: req.Version, Args: args, Date: req.Date, Today: req.Today}
+	if req.Today == "" {
+		// Resolved after the identity is fixed, so a retry cannot become another
+		// command by crossing midnight.
+		req.Today = time.Now().Format(actionDateLayout)
+	}
+
+	// A command that already landed is answered here, before its source is read
+	// or its handler resolved: neither can change what it decided.
+	receipt, err := ro.stateStore.ReadPortableOperation(r.Context(), stateViewer(r), a.ID, req.OperationID)
+	if err != nil {
+		writePortableStateError(w, r, "read action receipt", err)
+		return
+	}
+	if receipt != nil {
+		writeActionReplay(w, r, a.ID, req, command, receipt)
+		return
+	}
+
 	// The protocol gate is the store's rule, checked here first so a legacy
 	// artifact is refused before its code is loaded. A legacy client still
 	// rewrites state unconditionally, so there is nothing an action could be
@@ -351,6 +457,16 @@ func (ro *Router) callArtifactAction(w http.ResponseWriter, r *http.Request) {
 	if !action.Exposed {
 		writeActionRefusal(w, http.StatusUnprocessableEntity, actionworker.CodeNotExposed,
 			"that action is browser-only and is not available to agents", "name")
+		return
+	}
+	if req.Version != 0 && req.Version != action.Version {
+		// A caller that named the version it read is asking for *that* rule set.
+		// Running the newer one would change what its arguments mean.
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"code": "action_version_changed",
+			"error": fmt.Sprintf("this artifact now declares version %d of %q, not the %d you pinned; "+
+				"nothing was saved", action.Version, req.Name, req.Version),
+		})
 		return
 	}
 
@@ -416,8 +532,12 @@ func (ro *Router) callArtifactAction(w http.ResponseWriter, r *http.Request) {
 		ExpectedSourceRevision: sourceRevision,
 		OperationID:            req.OperationID,
 		ActionHash:             portableActionHash(source, action),
-		Set:                    map[string]string{manifest.State.Key: string(outcome.State)},
-		Result:                 string(outcome.Result),
+		// The command, not the state it produced: this is what a retry and a
+		// racing duplicate are matched on, and it is the same token the receipt
+		// read above compared.
+		CommandFingerprint: command.token(),
+		Set:                map[string]string{manifest.State.Key: string(outcome.State)},
+		Result:             string(outcome.Result),
 	})
 	if err != nil {
 		writePortableStateError(w, r, "commit artifact action", err)
@@ -431,44 +551,109 @@ func (ro *Router) callArtifactAction(w http.ResponseWriter, r *http.Request) {
 	// harmless — the page renders what it refetched.
 	ro.publishStateCommit(r, a.ID, committed.Revision)
 
-	// On a replay the handler was re-run to compute the commit, but the answer
-	// is the one the original commit recorded: the caller lost that response
-	// once and must not get a second, possibly different, decision. A replay
-	// whose receipt has outlived the live window kept its identity but not its
-	// payload (Retired), so there is no original left to report — null says so
-	// rather than substituting a freshly computed one.
+	// On a replay the handler did run to compute the commit — a duplicate of a
+	// command that had not landed when this request asked — but the answer is the
+	// one the original commit recorded: the caller lost that response once and
+	// must not get a second, possibly different, decision. A replay whose receipt
+	// has outlived the live window kept its identity but not its payload
+	// (Retired), so there is no original left to report — null says so rather
+	// than substituting a freshly computed one.
 	result := json.RawMessage(committed.Result)
 	if len(result) == 0 && !committed.Replayed {
 		result = outcome.Result
 	}
+	writeActionAnswer(w, r, actionAnswer{
+		artifactID:  a.ID,
+		actionName:  req.Name,
+		version:     actionVersionRan(req.Version, action.Version),
+		operationID: req.OperationID,
+		revision:    committed.Revision,
+		result:      result,
+		replayed:    committed.Replayed,
+		retired:     committed.Retired,
+	})
+}
+
+// writeActionReplay answers a command from the receipt its first attempt left
+// behind, without reading the source, resolving the declaration, reading the
+// state or running anything. What it reads instead is the only surviving record
+// of what that command was and what it decided, which is why a retry answers the
+// same way however the artifact has changed since. Nothing is published either:
+// a replay writes no state, so there is no new revision for a page to fetch.
+func writeActionReplay(w http.ResponseWriter, r *http.Request, artifactID string, req actionCallRequest, command actionCommand, receipt *store.PortableOperation) {
+	if receipt.CommandFingerprint != command.token() {
+		// The same id under a different command is a reused id, not a retry. The
+		// message is the store's own text, so a commit reaching the same state
+		// answers identically.
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"code": "operation_reused", "error": store.ErrStateOperationReused.Error(),
+		})
+		return
+	}
+	writeActionAnswer(w, r, actionAnswer{
+		artifactID: artifactID,
+		actionName: req.Name,
+		// Only a pinned version is known here; the receipt records the command's
+		// identity, not the declaration it resolved against.
+		version:     req.Version,
+		operationID: req.OperationID,
+		revision:    receipt.Revision,
+		result:      json.RawMessage(receipt.Result),
+		replayed:    true,
+		retired:     receipt.Retired,
+	})
+}
+
+// writeActionAnswer reports one command's outcome, and is the only place the
+// answer's shape is assembled. A replay whose result is gone (Retired) answers
+// null rather than inventing one.
+func writeActionAnswer(w http.ResponseWriter, r *http.Request, answer actionAnswer) {
+	result := answer.result
 	if len(result) == 0 {
 		result = json.RawMessage("null")
 	}
-	slog.InfoContext(r.Context(), "artifact action committed",
-		slog.String("artifact_id", a.ID),
-		slog.String("action", req.Name),
-		slog.Int("action_version", action.Version),
-		slog.String("operation_id", req.OperationID),
-		slog.String("revision", committed.Revision),
-		slog.Bool("replayed", committed.Replayed),
+	slog.InfoContext(r.Context(), "artifact action answered",
+		slog.String("artifact_id", answer.artifactID),
+		slog.String("action", answer.actionName),
+		slog.Int("action_version", answer.version),
+		slog.String("operation_id", answer.operationID),
+		slog.String("revision", answer.revision),
+		slog.Bool("replayed", answer.replayed),
+		slog.Bool("retired", answer.retired),
 	)
 	writeJSON(w, http.StatusOK, actionCallView{
-		ArtifactID:    a.ID,
-		Action:        req.Name,
-		ActionVersion: action.Version,
-		OperationID:   req.OperationID,
-		Revision:      committed.Revision,
-		Replayed:      committed.Replayed,
-		Retired:       committed.Retired,
+		ArtifactID:    answer.artifactID,
+		Action:        answer.actionName,
+		ActionVersion: answer.version,
+		OperationID:   answer.operationID,
+		Revision:      answer.revision,
+		Replayed:      answer.replayed,
+		Retired:       answer.retired,
 		Result:        result,
 	})
 }
 
-// normalizeActionArgs keeps the action's argument document an object and lets
-// an omitted one mean "no arguments". The worker validates the fields themselves
+// actionVersionRan is the declaration version to report for a command this
+// request ran: the one it pinned, since a pinned command only ran if the
+// declaration matched it, or the one it executed.
+func actionVersionRan(pinned, ran int) int {
+	if pinned != 0 {
+		return pinned
+	}
+	return ran
+}
+
+// canonicalActionArgs keeps the action's argument document an object, lets an
+// omitted one mean "no arguments", and rewrites it in the one spelling a command
+// identity can be computed from. The worker validates the fields themselves
 // against the action's input schema; this only rejects a shape no schema could
 // accept.
-func normalizeActionArgs(raw json.RawMessage) (json.RawMessage, string) {
+//
+// Encoding/json emits object keys in sorted order, so two callers that wrote the
+// same arguments in a different order produce one document — and therefore one
+// command. Numbers keep the digits the caller wrote (json.Number): a large
+// integer must reach neither the identity nor the handler rounded.
+func canonicalActionArgs(raw json.RawMessage) (json.RawMessage, string) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || string(trimmed) == "null" {
 		return json.RawMessage("{}"), ""
@@ -476,7 +661,18 @@ func normalizeActionArgs(raw json.RawMessage) (json.RawMessage, string) {
 	if trimmed[0] != '{' || !json.Valid(trimmed) {
 		return nil, "args must be a JSON object"
 	}
-	return trimmed, ""
+	decoder := json.NewDecoder(bytes.NewReader(trimmed))
+	decoder.UseNumber()
+	var args map[string]any
+	if err := decoder.Decode(&args); err != nil {
+		return nil, "args must be a JSON object"
+	}
+	canonical, err := json.Marshal(args)
+	if err != nil {
+		// A decoded JSON object re-marshals; only a bug could reach this.
+		return nil, "args must be a JSON object"
+	}
+	return canonical, ""
 }
 
 // portableStateDocument turns the stored value of the manifest's state key into

@@ -825,6 +825,11 @@ type StateStore interface {
 	// semantics, dedup and receipt retirement, limits, error values, the 428
 	// mapping and what the callers own.
 	ReadPortableState(ctx context.Context, viewerID ViewerID, artifactID string) (*PortableState, error)
+	// ReadPortableOperation answers what one operation id already committed, or nil
+	// when it has not: the receipt the pair above is paired with, readable before
+	// a caller runs anything, so a retry is answered from where its command landed
+	// rather than by executing it again (mct-ioe4).
+	ReadPortableOperation(ctx context.Context, viewerID ViewerID, artifactID, operationID string) (*PortableOperation, error)
 	CommitPortableState(ctx context.Context, viewerID ViewerID, artifactID string, commit PortableStateCommit) (*PortableCommitResult, error)
 }
 

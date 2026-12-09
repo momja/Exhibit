@@ -144,8 +144,9 @@ type PortableState struct {
 type PortableStateCommit struct {
     ExpectedRevision       string            // exactly the token ReadPortableState returned
     ExpectedSourceRevision string            // pin the source the action was resolved from; "" = unpinned
-    OperationID            string            // the action's own id; the retry key
+    OperationID            string            // the command's own id; the retry key
     ActionHash             string            // binds the receipt to the action implementation
+    CommandFingerprint     string            // the command's identity, when the caller can name one
     Set                    map[string]string // keys to write
     Delete                 []string          // keys to remove
     Result                 string            // the action's own answer, persisted for replay
@@ -158,14 +159,23 @@ type PortableCommitResult struct {
     Retired  bool   // true: replayed from a receipt past the live window; result is gone
 }
 
+// PortableOperation is one committed command, as its receipt records it.
+type PortableOperation struct {
+    CommandFingerprint string // the identity the commit bound; compare, never parse
+    Revision           string // the revision that commit produced
+    Result             string // empty on a retired receipt
+    Retired            bool
+}
+
 func (s *SQLiteStore) ReadPortableState(ctx context.Context, viewerID ViewerID, artifactID string) (*PortableState, error)
+func (s *SQLiteStore) ReadPortableOperation(ctx context.Context, viewerID ViewerID, artifactID, operationID string) (*PortableOperation, error)
 func (s *SQLiteStore) CommitPortableState(ctx context.Context, viewerID ViewerID, artifactID string, c PortableStateCommit) (*PortableCommitResult, error)
 
 const StateRevisionInitial = "0"
 ```
 
-Both methods are on `StateStore`, so they are reachable from `store.Store`, the API's
-composite store and the headless worker's store handle.
+All three methods are on `StateStore`, so they are reachable from `store.Store`, the
+API's composite store and the headless worker's store handle.
 
 ### Permission and principal
 
@@ -187,6 +197,15 @@ legacy artifact reads with `Protocol == 0` and callers may use that to decide wh
 offer. It is not a new read surface for legacy documents — `GetState`/`GetStateAsViewer`
 keep working unchanged.
 
+`ReadPortableOperation` is the receipt read: what one operation id already committed, or
+`nil` when it has not. It exists because a *retry* cannot be answered by re-running the
+handler — that reads the state as it is now, resolves the handler out of the source as
+it is now, and can refuse or decide something else — so an executor asks for the receipt
+first and answers from it without executing anything. It is the same record the commit
+checks, scoped to the same principal, and it answers regardless of the protocol, the
+source or the revision the artifact is at now: none of those unmake a command that
+landed.
+
 ### Committing
 
 In one transaction:
@@ -195,9 +214,9 @@ In one transaction:
    the source revision the pin is compared against comes from.
 2. Look up the receipt for `(artifact, principal, OperationID)` — first, because it is
    the answer to a retry and applies nothing:
-   - same `ActionHash` **and** same request fingerprint → return the recorded revision,
-     result and `Replayed: true` (plus `Retired: true` and no result when the receipt is
-     a tombstone, §4.1);
+   - same request fingerprint, and — for a commit that names no `CommandFingerprint` —
+     the same `ActionHash` → return the recorded revision, result and `Replayed: true`
+     (plus `Retired: true` and no result when the receipt is a tombstone, §4.1);
    - anything else → `ErrStateOperationReused`.
    A replay changes nothing, not even the revision.
 3. Refuse unless `PortableActionsEnabled(protocol)`: `ErrPortableProtocolInactive`.
@@ -222,13 +241,25 @@ In one transaction:
 
 ### Request fingerprint and result
 
-`request_fingerprint` is `sha256` over the action hash and the exact `Set`/`Delete` the
-commit names (map keys sorted by `encoding/json`, the delete list sorted explicitly). It
-deliberately **excludes** `ExpectedRevision`: a caller whose acknowledgement was lost
+`request_fingerprint` is the commit's identity, and which identity it is depends on what
+the caller can name.
+
+- A commit that names a `CommandFingerprint` stores it verbatim. That is the agent path:
+  the caller knows the action, the arguments, the day and any version it pinned, none of
+  which the artifact can change, so a retry is the *same command* however the state, the
+  source or a concurrent duplicate has moved on. A racing duplicate whose handler run
+  produced a different document still replays — the keys a command writes are its
+  effect, not what it asked for.
+- A commit that names none (a browser frame, whose arguments its own runtime already
+  consumed) fingerprints `sha256` over the action hash and the exact `Set`/`Delete` the
+  commit names (map keys sorted by `encoding/json`, the delete list sorted explicitly).
+  For a frame the output *is* the only statement of what was asked for.
+
+Both deliberately **exclude** `ExpectedRevision`: a caller whose acknowledgement was lost
 refetches, rebases and re-sends the same operation under the same id, and that retry has
-to replay rather than conflict. "Same id, different arguments" is a used id and is
-refused (`ErrStateOperationReused`) — answering it as "already done" would drop a real
-command.
+to replay rather than conflict. "Same id, different command" is a used id and is refused
+(`ErrStateOperationReused`) — answering it as "already done" would drop a real command,
+and applying it would break the idempotency the id promises.
 
 `Result` is the action's own answer (the generated run id, the resolved date, whatever
 the caller must report). The store never parses it; it persists it with the receipt and

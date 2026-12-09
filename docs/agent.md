@@ -433,11 +433,17 @@ commits the complete next state document at the revision it read.
 
 The commit is the contract: expected revision, source pin, operation receipt and
 the write are one transaction, so a stale action conflicts rather than
-overwriting, a source edit refuses the command that was resolved from the old
-code, and a retried operation id returns the result the first attempt recorded.
-The extension and the MCP surface report the committed revision and the
-operation id, and both treat the artifact's refusal message as the answer — it
-is the sentence the person would have seen. Because the notification is published
+overwriting, and a source edit refuses the command that was resolved from the
+old code. A retried operation id is answered from that receipt *before* the
+handler runs, keyed by the command the caller sent (name, canonical arguments,
+the day it named, any pinned version) rather than by the state the run produced:
+the retry returns the revision and result the first attempt recorded even after
+another command, a source edit or a deletion has moved the artifact on, and a
+duplicate that raced it is answered the same way. The extension and the MCP
+surface report the committed revision and the operation id — including in the
+message for a failure that leaves the outcome unknown, so the next send is a
+replay rather than a second change — and both treat the artifact's refusal
+message as the answer: it is the sentence the person would have seen. Because the notification is published
 inside the request, an open detail page refetches and re-renders before the
 agent's turn settles.
 

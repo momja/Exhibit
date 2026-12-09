@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
@@ -664,4 +665,256 @@ func TestCallArtifactActionRunsThePackagedHandlerWithoutABrowser(t *testing.T) {
 	after, err := r.stateStore.ReadPortableState(t.Context(), store.ViewerID(defaultOwnerID), id)
 	require.NoError(t, err)
 	assert.Equal(t, saved.Revision, after.Revision, "a refused action does not advance the revision")
+}
+
+// countingRunner counts how many times a handler actually ran, so a test can
+// assert that a retry did not execute it — the one thing a route answering from
+// a receipt must never do.
+type countingRunner struct {
+	inner ActionRunner
+	mu    sync.Mutex
+	runs  int
+}
+
+func (c *countingRunner) Run(ctx context.Context, req actionworker.Request) (actionworker.Outcome, error) {
+	c.mu.Lock()
+	c.runs++
+	c.mu.Unlock()
+	return c.inner.Run(ctx, req)
+}
+
+func (c *countingRunner) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.runs
+}
+
+// A command is answered from its receipt, so a retry stays correct across
+// everything that can happen after it landed. The sample tracker is the real
+// artifact and the real worker: A logs a run, B logs another, and re-sending A
+// returns A's own revision and answer with B untouched. Removing A and
+// re-sending A again does not resurrect it — the same rule the browser's replay
+// depends on — and neither retry runs the handler.
+func TestCallArtifactActionRetriesAcrossLaterCommandsWithoutResurrectingState(t *testing.T) {
+	source, err := os.ReadFile("../../dev/samples/run-tracker/artifact.html")
+	require.NoError(t, err)
+
+	worker := actionworker.NewRunner(actionworker.Config{})
+	t.Cleanup(func() { _ = worker.Close() })
+	runner := &countingRunner{inner: worker}
+	r := newActionRouter(t, runner)
+	id := createActionArtifact(t, r, "Run Log", string(source))
+
+	first := map[string]any{
+		"name":         "log_run",
+		"args":         map[string]any{"distance": 5.0, "unit": "mi"},
+		"operation_id": "op-retry-a", "today": "2026-08-02",
+	}
+	runA := decodeActionCall(t, callAction(t, r, id, first))
+	require.Equal(t, 1, runner.count())
+
+	runB := decodeActionCall(t, callAction(t, r, id, map[string]any{
+		"name":         "log_run",
+		"args":         map[string]any{"distance": 3.0},
+		"operation_id": "op-retry-b", "today": "2026-08-02",
+	}))
+	require.Equal(t, 2, runner.count())
+	assert.NotEqual(t, runA.Revision, runB.Revision)
+
+	stateAfterB := readRunIDs(t, r, id)
+	assert.ElementsMatch(t, []string{"op-retry-a", "op-retry-b"}, stateAfterB)
+
+	// A retry after another command: the original revision and answer, and no
+	// second execution.
+	replay := decodeActionCall(t, callAction(t, r, id, first))
+	assert.True(t, replay.Replayed)
+	assert.Equal(t, runA.Revision, replay.Revision,
+		"a replay reports the revision its own command produced, not the newest one")
+	assert.JSONEq(t, string(runA.Result), string(replay.Result),
+		"the answer is the one the original commit recorded")
+	assert.Equal(t, 2, runner.count(), "a retry answers from the receipt and runs nothing")
+	assert.ElementsMatch(t, []string{"op-retry-a", "op-retry-b"}, readRunIDs(t, r, id),
+		"the command that landed in between survives the replay")
+
+	// Remove A, then retry A: an operation that already landed cannot undo a
+	// later change by being replayed.
+	removed := decodeActionCall(t, callAction(t, r, id, map[string]any{
+		"name":         "remove_run",
+		"args":         map[string]any{"runId": "op-retry-a"},
+		"operation_id": "op-retry-remove", "today": "2026-08-02",
+	}))
+	assert.NotEqual(t, runB.Revision, removed.Revision)
+	assert.Equal(t, []string{"op-retry-b"}, readRunIDs(t, r, id))
+
+	afterDelete := decodeActionCall(t, callAction(t, r, id, first))
+	assert.True(t, afterDelete.Replayed)
+	assert.Equal(t, runA.Revision, afterDelete.Revision)
+	assert.JSONEq(t, string(runA.Result), string(afterDelete.Result))
+	assert.Equal(t, 3, runner.count(), "the retry after a deletion runs nothing either")
+	assert.Equal(t, []string{"op-retry-b"}, readRunIDs(t, r, id),
+		"a replayed command leaves the state another command produced exactly as it was")
+}
+
+// readRunIDs is the tracker's saved run ids, in stored order.
+func readRunIDs(t *testing.T, r *Router, artifactID string) []string {
+	t.Helper()
+	state, err := r.stateStore.ReadPortableState(t.Context(), store.ViewerID(defaultOwnerID), artifactID)
+	require.NoError(t, err)
+	var document struct {
+		Runs []struct {
+			ID string `json:"id"`
+		} `json:"runs"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(state.State["exhibit.run-tracker.v1"]), &document))
+	ids := make([]string, 0, len(document.Runs))
+	for _, run := range document.Runs {
+		ids = append(ids, run.ID)
+	}
+	return ids
+}
+
+// The receipt is keyed by the command, not by the state the command produced, so
+// a duplicate that ran the handler while the first attempt was still committing
+// is answered from the receipt. The two runs produced different documents here —
+// which is ordinary for a handler that stamps a time or a run id — and the
+// second one still replays instead of being refused as a reused id.
+func TestCallArtifactActionAnswersARacingDuplicateFromTheReceipt(t *testing.T) {
+	runner := &fakeActionRunner{}
+	r := newActionRouter(t, runner)
+	id := createActionArtifact(t, r, "Run Log", actionFixtureBody)
+	body := map[string]any{
+		"name": "log_run", "args": map[string]any{"distance": 5.0},
+		"operation_id": "op-race", "today": "2026-08-02",
+	}
+
+	// Both callers run the handler before either commits, so both run on the
+	// same state and each stamps its own run number — as a handler that records
+	// a time or an id does. The nested call is the one that commits first; the
+	// outer call then arrives at the commit with its own, different, document.
+	sequence := 0
+	nested := false
+	var winner actionCallView
+	runner.runFunc = func(ctx context.Context, req actionworker.Request) (actionworker.Outcome, error) {
+		sequence++
+		attempt := sequence
+		// A plain flag rather than sync.Once: the nested call is made from
+		// inside this very call, and a Once is not reentrant.
+		if !nested {
+			nested = true
+			winner = decodeActionCall(t, callAction(t, r, id, body))
+		}
+		state, err := json.Marshal(map[string]any{"runs": []any{
+			map[string]any{"id": "op-race", "attempt": attempt},
+		}})
+		if err != nil {
+			return actionworker.Outcome{}, err
+		}
+		return actionworker.Outcome{
+			State:  state,
+			Result: json.RawMessage(fmt.Sprintf(`{"attempt":%d}`, attempt)),
+		}, nil
+	}
+
+	loser := decodeActionCall(t, callAction(t, r, id, body))
+	assert.Equal(t, 2, sequence, "both callers ran their handler: the race is at the commit")
+	assert.False(t, winner.Replayed, "the caller that committed first applied the command")
+	assert.True(t, loser.Replayed, "the other is a duplicate of a command that already landed")
+	assert.Equal(t, winner.Revision, loser.Revision)
+	assert.JSONEq(t, `{"attempt":2}`, string(winner.Result))
+	assert.JSONEq(t, string(winner.Result), string(loser.Result),
+		"the duplicate is answered with what the landed command decided, not with its own run")
+
+	saved, err := r.stateStore.ReadPortableState(t.Context(), store.ViewerID(defaultOwnerID), id)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"runs":[{"id":"op-race","attempt":2}]}`, saved.State["exhibit.test.runner.v1"],
+		"the command is applied once, by whichever caller won")
+}
+
+// A reused operation id is a different command unless everything the caller can
+// name is the same. Two calls that happen to leave identical state are still two
+// commands: matching them would silently drop the second one's arguments.
+func TestCallArtifactActionRefusesAReusedCommandEvenWhenTheOutputIsIdentical(t *testing.T) {
+	runner := &fakeActionRunner{runFunc: func(context.Context, actionworker.Request) (actionworker.Outcome, error) {
+		return actionworker.Outcome{
+			State:  json.RawMessage(`{"runs":[{"id":"constant"}]}`),
+			Result: json.RawMessage(`{"ok":true}`),
+		}, nil
+	}}
+	r := newActionRouter(t, runner)
+	id := createActionArtifact(t, r, "Run Log", actionFixtureBody)
+
+	first := decodeActionCall(t, callAction(t, r, id, map[string]any{
+		"name": "log_run", "args": map[string]any{"distance": 5.0},
+		"operation_id": "op-constant", "today": "2026-08-02",
+	}))
+	assert.False(t, first.Replayed)
+
+	for name, body := range map[string]map[string]any{
+		"different arguments": {"name": "log_run", "args": map[string]any{"distance": 6.0}, "operation_id": "op-constant", "today": "2026-08-02"},
+		"different day":       {"name": "log_run", "args": map[string]any{"distance": 5.0}, "operation_id": "op-constant", "date": "2026-08-01", "today": "2026-08-02"},
+		"different action":    {"name": "remove_run", "args": map[string]any{"runId": "x"}, "operation_id": "op-constant", "today": "2026-08-02"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reused := callAction(t, r, id, body)
+			require.Equal(t, http.StatusConflict, reused.Code, reused.Body.String())
+			assert.Equal(t, "operation_reused", actionRefusalCode(reused))
+		})
+	}
+
+	// The original command still replays: one reused id that was refused does not
+	// poison the command that owns it.
+	replay := decodeActionCall(t, callAction(t, r, id, map[string]any{
+		"name": "log_run", "args": map[string]any{"distance": 5.0},
+		"operation_id": "op-constant", "today": "2026-08-02",
+	}))
+	assert.True(t, replay.Replayed)
+	assert.Equal(t, first.Revision, replay.Revision)
+}
+
+// A command outlives the source that ran it: the retry is answered from the
+// receipt without resolving a handler out of code that has since changed, so a
+// bumped version or an edited action cannot turn a lost acknowledgement into a
+// failure. A *fresh* call that pinned a version is a different matter, and is
+// refused when the declaration has moved on.
+func TestCallArtifactActionReplaysEvenAfterTheSourceChanged(t *testing.T) {
+	attempts := 0
+	runner := &fakeActionRunner{runFunc: func(context.Context, actionworker.Request) (actionworker.Outcome, error) {
+		attempts++
+		return actionworker.Outcome{
+			State:  json.RawMessage(fmt.Sprintf(`{"runs":[{"id":"op-source","attempt":%d}]}`, attempts)),
+			Result: json.RawMessage(fmt.Sprintf(`{"attempt":%d}`, attempts)),
+		}, nil
+	}}
+	r := newActionRouter(t, runner)
+	id := createActionArtifact(t, r, "Run Log", actionFixtureBody)
+
+	pinned := map[string]any{
+		"name": "log_run", "args": map[string]any{"distance": 5.0},
+		"operation_id": "op-source", "today": "2026-08-02", "version": 2,
+	}
+	first := decodeActionCall(t, callAction(t, r, id, pinned))
+	assert.Equal(t, 2, first.ActionVersion)
+
+	// The declaration moves to version 3 with the same handler text: a fresh call
+	// pinned to 2 is refused, the landed command still replays.
+	_, revision := sourceSnapshot(t, r, id)
+	edit := doJSON(t, r, http.MethodPatch, "/api/artifacts/"+id, map[string]any{
+		"body":                     strings.Replace(actionFixtureBody, `"version": 2,`, `"version": 3,`, 1),
+		"expected_source_revision": revision,
+	})
+	require.Equal(t, http.StatusOK, edit.Code, edit.Body.String())
+
+	replay := decodeActionCall(t, callAction(t, r, id, pinned))
+	assert.True(t, replay.Replayed)
+	assert.Equal(t, first.Revision, replay.Revision)
+	assert.JSONEq(t, string(first.Result), string(replay.Result))
+	assert.Equal(t, 1, attempts, "the retry ran no handler, in the old source or the new one")
+
+	fresh := callAction(t, r, id, map[string]any{
+		"name": "log_run", "args": map[string]any{"distance": 5.0},
+		"operation_id": "op-source-fresh", "today": "2026-08-02", "version": 2,
+	})
+	require.Equal(t, http.StatusConflict, fresh.Code, fresh.Body.String())
+	assert.Equal(t, "action_version_changed", actionRefusalCode(fresh))
+	assert.Equal(t, 1, attempts, "a version the artifact no longer declares runs nothing")
 }

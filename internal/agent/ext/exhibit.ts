@@ -642,7 +642,7 @@ export default function (pi: ExtensionAPI) {
 	 * re-read the source, correct the arguments, or tell the person — and one
 	 * generic "it failed" would lose that.
 	 */
-	function actionCallError(name: string, error: any): Error {
+	function actionCallError(name: string, operationID: string, error: any): Error {
 		const code = error?.data?.code;
 		const message = error?.data?.error;
 		if (error?.status === 409) {
@@ -662,6 +662,11 @@ export default function (pi: ExtensionAPI) {
 						"That operation id was already used for a different change, so nothing was saved. " +
 							`Call ${name} again without operation_id.`,
 					);
+				case "action_version_changed":
+					return new Error(
+						"The version you pinned is not the one this artifact declares now, so nothing was saved. " +
+							`Call list_actions, then call ${name} again with the version it reports.`,
+					);
 				case "artifact_not_portable":
 					return new Error(
 						"This artifact does not accept actions, so its saved data cannot be changed by an agent. " +
@@ -679,6 +684,17 @@ export default function (pi: ExtensionAPI) {
 			return new Error(
 				"This artifact is not available to this session's credential, so nothing was saved. " +
 					"Call list_actions to confirm the target.",
+			);
+		}
+		// No answer at all, or an answer that is not a decision: the command may
+		// or may not have landed. The id is what makes the next attempt safe, so it
+		// travels in the error — the next thing the model writes is a new call, and
+		// re-sending with this id turns an applied command into a replay.
+		if (typeof error?.status !== "number" || error.status >= 500) {
+			return new Error(
+				`${name} may or may not have been saved: ${error?.message || "no answer from Exhibit"}. ` +
+					`Re-send it with operation_id ${operationID}: if it landed, that answers with the original ` +
+					"result instead of running again.",
 			);
 		}
 		return error instanceof Error ? error : new Error(String(error));
@@ -702,20 +718,28 @@ export default function (pi: ExtensionAPI) {
 			),
 			date: Type.Optional(Type.String({ description: "The day the change applies to (YYYY-MM-DD); omit for the action's default" })),
 			operation_id: Type.Optional(Type.String({ description: "The command's stable id; reuse it to re-send a call whose outcome is unknown" })),
+			version: Type.Optional(
+				Type.Number({ description: "The action's version from list_actions, to pin the declaration this call was written against" }),
+			),
 		}),
 		async execute(_id, params) {
 			const target = requireBoundArtifact();
+			// The id is minted here, before the request, so an answer that never
+			// arrives still has a name: actionCallError reports it, and re-sending
+			// with it replays an applied command instead of applying it twice.
+			const operationID = params.operation_id || "op-" + randomUUID();
 			const body: Record<string, unknown> = {
 				name: params.name,
-				operation_id: params.operation_id || "op-" + randomUUID(),
+				operation_id: operationID,
 			};
 			if (params.args !== undefined) body.args = params.args;
 			if (params.date) body.date = params.date;
+			if (params.version !== undefined) body.version = params.version;
 			let r: any;
 			try {
 				r = await api("POST", "/api/artifacts/" + encodeURIComponent(target) + "/actions", body);
 			} catch (error) {
-				throw actionCallError(params.name, error);
+				throw actionCallError(params.name, operationID, error);
 			}
 			let text = `Ran ${params.name}. Saved at revision ${r?.revision}.`;
 			if (r?.replayed) {
