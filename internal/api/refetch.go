@@ -19,6 +19,8 @@ func (ro *Router) storeRefetchedSnapshot(ctx context.Context, ownerID int64, id,
 	if bodyChanged {
 		replacement.SourceBlobID = uuid.New().String()
 		replacement.SourceText = store.ExtractSearchText(body)
+		protocol := store.DetectPortableProtocol(body)
+		replacement.PortableProtocol = &protocol
 		staged = append(staged, replacement.SourceBlobID)
 	}
 	for _, asset := range collected {
