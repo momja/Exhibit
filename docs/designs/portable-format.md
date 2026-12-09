@@ -393,7 +393,7 @@ legacy `__avState` shim traffic that shares the same channel.
 
 | `type` | Fields | Meaning |
 | --- | --- | --- |
-| `hello` | `artifactId`, `format`, `stateKey`, `hasActions` | Sent once, after the runtime has a manifest. Announces that this frame speaks the portable protocol. A host that does not answer leaves the frame in **local mode** (§5.4). |
+| `hello` | `artifactId`, `format`, `stateKey`, `hasActions` | Sent after the runtime has a manifest, and re-sent with bounded backoff until a `snapshot` answers. Announces that this frame speaks the portable protocol. A host that does not answer leaves the frame in **local mode** (§5.4). |
 | `commit` | `operationId`, `action`, `actionVersion`, `actionHash`, `args`, `date`, `baseRevision`, `state`, `retry` | A command was applied locally and rendered optimistically. `state` is the JSON state document after the operation. The host commits it only if `baseRevision` still matches, and deduplicates on `operationId`. `retry` (`replay` \| `none`) and `actionHash` (the action declaration plus its handler source, hashed) travel with the operation so the host can record what a receipt binds to and say whether a conflicted operation may be re-run without asking. |
 | `request` | `action`, `args`, `operationId`, `date`, `actionVersion` | The host asked the frame to execute an agent invocation and the frame has done so; this message carries the outcome instead of a commit. (`type: "result"` is the same message with `ok: true/false`.) |
 | `ack` | `operationId`, `revision` | The frame has applied the host's `committed` snapshot; safe to drop the pending record. |
@@ -409,7 +409,7 @@ equality. `baseRevision` is `null` when the host has never spoken.
 | --- | --- | --- |
 | `snapshot` | `revision`, `state`, `stateKey` | The authoritative state document at `revision`. Sent on `hello`, after every commit, and on reconnect. The frame applies it unless it is the revision already applied — ordering, coalescing and refetch-after-gap are the host's job, because only the host sees the sequence. Applying one twice is idempotent either way. |
 | `committed` | `operationId`, `revision`, `state` | The commit for `operationId` succeeded and this is the resulting state. The frame drops the pending record for `operationId` and renders. |
-| `conflict` | `operationId`, `revision`, `state`, `retryable` | The commit lost a revision race. `state` is the current authoritative snapshot. With `retryable: true` the host has already re-run the operation (only for actions whose `retry` is `replay`); the frame just renders. With `retryable: false` the pending operation is kept, the frame shows the sync failure, and the user decides. |
+| `conflict` | `operationId`, `revision`, `state`, `retryable` | The commit lost a revision race. `state` is the current authoritative snapshot. With `retryable: true` the action declares `retry: replay`, so the frame re-runs the operation against `state` with its original `operationId` and `date` and offers the rebased `commit`; the host sends it at `revision`. With `retryable: false` the pending operation is kept, the frame shows the sync failure, and the user decides. |
 | `invoke` | `operationId`, `action`, `actionVersion`, `args`, `date`, `revision` | An authorized agent (or another surface) asked for this action. The frame executes it **once**, reports `result`, and the host commits with the revision check. The frame does not commit on the agent's behalf. |
 | `reconnect` | `revision` | The host's subscription was re-established; the frame may refetch by sending `hello` again. |
 
@@ -535,6 +535,13 @@ already permits.
 
 The artifact's own assets are still folded in as `data:` URIs by the export pass
 (av-vnkt), and a materialized document contains no `http(s):` URL of its own.
+
+The inserted block is fenced by an HTML comment pair, and each pass replaces the
+previous fence before writing its own. Exporting a file that was imported after
+being downloaded therefore re-establishes one copy of htmx, one bootstrap and one
+runtime — with the mode the current pass needs (local for a file, hosted for a
+render) — rather than stacking a second set. The fence is reserved: an artifact
+that writes one asks for the text between its markers to be replaced.
 
 State is **not** inlined by default: a clean HTML export carries no private
 history. Importing the separately exported JSON is how a reader brings the data
