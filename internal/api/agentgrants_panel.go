@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // The account panel lists only the current owner's durable connections.
@@ -54,18 +56,18 @@ func (ro *Router) agentGrantsPanel(r *http.Request) (*agentGrantsPanelView, erro
 		// Keep operator-configured URLs literal even with shell metacharacters.
 		view.ClaudeCommand = "claude mcp add --transport http exhibit '" + strings.ReplaceAll(view.MCPURL, "'", "'\\''") + "'"
 	}
-	view.MCPURLField = copyFieldView{ID: "agent-mcp-url", Label: "MCP endpoint", CopyLabel: "Copy URL", Value: view.MCPURL}
-	view.CommandField = copyFieldView{ID: "agent-mcp-command", Label: "Claude Code", CopyLabel: "Copy command", Value: view.ClaudeCommand}
+	view.MCPURLField = copyFieldView{ID: "agent-mcp-url", Label: messages.Text(requestLocale(r), "server.api.agentgrants.panel.mcpEndpoint"), CopyLabel: messages.Text(requestLocale(r), "server.api.agentgrants.panel.copyUrl"), Value: view.MCPURL}
+	view.CommandField = copyFieldView{ID: "agent-mcp-command", Label: messages.Text(requestLocale(r), "server.api.agentgrants.panel.claudeCode"), CopyLabel: messages.Text(requestLocale(r), "server.api.agentgrants.panel.copyCommand"), Value: view.ClaudeCommand}
 	for _, grant := range grants {
 		row := agentGrantRowView{
 			ID: grant.ID, Label: grant.Label, Client: grant.Client,
-			Created: grant.CreatedAt.UTC().Format(time.DateOnly), LastUsed: "Never used",
+			Created: grant.CreatedAt.UTC().Format(time.DateOnly), LastUsed: messages.Text(requestLocale(r), "server.api.agentgrants.panel.neverUsed"),
 		}
 		if row.Client == "" {
-			row.Client = "Pasted token"
+			row.Client = messages.Text(requestLocale(r), "server.api.agentgrants.panel.pastedToken")
 		}
 		if grant.LastUsedAt != nil {
-			row.LastUsed = grant.LastUsedAt.UTC().Format("2006-01-02 15:04 UTC")
+			row.LastUsed = messages.Date(requestLocale(r), grant.LastUsedAt.UTC(), messages.DateTimeUTC)
 		}
 		view.Grants = append(view.Grants, row)
 	}
@@ -91,7 +93,7 @@ func (ro *Router) agentGrantsPanelPartial(w http.ResponseWriter, r *http.Request
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	fragment, err := renderPage("agentGrantsPanelBody", view)
+	fragment, err := renderPage(requestLocale(r), "agentGrantsPanelBody", view)
 	if err != nil {
 		fragmentServerError(w, r, "agent grants partial render", err)
 		return
@@ -102,5 +104,5 @@ func (ro *Router) agentGrantsPanelPartial(w http.ResponseWriter, r *http.Request
 }
 
 func (view agentGrantsPanelView) TokenField() copyFieldView {
-	return copyFieldView{ID: "agent-grant-token", Label: "Token", CopyLabel: "Copy token"}
+	return copyFieldView{ID: "agent-grant-token", Label: messages.Text(messages.EnglishUS, "server.api.agentgrants.panel.token"), CopyLabel: messages.Text(messages.EnglishUS, "server.api.agentgrants.panel.copyToken")}
 }

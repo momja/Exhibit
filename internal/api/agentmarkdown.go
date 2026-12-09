@@ -13,6 +13,8 @@ import (
 	"github.com/yuin/goldmark/v2/parser"
 	"github.com/yuin/goldmark/v2/renderer"
 	"github.com/yuin/goldmark/v2/renderer/html"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 var agentMarkdownParser = parser.New(parser.WithExtensions(extension.GFMParser))
@@ -170,7 +172,7 @@ func (stream *agentMarkdownStream) renderSnapshot(line []byte) []byte {
 }
 
 func renderAgentEvent(line []byte, source string) []byte {
-	fragment, err := renderPage("agentMessageBody", source)
+	fragment, err := renderPage(messages.EnglishUS, "agentMessageBody", source)
 	if err != nil {
 		return line
 	}

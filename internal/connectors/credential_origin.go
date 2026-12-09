@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"golang.org/x/net/publicsuffix"
 )
 
@@ -45,21 +46,20 @@ type credentialIssuer struct {
 	prefixes []string
 	domain   string
 	expected string
-	label    string
 }
 
 // The order matters: sk-ant- is also an sk- prefix, so the more specific
 // families are listed first.
 var credentialIssuers = []credentialIssuer{
-	{[]string{"sk-ant-"}, "anthropic.com", "https://api.anthropic.com", "Anthropic API key"},
-	{[]string{"sk-proj-", "sk-svcacct-", "sk-admin-", "sk-"}, "openai.com", "https://api.openai.com", "OpenAI API key"},
-	{[]string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"}, "github.com", "https://api.github.com", "GitHub token"},
-	{[]string{"sk_live_", "rk_live_"}, "stripe.com", "https://api.stripe.com", "Stripe secret key"},
-	{[]string{"xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-"}, "slack.com", "https://slack.com/api", "Slack token"},
-	{[]string{"glpat-"}, "gitlab.com", "https://gitlab.com", "GitLab token"},
-	{[]string{"hf_"}, "huggingface.co", "https://huggingface.co", "Hugging Face token"},
-	{[]string{"npm_"}, "npmjs.org", "https://registry.npmjs.org", "npm token"},
-	{[]string{"AIza"}, "googleapis.com", "https://www.googleapis.com", "Google API key"},
+	{[]string{"sk-ant-"}, "anthropic.com", "https://api.anthropic.com"},
+	{[]string{"sk-proj-", "sk-svcacct-", "sk-admin-", "sk-"}, "openai.com", "https://api.openai.com"},
+	{[]string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"}, "github.com", "https://api.github.com"},
+	{[]string{"sk_live_", "rk_live_"}, "stripe.com", "https://api.stripe.com"},
+	{[]string{"xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-"}, "slack.com", "https://slack.com/api"},
+	{[]string{"glpat-"}, "gitlab.com", "https://gitlab.com"},
+	{[]string{"hf_"}, "huggingface.co", "https://huggingface.co"},
+	{[]string{"npm_"}, "npmjs.org", "https://registry.npmjs.org"},
+	{[]string{"AIza"}, "googleapis.com", "https://www.googleapis.com"},
 }
 
 // RecognizedCredential names the issuer of secret when its format is one this
@@ -72,11 +72,37 @@ func RecognizedCredential(secret string) (label, domain, expected string, ok boo
 			// formats are, and a case-insensitive match would flag a credential
 			// whose case is part of its value.
 			if strings.HasPrefix(secret, prefix) {
-				return issuer.label, issuer.domain, issuer.expected, true
+				return credentialLabel(messages.EnglishUS, issuer.domain), issuer.domain, issuer.expected, true
 			}
 		}
 	}
 	return "", "", "", false
+}
+
+// credentialLabel names the kind of credential an issuer hands out, such as
+// "Anthropic API key".
+func credentialLabel(loc messages.Locale, domain string) string {
+	switch domain {
+	case "anthropic.com":
+		return messages.Text(loc, "server.connectors.credential.anthropic")
+	case "openai.com":
+		return messages.Text(loc, "server.connectors.credential.openai")
+	case "github.com":
+		return messages.Text(loc, "server.connectors.credential.github")
+	case "stripe.com":
+		return messages.Text(loc, "server.connectors.credential.stripe")
+	case "slack.com":
+		return messages.Text(loc, "server.connectors.credential.slack")
+	case "gitlab.com":
+		return messages.Text(loc, "server.connectors.credential.gitlab")
+	case "huggingface.co":
+		return messages.Text(loc, "server.connectors.credential.huggingFace")
+	case "npmjs.org":
+		return messages.Text(loc, "server.connectors.credential.npm")
+	case "googleapis.com":
+		return messages.Text(loc, "server.connectors.credential.google")
+	}
+	return domain
 }
 
 // credentialDestinationMismatch returns the error to show when secret is a

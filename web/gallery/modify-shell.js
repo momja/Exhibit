@@ -28,6 +28,7 @@
  * `modifyEntryURL` below are the whole contract for that (Exh-xj41).
  */
 
+import { msg } from './messages.js';
 import {
   DRAG_SLOP_PX, arrowMove, floatSize, parsePlacement, placementBox, pointerVelocity,
   releaseCorner, tuckEdgeAt, tuckFraction, untuck
@@ -1173,7 +1174,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         fitReply();
       }
       const started = (elements.messages?.children?.length ?? 0) > 0;
-      const prompt = asking ? 'Type your answer…' : started ? 'Reply…' : 'Describe the change…';
+      const prompt = asking ? msg("modify.shell.typeYourAnswer") : started ? msg("modify.shell.reply") : msg("modify.shell.describeTheChange");
       reply.setAttribute?.('placeholder', prompt);
     }
     // A question that has its card on screen is answered there, with the
@@ -1189,12 +1190,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
     // Shown only while answering (modify-shell.css): an answer keeps its name
     // once its placeholder has gone, and says whose question it answers.
-    if (elements.replyLabel) elements.replyLabel.textContent = asking ? 'Your answer to Exhibit' : 'Reply to Exhibit';
+    if (elements.replyLabel) elements.replyLabel.textContent = asking ? msg("modify.shell.yourAnswerToExhibit") : msg("modify.shell.replyToExhibit");
     const marks = services.marks?.getState?.()?.marks?.length ?? 0;
     const carry = state.surface === 'conversation' && !asking && marks > 0 && sharesDraft();
     if (elements.draftCarry) elements.draftCarry.hidden = !carry;
     if (carry && elements.draftCarryText) {
-      elements.draftCarryText.textContent = `${marks} ${marks === 1 ? 'mark' : 'marks'} on the artifact ${marks === 1 ? 'goes' : 'go'} with this change.`;
+      elements.draftCarryText.textContent = msg('modify.shell.draftCarry', { count: marks });
     }
   }
 
@@ -1251,7 +1252,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     try {
       result = await services.composer.sendDraft();
     } catch {
-      result = { kind: 'rejected', message: 'Could not send — try again.' };
+      result = { kind: 'rejected', message: msg("modify.sendFailed") };
     } finally {
       replySending = false;
     }
@@ -1263,11 +1264,11 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       // still in flight: the composer's own line saying so is on the artifact.
       if (sharedDraft().trim() === '') return;
       setReplyStatus(runQueued && state.run !== 'idle'
-        ? 'One change is already waiting. This one can go once it has.'
-        : 'Still sending the last change. Try again in a moment.');
+        ? msg("modify.shell.oneChangeIsAlreadyWaitingThis")
+        : msg("modify.shell.stillSendingTheLastChangeTry"));
       return;
     }
-    setReplyStatus(result.message || 'Could not send — try again.');
+    setReplyStatus(result.message || msg("modify.sendFailed"));
   }
 
   // Always present and only ever empty or not, so its words are announced.
@@ -1550,9 +1551,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // The conversation's header shows what the agent is doing, for the eye. The
   // notice stays the one live region, even where the phone sheet covers it.
   function conversationStatusFor(phase, stageLabel) {
-    if (phase === 'asking') return 'Answer needed';
-    if (phase === 'sending') return 'Sending…';
-    if (phase === 'working') return stageLabel || 'Working…';
+    if (phase === 'asking') return msg("modify.shell.answerNeeded");
+    if (phase === 'sending') return msg("modify.sending");
+    if (phase === 'working') return stageLabel || msg("modify.working");
     return '';
   }
 

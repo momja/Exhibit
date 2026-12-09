@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/momja/Exhibit/internal/inference"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -49,19 +50,19 @@ type aiAllowanceView struct {
 // something was spent.
 func allowanceUsed(a inference.Allowance) string {
 	if !a.Spent {
-		return "Nothing used yet"
+		return messages.Text(messages.EnglishUS, "server.api.inferenceSettings.nothingUsedYet")
 	}
-	used := fmt.Sprintf("%d%% used", a.UsedPercent)
+	used := messages.Text(messages.EnglishUS, "server.api.inferenceSettings.percentUsed", "percent", a.UsedPercent)
 	if a.UsedPercent == 0 {
-		used = "Less than 1% used"
+		used = messages.Text(messages.EnglishUS, "server.api.inferenceSettings.lessThanOnePercentUsed")
 	}
 	switch a.InferenceShare {
 	case 100:
-		return used + ", all of it by tools"
+		return messages.Text(messages.EnglishUS, "server.api.inferenceSettings.usedAllByTools", "amount", used)
 	case 0:
-		return used + ", all of it by the agent"
+		return messages.Text(messages.EnglishUS, "server.api.inferenceSettings.usedAllByAgent", "amount", used)
 	}
-	return fmt.Sprintf("%s, %d%% of that by tools and the rest by the agent", used, a.InferenceShare)
+	return messages.Text(messages.EnglishUS, "server.api.inferenceSettings.usedSplit", "amount", used, "percent", a.InferenceShare)
 }
 
 type aiUsageRow struct {
@@ -77,9 +78,9 @@ type aiUsageRow struct {
 // code.
 func (r aiUsageRow) KindLabel() string {
 	if r.Kind == string(inference.KindDecide) {
-		return "Judgments"
+		return messages.Text(messages.EnglishUS, "server.api.inferenceSettings.kindJudgments")
 	}
-	return "Text"
+	return messages.Text(messages.EnglishUS, "server.api.inferenceSettings.kindText")
 }
 
 // aiPermissionsView is the swappable list: the region htmx refreshes after a
@@ -133,7 +134,7 @@ func (ro *Router) aiSettings(r *http.Request) (*aiSettingsView, error) {
 	}
 	since := ro.cfg.Inference.MonthStart()
 	view := &aiSettingsView{Payer: av.Payer, Reason: av.Reason, Complete: av.Complete, Decide: av.Decide,
-		Images: av.Images, Pending: av.Pending, MonthName: since.Format("January"), Permissions: perms}
+		Images: av.Images, Pending: av.Pending, MonthName: messages.Date(requestLocale(r), since, messages.Month), Permissions: perms}
 	usage, err := ro.cfg.Store.InferenceUsageByArtifact(ctx, viewer, since)
 	if err != nil {
 		return nil, err
@@ -152,7 +153,7 @@ func (ro *Router) aiSettings(r *http.Request) (*aiSettingsView, error) {
 			return nil, err
 		}
 		view.Allowance = &aiAllowanceView{Limited: a.Limited, UsedPercent: a.UsedPercent, Used: allowanceUsed(a),
-			ResetOn: a.ResetAt.Format("January 2")}
+			ResetOn: messages.Date(requestLocale(r), a.ResetAt, messages.MonthDay)}
 	}
 	return view, nil
 }
@@ -168,7 +169,7 @@ func (ro *Router) aiPermissionsPartial(w http.ResponseWriter, r *http.Request) {
 		fragmentServerError(w, r, "ai permissions partial", err)
 		return
 	}
-	fragment, err := renderPage("aiPermissionsBody", view)
+	fragment, err := renderPage(requestLocale(r), "aiPermissionsBody", view)
 	if err != nil {
 		fragmentServerError(w, r, "ai permissions partial render", err)
 		return

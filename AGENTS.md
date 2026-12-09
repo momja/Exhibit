@@ -14,6 +14,15 @@ This file provides instructions and context for AI coding agents working on this
 - **Updating a page after load:** when a change alters what part of a page shows, the server re-renders that region from its template partial and htmx swaps it in. Page JS dispatches the event that says something changed and does not build the markup. See `docs/technical_stack.md` §9.
 - **Reusable UI behavior:** use Stimulus controllers registered in `web/gallery/controllers.js`, composed with Go template partials and shared CSS. See `docs/ui-components.md` for registration, lifecycle, action-menu usage, and browser tests.
 
+## Message Catalogs
+First-party copy a person reads comes from a message catalog. Rules, examples and the tests that enforce them: `docs/messages.md`.
+- **Never concatenate translated text.** One whole message per sentence or label, with named `{placeholders}` for values. When the wording changes with a word, write one whole message per case.
+- **Counts are plural entries** (`{"one": …, "other": …}`, optional `"=0"`), never an `== 1` check at the call site.
+- **Pass a locale**: `requestLocale(r)` in handlers, `messages.EnglishUS` where no request is in scope. Pages render `<html lang="{{lang}}">`; page scripts read it.
+- **Markup inside a sentence** goes in a value: `msgHTML` with `tag`/`render` in templates, `msgFragment` in page scripts.
+- **Format numbers, sizes, money, dates and lists with the `messages` helpers** (`formatNumber`/`formatList` in page scripts), never a literal layout or `strings.Join`.
+- Keys are dotted lowerCamel string literals, in the catalog file for their prefix. Text written for a model (agent tools, MCP results) is not catalogued.
+
 ## Version Control
 - Always keep the main worktree clean and on `main`. The only exception is creation/modification of tickets. Those may be committed directly to main.
 - **Never** develop on the `main` branch. Use the standard branch names `feature/{id}/{description}` or `bug/{id}/{description}` where `id` is the ticket ID.

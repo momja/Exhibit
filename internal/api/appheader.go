@@ -1,8 +1,10 @@
 package api
 
 import (
-	"github.com/momja/Exhibit/internal/store"
 	"html/template"
+
+	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/store"
 )
 
 // appHeaderView composes a static app bar. Pages decide which actions to offer;
@@ -37,7 +39,7 @@ type appHeaderAction struct {
 func galleryHeader(grid galleryGridData, isAdmin bool, clerk *clerkView) appHeaderView {
 	title := grid.Title
 	if title == "" {
-		title = "Library"
+		title = messages.Text(messages.EnglishUS, "server.api.appheader.library")
 	}
 	header := appHeaderView{
 		Title: title, HideTitle: true, Logo: template.HTML(exhibitLogoSVG),
@@ -45,31 +47,31 @@ func galleryHeader(grid galleryGridData, isAdmin bool, clerk *clerkView) appHead
 	}
 	if isAdmin {
 		header.Actions = append(header.Actions, appHeaderAction{
-			Label: "Accounts", Icon: "ph-users-three", Href: "/admin/users", DesktopOnly: true,
+			Label: messages.Text(messages.EnglishUS, "server.api.appheader.accounts"), Icon: "ph-users-three", Href: "/admin/users", DesktopOnly: true,
 		})
 	}
 	header.Actions = append(header.Actions,
-		appHeaderAction{Label: "Add artifact", Icon: "ph-plus", Href: "/new", Primary: true},
+		appHeaderAction{Label: messages.Text(messages.EnglishUS, "server.api.appheader.addArtifact"), Icon: "ph-plus", Href: "/new", Primary: true},
 	)
 	return header
 }
 
 func subpageHeader(title string) appHeaderView {
-	return appHeaderView{Title: title, HideTitle: true, Back: &appHeaderBack{URL: "/", Label: "Library"}}
+	return appHeaderView{Title: title, HideTitle: true, Back: &appHeaderBack{URL: "/", Label: messages.Text(messages.EnglishUS, "server.api.appheader.library")}}
 }
 
 func editorHeader(id string, navigation editNavigation) appHeaderView {
 	return appHeaderView{
 		Back: &appHeaderBack{URL: navigation.URL, Label: navigation.Label},
 		Actions: []appHeaderAction{
-			{Label: "View artifact", Icon: "ph-eye", Href: "/artifacts/" + id},
-			{Label: "Save", Icon: "ph-floppy-disk", ID: "save-button", Primary: true, SaveEditor: true},
+			{Label: messages.Text(messages.EnglishUS, "server.api.appheader.viewArtifact"), Icon: "ph-eye", Href: "/artifacts/" + id},
+			{Label: messages.Text(messages.EnglishUS, "server.api.appheader.save"), Icon: "ph-floppy-disk", ID: "save-button", Primary: true, SaveEditor: true},
 		},
 	}
 }
 
 func profileHeader(clerk *clerkView) appHeaderView {
-	header := subpageHeader("Settings")
+	header := subpageHeader(messages.Text(messages.EnglishUS, "server.api.appheader.settings"))
 	header.Account = clerk != nil
 	header.Clerk = clerk
 	return header
@@ -77,8 +79,8 @@ func profileHeader(clerk *clerkView) appHeaderView {
 
 func notFoundHeader() appHeaderView {
 	return appHeaderView{
-		Title: "Exhibit", Logo: template.HTML(exhibitLogoSVG),
-		Actions: []appHeaderAction{{Label: "Add artifact", Icon: "ph-plus", Href: "/new", Primary: true}},
+		Title: messages.Text(messages.EnglishUS, "server.api.appheader.exhibit"), Logo: template.HTML(exhibitLogoSVG),
+		Actions: []appHeaderAction{{Label: messages.Text(messages.EnglishUS, "server.api.appheader.addArtifact"), Icon: "ph-plus", Href: "/new", Primary: true}},
 	}
 }
 
@@ -87,7 +89,7 @@ func authPageHeader(title string) appHeaderView {
 }
 
 // paintedAuthHeader is the sign-in pages' header (Exh-90b2): the flat mark with
-// an "Exhibit" wordmark over the painting. The title stays as the page's h1 for
+// an messages.Text("server.api.appheader.exhibit") wordmark over the painting. The title stays as the page's h1 for
 // assistive technology, since the visible headline is display copy.
 func paintedAuthHeader(title string) appHeaderView {
 	return appHeaderView{Title: title, HideTitle: true, Logo: template.HTML(exhibitLogoSVG + `<span class="login-wordmark" aria-hidden="true">Exhibit</span>`)}
@@ -111,7 +113,7 @@ type floatingHeaderView struct {
 
 func artifactHeader(a *store.Artifact, readOnly, canShare, modify bool) appHeaderView {
 	return appHeaderView{Floating: &floatingHeaderView{
-		ID: a.ID, Title: a.Title, Created: a.CreatedAt.Format("Jan 2, 2006 15:04"), SourceURL: a.SourceURL,
+		ID: a.ID, Title: a.Title, Created: messages.Date(messages.EnglishUS, a.CreatedAt, messages.DateTime), SourceURL: a.SourceURL,
 		ReadOnly: readOnly, CanShare: canShare, Modify: modify, Capability: newCapabilityView(a, !readOnly),
 	}}
 }

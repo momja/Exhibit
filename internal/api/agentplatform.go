@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // Platform mode: the instance supplies the agent credential (av-siqf).
@@ -121,7 +122,7 @@ func (ro *Router) platformMode() bool { return ro.cfg.PlatformAgentKey != nil }
 func (ro *Router) byokOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ro.platformMode() {
-			writeError(w, http.StatusNotFound, "not found")
+			writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.notFound"))
 			return
 		}
 		next.ServeHTTP(w, r)

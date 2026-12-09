@@ -1,5 +1,6 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch, viewerFetch } from './api-module.js';
+import { msg } from './messages.js';
 
 export default class extends Controller {
   static values = { artifactId: String, returnUrl: String };
@@ -18,7 +19,7 @@ export default class extends Controller {
     }
     this.basicURLChanged();
     // Text is interaction state, not a replacement for server-rendered UI.
-    this.createButtonTarget.textContent = provider === 'github' ? 'Continue to GitHub' : provider === 'vendor' ? 'Continue to provider' : 'Save connection';
+    this.createButtonTarget.textContent = provider === 'github' ? msg('connections.continueGitHub') : provider === 'vendor' ? msg('connections.continueProvider') : msg('connections.saveButton');
   }
 
   basicURLChanged() {
@@ -59,7 +60,7 @@ export default class extends Controller {
     const response = await viewerFetch(path, options);
     const data = response.status === 204 ? null : await response.json().catch(() => null);
     if (!response.ok) {
-      const error = new Error(data?.error || 'The change could not be saved.');
+      const error = new Error(data?.error || msg('connections.saveFailed'));
       // Answerable refusals carry a code and the details the copy needs; the
       // callers that care read them, everything else sees the message alone.
       if (data && typeof data === 'object') Object.assign(error, { code: data.code, details: data });
@@ -106,7 +107,7 @@ export default class extends Controller {
           return;
         }
         if (data.recipe === 'vendor') {
-          if (!vendorWindow) throw new Error('Allow popups to connect this provider, then try again.');
+          if (!vendorWindow) throw new Error(msg('connections.popupConnect'));
           const result = await this.connectVendor(data, vendorWindow);
           this.setupFinished(result.connection.id);
         } else {
@@ -135,9 +136,12 @@ export default class extends Controller {
   showCreateWarning(details) {
     const destination = hostOf(details.origin) || details.origin;
     const expected = hostOf(details.expected_origin) || details.expected_origin;
-    this.createWarningTextTarget.textContent = 'This looks like a ' + (details.credential || 'credential') +
-      ', which normally goes to ' + expected + '. Saving it here sends it to ' + destination + ' instead.';
-    this.confirmButtonTarget.textContent = 'Send to ' + destination + ' anyway';
+    this.createWarningTextTarget.textContent = msg('connections.warning', {
+      credential: details.credential || msg('connections.credentialFallback'),
+      expected,
+      destination,
+    });
+    this.confirmButtonTarget.textContent = msg('connections.sendAnyway', { destination });
     this.createWarningTarget.hidden = false;
     this.createWarningTarget.scrollIntoView({ block: 'nearest' });
   }
@@ -166,7 +170,7 @@ export default class extends Controller {
         window.location.assign(result.url);
       } else if (connectionKind === 'vendor') {
         const popup = window.open('about:blank', '_blank');
-        if (!popup) throw new Error('Allow popups to reconnect this account, then try again.');
+        if (!popup) throw new Error(msg('connections.popupReconnect'));
         popup.opener = null;
         try {
           const result = await this.connectVendor({ name: connectionName, vendor_provider: provider, connection_id: connectionId }, popup);
@@ -201,9 +205,9 @@ export default class extends Controller {
   revoke(event) {
     this.action(event, async () => {
       const { connectionId, connectionName } = event.currentTarget.dataset;
-      if (!window.confirm('Disconnect ' + connectionName + '? Artifacts using this account will lose access. Saved results will remain.')) return;
+      if (!window.confirm(msg('connections.disconnectConfirm', { name: connectionName }))) return;
       await this.request('/api/connections/' + encodeURIComponent(connectionId), { method: 'DELETE' });
-      this.changed('Account disconnected. Saved results remain.');
+      this.changed(msg('connections.disconnected'));
     });
   }
 
@@ -214,29 +218,29 @@ export default class extends Controller {
       if (data.get('approve_origins') === 'on') {
         const result = await this.request('/api/connections');
         const connection = result.connections.find(item => item.id === connectionId);
-        if (!connection) throw new Error('Choose a current connection.');
+        if (!connection) throw new Error(msg('connections.chooseCurrent'));
         for (const origin of connection.origins) {
           const response = await apiFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/origins', { method: 'POST', body: JSON.stringify({ origin, decision: 'allow', source: 'connection-consent' }) });
-          if (!response.ok) throw new Error('Could not allow the account’s service.');
+          if (!response.ok) throw new Error(msg('connections.allowFailed'));
         }
       }
       await this.request(this.artifactPath('/connections'), { method: 'POST', body: JSON.stringify({ connection_id: connectionId }) });
-      this.changed('Connection access granted.');
+      this.changed(msg('connections.accessGranted'));
     });
   }
 
   ungrant(event) {
     this.action(event, async () => {
       await this.request(this.artifactPath('/connections/' + encodeURIComponent(event.currentTarget.dataset.connectionId)), { method: 'DELETE' });
-      this.changed('Connection access removed.');
+      this.changed(msg('connections.accessRemoved'));
     });
   }
 
   clearData(event) {
     this.action(event, async () => {
-      if (!window.confirm('Permanently clear saved data for this artifact? If you own it, this also clears data in saved versions; otherwise, it clears your saved data. This cannot be undone. Account and network permissions stay unchanged. Open pages may still hold copies.')) return;
+      if (!window.confirm(msg('connections.clearDataConfirm'))) return;
       await this.request(this.artifactPath('/connection-data'), { method: 'DELETE' });
-      this.changed('Saved data cleared.');
+      this.changed(msg('connections.dataCleared'));
     });
   }
 
@@ -244,7 +248,7 @@ export default class extends Controller {
     this.action(event, async () => {
       const data = new FormData(event.currentTarget);
       await this.request(this.artifactPath('/relay-grant'), { method: 'PUT', body: JSON.stringify({ allowed: data.get('allowed') === 'on' }) });
-      this.changed('Relay permissions saved.');
+      this.changed(msg('connections.relaySaved'));
     });
   }
 
@@ -253,21 +257,21 @@ export default class extends Controller {
       const data = Object.fromEntries(new FormData(event.currentTarget));
       data.interval_hours = Number(data.interval_hours);
       await this.request(this.artifactPath('/relay-schedules'), { method: 'POST', body: JSON.stringify(data) });
-      this.changed('Refresh scheduled. The artifact can be closed.');
+      this.changed(msg('connections.refreshScheduled'));
     });
   }
 
   deleteSchedule(event) {
     this.action(event, async () => {
       await this.request(this.artifactPath('/relay-schedules/' + encodeURIComponent(event.currentTarget.dataset.scheduleId)), { method: 'DELETE' });
-      this.changed('Scheduled refresh removed.');
+      this.changed(msg('connections.refreshRemoved'));
     });
   }
 
   dismissRequest(event) {
     this.action(event, async () => {
       await this.request(this.artifactPath('/connection-requests/' + encodeURIComponent(event.currentTarget.dataset.requestId)), { method: 'DELETE' });
-      this.changed('Request dismissed.');
+      this.changed(msg('connections.requestDismissed'));
     });
   }
 
@@ -275,15 +279,15 @@ export default class extends Controller {
     this.vendorAbort = new AbortController();
     const result = await this.request('/api/connections/vendor/begin', { method: 'POST', body: JSON.stringify({ provider: data.vendor_provider, artifact_id: this.artifactIdValue, connection_id: data.connection_id }), signal: this.vendorAbort.signal });
     popup.location.replace(result.url);
-    this.feedbackTarget.textContent = 'Complete consent in the provider window. This page will update when your account is connected.';
+    this.feedbackTarget.textContent = msg('connections.consentPending');
     const deadline = Date.now() + 10 * 60 * 1000;
     while (this.active && Date.now() < deadline) {
       const response = await this.request('/api/connections/vendor/complete', { method: 'POST', body: JSON.stringify({ session_id: result.session_id, name: data.name }), signal: this.vendorAbort.signal });
       if (response.status === 'connected') { popup.close(); return response; }
-      if (popup.closed) throw new Error('The provider window was closed before connecting. Try again when ready.');
+      if (popup.closed) throw new Error(msg('connections.popupClosed'));
       await new Promise(resolve => setTimeout(resolve, 2000));
     }
-    throw new Error('The connection session expired. Start again to reconnect.');
+    throw new Error(msg('connections.sessionExpired'));
   }
 
   artifactPath(suffix) { return '/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + suffix; }

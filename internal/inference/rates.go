@@ -4,6 +4,8 @@ import (
 	"math"
 	"sync"
 	"time"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // RateConfig bounds how fast calls may arrive. These are belts against a
@@ -104,7 +106,7 @@ func (r *rateLimiter) admit(viewerID int64, artifactID string, _ Kind) (release 
 	defer r.mu.Unlock()
 	r.sweep()
 	if r.inFlight[viewerID] >= r.cfg.ViewerConcurrency {
-		return nil, &Error{Code: CodeRateLimited, Message: "Too many AI requests at once. Try again in a moment.", RetryAfter: time.Second}
+		return nil, &Error{Code: CodeRateLimited, Message: messages.Text(messages.EnglishUS, "server.inference.tooManyAtOnce"), RetryAfter: time.Second}
 	}
 	vb := r.viewers[viewerID]
 	if vb == nil {
@@ -118,7 +120,7 @@ func (r *rateLimiter) admit(viewerID int64, artifactID string, _ Kind) (release 
 	}
 	wait := max(r.take(vb, r.cfg.PerViewerPerMinute, false), r.take(ab, r.cfg.PerArtifactPerMinute, false))
 	if wait > 0 {
-		return nil, &Error{Code: CodeRateLimited, Message: "Too many AI requests. Try again shortly.", RetryAfter: wait.Round(time.Second) + time.Second}
+		return nil, &Error{Code: CodeRateLimited, Message: messages.Text(messages.EnglishUS, "server.inference.tooMany"), RetryAfter: wait.Round(time.Second) + time.Second}
 	}
 	r.take(vb, r.cfg.PerViewerPerMinute, true)
 	r.take(ab, r.cfg.PerArtifactPerMinute, true)

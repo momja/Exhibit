@@ -15,11 +15,11 @@
      to that artifact's own page, in Modify. The brief itself crosses in
      tab-local storage, never in this HTML and never in the URL. */}}
 {{define "new"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Add artifact — Exhibit</title>
+<title>{{msg "templates.new.title"}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
 {{template "pwaHead"}}
 {{template "fontsHead"}}
@@ -34,33 +34,33 @@
 {{template "appHeader" .Header}}
 <main>
 <div class="lede">
-  <h2 class="font-headline">Add to Gallery</h2>
+  <h2 class="font-headline">{{msg "templates.new.heading"}}</h2>
 </div>
 
 {{/* Every tile carries data-mode: the agent tile used to be a bare link and is
      now the panel's default mode, so the brief below it is filled in before the
      artifact is created rather than after. */}}
-<div class="routes" role="group" aria-label="Creation method">
+<div class="routes" role="group" aria-label="{{msg "templates.new.creationMethod"}}">
   <button type="button" class="route is-selected" data-mode="agent" aria-pressed="true">
     <span class="route-icon" aria-hidden="true"><i class="ph ph-robot" aria-hidden="true"></i></span>
-    <b><span class="route-label-wide">Build with agent</span><span class="route-label-compact">Agent</span></b>
-    <span class="route-note">Describe what you want to build.</span>
+    <b><span class="route-label-wide">{{msg "templates.new.agentWide"}}</span><span class="route-label-compact">{{msg "templates.new.agentCompact"}}</span></b>
+    <span class="route-note">{{msg "templates.new.agentNote"}}</span>
   </button>
   <button type="button" class="route" data-mode="paste" aria-pressed="false">
     <span class="route-icon" aria-hidden="true"><i class="ph ph-code" aria-hidden="true"></i></span>
-    <b><span class="route-label-wide">Paste HTML</span><span class="route-label-compact">Paste</span></b>
-    <span class="route-note">Save HTML you already have.</span>
+    <b><span class="route-label-wide">{{msg "templates.new.pasteWide"}}</span><span class="route-label-compact">{{msg "templates.new.pasteCompact"}}</span></b>
+    <span class="route-note">{{msg "templates.new.pasteNote"}}</span>
   </button>
   <button type="button" class="route" data-mode="url" aria-pressed="false">
     <span class="route-icon" aria-hidden="true"><i class="ph ph-globe" aria-hidden="true"></i></span>
-    <b><span class="route-label-wide">From URL</span><span class="route-label-compact">URL</span></b>
-    <span class="route-note">Save a copy of a web page.</span>
+    <b><span class="route-label-wide">{{msg "templates.new.urlWide"}}</span><span class="route-label-compact">{{msg "templates.new.urlCompact"}}</span></b>
+    <span class="route-note">{{msg "templates.new.urlNote"}}</span>
   </button>
 </div>
 {{/* Phones show only the selected route note, outside the compact buttons.
      The initial note matches the default agent route; setMode copies the
      selected tile's server-rendered text without replacing any form fields. */}}
-<p class="route-description" id="route-description" aria-live="polite">Describe what you want to build.</p>
+<p class="route-description" id="route-description" aria-live="polite">{{msg "templates.new.agentNote"}}</p>
 
 {{/* The agent brief. Deliberately a form of named fields rather than one
      freeform prompt box: the answers are what the agent surface builds its
@@ -77,14 +77,14 @@
      nothing reads as a broken page and the two import routes still work. */}}
 <form class="card ingest-panel" id="agent-panel" novalidate{{if .AgentUnavailable}} data-agent-available="false"{{end}}>
   <div class="ingest-field">
-    <label class="ingest-label" for="agent-title">Title <span class="ingest-label-opt">optional</span></label>
-    <input class="field" type="text" id="agent-title" name="title" placeholder="Session timer">
+    <label class="ingest-label" for="agent-title">{{msg "templates.new.titleLabel"}} <span class="ingest-label-opt">{{msg "templates.new.optional"}}</span></label>
+    <input class="field" type="text" id="agent-title" name="title" placeholder="{{msg "templates.new.titlePlaceholder"}}">
   </div>
   <div class="ingest-field">
-    <label class="ingest-label" for="agent-description">What should it do?</label>
-    <textarea id="agent-description" name="description" required aria-describedby="agent-description-help agent-description-error" placeholder="A timer with work and break sessions…"></textarea>
-    <p class="text-sm muted" id="agent-description-help">Describe what you want on screen and what it should remember between visits.</p>
-    <p class="field-error" id="agent-description-error" role="alert" hidden>Describe what you want the artifact to do.</p>
+    <label class="ingest-label" for="agent-description">{{msg "templates.new.descriptionLabel"}}</label>
+    <textarea id="agent-description" name="description" required aria-describedby="agent-description-help agent-description-error" placeholder="{{msg "templates.new.descriptionPlaceholder"}}"></textarea>
+    <p class="text-sm muted" id="agent-description-help">{{msg "templates.new.descriptionHelp"}}</p>
+    <p class="field-error" id="agent-description-error" role="alert" hidden>{{msg "templates.new.descriptionError"}}</p>
   </div>
 
   {{/* Create, then hand off: the artifact exists before anything is built, so
@@ -95,15 +95,15 @@
        says why, because pasted HTML and page URLs still work there. */}}
   <div class="ingest-foot">
     <span class="spacer"></span>
-    <a class="btn btn-sec" href="/">Cancel</a>
-    <button class="btn" type="submit"><i class="ph ph-robot" aria-hidden="true"></i> Start building</button>
+    <a class="btn btn-sec" href="/">{{msg "templates.common.cancel"}}</a>
+    <button class="btn" type="submit"><i class="ph ph-robot" aria-hidden="true"></i> {{msg "templates.new.start"}}</button>
   </div>
 </form>
 
 <form class="card ingest-panel" id="ingest-panel" novalidate hidden>
   <div class="ingest-field">
-    <label class="ingest-label" for="title">Title <span class="ingest-label-opt">optional</span></label>
-    <input class="field" type="text" id="title" placeholder="Untitled">
+    <label class="ingest-label" for="title">{{msg "templates.new.titleLabel"}} <span class="ingest-label-opt">{{msg "templates.new.optional"}}</span></label>
+    <input class="field" type="text" id="title" placeholder="{{msg "templates.new.untitled"}}">
   </div>
 
   {{/* Exactly one of these two fields is visible at a time; setMode toggles
@@ -111,14 +111,14 @@
        the CodeMirror island mounted over #body is never fought over (its base
        theme sets .cm-editor{display:flex!important}). */}}
   <div class="ingest-field" id="source-field">
-    <label class="ingest-label" for="body">HTML source</label>
-    <textarea id="body" placeholder="Paste HTML…" aria-label="HTML source" aria-describedby="body-error"></textarea>
-    <p class="field-error" id="body-error" role="alert" hidden>Paste HTML first.</p>
+    <label class="ingest-label" for="body">{{msg "templates.new.htmlSource"}}</label>
+    <textarea id="body" placeholder="{{msg "templates.new.pastePlaceholder"}}" aria-label="{{msg "templates.new.htmlSource"}}" aria-describedby="body-error"></textarea>
+    <p class="field-error" id="body-error" role="alert" hidden>{{msg "templates.new.pasteError"}}</p>
   </div>
   <div class="ingest-field" id="url-field" hidden>
-    <label class="ingest-label" for="url-input">Page URL</label>
-    <input class="field" type="url" id="url-input" placeholder="https://example.com/tool.html" aria-describedby="url-input-error">
-    <p class="field-error" id="url-input-error" role="alert" hidden>Enter a URL first.</p>
+    <label class="ingest-label" for="url-input">{{msg "templates.new.pageUrl"}}</label>
+    <input class="field" type="url" id="url-input" placeholder="{{msg "templates.new.urlPlaceholder"}}" aria-describedby="url-input-error">
+    <p class="field-error" id="url-input-error" role="alert" hidden>{{msg "templates.new.urlError"}}</p>
   </div>
 
   {{/* URL mode only, and it must stay that way: POST /api/artifacts rejects
@@ -127,7 +127,7 @@
        page's references against. Pasted HTML has no such base. */}}
   <label class="snapshot-row" id="snapshot-row" hidden>
     <input type="checkbox" id="snapshot-toggle" checked>
-    <span>Save images, styles, and scripts with the page (recommended)<small class="text-sm muted">Some files may still require network access.</small></span>
+    <span>{{msg "templates.new.snapshot"}}<small class="text-sm muted">{{msg "templates.new.snapshotHelp"}}</small></span>
   </label>
 
   <div id="scan-result">
@@ -141,8 +141,8 @@
 
   <div class="ingest-foot">
     <span class="spacer"></span>
-    <a class="btn btn-sec" href="/">Cancel</a>
-    <button class="btn" type="submit"><i class="ph ph-plus" aria-hidden="true"></i> Add to Gallery</button>
+    <a class="btn btn-sec" href="/">{{msg "templates.common.cancel"}}</a>
+    <button class="btn" type="submit"><i class="ph ph-plus" aria-hidden="true"></i> {{msg "templates.new.heading"}}</button>
   </div>
 </form>
 </main>
@@ -160,6 +160,7 @@ const TOKEN = {{.Token}};
      html/template's JS escaper pads a {{value}} boolean with spaces. */ -}}
 const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 </script>
+<script type="module" src="{{asset "gallery/messages.js"}}"></script>
 <script src="{{asset "gallery/api.js"}}"></script>
 <script type="module" src="{{asset "gallery/new.js"}}"></script>
 </body>

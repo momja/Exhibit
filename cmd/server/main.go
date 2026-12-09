@@ -17,9 +17,9 @@ import (
 	"github.com/momja/Exhibit/internal/blob"
 	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/humanize"
 	"github.com/momja/Exhibit/internal/inference"
 	"github.com/momja/Exhibit/internal/logging"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -553,16 +553,7 @@ func newLocalCredential() *auth.Credential {
 	return cred
 }
 
-const usage = `subcommands:
-  hash-password          print a LOGIN_PASSWORD_HASH value for a password read from stdin
-  user list              list the accounts on this instance
-  user add <name>        provision an account, password read from stdin
-  user passwd <name>     change an account's password, read from stdin
-  user disable <name>    stop an account signing in, and sign it out everywhere
-  user enable <name>     let a disabled account sign in again
-  storage usage          print stored bytes per owner, heaviest first
-  storage recompute      re-measure every stored blob and rewrite the recorded sizes
-`
+var usage = messages.Text(messages.EnglishUS, "cmd.server.usage")
 
 // runSubcommand dispatches the operator-facing commands. They are subcommands
 // of the server binary rather than a second tool because they need the same
@@ -593,7 +584,7 @@ func runSubcommand(args []string) {
 func userCommand(args []string) {
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, usage)
-		fatal("user", fmt.Errorf("needs a subcommand"))
+		fatal("user", errors.New(messages.Text(messages.EnglishUS, "cmd.server.userNeedsSubcommand")))
 	}
 	// Warn, not the server's info: the operator asked one question and the
 	// answer is on stdout. A migration that has to run is still reported by
@@ -621,7 +612,7 @@ func userCommand(args []string) {
 			fatal("list users", err)
 		}
 		if len(users) == 0 {
-			fmt.Fprintln(os.Stderr, "no accounts yet — the first login on this instance becomes its admin")
+			fmt.Fprintln(os.Stderr, messages.Text(messages.EnglishUS, "cmd.server.noAccountsYet"))
 			return
 		}
 		for _, u := range users {
@@ -645,13 +636,13 @@ func userCommand(args []string) {
 		}
 	case "add":
 		if name == "" {
-			fatal("user add", fmt.Errorf("needs a login name"))
+			fatal("user add", errors.New(messages.Text(messages.EnglishUS, "cmd.server.needsLoginName")))
 		}
 		user, err := st.CreateLocalUser(ctx, store.NewLocalUser{
 			ExternalID: auth.LocalExternalID(name), Email: name, PasswordHash: hashFromStdin(name),
 		})
 		if errors.Is(err, store.ErrDuplicateName) {
-			fatal("create user", fmt.Errorf("%q already has an account — `user passwd` changes its password", name))
+			fatal("create user", errors.New(messages.Text(messages.EnglishUS, "cmd.server.userAlreadyHasAccount", "name", name)))
 		} else if err != nil {
 			fatal("create user", err)
 		}
@@ -659,24 +650,23 @@ func userCommand(args []string) {
 		// is not obvious from having typed the command, and because on an
 		// empty instance the first `user add` is what makes the admin.
 		if user.IsAdmin {
-			fmt.Fprintf(os.Stderr, "created %s (owner id %d) — the first account on an instance is its admin\n",
-				user.Email, user.ID)
-			fmt.Fprintln(os.Stderr, "restart the server so it starts requiring a login")
+			fmt.Fprint(os.Stderr, messages.Text(messages.EnglishUS, "cmd.server.createdFirstAdmin", "name", user.Email, "id", user.ID))
+			fmt.Fprintln(os.Stderr, messages.Text(messages.EnglishUS, "cmd.server.restartForLogin"))
 		} else {
-			fmt.Fprintf(os.Stderr, "created %s (owner id %d)\n", user.Email, user.ID)
+			fmt.Fprint(os.Stderr, messages.Text(messages.EnglishUS, "cmd.server.createdUser", "name", user.Email, "id", user.ID))
 		}
 	case "passwd":
 		if name == "" {
-			fatal("user passwd", fmt.Errorf("needs a login name"))
+			fatal("user passwd", errors.New(messages.Text(messages.EnglishUS, "cmd.server.needsLoginName")))
 		}
 		user, _, err := st.LookupLocalCredential(ctx, auth.LocalExternalID(name))
 		if err != nil {
-			fatal("find user", fmt.Errorf("%q has no local account — `user add` creates one", name))
+			fatal("find user", errors.New(messages.Text(messages.EnglishUS, "cmd.server.noLocalAccount", "name", name)))
 		}
 		if err := st.SetLocalPassword(ctx, user.ID, hashFromStdin(name)); err != nil {
 			fatal("set password", err)
 		}
-		fmt.Fprintf(os.Stderr, "password changed for %s\n", user.Email)
+		fmt.Fprint(os.Stderr, messages.Text(messages.EnglishUS, "cmd.server.passwordChanged", "name", user.Email))
 	case "disable", "enable":
 		// The CLI half of av-utap's admin screen, and the half that still
 		// works when nobody can log in. It reaches the same store call the
@@ -686,7 +676,7 @@ func userCommand(args []string) {
 		setUserDisabled(ctx, st, name, args[0] == "disable")
 	default:
 		fmt.Fprint(os.Stderr, usage)
-		fatal("user", fmt.Errorf("unknown subcommand %q", args[0]))
+		fatal("user", errors.New(messages.Text(messages.EnglishUS, "cmd.server.unknownSubcommand", "name", args[0])))
 	}
 }
 
@@ -700,7 +690,7 @@ func userCommand(args []string) {
 func storageCommand(args []string) {
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, usage)
-		fatal("storage", fmt.Errorf("needs a subcommand"))
+		fatal("storage", errors.New(messages.Text(messages.EnglishUS, "cmd.server.storageNeedsSubcommand")))
 	}
 	logging.Configure(slog.LevelWarn)
 	dataDir := getenv("DATA_DIR", "./data")
@@ -718,11 +708,12 @@ func storageCommand(args []string) {
 			fatal("storage usage", err)
 		}
 		if len(owners) == 0 {
-			fmt.Fprintln(os.Stderr, "nothing stored")
+			fmt.Fprintln(os.Stderr, messages.Text(messages.EnglishUS, "cmd.server.nothingStored"))
 			return
 		}
 		for _, o := range owners {
-			fmt.Printf("owner %-6d %10s  %d blobs\n", o.OwnerID, humanize.Bytes(o.Bytes), o.Blobs)
+			fmt.Println(messages.Text(messages.EnglishUS, "cmd.server.storageOwnerLine",
+				"owner", fmt.Sprintf("%-6d", o.OwnerID), "size", fmt.Sprintf("%10s", messages.Bytes(messages.EnglishUS, o.Bytes)), "count", o.Blobs))
 		}
 		// Counted over distinct blobs rather than by adding the lines above.
 		// A blob two owners reference is charged in full to each of them —
@@ -732,7 +723,9 @@ func storageCommand(args []string) {
 		if err != nil {
 			fatal("storage usage", err)
 		}
-		fmt.Printf("%-12s %10s  %d blobs stored\n", "on disk", humanize.Bytes(total), blobs)
+		fmt.Println(messages.Text(messages.EnglishUS, "cmd.server.storageOnDiskLine",
+			"label", fmt.Sprintf("%-12s", messages.Text(messages.EnglishUS, "cmd.server.storageOnDisk")),
+			"size", fmt.Sprintf("%10s", messages.Bytes(messages.EnglishUS, total)), "count", blobs))
 	case "recompute":
 		// Every owner the schema can name, including owner 1 on a
 		// single-user instance, which has no users row to enumerate — so
@@ -750,18 +743,20 @@ func storageCommand(args []string) {
 			if err != nil {
 				fatal("storage recompute", err)
 			}
-			line := fmt.Sprintf("owner %-6d %10s  %d blobs measured", ownerID, humanize.Bytes(res.Bytes), res.Blobs)
+			owner, size := fmt.Sprintf("%-6d", ownerID), fmt.Sprintf("%10s", messages.Bytes(messages.EnglishUS, res.Bytes))
+			line := messages.Text(messages.EnglishUS, "cmd.server.storageMeasuredLine", "owner", owner, "size", size, "count", res.Blobs)
 			if res.Unreadable > 0 {
 				// Named rather than folded into the count: these kept the
 				// size they already had, so the total below is only as
 				// correct as those older measurements.
-				line += fmt.Sprintf(", %d unreadable (size left as recorded)", res.Unreadable)
+				line = messages.Text(messages.EnglishUS, "cmd.server.storageMeasuredLineUnreadable",
+					"owner", owner, "size", size, "count", res.Blobs, "unreadable", res.Unreadable)
 			}
 			fmt.Println(line)
 		}
 	default:
 		fmt.Fprint(os.Stderr, usage)
-		fatal("storage", fmt.Errorf("unknown subcommand %q", args[0]))
+		fatal("storage", errors.New(messages.Text(messages.EnglishUS, "cmd.server.unknownSubcommand", "name", args[0])))
 	}
 }
 
@@ -777,34 +772,33 @@ func setUserDisabled(ctx context.Context, st *store.SQLiteStore, name string, di
 		verb = "disable"
 	}
 	if name == "" {
-		fatal("user "+verb, fmt.Errorf("needs a login name"))
+		fatal("user "+verb, errors.New(messages.Text(messages.EnglishUS, "cmd.server.needsLoginName")))
 	}
 	user, err := st.GetUserByExternalID(ctx, auth.LocalExternalID(name))
 	if errors.Is(err, store.ErrNotFound) {
-		fatal("find user", fmt.Errorf("%q has no account on this instance — `user list` shows the ones that do", name))
+		fatal("find user", errors.New(messages.Text(messages.EnglishUS, "cmd.server.noAccountOnInstance", "name", name)))
 	} else if err != nil {
 		fatal("find user", err)
 	}
 	switch err := st.SetUserDisabled(ctx, user.ID, disabled); {
 	case errors.Is(err, store.ErrLastAdmin):
-		fatal("user "+verb, fmt.Errorf(
-			"%q is the last admin who can still sign in — promote or enable another account first", name))
+		fatal("user "+verb, errors.New(
+			messages.Text(messages.EnglishUS, "cmd.server.lastAdmin", "name", name)))
 	case err != nil:
 		fatal("user "+verb, err)
 	}
 	if disabled {
-		fmt.Fprintf(os.Stderr, "disabled %s — signed out everywhere, and no further sign-in. `user enable %s` undoes it.\n",
-			user.Email, name)
+		fmt.Fprint(os.Stderr, messages.Text(messages.EnglishUS, "cmd.server.disabledUser", "account", user.Email, "name", name))
 		return
 	}
-	fmt.Fprintf(os.Stderr, "enabled %s — they can sign in again with their existing password\n", user.Email)
+	fmt.Fprint(os.Stderr, messages.Text(messages.EnglishUS, "cmd.server.enabledUser", "name", user.Email))
 }
 
 // hashFromStdin reads a password and returns its hash, so the plaintext lives
 // in one local variable and never reaches a store call, a log line, or an
 // error string.
 func hashFromStdin(who string) string {
-	hash, err := auth.HashPassword(readPassword("Enter a password for " + who + ", then press Enter and ctrl-D:"))
+	hash, err := auth.HashPassword(readPassword(messages.Text(messages.EnglishUS, "cmd.server.passwordPromptFor", "name", who)))
 	if err != nil {
 		fatal("hash password", err)
 	}
@@ -819,11 +813,12 @@ func hashFromStdin(who string) string {
 // Everything printed to stderr is guidance; the single line on stdout is the
 // hash, so the command pipes cleanly.
 func hashPassword() {
-	hash, err := auth.HashPassword(readPassword("Enter the password, then press Enter and ctrl-D:"))
+	hash, err := auth.HashPassword(readPassword(messages.Text(messages.EnglishUS, "cmd.server.passwordPrompt")))
 	if err != nil {
 		fatal("hash password", err)
 	}
-	fmt.Fprintln(os.Stderr, "\nSet this as LOGIN_PASSWORD_HASH (with LOGIN_USERNAME):")
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, messages.Text(messages.EnglishUS, "cmd.server.setHashHint"))
 	fmt.Println(hash)
 }
 

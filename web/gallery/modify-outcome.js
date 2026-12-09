@@ -1,4 +1,5 @@
 import { modalFor } from './modal.js';
+import { formatList, msg } from './messages.js';
 import { apiFetch } from './api-module.js';
 
 /* Package E of modify mode (Exh-64uv): what a finished turn says, when the
@@ -52,15 +53,15 @@ import { apiFetch } from './api-module.js';
 // with an action left to take, stay until dismissed or superseded.
 const SUCCESS_NOTICE_MS = 6000;
 
-const WORKING = 'Working…';
-const NEEDS_ANSWER = 'Exhibit needs your answer';
-const CHANGE_SAVED = 'Change saved';
-const NOTHING_SAVED = 'Finished without a save';
-const SOME_SAVED = 'Some changes were saved';
-const FAILED = 'Couldn’t finish';
-const STOPPED = 'Stopped';
-const MOVED_ON = 'Artifact changed elsewhere';
-const BEHIND_HEAD = 'The preview is behind the artifact';
+const WORKING = msg("modify.working");
+const NEEDS_ANSWER = msg("modify.outcome.exhibitNeedsYourAnswer");
+const CHANGE_SAVED = msg("modify.outcome.changeSaved");
+const NOTHING_SAVED = msg("modify.outcome.finishedWithoutASave");
+const SOME_SAVED = msg("modify.outcome.someChangesWereSaved");
+const FAILED = msg("modify.outcome.couldNotFinish");
+const STOPPED = msg("modify.outcome.stopped");
+const MOVED_ON = msg("modify.outcome.artifactChangedElsewhere");
+const BEHIND_HEAD = msg("modify.outcome.thePreviewIsBehindTheArtifact");
 
 const PREVIEW_ANSWERS = new Set(['requested', 'new-tab-required', 'ignored']);
 
@@ -147,7 +148,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     showWhen(undoButton, view.undo === true);
     showWhen(loadUpdateButton, view.loadUpdate === true || frameStale);
     if (loadUpdateButton && (view.loadUpdate === true || frameStale)) {
-      loadUpdateButton.textContent = newTabOnly ? 'Open updated artifact' : 'Load update';
+      loadUpdateButton.textContent = newTabOnly ? msg("modify.outcome.openUpdatedArtifact") : msg("modify.outcome.loadUpdate");
     }
     showWhen(versionsLink, view.versionsLink === true);
     showWhen(dismissButton, view.dismiss !== false);
@@ -177,7 +178,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     frameStale = true;
     clearDismiss();
     if (loadUpdateButton) {
-      loadUpdateButton.textContent = newTabOnly ? 'Open updated artifact' : 'Load update';
+      loadUpdateButton.textContent = newTabOnly ? msg("modify.outcome.openUpdatedArtifact") : msg("modify.outcome.loadUpdate");
     }
     showWhen(loadUpdateButton, true);
   }
@@ -313,8 +314,9 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   function remarkMessage(remark) {
     const numbers = remark.map(mark => mark.number).filter(number => number != null);
-    const which = numbers.length ? 'Mark ' + numbers.join(', ') + ' again' : 'Mark it again';
-    return which + ': it no longer points at what is on screen. Your notes are kept.';
+    return numbers.length
+      ? msg("modify.outcome.remarkNumbered", { numbers: formatList(numbers) })
+      : msg("modify.outcome.markAgain");
   }
 
   // D's admission gate. Recording the baseline here is what makes Undo
@@ -323,9 +325,9 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // is on screen is refused with the one action that fixes it; the notes and
   // marks are kept either way.
   async function beforeSend(draft) {
-    if (busy()) throw new Error('Finish the current restore or refresh first.');
+    if (busy()) throw new Error(msg("modify.outcome.finishTheCurrentRestoreOrRefresh"));
     const headSeq = await readHead();
-    if (headSeq === null) throw new Error('Couldn’t check the artifact’s latest version. Try again.');
+    if (headSeq === null) throw new Error(msg("modify.outcome.checkLatestFailed"));
     lastBaseline = { draftId: draft?.id ?? null, headSeq };
     const problem = markProblem(draft, headSeq);
     if (problem?.behind) {
@@ -336,7 +338,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
         loadUpdate: true,
         dismiss: true
       });
-      throw new Error('The preview changed since you marked it. Load the update and mark again.');
+      throw new Error(msg("modify.outcome.thePreviewChangedSinceYouMarked"));
     }
     if (problem) throw new Error(remarkMessage(problem.remark));
     return { headSeq, frameCurrent: true };
@@ -471,8 +473,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   function openRestoreDialog() {
     if (!undoOffer || busy() || !undoModal) return;
     if (undoCopy) {
-      undoCopy.textContent = 'Restore v' + undoOffer.baselineSeq + '? This restores code and saved data ' +
-        'and may discard data saved since that version.';
+      undoCopy.textContent = msg("modify.outcome.restoreConfirmation", { version: undoOffer.baselineSeq });
     }
     setRestoreStatus('');
     undoModal.show(undoButton);
@@ -496,7 +497,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
       // is not evidence that the artifact moved, so it says what it is.
       const head = await currentVersionSeq();
       if (head === null) {
-        setRestoreStatus('Couldn’t check the artifact’s version. Try again.');
+        setRestoreStatus(msg("modify.outcome.checkVersionFailed"));
         return;
       }
       if (head !== offer.headSeq) {
@@ -519,7 +520,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
           showMovedOn();
           return;
         }
-        setRestoreStatus('Couldn’t restore that version. Try again.');
+        setRestoreStatus(msg("modify.outcome.restoreFailed"));
         return;
       }
       // No answer at all: the restore may have landed. Look before offering
@@ -531,7 +532,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
         await announceRestore(offer);
         return;
       }
-      setRestoreStatus('Couldn’t reach the server. Check the artifact before trying again.');
+      setRestoreStatus(msg("modify.outcome.restoreUnconfirmed"));
     } finally {
       restoring = false;
     }
@@ -539,7 +540,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   async function announceRestore(offer) {
     presentNotice({
-      text: 'Restored v' + offer.baselineSeq,
+      text: msg("modify.outcome.restored", { version: offer.baselineSeq }),
       tone: 'success',
       dismissAfter: SUCCESS_NOTICE_MS
     });
@@ -575,7 +576,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     undo: () => openRestoreDialog(),
     dismiss: () => dismissNotice(),
     confirm: () => confirmRestore()
-      .catch(() => setRestoreStatus('Couldn’t restore that version. Try again.')),
+      .catch(() => setRestoreStatus(msg("modify.outcome.restoreFailed"))),
     dialogClosed: () => { setRestoreStatus(''); }
   };
 

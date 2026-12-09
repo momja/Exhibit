@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -14,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -23,7 +24,7 @@ func (ro *Router) createRelaySchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ro.cfg.Relay.SchedulesEnabled {
-		writeError(w, 404, "experimental schedules are disabled")
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.relayschedules.experimentalSchedulesDisabled"))
 		return
 	}
 	var input struct {
@@ -35,16 +36,16 @@ func (ro *Router) createRelaySchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.IntervalHours < 1 || input.IntervalHours > 24*365 {
-		writeError(w, 400, "choose an interval between 1 hour and 1 year")
+		writeError(w, 400, messages.Text(requestLocale(r), "server.api.relayschedules.chooseIntervalBetween1Hour1"))
 		return
 	}
 	if len(input.StateKey) > 1024 || !utf8.ValidString(input.StateKey) {
-		writeError(w, 400, "state key is too long or invalid")
+		writeError(w, 400, messages.Text(requestLocale(r), "server.api.relayschedules.stateKeyTooLongInvalid"))
 		return
 	}
 	req, err := http.NewRequest("GET", input.URL, nil)
 	if err != nil || req.URL.User != nil || req.URL.Fragment != "" {
-		writeError(w, 400, "use an API URL without credentials or a fragment")
+		writeError(w, 400, messages.Text(requestLocale(r), "server.api.relayschedules.useAPIURLWithoutCredentialsFragment"))
 		return
 	}
 	gate, err := ro.cfg.Relay.Gate(a.NetworkAllowlist, ro.cfg.AppOrigin)
@@ -54,7 +55,7 @@ func (ro *Router) createRelaySchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	defer gate.Close()
 	if !gate.Allows(req.URL) {
-		writeError(w, 400, "approve this HTTPS origin in the artifact's network settings first")
+		writeError(w, 400, messages.Text(requestLocale(r), "server.api.relayschedules.approveHTTPSOriginArtifactSNetwork"))
 		return
 	}
 	viewer := ownerIDFromCtx(r.Context())
@@ -64,7 +65,7 @@ func (ro *Router) createRelaySchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !g.Allowed {
-		writeError(w, 403, "allow relay requests before scheduling a refresh")
+		writeError(w, 403, messages.Text(requestLocale(r), "server.api.relayschedules.allowRelayRequestsBeforeSchedulingRefresh"))
 		return
 	}
 	allowance, err := ro.resolveAllowance(r.Context(), viewer)
@@ -190,58 +191,58 @@ func (ro *Router) runRelaySchedules(ctx context.Context, now time.Time) {
 
 func (ro *Router) refreshSchedule(ctx context.Context, job store.RelaySchedule) (int, string) {
 	if enabled, err := ro.scheduledAccountEnabled(ctx, job.ViewerID); err != nil || !enabled {
-		return 0, "Account access is no longer available or could not be verified."
+		return 0, messages.Text(messages.EnglishUS, "server.api.relayschedules.accountUnavailable")
 	}
 	a, err := ro.cfg.Store.GetArtifactReadableBy(ctx, store.ViewerID(job.ViewerID), job.ArtifactID)
 	if err != nil || a == nil {
-		return 0, "Access to this artifact is no longer available."
+		return 0, messages.Text(messages.EnglishUS, "server.api.relayschedules.artifactUnavailable")
 	}
 	// A changed entitlement is applied to existing work as well as creation.
 	allowance, err := ro.resolveAllowance(ctx, job.ViewerID)
 	if err != nil {
-		return 0, "Could not verify the schedule allowance."
+		return 0, messages.Text(messages.EnglishUS, "server.api.relayschedules.verifyAllowanceFailed")
 	}
 	s, _ := ro.relayStore()
 	count, err := s.CountRelaySchedules(ctx, job.ViewerID)
 	if err != nil {
-		return 0, "Could not read schedules."
+		return 0, messages.Text(messages.EnglishUS, "server.api.relayschedules.readFailed")
 	}
 	if allowance.Schedules >= 0 && count > allowance.Schedules {
-		return 0, "The schedule allowance has been exceeded."
+		return 0, messages.Text(messages.EnglishUS, "server.api.relayschedules.allowanceExceeded")
 	}
 	policy, err := ro.relayPolicy(ctx, job.ViewerID, a)
 	if err != nil {
-		return 0, "Could not verify the artifact's current access."
+		return 0, messages.Text(messages.EnglishUS, "server.api.relayschedules.verifyAccessFailed")
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", job.URL, nil)
 	if err != nil {
-		return 0, "Invalid API URL."
+		return 0, messages.Text(messages.EnglishUS, "server.api.relayschedules.invalidApiUrl")
 	}
 	response, err := ro.executeRelay(ctx, job.ViewerID, a, req)
 	if err != nil {
-		return 0, "Refresh was refused or the API was unavailable. Review relay access and connection limits."
+		return 0, messages.Text(messages.EnglishUS, "server.api.relayschedules.refreshRefused")
 	}
 	if response.Status < 200 || response.Status >= 300 {
-		return response.Status, fmt.Sprintf("The API returned HTTP %d. The previous data was kept.", response.Status)
+		return response.Status, messages.Text(messages.EnglishUS, "server.api.relayschedules.apiReturnedHTTP", "status", response.Status)
 	}
 	if len(response.Body) > 1<<20 || !utf8.Valid(response.Body) || strings.ContainsRune(string(response.Body), 0) {
-		return response.Status, "The response must be text or JSON no larger than 1 MiB. The previous data was kept."
+		return response.Status, messages.Text(messages.EnglishUS, "server.api.relayschedules.responseTooLarge")
 	}
 	ro.connectionDataMu.Lock()
 	defer ro.connectionDataMu.Unlock()
 	if enabled, err := ro.scheduledAccountEnabled(ctx, job.ViewerID); err != nil || !enabled {
-		return response.Status, "Account access changed during the refresh. The response was not saved."
+		return response.Status, messages.Text(messages.EnglishUS, "server.api.relayschedules.accountChangedDuringRefresh")
 	}
 	current, err := ro.cfg.Store.GetArtifactReadableBy(ctx, store.ViewerID(job.ViewerID), a.ID)
 	if err != nil || current == nil {
-		return response.Status, "Access changed before the response could be saved."
+		return response.Status, messages.Text(messages.EnglishUS, "server.api.relayschedules.accessChangedBeforeSave")
 	}
 	currentPolicy, err := ro.relayPolicy(ctx, job.ViewerID, current)
 	if err != nil || !hmac.Equal([]byte(policy), []byte(currentPolicy)) {
-		return response.Status, "Data access changed during the refresh. The response was not saved."
+		return response.Status, messages.Text(messages.EnglishUS, "server.api.relayschedules.dataAccessChanged")
 	}
 	if err = ro.cfg.Store.SetStateAsViewer(ctx, store.ViewerID(job.ViewerID), a.ID, job.StateKey, string(response.Body), a.VersionSeq); err != nil {
-		return response.Status, "Could not save the response. The previous data was kept."
+		return response.Status, messages.Text(messages.EnglishUS, "server.api.relayschedules.saveFailed")
 	}
 	return response.Status, ""
 }

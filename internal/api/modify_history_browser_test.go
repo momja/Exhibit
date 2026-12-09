@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/stretchr/testify/require"
+
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/stretchr/testify/require"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 func TestModifyHistoryLatestIntentBrowser(t *testing.T) {
@@ -24,7 +26,7 @@ func TestModifyHistoryLatestIntentBrowser(t *testing.T) {
 	defer cancel()
 
 	render := func(name string, data any) string {
-		html, err := renderPage(name, data)
+		html, err := renderPage(messages.EnglishUS, name, data)
 		require.NoError(t, err)
 		return html
 	}

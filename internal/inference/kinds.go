@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // A kind is what is particular to one family of call: how its payload is
@@ -127,29 +129,34 @@ const repairImageNote = "[An image was attached here. It is not sent again with 
 // words (web/gallery/complete-payload.js); the shared corpus in
 // testdata/imagemeta holds both to them.
 var (
-	msgPayloadShape   = "complete() takes { messages, system?, schema?, maxTokens? }."
-	msgMessageShape   = "Each message is { role, content }."
-	msgPromptAndMsgs  = "Pass either prompt or messages, not both."
-	msgMessageCount   = fmt.Sprintf("complete() needs between 1 and %d messages.", MaxCompleteMessages)
-	msgRole           = "Each message's role must be \"user\" or \"assistant\"."
-	msgLastUser       = "The last message must be from the user."
-	msgEmptyText      = "A message's content must be non-empty text."
-	msgContentShape   = "A message's content must be text, or a list of { type: 'text', text } and { type: 'image', mimeType, data } parts."
-	msgPartCount      = fmt.Sprintf("A message's content list needs between 1 and %d parts.", MaxContentParts)
-	msgTextPart       = "A text part is { type: 'text', text } with non-empty text."
-	msgImageRole      = "Only user messages may carry images."
-	msgImagePart      = "An image part is { type: 'image', mimeType, data } with base64 data."
-	msgPartType       = "A content part's type must be \"text\" or \"image\"."
-	msgImageCount     = fmt.Sprintf("complete() takes at most %d images.", MaxCompleteImages)
-	msgImageTotal     = fmt.Sprintf("complete() images are limited to %d MB in total. Downscale them in a canvas before sending.", MaxImageTotalBytes>>20)
-	msgDataURL        = "An image's data must be base64, or a base64 data: URL."
-	msgDataURLType    = "An image's mimeType does not match its data: URL."
-	msgImageType      = "Images must be PNG, JPEG or WebP (mimeType image/png, image/jpeg or image/webp)."
-	msgImageSize      = fmt.Sprintf("Each image is limited to %d MB. Downscale it in a canvas before sending.", MaxImageBytes>>20)
-	msgImageBase64    = "An image's data must be non-empty base64."
-	msgImageAnimated  = "Animated images are not supported. Send a still image."
-	msgImageMislabel  = func(mimeType string) string { return "An image's data is not the " + mimeType + " its mimeType says." }
-	msgImageMalformed = func(mimeType string) string { return "An image's data is not a well-formed " + mimeType + " file." }
+	msgPayloadShape  = messages.Text(messages.EnglishUS, "server.inference.payload.payloadShape")
+	msgMessageShape  = messages.Text(messages.EnglishUS, "server.inference.payload.messageShape")
+	msgPromptAndMsgs = messages.Text(messages.EnglishUS, "server.inference.payload.promptAndMessages")
+	msgMessageCount  = messages.Text(messages.EnglishUS, "server.inference.payload.messageCount", "count", MaxCompleteMessages)
+	msgRole          = messages.Text(messages.EnglishUS, "server.inference.payload.role")
+	msgLastUser      = messages.Text(messages.EnglishUS, "server.inference.payload.lastUser")
+	msgEmptyText     = messages.Text(messages.EnglishUS, "server.inference.payload.emptyText")
+	msgContentShape  = messages.Text(messages.EnglishUS, "server.inference.payload.contentShape")
+	msgPartCount     = messages.Text(messages.EnglishUS, "server.inference.payload.partCount", "count", MaxContentParts)
+	msgTextPart      = messages.Text(messages.EnglishUS, "server.inference.payload.textPart")
+	msgImageRole     = messages.Text(messages.EnglishUS, "server.inference.payload.imageRole")
+	msgImagePart     = messages.Text(messages.EnglishUS, "server.inference.payload.imagePart")
+	msgPartType      = messages.Text(messages.EnglishUS, "server.inference.payload.partType")
+	msgImageCount    = messages.Text(messages.EnglishUS, "server.inference.payload.imageCount", "count", MaxCompleteImages)
+	msgImageTotal    = messages.Text(messages.EnglishUS, "server.inference.payload.imageTotal", "size", MaxImageTotalBytes>>20)
+	msgDataURL       = messages.Text(messages.EnglishUS, "server.inference.payload.dataURL")
+	msgDataURLType   = messages.Text(messages.EnglishUS, "server.inference.payload.dataURLType")
+	msgImageType     = messages.Text(messages.EnglishUS, "server.inference.payload.imageType")
+	msgImageSize     = messages.Text(messages.EnglishUS, "server.inference.payload.imageSize", "size", MaxImageBytes>>20)
+	msgImageBase64   = messages.Text(messages.EnglishUS, "server.inference.payload.imageBase64")
+	msgImageAnimated = messages.Text(messages.EnglishUS, "server.inference.payload.imageAnimated")
+	msgSchemaSize    = messages.Text(messages.EnglishUS, "server.inference.schemaSize", "size", MaxSchemaBytes>>10)
+	msgImageMislabel = func(mimeType string) string {
+		return messages.Text(messages.EnglishUS, "server.inference.payload.imageMislabel", "mimeType", mimeType)
+	}
+	msgImageMalformed = func(mimeType string) string {
+		return messages.Text(messages.EnglishUS, "server.inference.payload.imageMalformed", "mimeType", mimeType)
+	}
 )
 
 // objectFields reads one JSON object whose keys are all among names, each
@@ -275,7 +282,7 @@ func prepareComplete(payload json.RawMessage) (*prepared, error) {
 	}
 	if len(schemaRaw) > 0 && string(schemaRaw) != "null" {
 		if len(schemaRaw) > MaxSchemaBytes {
-			return nil, invalid(fmt.Sprintf("A schema is limited to %d KB.", MaxSchemaBytes>>10))
+			return nil, invalid(msgSchemaSize)
 		}
 		var schema map[string]any
 		if json.Unmarshal(schemaRaw, &schema) != nil {
@@ -487,9 +494,9 @@ func runComplete(ctx context.Context, rt Runtime, job Job, p *prepared, meter fu
 	// cannot fix a reply that was never written.
 	if strings.TrimSpace(res.Text) == "" {
 		if res.StopReason == "length" {
-			return nil, refuse(CodeInvalidOutput, "The AI ran out of room before it wrote an answer. Try a larger maxTokens.")
+			return nil, refuse(CodeInvalidOutput, messages.Text(messages.EnglishUS, "server.inference.outOfRoom"))
 		}
-		return nil, refuse(CodeInvalidOutput, "The AI did not write an answer.")
+		return nil, refuse(CodeInvalidOutput, messages.Text(messages.EnglishUS, "server.inference.noAnswer"))
 	}
 	if req.Schema == nil {
 		out, _ := json.Marshal(res.Text)
@@ -512,7 +519,7 @@ func runComplete(ctx context.Context, rt Runtime, job Job, p *prepared, meter fu
 	}
 	value, verr = parseStructured(res.Text, req.Schema)
 	if verr != nil {
-		return nil, refuse(CodeInvalidOutput, "The AI's answer did not match the requested format.")
+		return nil, refuse(CodeInvalidOutput, messages.Text(messages.EnglishUS, "server.inference.formatMismatch"))
 	}
 	return value, nil
 }
@@ -535,22 +542,22 @@ func callOnce(ctx context.Context, rt Runtime, job Job, meter func(Outcome), gat
 	case "stop", "length", "":
 		return res, nil
 	case "aborted":
-		return Result{}, refuse(CodeProviderError, "The AI request took too long and was stopped.")
+		return Result{}, refuse(CodeProviderError, messages.Text(messages.EnglishUS, "server.inference.tooLong"))
 	default:
-		return Result{}, refuse(CodeProviderError, "The AI service could not answer this request.")
+		return Result{}, refuse(CodeProviderError, messages.Text(messages.EnglishUS, "server.inference.serviceFailed"))
 	}
 }
 
 func mapRuntimeError(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, ErrRuntimeBusy):
-		return &Error{Code: CodeRateLimited, Message: "AI is busy right now. Try again in a moment.", RetryAfter: 2 * time.Second}
+		return &Error{Code: CodeRateLimited, Message: messages.Text(messages.EnglishUS, "server.inference.busy"), RetryAfter: 2 * time.Second}
 	case errors.Is(err, ErrRuntimeUnavailable), errors.Is(err, ErrNoModel):
-		return refuse(CodeUnavailable, "AI is not available right now.")
+		return refuse(CodeUnavailable, messages.Text(messages.EnglishUS, "server.inference.unavailable"))
 	case ctx.Err() != nil:
-		return refuse(CodeProviderError, "The AI request took too long and was stopped.")
+		return refuse(CodeProviderError, messages.Text(messages.EnglishUS, "server.inference.tooLong"))
 	default:
-		return refuse(CodeProviderError, "The AI service could not answer this request.")
+		return refuse(CodeProviderError, messages.Text(messages.EnglishUS, "server.inference.serviceFailed"))
 	}
 }
 
@@ -831,35 +838,35 @@ func prepareDecide(payload json.RawMessage) (*prepared, error) {
 		return nil, invalid(fmt.Sprintf("decide() state is limited to %d KB.", MaxDecideStateBytes>>10))
 	}
 	if len(in.Questions) == 0 || len(in.Questions) > MaxDecideQuestions {
-		return nil, invalid(fmt.Sprintf("decide() takes between 1 and %d questions.", MaxDecideQuestions))
+		return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.decideQuestions", "count", MaxDecideQuestions))
 	}
 	for id, q := range in.Questions {
 		if !questionID.MatchString(id) {
-			return nil, invalid("Question names must be identifiers of up to 40 letters, digits and underscores.")
+			return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.questionNames"))
 		}
 		if q == nil {
-			return nil, invalid("Each question must be an object.")
+			return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.questionObject"))
 		}
 		if strings.TrimSpace(q.Instructions) == "" || len(q.Instructions) > MaxInstructionsBytes {
-			return nil, invalid(fmt.Sprintf("Each question needs instructions of up to %d characters.", MaxInstructionsBytes))
+			return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.instructionsLength", "count", MaxInstructionsBytes))
 		}
 		switch q.Type {
 		case "bool":
 			var c map[string]string
 			if json.Unmarshal(q.Criteria, &c) != nil || len(c) != 2 || c["true"] == "" || c["false"] == "" {
-				return nil, invalid("A bool question's criteria are { true: \"…\", false: \"…\" }.")
+				return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.boolCriteria"))
 			}
 			if len(c["true"]) > MaxCriterionBytes || len(c["false"]) > MaxCriterionBytes {
-				return nil, invalid("A criterion is too long.")
+				return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.criterionTooLong"))
 			}
 		case "choice":
 			var c map[string]string
 			if json.Unmarshal(q.Criteria, &c) != nil || len(c) < 2 || len(c) > MaxChoiceOptions {
-				return nil, invalid(fmt.Sprintf("A choice question's criteria map between 2 and %d options to what each means.", MaxChoiceOptions))
+				return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.choiceCriteria", "count", MaxChoiceOptions))
 			}
 			for label, meaning := range c {
 				if label == "" || len(label) > 80 || strings.TrimSpace(meaning) == "" || len(meaning) > MaxCriterionBytes {
-					return nil, invalid("Each choice needs a short label and a description.")
+					return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.choiceLabel"))
 				}
 				q.options = append(q.options, label)
 			}
@@ -867,16 +874,16 @@ func prepareDecide(payload json.RawMessage) (*prepared, error) {
 		case "score":
 			var levels []string
 			if json.Unmarshal(q.Criteria, &levels) != nil || len(levels) < 2 || len(levels) > MaxScoreLevels {
-				return nil, invalid(fmt.Sprintf("A score question's criteria list between 2 and %d levels, lowest first.", MaxScoreLevels))
+				return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.scoreCriteria", "count", MaxScoreLevels))
 			}
 			for _, l := range levels {
 				if strings.TrimSpace(l) == "" || len(l) > MaxCriterionBytes {
-					return nil, invalid("Each score level needs a description.")
+					return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.scoreLevel"))
 				}
 			}
 			q.levels = len(levels)
 		default:
-			return nil, invalid("Question type must be \"bool\", \"choice\" or \"score\".")
+			return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.questionType"))
 		}
 	}
 	return &prepared{decide: &decideRequest{State: compactState, Questions: in.Questions}}, nil
@@ -897,7 +904,7 @@ func runDecide(ctx context.Context, rt Runtime, job Job, p *prepared, meter func
 	if err != nil {
 		// No repair: a decision model either answers the questions asked or
 		// it failed. The call was billed all the same, and was metered.
-		return nil, refuse(CodeProviderError, "The AI service returned an answer that did not fit the questions.")
+		return nil, refuse(CodeProviderError, messages.Text(messages.EnglishUS, "server.inference.answersUnfit"))
 	}
 	return answers, nil
 }

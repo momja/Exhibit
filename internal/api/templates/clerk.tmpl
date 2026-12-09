@@ -6,7 +6,7 @@
 {{end}}{{end}}
 
 {{define "clerkLogin"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -29,14 +29,14 @@
 {{template "loginIntro"}}
 <main class="login login-clerk">
 <div data-controller="clerk" data-clerk-mode-value="{{.Mode}}" data-clerk-next-value="{{.Next}}">
- <p data-clerk-target="status" role="status">Loading your account…</p>
+ <p data-clerk-target="status" role="status">{{msg "templates.clerk.loading"}}</p>
  <div data-clerk-target="mount"></div>
  <div data-clerk-target="recovery" hidden>
-  <button class="btn btn-sec" type="button" data-action="clerk#retry">Try again</button>
-  <a class="btn btn-sec" href="/auth/logout">Sign out to switch accounts</a>
+  <button class="btn btn-sec" type="button" data-action="clerk#retry">{{msg "templates.clerk.tryAgain"}}</button>
+  <a class="btn btn-sec" href="/auth/logout">{{msg "templates.clerk.signOutSwitch"}}</a>
  </div>
 </div>
-<noscript>Enable JavaScript to sign in to Exhibit.</noscript>
+<noscript>{{msg "templates.clerk.noscript"}}</noscript>
 </main>
 </div>
 </body>
@@ -48,10 +48,10 @@
   <span class="account-control-placeholder" aria-hidden="true"></span>
   <div class="account-control-mount" data-clerk-target="mount" inert aria-hidden="true"></div>
   <div class="account-control-feedback">
-    <span class="sr-only" data-clerk-target="status" role="status" aria-atomic="true">Loading your account…</span>
+    <span class="sr-only" data-clerk-target="status" role="status" aria-atomic="true">{{msg "templates.clerk.loading"}}</span>
     <div class="account-control-recovery" data-clerk-target="recovery" hidden>
-      <button class="btn btn-sec" type="button" data-action="clerk#retry">Try again</button>
-      <a href="/settings">Settings</a>
+      <button class="btn btn-sec" type="button" data-action="clerk#retry">{{msg "templates.clerk.tryAgain"}}</button>
+      <a href="/settings">{{msg "templates.common.settings"}}</a>
     </div>
   </div>
-</div>{{else}}<a class="btn btn-sec icon-btn" href="/settings" aria-label="Settings" title="Settings"><i class="ph ph-user-circle" aria-hidden="true"></i></a>{{end}}{{end}}
+</div>{{else}}<a class="btn btn-sec icon-btn" href="/settings" aria-label="{{msg "templates.common.settings"}}" title="{{msg "templates.common.settings"}}"><i class="ph ph-user-circle" aria-hidden="true"></i></a>{{end}}{{end}}

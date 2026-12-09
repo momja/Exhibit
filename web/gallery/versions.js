@@ -26,6 +26,8 @@
  * It reloads on success rather than patching the page, because the source and
  * widget editors above hold the text of the version it just replaced.
  */
+import { msg } from './messages.js';
+
 (function () {
   const panel = document.getElementById('versions-panel');
   if (!panel) return;
@@ -39,8 +41,8 @@
 
   function failureMessage(res) {
     return res.json()
-      .then(function (data) { return (data && data.error) || ('HTTP ' + res.status); })
-      .catch(function () { return 'HTTP ' + res.status; });
+      .then(function (data) { return (data && data.error) || msg('versions.httpStatus', { status: res.status }); })
+      .catch(function () { return msg('versions.httpStatus', { status: res.status }); });
   }
 
   // The slot's contents are swapped in by htmx, so an opened viewer may sit well
@@ -59,15 +61,10 @@
     if (!btn) return;
     const seq = btn.dataset.seq;
 
-    if (!window.confirm(
-      'Restore v' + seq + '?\n\n' +
-      "This sets the artifact's code and its saved data back to how they were when v" + seq +
-      ' was replaced. What you have now is kept as its own version, so you can come back to it.\n\n' +
-      'Unsaved changes in the editors on this page will be lost.'
-    )) return;
+    if (!window.confirm(msg('versions.restore.confirm', { seq }))) return;
 
     btn.disabled = true;
-    setStatus('Restoring…');
+    setStatus(msg('versions.restoring'));
     return window.apiFetch(
       '/api/artifacts/' + encodeURIComponent(ID) + '/versions/' + encodeURIComponent(seq) + '/restore',
       { method: 'POST' }
@@ -77,10 +74,10 @@
         window.location.reload();
         return;
       }
-      return failureMessage(res).then(function (msg) { throw new Error(msg); });
+      return failureMessage(res).then(function (message) { throw new Error(message); });
     }).catch(function (err) {
       btn.disabled = false;
-      setStatus('Could not restore: ' + err.message, true);
+      setStatus(msg('versions.restore.failed', { error: err.message }), true);
     });
   });
 })();

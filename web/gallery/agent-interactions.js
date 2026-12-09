@@ -1,4 +1,5 @@
 import { apiFetch } from './api-module.js';
+import { msg } from './messages.js';
 
 // Delivery and lifecycle belong here. Individual interaction controllers own
 // their draft inputs; the server owns all durable state and rendered markup.
@@ -36,7 +37,7 @@ function changeSession(sessionId) {
     card.dataset.pending = 'false';
     card.querySelectorAll('input[type="password"]').forEach(field => { field.value = ''; });
     card.querySelectorAll('input, textarea, button').forEach(field => { field.disabled = true; });
-    card.querySelector('.interaction-status').textContent = 'This conversation has ended.';
+    card.querySelector('.interaction-status').textContent = msg('agentInteractions.conversationEnded');
   });
 }
 
@@ -130,8 +131,8 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
   const enabledFields = fields.filter(field => !field.disabled);
   fields.forEach(field => { field.disabled = true; });
   card.setAttribute('aria-busy', 'true');
-  status.textContent = 'Sending…';
-  let failureMessage = 'Could not send. Please try again.';
+  status.textContent = msg('agentInteractions.sending');
+  let failureMessage = msg('agentInteractions.sendFailed');
   try {
     const response = await apiFetch(requestPath(sessionId, requestId), {
       method: 'POST', body: JSON.stringify({ ...responseBody, revision: Number(card.dataset.revision) })
@@ -143,7 +144,7 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
       const retired = ['interaction_stale', 'interaction_closed', 'interaction_stopping'].includes(data.code);
       if (retired || response.status === 404) {
         card.dataset.pending = 'false';
-        status.textContent = 'This request is no longer waiting for a response.';
+        status.textContent = msg('agentInteractions.noLongerWaiting');
         resolved(sessionId, requestId);
         if (response.status !== 404) await refreshInteraction(sessionId, requestId);
         return false;
@@ -151,7 +152,7 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
       if (data.code === 'interaction_delivery_pending') {
         // The decision is saved. Never re-enable a credential form as though
         // approval failed; canonical markup offers explicit redelivery.
-        status.textContent = 'Your decision was saved. Sending it to the agent needs another try.';
+        status.textContent = msg('agentInteractions.decisionSaved');
         await refreshInteraction(sessionId, requestId);
         return false;
       }
@@ -159,7 +160,7 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
       throw new Error(failureMessage);
     }
     card.dataset.pending = 'false';
-    status.textContent = 'Response sent.';
+    status.textContent = msg('agentInteractions.responseSent');
     resolved(sessionId, requestId);
     await refreshInteraction(sessionId, requestId);
     return true;

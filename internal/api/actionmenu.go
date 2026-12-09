@@ -1,6 +1,10 @@
 package api
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/momja/Exhibit/internal/messages"
+)
 
 // actionMenuView is the actionMenu partial's complete input. A feature supplies
 // items and optional layout classes; the partial and Stimulus controller own
@@ -36,11 +40,11 @@ func menuEvent(label, icon, event string, detail map[string]string) actionMenuIt
 
 func galleryCardActions(id, title string) actionMenuView {
 	return actionMenuView{
-		ID: "card-actions-" + id, Label: "Actions for " + title,
+		ID: "card-actions-" + id, Label: messages.Text(messages.EnglishUS, "server.api.actionmenu.actionsFor", "title", title),
 		Class: "card-actions", TriggerClass: "card-actions-trigger", PanelClass: "card-actions-menu",
 		Items: []actionMenuItem{
-			menuLink("Edit", "ph-pencil-simple", "/artifacts/"+id+"/edit"),
-			menuEvent("Duplicate", "ph-copy", "exhibit:duplicate", map[string]string{"artifactID": id, "title": title}),
+			menuLink(messages.Text(messages.EnglishUS, "server.api.actionmenu.edit"), "ph-pencil-simple", "/artifacts/"+id+"/edit"),
+			menuEvent(messages.Text(messages.EnglishUS, "server.api.actionmenu.duplicate"), "ph-copy", "exhibit:duplicate", map[string]string{"artifactID": id, "title": title}),
 		},
 	}
 }

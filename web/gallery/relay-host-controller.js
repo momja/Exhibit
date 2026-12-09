@@ -1,6 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { viewerFetch } from './api-module.js';
 import { requestRelay } from './relay-request.js';
+import { msg } from './messages.js';
 
 // The host pins artifact identity and frame identity. Frame messages supply
 // request data only; they cannot select another artifact or grant themselves
@@ -114,16 +115,16 @@ export default class extends Controller {
       if (result.code === 'relay_consent_required') {
         const consent = this.consentQueue.then(() => this.active && generation === this.generation && !controller.signal.aborted ? this.askConsent(input, controller.signal) : false);
         this.consentQueue = consent.catch(() => false);
-        if (!await consent) throw new Error('Relay access was declined.');
+        if (!await consent) throw new Error(msg('relay.declined'));
         if (controller.signal.aborted) return;
         ({ response, result } = await requestRelay(send, input.method, controller.signal));
       }
-      if (!response.ok) throw new Error(result.error || 'The relay request was refused.');
+      if (!response.ok) throw new Error(result.error || msg('relay.refused'));
       if (controller.signal.aborted || generation !== this.generation || !this.active) return;
       port.postMessage({ __exhibitRelayResponse: true, id: data.id, response: result });
     } catch (error) {
       if (!controller.signal.aborted && frame.isConnected && generation === this.generation && this.active) {
-        port.postMessage({ __exhibitRelayResponse: true, id: data.id, error: error.message || 'Relay request failed.' });
+        port.postMessage({ __exhibitRelayResponse: true, id: data.id, error: error.message || msg('relay.failed') });
       }
     } finally {
       this.requests.delete(data.id);
@@ -144,7 +145,7 @@ export default class extends Controller {
       } else if (data.action !== 'list') throw new Error('Unknown connection request.');
       const response = await viewerFetch(path, options);
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Connection access was refused.');
+      if (!response.ok) throw new Error(result.error || msg('relay.connectionRefused'));
       const value = data.action === 'list' ? result.grants.map(grant => grant.connection) : result;
       if (this.active && generation === this.generation && !controller.signal.aborted) port.postMessage({ __exhibitRelayResponse: true, id: data.id, connection: value });
     } catch (error) {
@@ -155,7 +156,7 @@ export default class extends Controller {
   async askConsent(input, signal) {
     // Another request may have obtained the needed consent while queued.
     const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant');
-    if (!response.ok) throw new Error('Could not read relay permissions.');
+    if (!response.ok) throw new Error(msg('relay.readPermissionsFailed'));
     const grant = await response.json();
     if (!this.active || signal.aborted) return false;
     if (grant.allowed) return true;
@@ -179,7 +180,7 @@ export default class extends Controller {
       const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant', {
         method: 'PUT', body: JSON.stringify({ allowed: true })
       });
-      if (!response.ok) throw new Error('Could not save relay permission.');
+      if (!response.ok) throw new Error(msg('relay.savePermissionFailed'));
       if (this.resolveConsent === resolve && this.generation === generation) this.finishConsent(true);
     } catch (error) { this.errorTarget.textContent = error.message; }
     finally { this.allowTarget.disabled = false; }

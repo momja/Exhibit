@@ -6,8 +6,10 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 type agentInteractionData struct {
@@ -25,7 +27,7 @@ func (ro *Router) agentInteraction(w http.ResponseWriter, r *http.Request) {
 	}
 	interaction, ok := s.Interaction(chi.URLParam(r, "requestID"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "interaction not found")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agentquestions.interactionNotFound"))
 		return
 	}
 	data := agentInteractionData{Interaction: interaction, SessionID: s.ID}
@@ -40,7 +42,7 @@ func (ro *Router) agentInteraction(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Proposal = proposal
 	}
-	fragment, err := renderPage("agentInteraction", data)
+	fragment, err := renderPage(requestLocale(r), "agentInteraction", data)
 	if err != nil {
 		fragmentServerError(w, r, "agent interaction render", err)
 		return
@@ -75,7 +77,7 @@ func (ro *Router) agentAnswerQuestions(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, agent.ErrInvalidAnswer):
 			writeError(w, http.StatusBadRequest, err.Error())
 		default:
-			writeError(w, http.StatusBadGateway, "Could not send your answers. Please try again.")
+			writeError(w, http.StatusBadGateway, messages.Text(requestLocale(r), "server.api.agentquestions.couldNotSendAnswersPleaseTry"))
 		}
 		return
 	}
@@ -95,7 +97,7 @@ func (ro *Router) agentInteractionAction(w http.ResponseWriter, r *http.Request)
 	}
 	interaction, ok := s.Interaction(chi.URLParam(r, "requestID"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "interaction not found")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agentquestions.interactionNotFound"))
 		return
 	}
 	switch interaction.Kind {
@@ -104,7 +106,7 @@ func (ro *Router) agentInteractionAction(w http.ResponseWriter, r *http.Request)
 	case agent.InteractionAPIConnector:
 		ro.agentAPIConnectorAction(w, r, s, interaction)
 	default:
-		writeError(w, http.StatusBadRequest, "unsupported interaction action")
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentquestions.unsupportedInteractionAction"))
 	}
 }
 
@@ -125,15 +127,15 @@ func (ro *Router) agentQuestionInteractionAction(w http.ResponseWriter, r *http.
 	}
 	req.QuestionResponse.Images = images
 	err = s.RespondQuestions(r.Context(), interaction.ID, agent.QuestionAction{Revision: req.Revision, Action: req.Action, Response: req.QuestionResponse})
-	if writeInteractionResult(w, err) {
+	if writeInteractionResult(w, r, err) {
 		return
 	}
-	writeError(w, http.StatusBadGateway, "Could not send your response. Please try again.")
+	writeError(w, http.StatusBadGateway, messages.Text(requestLocale(r), "server.api.agentquestions.couldNotSendResponsePleaseTry"))
 }
 
 // Only lifecycle errors retire a browser form. Domain conflicts remain
 // correctable, even when their HTTP status is also 409.
-func writeInteractionResult(w http.ResponseWriter, err error) bool {
+func writeInteractionResult(w http.ResponseWriter, r *http.Request, err error) bool {
 	if err == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return true
@@ -141,17 +143,17 @@ func writeInteractionResult(w http.ResponseWriter, err error) bool {
 	status, code, message := http.StatusConflict, "", ""
 	switch {
 	case errors.Is(err, agent.ErrInteractionBusy):
-		code, message = "interaction_busy", "A response is already being sent. Please try again shortly."
+		code, message = "interaction_busy", messages.Text(requestLocale(r), "server.api.agentquestions.interactionBusy")
 	case errors.Is(err, agent.ErrInteractionStale):
-		code, message = "interaction_stale", "This request changed. Review its latest state."
+		code, message = "interaction_stale", messages.Text(requestLocale(r), "server.api.agentquestions.interactionStale")
 	case errors.Is(err, agent.ErrInteractionClosed):
-		code, message = "interaction_closed", "This request is no longer waiting for a response."
+		code, message = "interaction_closed", messages.Text(requestLocale(r), "server.api.agentquestions.interactionClosed")
 	case errors.Is(err, agent.ErrInteractionStopping):
-		code, message = "interaction_stopping", "This conversation is stopping."
+		code, message = "interaction_stopping", messages.Text(requestLocale(r), "server.api.agentquestions.interactionStopping")
 	case errors.Is(err, agent.ErrInteractionDeliveryPending):
-		status, code, message = http.StatusBadGateway, "interaction_delivery_pending", "Your decision was saved. Send it to the agent to continue."
+		status, code, message = http.StatusBadGateway, "interaction_delivery_pending", messages.Text(requestLocale(r), "server.api.agentquestions.interactionDeliveryPending")
 	case errors.Is(err, agent.ErrInvalidInteractionAction), errors.Is(err, agent.ErrInvalidAnswer):
-		status, code, message = http.StatusBadRequest, "invalid_interaction_action", "Review the fields and choose a valid action."
+		status, code, message = http.StatusBadRequest, "invalid_interaction_action", messages.Text(requestLocale(r), "server.api.agentquestions.interactionInvalid")
 	default:
 		return false
 	}

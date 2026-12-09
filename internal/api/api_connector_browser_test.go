@@ -3,13 +3,14 @@ package api
 import (
 	"context"
 	"fmt"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/connectors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/connectors"
 
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"

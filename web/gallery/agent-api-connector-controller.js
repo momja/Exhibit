@@ -1,5 +1,6 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { respondToInteraction, refreshInteraction } from './agent-interactions.js';
+import { msg } from './messages.js';
 
 export default class extends Controller {
   static targets = ['key', 'trust'];
@@ -38,9 +39,9 @@ export default class extends Controller {
     const updated = document.getElementById(card.id);
     if (updated?.dataset.pending === 'true') {
       const retryHint = updated.querySelector('.connector-key') ?
-        (body.action === 'approve' ? ' Enter your key and confirm trust again to retry.' : ' You can try Decline again.') :
-        ' Choose Continue to send the saved outcome again.';
-      updated.querySelector('.interaction-status').textContent = message + retryHint;
+        (body.action === 'approve' ? msg('agentConnector.retryKey') : msg('agentConnector.retryDecline')) :
+        msg('agentConnector.retryContinue');
+      updated.querySelector('.interaction-status').textContent = message + ' ' + retryHint;
     }
   }
 }

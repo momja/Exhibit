@@ -14,9 +14,10 @@ import (
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/stretchr/testify/require"
+
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/stretchr/testify/require"
 )
 
 // Exercise actual page styles together: a page sheet must not change the
@@ -97,7 +98,7 @@ func TestAppHeaderAccountStatesBrowser(t *testing.T) {
 		if r.URL.Path == "/gallery" {
 			header, stylesheet = galleryHeader(galleryGridData{ID: "library-gallery"}, true, &clerkView{}), "index.css"
 		}
-		markup, err := renderPage("appHeader", header)
+		markup, err := renderPage(requestLocale(r), "appHeader", header)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -55,7 +56,7 @@ func (ro *Router) getTranscript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t == nil {
-		writeError(w, http.StatusNotFound, "conversation not found")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.conversationNotFound"))
 		return
 	}
 	writeJSON(w, http.StatusOK, transcriptResponse{Transcript: *t, HeadSeq: head, Messages: agent.Messages(t)})
@@ -104,7 +105,7 @@ type conversationView struct {
 
 // untitledConversation stands in for a conversation with no first prompt on
 // record, which only a malformed row has.
-const untitledConversation = "Untitled conversation"
+var untitledConversation = messages.Text(messages.EnglishUS, "server.api.transcripts.untitledConversation")
 
 func newConversationView(t store.Transcript, headSeq int) conversationView {
 	title := t.Title
@@ -118,7 +119,7 @@ func newConversationView(t store.Transcript, headSeq int) conversationView {
 		VersionSeq: t.VersionSeq,
 		Current:    t.VersionSeq != 0 && t.VersionSeq == headSeq,
 		Resumable:  t.Resumable,
-		When:       t.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		When:       messages.Date(messages.EnglishUS, t.UpdatedAt.UTC(), messages.DateTimeUTC),
 		WhenISO:    t.UpdatedAt.UTC().Format(time.RFC3339),
 	}
 }
@@ -193,7 +194,7 @@ func (ro *Router) agentTranscriptPartial(w http.ResponseWriter, r *http.Request)
 
 // writeFragment renders a named template partial as a response.
 func (ro *Router) writeFragment(w http.ResponseWriter, r *http.Request, name string, data any) {
-	fragment, err := renderPage(name, data)
+	fragment, err := renderPage(requestLocale(r), name, data)
 	if err != nil {
 		fragmentServerError(w, r, name+" render", err)
 		return

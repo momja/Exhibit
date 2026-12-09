@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -60,7 +61,7 @@ func (ro *Router) renderDocumentPolicy(ctx context.Context, viewer int64, artifa
 func trustedFrameRefresh(w http.ResponseWriter, r *http.Request) bool {
 	if r.Header.Get("Sec-Fetch-Dest") == "iframe" && r.Header.Get("Sec-Fetch-Site") != "same-origin" {
 		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "Reopen the artifact through Exhibit to refresh its access.", http.StatusForbidden)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.navigation.reopenArtifactThroughExhibitRefreshAccess"), http.StatusForbidden)
 		return false
 	}
 	return true
@@ -89,7 +90,7 @@ func (ro *Router) checkArtifactNavigation(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if a == nil {
-		writeError(w, http.StatusNotFound, "artifact not found")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		return
 	}
 	if !ro.requireRelayPolicy(w, r, a) {
@@ -104,7 +105,7 @@ func (ro *Router) checkArtifactNavigation(w http.ResponseWriter, r *http.Request
 	target, err := url.Parse(input.URL)
 	if err != nil || len(input.URL) > 8192 || strings.TrimSpace(input.URL) != input.URL ||
 		target.User != nil || target.Host == "" || (target.Scheme != "https" && target.Scheme != "http") {
-		writeError(w, http.StatusBadRequest, "Choose an HTTP or HTTPS link without credentials.")
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.navigation.chooseHTTPHTTPSLinkWithoutCredentials"))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"url": target.String()})

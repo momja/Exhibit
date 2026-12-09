@@ -8,6 +8,7 @@ import (
 	"github.com/momja/Exhibit/internal/agent"
 
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 func (ro *Router) agentProposeAPIConnector(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +44,7 @@ func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if (req.Action != "approve" && req.Action != "deny" && req.Action != "reconcile") || (req.Action != "approve" && (req.Secret != "" || req.TrustedOrigin != "")) {
-		writeError(w, http.StatusBadRequest, "choose Approve connection or Decline in the private card")
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.apiconnectorproposals.chooseApproveConnectionDeclinePrivateCard"))
 		return
 	}
 	defer func() { req.Secret = "" }()
@@ -64,7 +65,7 @@ func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request
 	} else {
 		allowance, allowanceErr := ro.resolveAllowance(r.Context(), s.OwnerID)
 		if allowanceErr != nil {
-			writeError(w, http.StatusServiceUnavailable, "connection allowance could not be resolved")
+			writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.api.status.connectionAllowanceUnresolved"))
 			return
 		}
 		err = s.ResolveInteraction(r.Context(), interaction.ID, req.Revision, agent.InteractionAPIConnector,
@@ -77,12 +78,12 @@ func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request
 			})
 	}
 	req.Secret = ""
-	if writeInteractionResult(w, err) {
+	if writeInteractionResult(w, r, err) {
 		return
 	}
 	var mismatch *connectors.CredentialOriginError
 	if errors.As(err, &mismatch) {
-		writeError(w, http.StatusBadRequest, mismatch.Error())
+		writeError(w, http.StatusBadRequest, credentialMismatchMessage(requestLocale(r), mismatch))
 		return
 	}
 	connectionError(w, err)

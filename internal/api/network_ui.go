@@ -41,7 +41,7 @@ func (ro *Router) networkUIArtifact(w http.ResponseWriter, r *http.Request) (*st
 }
 
 func writeNetworkFragment(w http.ResponseWriter, r *http.Request, name string, data any) {
-	fragment, err := renderPage(name, data)
+	fragment, err := renderPage(requestLocale(r), name, data)
 	if err != nil {
 		fragmentServerError(w, r, "render network review", err)
 		return

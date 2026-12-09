@@ -23,8 +23,9 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/momja/Exhibit/internal/blob"
 	"testing"
+
+	"github.com/momja/Exhibit/internal/blob"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

@@ -10,10 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/html"
+
+	"github.com/momja/Exhibit/internal/auth"
+	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/store"
 )
 
 type hostedLoginStub struct{}
@@ -165,14 +167,14 @@ func TestClerkEmailChangeUpdatesProfileAndShareLookup(t *testing.T) {
 }
 
 func TestAccountControlInitialMarkup(t *testing.T) {
-	hosted, err := renderPage("accountControl", &clerkView{})
+	hosted, err := renderPage(messages.EnglishUS, "accountControl", &clerkView{})
 	require.NoError(t, err)
 	require.Contains(t, hosted, `data-clerk-state="loading" aria-busy="true"`)
 	require.Contains(t, hosted, `<span class="account-control-placeholder" aria-hidden="true"></span>`)
 	require.Contains(t, hosted, `data-clerk-target="mount" inert aria-hidden="true"`)
 	require.Contains(t, hosted, `role="status" aria-atomic="true">Loading your account…`)
 	require.Contains(t, hosted, `data-clerk-target="recovery" hidden`)
-	local, err := renderPage("accountControl", nil)
+	local, err := renderPage(messages.EnglishUS, "accountControl", nil)
 	require.NoError(t, err)
 	require.Contains(t, local, `href="/settings"`)
 	require.NotContains(t, local, `account-control`)

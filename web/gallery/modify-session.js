@@ -40,6 +40,7 @@
  * else. That ownership is stated in every `onRun` payload (`observing`), so the
  * shell's chrome and this module cannot disagree about who is driving.
  */
+import { msg } from './messages.js';
 import { apiFetch, apiEventSource } from './api-module.js';
 import { createSessionPreparation } from './session-preparation.js';
 import { createTranscript, messageTextOf } from './modify-conversation.js';
@@ -80,25 +81,25 @@ const TICKET_REFRESH_TIMEOUT_MS = 10000;
 const QUESTION_MOUNT_TIMEOUT_MS = 8000;
 const QUESTION_POLL_MS = 80;
 
-const QUEUED_STATUS = 'Sends when this change settles.';
-const ASKING_HELD = 'Exhibit is waiting for your answer. Reply to the question first, then send this change.';
-const HELD_STATUS = 'Waiting for you to confirm sending this change.';
-const UNCERTAIN_STATUS = 'The request may not have reached the agent. Check the conversation before sending it again.';
+const QUEUED_STATUS = msg("modify.session.sendsWhenThisChangeSettles");
+const ASKING_HELD = msg("modify.session.exhibitIsWaitingForYourAnswer");
+const HELD_STATUS = msg("modify.session.waitingForYouToConfirmSending");
+const UNCERTAIN_STATUS = msg("modify.session.theRequestMayNotHaveReached");
 
-const OBSERVING_NOTICE = 'Watching a conversation another tab is running. You can answer Exhibit’s questions here.';
-const RELOADED_NOTICE = 'Reconnected to your conversation.';
-const OBSERVING_READ_ONLY = 'This conversation is being run somewhere else. Watch it, or continue it once it settles.';
-const SHARED_BUSY = 'That conversation is still running in another tab. Stop it there, or continue its current version.';
-const SWITCH_BUSY = 'Finish or stop the change in flight before continuing another conversation.';
-const SWITCH_PENDING = 'A conversation switch is already in progress.';
-const HISTORY_READ_ONLY = 'Return to the current conversation before sending a change.';
-const PAGE_CLOSING = 'This page is closing.';
-const SLOT_BUSY = 'Remove or restore the waiting change before continuing another conversation.';
-const ASKING_BUSY = 'Answer or skip Exhibit’s question before continuing another conversation.';
-const STALE_CHOICE = 'The artifact changed since you chose that version. Choose again.';
-const RESTORE_UNCERTAIN = 'The restore may not have finished. Check the artifact’s version before trying again.';
-const CREATE_UNCERTAIN = 'Could not tell whether that conversation started. Check before trying again.';
-const OBSERVER_LOST = 'Lost the connection to this conversation.';
+const OBSERVING_NOTICE = msg("modify.session.watchingAConversationAnotherTabIs");
+const RELOADED_NOTICE = msg("modify.session.reconnectedToYourConversation");
+const OBSERVING_READ_ONLY = msg("modify.session.thisConversationIsBeingRunSomewhere");
+const SHARED_BUSY = msg("modify.session.thatConversationIsStillRunningIn");
+const SWITCH_BUSY = msg("modify.session.finishOrStopTheChangeIn");
+const SWITCH_PENDING = msg("modify.session.switchInProgress");
+const HISTORY_READ_ONLY = msg('modify.session.historyReadOnly');
+const PAGE_CLOSING = msg("modify.session.thisPageIsClosing");
+const SLOT_BUSY = msg("modify.session.removeOrRestoreTheWaitingChange");
+const ASKING_BUSY = msg("modify.session.answerOrSkipExhibitSQuestion");
+const STALE_CHOICE = msg("modify.session.theArtifactChangedSinceYouChose");
+const RESTORE_UNCERTAIN = msg("modify.session.theRestoreMayNotHaveFinished");
+const CREATE_UNCERTAIN = msg("modify.session.couldNotTellWhetherThatConversation");
+const OBSERVER_LOST = msg("modify.session.lostTheConnectionToThisConversation");
 // A watched run keeps retrying a short while, because the tab running it may be
 // reconnecting too. After this many failures the conversation is over here:
 // the person can still read what was kept of it.
@@ -233,7 +234,7 @@ function spokenText(text, marks) {
   if (text) lines.push(text);
   for (const mark of marks) {
     const note = String(mark.note || '').trim();
-    if (note) lines.push('Mark ' + markLabel(mark) + ': ' + note);
+    if (note) lines.push(msg("modify.session.markNote", { mark: markLabel(mark), note }));
   }
   return lines.join('\n');
 }
@@ -253,17 +254,17 @@ function buildModifyRequest(draft) {
   const marks = (Array.isArray(draft?.marks) ? draft.marks : []).filter(Boolean);
   // Marks without words are not a request: the field keeps Send disabled until
   // there are words, and this refuses anything that reaches the session anyway.
-  if (!text) return { ok: false, reason: 'Type what should change.' };
+  if (!text) return { ok: false, reason: msg("modify.session.typeWhatShouldChange") };
   const detached = marks.find(mark => mark.detached);
   if (detached) {
-    return { ok: false, reason: 'Mark ' + markLabel(detached) + ' points at something that is no longer there. Mark it again.' };
+    return { ok: false, reason: msg("modify.session.markDetached", { mark: markLabel(detached) }) };
   }
   const carried = marks.slice(0, MAX_MARKS);
 
   const messageLines = [text];
   for (const mark of carried) {
     const note = String(mark.note || '').trim();
-    if (note) messageLines.push('Mark ' + markLabel(mark) + ': ' + note);
+    if (note) messageLines.push(msg("modify.session.markNote", { mark: markLabel(mark), note }));
   }
   const { snippets, trimmed } = buildSnippets(carried);
   // The trimmed note is a paragraph of its own, the shape the server's notices
@@ -333,7 +334,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let watchedEnded = null;       // the conversation last watched, for its kept transcript
   let switching = null;          // a pending attach or resume owns this token
   const preparedCandidates = new Map(); // saved conversation ID -> process this page started
-  let startupFailure = 'Could not start an agent session.';
+  let startupFailure = msg("modify.session.couldNotStartAnAgentSession");
   let phase = 'idle';            // idle | sending | working | asking
   let admitted = null;           // the request this page sent and has not seen settle
   let slot = null;               // { draft, request, display, held, reason }
@@ -353,7 +354,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         { method: 'POST', body: JSON.stringify({ artifact_id: artifact }) });
       const started = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const error = new Error(started.error || 'Could not start an agent session.');
+        const error = new Error(started.error || msg("modify.session.couldNotStartAnAgentSession"));
         error.status = response.status;
         throw error;
       }
@@ -482,15 +483,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       gate = await beforeSend(draft);
     } catch (refusal) {
       // The preflight refuses with a reason the person can act on.
-      return { ok: false, reason: refusal?.message || 'Could not check the artifact’s current version. Try again.' };
+      return { ok: false, reason: refusal?.message || msg("modify.session.couldNotCheckTheArtifactS") };
     }
     if (!gate || typeof gate !== 'object') {
-      return { ok: false, reason: 'Could not check the artifact’s current version. Try again.' };
+      return { ok: false, reason: msg("modify.session.couldNotCheckTheArtifactS") };
     }
     const marked = Array.isArray(draft?.marks) && draft.marks.length > 0;
     if (marked) {
       if (!Number.isFinite(gate.headSeq)) {
-        return { ok: false, reason: 'Could not check the artifact’s current version. Try again.' };
+        return { ok: false, reason: msg("modify.session.couldNotCheckTheArtifactS") };
       }
       // Marks are captured against one document version. A version that is no
       // longer the head means the code they point at may have moved, and old
@@ -499,7 +500,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         mark && mark.versionSeq != null && mark.versionSeq !== gate.headSeq);
       if (movedOn) {
         return { ok: false, hold: true,
-          reason: 'The artifact changed since you marked it. Load the update and mark again, or send the note without marks.' };
+          reason: msg("modify.session.theArtifactChangedSinceYouMarked") };
       }
     }
     return { ok: true, headSeq: gate.headSeq ?? draft?.frameVersionSeq ?? null };
@@ -530,7 +531,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
     const gate = await gateFor(entry.draft);
     const gateRefusal = admissionRefusal();
-    if (admitted !== run) return rejectedSwitch(gateRefusal || 'The conversation changed. Try again.');
+    if (admitted !== run) return rejectedSwitch(gateRefusal || msg("modify.session.theConversationChangedTryAgain"));
     if (gateRefusal || !gate.ok) {
       admitted = null;
       setPhase('idle');
@@ -542,7 +543,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
     const opened = await openSession();
     const startRefusal = admissionRefusal();
-    if (admitted !== run) return rejectedSwitch(startRefusal || 'The conversation changed. Try again.');
+    if (admitted !== run) return rejectedSwitch(startRefusal || msg("modify.session.theConversationChangedTryAgain"));
     if (!opened || startRefusal) {
       admitted = null;
       setPhase('idle');
@@ -588,10 +589,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (admitted === run && !disposed && !leaving) {
       admitted = null;
       setPhase('idle');
-      holdQueuedSlot('The previous change was not accepted.');
+      holdQueuedSlot(msg("modify.session.thePreviousChangeWasNotAccepted"));
       publishRun();
     }
-    return rejectedSwitch(failure.error || 'The agent could not accept this change.');
+    return rejectedSwitch(failure.error || msg("modify.session.theAgentCouldNotAcceptThis"));
   }
 
   function reportStartFailure(error) {
@@ -659,9 +660,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   function heldReason(outcome, complete) {
-    if (outcome === 'stopped') return 'You stopped this change.';
-    if (outcome === 'failed' || outcome === 'unknown') return 'The previous change did not finish cleanly.';
-    if (!complete) return 'The previous change could not be confirmed.';
+    if (outcome === 'stopped') return msg("modify.session.youStoppedThisChange");
+    if (outcome === 'failed' || outcome === 'unknown') return msg("modify.session.thePreviousChangeDidNotFinish");
+    if (!complete) return msg("modify.session.thePreviousChangeCouldNotBe");
     return HELD_STATUS;
   }
 
@@ -771,8 +772,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function noteStreamGap() {
     const run = admitted;
     if (run && !run.finished) run.complete = false;
-    if (slot && !slot.held) fillSlot(slot, { held: true, reason: 'Held: the connection to the agent dropped.' });
-    if (!gapReported) transcript.addNotice('Lost the connection to the agent. Reconnecting…');
+    if (slot && !slot.held) fillSlot(slot, { held: true, reason: msg("modify.session.heldAfterDisconnect") });
+    if (!gapReported) transcript.addNotice(msg("modify.session.lostTheConnectionToTheAgent"));
     gapReported = true;
     publishRun();
   }
@@ -883,7 +884,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     clearQuestions();
     if (previous) {
       transcript.clear();
-      transcript.addNotice('This is a new conversation. The earlier messages are in your previous conversation.');
+      transcript.addNotice(msg("modify.session.thisIsANewConversationThe"));
     }
     document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
       { detail: { sessionId, previousSessionId: previous } }));
@@ -1086,8 +1087,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!run || run.external) return;
     run.external = true;
     run.complete = false;
-    if (slot && !slot.held) fillSlot(slot, { held: true, reason: 'Another request reached this conversation.' });
-    transcript.addNotice('Another request reached this conversation. This change will not be sent automatically.');
+    if (slot && !slot.held) fillSlot(slot, { held: true, reason: msg("modify.session.anotherRequestReachedThisConversation") });
+    transcript.addNotice(msg("modify.session.anotherRequestReachedThisConversationThis"));
   }
 
   function bookkeep(ev, historical) {
@@ -1109,7 +1110,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // streamed may come back whole in what follows, and the run cannot be
         // vouched for: its echo may be among what was lost (design §0.1 item 1).
         transcript.dropOpenAssistant();
-        transcript.addNotice('Some earlier live updates are no longer available.');
+        transcript.addNotice(msg("modify.session.someEarlierLiveUpdatesAreNo"));
         if (admitted && !admitted.finished) { admitted.complete = false; admitted.gapped = true; }
         // What was lost may include a turn's start. A watching page assumes one
         // is running until a settle says otherwise, so a reload never sends
@@ -1153,10 +1154,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       case 'exhibit_session_closed':
         if (observing) {
           const watched = sessionId;
-          endObservation('This conversation ended. What was kept of it is still here.');
+          endObservation(msg("modify.session.thisConversationEndedWhatWasKept"));
           reportObservationEnded(watched);
         } else {
-          dropSession('This agent session ended. Your next message starts a new one.');
+          dropSession(msg("modify.session.thisAgentSessionEndedYourNext"));
         }
         break;
     }
@@ -1272,18 +1273,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // question reply is not a change request.
   async function answerQuestion(entry) {
     const requestId = [...pendingQuestions].find(([, kind]) => kind === 'questions')?.[0];
-    if (!requestId) return { kind: 'rejected', message: 'Respond to Exhibit’s request in the conversation first.' };
+    if (!requestId) return { kind: 'rejected', message: msg("modify.session.respondToExhibitSRequestIn") };
     const text = String(entry.draft?.text || '').trim();
-    if (!text) return { kind: 'rejected', message: 'Type your answer to the agent’s question.' };
+    if (!text) return { kind: 'rejected', message: msg("modify.session.typeYourAnswerToTheAgent") };
     const detail = { sessionId, requestId, message: text, images: [], snippets: [] };
     const process = streamId;
     document.dispatchEvent(new CustomEvent('exhibit:question-message', { detail }));
-    if (!detail.response) return { kind: 'rejected', message: 'The question is still loading. Try again in a moment.' };
+    if (!detail.response) return { kind: 'rejected', message: msg("modify.session.theQuestionIsStillLoadingTry") };
     setPhase('asking');
     publishRun();
     try {
       const accepted = await detail.response;
-      if (!accepted) return { kind: 'rejected', message: 'Could not send your answer. Try again.' };
+      if (!accepted) return { kind: 'rejected', message: msg("modify.session.couldNotSendYourAnswerTry") };
       if (!disposed && !leaving && sessionId === detail.sessionId && streamId === process) {
         pendingQuestions.delete(requestId);
         stopQuestionPoll(requestId);
@@ -1336,11 +1337,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return answerQuestion(entry);
     }
     if (admitted) {
-      if (slot) return { kind: 'rejected', message: 'One change is already waiting. Remove it before queueing another.' };
+      if (slot) return { kind: 'rejected', message: msg("modify.session.oneChangeIsAlreadyWaitingRemove") };
       fillSlot(entry, { held: false });
       return { kind: 'queued' };
     }
-    if (slot) return { kind: 'rejected', message: 'A change is already waiting to be sent.' };
+    if (slot) return { kind: 'rejected', message: msg("modify.session.changeAlreadyQueued") };
     // A fresh send that could not be admitted leaves its draft in the composer:
     // putting a second copy in the queue row would fork the same request in two
     // places, and the composer's copy is the one the person can edit.
@@ -1354,14 +1355,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // Stop is the run owner's control; an observer stops nothing.
     if (observing || !sessionId || !run || run.finished) return;
     run.stopRequested = true;
-    if (slot && !slot.held) fillSlot(slot, { held: true, reason: 'You stopped this change.' });
-    stageLabel = 'Stopping…';
+    if (slot && !slot.held) fillSlot(slot, { held: true, reason: msg("modify.session.youStoppedThisChange") });
+    stageLabel = msg("modify.session.stopping");
     publishRun();
     try {
       await apiFetch(sessionPath() + '/abort', { method: 'POST' });
     } catch {
       if (!disposed && !leaving && admitted === run) {
-        transcript.addError('Could not reach the agent to stop it. It may still be working.');
+        transcript.addError(msg("modify.session.couldNotReachTheAgentTo"));
       }
     }
   }
@@ -1390,7 +1391,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // A conversation this page is already in needs no attachment.
     if (target === sessionId) return { kind: 'attached' };
     if (sessionId || admitted || slot) {
-      return { kind: 'rejected', message: 'This page is already in a conversation. Finish it before attaching to another.' };
+      return { kind: 'rejected', message: msg("modify.session.thisPageIsAlreadyInA") };
     }
     // A startup this page began for a conversation nobody sent into is not
     // needed once the person is watching somebody else's.
@@ -1408,7 +1409,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // The caller falls back to what was kept of the conversation.
       refreshExternalChange();
       if (!response || response.status === 404) return { kind: 'missing' };
-      return rejectedSwitch('Could not open that conversation.');
+      return rejectedSwitch(msg("modify.session.couldNotOpenThatConversation"));
     } finally {
       finishSwitch(change);
     }
@@ -1419,7 +1420,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   function cancelledSwitch() {
-    return { ...rejectedSwitch('The conversation switch was cancelled.'), cancelled: true };
+    return { ...rejectedSwitch(msg("modify.session.theConversationSwitchWasCancelled")), cancelled: true };
   }
 
   function beginSwitch(isCurrent) {
@@ -1452,7 +1453,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (admitted) return rejectedSwitch(SWITCH_BUSY);
     if (pendingQuestions.size) return rejectedSwitch(ASKING_BUSY);
     const target = String(conversationId || '').trim();
-    if (!target) return rejectedSwitch('That conversation could not be found.');
+    if (!target) return rejectedSwitch(msg("modify.session.thatConversationCouldNotBeFound"));
     // Versions start at 1; the History card spells "no rollback" as 0, so only
     // a positive sequence is a version to restore.
     const rollback = Number.isInteger(rollbackTo) && rollbackTo > 0 ? rollbackTo : null;
@@ -1497,18 +1498,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       }
       const candidate = await response.json().catch(() => ({}));
       if (!switchIsCurrent(change)) return cancelledSwitch();
-      if (!response.ok) return rejectedSwitch(candidate.error || 'Could not continue that conversation.');
+      if (!response.ok) return rejectedSwitch(candidate.error || msg("modify.session.couldNotContinueThatConversation"));
       const candidateStream = candidate.stream_id;
       const preparedHere = candidate.id === target && candidateStream
         && preparedCandidates.get(target) === candidateStream
         && candidate.prepared === true && candidate.running === false;
       if (response.status === 200 && !preparedHere) {
         if (rollback !== null) return rejectedSwitch(SHARED_BUSY);
-        if (!candidate.sse_ticket) return rejectedSwitch('Could not open that conversation.');
+        if (!candidate.sse_ticket) return rejectedSwitch(msg("modify.session.couldNotOpenThatConversation"));
         adoptObserved(candidate.id || target, candidate);
         return { kind: 'observing', message: SHARED_BUSY };
       }
-      if (!candidate.id || !candidate.sse_ticket) return rejectedSwitch('Could not continue that conversation.');
+      if (!candidate.id || !candidate.sse_ticket) return rejectedSwitch(msg("modify.session.couldNotContinueThatConversation"));
       if (response.status === 201 && candidate.id === target && candidateStream
         && candidate.prepared === true && candidate.running === false) {
         preparedCandidates.set(target, candidateStream);
@@ -1526,7 +1527,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (!switchIsCurrent(change)) return cancelledSwitch();
       if (!ticket) {
         return rejectedSwitch(rollback === null ? SHARED_BUSY
-          : 'The version was restored, but the conversation is no longer available to continue.');
+          : msg("modify.session.theVersionWasRestoredButThe"));
       }
       preparedCandidates.delete(target);
       adoptResumed({ ...candidate, sse_ticket: ticket }, historyMessages);
@@ -1558,7 +1559,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (Number.isFinite(expectedHead)) {
       const head = await readVersionSeq();
       if (!switchIsCurrent(change)) return cancelledSwitch();
-      if (head === null) return rejectedSwitch('Couldn’t check the artifact’s latest version. Try again.');
+      if (head === null) return rejectedSwitch(msg("modify.session.checkLatestFailed"));
       if (head !== expectedHead) return { kind: 'stale', message: STALE_CHOICE };
     }
     const idle = await isIdle();
@@ -1589,7 +1590,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       }
     }
     if (!switchIsCurrent(change)) return cancelledSwitch();
-    return rejectedSwitch('Could not restore v' + seq + '. Check the artifact and try again.');
+    return rejectedSwitch(msg("modify.session.restoreFailed", { version: seq }));
   }
 
   // --- Wiring ---------------------------------------------------------------
@@ -1644,7 +1645,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       const entry = slot;
       const restored = typeof onRestoreDraft === 'function' ? onRestoreDraft(entry.draft) : undefined;
       if (restored === false) {
-        if (ui.queueStatus) ui.queueStatus.textContent = 'Finish or clear the draft in the composer first.';
+        if (ui.queueStatus) ui.queueStatus.textContent = msg("modify.session.finishOrClearTheDraftIn");
         return;
       }
       releaseSlot();

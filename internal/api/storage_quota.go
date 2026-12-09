@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/snapshot"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -18,8 +19,7 @@ type storageQuotaError struct {
 }
 
 func (e *storageQuotaError) Error() string {
-	return fmt.Sprintf("storage quota exceeded: limit %d bytes, current usage %d bytes, refused write %d bytes (%d additional bytes)",
-		e.LimitBytes, e.UsageBytes, e.WriteBytes, e.AdditionalBytes)
+	return messages.Text(messages.EnglishUS, "server.api.storageQuota.exceeded", "limit", e.LimitBytes, "usage", e.UsageBytes, "write", e.WriteBytes, "additional", e.AdditionalBytes)
 }
 
 func (e *storageQuotaError) respond(w http.ResponseWriter) {
@@ -92,7 +92,7 @@ func (ro *Router) beginStorageWriteProjected(ctx context.Context, ownerID int64,
 	for _, n := range blobs {
 		if n < 0 || n > math.MaxInt64-size {
 			unlock()
-			return noop, fmt.Errorf("invalid storage write size")
+			return noop, fmt.Errorf("%s", messages.Text(messages.EnglishUS, "server.api.storagequota.invalidStorageWriteSize"))
 		}
 		size += n
 	}

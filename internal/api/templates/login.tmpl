@@ -60,19 +60,23 @@
 {{/* Headline and tagline, over the painting. Copy overlaps Exh-s7kn's onboarding
      copy; see the note on Exh-90b2. */}}
 {{define "loginIntro"}}<div class="login-intro">
-  <p class="login-headline font-headline">A space for<br> <span class="login-headline-ending"><em>your</em> <span class="sr-only">tools</span><span class="login-headline-carousel" aria-hidden="true"><span class="login-headline-window"><span class="login-headline-words">
-    <span>tools</span><span>apps</span><span>art</span><span>games</span><span>tools</span>
-  </span></span></span></span></p>
-  <p class="login-tagline">Build apps instantly, use them,<br>
-    share them, repaint them any time</p>
+  <p class="login-headline font-headline">{{msgHTML "templates.login.headline" "ending" (render "loginHeadlineEnding" .)}}</p>
+  <p class="login-tagline">{{msgHTML "templates.login.tagline"}}</p>
 </div>{{end}}
 
+{{/* The headline's last words: "your" and the slot the word carousel turns in.
+     The phrase is one message, so a translation places the possessive. */}}
+{{define "loginHeadlineEnding"}}<span class="login-headline-ending">{{msgHTML "templates.login.headlineEnding" "word" (render "loginHeadlineWord" .)}}</span>{{end}}
+{{define "loginHeadlineWord"}}<span class="sr-only">{{msg "templates.login.wordTools"}}</span><span class="login-headline-carousel" aria-hidden="true" data-sizing-word="{{msg "templates.login.wordTools"}}"><span class="login-headline-window"><span class="login-headline-words">
+    <span>{{msg "templates.login.wordTools"}}</span><span>{{msg "templates.login.wordApps"}}</span><span>{{msg "templates.login.wordArt"}}</span><span>{{msg "templates.login.wordGames"}}</span><span>{{msg "templates.login.wordTools"}}</span>
+  </span></span></span>{{end}}
+
 {{define "login"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in — Exhibit</title>
+<title>{{msg "templates.login.title"}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
 {{template "pwaHead"}}
 {{template "fontsHead"}}
@@ -89,7 +93,7 @@
 <div class="login-content">
 {{template "loginIntro"}}
 <main class="login">
-  <p class="login-sub">Sign in to your library</p>
+  <p class="login-sub">{{msg "templates.login.sub"}}</p>
 
   {{if .Error}}
   {{/* role=alert so the message is announced when the page reloads into it —
@@ -102,20 +106,20 @@
          trip to an external authority to survive, so there is nothing to park.
          The value was already run through safeNext before it got here. */}}
     <input type="hidden" name="next" value="{{.Next}}">
-    <label class="login-label" for="username">Username</label>
+    <label class="login-label" for="username">{{msg "templates.login.username"}}</label>
     <input class="field" type="text" id="username" name="username" value="{{.Username}}"
            autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus>
-    <label class="login-label" for="password">Password</label>
+    <label class="login-label" for="password">{{msg "templates.login.password"}}</label>
     <input class="field" type="password" id="password" name="password"
            autocomplete="current-password" required>
-    <button class="btn login-submit" type="submit"><i class="ph ph-sign-in"></i> Sign in</button>
+    <button class="btn login-submit" type="submit"><i class="ph ph-sign-in"></i> {{msg "templates.login.signIn"}}</button>
   </form>
 
   {{if .SSO}}
-  <div class="login-or"><span>or</span></div>
+  <div class="login-or"><span>{{msg "templates.login.or"}}</span></div>
   {{/* A link, not a second form: /auth/sso is the provider redirect, and the
        browser has to make a top-level navigation for the round trip to work. */}}
-  <a class="btn btn-sec login-sso" href="{{.SSOHref}}"><i class="ph ph-shield-check"></i> Sign in with SSO</a>
+  <a class="btn btn-sec login-sso" href="{{.SSOHref}}"><i class="ph ph-shield-check"></i> {{msg "templates.login.sso"}}</a>
   {{end}}
 </main>
 </div>
@@ -123,11 +127,11 @@
 </html>{{end}}
 
 {{define "loginFailure"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign-in failed — Exhibit</title>
+<title>{{msg "templates.login.failureTitle"}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
 {{template "pwaHead"}}
 {{template "fontsHead"}}
@@ -142,7 +146,7 @@
 {{template "loginIntro"}}
 <main class="login">
   <p class="login-error" role="alert">{{.Error}}</p>
-  <a class="btn login-submit" href="/auth/login">Return to sign in</a>
+  <a class="btn login-submit" href="/auth/login">{{msg "templates.login.return"}}</a>
 </main></div>
 </body>
 </html>{{end}}

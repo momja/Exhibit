@@ -9,12 +9,13 @@ import (
 	"strings"
 
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
 func (ro *Router) connectionService(w http.ResponseWriter, r *http.Request) *connectors.Service {
 	if ro.cfg.Connections == nil {
-		writeError(w, 404, "experimental connectors are disabled")
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.connections.experimentalConnectorsDisabled"))
 		return nil
 	}
 	if !ro.relayHumanRequest(w, r) {
@@ -23,11 +24,19 @@ func (ro *Router) connectionService(w http.ResponseWriter, r *http.Request) *con
 	w.Header().Set("Cache-Control", "no-store")
 	return ro.cfg.Connections
 }
+
+// credentialMismatchMessage says which service a credential belongs to and
+// where it would go instead, for the person deciding whether to send it.
+func credentialMismatchMessage(loc messages.Locale, mismatch *connectors.CredentialOriginError) string {
+	return messages.Text(loc, "server.api.connections.credentialMismatch",
+		"credential", mismatch.Label, "expected", mismatch.Expected, "destination", mismatch.Origin)
+}
+
 func connectionError(w http.ResponseWriter, err error) {
 	status := connectors.ErrorStatus(err)
 	message := err.Error()
 	if errors.Is(err, store.ErrNotFound) {
-		message = "connection or artifact not found"
+		message = messages.Text(messages.EnglishUS, "server.api.connections.connectionOrArtifactNotFound")
 	}
 	// A destination mismatch is answerable rather than fatal: the response
 	// names the service the credential belongs to so the app can say what the
@@ -36,7 +45,7 @@ func connectionError(w http.ResponseWriter, err error) {
 	var mismatch *connectors.CredentialOriginError
 	if errors.As(err, &mismatch) {
 		writeJSON(w, status, map[string]string{
-			"error":           message,
+			"error":           credentialMismatchMessage(messages.EnglishUS, mismatch),
 			"code":            "credential_origin_mismatch",
 			"credential":      mismatch.Label,
 			"expected_origin": mismatch.Expected,
@@ -62,13 +71,13 @@ func managedErrorCode(err error) string {
 func vendorErrorMessage(code string) string {
 	switch code {
 	case "needs_reconnect":
-		return "This account needs to be connected again in Connections."
+		return messages.Text(messages.EnglishUS, "server.api.connections.needsReconnect")
 	case "rate_limited":
-		return "The managed provider is rate limited. Try again later."
+		return messages.Text(messages.EnglishUS, "server.api.connections.providerRateLimited")
 	case "refused":
-		return "The managed provider refused this request. Review the connection permissions."
+		return messages.Text(messages.EnglishUS, "server.api.connections.providerRefused")
 	default:
-		return "The managed provider is unavailable. Try again later."
+		return messages.Text(messages.EnglishUS, "server.api.connections.providerUnavailable")
 	}
 }
 
@@ -85,7 +94,7 @@ func (ro *Router) listConnections(w http.ResponseWriter, r *http.Request) {
 	}
 	limits, err := ro.resolveAllowance(r.Context(), owner)
 	if err != nil {
-		writeError(w, 503, "connection allowance could not be resolved")
+		writeError(w, 503, messages.Text(requestLocale(r), "server.api.status.connectionAllowanceUnresolved"))
 		return
 	}
 	writeJSON(w, 200, map[string]any{"connections": list, "providers": s.Providers(), "vendor_providers": s.VendorProviders(), "limits": limits.Connections})
@@ -105,7 +114,7 @@ func (ro *Router) createConnection(w http.ResponseWriter, r *http.Request) {
 	owner := ownerIDFromCtx(r.Context())
 	limits, err := ro.resolveAllowance(r.Context(), owner)
 	if err != nil {
-		writeError(w, 503, "connection allowance could not be resolved")
+		writeError(w, 503, messages.Text(requestLocale(r), "server.api.status.connectionAllowanceUnresolved"))
 		return
 	}
 	if !ro.validConnectionSetup(w, r, owner, in.ArtifactID) {
@@ -198,7 +207,7 @@ func (ro *Router) connectionArtifact(w http.ResponseWriter, r *http.Request) (*c
 		return nil, nil
 	}
 	if a == nil {
-		writeError(w, 404, "artifact not found")
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		return nil, nil
 	}
 	return s, a
@@ -299,7 +308,7 @@ func (ro *Router) beginConnectionOAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
-		writeError(w, 500, "could not begin OAuth connection")
+		writeError(w, 500, messages.Text(requestLocale(r), "server.api.connections.couldNotBeginOAuthConnection"))
 		return
 	}
 	flow := base64.RawURLEncoding.EncodeToString(raw[:])
@@ -320,7 +329,7 @@ func (ro *Router) beginConnectionOAuth(w http.ResponseWriter, r *http.Request) {
 // a login-enabled instance additionally requires the original live session.
 func (ro *Router) connectionOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	if ro.cfg.Connections == nil {
-		writeError(w, 404, "experimental connectors are disabled")
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.connections.experimentalConnectorsDisabled"))
 		return
 	}
 	owner := defaultOwnerID
@@ -328,19 +337,19 @@ func (ro *Router) connectionOAuthCallback(w http.ResponseWriter, r *http.Request
 		var ok bool
 		owner, ok = ro.sessionUser(r)
 		if !ok {
-			writeError(w, 401, "sign in again before completing this connection")
+			writeError(w, 401, messages.Text(requestLocale(r), "server.api.connections.signAgainBeforeCompletingConnection"))
 			return
 		}
 	}
 	cookie, err := r.Cookie(connectionFlowCookie)
 	if err != nil || cookie.Value == "" {
-		writeError(w, 400, "OAuth connection did not match this browser")
+		writeError(w, 400, messages.Text(requestLocale(r), "server.api.connections.oauthConnectionDidNotMatchBrowser"))
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: connectionFlowCookie, Value: "", Path: "/api/connections/oauth/github", MaxAge: -1, HttpOnly: true, Secure: ro.cookieSecure(), SameSite: http.SameSiteLaxMode})
 	limits, err := ro.resolveAllowance(r.Context(), owner)
 	if err != nil {
-		writeError(w, 503, "connection allowance could not be resolved")
+		writeError(w, 503, messages.Text(requestLocale(r), "server.api.status.connectionAllowanceUnresolved"))
 		return
 	}
 	c, setup, err := ro.cfg.Connections.CompleteOAuthFor(r.Context(), owner, ro.connectionOAuthBinding(r, cookie.Value), r.URL.Query().Get("state"), r.URL.Query().Get("code"), limits.Connections)
@@ -378,12 +387,12 @@ func (ro *Router) beginConnectionVendor(w http.ResponseWriter, r *http.Request) 
 	}
 	limits, err := ro.resolveAllowance(r.Context(), ownerIDFromCtx(r.Context()))
 	if err != nil {
-		writeError(w, 503, "connection allowance could not be resolved")
+		writeError(w, 503, messages.Text(requestLocale(r), "server.api.status.connectionAllowanceUnresolved"))
 		return
 	}
 	var random [32]byte
 	if _, err := rand.Read(random[:]); err != nil {
-		writeError(w, 500, "could not begin managed connection")
+		writeError(w, 500, messages.Text(requestLocale(r), "server.api.connections.couldNotBeginManagedConnection"))
 		return
 	}
 	flow := base64.RawURLEncoding.EncodeToString(random[:])
@@ -411,12 +420,12 @@ func (ro *Router) completeConnectionVendor(w http.ResponseWriter, r *http.Reques
 	}
 	cookie, err := r.Cookie(connectionVendorFlowCookie)
 	if err != nil || cookie.Value == "" {
-		writeError(w, 400, "managed OAuth session did not match this browser")
+		writeError(w, 400, messages.Text(requestLocale(r), "server.api.connections.managedOAuthSessionDidNotMatch"))
 		return
 	}
 	allowance, err := ro.resolveAllowance(r.Context(), ownerIDFromCtx(r.Context()))
 	if err != nil {
-		writeError(w, 503, "connection allowance could not be resolved")
+		writeError(w, 503, messages.Text(requestLocale(r), "server.api.status.connectionAllowanceUnresolved"))
 		return
 	}
 	c, ready, setup, err := s.CompleteVendorFor(r.Context(), ownerIDFromCtx(r.Context()), ro.connectionOAuthBinding(r, cookie.Value), in.SessionID, in.Name, allowance.Connections)

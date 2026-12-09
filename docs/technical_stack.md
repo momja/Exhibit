@@ -467,6 +467,14 @@ whose entire build step is copying files. The cost is that elements are created
 on demand rather than parsed from the template, so an id the template spells
 differently is the Go template tests' half to catch.
 
+**Product copy comes from message catalogs (mct-r71q).** Templates, handlers,
+embedded scripts, the CLI and page scripts read English (US) from
+`internal/messages` and `web/gallery/messages-en.js`, one whole message per
+sentence with named placeholders, CLDR plural entries, and locale-aware
+numbers, sizes, dates and lists (`golang.org/x/text` on the server, `Intl` in
+the browser). Every page renders its locale into `<html lang>`. Rules and the
+tests that enforce them: `messages.md`.
+
 **Partial re-render: htmx 4 (av-6m3e, av-3cdp).** This is how a page changes after
 load. When a change alters what a region shows, the page re-fetches that region
 as one server-rendered fragment and swaps it in rather than reloading (a reload drops live iframes, editor buffers, and SSE streams)

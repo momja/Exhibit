@@ -1,3 +1,5 @@
+import { msg } from './messages.js';
+
 // Message actions share one delegated listener on the document, so a message
 // counts wherever it is: streamed into Modify's conversation, swapped into
 // History by htmx, or seeded into the live transcript when a conversation is
@@ -5,7 +7,7 @@
 // agentMessage to extend.
 const actions = {
   copy: {
-    failureMessage: 'Could not copy. Select the text and copy manually.',
+    failureMessage: () => msg('messageActions.copy.failed'),
     async run({ content }) {
       const text = content.querySelector('[data-message-source]')?.dataset.messageSource ?? content.textContent;
       if (navigator.clipboard?.writeText) {
@@ -32,7 +34,7 @@ const actions = {
           ranges.forEach(range => selection.addRange(range));
         }
       }
-      return 'Copied';
+      return msg('messageActions.copy.done');
     }
   }
 };
@@ -55,7 +57,7 @@ document.addEventListener('click', async event => {
     status.textContent = await action.run({ content, message, button });
     statusTimers.set(status, setTimeout(() => { status.textContent = ''; }, 2500));
   } catch {
-    status.textContent = action.failureMessage;
+    status.textContent = action.failureMessage();
     status.setAttribute('data-error', '');
   } finally {
     button.disabled = false;

@@ -9,10 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/store"
 )
 
 // TestManifestServesValidJSON exercises av-fdcx's AC1: GET /manifest.json
@@ -90,7 +92,7 @@ func pwaHeadConfiguredPages(t *testing.T) map[string]string {
 	require.Equal(t, http.StatusOK, w.Code)
 	pages["connections"] = w.Body.String()
 
-	clerk, err := renderPage("clerkLogin", struct {
+	clerk, err := renderPage(messages.EnglishUS, "clerkLogin", struct {
 		Header  appHeaderView
 		Favicon template.URL
 		Clerk   *clerkView
@@ -100,7 +102,7 @@ func pwaHeadConfiguredPages(t *testing.T) map[string]string {
 	}{paintedAuthHeader("Sign in"), template.URL(exhibitLogoDataURI), nil, "login", "/", false})
 	require.NoError(t, err)
 	pages["clerk sign in"] = clerk
-	consent, err := renderPage("oauthConsent", oauthConsentData{Header: authPageHeader("Connect an agent")})
+	consent, err := renderPage(messages.EnglishUS, "oauthConsent", oauthConsentData{Header: authPageHeader("Connect an agent")})
 	require.NoError(t, err)
 	pages["oauth consent"] = consent
 	return pages
@@ -150,7 +152,7 @@ func TestPaperAndDuskFollowGroundTokens(t *testing.T) {
 	assert.Equal(t, paper, exhibitManifest.BackgroundColor)
 
 	var out strings.Builder
-	require.NoError(t, pageTemplates.ExecuteTemplate(&out, "pwaHead", nil))
+	require.NoError(t, pageTemplatesFor(messages.EnglishUS).ExecuteTemplate(&out, "pwaHead", nil))
 	assert.Contains(t, out.String(), `<meta name="theme-color" media="(prefers-color-scheme: light)" content="`+paper+`">`)
 	assert.Contains(t, out.String(), `<meta name="theme-color" media="(prefers-color-scheme: dark)" content="`+dusk+`">`)
 

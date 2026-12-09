@@ -5,13 +5,14 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
 var starredGallery = galleryDefinition{
-	ID: "starred-gallery", Title: "Starred", PagePath: "/", FragmentPath: "/partials/gallery-grid",
+	ID: "starred-gallery", Title: messages.Text(messages.EnglishUS, "server.api.starredgallery.title"), PagePath: "/", FragmentPath: "/partials/gallery-grid",
 	NoFilters: true, HideSearch: true, Select: selectStarred,
-	Empty: galleryEmptyState{Icon: "ph-star", Message: "No starred artifacts yet", Hint: "Choose Star in an artifact’s action menu to keep it here.", ActionURL: "/search", ActionLabel: "Browse your artifacts"},
+	Empty: galleryEmptyState{Icon: "ph-star", Message: messages.Text(messages.EnglishUS, "server.api.starredgallery.empty"), Hint: messages.Text(messages.EnglishUS, "server.api.starredgallery.emptyHint"), ActionURL: "/search", ActionLabel: messages.Text(messages.EnglishUS, "server.api.starredgallery.browse")},
 }
 
 func selectStarred(ro *Router, r *http.Request, offset, limit int, _ string) ([]galleryCard, url.Values, error) {
@@ -40,7 +41,7 @@ func (ro *Router) starArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Starred == nil {
-		http.Error(w, "starred must be a boolean", http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.starredgallery.starredBoolean"), http.StatusBadRequest)
 		return
 	}
 	ro.writePreference(w, r, func(viewer store.ViewerID, id string) error {

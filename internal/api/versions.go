@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -75,7 +75,7 @@ func (ro *Router) listVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		http.Error(w, "not found", http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	versions, err := ro.cfg.Store.ListVersions(r.Context(), ownerID, id)
@@ -97,7 +97,7 @@ func (ro *Router) restoreVersion(w http.ResponseWriter, r *http.Request) {
 	id := urlParamID(r, "artifactID")
 	seq, err := strconv.Atoi(chi.URLParam(r, "seq"))
 	if err != nil || seq < 1 {
-		writeError(w, http.StatusBadRequest, "invalid version number")
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.versions.invalidVersionNumber"))
 		return
 	}
 	ownerID := ownerIDFromCtx(r.Context())
@@ -108,7 +108,7 @@ func (ro *Router) restoreVersion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if target == nil {
-		http.Error(w, "not found", http.StatusNotFound)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	// The search shadow of the body being restored. The blob store is not
@@ -117,7 +117,7 @@ func (ro *Router) restoreVersion(w http.ResponseWriter, r *http.Request) {
 	body, err := ro.readVersionBody(r.Context(), ownerID, id, target)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			writeError(w, http.StatusConflict, "that version's source or assets are no longer stored")
+			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.versions.versionSSourceAssetsNoLonger"))
 		} else {
 			serverError(w, r, "read restore version content", err)
 		}
@@ -126,12 +126,12 @@ func (ro *Router) restoreVersion(w http.ResponseWriter, r *http.Request) {
 
 	v, err := ro.cfg.Store.RestoreVersion(r.Context(), ownerID, id, seq, store.Provenance{
 		Origin:  store.VersionRestore,
-		Message: fmt.Sprintf("Restored v%d", seq),
+		Message: messages.Text(requestLocale(r), "server.api.versions.restoredVersion", "version", seq),
 	}, store.ExtractSearchText(body))
 	switch {
 	case errors.Is(err, store.ErrAlreadyCurrent):
 		writeJSON(w, http.StatusConflict, map[string]string{
-			"error": "that version is already the current one", "code": "already_current",
+			"error": messages.Text(requestLocale(r), "server.api.versions.alreadyCurrent"), "code": "already_current",
 		})
 		return
 	case err != nil:

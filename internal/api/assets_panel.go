@@ -28,7 +28,7 @@ func (ro *Router) assetPanelPartial(w http.ResponseWriter, r *http.Request) {
 		fragmentServerError(w, r, "asset panel list", err)
 		return
 	}
-	fragment, err := renderPage("assetPanelRows", assetPanelView{Loaded: true, ArtifactID: id, assetListResponse: toAssetViews(assets)})
+	fragment, err := renderPage(requestLocale(r), "assetPanelRows", assetPanelView{Loaded: true, ArtifactID: id, assetListResponse: toAssetViews(assets)})
 	if err != nil {
 		fragmentServerError(w, r, "asset panel render", err)
 		return

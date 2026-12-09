@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/snapshot"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -174,12 +175,12 @@ func readAssetsImport(body []byte, artifactID string) ([]snapshot.RuntimeAsset, 
 	// whole exported archive, including both collectors, without splitting it.
 	maxAssets := 2 * limits.MaxAssets
 	if len(archive.File) > maxAssets+1 {
-		return nil, fmt.Errorf("asset archive has too many entries (maximum %d assets)", maxAssets)
+		return nil, errors.New(messages.Text(messages.EnglishUS, "server.api.import.assetArchiveHasTooManyEntries", "count", maxAssets))
 	}
 	files := make(map[string]*zip.File, len(archive.File))
 	for _, file := range archive.File {
 		if !fs.ValidPath(file.Name) || strings.Contains(file.Name, `\`) || !file.Mode().IsRegular() || files[file.Name] != nil {
-			return nil, fmt.Errorf("invalid or duplicate archive path: %q", file.Name)
+			return nil, errors.New(messages.Text(messages.EnglishUS, "server.api.import.invalidDuplicateArchivePath", "path", file.Name))
 		}
 		files[file.Name] = file
 	}
@@ -221,7 +222,7 @@ func readAssetsImport(body []byte, artifactID string) ([]snapshot.RuntimeAsset, 
 			return nil, err
 		}
 		if int64(len(payload)) != asset.SizeBytes {
-			return nil, fmt.Errorf("asset size does not match manifest: %s", asset.Path)
+			return nil, errors.New(messages.Text(messages.EnglishUS, "server.api.import.assetSizeDoesMatchManifest", "path", asset.Path))
 		}
 		remaining -= int64(len(payload))
 		digest := sha256.Sum256(payload)
@@ -242,7 +243,7 @@ func readAssetsImport(body []byte, artifactID string) ([]snapshot.RuntimeAsset, 
 
 func readImportEntry(file *zip.File, limit int64) ([]byte, error) {
 	if file.UncompressedSize64 > uint64(limit) {
-		return nil, fmt.Errorf("expanded asset archive exceeds its size limit at %s", file.Name)
+		return nil, errors.New(messages.Text(messages.EnglishUS, "server.api.import.expandedAssetArchiveExceedsSizeLimit", "path", file.Name))
 	}
 	reader, err := file.Open()
 	if err != nil {
@@ -259,7 +260,7 @@ func readImportEntry(file *zip.File, limit int64) ([]byte, error) {
 	// archive/zip skips its CRC comparison when the stored checksum is zero.
 	// Zero is a valid checksum too, so imports compare it unconditionally.
 	if crc32.ChecksumIEEE(body) != file.CRC32 {
-		return nil, fmt.Errorf("invalid archive entry %s: checksum mismatch", file.Name)
+		return nil, errors.New(messages.Text(messages.EnglishUS, "server.api.import.invalidArchiveEntryChecksumMismatch", "path", file.Name))
 	}
 	return body, nil
 }

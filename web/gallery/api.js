@@ -69,7 +69,7 @@
   // words. Degrading to read-only must not look like a network failure.
   function refused(message) {
     return new Response(
-      JSON.stringify({error: message || 'This Gallery is read-only — sign in to make changes.'}),
+      JSON.stringify({error: message || msg('gallery.readOnly')}),
       {status: 403, statusText: 'Forbidden', headers: {'Content-Type': 'application/json'}}
     );
   }
@@ -143,7 +143,7 @@
   window.apiStateFetch = function(path, opts) {
     var method = ((opts && opts.method) || 'GET').toUpperCase();
     if (isWrite(method) && !stateWritable()) {
-      return Promise.resolve(refused('This artifact cannot save data for you.'));
+      return Promise.resolve(refused(msg('gallery.state.readOnly')));
     }
     return send(path, opts);
   };

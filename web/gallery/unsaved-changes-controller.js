@@ -1,6 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { modalFor } from './modal.js';
 import { hasEditorChanges, saveEditorChanges, discardEditorChanges, waitForEditorSave, editorSaveStatus } from './editor-session.js';
+import { msg } from './messages.js';
 
 export default class UnsavedChangesController extends Controller {
   static targets = ['dialog', 'status', 'saveButton', 'saveMessage', 'saveMessageText'];
@@ -22,7 +23,7 @@ export default class UnsavedChangesController extends Controller {
     const dirty = hasEditorChanges();
     const { saving, issue } = editorSaveStatus();
     this.statusTarget.dataset.state = saving ? 'saving' : dirty ? (issue ? 'attention' : 'dirty') : 'saved';
-    this.statusTarget.textContent = saving ? 'Saving…' : dirty ? (issue ? 'Review' : 'Unsaved') : 'Saved';
+    this.statusTarget.textContent = saving ? msg('unsaved.saving') : dirty ? (issue ? msg('unsaved.review') : msg('unsaved.unsaved')) : msg('unsaved.saved');
     const button = this.saveButtonTarget;
     button.classList.toggle('btn-sec', !dirty);
     button.disabled = saving || !dirty;

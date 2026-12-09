@@ -6,11 +6,12 @@ import (
 	"sort"
 	"time"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
 var activityGallery = galleryDefinition{
-	ID: "activity-gallery", Title: "Activity", PagePath: "/activity", FragmentPath: "/partials/gallery-grid/activity",
+	ID: "activity-gallery", Title: messages.Text(messages.EnglishUS, "server.api.activity.title"), PagePath: "/activity", FragmentPath: "/partials/gallery-grid/activity",
 	NoFilters: true, HideSearch: true, Activity: true,
 }
 
@@ -48,7 +49,7 @@ func (ro *Router) loadActivity(r *http.Request, grid galleryGridData, offset int
 			if a == nil {
 				continue
 			}
-			grid.Activity.Running = append(grid.Activity.Running, activityItem{Title: a.Title, Description: session.Title, Label: "Agent running", Icon: "ph-robot", Version: a.VersionSeq, URL: artifactConversationURL(session.ArtifactID, session.ID, true), Conversation: true})
+			grid.Activity.Running = append(grid.Activity.Running, activityItem{Title: a.Title, Description: session.Title, Label: messages.Text(requestLocale(r), "server.api.activity.agentRunning"), Icon: "ph-robot", Version: a.VersionSeq, URL: artifactConversationURL(session.ArtifactID, session.ID, true), Conversation: true})
 		}
 	}
 	records, err := ro.cfg.Store.ListArtifactActivity(r.Context(), owner, galleryPageSize+1, offset)
@@ -60,12 +61,12 @@ func (ro *Router) loadActivity(r *http.Request, grid galleryGridData, offset int
 		grid.NextURL = grid.url(activityGallery.FragmentPath, offset+galleryPageSize)
 	}
 	for _, record := range records {
-		item := activityItem{Title: record.Title, Description: record.Message, Label: versionOriginLabels[record.Origin], Icon: "ph-pencil-simple", Version: record.Seq, URL: "/artifacts/" + record.ArtifactID + "/edit#versions-panel", When: record.CreatedAt.UTC().Format("Jan 2, 2006 · 15:04 UTC"), WhenISO: record.CreatedAt.UTC().Format(time.RFC3339)}
+		item := activityItem{Title: record.Title, Description: record.Message, Label: versionOriginLabel(requestLocale(r), record.Origin), Icon: "ph-pencil-simple", Version: record.Seq, URL: "/artifacts/" + record.ArtifactID + "/edit#versions-panel", When: messages.Date(requestLocale(r), record.CreatedAt.UTC(), messages.DateTimeUTC), WhenISO: record.CreatedAt.UTC().Format(time.RFC3339)}
 		if item.Description == "" {
-			item.Description = "Artifact version saved."
+			item.Description = messages.Text(requestLocale(r), "server.api.activity.versionSaved")
 		}
 		if record.Origin == store.VersionAgent {
-			item.Label, item.Icon = "Agent change", "ph-robot"
+			item.Label, item.Icon = messages.Text(requestLocale(r), "server.api.activity.agentChange"), "ph-robot"
 		}
 		if record.Origin == store.VersionInitial {
 			item.Icon = "ph-plus-circle"

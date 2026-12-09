@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 type contextKey string
@@ -99,7 +101,7 @@ func (ro *Router) authMiddleware(next http.Handler) http.Handler {
 		// A revoked or unknown persisted credential never degrades to anonymous
 		// access, even on an open or public instance.
 		if agentscope.IsPersistedToken(token) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.status.unauthorized"), http.StatusUnauthorized)
 			return
 		}
 
@@ -113,7 +115,7 @@ func (ro *Router) authMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.unauthorized"), http.StatusUnauthorized)
 	})
 }
 
@@ -243,8 +245,7 @@ func serveAgentGrant(w http.ResponseWriter, r *http.Request, g *agentscope.Grant
 			slog.String("path", r.URL.Path),
 			slog.String("scoped_artifact_id", scope.ArtifactID),
 		)
-		writeError(w, http.StatusForbidden,
-			"this agent credential cannot access that route")
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.middleware.agentCredentialCannotAccessRoute"))
 		return
 	}
 	// The grant knows whose credential this is, and every owner-scoped
@@ -458,7 +459,7 @@ func (ro *Router) sessionGate(next http.Handler) http.Handler {
 		token := bearerToken(r)
 		if !isPublicPath(r.URL.Path) && (agentscope.IsPersistedToken(token) || strings.HasPrefix(token, "exagent_")) {
 			if _, ok := ro.sessionUser(r); !ok {
-				writeError(w, http.StatusForbidden, "agent credentials cannot access pages")
+				writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.middleware.agentCredentialsCannotAccessPages"))
 				return
 			}
 		}
@@ -481,7 +482,7 @@ func (ro *Router) sessionGate(next http.Handler) http.Handler {
 			if r.Header.Get("HX-Request") != "" {
 				w.Header().Set("HX-Refresh", "true")
 			}
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.status.unauthorized"), http.StatusUnauthorized)
 			return
 		}
 		// A hosted session whose minute-long token lapsed while the page was

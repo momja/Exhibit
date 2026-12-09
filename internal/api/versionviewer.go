@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -66,7 +67,7 @@ func (ro *Router) versionViewerPartial(w http.ResponseWriter, r *http.Request) {
 	}
 	seq, err := strconv.Atoi(q.Get("seq"))
 	if err != nil || seq < 1 {
-		writeFragmentMessage(w, http.StatusNotFound, "That version was not found.")
+		writeFragmentMessage(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.versionviewer.notFound"))
 		return
 	}
 	v, err := ro.cfg.Store.GetVersion(r.Context(), ownerID, id, seq)
@@ -75,12 +76,12 @@ func (ro *Router) versionViewerPartial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if v == nil {
-		writeFragmentMessage(w, http.StatusNotFound, "That version was not found.")
+		writeFragmentMessage(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.versionviewer.notFound"))
 		return
 	}
 	if v.Current {
 		writeFragmentMessage(w, http.StatusConflict,
-			fmt.Sprintf("v%d is the current version — it is what the artifact shows now.", seq))
+			messages.Text(requestLocale(r), "server.api.versionviewer.current", "version", seq))
 		return
 	}
 
@@ -104,7 +105,7 @@ func (ro *Router) versionViewerPartial(w http.ResponseWriter, r *http.Request) {
 // partial carrying it. fragmentNotFound and fragmentServerError are this with a
 // fixed message each.
 func writeFragmentMessage(w http.ResponseWriter, status int, message string) {
-	fragment, err := renderPage("fragmentError", message)
+	fragment, err := renderPage(messages.EnglishUS, "fragmentError", message)
 	if err != nil {
 		http.Error(w, message, status)
 		return

@@ -37,6 +37,7 @@
  */
 import { apiFetch } from './api-module.js';
 import { modalFor } from './modal.js';
+import { msg } from './messages.js';
 
 
 // Every dismissal path and every answer runs through one install, so a page
@@ -77,7 +78,7 @@ export const networkPrompt = {
       while (pending && (pending.frame !== frame() || pending.artifactID !== artifactId())) pending = queue.shift() || null;
       if (!pending) { if (modal.open) close(); return; }
       document.getElementById('net-origin').textContent = pending.origin;
-      document.getElementById('net-directive').textContent = pending.directive ? 'Blocked by ' + pending.directive : '';
+      document.getElementById('net-directive').textContent = pending.directive ? msg('networkPrompt.blockedBy', { directive: pending.directive }) : '';
       const warnings = document.getElementById('net-warning-list');
       if (warnings) {
         warnings.dataset.artifact = pending.artifactID;
@@ -109,7 +110,7 @@ export const networkPrompt = {
       if (req !== pending || req.frame !== frame() || req.artifactID !== artifactId()) return false;
       document.getElementById('net-never').disabled = false;
       document.getElementById('net-allow').disabled = false;
-      if (!r || !r.ok) { report('✗ Failed to save the decision for ' + origin); return false; }
+      if (!r || !r.ok) { report(msg('networkPrompt.saveFailed', { origin: origin })); return false; }
       return true;
     }
 
@@ -163,7 +164,7 @@ export const networkPrompt = {
       // about origins the fresh load is about to raise on its own.
       queue.length = 0;
       close();
-      report('Applying…');
+      report(msg('networkPrompt.applying'));
       // The artifact's posture just changed, and the toolbar's capability
       // badge still describes the allowlist as it was at page load
       // (av-mf1x). Fire before the reload so the fragment re-fetch runs

@@ -6,9 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agent"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 func askMockQuestions(t *testing.T, h *piHarness) (session, artifact, requestID string, events <-chan agent.StreamEvent, unsubscribe func()) {
@@ -278,7 +280,7 @@ func TestAgentQuestionsArePrivateToSessionOwner(t *testing.T) {
 
 func TestAgentQuestionTemplateEscapesPromptsAndSupportsMultipleSelections(t *testing.T) {
 	request := agent.QuestionRequest{ID: "r", Pending: true, Questions: []agent.Question{{ID: "q", Question: `What about <img src=x onerror=alert(1)>?`, MultiSelect: true, Options: []agent.QuestionOption{{Label: `A "quote"`, Description: `<b>detail</b>`}}}}}
-	fragment, err := renderPage("agentInteraction", agentInteractionData{Interaction: agent.Interaction{ID: request.ID, Kind: agent.InteractionQuestions, State: agent.InteractionPending, Revision: 1, Blocking: true, Questions: &request}, SessionID: "s"})
+	fragment, err := renderPage(messages.EnglishUS, "agentInteraction", agentInteractionData{Interaction: agent.Interaction{ID: request.ID, Kind: agent.InteractionQuestions, State: agent.InteractionPending, Revision: 1, Blocking: true, Questions: &request}, SessionID: "s"})
 	require.NoError(t, err)
 	assert.Contains(t, fragment, `data-multi-select="true"`)
 	assert.Contains(t, fragment, "Send answers")

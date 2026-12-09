@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/sync/singleflight"
+
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/ogsnap"
 	"github.com/momja/Exhibit/internal/store"
-	"golang.org/x/sync/singleflight"
 )
 
 // Link previews for shares (av-rclm).
@@ -42,15 +44,15 @@ type Snapshotter interface {
 	Snapshot(ctx context.Context, pageURL string) ([]byte, error)
 }
 
-const (
+var (
 	// previewDescription is the same for every artifact on purpose. The title
 	// is the one piece of artifact text a preview carries: the owner named the
 	// thing they shared, and nothing else in the artifact was written to be
 	// read aloud by a chat client.
-	previewDescription = "An interactive tool, shared from Exhibit."
+	previewDescription = messages.Text(messages.EnglishUS, "runtime.render.preview.description")
 	// genericDescription describes the product, for a link that resolves to
 	// nothing and must say nothing about why.
-	genericDescription = "A library for self-contained web tools."
+	genericDescription = messages.Text(messages.EnglishUS, "runtime.render.preview.genericDescription")
 )
 
 // previewTags is the <head> markup a live share link carries: the artifact's
@@ -59,7 +61,7 @@ const (
 func (rd *Renderer) previewTags(a *store.Artifact, shareID string) string {
 	title := strings.TrimSpace(a.Title)
 	if title == "" {
-		title = "Untitled artifact"
+		title = messages.Text(messages.EnglishUS, "runtime.render.preview.untitled")
 	}
 	shareURL := rd.cfg.RenderOrigin + "/s/" + shareID
 	return metaTags([][2]string{
@@ -72,7 +74,7 @@ func (rd *Renderer) previewTags(a *store.Artifact, shareID string) string {
 		{"og:image:type", "image/png"},
 		{"og:image:width", strconv.Itoa(ogsnap.ImageWidth)},
 		{"og:image:height", strconv.Itoa(ogsnap.ImageHeight)},
-		{"og:image:alt", "A preview of " + title},
+		{"og:image:alt", messages.Text(messages.EnglishUS, "runtime.render.preview.artifactAlt", "title", title)},
 		{"twitter:card", "summary_large_image"},
 	})
 }
@@ -92,7 +94,7 @@ func (rd *Renderer) genericTags() string {
 			[2]string{"og:image:type", "image/png"},
 			[2]string{"og:image:width", strconv.Itoa(ogsnap.ImageWidth)},
 			[2]string{"og:image:height", strconv.Itoa(ogsnap.ImageHeight)},
-			[2]string{"og:image:alt", "The Exhibit logo"},
+			[2]string{"og:image:alt", messages.Text(messages.EnglishUS, "runtime.render.preview.logoAlt")},
 			[2]string{"twitter:card", "summary_large_image"},
 		)
 	}
@@ -123,9 +125,9 @@ func (rd *Renderer) serveShareNotFound(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNotFound)
-	_, _ = w.Write([]byte("<!doctype html>\n<html><head><meta charset=\"utf-8\">\n<title>Exhibit</title>\n" +
+	_, _ = w.Write([]byte("<!doctype html>\n<html lang=\"" + string(messages.EnglishUS) + "\"><head><meta charset=\"utf-8\">\n<title>Exhibit</title>\n" +
 		rd.genericTags() +
-		"</head><body><p>This link is unavailable. Ask the sender for a new link.</p></body></html>\n"))
+		"</head><body><p>" + html.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.shareUnavailable")) + "</p></body></html>\n"))
 }
 
 // ServeSharePreviewImage serves the PNG a live share link's og:image names:
@@ -147,7 +149,7 @@ func (rd *Renderer) ServeSharePreviewImage(w http.ResponseWriter, r *http.Reques
 		png = rd.cfg.PreviewImagePNG
 	}
 	if len(png) == 0 {
-		http.Error(w, "not found", http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
@@ -160,7 +162,7 @@ func (rd *Renderer) ServeSharePreviewImage(w http.ResponseWriter, r *http.Reques
 // same for every visitor and every link, so cacheable like the favicon.
 func (rd *Renderer) ServePreviewImage(w http.ResponseWriter, r *http.Request) {
 	if len(rd.cfg.PreviewImagePNG) == 0 {
-		http.Error(w, "not found", http.StatusNotFound)
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")

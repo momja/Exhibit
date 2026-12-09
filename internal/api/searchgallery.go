@@ -5,13 +5,14 @@ import (
 	"net/url"
 	"slices"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
 var searchGallery = galleryDefinition{
-	ID: "search-gallery", Title: "Search", PagePath: "/search", FragmentPath: "/partials/gallery-grid/search",
+	ID: "search-gallery", Title: messages.Text(messages.EnglishUS, "server.api.searchgallery.title"), PagePath: "/search", FragmentPath: "/partials/gallery-grid/search",
 	Select: selectSearchResults, SearchPage: true,
-	Empty: galleryEmptyState{Welcome: true, Message: "Welcome to Exhibit", Hint: "Build with an agent, paste HTML, or start from a URL.", ActionURL: "/new", ActionLabel: "Create your first artifact"},
+	Empty: galleryEmptyState{Welcome: true, Message: messages.Text(messages.EnglishUS, "server.api.searchgallery.welcome"), Hint: messages.Text(messages.EnglishUS, "server.api.searchgallery.welcomeHint"), ActionURL: "/new", ActionLabel: messages.Text(messages.EnglishUS, "server.api.searchgallery.createFirstArtifact")},
 }
 
 func selectSearchResults(ro *Router, r *http.Request, offset, limit int, query string) ([]galleryCard, url.Values, error) {
