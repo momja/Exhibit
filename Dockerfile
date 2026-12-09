@@ -45,6 +45,11 @@ COPY --from=assets /app/internal/api/assets/ ./internal/api/assets/
 # starts with plain exhibit-mcp; the core server carries no MCP transport.
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/server ./cmd/server
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/exhibit-mcp ./cmd/exhibit-mcp
+# Portable action runner, for one-off invocations against a deployed image.
+# The runner itself is a pure-Go library (QuickJS-NG compiled to WASI, run by
+# wazero, embedded in the binary); this binary is its shell-accessible face.
+# See docs/action-worker.md.
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/exhibit-actionworker ./cmd/actionworker
 
 # --- Native Pi download stage ---
 # Pi Bolt 1.3.1 contains Pi 1.6.0. Pin the version AND release-archive hashes;
@@ -97,6 +102,9 @@ RUN ln -s /opt/pi-bolt/pi /usr/local/bin/pi \
 
 COPY --from=builder /bin/server /server
 COPY --from=builder /bin/exhibit-mcp /exhibit-mcp
+# One-shot dev/ops tool for portable artifact actions: no Chromium, no Node, no
+# extra shared libraries. The server runs the same runner in-process.
+COPY --from=builder /bin/exhibit-actionworker /exhibit-actionworker
 
 # Data volume for SQLite and blob storage
 VOLUME ["/data"]
