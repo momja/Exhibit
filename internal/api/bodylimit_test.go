@@ -76,6 +76,11 @@ var writeRoutes = []struct {
 	{"POST", "/api/artifacts/{artifactID}/opened", false},
 	{"POST", "/api/artifacts/{artifactID}/versions/{seq}/restore", false},
 	{"POST", "/api/artifacts/{artifactID}/state/import", true},
+	// The notification stream's ticket: a mint, no request body.
+	{"POST", "/api/artifacts/{artifactID}/state/events/ticket", false},
+	{"POST", "/api/artifacts/{artifactID}/portable-state/commit", true},
+	// An action call carries the action's arguments, so the body is read.
+	{"POST", "/api/artifacts/{artifactID}/actions", true},
 	{"POST", "/api/artifacts/{artifactID}/assets/import", true},
 	{"PUT", "/api/artifacts/{artifactID}/state", true},
 	{"DELETE", "/api/artifacts/{artifactID}/state", false},

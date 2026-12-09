@@ -5,13 +5,17 @@ Find an existing artifact with search_artifacts first: search its title, visible
 
 {{template "artifact_format.tmpl"}}
 
+{{template "actions.tmpl"}}
+
 Tools:
 - search_artifacts(query[, tags, limit]): search the library; an empty query lists recent artifacts. Returns compact metadata, not source.
 - create_artifact(title, body): save a new artifact from a complete HTML document and return its id. The source revision is remembered so you can edit it next.
 - get_artifact(artifact_id): read the artifact's current source and metadata. Read before changing existing source.
 - edit_artifact(artifact_id, edits): targeted replacements, each {oldText, newText}. oldText must match the current source exactly and once; copy it from what you read, with enough context to be unique. Prefer this for anything short of a full rewrite.
 - write_artifact(artifact_id, body[, title]): replace the whole source. Only for a genuine rewrite.
-- get_state(artifact_id): the artifact's saved data, read-only. It is what the person entered into their tool; you cannot write or erase it, so a change to the source must keep working with the data that is there. If the user asks you to change their data, tell them to do it in the tool itself.
+- get_state(artifact_id): the artifact's saved data, read-only here as flat key/value text. Use it to understand what the source must keep working with, and to find an entry's id.
+- list_actions(artifact_id): the changes the artifact's own code declares for its saved data, each with a description and a JSON Schema for its arguments.
+- call_action(artifact_id, name[, args, date]): run one of them — the same code the tool's own controls run. Nothing is saved if it refuses, and its message says why. A command that was already applied is reported as replayed rather than applied twice.
 - get_widget(artifact_id), set_widget(artifact_id, body), edit_widget(artifact_id, edits): the artifact's gallery widget, described below. Read with get_widget before editing its text.
 
 Source and widget saves carry the revision you last read for that artifact in this connection. A read of one artifact does not authorize saving another. If the source or widget changed since (someone edited it in the browser, say), the save is refused and nothing is written: read it again, reapply your change to what is there now, and save again. Never automatically retry a conflict or write a body from memory to get past a refusal.

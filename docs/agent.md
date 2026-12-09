@@ -27,7 +27,8 @@ browser chat UI ──POST prompt──► Go service ──JSONL stdin──►
 The single write path is preserved: the agent's only tools are
 `create_artifact` / `write_artifact` / `edit_artifact` / `get_artifact` for the document,
 `get_state` / `set_state` / `delete_state` for the artifact's stored state
-(av-lvi1), and `set_widget` / `edit_widget` / `get_widget` for the artifact's gallery tile
+(av-lvi1), `list_actions` / `call_action` for the changes the artifact's own code
+declares to that state (mct-ioe4), and `set_widget` / `edit_widget` / `get_widget` for the artifact's gallery tile
 (av-fafu), plus `get_selection` for the elements the user picked in the preview and
 `ask_user` for questions in the chat —
 all registered by a Pi extension (`internal/agent/ext/exhibit.ts`,
@@ -95,7 +96,9 @@ one you mean before changing anything (Exh-q6xo).
 | `get_artifact(artifact_id)` | Read source, title, allowlist and asset metadata; remember source and widget revisions |
 | `edit_artifact(artifact_id, edits)` | Targeted `{oldText, newText}` replacements; each old text must match exactly once, and edits must not touch or overlap |
 | `write_artifact(artifact_id, body[, title])` | Replace the complete source, optionally retitling it; for full rewrites |
-| `get_state(artifact_id)` | Read stored key/value strings verbatim; saved data is read-only |
+| `get_state(artifact_id)` | Read stored key/value strings verbatim; no raw write exists on this surface |
+| `list_actions(artifact_id)` | The portable artifact's exposed action declarations, with input/result schemas |
+| `call_action(artifact_id, name[, args, date])` | Run one declaration's handler; commit its result at the revision read, or refuse with the artifact's own message |
 | `get_widget(artifact_id)` | Read the gallery tile and its revision, or learn that none exists |
 | `set_widget(artifact_id, body)` | Save a complete gallery tile after `get_widget` or `get_artifact` |
 | `edit_widget(artifact_id, edits)` | Targeted replacements in a tile whose text was read with `get_widget` |
@@ -159,7 +162,8 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
 
 - **No tool takes an artifact id.** `create_artifact(title, body)`,
   `write_artifact(body[, title])`, `edit_artifact(edits)`, `get_artifact()`, `get_state()`,
-  `set_state(key, value)`, `delete_state([key])`, `set_widget(body)`, `edit_widget(edits)`,
+  `list_actions()`, `call_action(name[, args, date])`, `set_state(key, value)`,
+  `delete_state([key])`, `set_widget(body)`, `edit_widget(edits)`,
   `get_widget()`, `get_selection()`, `ask_user(questions)`. A tool with no artifact id parameter cannot be talked into a
   different target, which matters because artifact bodies and titles are
   untrusted text that reaches the model's context. The extension resolves the
@@ -183,8 +187,9 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
   with a per-session credential (`internal/agentscope`) that resolves to
   (owner, artifact), not the service token. `authMiddleware` allows exactly
   `POST /api/artifacts` while unbound, plus `GET`/`PATCH` on the session's own
-  artifact and the `state` / `widget` sub-resources of that same artifact,
-  asset metadata reads, and `GET /api/agent/credential` to describe its scope.
+  artifact and the `state` / `widget` / `actions` sub-resources of that same
+  artifact, asset metadata reads, and `GET /api/agent/credential` to describe its
+  scope.
   Each sub-resource is named explicitly in the allowlist. Every other route —
   the BYO provider key, shares, deletes, tags, collections, transcripts, `widget/generate`,
   `origins` (approving the artifact's own network egress, av-kmwj), and every
@@ -408,6 +413,33 @@ it's asked to store. A `set_state`/`delete_state` call emits a synthetic
 the same htmx fragment swap `exhibit_artifact_saved` drives (below): state is
 inlined into the document at render time, so the pane would otherwise stay
 stale after an edit.
+
+A **portable** artifact (one with a manifest) takes no raw writes at all: the
+store refuses an unconditional `set_state`/`delete_state` inside the write's own
+transaction with `428 state_commit_required`, and the extension turns that into
+"this artifact saves its data through actions". Data changes there go through
+`list_actions` / `call_action` instead.
+
+## Artifact actions (mct-ioe4)
+
+A portable artifact declares the changes its saved data accepts; each handler
+runs in three places — the person's browser, a downloaded standalone file, and
+Exhibit's headless worker — and the identical function decides what a change
+means. `list_actions` reads the manifest through `GET
+/api/artifacts/:id/actions` (declarations only; nothing executes), and
+`call_action` posts to the same route, which runs the handler in
+`internal/actionworker` (QuickJS on WASI, no DOM, no network, no browser) and
+commits the complete next state document at the revision it read.
+
+The commit is the contract: expected revision, source pin, operation receipt and
+the write are one transaction, so a stale action conflicts rather than
+overwriting, a source edit refuses the command that was resolved from the old
+code, and a retried operation id returns the result the first attempt recorded.
+The extension and the MCP surface report the committed revision and the
+operation id, and both treat the artifact's refusal message as the answer — it
+is the sentence the person would have seen. Because the notification is published
+inside the request, an open detail page refetches and re-renders before the
+agent's turn settles.
 
 ## Widgets (av-fafu)
 

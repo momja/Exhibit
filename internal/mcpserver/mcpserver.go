@@ -188,6 +188,15 @@ func (t *tools) register(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{Name: "edit_widget", Title: "Edit widget",
 		Description: "Make targeted in-place edits to the artifact's gallery widget, like edit_artifact does for " +
 			"the source. Read it with get_widget first; if there is no widget yet, create it with set_widget."}, t.editWidget)
+	mcp.AddTool(s, &mcp.Tool{Name: "list_actions", Title: "List artifact actions",
+		Description: "List the actions the artifact declares for changing its saved data: what each does and the " +
+			"JSON Schema its arguments must match. Call this before changing the artifact's data.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, t.listActions)
+	mcp.AddTool(s, &mcp.Tool{Name: "call_action", Title: "Call artifact action",
+		Description: "Run one of the artifact's declared actions. It runs the same code the tool's own controls " +
+			"run, so the change is validated and saved exactly as if the person made it, and nothing is saved if " +
+			"the action refuses. Pass the action's name and arguments matching the input schema list_actions " +
+			"returned."}, t.callAction)
 }
 
 func text(s string) *mcp.CallToolResult {

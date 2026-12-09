@@ -297,6 +297,10 @@ func TestAgentScopeAllowsRejectsPathTricks(t *testing.T) {
 		{"PUT", "/api/artifacts/abc/widget"},
 		{"DELETE", "/api/artifacts/abc/widget"},
 		{"GET", "/api/artifacts/abc/assets"},
+		// The agent's data-changing surface (mct-ioe4): discovery, and a call
+		// that runs the artifact's own handler.
+		{"GET", "/api/artifacts/abc/actions"},
+		{"POST", "/api/artifacts/abc/actions"},
 	}
 	for _, c := range allowed {
 		assert.Truef(t, agentScopeAllows(scope, c.method, c.path), "%s %s", c.method, c.path)
@@ -307,6 +311,10 @@ func TestAgentScopeAllowsRejectsPathTricks(t *testing.T) {
 		{"GET", "/api/artifacts/abd/state"},
 		{"POST", "/api/artifacts/abc/state"},
 		{"POST", "/api/artifacts/abc/state/import"},
+		// A portable commit names arbitrary keys and values, so it is the raw
+		// state write the actions surface replaces: agents reach it never.
+		{"GET", "/api/artifacts/abc/portable-state"},
+		{"POST", "/api/artifacts/abc/portable-state/commit"},
 		{"POST", "/api/artifacts/abc/assets/import"},
 		{"DELETE", "/api/artifacts/abc/assets/xyz"},
 		{"GET", "/api/artifacts/abc/transcripts"},

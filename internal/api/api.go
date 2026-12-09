@@ -169,6 +169,11 @@ type Config struct {
 	MaxRequestBodyBytes int64
 	Relay               RelayConfig
 	Connections         *connectors.Service
+	// ActionRunner executes a portable artifact's action handlers for the agent
+	// action routes (actions.go). Nil — the default — builds the internal/actionproc
+	// worker pool on first use, which runs internal/actionworker outside this
+	// process.
+	ActionRunner ActionRunner
 	// Saved connection provenance and sharing controls outlive acquisition.
 	// Network authority always comes from the artifact's origin approvals.
 	ConnectionPolicy *connectors.Service
@@ -206,6 +211,10 @@ type Router struct {
 	// A reset and a frame state write must not interleave between policy
 	// validation and mutation. Deployment is one binary and one SQLite file.
 	connectionDataMu sync.Mutex
+	// actionRunner executes portable action handlers (actions.go); nil until
+	// the first invocation, because compiling the engine is not free.
+	actionRunnerOnce sync.Once
+	actionRunnerImpl ActionRunner
 }
 
 // compressibleTypes is the explicit set of response content types worth
@@ -673,6 +682,14 @@ func (ro *Router) setupRoutes() {
 				// other writer — including the legacy routes — advances it.
 				r.Get("/portable-state", ro.getPortableState)
 				r.Post("/portable-state/commit", ro.commitPortableState)
+				// Actions: what the artifact's own code accepts as a change to
+				// its data. Discovery reads the manifest and runs nothing; a
+				// call runs the declared handler in the browser-independent
+				// worker and commits its effect at the revision it read
+				// (actions.go). The name travels in the body, keeping this one
+				// agent sub-resource.
+				r.Get("/actions", ro.listArtifactActions)
+				r.Post("/actions", ro.callArtifactAction)
 				// Out-of-line assets (av-20fk). Written by ingest or an
 				// owner-only ZIP import. The delete is the owner's escape hatch for the one
 				// case no rule can decide — a payload whose feature they

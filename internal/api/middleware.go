@@ -256,8 +256,8 @@ func serveAgentGrant(w http.ResponseWriter, r *http.Request, g *agentscope.Grant
 
 // agentSubResources are the sub-paths of an artifact an agent session may
 // touch on its *own* artifact — one entry per tool the extension exposes
-// (state: av-lvi1, widget: av-fafu, assets: av-20fk), with the methods that
-// tool uses.
+// (state: av-lvi1, widget: av-fafu, assets: av-20fk, actions: mct-ioe4), with
+// the methods that tool uses.
 //
 // It is spelled as an allowlist so a new artifact sub-route is out of an
 // agent's reach until someone adds it here deliberately. Notably absent:
@@ -269,7 +269,9 @@ func serveAgentGrant(w http.ResponseWriter, r *http.Request, g *agentscope.Grant
 // on this instance), and `origins` (av-kmwj) — a session steered by text
 // Exhibit did not author must not be able to approve its own network egress,
 // which is the one decision the whole scan-approve-allowlist model reserves
-// for a person.
+// for a person. `portable-state` is absent for the same reason `actions`
+// exists: it accepts arbitrary keys and values, which is the raw state write
+// the artifact's own handlers are meant to own (mct-ioe4).
 //
 // `assets` is GET only, and the asymmetry is the point. The agent needs to
 // know which URLs the page fetches are already served from stored copies —
@@ -283,21 +285,33 @@ var agentSubResources = map[string][]string{
 	"state":  {http.MethodGet, http.MethodPut, http.MethodDelete},
 	"widget": {http.MethodGet, http.MethodPut, http.MethodDelete},
 	"assets": {http.MethodGet},
+	// Actions are the one way an agent may change a portable artifact's saved
+	// data: the artifact's own handler decides what the change means, and the
+	// API commits its result at the revision it read (actions.go). The
+	// portable-state routes are deliberately absent — a grant that could name
+	// keys and values directly would be the raw write these actions replace.
+	"actions": {http.MethodGet, http.MethodPost},
 	// Metadata and a pending UI request only. Actual credential acquisition,
 	// recipes, grants and dismissal remain outside an agent's authority.
 	"agent-connections":   {http.MethodGet, http.MethodPost},
 	"agent-api-proposals": {http.MethodPost},
 }
 
-// libraryAgentSubResources narrow agentSubResources for an owner-issued
-// library grant (Exh-17a5): an external agent reads an artifact's saved data
-// but never writes or erases it. Saved data is what the person entered into
-// their tools; it is not versioned, so an agent's write could not be undone
-// the way a source or widget change can. Pi sessions keep their state tools.
+// libraryAgentSubResources narrows agentSubResources for an owner-issued
+// library grant (Exh-17a5). An external agent reads an artifact's saved data
+// but never writes or erases a key by hand: a raw write is not versioned, so it
+// could not be undone the way a source or widget change can. It may change data
+// through the artifact's own actions (mct-ioe4), where the tool's handler
+// validates the change, and the commit is revision-checked. Pi sessions keep
+// their state tools.
 var libraryAgentSubResources = map[string][]string{
 	"state":  {http.MethodGet},
 	"widget": agentSubResources["widget"],
 	"assets": agentSubResources["assets"],
+	// A library grant changes saved data through the artifact's own actions,
+	// exactly as a Pi session does; the store and the API do not care which
+	// harness called the handler.
+	"actions": agentSubResources["actions"],
 }
 
 // urlParamID returns the decoded path parameter named key, so store lookups

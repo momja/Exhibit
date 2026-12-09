@@ -836,3 +836,188 @@ for (const resource of ['artifact', 'widget']) {
     });
   });
 }
+
+// Artifact actions (mct-ioe4): the model changes saved data through the
+// artifact's own handlers. Discovery reads declarations, a call runs one, and
+// the two refusals that are not about the arguments — a state move and a raw
+// write the artifact no longer accepts — point at the right next step.
+describe("artifact actions", () => {
+	const ACTIONS = {
+		state_key: "exhibit.run-tracker.v1",
+		source_revision: "source-1",
+		actions: [
+			{
+				name: "log_run",
+				title: "Log a run",
+				description: "Record one run. Miles are converted to kilometres.",
+				version: 3,
+				retry: "replay",
+				input: { type: "object", properties: { distance: { type: "number" } }, required: ["distance"] },
+			},
+		],
+	};
+
+	it("lists the declared actions with their argument schemas", async (t) => {
+		needExhibit(t);
+		const pi = makePi();
+		exhibitMod.default(pi);
+		const calls = [];
+		await withFetch(async (url, options) => {
+			calls.push({ url: String(url), method: options?.method });
+			return { ok: true, text: async () => JSON.stringify(ACTIONS) };
+		}, async () => {
+			const result = await pi.tools.get("list_actions").execute("list", {});
+			const text = result.content[0].text;
+			assert.match(text, /action: log_run/);
+			assert.match(text, /Miles are converted/);
+			assert.match(text, /"distance"/);
+			assert.deepEqual(result.details.actions, ["log_run"]);
+			assert.equal(result.details.exhibit, "actions_listed");
+		});
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0].method, "GET");
+		assert.match(calls[0].url, /\/api\/artifacts\/artifact-1\/actions$/);
+	});
+
+	it("says plainly when an artifact declares no actions", async (t) => {
+		needExhibit(t);
+		const pi = makePi();
+		exhibitMod.default(pi);
+		await withFetch(async () => ({ ok: true, text: async () => JSON.stringify({ actions: [] }) }), async () => {
+			const result = await pi.tools.get("list_actions").execute("list", {});
+			assert.match(result.content[0].text, /declares no actions/);
+			assert.deepEqual(result.details.actions, []);
+		});
+	});
+
+	it("calls an action with a minted operation id and reports the committed revision", async (t) => {
+		needExhibit(t);
+		const pi = makePi();
+		exhibitMod.default(pi);
+		const sent = [];
+		await withFetch(async (_url, options) => {
+			sent.push(JSON.parse(options.body));
+			return {
+				ok: true,
+				text: async () => JSON.stringify({
+					artifact_id: "artifact-1",
+					action: "log_run",
+					action_version: 3,
+					operation_id: JSON.parse(options.body).operation_id,
+					revision: "12",
+					replayed: false,
+					retired: false,
+					result: { run: { id: "op-1", km: 8.05 }, totalKm: 8.05 },
+				}),
+			};
+		}, async () => {
+			const result = await pi.tools.get("call_action").execute("call", {
+				name: "log_run",
+				args: { distance: 5, unit: "mi" },
+			});
+			const text = result.content[0].text;
+			assert.match(text, /Ran log_run/);
+			assert.match(text, /revision 12/);
+			assert.match(text, /8\.05/);
+			assert.equal(result.details.exhibit, "state_changed", "the chat's preview refresh sees a data change");
+			assert.equal(result.details.revision, "12");
+			assert.match(result.details.operationId, /^op-/);
+		});
+		assert.equal(sent.length, 1);
+		assert.equal(sent[0].name, "log_run");
+		assert.match(sent[0].operation_id, /^op-/);
+		assert.deepEqual(sent[0].args, { distance: 5, unit: "mi" });
+	});
+
+	it("reuses a supplied operation id so a retry is a replay", async (t) => {
+		needExhibit(t);
+		const pi = makePi();
+		exhibitMod.default(pi);
+		const sent = [];
+		await withFetch(async (_url, options) => {
+			sent.push(JSON.parse(options.body));
+			return {
+				ok: true,
+				text: async () => JSON.stringify({
+					revision: "12", replayed: true, retired: false,
+					operation_id: JSON.parse(options.body).operation_id,
+					result: { run: { id: "op-fixed" } },
+				}),
+			};
+		}, async () => {
+			const result = await pi.tools.get("call_action").execute("call", {
+				name: "log_run", args: { distance: 5 }, operation_id: "op-fixed",
+			});
+			assert.match(result.content[0].text, /already been applied/);
+			assert.match(result.content[0].text, /no-op/);
+		});
+		assert.equal(sent[0].operation_id, "op-fixed");
+	});
+
+	it("passes an action's own refusal through as the tool's error", async (t) => {
+		needExhibit(t);
+		const pi = makePi();
+		exhibitMod.default(pi);
+		await withFetch(async () => ({
+			ok: false,
+			status: 422,
+			text: async () => JSON.stringify({ code: "invalid_args", error: "Enter a distance greater than zero.", field: "distance" }),
+		}), async () => {
+			await assert.rejects(
+				pi.tools.get("call_action").execute("call", { name: "log_run", args: { distance: 0 } }),
+				/Enter a distance greater than zero.*Nothing was saved/,
+			);
+		});
+	});
+
+	it("tells a state conflict apart from a source edit", async (t) => {
+		needExhibit(t);
+		const pi = makePi();
+		exhibitMod.default(pi);
+		await withFetch(async () => ({
+			ok: false,
+			status: 409,
+			text: async () => JSON.stringify({ code: "state_conflict", error: "state changed", expected: "1", current: "2" }),
+		}), async () => {
+			await assert.rejects(
+				pi.tools.get("call_action").execute("call", { name: "log_run" }),
+				/saved data changed.*nothing was saved.*Call log_run again/,
+			);
+		});
+		await withFetch(async () => ({
+			ok: false,
+			status: 409,
+			text: async () => JSON.stringify({ code: "source_conflict", error: "source changed", resource: "source" }),
+		}), async () => {
+			await assert.rejects(
+				pi.tools.get("call_action").execute("call", { name: "log_run" }),
+				/code changed.*nothing was saved.*get_artifact/,
+			);
+		});
+	});
+
+	it("points a refused raw write at the artifact's actions", async (t) => {
+		needExhibit(t);
+		const pi = makePi();
+		exhibitMod.default(pi);
+		const refusal = async () => ({
+			ok: false,
+			status: 428,
+			text: async () => JSON.stringify({ code: "state_commit_required", error: "commit against the revision", resource: "state" }),
+		});
+		await withFetch(refusal, async () => {
+			await assert.rejects(
+				pi.tools.get("set_state").execute("write", { key: "runs", value: "[]" }),
+				/saves its data through actions.*list_actions and call_action/,
+			);
+			await assert.rejects(
+				pi.tools.get("delete_state").execute("delete", { key: "runs" }),
+				/saves its data through actions/,
+			);
+			await assert.rejects(
+				pi.tools.get("delete_state").execute("delete", {}),
+				/saves its data through actions/,
+			);
+		});
+	});
+});
