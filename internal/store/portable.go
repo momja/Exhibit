@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/momja/Exhibit/internal/portableactions"
 	"golang.org/x/net/html"
 )
 
@@ -174,18 +175,14 @@ type PortableCommitResult struct {
 // DetectPortableProtocol reports the portable action protocol level an artifact
 // source declares, PortableProtocolLegacy when it declares none.
 //
-// The rule is one attribute: a `<script>` element whose data-exhibit-protocol
-// value parses as an integer. The manifest script's payload is not read — the
-// runtime parses that, and detection has to answer exactly one question cheaply
-// and without a second parser to disagree with it. Detection is deliberately
-// tolerant of the rest of the document: the artifact may be malformed HTML, may
-// be mid-edit, and may carry the marker anywhere, and none of that changes what
-// its saved state may do.
-//
-// Levels are forward-compatible: a level above V2 counts as V2 (PortableActions
-// Enabled is a threshold, not a table), so a future protocol does not arrive
-// looking like a legacy artifact.
+// A valid portable manifest opts into revisioned persistence. Older explicit
+// protocol markers are recognized as well.
 func DetectPortableProtocol(source string) int {
+	if strings.Contains(source, portableactions.ManifestScriptID) {
+		if _, found, err := portableactions.Parse(source); found && err == nil {
+			return PortableProtocolV2
+		}
+	}
 	doc, err := html.Parse(strings.NewReader(source))
 	if err != nil {
 		// html.Parse is lenient and essentially never fails on string input; a

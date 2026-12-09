@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -32,6 +33,12 @@ func readPortable(t *testing.T, s *SQLiteStore, viewer int64, artifactID string)
 	state, err := s.ReadPortableState(context.Background(), ViewerID(viewer), artifactID)
 	require.NoError(t, err)
 	return state
+}
+
+func TestTrackerManifestEnablesRevisionedWrites(t *testing.T) {
+	source, err := os.ReadFile("../../dev/samples/run-tracker/artifact.html")
+	require.NoError(t, err)
+	require.Equal(t, PortableProtocolV2, DetectPortableProtocol(string(source)))
 }
 
 // TestDetectPortableProtocol fixes the marker: a <script> element carrying

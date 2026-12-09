@@ -21,25 +21,7 @@ and the parent page's jobs. `CommitPortableState` returns only after `COMMIT`.
 
 ## 2. Activating an artifact: v2 script detection
 
-An artifact is *portable* when its current source declares the v2 protocol. Detection
-is one rule:
-
-> A `<script>` element carrying a `data-exhibit-protocol` attribute whose value parses
-> as an integer greater than or equal to `2`.
-
-The declaring manifest looks like this and is the only thing the store reads:
-
-```html
-<script type="application/exhibit-actions+json" data-exhibit-protocol="2">
-{"protocol":2,"artifact":"run-tracker","actions":[…]}
-</script>
-```
-
-`data-exhibit-protocol` is the detection attribute because it is cheap, unambiguous and
-independent of the manifest payload (which the runtime parses separately). Detection
-ignores every other element, ignores our own preamble, and treats unparseable markup as
-legacy. Levels are forward-compatible: `3` activates exactly as `2` does. The store
-never parses the manifest body.
+Saving an artifact with a valid Exhibit portable manifest activates revision-controlled persistence. Explicit protocol markers on script elements are also recognized. The format implementation parses the manifest once per detection so the browser package and storage agree about the tracker's declaration.
 
 ```go
 const (
