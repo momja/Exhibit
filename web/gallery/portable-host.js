@@ -266,17 +266,7 @@ export function connectPortableHost(options) {
   // thing standing between the change and a page reload.
   function enqueue(message) {
     if (typeof message.operationId !== 'string' || message.operationId === '') return;
-    // A re-sent commit is the frame rebasing the operation this host reported as
-    // conflicted: it re-ran the handler against the snapshot and is offering
-    // the result at the new revision. Holding the queue for a conflict no longer
-    // describes this record, so it may go (format §5.2).
-    if (conflict && conflict.operationId === message.operationId) {
-      conflict = null;
-    }
-    // A commit for the operation a conflict is holding is the frame's answer to
-    // that conflict: it re-ran a `retry: replay` action against the snapshot the
-    // host just sent and is offering it at the new revision. The conflict has
-    // been answered, so it stops holding the queue.
+    // The frame rebased the held operation and can now resume its queue.
     if (conflict && conflict.operationId === message.operationId) {
       conflict = null;
       failure = null;
