@@ -142,6 +142,141 @@ test.describe('portable artifact on the hosted render', () => {
     }
   });
 
+  // A change entered before the host has answered used to be written to the
+  // legacy storage key, where the shared board never reads it. The person sees
+  // their run immediately; the command is held and committed once the snapshot
+  // gives it a revision, exactly once.
+  test('an action entered before the first snapshot is committed once the frame goes live', async ({ browser, api, artifacts }) => {
+    test.setTimeout(60_000);
+    const artifact = await artifacts.create(source, 'Portable early input');
+    const context = await browser.newContext();
+    await loginAs(context);
+    const page = await context.newPage();
+    try {
+      // Hold every snapshot read, not just the first: the page also refetches
+      // when the notification stream opens, and a single read getting through
+      // would give the frame a revision before the person acts.
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      await page.route(`**/api/artifacts/${artifact.id}/portable-state`, async (route) => {
+        if (route.request().method() === 'GET') await gate;
+        await route.continue();
+      });
+
+      await page.goto(`/artifacts/${artifact.id}`);
+      const frame = await openFrame(page);
+      await expect(frame.locator('#history #listH')).toBeVisible({ timeout: 15_000 });
+
+      // The frame is live enough to use and has no snapshot: no revision exists
+      // to commit against.
+      await logRun(frame, { km: '3.3', note: 'Entered before the snapshot' });
+      await expect(frame.locator('#history')).toContainText('Entered before the snapshot');
+
+      const committed = page.waitForResponse((response) =>
+        response.url().includes(`/api/artifacts/${artifact.id}/portable-state/commit`) &&
+        response.request().method() === 'POST');
+      release();
+
+      expect((await committed).status()).toBe(200);
+      await expect.poll(async () => parseRuns(await portableState(api, artifact.id)).length,
+        { timeout: 15_000 }).toBe(1);
+      const state = await portableState(api, artifact.id);
+      expect(parseRuns(state).map((row) => row.note)).toEqual(['Entered before the snapshot']);
+      await expect(page.locator('#portable-sync-banner')).toBeHidden({ timeout: 15_000 });
+    } finally {
+      await context.close();
+    }
+  });
+
+  // Two commands in one turn of the world: the second is computed on top of the
+  // first and must wait for its answer, then commit against the revision that
+  // answer produced rather than the one the first was built on.
+  test('two actions queued before the first is acknowledged commit in order, once each', async ({ browser, api, artifacts }) => {
+    test.setTimeout(60_000);
+    const artifact = await artifacts.create(source, 'Portable queued pair');
+    const context = await browser.newContext();
+    await loginAs(context);
+    const page = await context.newPage();
+    try {
+      let clickedSecond;
+      const secondClicked = new Promise((resolve) => { clickedSecond = resolve; });
+      const bodies: Array<{ expected_revision: string; operation_id: string }> = [];
+
+      await page.route(`**/api/artifacts/${artifact.id}/portable-state/commit`, async (route) => {
+        const body = route.request().postDataJSON() as { expected_revision: string; operation_id: string };
+        bodies.push(body);
+        if (bodies.length === 1) {
+          // The server commits the first command; the page is told only after
+          // the second click, which is what a slow answer looks like.
+          const response = await route.fetch();
+          await secondClicked;
+          await route.fulfill({ response });
+          return;
+        }
+        await route.continue();
+      });
+
+      await page.goto(`/artifacts/${artifact.id}`);
+      const frame = await waitForPortableFrame(page);
+
+      await logRun(frame, { km: '2', note: 'Queued first' });
+      await logRun(frame, { km: '4', note: 'Queued second' });
+      clickedSecond();
+
+      await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(2);
+      expect(bodies[0].expected_revision).not.toBe(bodies[1].expected_revision);
+      expect(bodies[0].operation_id).not.toBe(bodies[1].operation_id);
+
+      await expect.poll(async () => parseRuns(await portableState(api, artifact.id)).length,
+        { timeout: 15_000 }).toBe(2);
+      const state = await portableState(api, artifact.id);
+      expect(parseRuns(state).map((row) => row.note).sort()).toEqual(['Queued first', 'Queued second']);
+      await expect(frame.locator('#history #runList > li')).toHaveCount(2);
+      await expect(page.locator('#portable-sync-banner')).toBeHidden({ timeout: 15_000 });
+    } finally {
+      await context.close();
+    }
+  });
+
+  // A commit the server applied whose answer never arrived. The retry keeps the
+  // operation id, so the store answers with the recorded revision instead of
+  // applying the run twice.
+  test('a lost acknowledgement lands once and drains the queue', async ({ browser, api, artifacts }) => {
+    test.setTimeout(90_000);
+    const artifact = await artifacts.create(source, 'Portable lost acknowledgement');
+    const context = await browser.newContext();
+    await loginAs(context);
+    const page = await context.newPage();
+    try {
+      let aborted = false;
+      await page.route(`**/api/artifacts/${artifact.id}/portable-state/commit`, async (route) => {
+        if (!aborted) {
+          aborted = true;
+          // Deliver the commit to the server and drop the answer on the floor.
+          await route.fetch();
+          await route.abort();
+          return;
+        }
+        await route.continue();
+      });
+
+      await page.goto(`/artifacts/${artifact.id}`);
+      const frame = await waitForPortableFrame(page);
+      await logRun(frame, { km: '5.5', note: 'Answer was lost' });
+      await expect(frame.locator('#history')).toContainText('Answer was lost');
+
+      // The retry is the same command: one run in the store, one row, and the
+      // banner goes away when the receipt comes back.
+      await expect.poll(async () => parseRuns(await portableState(api, artifact.id)).length,
+        { timeout: 25_000 }).toBe(1);
+      await expect(page.locator('#portable-sync-banner')).toBeHidden({ timeout: 25_000 });
+      await expect(frame.locator('#history #runList > li')).toHaveCount(1);
+      expect(parseRuns(await portableState(api, artifact.id)).map((row) => row.note)).toEqual(['Answer was lost']);
+    } finally {
+      await context.close();
+    }
+  });
+
   test('a run logged offline survives reconnect and joins a remote run', async ({ browser, api, artifacts }) => {
     const artifact = await artifacts.create(source, 'Portable reconnect');
     const offline = await openPortableViewer(browser, artifact.id);
