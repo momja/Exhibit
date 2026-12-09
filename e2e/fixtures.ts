@@ -2,12 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { test as base, expect, type APIRequestContext, type BrowserContext } from '@playwright/test';
 import { appOrigin, renderOrigin, serviceToken, owner } from './environment';
 
-export async function login(context: BrowserContext) {
+export type Credentials = { username: string; password: string };
+
+export async function loginAs(context: BrowserContext, who: Credentials = owner) {
   const response = await context.request.post(`${appOrigin}/auth/local`, {
-    form: { ...owner, next: '/' },
+    form: { ...who, next: '/' },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
   expect((await context.cookies(appOrigin)).some(cookie => cookie.name === 'exhibit_session')).toBeTruthy();
+}
+
+export function login(context: BrowserContext) {
+  return loginAs(context, owner);
 }
 
 type Artifact = { id: string; title: string };

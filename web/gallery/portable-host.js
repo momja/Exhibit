@@ -36,7 +36,11 @@ export function connectPortableHost(options) {
     artifactId,
     viewer = '',
     frame = () => null,
-    fetchImpl = (path, init) => window.apiFetch(path, init),
+    // Commits are the artifact's saved data, not a change to the artifact, so
+    // they travel the state entry point. A granted recipient's page is
+    // READ_ONLY and STATE_WRITABLE at once; apiFetch would refuse the commit
+    // locally, leaving the frame's render in memory and the board unchanged.
+    fetchImpl = (path, init) => window.apiStateFetch(path, init),
     queue = createStateQueue({ artifactId, viewer }),
     onChange = () => {},
     retryBaseMs = RETRY_BASE_MS,

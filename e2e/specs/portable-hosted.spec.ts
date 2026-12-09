@@ -1,5 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import { test, expect, login } from '../fixtures';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile } from 'node:fs/promises';
+import { test, expect, loginAs, type Credentials } from '../fixtures';
 
 // The portable run tracker, running the way a person uses it: the real server,
 // the real render origin, a real browser, and a sandboxed frame that talks to
@@ -8,10 +9,11 @@ import { test, expect, login } from '../fixtures';
 // commit against the store and every live update arrives over the real
 // notification stream.
 //
-// The second context is a second authenticated browser, which is what a phone
-// or a second window looks like to the server. It is the same viewer, so both
-// pages resolve the same state principal; that is the shared-board case the
-// design promises (portable-artifact-actions §5).
+// Most tests below open a second authenticated browser as the same viewer,
+// which is what a phone or a second window looks like to the server. The
+// sharing test adds a second account instead: there a grant and the artifact's
+// share_state_mode decide whether the two pages resolve one state principal or
+// one each (portable-artifact-actions §5).
 const source = await readFile(new URL('../../dev/samples/run-tracker/artifact.html', import.meta.url), 'utf8');
 
 test.describe('portable artifact on the hosted render', () => {
@@ -53,6 +55,89 @@ test.describe('portable artifact on the hosted render', () => {
       expect(runs[0].note).toBe('Remote run from the other window');
     } finally {
       await author.context.close();
+      await collaborator.context.close();
+    }
+  });
+
+  // The grant is what makes a second account able to open the artifact at all;
+  // share_state_mode is what decides whether the two people are on one board or
+  // one each. Both are real server decisions, set through the same API the app
+  // uses, and the browser only ever acts through the page it signed in as.
+  test("a granted recipient's shared run reaches the owner, while own rows and a revoke do not", async ({ browser, api, artifacts }) => {
+    test.setTimeout(90_000);
+    const recipient = await createRecipient(api, {
+      username: `recipient-${randomUUID().slice(0, 8)}`,
+      password: 'recipient-pass-1'
+    });
+
+    // Default 'own': a grant admits the recipient, but each viewer keeps their
+    // own rows. This is the isolation a shared board must not quietly change.
+    const own = await artifacts.create(source, 'Portable own state');
+    await grantArtifact(api, own.id, recipient);
+    const owner = await openPortableViewer(browser, own.id);
+    const collaborator = await openPortableViewer(browser, own.id, recipient);
+    try {
+      await logRunCommitted(collaborator.page, collaborator.frame, own.id, { km: '4', note: 'Recipient-only run' });
+      await expect(collaborator.frame.locator('#history')).toContainText('Recipient-only run');
+      const recipientRows = await portableState(collaborator.context.request, own.id);
+      expect(parseRuns(recipientRows).map((run) => run.note)).toEqual(['Recipient-only run']);
+      expect(recipientRows.revision).not.toBe('0');
+
+      // The recipient's commit is theirs. A page cannot use a grant on the
+      // artifact to see rows on somebody else's principal, and the owner's
+      // tracker must stay as empty as it was.
+      await owner.page.waitForTimeout(1500);
+      await expect(owner.frame.locator('#history #runList > li')).toHaveCount(0);
+      const ownerRows = await portableState(api, own.id);
+      expect(ownerRows.revision).toBe('0');
+      expect(parseRuns(ownerRows)).toHaveLength(0);
+
+      const board = await artifacts.create(source, 'Portable shared board');
+      await shareBoard(api, board.id, recipient);
+
+      await owner.page.goto(`/artifacts/${board.id}`);
+      const ownerFrame = await waitForPortableFrame(owner.page);
+      await collaborator.page.goto(`/artifacts/${board.id}`);
+      const recipientFrame = await waitForPortableFrame(collaborator.page);
+
+      // A real action in the recipient's frame: the runtime answers it in the
+      // document, and the host commits it with the recipient's own credential.
+      await logRunCommitted(collaborator.page, recipientFrame, board.id, { km: '6.2', note: 'Shared run from the recipient' });
+      await expect(recipientFrame.locator('#history')).toContainText('Shared run from the recipient');
+
+      // One shared principal means the owner's already-open tracker is told
+      // over the notification stream and swaps the regions without a reload.
+      await expect(ownerFrame.locator('#history')).toContainText('Shared run from the recipient', { timeout: 10_000 });
+      await expect(ownerFrame.locator('#history #runList > li')).toHaveCount(1);
+      await expect(ownerFrame.locator('#summary .hero-val')).toHaveText('6.2');
+
+      const boardRows = await portableState(api, board.id);
+      expect(boardRows.revision).not.toBe('0');
+      expect(parseRuns(boardRows).map((run) => run.note)).toEqual(['Shared run from the recipient']);
+      const recipientBoardRows = await portableState(collaborator.context.request, board.id);
+      expect(recipientBoardRows.revision).toBe(boardRows.revision);
+      expect(parseRuns(recipientBoardRows)).toEqual(parseRuns(boardRows));
+
+      const evidence = process.env.EXHIBIT_PORTABLE_EVIDENCE || '/tmp/exhibit-review';
+      await mkdir(evidence, { recursive: true });
+      await owner.page.locator('#live-artifact-frame').screenshot({ path: `${evidence}/portable-tracker-shared-commit.png` });
+
+      // Revocation removes reach, not just new writes. The recipient's next
+      // real action is refused at the commit route, the owner's durable board
+      // does not move, and the recipient can no longer load the artifact.
+      const revoke = await api.delete(`/api/artifacts/${board.id}/grants?recipient=${recipient.id}`);
+      expect(revoke.ok(), await revoke.text()).toBeTruthy();
+      expect((await collaborator.context.request.get(`/api/artifacts/${board.id}/portable-state`)).status()).toBe(404);
+
+      const refused = collaborator.page.waitForResponse((response) =>
+        response.url().includes(`/api/artifacts/${board.id}/portable-state/commit`));
+      await logRun(recipientFrame, { km: '7', note: 'Run after revoke' });
+      expect((await refused).status()).toBe(404);
+      expect(parseRuns(await portableState(api, board.id))).toEqual(parseRuns(boardRows));
+      await expect(ownerFrame.locator('#history')).not.toContainText('Run after revoke');
+      expect((await collaborator.page.goto(`/artifacts/${board.id}`))?.status()).toBe(404);
+    } finally {
+      await owner.context.close();
       await collaborator.context.close();
     }
   });
@@ -201,11 +286,41 @@ test.describe('portable artifact on the hosted render', () => {
   });
 });
 
+type Recipient = Credentials & { id: number };
+
+// createRecipient is a real local account, provisioned the way the admin screen
+// provisions one. A second person is the point: the same-owner contexts in the
+// tests above exercise sync, not sharing.
+async function createRecipient(api: import('@playwright/test').APIRequestContext, who: Credentials): Promise<Recipient> {
+  const response = await api.post('/api/admin/users', { data: who });
+  expect(response.status(), await response.text()).toBe(201);
+  const user = await response.json();
+  return { ...who, id: user.id };
+}
+
+// grantArtifact grants the named account, as the share panel does.
+async function grantArtifact(api: import('@playwright/test').APIRequestContext, artifactID: string, recipient: Recipient) {
+  const response = await api.post('/api/shares', {
+    data: { artifact_id: artifactID, recipients: [recipient.username] }
+  });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const result = await response.json();
+  expect(result.results).toEqual([{ name: recipient.username, status: 'granted' }]);
+}
+
+// shareBoard turns the granted artifact into one board for every viewer. The
+// owner sets this; a recipient's page can only read it.
+async function shareBoard(api: import('@playwright/test').APIRequestContext, artifactID: string, recipient: Recipient) {
+  await grantArtifact(api, artifactID, recipient);
+  const response = await api.patch(`/api/artifacts/${artifactID}`, { data: { share_state_mode: 'shared' } });
+  expect(response.ok(), await response.text()).toBeTruthy();
+}
+
 // openPortableViewer is one authenticated browser on the artifact's detail page.
 // The page is the host; the frame is the artifact. Both are real.
-async function openPortableViewer(browser: import('@playwright/test').Browser, artifactID: string) {
+async function openPortableViewer(browser: import('@playwright/test').Browser, artifactID: string, who?: Credentials) {
   const context = await browser.newContext();
-  await login(context);
+  await loginAs(context, who);
   const page = await context.newPage();
   await page.goto(`/artifacts/${artifactID}`);
   const frame = await waitForPortableFrame(page);
@@ -235,6 +350,20 @@ async function logRun(frame: import('@playwright/test').Frame, run: { km: string
   await frame.getByLabel('Distance (km)').fill(run.km);
   await frame.getByLabel('Note').fill(run.note);
   await frame.getByRole('button', { name: 'Add run' }).click();
+}
+
+// logRunCommitted waits for the host's revisioned commit, not just the frame's
+// optimistic render. The commit is the only proof the server accepted the run.
+async function logRunCommitted(
+  page: import('@playwright/test').Page,
+  frame: import('@playwright/test').Frame,
+  artifactID: string,
+  run: { km: string; note: string }
+) {
+  const committed = page.waitForResponse((response) =>
+    response.url().includes(`/api/artifacts/${artifactID}/portable-state/commit`));
+  await logRun(frame, run);
+  expect((await committed).status()).toBe(200);
 }
 
 // portableState reads the revisioned snapshot the same way the host does.
