@@ -25,6 +25,11 @@ async function loadNavigation({ approved = true, readOnly = false, publicNavigat
     CustomEvent,
     apiFetch: (...args) => page.window.apiFetch(...args),
     apiStateFetch: (...args) => page.window.apiStateFetch(...args),
+    // The page's live-state subscription is not what this file is about, and it
+    // would otherwise mint a ticket through the fetch stub below on load and
+    // keep retrying with real timers. A stub stream keeps the navigation
+    // traffic the only traffic `calls` records.
+    apiEventSource: () => ({ addEventListener() {}, close() {} }),
     open: (...args) => {
       opened.push(args);
       const elements = [];
@@ -46,6 +51,9 @@ async function loadNavigation({ approved = true, readOnly = false, publicNavigat
       return tab;
     },
     fetch: async (url, options) => {
+      if (url.endsWith('/state/events/ticket')) {
+        return new Response(JSON.stringify({ ticket: 'state-ticket', expires_in_sec: 30 }), { status: 201 });
+      }
       calls.push({ url, options });
       if (url.endsWith('/navigation-check')) {
         const destination = JSON.parse(options.body).url;

@@ -21,7 +21,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadPageScript, recordingApi, permissionDialog } from "./testdom.mjs";
+import { loadPageScript, recordingApi, permissionDialog, fakeEventSource } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, "../../internal/api/assets/gallery");
@@ -49,8 +49,31 @@ const HIDDEN = {
 // changing between two polls.
 const stateResponse = (state) => ({ ok: true, status: 200, json: async () => state });
 
+// ownEventSource stands in for api.js's apiEventSource: the subscription is a
+// browser connection, not a fetch, so it is recorded here and driven by the
+// test rather than by the recorder's call queue.
+function ownEventSource() {
+  const sources = [];
+  return {
+    sources,
+    factory(path, ticket) {
+      const source = fakeEventSource(path);
+      source.ticket = ticket;
+      sources.push(source);
+      return source;
+    },
+    latest() { return sources[sources.length - 1]; }
+  };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await settle();
+};
+
 async function loadDetail({ readOnly = false, stateWritable = true, shared = false, responses = [], connectionProtected = false, frameChannel = "authorized" } = {}) {
   const api = recordingApi(responses);
+  const streams = ownEventSource();
   const page = loadPageScript(DETAIL_JS, {
     TOKEN: "",
     READ_ONLY: readOnly,
@@ -66,7 +89,8 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
     cameraApproved: false,
     microphoneApproved: false,
     apiFetch: api.apiFetch,
-    apiStateFetch: api.apiStateFetch
+    apiStateFetch: api.apiStateFetch,
+    apiEventSource: streams.factory
   }, HIDDEN);
   const netDialog = permissionDialog(page, 'net-modal');
   permissionDialog(page, 'dl-modal');
@@ -86,7 +110,8 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
     }
   };
   await page.loadModule(path.join(ASSETS, 'detail.js'));
-  return { ...page, api, port, pendingSync: () => syncRequest };
+  await flush();
+  return { ...page, api, port, streams, pendingSync: () => syncRequest };
 }
 
 const stateWrite = (key, value) => ({ __avState: true, artifactId: ID, op: "set", key, value });
@@ -120,54 +145,79 @@ test("coming back to the tab resyncs, for every artifact", async () => {
     "is the moment the person looks at the laptop again");
 });
 
-test("only a shared artifact polls", async () => {
-  const solo = await loadDetail({ shared: false, responses: [stateResponse({})] });
+test("every artifact with a principal subscribes, and nothing polls", async () => {
+  const solo = await loadDetail({ shared: false });
+  assert.equal(solo.streams.sources.length, 1,
+    "a private artifact's rows can still be written from another device, so the " +
+    "subscription is not gated on sharing");
+  assert.equal(solo.streams.sources[0].path, STATE_URL + "/events");
+  assert.deepEqual(solo.api.calls, [], "no ticket is minted when the session cookie is the credential");
+
   await solo.tickIntervals();
   assert.deepEqual(solo.api.calls, [],
-    "nobody else writes your own rows, so a poll would spend a request every few " +
-    "seconds forever to discover nothing");
-
-  const board = await loadDetail({ shared: true, responses: [stateResponse({ position: "e4" })] });
-  await board.tickIntervals();
-  assert.deepEqual(board.api.calls.map((c) => c.method + " " + c.path), ["GET " + STATE_URL]);
+    "there is no polling interval any more: an idle artifact spends no requests");
 });
 
-test("a visitor with no principal never polls and never asks", async () => {
-  const { api, tickIntervals, setVisibility } = await loadDetail({
-    readOnly: true, stateWritable: false, shared: true, responses: [stateResponse({})]
+test("a notification refetches once and hands the map through the frame port", async () => {
+  const { api, port, streams, pendingSync, tickIntervals } = await loadDetail({
+    responses: [stateResponse({ position: "e4" })]
+  });
+
+  streams.latest().onopen();
+  await flush();
+  await pendingSync();
+  assert.deepEqual(api.calls.map((c) => c.method + " " + c.path), ["GET " + STATE_URL],
+    "opening the stream is the catch-up: the snapshot is newer than anything missed");
+  assert.deepEqual(port.replies, [{ position: "e4" }]);
+
+  // A committed revision means the state moved; the page asks again.
+  api.calls.length = 0;
+  streams.latest().deliver("state", { data: JSON.stringify({ revision: "2" }) });
+  await flush();
+  await pendingSync();
+  assert.deepEqual(api.calls.map((c) => c.method + " " + c.path), ["GET " + STATE_URL]);
+  assert.equal(port.replies.length, 2);
+  await tickIntervals();
+});
+
+test("a visitor with no principal never subscribes and never asks", async () => {
+  const { api, streams, tickIntervals, setVisibility } = await loadDetail({
+    readOnly: true, stateWritable: false, shared: true
   });
 
   await tickIntervals();
   await setVisibility("visible");
 
   assert.deepEqual(api.calls, [],
-    "an anonymous viewer's frame was rendered with no state inlined; polling would " +
-    "be a 401 every few seconds");
+    "an anonymous viewer's frame was rendered with no state inlined; a stream would " +
+    "be a refusal on every reconnect");
+  assert.equal(streams.sources.length, 0);
 });
 
-test("a resync in flight with a local write waits", async () => {
+test("a notification that lands on an unresolved local write waits", async () => {
   // The write's response is queued first, so the PUT is still unresolved when
-  // the interval fires: a refetch landing there would push the pre-write server
-  // copy back into the frame and visibly undo what the user just typed.
-  const { api, frame, postFromFrame, tickIntervals } = await loadDetail({
-    shared: true,
+  // the notification arrives: a refetch landing there would push the pre-write
+  // server copy back into the frame and visibly undo what the user just typed.
+  const { api, frame, postFromFrame, streams } = await loadDetail({
     responses: [new Promise(() => {}), stateResponse({ position: "e4" })]
   });
 
-  postFromFrame(stateWrite("position", "e5"));
-  await tickIntervals();
+  await postFromFrame(stateWrite("position", "e5"));
+  streams.latest().deliver("state", { data: JSON.stringify({ revision: "9" }) });
+  await flush();
 
-  assert.equal(api.calls.length, 1, "the PUT went; the poll stood down");
+  assert.equal(api.calls.length, 1, "the PUT went; the refetch stood down");
   assert.equal(api.calls[0].method, "PUT");
   assert.deepEqual(frame.contentWindow.posted.filter((m) => m.__avStateSyncRequest), []);
 });
 
 test("the fetched map is delivered through the requesting document's port", async () => {
-  const { frame, port, tickIntervals, pendingSync } = await loadDetail({
+  const { frame, port, streams, pendingSync } = await loadDetail({
     shared: true, responses: [stateResponse({ position: "e4" })]
   });
 
-  await tickIntervals();
+  streams.latest().onopen();
+  await flush();
   await pendingSync();
 
   const [request] = frame.contentWindow.posted.filter((m) => m.__avStateSyncRequest);
@@ -178,9 +228,10 @@ test("the fetched map is delivered through the requesting document's port", asyn
 });
 
 test("a replacement document in the frame cannot resync saved data", async () => {
-  const { api, port, tickIntervals, pendingSync } = await loadDetail({ shared: true, frameChannel: "" });
+  const { api, port, streams, pendingSync } = await loadDetail({ shared: true, frameChannel: "" });
 
-  await tickIntervals();
+  streams.latest().onopen();
+  await flush();
   await pendingSync();
 
   assert.deepEqual(api.calls, []);

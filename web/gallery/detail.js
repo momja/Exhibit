@@ -2,6 +2,8 @@ import { modalFor } from './modal.js';
 import { apiFetch, apiStateFetch } from './api-module.js';
 import { networkPrompt } from './network-prompt.js';
 import { connectInferenceHost } from './inference-host.js';
+import { connectStateSync } from './state-sync.js';
+import { connectPortableHost } from './portable-host.js';
 /* Artifact detail (viewer) page script. Served from the app origin at
  * /assets/gallery/detail.js. The page's inline bootstrap <script> defines the
  * per-request globals this file reads (and reassigns) before it loads:
@@ -11,8 +13,13 @@ import { connectInferenceHost } from './inference-host.js';
  *                        data. Not READ_ONLY inverted: a granted recipient is
  *                        both read-only and state-writable (av-v991)
  *   SHARED_STATE       - the artifact's share_state_mode is 'shared', so every
- *                        viewer is on the owner's rows and somebody else may be
- *                        writing them while this page is open
+ *                        viewer is on the owner's rows. Since mct-ioe4 this is
+ *                        informational: the subscription below is what tells
+ *                        this page the rows moved, and it is opened for every
+ *                        artifact a visitor may keep in step, shared or not
+ *   VIEWER             - the id this page acts as, used only to scope this
+ *                        browser's durable pending records; the server decides
+ *                        what the id may do
  *   ID                 - the artifact id
  *   SOURCE_URL         - source URL for URL-ingested artifacts ('' otherwise;
  *                        the Update-from-source button only renders when set)
@@ -134,8 +141,8 @@ window.addEventListener('message', function(e) {
 // State resync (av-v991): the other direction of the same channel.
 //
 // The frame's cache was inlined when the render document was served, so it is a
-// snapshot. On a SHARED_STATE artifact somebody else is writing the same rows;
-// on any artifact the same person may be writing them from another device. The
+// snapshot. On a shared artifact somebody else is writing the same rows; on any
+// artifact the same person may be writing them from another device. The
 // host refetches on the app origin with its own credential and posts the map
 // into the frame, which applies it in place and fires real 'storage' events.
 // There is no channel on the render origin — no SSE, no connect-src source, no
@@ -144,16 +151,42 @@ window.addEventListener('message', function(e) {
 // What this buys, stated as narrowly as it deserves: the window in which two
 // people's writes collide shrinks from "until somebody reloads" to seconds. It
 // does not merge. Two people appending to one JSON blob under one key still
-// lose an item, and no polling interval fixes that.
-const STATE_RESYNC_INTERVAL_MS = 5000;
-let stateResyncTimer = null;
+// lose an item, and no liveness signal fixes that.
+//
+// Since mct-ioe4 the trigger is a notification stream rather than a poll: the
+// app origin holds an authenticated SSE subscription scoped to the effective
+// state principal, so a shared board updates the moment somebody commits and an
+// artifact nobody else touches spends no requests at all. A portable artifact's
+// frame is not spoken to through this handshake at all — it gets snapshots on
+// the portable bridge below — so `resyncState` stands down once a frame has
+// announced it speaks that protocol, and the two channels never race over one
+// document.
 let nextStateResyncRequest = 0;
 let pendingStateResyncRequest = 0;
+// Assigned below, after the legacy bridge's own handlers exist. Null until the
+// page decides whether this visitor has state worth keeping in step.
+let portable = null;
 
 function stateSyncEnabled() {
   // A visitor with no principal has no rows to keep in step, and their frame
   // was rendered with none inlined — polling would be a 401 every few seconds.
   return typeof STATE_WRITABLE === 'boolean' && STATE_WRITABLE;
+}
+
+// A portable frame receives an authoritative snapshot with its revision, so the
+// legacy map handshake would be a second, unrevisioned writer for the same
+// document.
+function portableFrame() {
+  return portable !== null && portable.speaking();
+}
+
+function refreshState() {
+  if (!stateSyncEnabled()) return;
+  if (portableFrame()) {
+    portable.refresh();
+    return;
+  }
+  resyncState();
 }
 
 function resyncState() {
@@ -189,29 +222,14 @@ window.addEventListener('message', async function (e) {
   }
 });
 
-// Two triggers, and they answer different questions.
-//
-// visibilitychange is the important one and applies to every artifact: a tab
-// left open for an hour has no idea whether anything changed, and asking once
-// when the person comes back is both cheap and exactly when they care. It is
-// also the cross-device case — the phone wrote, the laptop was asleep.
-//
-// The interval only runs for a SHARED_STATE artifact, because only there is
-// somebody else writing your rows while you watch. Polling every artifact view
-// would spend a request every few seconds to discover nothing, forever.
+// Visibility is still its own trigger, and the most important one for a page
+// left open: a backgrounded tab may have missed notifications entirely (a
+// suspended EventSource, a sleeping laptop, a phone that was away), and asking
+// once when the person comes back is both cheap and exactly when they care. It
+// is the cross-device case as well — the phone wrote, the laptop was asleep.
 document.addEventListener('visibilitychange', function () {
-  if (document.visibilityState === 'visible') resyncState();
+  if (document.visibilityState === 'visible') refreshState();
 });
-
-function startStateResync() {
-  if (!stateSyncEnabled() || !SHARED_STATE || stateResyncTimer) return;
-  stateResyncTimer = setInterval(function () {
-    // A hidden tab is nobody watching; the visibilitychange handler catches it
-    // up the moment it is looked at again.
-    if (document.visibilityState !== 'hidden') resyncState();
-  }, STATE_RESYNC_INTERVAL_MS);
-}
-startStateResync();
 
 // The frame's answer to a resync, and the reason the reload control exists.
 //
@@ -249,6 +267,72 @@ if (stateReloadBtn) {
     const frame = liveArtifactFrame();
     if (frame) frame.src = OPEN_URL + '?r=' + Date.now();
     document.getElementById('state-changed-banner').hidden = true;
+  });
+}
+
+// --- Portable artifacts (mct-ioe4) ------------------------------------------
+//
+// A frame that speaks the portable protocol announces itself with `hello` and
+// is then answered with authoritative snapshots; a legacy frame never does, and
+// everything above keeps working for it unchanged. The subscription is opened
+// for both, because either kind of artifact can be written from another device
+// or by an agent acting on this one.
+//
+// The pending queue behind the portable host is durable and per viewer, so the
+// reported state is what the page tells the person: pending work is saved on
+// this device, a conflict is waiting for them to decide, and a drained queue has
+// nothing to say.
+function renderPortableSync(report) {
+  const banner = document.getElementById('portable-sync-banner');
+  const status = document.getElementById('portable-sync-status');
+  if (!banner || !status) return;
+  if (report.conflict) {
+    status.textContent = 'Exhibit has newer saved data, so this change is waiting. Retry to check it against the latest data.';
+    banner.hidden = false;
+    return;
+  }
+  if (report.error === 'unavailable') {
+    status.textContent = 'This artifact’s saved data is not available to this page. Reload the artifact to try again.';
+    banner.hidden = false;
+    return;
+  }
+  if (report.pending > 0) {
+    status.textContent = report.error === 'offline'
+      ? 'Saved on this device. Exhibit is offline, so this change is not synced yet.'
+      : 'Saved on this device. Exhibit has not confirmed this change yet.';
+    banner.hidden = false;
+    return;
+  }
+  banner.hidden = true;
+}
+
+if (stateSyncEnabled()) {
+  portable = connectPortableHost({
+    artifactId: ID,
+    viewer: typeof VIEWER === 'string' ? VIEWER : '',
+    frame: liveArtifactFrame,
+    onChange: renderPortableSync
+  });
+  document.getElementById('portable-sync-retry')?.addEventListener('click', function () {
+    portable.retry();
+  });
+
+  // One subscription, two consumers, and both are idempotent: the legacy
+  // channel refetches the map, the portable one refetches the revisioned
+  // snapshot, and each ignores an answer it has already applied. `open` is the
+  // catch-up — nothing that happened while the stream was down is replayed,
+  // because the snapshot is newer than anything that was missed.
+  connectStateSync({
+    artifactId: ID,
+    onChange: function (event) {
+      if (event.reason === 'open' || event.reason === 'state') refreshState();
+    },
+    // Access changed or the artifact is gone. Refreshing once reports the new
+    // truth; the subscription itself retries slowly, and visibility catches up
+    // for a page that was away.
+    onRevoked: function () {
+      refreshState();
+    }
   });
 }
 
@@ -301,7 +385,7 @@ function requestStateResync(retries) {
     return Promise.resolve('requested');
   }
   if (pendingStateWrites > 0) return Promise.resolve('ignored');
-  resyncState();
+  refreshState();
   return Promise.resolve('requested');
 }
 

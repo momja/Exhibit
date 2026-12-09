@@ -203,6 +203,12 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
       return modules.get(filename);
     };
     const entry = readModule(resolve(modulePath));
+    // A module every test file loads once per page, but a page can import one
+    // module graph and then ask for one of its dependencies by name (a test
+    // driving the transport wants the queue module too). Linking a second time
+    // is an error, and the module's own evaluation is what the caller wants, so
+    // an evaluated module is returned as it is.
+    if (!inspectBindings.length && entry.status === 'evaluated') return entry.namespace;
     await entry.link((specifier, referencing) => {
       if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
         throw new Error('Page modules must use relative imports: ' + specifier);
