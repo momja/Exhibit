@@ -65,16 +65,34 @@ func (p *process) call(ctx context.Context, frame requestFrame) (responseFrame, 
 // guard kills the worker if ctx ends before stop is called. A pipe has no
 // deadline of its own, so ending the process is the only way to stop a worker
 // that has stopped reading or answering.
+//
+// stop is what makes leaving a guard behind safe. Every caller stops the guard
+// before it cancels the context, but the guard goroutine runs on its own
+// schedule: without a record that the exchange finished, a guard that woke up
+// after the cancellation would kill a worker that had already answered, and the
+// next call would pay for a replacement process. The flag makes the order of
+// those two events observable instead of a race.
 func (p *process) guard(ctx context.Context) (stop func()) {
+	var mu sync.Mutex
+	finished := false
 	done := make(chan struct{})
 	go func() {
 		select {
 		case <-ctx.Done():
-			p.kill()
+			mu.Lock()
+			defer mu.Unlock()
+			if !finished {
+				p.kill()
+			}
 		case <-done:
 		}
 	}()
-	return func() { close(done) }
+	return func() {
+		mu.Lock()
+		finished = true
+		mu.Unlock()
+		close(done)
+	}
 }
 
 // failure explains a broken exchange. A deadline is reported as itself: the pipe

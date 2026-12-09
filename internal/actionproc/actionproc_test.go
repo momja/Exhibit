@@ -280,7 +280,10 @@ exec /bin/sleep 30
 `)
 	runner := NewRunner(Config{Executable: script})
 	defer runner.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	// The bound covers the handshake and the call, so it is loose enough not to
+	// measure how loaded the machine is: the fake worker never answers, and the
+	// deadline is what ends the call either way.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	// A small request, so the write cannot fill the pipe the fake worker never
 	// drains.
@@ -296,6 +299,33 @@ exec /bin/sleep 30
 	runner.mu.Unlock()
 	if live != 0 {
 		t.Fatalf("%d workers still alive after a missed deadline, want none", live)
+	}
+}
+
+// TestPackagedWorkerServesTheTransport builds cmd/actionworker and runs an
+// action through it. This is the EXHIBIT_ACTIONWORKER path — a deployment that
+// would rather run the executor as its own binary — and it is the only test that
+// exercises that binary's own wiring rather than the contract the test binary
+// implements above.
+func TestPackagedWorkerServesTheTransport(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "exhibit-actionworker")
+	build := exec.Command("go", "build", "-o", binary, "./cmd/actionworker")
+	build.Dir = "../.."
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build cmd/actionworker: %v\n%s", err, out)
+	}
+
+	runner := NewRunner(Config{Executable: binary, Processes: 1})
+	defer runner.Close()
+	outcome, err := runner.Run(context.Background(), sampleRequest(t, "5"))
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if outcome.Failure != nil {
+		t.Fatalf("outcome = %+v, want a committed result", outcome.Failure)
+	}
+	if started := startedWorkers(t, runner); started != 1 {
+		t.Fatalf("workers started = %d, want 1", started)
 	}
 }
 
