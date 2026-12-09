@@ -1,0 +1,79 @@
+package render
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func sampleArtifactBody(t *testing.T) string {
+	t.Helper()
+	body, err := os.ReadFile("../../dev/samples/run-tracker/artifact.html")
+	if err != nil {
+		t.Fatalf("read sample artifact: %v", err)
+	}
+	return string(body)
+}
+
+// A portable artifact's render carries the shared runtime and htmx, inlined
+// ahead of its own scripts. This is the preview's half of "the same bytes go
+// into the export" (internal/export's TestMaterializeInlinesThePortableRuntime
+// is the other half).
+func TestPortableDocumentInlinesTheRuntime(t *testing.T) {
+	out, ok := portableDocument(sampleArtifactBody(t), "art-1", "https://app.example")
+	if !ok {
+		t.Fatal("the sample declares a manifest; the render must carry the runtime")
+	}
+
+	for _, needle := range []string{
+		"var ExhibitPortable = (function ()",
+		"htmx",
+		`"mode":"hosted"`,
+		`"artifactId":"art-1"`,
+		`"apiOrigin":"https://app.example"`,
+	} {
+		if !strings.Contains(out, needle) {
+			t.Errorf("render is missing %q", needle)
+		}
+	}
+
+	runtimeAt := strings.Index(out, "var ExhibitPortable = (function ()")
+	appAt := strings.Index(out, "ExhibitPortable.define")
+	if runtimeAt < 0 || appAt < 0 || runtimeAt > appAt {
+		t.Fatalf("the runtime must precede the artifact's own define() call (runtime=%d app=%d)", runtimeAt, appAt)
+	}
+
+	// A hosted render inlines no state: the shim already put the viewer's rows
+	// in localStorage, and a second copy in the preamble is one that can go
+	// stale the moment the host sends a snapshot.
+	if strings.Contains(out, `"state":{`) || strings.Contains(out, `"standalone":true`) {
+		t.Error("a hosted render must not seed state or claim to be standalone")
+	}
+
+	// The artifact's manifest is still the document's, untouched.
+	if !strings.Contains(out, `"exhibit.run-tracker.v1"`) {
+		t.Error("the manifest must survive the render")
+	}
+}
+
+func TestPortableDocumentLeavesLegacyArtifactsAlone(t *testing.T) {
+	body := "<!doctype html><html><head><title>x</title></head><body><p>hi</p></body></html>"
+	out, ok := portableDocument(body, "art-1", "https://app.example")
+	if ok {
+		t.Fatal("a document with no manifest must not be reported as portable")
+	}
+	if out != body {
+		t.Fatal("a legacy render must be byte-identical")
+	}
+}
+
+func TestPortableDocumentLeavesAnUnreadableManifestAlone(t *testing.T) {
+	body := `<html><head></head><body><script type="application/json" id="exhibit-portable-manifest">{"format":99}</script></body></html>`
+	out, ok := portableDocument(body, "art-1", "https://app.example")
+	if ok {
+		t.Fatal("a manifest this build cannot read must not be acted on")
+	}
+	if out != body {
+		t.Fatal("the artifact must render exactly as it is")
+	}
+}

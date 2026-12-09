@@ -1,0 +1,204 @@
+{
+  "description": "Handler parity fixtures for the pinned run tracker (spec §6, §9). The browser runtime (dev/samples/run-tracker/portable.test.mjs) runs these against the artifact's OWN handlers; a headless worker is expected to run the same list against the same handlers through ExhibitPortable.definition() and validateInput(). A case with `schemaError` is rejected before the handler runs; a case with `error` is the handler refusing with a user-facing message.",
+  "artifact": "dev/samples/run-tracker/artifact.html",
+  "stateKey": "exhibit.run-tracker.v1",
+  "ctx": { "today": "2026-08-02" },
+  "cases": [
+    {
+      "name": "kilometres are stored as given",
+      "action": "log_run",
+      "state": { "runs": [] },
+      "args": { "distance": 5, "date": "2026-08-01" },
+      "ctx": { "operationId": "op-km" },
+      "want": {
+        "state": { "runs": [{ "id": "op-km", "date": "2026-08-01", "km": 5, "note": "" }] },
+        "result": { "run": { "id": "op-km", "date": "2026-08-01", "km": 5, "note": "" }, "totalKm": 5 }
+      }
+    },
+    {
+      "name": "miles are converted to kilometres",
+      "action": "log_run",
+      "state": { "runs": [] },
+      "args": { "distance": 5, "unit": "mi", "date": "2026-08-01" },
+      "ctx": { "operationId": "op-mi" },
+      "want": {
+        "state": { "runs": [{ "id": "op-mi", "date": "2026-08-01", "km": 8.05, "note": "" }] },
+        "result": { "totalKm": 8.05 }
+      }
+    },
+    {
+      "name": "distances are rounded to two decimals",
+      "action": "log_run",
+      "state": { "runs": [] },
+      "args": { "distance": 3.33333, "date": "2026-08-01" },
+      "ctx": { "operationId": "op-round" },
+      "want": {
+        "state": { "runs": [{ "id": "op-round", "date": "2026-08-01", "km": 3.33, "note": "" }] },
+        "result": { "totalKm": 3.33 }
+      }
+    },
+    {
+      "name": "an empty date defaults to the command's date",
+      "action": "log_run",
+      "state": { "runs": [] },
+      "args": { "distance": 4 },
+      "ctx": { "operationId": "op-date" },
+      "want": {
+        "state": { "runs": [{ "id": "op-date", "date": "2026-08-02", "km": 4, "note": "" }] },
+        "result": { "totalKm": 4 }
+      }
+    },
+    {
+      "name": "a note is trimmed and kept",
+      "action": "log_run",
+      "state": { "runs": [] },
+      "args": { "distance": 10, "date": "2026-08-01", "note": "  Tempo on the river  " },
+      "ctx": { "operationId": "op-note" },
+      "want": {
+        "state": { "runs": [{ "id": "op-note", "date": "2026-08-01", "km": 10, "note": "Tempo on the river" }] },
+        "result": { "totalKm": 10 }
+      }
+    },
+    {
+      "name": "a new run sorts above older ones and totals add up",
+      "action": "log_run",
+      "state": { "runs": [{ "id": "s1", "date": "2026-07-30", "km": 6, "note": "" }] },
+      "args": { "distance": 5, "date": "2026-08-01" },
+      "ctx": { "operationId": "op-new" },
+      "want": {
+        "state": {
+          "runs": [
+            { "id": "op-new", "date": "2026-08-01", "km": 5, "note": "" },
+            { "id": "s1", "date": "2026-07-30", "km": 6, "note": "" }
+          ]
+        },
+        "result": { "totalKm": 11 }
+      }
+    },
+    {
+      "name": "a replay under the same operation id changes nothing",
+      "action": "log_run",
+      "state": { "runs": [{ "id": "op-replay", "date": "2026-08-01", "km": 5, "note": "" }] },
+      "args": { "distance": 5, "date": "2026-08-01" },
+      "ctx": { "operationId": "op-replay" },
+      "want": {
+        "state": { "runs": [{ "id": "op-replay", "date": "2026-08-01", "km": 5, "note": "" }] },
+        "result": { "totalKm": 5 }
+      }
+    },
+    {
+      "name": "removing a run leaves the rest",
+      "action": "remove_run",
+      "state": {
+        "runs": [
+          { "id": "s2", "date": "2026-08-01", "km": 5, "note": "" },
+          { "id": "s1", "date": "2026-07-30", "km": 6, "note": "" }
+        ]
+      },
+      "args": { "runId": "s2" },
+      "ctx": { "operationId": "op-del" },
+      "want": {
+        "state": { "runs": [{ "id": "s1", "date": "2026-07-30", "km": 6, "note": "" }] },
+        "result": { "removed": true, "runId": "s2", "totalKm": 6 }
+      }
+    },
+    {
+      "name": "removing a run that is gone is success (a replay after a delete)",
+      "action": "remove_run",
+      "state": { "runs": [{ "id": "s1", "date": "2026-07-30", "km": 6, "note": "" }] },
+      "args": { "runId": "s9" },
+      "ctx": { "operationId": "op-del-again" },
+      "want": {
+        "state": { "runs": [{ "id": "s1", "date": "2026-07-30", "km": 6, "note": "" }] },
+        "result": { "removed": false, "runId": "s9", "totalKm": 6 }
+      }
+    },
+    {
+      "name": "an existing data document imports through the action",
+      "action": "import_state",
+      "state": { "runs": [] },
+      "args": {
+        "runs": [
+          { "date": "2026-07-01", "km": 4, "note": "easy" },
+          { "date": "2026-06-30", "km": 8, "note": "" },
+          { "date": "nope", "km": 5, "note": "dropped" },
+          { "date": "2026-06-29", "km": -1, "note": "dropped" }
+        ]
+      },
+      "ctx": { "operationId": "op-import" },
+      "want": {
+        "state": {
+          "runs": [
+            { "id": "op-import-0", "date": "2026-07-01", "km": 4, "note": "easy" },
+            { "id": "op-import-1", "date": "2026-06-30", "km": 8, "note": "" }
+          ]
+        },
+        "result": { "count": 2 }
+      }
+    },
+    {
+      "name": "zero distance is refused with the tracker's own message",
+      "action": "log_run",
+      "state": { "runs": [] },
+      "args": { "distance": 0 },
+      "ctx": { "operationId": "op-zero" },
+      "want": { "error": "Enter a distance greater than zero.", "field": "distance" }
+    },
+    {
+      "name": "a blank distance is refused with the tracker's own message",
+      "action": "log_run",
+      "state": { "runs": [] },
+      "args": { "distance": "", "date": "2026-08-01" },
+      "ctx": { "operationId": "op-blank" },
+      "want": { "schemaError": true, "field": "distance" }
+    },
+    {
+      "name": "more than 500 km is refused",
+      "action": "log_run",
+      "state": { "runs": [] },
+      "args": { "distance": 501, "date": "2026-08-01" },
+      "ctx": { "operationId": "op-far" },
+      "want": { "error": "That is further than 500 km — check the number.", "field": "distance" }
+    },
+    {
+      "name": "more than 500 km in miles is refused after conversion",
+      "action": "log_run",
+      "state": { "runs": [] },
+      "args": { "distance": 400, "unit": "mi", "date": "2026-08-01" },
+      "ctx": { "operationId": "op-far-mi" },
+      "want": { "error": "That is further than 500 km — check the number.", "field": "distance" }
+    },
+    {
+      "name": "a malformed date is refused",
+      "action": "log_run",
+      "state": { "runs": [] },
+      "args": { "distance": 5, "date": "08/01/2026" },
+      "ctx": { "operationId": "op-bad-date" },
+      "want": { "error": "Pick a date for this run.", "field": "date" }
+    },
+    {
+      "name": "a note past the limit is refused by the schema",
+      "action": "log_run",
+      "state": { "runs": [] },
+      "args": { "distance": 5, "date": "2026-08-01", "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
+      "ctx": { "operationId": "op-long-note" },
+      "want": { "schemaError": true, "field": "note" }
+    },
+    {
+      "name": "an unknown argument is refused by the schema",
+      "action": "log_run",
+      "state": { "runs": [] },
+      "args": { "distance": 5, "date": "2026-08-01", "colour": "blue" },
+      "ctx": { "operationId": "op-unknown" },
+      "want": { "schemaError": true, "field": "colour" }
+    },
+    {
+      "name": "an unknown unit is refused by the schema",
+      "action": "log_run",
+      "state": { "runs": [] },
+      "args": { "distance": 5, "unit": "furlongs", "date": "2026-08-01" },
+      "ctx": { "operationId": "op-unit" },
+      "want": { "schemaError": true, "field": "unit" }
+    }
+  ]
+}

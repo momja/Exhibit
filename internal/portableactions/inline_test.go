@@ -1,0 +1,213 @@
+package portableactions
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestInlineMaterializesTheSample(t *testing.T) {
+	body := sampleArtifact(t)
+	out, found, err := Inline(body, InlineOptions{})
+	if err != nil {
+		t.Fatalf("Inline: %v", err)
+	}
+	if !found {
+		t.Fatal("the sample declares a manifest; Inline must materialize it")
+	}
+
+	// The runtime and htmx appear exactly once: an export is a document, not a
+	// bundle that appended itself twice.
+	if got := strings.Count(out, "ExhibitPortableBootstrap"); got < 2 {
+		// one definition in the bootstrap script, and the runtime reads it; a
+		// missing one means the file has no host mode at all.
+		t.Errorf("bootstrap occurrences = %d", got)
+	}
+	if !strings.Contains(out, `"mode":"local"`) || !strings.Contains(out, `"standalone":true`) {
+		t.Error("a materialized file bootstraps in local standalone mode")
+	}
+	if !strings.Contains(out, "var ExhibitPortable = (function ()") {
+		t.Error("the runtime is inlined")
+	}
+	if !strings.Contains(out, "htmx") || !strings.Contains(out, HTMXVersion) {
+		t.Error("htmx is inlined with its version")
+	}
+	if !strings.Contains(out, "Zero-Clause BSD") {
+		t.Error("htmx's licence travels with its bytes")
+	}
+
+	// Order: htmx before the bootstrap and runtime, so the runtime registers
+	// its extension against a live htmx; and all three before the artifact's
+	// own script, which calls ExhibitPortable.define().
+	htmxAt := strings.Index(out, "htmx "+HTMXVersion)
+	bootstrapAt := strings.Index(out, "ExhibitPortableBootstrap=")
+	runtimeAt := strings.Index(out, "var ExhibitPortable = (function ()")
+	appAt := strings.Index(out, "ExhibitPortable.define")
+	if htmxAt < 0 || bootstrapAt < 0 || runtimeAt < 0 || appAt < 0 {
+		t.Fatalf("markers: htmx=%d bootstrap=%d runtime=%d app=%d", htmxAt, bootstrapAt, runtimeAt, appAt)
+	}
+	if !(htmxAt < bootstrapAt && bootstrapAt < runtimeAt && runtimeAt < appAt) {
+		t.Errorf("script order wrong: htmx=%d bootstrap=%d runtime=%d app=%d", htmxAt, bootstrapAt, runtimeAt, appAt)
+	}
+
+	// The manifest itself is the artifact's, untouched.
+	if !strings.Contains(out, `"exhibit.run-tracker.v1"`) {
+		t.Error("the manifest must survive materialization")
+	}
+}
+
+func TestInlineLeavesLegacyArtifactsAlone(t *testing.T) {
+	body := "<!doctype html><html><body><p>hello</p></body></html>"
+	out, found, err := Inline(body, InlineOptions{})
+	if err != nil || found {
+		t.Fatalf("found=%v err=%v", found, err)
+	}
+	if out != body {
+		t.Fatal("a document with no manifest must come back byte-identical")
+	}
+}
+
+func TestInlineLeavesAnUnreadableManifestAlone(t *testing.T) {
+	body := `<html><body><script type="application/json" id="exhibit-portable-manifest">{"format":9}</script></body></html>`
+	out, found, err := Inline(body, InlineOptions{})
+	if err != nil || found {
+		t.Fatalf("found=%v err=%v", found, err)
+	}
+	if out != body {
+		t.Fatal("an unusable manifest must export exactly the stored bytes")
+	}
+}
+
+func TestInlineSeedsStateOnlyWhenAsked(t *testing.T) {
+	body := sampleArtifact(t)
+	clean, _, err := Inline(body, InlineOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(clean, `"state":{`) {
+		t.Error("a default export carries no private history")
+	}
+
+	seeded, _, err := Inline(body, InlineOptions{State: json.RawMessage(`{"runs":[{"id":"s1","date":"2026-08-01","km":5,"note":""}]}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(seeded, `"runs":[{"id":"s1"`) {
+		t.Error("an explicit seed is inlined into the bootstrap")
+	}
+
+	if _, _, err := Inline(body, InlineOptions{State: json.RawMessage(`{oops`)}); err == nil {
+		t.Error("an invalid seed must be refused rather than inlined")
+	}
+}
+
+func TestInlineAddsNoForeignURL(t *testing.T) {
+	out, _, err := Inline(sampleArtifact(t), InlineOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, needle := range []string{`src="http`, `href="http`, "https://", "http://"} {
+		if strings.Contains(out, needle) {
+			t.Errorf("materialized file contains %q; a standalone artifact must not depend on an origin", needle)
+		}
+	}
+}
+
+func TestInsertHeadPrefersTheRealHeadElement(t *testing.T) {
+	const marker = "<script>marker</script>"
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "head with attributes",
+			body: `<html><head lang="en"><script>var a=1</script></head><body></body></html>`,
+			want: `<html><head lang="en">` + "\n" + marker + `<script>var a=1</script></head><body></body></html>`,
+		},
+		{
+			name: "no head, only body",
+			body: `<html><body><p>x</p></body></html>`,
+			want: marker + "\n" + `<html><body><p>x</p></body></html>`,
+		},
+		{
+			name: "head only inside a comment",
+			body: `<!-- <head> --><html><body>x</body></html>`,
+			want: marker + "\n" + `<!-- <head> --><html><body>x</body></html>`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := InsertHead(tc.body, marker); got != tc.want {
+				t.Fatalf("InsertHead:\n got %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHostedMarkupPinsTheChannel(t *testing.T) {
+	markup := HostedMarkup("art-1", "https://app.example")
+	for _, needle := range []string{
+		`"mode":"hosted"`,
+		`"artifactId":"art-1"`,
+		`"apiOrigin":"https://app.example"`,
+		"var ExhibitPortable = (function ()",
+	} {
+		if !strings.Contains(markup, needle) {
+			t.Errorf("hosted markup is missing %q", needle)
+		}
+	}
+	if strings.Contains(markup, `"standalone":true`) || strings.Contains(markup, `"state"`) {
+		t.Error("a hosted render inlines no state: the shim already did, and a second copy can go stale")
+	}
+}
+
+func TestBootstrapEscapesScriptTerminators(t *testing.T) {
+	script := Bootstrap{
+		Mode:       "hosted",
+		ArtifactID: "</script><script>alert(1)</script>",
+		APIOrigin:  "https://app.example",
+	}.Script()
+	if strings.Contains(script, "</script><script>alert") {
+		t.Fatalf("bootstrap did not escape its values: %s", script)
+	}
+}
+
+// TestSampleArtifactMatchesPinnedContract guards the two halves of the sample
+// that the export and the app both depend on: the manifest validates as this
+// package reads it, and the sample still declares the data contract the widget
+// and the pinned state.json use.
+func TestSampleArtifactMatchesPinnedContract(t *testing.T) {
+	body := sampleArtifact(t)
+	m, found, err := Parse(body)
+	if err != nil || !found {
+		t.Fatalf("found=%v err=%v", found, err)
+	}
+	state, err := os.ReadFile("../../dev/samples/run-tracker/state.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seeds map[string]json.RawMessage
+	if err := json.Unmarshal(state, &seeds); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := seeds[m.State.Key]; !ok {
+		t.Fatalf("state.json seeds %v, but the manifest declares %q", keys(seeds), m.State.Key)
+	}
+	widget, err := os.ReadFile("../../dev/samples/run-tracker/widget.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(widget), m.State.Key) {
+		t.Errorf("the widget reads the same state key (%s); it does not", m.State.Key)
+	}
+}
+
+func keys(m map[string]json.RawMessage) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}

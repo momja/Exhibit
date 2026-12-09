@@ -21,6 +21,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/artifacticon"
 	"github.com/momja/Exhibit/internal/blob"
+	"github.com/momja/Exhibit/internal/portableactions"
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/momja/Exhibit/internal/tile"
@@ -729,6 +730,13 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	body := string(bodyBytes)
 	if !widget {
 		body = injectFavicon(body, artifacticon.DataURI(a.Tags))
+		// A portable artifact gets the shared runtime and htmx, inlined ahead of
+		// its own scripts (design/portable-format.md §4.3, §7). A widget body is
+		// skipped: a gallery tile is pointer-events:none and has no actions to
+		// run, so the bytes would buy nothing.
+		if portable, ok := portableDocument(body, a.ID, rd.cfg.AppOrigin); ok {
+			body = portable
+		}
 	}
 	artifactChannel := ""
 	if !viewer.Anonymous && viewer.ViewerID > 0 {
@@ -773,6 +781,25 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 		slog.String("permissions_policy", permissions),
 	)
 	fmt.Fprint(w, out)
+}
+
+// portableDocument returns body with the portable runtime inlined, for an
+// artifact that declares a portable manifest.
+//
+// The same embedded bytes go into a standalone export (internal/export calls
+// portableactions.Inline), which is the property that makes "works in the
+// preview" and "works after download" one claim: there is one runtime, not a
+// hosted one and a downloadable one.
+//
+// An artifact with no manifest, or with a manifest this build cannot read, is
+// returned unchanged and reported not-ok, so it renders exactly as it did
+// before the format existed. An unreadable manifest is the artifact's problem
+// to show, not the render surface's to fail on.
+func portableDocument(body, artifactID, appOrigin string) (string, bool) {
+	if _, found, err := portableactions.Parse(body); !found || err != nil {
+		return body, false
+	}
+	return portableactions.InsertHead(body, portableactions.HostedMarkup(artifactID, appOrigin)), true
 }
 
 // Fetch Metadata is available only in potentially trustworthy contexts. Plain
