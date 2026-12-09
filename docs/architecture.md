@@ -1242,15 +1242,23 @@ ingest-time transform, degrades to a report, and never seeds the allowlist.
 
 - **Reads are inlined at render**: a load-time fetch would lose the race with the
   artifact's synchronous startup reads.
-- **Writes go through the host frame**: the opaque-origin iframe cannot call the API,
-  so the authenticated host does the `PUT`. Last write wins. Only `localStorage`
-  persists; framed `sessionStorage` is a separate in-memory cache that dies with
-  the frame.
-- **Resync is the same bridge reversed** (av-v991): the host refetches state on
-  `visibilitychange`, and every few seconds for a `shared` artifact (shim side:
-  §3.2). If no `storage` listener ran, the host offers a reload
-  in app chrome, never automatically. Anonymous frames never resync. Merge is not
-  solved at this layer, and the UI must not imply collaborative editing.
+- **Legacy artifacts** persist framed localStorage through the authenticated host.
+  Writes to a legacy artifact use last-write-wins semantics. A state change
+  notification or return to a visible page triggers a fresh read. The shim
+  dispatches storage events and the host offers a reload when the artifact has
+  no listener. Framed sessionStorage lasts for the lifetime of the frame.
+- **Portable artifacts** package a manifest, action handlers and region renderers.
+  A form invokes its handler in the iframe and htmx swaps the affected markup
+  locally. The authenticated host uses a verified document port and submits
+  revision-checked writes for the viewer’s effective state principal. SQLite
+  records the state and operation receipt atomically. A committed revision
+  wakes authorized open views through the state event stream. The render frame
+  owns replay and rendering. [Portable artifact format](designs/portable-format.md)
+- **Headless actions** use the same packaged handlers. Core checks access,
+  dispatches to a separate QuickJS worker process, and conditionally commits the
+  result. The action notification can reach Modify while the agent is still
+  replying. Downloaded HTML bundles the browser runtime for offline use.
+  [Headless worker](action-worker.md)
 - **Downloads, clipboard and external links** ride host-frame bridges with
   per-artifact first-use approval (`downloads_approved`, `clipboard_approved`,
   `links_approved`). Each bridge is UX: the sandbox independently blocks direct
