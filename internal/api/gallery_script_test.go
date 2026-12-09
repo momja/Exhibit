@@ -41,6 +41,10 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"edit.network.test.mjs",
 		"edit.versions.test.mjs",
 		"state-export.test.mjs",
+		// The portable host bridge (mct-ioe4): the durable queue and the
+		// per-document MessagePort handshake it waits for before any saved data
+		// reaches a frame.
+		"portable-host.test.mjs",
 		"assets-export.test.mjs",
 		"storage-import.test.mjs",
 		"state-import.test.mjs",

@@ -349,7 +349,16 @@ var ExhibitPortable = (function () {
     return !!bootstrap && bootstrap.mode === 'hosted' && window.parent !== window;
   }
 
-  function postHost(msg) {
+  // hostPort is the per-document channel established by the handshake in
+  // listenToHost. It is the ONLY route for anything the host and frame exchange
+  // after hello: the WindowProxy survives navigation, so a message addressed to
+  // it can reach a document that is not this one. hostEpoch names the document
+  // this port belongs to and is echoed on every message, so a late arrival from
+  // a previous handshake can be recognised and dropped.
+  var hostPort = null;
+  var hostEpoch = null;
+
+  function postWindow(msg) {
     if (!hosted()) return;
     msg.__exhibitPortable = true;
     msg.artifactId = bootstrap.artifactId;
@@ -358,42 +367,106 @@ var ExhibitPortable = (function () {
     } catch (e) { /* a host that went away is not an artifact failure */ }
   }
 
+  function postHost(msg) {
+    if (!hosted()) return;
+    if (!hostPort || hostEpoch === null) return;
+    msg.__exhibitPortable = true;
+    msg.artifactId = bootstrap.artifactId;
+    msg.epoch = hostEpoch;
+    try {
+      hostPort.postMessage(msg);
+    } catch (e) { /* a closed port is a host that went away */ }
+  }
+
+  function closeHostPort() {
+    if (!hostPort) return;
+    var closing = hostPort;
+    hostPort = null;
+    hostEpoch = null;
+    try {
+      closing.onmessage = null;
+      closing.close();
+    } catch (e) { /* already closed */ }
+  }
+
+  // listenToHost accepts the host's port offer and then speaks only over that
+  // port. The offer itself is a window message because it is the only thing
+  // that can cross the boundary before a channel exists, and it carries no
+  // state. Answering `ready` with the channel from the bootstrap is this
+  // document's proof of identity; the host compares it with the channel it
+  // rendered and only then sends a snapshot.
   function listenToHost() {
     if (!hosted()) return;
     window.addEventListener('message', function (event) {
       if (event.origin !== bootstrap.apiOrigin || event.source !== window.parent) return;
       var d = event.data;
       if (!d || d.__exhibitPortable !== true || d.artifactId !== bootstrap.artifactId) return;
-      if (d.type === 'snapshot') {
-        applySnapshot(d);
-      } else if (d.type === 'committed') {
-        pending = pending.filter(function (op) { return op.operationId !== d.operationId; });
-        if (d.state) { state = d.state; revision = d.revision; }
-        postHost({ type: 'ack', operationId: d.operationId, revision: revision });
-        paint('committed');
-      } else if (d.type === 'conflict') {
-        applySnapshot({ revision: d.revision, state: d.state });
-        if (d.retryable === true) {
-          // The action is idempotent under its operation id, so the frame — the
-          // only party that can run the handler — re-runs it against the
-          // authoritative snapshot and offers the host the rebased commit. The
-          // pending record stays until `committed`, so nothing is dropped if
-          // this second send also loses its race.
-          replayConflicted(d);
-        } else {
-          transient.error = { message: 'This copy could not be synced. Your change is still here.', field: null };
-        }
-        paint('conflict');
-      } else if (d.type === 'reconnect') {
+      if (d.type === 'reconnect') {
+        // The host saw the frame load and retired its port. It cannot tell this
+        // document's load from a navigation's, so it asks whoever is there to
+        // announce itself again. A document that holds the channel does; any
+        // other document has nothing to announce.
         hello();
-      } else if (d.type === 'invoke') {
-        runInvoked(d);
+        return;
       }
+      if (d.type !== 'port' || !event.ports || event.ports.length !== 1) return;
+      if (typeof bootstrap.channel !== 'string' || bootstrap.channel === '') return;
+      if (typeof d.epoch !== 'number') return;
+      var offered = event.ports[0];
+      closeHostPort();
+      hostPort = offered;
+      hostEpoch = d.epoch;
+      hostPort.onmessage = function (messageEvent) { onHostMessage(messageEvent, d.epoch); };
+      if (typeof hostPort.start === 'function') hostPort.start();
+      hostPort.postMessage({
+        __exhibitPortable: true,
+        artifactId: bootstrap.artifactId,
+        type: 'ready',
+        epoch: d.epoch,
+        channel: bootstrap.channel,
+        stateKey: stateKey(),
+        format: FORMAT
+      });
     });
   }
 
+  function onHostMessage(event, at) {
+    if (!hostPort || hostEpoch !== at) return;
+    var d = event.data;
+    if (!d || d.__exhibitPortable !== true || d.artifactId !== bootstrap.artifactId) return;
+    if (d.epoch !== hostEpoch) return;
+    if (d.type === 'snapshot') {
+      applySnapshot(d);
+    } else if (d.type === 'committed') {
+      pending = pending.filter(function (op) { return op.operationId !== d.operationId; });
+      if (d.state) { state = d.state; revision = d.revision; }
+      postHost({ type: 'ack', operationId: d.operationId, revision: revision });
+      paint('committed');
+    } else if (d.type === 'conflict') {
+      applySnapshot({ revision: d.revision, state: d.state });
+      if (d.retryable === true) {
+        // The action is idempotent under its operation id, so the frame — the
+        // only party that can run the handler — re-runs it against the
+        // authoritative snapshot and offers the host the rebased commit. The
+        // pending record stays until `committed`, so nothing is dropped if
+        // this second send also loses its race.
+        replayConflicted(d);
+      } else {
+        transient.error = { message: 'This copy could not be synced. Your change is still here.', field: null };
+      }
+      paint('conflict');
+    } else if (d.type === 'reconnect') {
+      // The host re-established its subscription. Re-announce on the port we
+      // already proved rather than handshaking again; the host answers with a
+      // fresh snapshot.
+      postHost({ type: 'hello', format: FORMAT, stateKey: stateKey(), revision: revision, hasActions: Object.keys(manifest.actions || {}).length > 0 });
+    } else if (d.type === 'invoke') {
+      runInvoked(d);
+    }
+  }
+
   // hello announces that this frame speaks the portable protocol (§5.1). It is
-  // sent at boot and re-sent, with backoff, until a snapshot answers.
+  // sent at boot and re-sent, with backoff, until the host offers a port.
   //
   // The host is an ordinary page module, and this frame can finish its parse
   // before that module's message listener exists (a cached frame document, a
@@ -404,19 +477,30 @@ var ExhibitPortable = (function () {
   // handful of quiet messages and then local mode, which is §5.4's answer.
   // Re-announcing is harmless: the host's snapshot is the same document, and
   // applying it twice is already a no-op (applySnapshot).
+  //
+  // A render with no channel has no host that could verify it (an anonymous or
+  // public-share frame, a standalone file), so it says nothing and stays in
+  // local mode.
   var HELLO_RETRY_MS = [300, 1000, 2500, 6000, 12000];
 
+  function helloMessage() {
+    var msg = { type: 'hello', format: FORMAT, stateKey: stateKey(), revision: revision, hasActions: Object.keys(manifest.actions || {}).length > 0 };
+    if (typeof bootstrap.channel === 'string' && bootstrap.channel !== '') msg.channel = bootstrap.channel;
+    return msg;
+  }
+
   function hello() {
-    postHost({ type: 'hello', format: FORMAT, stateKey: stateKey(), revision: revision, hasActions: Object.keys(manifest.actions || {}).length > 0 });
-    if (live) return;
+    if (typeof bootstrap.channel !== 'string' || bootstrap.channel === '') return;
+    postWindow(helloMessage());
+    if (live || hostPort) return;
     var attempt = 0;
     (function again() {
-      if (live || attempt >= HELLO_RETRY_MS.length || !hosted()) return;
+      if (live || hostPort || attempt >= HELLO_RETRY_MS.length || !hosted()) return;
       setTimeout(function () {
-        if (live || !hosted()) return;
+        if (live || hostPort || !hosted()) return;
         // A later hello carries the same key; only an edit that replaced the
         // document changes it, and the host takes the newest hello's key.
-        postHost({ type: 'hello', format: FORMAT, stateKey: stateKey(), revision: revision, hasActions: Object.keys(manifest.actions || {}).length > 0 });
+        postWindow(helloMessage());
         attempt++;
         again();
       }, HELLO_RETRY_MS[attempt]);

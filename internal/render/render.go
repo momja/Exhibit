@@ -727,6 +727,15 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	}
 	origins.Allowed = allowed
 
+	// The channel the app page and this render share for state sync and
+	// inference (av-5imk). It is inlined into the frame for an authenticated,
+	// non-share document; a portable render also puts it in the runtime
+	// bootstrap, which is the proof the host checks before it sends saved data
+	// over the port (design/portable-format.md §5.6).
+	artifactChannel := ""
+	if !viewer.Anonymous && viewer.ViewerID > 0 {
+		artifactChannel = rd.cfg.Tokens.ArtifactChannel(a.ID, viewer.ViewerID)
+	}
 	body := string(bodyBytes)
 	if !widget {
 		body = injectFavicon(body, artifacticon.DataURI(a.Tags))
@@ -734,13 +743,17 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 		// its own scripts (design/portable-format.md §4.3, §7). A widget body is
 		// skipped: a gallery tile is pointer-events:none and has no actions to
 		// run, so the bytes would buy nothing.
-		if portable, ok := portableDocument(body, a.ID, rd.cfg.AppOrigin); ok {
+		portableChannel := artifactChannel
+		if doc.attribution || doc.publicShare {
+			// A share is framed by whoever embeds it and gets no app page to
+			// prove itself to; the preamble omits the channel there, and the
+			// bootstrap must agree or the runtime would present a proof no host
+			// is listening for.
+			portableChannel = ""
+		}
+		if portable, ok := portableDocument(body, a.ID, rd.cfg.AppOrigin, portableChannel); ok {
 			body = portable
 		}
-	}
-	artifactChannel := ""
-	if !viewer.Anonymous && viewer.ViewerID > 0 {
-		artifactChannel = rd.cfg.Tokens.ArtifactChannel(a.ID, viewer.ViewerID)
 	}
 	// Modify is the owner's tool (Exh-64uv, design §3). A grant recipient's
 	// render is authenticated but is not the owner's, so it must not carry a
@@ -798,8 +811,8 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 // returned unchanged and reported not-ok, so it renders exactly as it did
 // before the format existed. An unreadable manifest is the artifact's problem
 // to show, not the render surface's to fail on.
-func portableDocument(body, artifactID, appOrigin string) (string, bool) {
-	return portableactions.Hosted(body, artifactID, appOrigin)
+func portableDocument(body, artifactID, appOrigin, channel string) (string, bool) {
+	return portableactions.HostedWithChannel(body, artifactID, appOrigin, channel)
 }
 
 // Fetch Metadata is available only in potentially trustworthy contexts. Plain

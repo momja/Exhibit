@@ -22,7 +22,7 @@ func sampleArtifactBody(t *testing.T) string {
 // into the export" (internal/export's TestMaterializeInlinesThePortableRuntime
 // is the other half).
 func TestPortableDocumentInlinesTheRuntime(t *testing.T) {
-	out, ok := portableDocument(sampleArtifactBody(t), "art-1", "https://app.example")
+	out, ok := portableDocument(sampleArtifactBody(t), "art-1", "https://app.example", "")
 	if !ok {
 		t.Fatal("the sample declares a manifest; the render must carry the runtime")
 	}
@@ -58,6 +58,27 @@ func TestPortableDocumentInlinesTheRuntime(t *testing.T) {
 	}
 }
 
+// A hosted portable document carries the channel the host will demand as proof
+// of identity (§5.6). A render with no channel — an anonymous or share frame —
+// must not carry one: it stays in local mode instead of claiming a proof no
+// host offered.
+func TestPortableDocumentPinsTheFrameChannel(t *testing.T) {
+	out, ok := portableDocument(sampleArtifactBody(t), "art-1", "https://app.example", "viewer-channel")
+	if !ok {
+		t.Fatal("the sample declares a manifest")
+	}
+	if !strings.Contains(out, `"channel":"viewer-channel"`) {
+		t.Error("a verifiable hosted render must carry its channel")
+	}
+	none, ok := portableDocument(sampleArtifactBody(t), "art-1", "https://app.example", "")
+	if !ok {
+		t.Fatal("the sample declares a manifest")
+	}
+	if strings.Contains(none, `"channel":`) {
+		t.Error("a render with no channel must not name one")
+	}
+}
+
 func TestPortableDocumentReplacesAStandaloneBlockOnReimport(t *testing.T) {
 	// A stored body created from a downloaded export already carries a local
 	// runtime and bootstrap. The render must switch it to hosted and keep one
@@ -67,7 +88,7 @@ func TestPortableDocumentReplacesAStandaloneBlockOnReimport(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("Inline: found=%v err=%v", found, err)
 	}
-	out, ok := portableDocument(exported, "art-1", "https://app.example")
+	out, ok := portableDocument(exported, "art-1", "https://app.example", "")
 	if !ok {
 		t.Fatal("the reimported export still declares a manifest")
 	}
@@ -87,7 +108,7 @@ func TestPortableDocumentReplacesAStandaloneBlockOnReimport(t *testing.T) {
 
 func TestPortableDocumentLeavesLegacyArtifactsAlone(t *testing.T) {
 	body := "<!doctype html><html><head><title>x</title></head><body><p>hi</p></body></html>"
-	out, ok := portableDocument(body, "art-1", "https://app.example")
+	out, ok := portableDocument(body, "art-1", "https://app.example", "")
 	if ok {
 		t.Fatal("a document with no manifest must not be reported as portable")
 	}
@@ -98,7 +119,7 @@ func TestPortableDocumentLeavesLegacyArtifactsAlone(t *testing.T) {
 
 func TestPortableDocumentLeavesAnUnreadableManifestAlone(t *testing.T) {
 	body := `<html><head></head><body><script type="application/json" id="exhibit-portable-manifest">{"format":99}</script></body></html>`
-	out, ok := portableDocument(body, "art-1", "https://app.example")
+	out, ok := portableDocument(body, "art-1", "https://app.example", "")
 	if ok {
 		t.Fatal("a manifest this build cannot read must not be acted on")
 	}

@@ -21,6 +21,25 @@
  * Nothing here evaluates artifact code. The frame's messages are data — an
  * operation id, arguments, and a JSON document — and the manifest, the handlers
  * and the renderers stay where they run.
+ *
+ * ---- Frame identity (format §5.6) ----
+ *
+ * `hello` arrives from the WindowProxy, and a WindowProxy survives navigation:
+ * the window that answers is not necessarily the document that asked, and an
+ * arbitrary page can occupy the frame and post the same shape. So no state is
+ * ever addressed to the window. The host answers `hello` with a fresh
+ * MessageChannel and keeps one end; the document proves which document it is by
+ * sending `ready` over that port with the per-viewer channel the render inlined
+ * into its bootstrap (the same artifact channel the legacy resync guards reads
+ * with). Only then does the host read saved data or post anything into the
+ * frame, and every host→frame message travels the verified port tagged with the
+ * epoch (handshake generation) it belongs to.
+ *
+ * The port is invalidated, and its outstanding asynchronous answers discarded,
+ * when the frame navigates or reloads, when a read or commit says this page's
+ * grant or policy is no longer current, and when the page tears the bridge down.
+ * A document that never proves the channel therefore receives nothing at all —
+ * not a snapshot, not a committed state, not a conflict report.
  */
 import { createStateQueue } from './state-queue.js';
 
@@ -36,6 +55,10 @@ export function connectPortableHost(options) {
     artifactId,
     viewer = '',
     frame = () => null,
+    // The snapshot read is a frame bridge, so it presents this page's channel
+    // and its navigation-policy token exactly as the legacy resync does. The
+    // server refuses a stale page on either (internal/api/state.go).
+    policy = '',
     // Commits are the artifact's saved data, not a change to the artifact, so
     // they travel the state entry point. A granted recipient's page is
     // READ_ONLY and STATE_WRITABLE at once; apiFetch would refuse the commit
@@ -47,8 +70,9 @@ export function connectPortableHost(options) {
     retryMaxMs = RETRY_MAX_MS
   } = options || {};
 
-  // Whether the frame speaks the portable protocol. Until a hello arrives this
-  // page behaves exactly as it did before the format existed.
+  // Whether the frame speaks the portable protocol. Until a hello arrives, and
+  // again after the frame navigates, this page behaves exactly as it did before
+  // the format existed.
   let speaking = false;
   let stateKey = '';
   // The revision the frame has been given. A snapshot equal to it is not sent
@@ -66,11 +90,58 @@ export function connectPortableHost(options) {
   // report a failure nobody could read.
   let failure = null;
 
-  function post(type, fields) {
+  // The established MessagePort and the epoch it belongs to. epoch names one
+  // document in the frame: it advances on every handshake and every
+  // invalidation, so an answer that returns after a navigation, a revoke or a
+  // policy change is recognisably stale and is dropped instead of delivered.
+  let port = null;
+  let verified = false;
+  let epoch = 0;
+  let watchedFrame = null;
+
+  // The channel the render inlined for this page — the same value the legacy
+  // resync presents, read from the same place. It is per artifact and viewer,
+  // stable across reloads, and unguessable: a document that navigated the frame
+  // does not have it.
+  function channel() {
     const element = frame();
-    if (!element || !element.contentWindow) return;
-    element.contentWindow.postMessage(
-      Object.assign({ [MESSAGE_KEY]: true, artifactId, type }, fields), '*');
+    const value = element && element.dataset ? element.dataset.artifactChannel : '';
+    return typeof value === 'string' ? value : '';
+  }
+
+  function closePort() {
+    if (!port) return;
+    const closing = port;
+    port = null;
+    verified = false;
+    try {
+      closing.onmessage = null;
+      closing.close();
+    } catch {
+      // A port whose document is already gone is already closed.
+    }
+  }
+
+  // invalidate drops the current document's port and moves the epoch. Anything
+  // still in flight for the old epoch is discarded when it lands.
+  function invalidate() {
+    epoch++;
+    closePort();
+    // The next document has rendered nothing yet, so its snapshot must be sent
+    // even if the revision is the one this page last saw.
+    appliedRevision = null;
+    return epoch;
+  }
+
+  // post is the only way state leaves this page for the frame: over the
+  // established port, for the epoch it was established in, never a window.
+  function post(type, fields, at) {
+    if (!verified || !port || at !== epoch) return;
+    port.postMessage(Object.assign({
+      [MESSAGE_KEY]: true,
+      artifactId,
+      type
+    }, fields, { epoch }));
   }
 
   function report(extra) {
@@ -99,22 +170,46 @@ export function connectPortableHost(options) {
     }
   }
 
+  // bridgeHeaders present the channel and provenance the state read guard
+  // checks. No channel means this page is not this frame's bridge, and then it
+  // reads nothing.
+  function bridgeHeaders() {
+    const value = channel();
+    if (!value) return null;
+    const headers = {
+      'Cache-Control': 'no-store',
+      'X-Exhibit-State-Channel': value
+    };
+    if (typeof policy === 'string' && policy !== '') headers['X-Exhibit-Relay-Policy'] = policy;
+    return headers;
+  }
+
   async function refresh({ force = false } = {}) {
     if (!speaking || stopped) return null;
+    const at = epoch;
+    const headers = bridgeHeaders();
+    if (!headers) return null;
     let response;
     try {
-      response = await fetchImpl(SNAPSHOT_PATH(artifactId), { headers: { 'Cache-Control': 'no-store' } });
+      response = await fetchImpl(SNAPSHOT_PATH(artifactId), { headers });
     } catch {
-      report({ error: 'offline' });
+      if (at === epoch) report({ error: 'offline' });
       return null;
     }
+    // The frame moved while this read was on the wire: the document that asked
+    // is gone, and the answer belongs to nobody.
+    if (at !== epoch) return null;
     if (!response || !response.ok) {
-      // A revoked grant or a deleted artifact: say so, and leave the frame on
-      // the last snapshot it rendered rather than blanking it.
+      // A revoked grant, a deleted artifact, a stale channel or an out-of-date
+      // policy: say so, and stop addressing the document that is in the frame.
+      if (response && (response.status === 401 || response.status === 403 || response.status === 404)) {
+        invalidate();
+      }
       report({ error: response ? 'unavailable' : 'offline' });
       return null;
     }
     const body = await response.json().catch(() => null);
+    if (at !== epoch) return null;
     if (!body || typeof body.revision !== 'string') return null;
     retryMs = retryBaseMs;
     if (!force && body.revision === appliedRevision) {
@@ -128,7 +223,7 @@ export function connectPortableHost(options) {
       revision: body.revision,
       state: parseDocument(body.state && body.state[stateKey]),
       stateKey
-    });
+    }, at);
     report({ pending: queue.size() });
     flush();
     return body;
@@ -148,6 +243,9 @@ export function connectPortableHost(options) {
   // being reported.
   async function flush() {
     if (stopped || flushing || conflict || !speaking || !stateKey) return;
+    // A commit is the artifact's data leaving this page, so it travels the
+    // verified port and nowhere else. With no port the queue waits.
+    if (!verified || !port) return;
     const pending = queue.entries();
     if (pending.length === 0) {
       report({ pending: 0 });
@@ -194,6 +292,10 @@ export function connectPortableHost(options) {
   //   refused    can never succeed; drop it and say why
   //   retry      worth trying again (offline, a 5xx)
   async function send(operation) {
+    // The document this commit was computed for. An answer that returns after
+    // the frame moved is applied to the queue, never delivered to the new
+    // document as if it had asked.
+    const at = epoch;
     let response;
     try {
       response = await fetchImpl(COMMIT_PATH(artifactId), {
@@ -231,8 +333,15 @@ export function connectPortableHost(options) {
         operationId: operation.operationId,
         revision: body.revision,
         state: operation.document
-      });
+      }, at);
       return 'committed';
+    }
+    // The page's authority or policy is gone; nothing this bridge could send
+    // next would be accepted either. Stop addressing the frame.
+    if (response.status === 401 || response.status === 403 || response.status === 404) {
+      invalidate();
+      report({ error: 'unavailable', pending: queue.size() });
+      return 'refused';
     }
     const body = await response.json().catch(() => ({}));
     const code = body && body.code;
@@ -251,7 +360,7 @@ export function connectPortableHost(options) {
         // asking, and only at the version that produced it (format §6.4). The
         // frame owns that policy; the host states the fact and lets it decide.
         retryable: operation.retry === 'replay'
-      });
+      }, at);
       report({ pending: queue.size() });
       return 'conflict';
     }
@@ -297,30 +406,77 @@ export function connectPortableHost(options) {
     flush();
   }
 
+  // hello starts a handshake. The message arrived over the window, so it says
+  // only that some document wants to talk; the channel it names must match the
+  // one this page rendered before a port is offered. The offer carries no state,
+  // so handing a port to the wrong document gives it nothing to read, and the
+  // `ready` proof below is what actually opens the bridge.
   function onHello(message) {
-    if (typeof message.stateKey !== 'string' || message.stateKey === '') return;
-    speaking = true;
-    stateKey = message.stateKey;
-    // A hello can arrive after an edit replaced the document, and then it is a
-    // *different* document holding a different `stateKey`. The newest hello
-    // always wins the key, and the snapshot is re-read and re-sent even if the
-    // revision has not moved: the frame that just loaded has rendered nothing
-    // yet. Applying a snapshot twice is a no-op for the frame.
-    refresh({ force: true });
+    const expected = channel();
+    if (!expected || message.channel !== expected) return;
+    watchFrame();
+    handshake();
   }
 
-  function handleMessage(event) {
-    if (stopped) return;
+  function handshake() {
     const element = frame();
-    // The frame is sandboxed, so its origin is the opaque "null" and proves
-    // nothing; identity is the window that posted, exactly as the legacy shim
-    // bridge establishes it.
-    if (!element || !element.contentWindow || event.source !== element.contentWindow) return;
+    const expected = channel();
+    if (stopped || !element || !element.contentWindow || !expected) return;
+    // A hello while a port is established means a new document booted (a
+    // reload, a navigation back to the artifact). The old port belongs to the
+    // document that is gone.
+    invalidate();
+    const at = epoch;
+    const pair = new MessageChannel();
+    port = pair.port1;
+    verified = false;
+    port.onmessage = (event) => onPortMessage(event, at);
+    // The frame's origin is opaque, so the window is addressed as '*'; the
+    // channel proof, not the target origin, is what admits the document. No
+    // channel value and no state travel in this message.
+    try {
+      element.contentWindow.postMessage({
+        [MESSAGE_KEY]: true,
+        artifactId,
+        type: 'port',
+        epoch: at
+      }, '*', [pair.port2]);
+    } catch {
+      // A frame that went away between hello and the offer needs no port.
+      invalidate();
+    }
+  }
+
+  // onPortMessage is the verified side of the handshake and everything after
+  // it. Before `ready`, nothing but a correct proof is accepted, so a document
+  // that merely holds the transferred port cannot commit or read anything.
+  function onPortMessage(event, at) {
+    if (stopped || at !== epoch || !port) return;
     const message = event.data;
     if (!message || message[MESSAGE_KEY] !== true || message.artifactId !== artifactId) return;
+    if (!verified) {
+      if (!provesIdentity(message, at)) {
+        // One wrong proof ends this handshake; the frame's next hello starts a
+        // clean one. Leaving the port open would invite a retry against the
+        // same unproven document.
+        invalidate();
+        return;
+      }
+      verified = true;
+      speaking = true;
+      stateKey = message.stateKey;
+      // The snapshot is fetched only now, after the document proved it holds
+      // the channel this page rendered.
+      refresh({ force: true });
+      return;
+    }
+    if (message.epoch !== at) return;
     switch (message.type) {
       case 'hello':
-        onHello(message);
+        // A re-announcement on the established port (a reconnect), not a new
+        // document: keep the port and re-read the snapshot.
+        if (typeof message.stateKey === 'string' && message.stateKey !== '') stateKey = message.stateKey;
+        refresh({ force: true });
         return;
       case 'commit':
         enqueue(message);
@@ -337,6 +493,86 @@ export function connectPortableHost(options) {
     }
   }
 
+  // provesIdentity is the handshake's one check: the port answered, but only
+  // the document rendered with this page's channel knows the channel value, and
+  // only the document that answered this offer knows the epoch.
+  function provesIdentity(message, at) {
+    const expected = channel();
+    return message.type === 'ready' &&
+      message.epoch === at &&
+      typeof expected === 'string' && expected !== '' &&
+      message.channel === expected &&
+      typeof message.stateKey === 'string' && message.stateKey !== '';
+  }
+
+  // handleMessage is the window listener. Only `hello` is accepted here now;
+  // every message that carries a commit, an acknowledgement or a report travels
+  // the verified port, so a document that cannot prove the channel cannot even
+  // enqueue work.
+  function handleMessage(event) {
+    if (stopped) return;
+    const element = frame();
+    // The frame is sandboxed, so its origin is the opaque "null" and proves
+    // nothing; identity is the window that posted, exactly as the legacy shim
+    // bridge establishes it. That is only the first half — see the port proof.
+    if (!element || !element.contentWindow || event.source !== element.contentWindow) return;
+    const message = event.data;
+    if (!message || message[MESSAGE_KEY] !== true || message.artifactId !== artifactId) return;
+    if (message.type !== 'hello') return;
+    onHello(message);
+  }
+
+  // A load event means the document in the frame changed. Its WindowProxy is
+  // the same object, so the port must be dropped rather than kept: a port is
+  // bound to a document, and this page no longer knows which document that is.
+  // The browser would refuse to deliver through a port whose other end was
+  // destroyed, but retiring it here also drops the answers still on the wire
+  // and puts the page back on the legacy path until a document speaks up.
+  //
+  // The load of the document that already handshook fires too, and cannot be
+  // told apart from a navigation from here — a child's DOMContentLoaded and a
+  // parent's iframe load are separate tasks, in either order. So a frame that
+  // was speaking is asked to announce itself again. The same document answers
+  // with one hello (it is live, so it does not retry); a document that does not
+  // know the protocol, or does not hold the channel, answers nothing and gets
+  // nothing.
+  function onFrameLoad() {
+    if (stopped) return;
+    const wasSpeaking = speaking;
+    speaking = false;
+    stateKey = '';
+    invalidate();
+    if (wasSpeaking) requestReannounce();
+    report();
+  }
+
+  // requestReannounce carries no channel and no state: it is a request for the
+  // document in the frame to start a handshake, not an admission of one.
+  function requestReannounce() {
+    const element = frame();
+    if (!element || !element.contentWindow) return;
+    try {
+      element.contentWindow.postMessage({
+        [MESSAGE_KEY]: true,
+        artifactId,
+        type: 'reconnect'
+      }, '*');
+    } catch {
+      // A frame that is going away needs no prompt.
+    }
+  }
+
+  function watchFrame() {
+    const element = frame();
+    if (!element || element === watchedFrame || typeof element.addEventListener !== 'function') return;
+    if (watchedFrame && typeof watchedFrame.removeEventListener === 'function') {
+      watchedFrame.removeEventListener('load', onFrameLoad);
+    }
+    watchedFrame = element;
+    watchedFrame.addEventListener('load', onFrameLoad);
+  }
+
+  watchFrame();
   window.addEventListener('message', handleMessage);
 
   return {
@@ -350,6 +586,11 @@ export function connectPortableHost(options) {
     // calls it, and so does the visibility resync, so a missed notification and
     // a reconnect converge on the same path.
     refresh,
+    // invalidate drops the established document and its queued answers without
+    // forgetting that the page speaks the protocol. detail.js calls it when the
+    // subscription says access changed; the next snapshot read confirms what is
+    // still reachable and the frame's next hello starts a new handshake.
+    invalidate,
     // retry is the person's "try again" on a conflict or a stuck queue.
     retry() {
       conflict = null;
@@ -361,6 +602,11 @@ export function connectPortableHost(options) {
       stopped = true;
       if (retryTimer !== null) clearTimeout(retryTimer);
       retryTimer = null;
+      invalidate();
+      if (watchedFrame && typeof watchedFrame.removeEventListener === 'function') {
+        watchedFrame.removeEventListener('load', onFrameLoad);
+      }
+      watchedFrame = null;
       window.removeEventListener('message', handleMessage);
     }
   };

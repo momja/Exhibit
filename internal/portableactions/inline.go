@@ -23,6 +23,13 @@ type Bootstrap struct {
 	// APIOrigin is the host origin messages are addressed to. Empty for a
 	// standalone file, where nothing is posted anywhere.
 	APIOrigin string `json:"apiOrigin,omitempty"`
+	// Channel is the per-artifact, per-viewer artifact channel the render also
+	// inlines for the legacy state bridge. The runtime presents it to the host
+	// as proof that it is the document the host rendered, over a MessagePort the
+	// host hands out only in answer to a hello (spec §5.6). It is empty for a
+	// standalone file, an anonymous or public-share render, and any frame a host
+	// could not verify; such a document stays in local mode.
+	Channel string `json:"channel,omitempty"`
 	// Standalone enables the manifest's standalone affordances (data import
 	// and export). Always false for a hosted render.
 	Standalone bool `json:"standalone,omitempty"`
@@ -176,10 +183,19 @@ func Inline(body string, opts InlineOptions) (out string, found bool, err error)
 // hosted and keep one copy. The report distinguishes "not portable" from
 // "portable", exactly as Inline does.
 func Hosted(body, artifactID, apiOrigin string) (string, bool) {
+	return HostedWithChannel(body, artifactID, apiOrigin, "")
+}
+
+// HostedWithChannel is Hosted with the viewer's artifact channel, which the
+// runtime must present before the host sends it any saved state (spec §5.6).
+// The render surface passes the channel only where it inlines that channel for
+// the frame; every other caller keeps using Hosted, whose document stays in
+// local mode because no host can verify it.
+func HostedWithChannel(body, artifactID, apiOrigin, channel string) (string, bool) {
 	if _, found, err := Parse(body); err != nil || !found {
 		return body, false
 	}
-	return insertPortable(body, HostedMarkup(artifactID, apiOrigin)), true
+	return insertPortable(body, HostedMarkupWithChannel(artifactID, apiOrigin, channel)), true
 }
 
 // HostedMarkup is the render surface's half of the same contract: the same
@@ -193,10 +209,17 @@ func Hosted(body, artifactID, apiOrigin string) (string, bool) {
 // and the preview run the same bytes" true by construction rather than by two
 // files that must be kept equal.
 func HostedMarkup(artifactID, apiOrigin string) string {
+	return HostedMarkupWithChannel(artifactID, apiOrigin, "")
+}
+
+// HostedMarkupWithChannel is HostedMarkup for a verified frame: the same bytes
+// and the same ordering, with the viewer's channel in the bootstrap so the
+// runtime can prove which document it is before the host sends it state.
+func HostedMarkupWithChannel(artifactID, apiOrigin, channel string) string {
 	a := Bundle()
 	var out strings.Builder
 	out.WriteString(scriptElement(a.HTMX))
-	out.WriteString(Bootstrap{Mode: "hosted", ArtifactID: artifactID, APIOrigin: apiOrigin}.Script())
+	out.WriteString(Bootstrap{Mode: "hosted", ArtifactID: artifactID, APIOrigin: apiOrigin, Channel: channel}.Script())
 	out.WriteString(scriptElement(a.Runtime))
 	return out.String()
 }

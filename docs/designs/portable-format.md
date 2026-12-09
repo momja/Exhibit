@@ -383,21 +383,30 @@ render origin. The authenticated app page (the *host*, on the app origin) owns
 state, revisions, and authorization. Code never executes on the app origin, and
 the frame holds no credential.
 
-Messages are `postMessage` from frame to `window.parent` with target origin
-`API_ORIGIN`, and from host to frame with `event.source === iframe.contentWindow`
-and `event.origin === RENDER_ORIGIN`. Every message object carries
-`__exhibitPortable: true` and the artifact id, so it cannot be confused with the
-legacy `__avState` shim traffic that shares the same channel.
+The frame announces itself with a `postMessage` to `window.parent` at target
+origin `API_ORIGIN`. The host answers with a `MessagePort`, and **everything
+else** — both directions, every message that carries a commit, a report or a
+state document — travels that port, the one exception being the stateless
+`reconnect` prompt a load sends to ask the document to announce itself. A
+WindowProxy survives navigation, so a message addressed to the window cannot be
+assumed to reach the document that asked; §5.6 defines the handshake that makes
+the port per-document and the rules for retiring it. Every message object
+carries `__exhibitPortable: true`, the artifact id, and the handshake `epoch`, so
+it cannot be confused with the legacy `__avState` shim traffic or with a
+handshake that has since ended.
 
 ### 5.1 Frame → host
 
+The first message travels the window; the rest travel the established port.
+
 | `type` | Fields | Meaning |
 | --- | --- | --- |
-| `hello` | `artifactId`, `format`, `stateKey`, `hasActions` | Sent after the runtime has a manifest, and re-sent with bounded backoff until a `snapshot` answers. Announces that this frame speaks the portable protocol. A host that does not answer leaves the frame in **local mode** (§5.4). |
-| `commit` | `operationId`, `action`, `actionVersion`, `actionHash`, `args`, `date`, `baseRevision`, `state`, `retry` | A command was applied locally and rendered optimistically. `state` is the JSON state document after the operation. The host commits it only if `baseRevision` still matches, and deduplicates on `operationId`. `retry` (`replay` \| `none`) and `actionHash` (the action declaration plus its handler source, hashed) travel with the operation so the host can record what a receipt binds to and say whether a conflicted operation may be re-run without asking. |
+| `hello` | `artifactId`, `format`, `stateKey`, `hasActions`, `channel` | Sent after the runtime has a manifest, over `postMessage` to `window.parent`, and re-sent with bounded backoff until a port is offered. Announces that this frame speaks the portable protocol and names the channel its bootstrap was rendered with. The host checks the channel and answers with a port; a host that does not answer leaves the frame in **local mode** (§5.4). |
+| `commit` | `operationId`, `action`, `actionVersion`, `actionHash`, `args`, `date`, `baseRevision`, `state`, `retry` | A command was applied locally and rendered optimistically. `state` is the JSON state document after the operation. The host commits it only if `baseRevision` still matches, and deduplicates on `operationId`. `retry` (`replay` \| `none`) and `actionHash` (the action declaration plus its handler source, hashed) travel with the operation so the host can record what a receipt binds to and say whether a conflicted operation may be re-run without asking. Sent over the port; a commit presented over the window is ignored. |
 | `request` | `action`, `args`, `operationId`, `date`, `actionVersion` | The host asked the frame to execute an agent invocation and the frame has done so; this message carries the outcome instead of a commit. (`type: "result"` is the same message with `ok: true/false`.) |
 | `ack` | `operationId`, `revision` | The frame has applied the host's `committed` snapshot; safe to drop the pending record. |
 | `error` | `operationId`, `code`, `message` | The frame could not execute (`invalid_args`, `handler_threw`, `unknown_action`, `action_version_mismatch`). |
+| `ready` | `epoch`, `channel`, `stateKey`, `format` | The first message on a newly offered port and the frame's proof of identity (§5.6). No other message is accepted on that port until a correct `ready` arrives. |
 
 `baseRevision` and `revision` are opaque: they are whatever the host's store
 uses (the app's are strings), and the frame only ever compares them for
@@ -407,11 +416,12 @@ equality. `baseRevision` is `null` when the host has never spoken.
 
 | `type` | Fields | Meaning |
 | --- | --- | --- |
+| `port` | `epoch` | The handshake's window message: an answer to `hello` that transfers one port. It carries no channel value and no state, so a document that merely receives it (a navigation raced the offer) learns nothing and cannot prove it is this page's frame. Sent at target origin `*` because the sandboxed frame's origin is opaque; the `ready` proof, not the target origin, admits it. |
 | `snapshot` | `revision`, `state`, `stateKey` | The authoritative state document at `revision`. Sent on `hello`, after every commit, and on reconnect. The frame applies it unless it is the revision already applied — ordering, coalescing and refetch-after-gap are the host's job, because only the host sees the sequence. Applying one twice is idempotent either way. |
 | `committed` | `operationId`, `revision`, `state` | The commit for `operationId` succeeded and this is the resulting state. The frame drops the pending record for `operationId` and renders. |
 | `conflict` | `operationId`, `revision`, `state`, `retryable` | The commit lost a revision race. `state` is the current authoritative snapshot. With `retryable: true` the action declares `retry: replay`, so the frame re-runs the operation against `state` with its original `operationId` and `date` and offers the rebased `commit`; the host sends it at `revision`. With `retryable: false` the pending operation is kept, the frame shows the sync failure, and the user decides. |
 | `invoke` | `operationId`, `action`, `actionVersion`, `args`, `date`, `revision` | An authorized agent (or another surface) asked for this action. The frame executes it **once**, reports `result`, and the host commits with the revision check. The frame does not commit on the agent's behalf. |
-| `reconnect` | `revision` | The host's subscription was re-established; the frame may refetch by sending `hello` again. |
+| `reconnect` | `revision` | The host's subscription was re-established, or a frame load retired the port; the frame may refetch by sending `hello` again. Sent over the port for a subscription, and over the window (with no revision, channel or state) after a load, because the document that receives it is what has to prove itself. |
 
 ### 5.3 Ordering, deduplication, and what the host must guarantee
 
@@ -454,6 +464,64 @@ A materialized standalone file has no parent frame. The runtime uses
 `localStorage` (falling back to an in-memory object when storage is unavailable,
 so a file opened in a context that denies it still works for the session), makes
 no request of any kind, and shows the §2.4 strip when the manifest asks for it.
+
+### 5.6 Frame identity and the port handshake
+
+A WindowProxy outlives the document inside it. If the host posted a snapshot to
+`iframe.contentWindow`, an artifact that navigated its own frame — a link, a
+form, `location = ...` — would have that snapshot delivered to whatever
+document replaced it, which is exactly the failure the sandbox and the opaque
+origin are meant to prevent. The host therefore sends state only over a port
+that belongs to one document, and only after that document has proved it is the
+one the host rendered.
+
+1. The runtime sends `hello` over the window. It carries the artifact channel
+   the render wrote into its bootstrap (`window.ExhibitPortableBootstrap.channel`)
+   — the same per-artifact, per-viewer MAC the legacy resync presents as
+   `X-Exhibit-State-Channel`. A render with no channel (anonymous, a public
+   share, a standalone file) sends no hello and stays in local mode: no host can
+   verify it.
+2. If the channel matches the iframe's `data-artifact-channel`, the host opens a
+   `MessageChannel`, transfers one end to the frame, keeps the other, and
+   advances its **epoch** (a counter naming this handshake). The `port` message
+   contains the epoch only — never the channel, never state.
+3. The frame answers `ready` on the port with the epoch and its channel. The host
+   accepts that document only if the epoch is the one it just offered, the
+   channel equals the value it rendered, and `stateKey` is non-empty. Until then
+   the port is unproven and the host reads no saved data, enqueues no commit and
+   posts nothing. A wrong proof closes the port; the frame's next hello starts a
+   clean handshake.
+4. Every host→frame message on the port carries the epoch. Every frame→host
+   message does too. A message whose epoch is not the port's is dropped, so a
+   late answer to a handshake that has ended cannot be mistaken for current.
+5. The host fetches the snapshot after the proof, with `X-Exhibit-State-Channel`
+   (and `X-Exhibit-Relay-Policy` when the page has a navigation-policy token).
+   The server's state-read guard refuses a channel or policy the page no longer
+   holds, which is what makes a source or grant change reach the bridge as a
+   refusal rather than as stale data.
+
+The port and its outstanding work are retired when:
+
+- **the frame navigates or reloads** — its `load` event drops the port, clears
+  `stateKey`, and moves the epoch, so a snapshot, `committed` or `conflict`
+  still on the wire is discarded instead of delivered. Because a child's
+  `DOMContentLoaded` and the parent's iframe `load` are separate tasks, the host
+  cannot tell the loaded document's own load from a navigation; it therefore
+  posts a `reconnect` prompt into the frame (no channel, no state) asking
+  whoever is there to announce itself. The document that holds the channel
+  answers with one `hello` and a fresh handshake; a document that does not know
+  the protocol, or does not hold the channel, answers nothing and the page stays
+  on the legacy path;
+- **the page's authority changes** — a `401`, `403` or `404` from the snapshot
+  read or the commit route (a revoked grant, a deleted artifact, a stale channel
+  or policy) retires the port and reports the data unavailable. The
+  subscription's `revoke` event does the same before the page refetches;
+- **the page tears the bridge down** — `stop()` closes the port, and every
+  in-flight continuation checks the epoch before it posts.
+
+A document that never proves the channel therefore receives nothing at all — no
+snapshot, no committed state, no conflict report — and a document that proves it
+loses the bridge the moment it is no longer the document in the frame.
 
 ## 6. Actions in the run tracker (the first supported artifact)
 
@@ -526,12 +594,12 @@ the first thing inside `<head>` — ahead of every script the artifact wrote, so
 4. the portable runtime (`<script>` inline).
 
 The hosted render (`internal/render`) writes the *same* three scripts from the
-same embedded bytes, with `{"mode":"hosted","artifactId":…,"apiOrigin":…}`. It is
-inlined rather than linked from a route because the render document is
-`no-store` and is re-fetched on each preview iteration, and because inlining
-makes "the preview and the download run the same bytes" true by construction.
-Neither path grows the CSP: both are inline scripts, which the render policy
-already permits.
+same embedded bytes, with `{"mode":"hosted","artifactId":…,"apiOrigin":…}`
+plus `channel` when a host frame can verify the document (§5.6). It is inlined
+rather than linked from a route because the render document is `no-store` and is
+re-fetched on each preview iteration, and because inlining makes "the preview
+and the download run the same bytes" true by construction. Neither path grows
+the CSP: both are inline scripts, which the render policy already permits.
 
 The artifact's own assets are still folded in as `data:` URIs by the export pass
 (av-vnkt), and a materialized document contains no `http(s):` URL of its own.
@@ -565,6 +633,12 @@ history. Importing the separately exported JSON is how a reader brings the data
   inline script always was, under the existing CSP.
 - **Revisions, not last-write-wins.** A host that speaks §5 commits only with a
   matching `baseRevision`; the runtime never fabricates one.
+- **Frame identity is proved, not assumed.** Saved data reaches a document only
+  over a port that document earned by presenting the artifact channel its render
+  inlined, and only for the handshake epoch the host offered (§5.6). A document
+  that navigated the frame, a stale document, and a document that merely caught a
+  transferred port all receive nothing. Commits travel the same port, so a
+  document that cannot prove itself cannot enqueue work either.
 
 ## 9. Tests and fixtures
 
@@ -578,7 +652,14 @@ history. Importing the separately exported JSON is how a reader brings the data
   and that legacy and unreadable-manifest documents come back byte-identical.
 - `internal/export/portable_test.go` and `internal/render/portable_test.go` pin
   the two call sites: portable assets inlined after the asset pass, the runtime
-  before the artifact's own `define()`, hosted mode with no seed state.
+  before the artifact's own `define()`, hosted mode with no seed state, and the
+  channel pinned only on a render a host can verify.
+- `web/gallery/portable-host.test.mjs` drives the shipped host module over a
+  real `MessageChannel`: the handshake (a wrong channel or epoch earns no port
+  and no read), commits only over the established port, a navigation or revoke
+  retiring the port and its in-flight answers, and the durable queue at
+  `web/gallery/state-queue.js` surviving a reload. `internal/api` runs it with
+  the rest of the gallery suites.
 - `dev/samples/run-tracker/portable.test.mjs` runs the sample's **own** handlers
   and renderers in Node against the real runtime: `log_run` in km and miles,
   rounding, date defaults, note trimming, the 500 km bound, replays under the

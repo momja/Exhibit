@@ -311,6 +311,11 @@ if (stateSyncEnabled()) {
     artifactId: ID,
     viewer: typeof VIEWER === 'string' ? VIEWER : '',
     frame: liveArtifactFrame,
+    // The same provenance token the legacy resync presents. The server refuses
+    // a snapshot read whose channel or policy the page no longer holds, which
+    // is what stops a stale document from resyncing after a source or grant
+    // change (internal/api/state.go).
+    policy: typeof NAVIGATION_POLICY === 'string' ? NAVIGATION_POLICY : '',
     onChange: renderPortableSync
   });
   document.getElementById('portable-sync-retry')?.addEventListener('click', function () {
@@ -327,10 +332,13 @@ if (stateSyncEnabled()) {
     onChange: function (event) {
       if (event.reason === 'open' || event.reason === 'state') refreshState();
     },
-    // Access changed or the artifact is gone. Refreshing once reports the new
-    // truth; the subscription itself retries slowly, and visibility catches up
-    // for a page that was away.
+    // Access changed or the artifact is gone. The port to the frame's document
+    // is dropped first: a revoke is not just "new writes will fail", it is
+    // "this page may no longer hand saved data to that frame". Refreshing once
+    // then reports the new truth; the subscription itself retries slowly, and
+    // visibility catches up for a page that was away.
     onRevoked: function () {
+      if (portable) portable.invalidate();
       refreshState();
     }
   });

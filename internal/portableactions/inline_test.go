@@ -276,6 +276,20 @@ func TestHostedMarkupPinsTheChannel(t *testing.T) {
 	}
 }
 
+// A hosted document proves which document it is before the host sends it saved
+// data (spec §5.6). The proof is the channel, and the bootstrap is the only
+// place the runtime can read it without trusting a global the artifact could
+// forge — so it travels there, and only for a frame a host can verify.
+func TestHostedMarkupCarriesTheFrameChannel(t *testing.T) {
+	markup := HostedMarkupWithChannel("art-1", "https://app.example", "viewer-channel")
+	if !strings.Contains(markup, `"channel":"viewer-channel"`) {
+		t.Error("a verifiable hosted render must carry the channel it will prove")
+	}
+	if strings.Contains(HostedMarkup("art-1", "https://app.example"), `"channel":`) {
+		t.Error("a render with no channel must not name one: its runtime stays in local mode")
+	}
+}
+
 func TestBootstrapEscapesScriptTerminators(t *testing.T) {
 	script := Bootstrap{
 		Mode:       "hosted",
