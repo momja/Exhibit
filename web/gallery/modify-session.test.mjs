@@ -146,6 +146,7 @@ async function harness(options = {}) {
   const swaps = [];
   const observerEnds = [];
   const externalChanges = [];
+  const liveChanges = [];
   let finishedGate = null;
 
   const page = loadPageScript([], {
@@ -180,7 +181,8 @@ async function harness(options = {}) {
     onQuestionReady: question => ready.push(question),
     onAdmitted: draft => admitted.push(draft),
     onObserverEnded: id => observerEnds.push(id),
-    onExternalChange: () => externalChanges.push(true)
+    onExternalChange: () => externalChanges.push(true),
+    onLiveChange: change => liveChanges.push(change)
   });
 
   const settle = async () => { for (let i = 0; i < 5; i++) await ticks.advance(0); };
@@ -210,7 +212,7 @@ async function harness(options = {}) {
   const messages = () => page.byId('messages').children;
   return {
     page, api, streams, ticks, runs, finished, ready, restored, admitted, swaps,
-    observerEnds, externalChanges, savedButton, messages,
+    observerEnds, externalChanges, liveChanges, savedButton, messages,
     session, settle,
     reply, questionCards, queueRow, stopHidden, emit, echo, stream,
     setFinishedGate(gate) { finishedGate = gate; },
@@ -901,7 +903,8 @@ test('a watching page attaches after the server’s prefix and resumes after its
   assert.equal(query().get('since'), '7');
   assert.equal(query().get('attach'), null, 'an applied event confirmed the prefix');
 
-  // Anything at or before the cursor is not drawn again.
+  // Anything at or before the cursor is not drawn again, and is not news for
+  // the frame either.
   h.stream().deliver({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated' }, { id: 7 });
   h.stream().deliver({ type: 'exhibit_widget_saved', artifactId: 'art-1' }, { id: 8 });
   await h.settle();
@@ -909,6 +912,7 @@ test('a watching page attaches after the server’s prefix and resumes after its
   assert.equal(of('assistant').length, 1, 'and the reply is one reply');
   assert.equal(notices().filter(text => text === 'Saved a change to the artifact.').length, 1,
     'a record at the cursor is not a second copy');
+  assert.equal(h.liveChanges.length, 1, 'a replayed save is not reported live again');
   assert.ok(notices().includes('Saved the card widget.'), 'what came after the cursor is applied');
   h.dispose();
 });
@@ -1005,13 +1009,44 @@ test('an observed save refreshes the notices at once and the frame at the settle
   assert.deepEqual(saved.map(detail => ({ ...detail })), [{ artifactId: 'art-1' }],
     'the notices are scoped to this artifact');
   assert.deepEqual(requested.map(detail => ({ ...detail })), [{ artifactId: 'art-1' }]);
-  assert.deepEqual(h.externalChanges, [], 'a save mid-turn does not reload the frame under the run');
+  assert.deepEqual(h.liveChanges.map(change => ({ ...change })),
+    [{ kind: 'source', artifactId: 'art-1' }],
+    'a watched save is reported live, so the frame can show it mid-turn');
+  assert.deepEqual(h.externalChanges, [],
+    'the observed-change path stays for what the settle has to catch afterwards');
 
   h.emit({ type: 'agent_settled' });
   await h.settle();
 
   assert.equal(h.externalChanges.length, 1, 'the saved change is caught up at the settle');
   assert.deepEqual(h.finished, [], 'an observed save is not a turn this page sent');
+  h.dispose();
+});
+
+test('a held-open turn reports its saves as live before any settle', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Log a five mile run'));
+  h.echo('Log a five mile run');
+  h.emit({ type: 'agent_start' });
+
+  h.emit({ type: 'exhibit_state_changed', artifactId: 'art-1', action: 'action', key: 'log_run' });
+  h.emit({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated' });
+  h.emit({ type: 'exhibit_artifact_saved', artifactId: 'art-2', action: 'updated' });
+  h.emit({ type: 'exhibit_widget_saved', artifactId: 'art-1' });
+  await h.settle();
+
+  assert.deepEqual(h.liveChanges.map(change => ({ ...change })), [
+    { kind: 'state', artifactId: 'art-1' },
+    { kind: 'source', artifactId: 'art-1' }
+  ], 'the committed saves are this artifact\'s news; another artifact and a widget are not');
+  assert.deepEqual(h.finished, [], 'the turn is deliberately still open');
+  assert.equal(h.lastRun().phase, 'working');
+  assert.equal(h.api.prompts().length, 1);
+
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.equal(h.liveChanges.length, 2, 'a settle reports no save a second time');
+  assert.equal(h.finished.length, 1);
   h.dispose();
 });
 

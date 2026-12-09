@@ -11,6 +11,11 @@ import { connectModifyOutcome } from './modify-outcome.js';
  *   pen marks ──► shell ──► composer ──submit──► session ──beforeSend──► outcome
  *                    ▲                              │
  *                    └──────── run, questions ──────┘──onFinished──► outcome
+ *                                                   └──onLiveChange──► outcome
+ *
+ * The last edge is the live save (mct-ioe4): the session reports a committed
+ * save as its stream delivers it, and the outcome puts it in the frame before
+ * the turn settles.
  */
 
 // A conversation link on an instance with no agent renders the transcript and
@@ -71,6 +76,8 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     onObserverEnded: sessionId => history?.showTranscript?.(sessionId),
     // A restore or a watched save moved the artifact under this page.
     onExternalChange: () => outcome.refreshExternalChange(),
+    // A save this session's stream reported while the turn is still running.
+    onLiveChange: change => outcome.applyLiveChange(change),
     // A queued request keeps its marks in the pen while it waits, because a
     // marked send has to re-check them against the head before it goes. When it
     // leaves the queue — sent, or removed — it gives them up, and the composer

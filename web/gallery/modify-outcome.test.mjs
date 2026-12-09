@@ -264,6 +264,120 @@ test("an open conversation counts as marking, so it reloads too", async () => {
   assert.deepEqual(requests.map(request => request.kind), ["source"]);
 });
 
+// --- live saves while the turn is still running (mct-ioe4, design §4) -----
+
+async function flush() {
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+}
+
+// A preview adapter whose answers this test chooses: it is how a reload can be
+// held open while another save lands, which is the overlap the module must
+// serialize.
+function controlledPreviews() {
+  const pending = [];
+  return {
+    adapter: () => new Promise(resolve => pending.push(resolve)),
+    pending,
+    async finish(answer = "requested") {
+      assert.ok(pending.length, "a preview request is waiting to be answered");
+      pending.shift()(answer);
+      await flush();
+    }
+  };
+}
+
+test("a live source save reaches the frame before the turn settles", async () => {
+  const { outcome, requests, byId } = await mount({ intent: "modify", adapter: () => "requested" });
+  outcome.setRun({ phase: "working", stageLabel: "Editing the artifact" });
+
+  await outcome.applyLiveChange({ kind: "source", artifactId: ID });
+
+  assert.deepEqual(requests, [{ kind: "source", artifactId: ID }],
+    "the committed body is loaded while the agent is still working");
+  assert.match(byId("modify-status").textContent, /^Working/, "the turn is not reported as finished");
+
+  // The settle that follows reports the same save. It must not replace the
+  // document a second time for a body the frame already has.
+  await outcome.showResult(done({ artifactSaved: true }));
+  assert.deepEqual(requests.map(request => request.kind), ["source"]);
+});
+
+test("a live save in Use leaves the frame alone until the person asks", async () => {
+  const { outcome, requests, byId } = await mount({ intent: "use", adapter: () => "requested" });
+  outcome.setRun({ phase: "working" });
+
+  await outcome.applyLiveChange({ kind: "source", artifactId: ID });
+  assert.deepEqual(requests, [], "Use may hold unsaved work in the frame");
+
+  await outcome.showResult(done({ artifactSaved: true }));
+  assert.deepEqual(requests, []);
+  assert.equal(byId("modify-load-update").hidden, false, "the settled save still offers the update");
+});
+
+test("a live data change asks for the resync before the turn settles, once", async () => {
+  const { outcome, requests } = await mount({ intent: "modify", adapter: () => "requested" });
+  outcome.setRun({ phase: "working" });
+
+  await outcome.applyLiveChange({ kind: "state", artifactId: ID });
+  assert.deepEqual(requests.map(request => request.kind), ["state"]);
+
+  await outcome.showResult(done({ stateChanged: true }));
+  assert.deepEqual(requests.map(request => request.kind), ["state"],
+    "the settle does not ask the frame for the same data again");
+});
+
+test("overlapping live saves reload once more and apply data after the newest frame", async () => {
+  const previews = controlledPreviews();
+  const { outcome, requests } = await mount({ intent: "modify", adapter: previews.adapter });
+  outcome.setRun({ phase: "working" });
+
+  const first = outcome.applyLiveChange({ kind: "source", artifactId: ID });
+  assert.deepEqual(requests.map(request => request.kind), ["source"]);
+  const second = outcome.applyLiveChange({ kind: "source", artifactId: ID });
+  outcome.applyLiveChange({ kind: "state", artifactId: ID });
+  assert.deepEqual(requests.map(request => request.kind), ["source"],
+    "a second save joins the reload in flight instead of racing it");
+
+  await previews.finish();
+  assert.deepEqual(requests.map(request => request.kind), ["source", "source"],
+    "the save that landed mid-reload earns one more, so the newest body wins");
+  await previews.finish();
+  assert.deepEqual(requests.map(request => request.kind), ["source", "source", "state"],
+    "saved data is applied after the last new document is in the frame");
+  await previews.finish();
+
+  assert.equal(await first, "requested");
+  assert.equal(await second, "requested");
+});
+
+test("a live save that cannot replace the frame offers the action that can", async () => {
+  const { outcome, byId } = await mount({ intent: "modify", adapter: () => "new-tab-required" });
+  outcome.setRun({ phase: "working" });
+
+  await outcome.applyLiveChange({ kind: "source", artifactId: ID });
+
+  assert.equal(byId("modify-load-update").hidden, false);
+  assert.equal(byId("modify-load-update").textContent, "Open updated artifact");
+});
+
+test("a live reload leaves the person's marks for them to place again", async () => {
+  const marks = markSnapshot({
+    generation: 2,
+    versionSeq: 7,
+    marks: [{ id: "m1", generation: 2, note: "make this green" }]
+  });
+  const { outcome } = await mount({ intent: "modify", adapter: () => "requested", marks });
+  outcome.setRun({ phase: "working" });
+
+  await outcome.applyLiveChange({ kind: "source", artifactId: ID });
+
+  const state = marks.getState();
+  assert.equal(state.marks.length, 1, "the note is the person's, so the reload keeps it");
+  assert.equal(state.marks[0].note, "make this green");
+  assert.equal(state.generation, 2,
+    "the frame reports its own reload; this module does not pretend the marks still point at it");
+});
+
 test("a saved-data change asks for the resync handshake and never navigates", async () => {
   const { outcome, requests, byId } = await mount({ intent: "modify", adapter: () => "requested" });
 
