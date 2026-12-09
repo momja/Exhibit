@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/momja/Exhibit/internal/store"
@@ -54,6 +56,18 @@ func portableCommitBody(expected, operationID, actionHash string, set map[string
 	}
 }
 
+// requestBody is doJSON's body encoding for a test that needs its own request
+// (headers, a method doJSON would not send).
+func requestBody(t *testing.T, body any) *bytes.Reader {
+	t.Helper()
+	if body == nil {
+		return bytes.NewReader(nil)
+	}
+	b, err := json.Marshal(body)
+	require.NoError(t, err)
+	return bytes.NewReader(b)
+}
+
 func readPortableView(t *testing.T, r *Router, artifactID string) portableStateView {
 	t.Helper()
 	w := doJSON(t, r, http.MethodGet, "/api/artifacts/"+artifactID+"/portable-state", nil)
@@ -71,17 +85,97 @@ func TestPortableStateReadsTheRevisionWithTheRows(t *testing.T) {
 	assert.Equal(t, store.StateRevisionInitial, view.Revision,
 		"state nobody has written reads as revision 0, which is a legal expectation to commit against")
 	assert.Equal(t, store.PortableProtocolV2, view.Protocol)
+	assert.NotEmpty(t, view.SourceRevision, "the snapshot names the source it was rendered from")
 	assert.Empty(t, view.State)
 
-	w := doJSON(t, r, http.MethodPut, "/api/artifacts/"+id+"/state",
-		map[string]string{"key": "legacy", "value": "x"})
-	require.Equal(t, http.StatusNoContent, w.Code)
+	w := doJSON(t, r, http.MethodPost, "/api/artifacts/"+id+"/portable-state/commit",
+		portableCommitBody(view.Revision, "op-legacy", "hash-v1", map[string]string{"legacy": "x"}))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 	view = readPortableView(t, r, id)
 	assert.NotEqual(t, store.StateRevisionInitial, view.Revision,
-		"a legacy write advances the revision through the migration trigger, which is what "+
-			"keeps a stale portable commit from silently overwriting it")
+		"the commit advanced the revision, which is what makes a stale write conflict instead of land")
 	assert.Equal(t, map[string]string{"legacy": "x"}, view.State)
+}
+
+// The legacy state routes are what a stale frame and a raw agent PUT/DELETE
+// still reach. On a portable artifact they are refused with 428 — the request
+// names no revision, so there is nothing it could be conditional on — and the
+// committed action is still there afterwards. This is the race the store's
+// transaction closes, seen from the boundary a browser actually uses.
+func TestLegacyStateRoutesAreRefusedOnAPortableArtifact(t *testing.T) {
+	r := newTestRouter(t)
+	id := createPortableArtifact(t, r, "Tracker")
+	base := "/api/artifacts/" + id
+
+	read := readPortableView(t, r, id)
+	committed := doJSON(t, r, http.MethodPost, base+"/portable-state/commit",
+		portableCommitBody(read.Revision, "agent-op", "log_run@v1", map[string]string{"runs": `[{"id":"r1"}]`}))
+	require.Equal(t, http.StatusOK, committed.Code, committed.Body.String())
+	afterCommit := readPortableView(t, r, id)
+
+	cases := []struct {
+		name    string
+		method  string
+		path    string
+		body    any
+		headers map[string]string
+	}{
+		{name: "set state", method: http.MethodPut, path: base + "/state",
+			body: map[string]string{"key": "runs", "value": "STALE"}},
+		{name: "delete key", method: http.MethodDelete, path: base + "/state?key=runs"},
+		{name: "clear all", method: http.MethodDelete, path: base + "/state"},
+		{name: "stale frame write", method: http.MethodPut, path: base + "/state",
+			body:    map[string]string{"key": "runs", "value": "STALE"},
+			headers: map[string]string{"X-Exhibit-Version": "1"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, requestBody(t, tc.body))
+			req.Header.Set("Authorization", authHeader())
+			req.Header.Set("Content-Type", "application/json")
+			for k, v := range tc.headers {
+				req.Header.Set(k, v)
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusPreconditionRequired, w.Code, w.Body.String())
+			var refusal map[string]string
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &refusal))
+			assert.Equal(t, "state_commit_required", refusal["code"])
+			assert.Equal(t, "state", refusal["resource"])
+			assert.Equal(t, base+"/portable-state", refusal["portable_state"],
+				"428 is only actionable if it says what to send instead")
+			assert.NotEmpty(t, refusal["error"])
+
+			after := readPortableView(t, r, id)
+			assert.Equal(t, afterCommit.Revision, after.Revision, "a refused write moves nothing")
+			assert.Equal(t, `[{"id":"r1"}]`, after.State["runs"],
+				"the committed action survived the stale write")
+		})
+	}
+}
+
+// The other side of the same boundary: an artifact that declares no protocol
+// keeps exactly the state routes it always had.
+func TestLegacyArtifactKeepsItsUnconditionalStateRoutes(t *testing.T) {
+	r := newTestRouter(t)
+	id := createTestArtifact(t, r, "Legacy")
+	base := "/api/artifacts/" + id
+
+	w := doJSON(t, r, http.MethodPut, base+"/state", map[string]string{"key": "runs", "value": "[]"})
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	w = doJSON(t, r, http.MethodPut, base+"/state", map[string]string{"key": "runs", "value": "edited"})
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	w = doJSON(t, r, http.MethodDelete, base+"/state?key=runs", nil)
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+
+	w = doJSON(t, r, http.MethodGet, base+"/state", nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	var state map[string]string
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &state))
+	assert.Empty(t, state)
 }
 
 func TestPortableCommitAdvancesTheRevisionAndEchoesIt(t *testing.T) {
@@ -271,4 +365,72 @@ func TestPortableStateIsPerViewerUnlessShared(t *testing.T) {
 	assert.Empty(t, view.State, "an 'own' artifact gives the recipient their own rows, not the owner's")
 	assert.Equal(t, store.StateRevisionInitial, view.Revision,
 		"and their own revision, which the owner's commit did not advance")
+}
+
+// The commit's result crosses the route: a replay answers with the result the
+// first attempt recorded, so an agent's caller reports the decision that landed
+// rather than one recomputed from newer state.
+func TestPortableCommitEchoesAndReplaysTheResult(t *testing.T) {
+	r := newTestRouter(t)
+	id := createPortableArtifact(t, r, "Tracker")
+
+	body := portableCommitBody(store.StateRevisionInitial, "op-1", "log_run@v1", map[string]string{"runs": "[]"})
+	body["result"] = `{"run_id":"r1","miles":5}`
+
+	first := doJSON(t, r, http.MethodPost, "/api/artifacts/"+id+"/portable-state/commit", body)
+	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+	var committed portableCommitView
+	require.NoError(t, json.Unmarshal(first.Body.Bytes(), &committed))
+	assert.Equal(t, `{"run_id":"r1","miles":5}`, committed.Result)
+	assert.False(t, committed.Replayed)
+	assert.False(t, committed.Retired)
+
+	replay := doJSON(t, r, http.MethodPost, "/api/artifacts/"+id+"/portable-state/commit", body)
+	require.Equal(t, http.StatusOK, replay.Code, replay.Body.String())
+	var replayed portableCommitView
+	require.NoError(t, json.Unmarshal(replay.Body.Bytes(), &replayed))
+	assert.True(t, replayed.Replayed)
+	assert.Equal(t, committed.Revision, replayed.Revision)
+	assert.Equal(t, committed.Result, replayed.Result)
+
+	// The same operation id with other arguments is a different command.
+	other := portableCommitBody(store.StateRevisionInitial, "op-1", "log_run@v1", map[string]string{"runs": "[2]"})
+	other["result"] = `{"run_id":"r2"}`
+	w := doJSON(t, r, http.MethodPost, "/api/artifacts/"+id+"/portable-state/commit", other)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	var refusal map[string]string
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &refusal))
+	assert.Equal(t, "operation_reused", refusal["code"])
+}
+
+// A source pin the artifact has moved past is refused before anything is
+// applied: the handler that produced this commit no longer exists.
+func TestPortableCommitRefusesAStaleSourcePin(t *testing.T) {
+	r := newTestRouter(t)
+	id := createPortableArtifact(t, r, "Tracker")
+	read := readPortableView(t, r, id)
+
+	_, err := r.cfg.Store.CommitVersion(t.Context(), defaultOwnerID, id, store.VersionChange{
+		BodyBlobID: strPtr("second-body"), SourceText: strPtr("second"),
+	})
+	require.NoError(t, err)
+
+	body := portableCommitBody(read.Revision, "op-1", "log_run@v1", map[string]string{"runs": "[1]"})
+	body["expected_source_revision"] = read.SourceRevision
+	w := doJSON(t, r, http.MethodPost, "/api/artifacts/"+id+"/portable-state/commit", body)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	var refusal map[string]string
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &refusal))
+	assert.Equal(t, "source_conflict", refusal["code"])
+	assert.Equal(t, "source", refusal["resource"])
+
+	after := readPortableView(t, r, id)
+	assert.Equal(t, read.Revision, after.Revision, "the refused commit applied nothing")
+	assert.Empty(t, after.State)
+	assert.NotEqual(t, read.SourceRevision, after.SourceRevision)
+
+	// Re-read and pin what is there now, and it lands.
+	body["expected_source_revision"] = after.SourceRevision
+	w = doJSON(t, r, http.MethodPost, "/api/artifacts/"+id+"/portable-state/commit", body)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }

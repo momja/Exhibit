@@ -33,18 +33,26 @@ import (
 // the store holds and what the frame's `stateKey` addresses. Parsing the
 // document here would make the app origin the interpreter of artifact data; the
 // host hands the frame the string and the frame parses it.
+//
+// SourceRevision travels with the revision so a caller that resolves actions out
+// of this artifact's code can pin what it read. A commit that names it is refused
+// if the source moved in between, which is the source race the state revision
+// alone cannot see: editing a handler is not a state write.
 type portableStateView struct {
-	Revision string            `json:"revision"`
-	Protocol int               `json:"protocol"`
-	State    map[string]string `json:"state"`
+	Revision       string            `json:"revision"`
+	SourceRevision string            `json:"source_revision"`
+	Protocol       int               `json:"protocol"`
+	State          map[string]string `json:"state"`
 }
 
 type portableCommitRequest struct {
 	ExpectedRevision string            `json:"expected_revision"`
+	ExpectedSource   string            `json:"expected_source_revision"`
 	OperationID      string            `json:"operation_id"`
 	ActionHash       string            `json:"action_hash"`
 	Set              map[string]string `json:"set"`
 	Delete           []string          `json:"delete"`
+	Result           string            `json:"result"`
 }
 
 type portableCommitView struct {
@@ -53,6 +61,15 @@ type portableCommitView struct {
 	// first commit produced; nothing was applied now. It is how a lost
 	// acknowledgement becomes a no-op instead of a second run.
 	Replayed bool `json:"replayed"`
+	// Result is the action's own answer: the one this commit recorded, or on a
+	// replay the one the original commit recorded. A caller reports it instead of
+	// recomputing a decision it already made.
+	Result string `json:"result"`
+	// Retired marks a replay whose receipt has outlived the live window: the
+	// operation did land and was not applied again, but its result is no longer
+	// retained. Without the distinction an expired receipt would look like a
+	// fresh operation and could re-add state a later commit removed.
+	Retired bool `json:"retired"`
 }
 
 // getPortableState answers the snapshot the host forwards to its frame on hello
@@ -74,9 +91,10 @@ func (ro *Router) getPortableState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, portableStateView{
-		Revision: state.Revision,
-		Protocol: state.Protocol,
-		State:    state.State,
+		Revision:       state.Revision,
+		SourceRevision: state.SourceRevision,
+		Protocol:       state.Protocol,
+		State:          state.State,
 	})
 }
 
@@ -96,19 +114,33 @@ func (ro *Router) commitPortableState(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	// ExpectedSourceRevision is optional here on purpose. This route is reached
+	// by an authenticated viewer's host page, which carries the artifact's own
+	// code in the frame it is driving, so the revision is the only token it can
+	// name; an agent never reaches this route (the agent scope allows actions,
+	// not raw commits), and the action route pins the source it resolved before
+	// it runs a handler. The store checks the pin in the commit's transaction
+	// whichever caller sent it.
 	result, err := ro.cfg.Store.CommitPortableState(r.Context(), stateViewer(r), artifactID, store.PortableStateCommit{
-		ExpectedRevision: req.ExpectedRevision,
-		OperationID:      req.OperationID,
-		ActionHash:       req.ActionHash,
-		Set:              req.Set,
-		Delete:           req.Delete,
+		ExpectedRevision:       req.ExpectedRevision,
+		ExpectedSourceRevision: req.ExpectedSource,
+		OperationID:            req.OperationID,
+		ActionHash:             req.ActionHash,
+		Set:                    req.Set,
+		Delete:                 req.Delete,
+		Result:                 req.Result,
 	})
 	if err != nil {
 		writePortableStateError(w, r, "commit portable state", err)
 		return
 	}
 	ro.publishStateCommit(r, artifactID, result.Revision)
-	writeJSON(w, http.StatusOK, portableCommitView{Revision: result.Revision, Replayed: result.Replayed})
+	writeJSON(w, http.StatusOK, portableCommitView{
+		Revision: result.Revision,
+		Replayed: result.Replayed,
+		Result:   result.Result,
+		Retired:  result.Retired,
+	})
 }
 
 // writePortableStateError maps the store's refusals onto the statuses the
@@ -132,6 +164,14 @@ func writePortableStateError(w http.ResponseWriter, r *http.Request, label strin
 	case errors.Is(err, store.ErrStateOperationReused):
 		writeJSON(w, http.StatusConflict, map[string]string{
 			"code": "operation_reused", "error": err.Error(),
+		})
+	case errors.Is(err, store.ErrSourceChanged):
+		// The action was resolved out of code that has since been replaced. The
+		// right answer is to re-read the source and its actions, not to replay the
+		// old handlers: a commit is the moment that has to be refused, because the
+		// revision cannot see a body edit at all.
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"code": "source_conflict", "error": err.Error(), "resource": "source",
 		})
 	case errors.Is(err, store.ErrPortableProtocolInactive):
 		writeJSON(w, http.StatusConflict, map[string]string{

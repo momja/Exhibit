@@ -19,6 +19,11 @@
 -- Version numbering: read migration_repair.go's header and technical_stack.md
 -- §3 before adding another. 059 was the next number above every version in the
 -- ledger when this was written; rebase and renumber if main has moved past it.
+--
+-- If this file has already reached main with an earlier shape of
+-- artifact_state_operations, add a numbered migration instead of editing the
+-- table here: goose records applied versions, not content, so a database that
+-- took the earlier shape would silently keep it.
 
 ALTER TABLE artifacts ADD COLUMN portable_protocol INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE artifact_versions ADD COLUMN portable_protocol INTEGER NOT NULL DEFAULT 0;
@@ -33,15 +38,27 @@ CREATE TABLE artifact_state_revisions (
 
 -- Committed operations, so a lost response can be retried without applying an
 -- action twice. action_hash binds the receipt to the implementation that made
--- the change: the same operation id with a different action is a conflict, not
--- a replay (a reused id must never be read as "already done").
+-- the change and request_fingerprint binds it to the arguments: the same
+-- operation id with a different action *or different arguments* is a conflict,
+-- not a replay (a reused id must never be read as "already done"). result is
+-- the action's own answer, replayed verbatim so a retry reports what the first
+-- attempt decided rather than recomputing it.
+--
+-- retired_at is the tombstone. Receipts past the live window keep their identity
+-- and lose their result, so a late retry is still recognised as an operation
+-- that already landed instead of being applied a second time (which would
+-- resurrect state a later commit removed). Retired receipts are pruned past a
+-- larger bound; the ladder is in portable.go and contract §4.
 CREATE TABLE artifact_state_operations (
-    artifact_id  TEXT     NOT NULL,
-    user_id      INTEGER  NOT NULL,
-    operation_id TEXT     NOT NULL,
-    action_hash  TEXT     NOT NULL,
-    revision     INTEGER  NOT NULL,
-    created_at   DATETIME NOT NULL DEFAULT (datetime('now')),
+    artifact_id         TEXT     NOT NULL,
+    user_id             INTEGER  NOT NULL,
+    operation_id        TEXT     NOT NULL,
+    action_hash         TEXT     NOT NULL,
+    request_fingerprint TEXT     NOT NULL,
+    revision            INTEGER  NOT NULL,
+    result              TEXT     NOT NULL DEFAULT '',
+    retired_at          DATETIME,
+    created_at          DATETIME NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (artifact_id, user_id, operation_id)
 );
 

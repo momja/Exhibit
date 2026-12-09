@@ -11,9 +11,11 @@ can be built against; the identifiers below are the identifiers in the package.
 
 ## 1. What the store owns, and what it does not
 
-The store owns: the artifact's protocol level, the opaque state revision, the atomic
-commit transaction (revision check + state change + operation receipt), the limits and
-the permission check that resolves whose rows a commit touches.
+The store owns: the artifact's protocol level, the opaque state revision and the source
+revision an action was resolved from, the atomic commit transaction (source pin +
+receipt + revision check + state change), the refusal of an unconditional viewer write on
+a portable artifact, the limits, and the permission check that resolves whose rows a
+commit touches.
 
 The store does not: execute artifact JavaScript, validate action schemas, decide which
 action versions are still valid, or notify anyone. Those are the runner's, the API's
@@ -73,14 +75,17 @@ CREATE TABLE artifact_state_revisions (
     PRIMARY KEY (artifact_id, user_id)
 );
 
--- Committed operation receipts, for retry safety.
+-- Committed operation receipts, for retry safety and replayed results.
 CREATE TABLE artifact_state_operations (
-    artifact_id  TEXT    NOT NULL,
-    user_id      INTEGER NOT NULL,
-    operation_id TEXT    NOT NULL,
-    action_hash  TEXT    NOT NULL,
-    revision     INTEGER NOT NULL,
-    created_at   DATETIME NOT NULL DEFAULT (datetime('now')),
+    artifact_id         TEXT     NOT NULL,
+    user_id             INTEGER  NOT NULL,
+    operation_id        TEXT     NOT NULL,
+    action_hash         TEXT     NOT NULL, -- which action implementation
+    request_fingerprint TEXT     NOT NULL, -- sha256 of action + keys/values it named
+    revision            INTEGER  NOT NULL, -- the revision this operation produced
+    result              TEXT     NOT NULL DEFAULT '', -- the action's own answer
+    retired_at          DATETIME,          -- set when the result is aged out (tombstone)
+    created_at          DATETIME NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (artifact_id, user_id, operation_id)
 );
 ```
@@ -98,12 +103,27 @@ every writer advances it and a future writer cannot forget:
   that no longer exists, which is what a delete cascade looks like from inside.
 - `AFTER DELETE ON artifacts` removes that artifact's revision and operation rows.
 
-Consequently every existing mutation path is covered with no Go change:
-`SetState`/`DeleteState`/`ClearState`, the `…AsViewer` delegates, versioned frame writes
-(`mutateVersionedState`), `ImportState`, `RestoreVersion`, `ClearConnectionData`,
-duplication, relay schedules and inspector edits. `DeleteAccount` additionally removes
-the deleted user's revision and operation rows (state rows on *other* owners' artifacts
-go through migration 014's trigger, which bumps first).
+The triggers are the *second* half of the contract, not the guard. Every writer that
+still writes state advances the revision, so an outstanding commit is invalidated by
+whichever of them ran — `ImportState`, `RestoreVersion`, `ClearConnectionData`,
+duplication, and the legacy viewer paths below while they run on a legacy artifact.
+`DeleteAccount` additionally removes the deleted user's revision and operation rows
+(state rows on *other* owners' artifacts go through migration 014's trigger, which bumps
+first).
+
+**Unconditional viewer writes are refused on a portable artifact (§6).** A trigger that
+bumps the revision *after* a stale write has already overwritten a committed action is
+too late: the action is gone. So `SetState`/`DeleteState`/`ClearState`, their `…AsViewer`
+delegates (the frame's `PUT`/`DELETE /state`, a raw agent `PUT`/`DELETE`) and
+`mutateVersionedState` (the storage shim's `X-Exhibit-Version` path) re-read
+`artifacts.portable_protocol` **inside their own write transaction** and return
+`ErrPortableCommitRequired` when it is active. A protocol change between a handler's read
+and the write therefore cannot slip an unconditional write through.
+
+Explicit maintenance writes stay allowed, because they are somebody deliberately
+replacing state rather than a client replaying what it last saw: `ImportState` (owner
+confirms), `RestoreVersion`, `ClearConnectionData`, duplication. Relay schedules are a
+viewer write and are refused; the API declines to create one on a portable artifact.
 
 No backfill is needed: a pre-059 artifact's state reads as revision `"0"` and its first
 write becomes `"1"`.
@@ -113,24 +133,29 @@ write becomes `"1"`.
 ```go
 // PortableState is one viewer's saved state at the revision it was read at.
 type PortableState struct {
-    ArtifactID string
-    Protocol   int               // the artifact's current portable_protocol
-    Revision   string            // opaque; StateRevisionInitial for state never written
-    State      map[string]string // never nil
+    ArtifactID     string
+    Protocol       int               // the artifact's current portable_protocol
+    Revision       string            // opaque; StateRevisionInitial for state never written
+    SourceRevision string            // the source this snapshot was read at (a content hash)
+    State          map[string]string // never nil
 }
 
 // PortableStateCommit is one action's effect on one viewer's state.
 type PortableStateCommit struct {
-    ExpectedRevision string            // exactly the token ReadPortableState returned
-    OperationID      string            // the action's own id; the retry key
-    ActionHash       string            // binds the receipt to the action implementation
-    Set              map[string]string // keys to write
-    Delete           []string          // keys to remove
+    ExpectedRevision       string            // exactly the token ReadPortableState returned
+    ExpectedSourceRevision string            // pin the source the action was resolved from; "" = unpinned
+    OperationID            string            // the action's own id; the retry key
+    ActionHash             string            // binds the receipt to the action implementation
+    Set                    map[string]string // keys to write
+    Delete                 []string          // keys to remove
+    Result                 string            // the action's own answer, persisted for replay
 }
 
 type PortableCommitResult struct {
     Revision string // the revision after this commit
     Replayed bool   // true: already committed, nothing was applied now
+    Result   string // the recorded result (empty on a retired receipt)
+    Retired  bool   // true: replayed from a receipt past the live window; result is gone
 }
 
 func (s *SQLiteStore) ReadPortableState(ctx context.Context, viewerID ViewerID, artifactID string) (*PortableState, error)
@@ -166,27 +191,72 @@ keep working unchanged.
 
 In one transaction:
 
-1. Resolve the artifact and principal (`ErrNotFound` if unreadable).
-2. Refuse unless `PortableActionsEnabled(protocol)`: `ErrPortableProtocolInactive`.
+1. Resolve the artifact and principal (`ErrNotFound` if unreadable). This is also where
+   the source revision the pin is compared against comes from.
+2. Look up the receipt for `(artifact, principal, OperationID)` — first, because it is
+   the answer to a retry and applies nothing:
+   - same `ActionHash` **and** same request fingerprint → return the recorded revision,
+     result and `Replayed: true` (plus `Retired: true` and no result when the receipt is
+     a tombstone, §4.1);
+   - anything else → `ErrStateOperationReused`.
+   A replay changes nothing, not even the revision.
+3. Refuse unless `PortableActionsEnabled(protocol)`: `ErrPortableProtocolInactive`.
    This is what keeps agent writes off legacy artifacts, where a legacy client can
    still overwrite state unconditionally.
-3. Validate the commit (`ErrInvalidStateCommit`): a non-empty `ExpectedRevision`,
-   `OperationID` and `ActionHash`; bounded key/value sizes; no key in both `Set` and
-   `Delete`; the resulting state within the quota (below). An empty `ExpectedRevision`
-   is refused rather than read as "unconditional" — an unconditional write has no
-   portable spelling.
-4. Look up the receipt for `(artifact, principal, OperationID)`:
-   - same `ActionHash` → return the recorded revision with `Replayed: true`;
-   - different `ActionHash` → `ErrStateOperationReused`.
-   A replay changes nothing, not even the revision.
-5. Compare `ExpectedRevision` with the current revision; a mismatch is
-   `*StateConflictError` (see §5).
-6. Apply every `Set` as an upsert and every `Delete` as a delete. A commit that
+4. If `ExpectedSourceRevision` is non-empty and differs from the artifact's current
+   source revision → `ErrSourceChanged`. The state revision cannot see a body edit, and
+   an action resolved out of replaced code is a different action.
+5. Validate the commit (`ErrInvalidStateCommit`): a non-empty `ExpectedRevision`,
+   `OperationID` and `ActionHash`; bounded key/value/result sizes; no key in both `Set`
+   and `Delete`. An empty `ExpectedRevision` is refused rather than read as
+   "unconditional" — an unconditional write has no portable spelling.
+6. Compare `ExpectedRevision` with the current revision; a mismatch is
+   `*StateConflictError` (see §5). The resulting state must also be within the quota
+   (below).
+7. Apply every `Set` as an upsert and every `Delete` as a delete. A commit that
    touches no key still advances the revision, so a receipt always names a real
    revision.
-7. Record the receipt at the new revision and prune the principal's receipts to the
-   newest `MaxPortableOperationReceipts`.
-8. `COMMIT`, then return the new revision.
+8. Record the receipt — action hash, request fingerprint, revision, result — and run the
+   retention ladder (§4.1).
+9. `COMMIT`, then return the new revision and the result.
+
+### Request fingerprint and result
+
+`request_fingerprint` is `sha256` over the action hash and the exact `Set`/`Delete` the
+commit names (map keys sorted by `encoding/json`, the delete list sorted explicitly). It
+deliberately **excludes** `ExpectedRevision`: a caller whose acknowledgement was lost
+refetches, rebases and re-sends the same operation under the same id, and that retry has
+to replay rather than conflict. "Same id, different arguments" is a used id and is
+refused (`ErrStateOperationReused`) — answering it as "already done" would drop a real
+command.
+
+`Result` is the action's own answer (the generated run id, the resolved date, whatever
+the caller must report). The store never parses it; it persists it with the receipt and
+returns it verbatim on a replay, so "preserve the result across retries" is a property of
+the commit rather than of the caller keeping a variable in step.
+
+### 4.1 Receipt retention: retirement, not deletion
+
+A deleted receipt is worse than a missing one: a late retry would read as a fresh
+command and could re-add state a later commit removed ("resurrect a deleted run"). So
+receipts expire in two tiers:
+
+| Tier | Bound | Kept | What a commit with that id gets |
+|---|---|---|---|
+| live | newest `MaxPortableOperationReceipts` = 256 | identity + revision + result | `Replayed: true` with the recorded result |
+| retired (tombstone) | newest `MaxPortableOperationTombstones` = 4096 | identity + revision, result cleared | `Replayed: true`, `Retired: true`, no result — and nothing is applied |
+| forgotten | past both bounds | nothing | treated as a new operation; only the revision check remains |
+
+A `Retired` replay's revision is the one that original commit produced, so it is
+historical by definition — a caller that needs to commit again refetches rather than
+reusing it.
+
+Retirement happens inside the committing transaction, immediately after the new receipt
+is written. `rowid` orders both tiers (insertion order; `created_at` is second-resolution).
+The outer bound is documented rather than eliminated: past 4096 retired receipts for one
+principal on one artifact we cannot recognise an id, which is why a caller **re-issuing a
+decision mints a new operation id** and a caller **retrying re-sends the original request
+unchanged**.
 
 Limits (`ErrInvalidStateCommit` when exceeded):
 
@@ -197,7 +267,9 @@ Limits (`ErrInvalidStateCommit` when exceeded):
 | bytes in one value | `MaxPortableStateValueBytes` = 256 KiB |
 | bytes across one viewer's state | `MaxPortableStateBytes` = 8 MiB |
 | bytes in an operation id / action hash | 200 each |
-| retained receipts per principal | `MaxPortableOperationReceipts` = 256 |
+| bytes in a persisted action result | `MaxPortableOperationResultBytes` = 64 KiB |
+| live receipts per principal | `MaxPortableOperationReceipts` = 256 |
+| retired receipts per principal | `MaxPortableOperationTombstones` = 4096 |
 
 Key and value bounds are checked on the keys the commit names; the two totals are
 checked after applying, and a violation rolls the whole commit back.
@@ -205,28 +277,50 @@ checked after applying, and a violation rolls the whole commit back.
 ### Errors
 
 ```go
-var ErrPortableProtocolInactive = errors.New(…)
+var ErrPortableProtocolInactive = errors.New(…) // commit on a legacy artifact
+var ErrPortableCommitRequired   = errors.New(…) // legacy write on a portable artifact
 var ErrInvalidStateCommit       = errors.New(…)
 var ErrStateOperationReused     = errors.New(…)
 var ErrStateConflict            = errors.New(…)
-
+var ErrSourceChanged            = errors.New(…) // the shared content-precondition error
 type StateConflictError struct{ Expected, Current string } // errors.Is(err, ErrStateConflict)
 ```
 
-The shipped mapping (`internal/api/portable_state.go`) is: conflict and reused
-operation id and inactive protocol → 409, each with a machine-readable `code`
-(`state_conflict`, `operation_reused`, `artifact_not_portable`); invalid commit → 400;
-`ErrNotFound` → 404.
+The shipped mapping (`internal/api/portable_state.go`, and `writeArtifactError` for the
+legacy state routes) is:
+
+| Store answer | HTTP | `code` |
+|---|---|---|
+| `*StateConflictError` | 409 | `state_conflict` (`expected`, `current`) |
+| `ErrStateOperationReused` | 409 | `operation_reused` |
+| `ErrSourceChanged` | 409 | `source_conflict` (`resource: source`) |
+| `ErrPortableProtocolInactive` | 409 | `artifact_not_portable` |
+| `ErrPortableCommitRequired` | 428 | `state_commit_required` (`resource: state`, `portable_state` URL) |
+| `ErrInvalidStateCommit` | 400 | `invalid_commit` |
+| `ErrNotFound` | 404 | — |
+
+428 rather than 409 for `ErrPortableCommitRequired`: the request is not in conflict with
+anything it named — it named nothing — and what is missing is a precondition. The body
+carries the relative URL of the revisioned route, because a client that only learns
+"refused" would retry the same unconditional write.
 
 ## 5. Revisions
 
 - Opaque decimal strings. Clients compare for equality against the value
   `ReadPortableState` returned; they do not add, parse or order them. `"0"` is the
   state that was never written, and is a legal expectation.
-- Every state change advances the revision — including legacy writes, imports,
-  restores, clears and deletes. A revision is therefore invalidated by *any* writer,
-  which is the whole point: an unconditional legacy write makes the next portable
-  commit conflict instead of silently losing it.
+- Every state change advances the revision — including maintenance writes (imports,
+  restores, cleared connection data, duplication) and the legacy viewer writes while they
+  run on a legacy artifact. A revision is therefore invalidated by *any* writer, and the
+  maintenance writes are how a deliberate replacement supersedes outstanding commits.
+- A legacy *viewer* write never gets that far on a portable artifact: it is refused
+  inside its own transaction, because bumping the revision after it overwrote a
+  committed action would record a loss, not prevent one (§3).
+- `SourceRevision` is a second, independent token: the artifact's content revision at the
+  same read (the same token `GET`/`PATCH` content accepts as
+  `expected_source_revision`). It changes when the body does, which the state revision
+  does not see. A commit that pins it is refused when the source moved, so action code is
+  never run against a source it was not resolved from.
 - The revision is per (artifact, state principal), not per artifact. Two viewers with
   private state do not invalidate each other; two viewers of a shared artifact are one
   board and do.
@@ -235,15 +329,69 @@ operation id and inactive protocol → 409, each with a machine-readable `code`
   `OperationID` when it re-sends: a commit that did land before the lost response
   replays as `Replayed: true` instead of applying twice.
 
-## 6. Out of scope here
+## 6. Unconditional writes
+
+A legacy artifact is exactly what it was: `PUT`/`DELETE /state`, the versioned frame
+write, imports, restores and relay schedules all still write it unconditionally, and the
+triggers advance a revision nobody there reads.
+
+A portable artifact (protocol ≥ 2) refuses the viewer ones:
+
+| Path | Where the refusal is | Answer |
+|---|---|---|
+| `PUT /api/artifacts/:id/state` | `SetStateAsViewer` → `SetState`, in its write tx | 428 `state_commit_required` |
+| `DELETE /api/artifacts/:id/state` (+ `?key=`) | `DeleteStateAsViewer`/`ClearStateAsViewer` | 428 |
+| the same writes carrying `X-Exhibit-Version` | `mutateVersionedState`, in its write tx | 428 (before the generation check) |
+| a raw agent `PUT`/`DELETE` of state | the same routes; the agent scope also narrows it | 428 / `actions` only |
+| a relay schedule's fetched response | `SetStateAsViewer` from the tick; creation is refused up front | 428 / 409 at creation |
+| `ImportState`, `RestoreVersion`, `ClearConnectionData`, duplication | allowed — maintenance writes; they invalidate the revision instead | 2xx |
+
+The 428 body is `{code: "state_commit_required", resource: "state", error, portable_state}`
+where `portable_state` is the relative URL to read the revision from. A client that
+receives it must stop writing that way and commit through §4.
+
+## 7. For the agent action worker (coordination notes)
+
+The action surface (`internal/api/actions.go`, `GET /actions` and
+`POST /actions/{name}`) is built on these rules; this section is what the store promises
+it and what it must send.
+
+1. **Read once, then commit against that read.** `ReadPortableState` gives
+   `Revision`, `SourceRevision` and the rows. Both tokens come from one read
+   transaction.
+2. **Send both pins.** `ExpectedRevision: state.Revision` and
+   `ExpectedSourceRevision: state.SourceRevision`, the latter being the source the
+   handler was resolved from (not whatever the row says when the commit runs). The
+   store compares both inside the commit's transaction; a 409 `source_conflict` means
+   the code moved and the invocation must be re-resolved, not retried as-is.
+3. **Mint one `OperationID` per command, not per attempt.** A retry re-sends the same
+   id, the same `Set`, the same `Delete`, the same `ActionHash` and the same `Result`.
+   The store then replays the original outcome. A *new* decision (a second "log a run"
+   in the same conversation) needs a new id — reusing a retired one is the only way a
+   retry can be forgotten.
+4. **Put the decision in `Result`.** The generated run id, the resolved date, the
+   rounded distance: `Result` is persisted with the receipt and returned on replay.
+   Do not recompute it from the replayed state — that is how two attempts at one command
+   end up disagreeing.
+5. **Read the outcome literally.** `Replayed: true` means "nothing was applied now";
+   `Retired: true` means "it landed, the result is no longer retained, nothing was
+   applied" — report success without the payload rather than treating it as a fresh
+   command. `ErrStateOperationReused` is a bug in the caller (two commands under one id),
+   never a retry to absorb.
+6. **Raw state writes are not available to agents on a portable artifact.** They are
+   refused with 428 (§6). The agent scope allows `actions`, not `portable-state` and not
+   a state mutation on a portable artifact, so this is defence in depth rather than the
+   only guard.
+7. **Do not run a handler against a source you did not pin.** If the artifact's source
+   moved between discovery and commit, the commit is refused; running the old handler
+   first is wasted work with side effects the caller must not see as done.
+
+## 8. Out of scope here
 
 - SSE/transport notification of a new revision (parent page, ticket mct-ioe4 §"live
   collaboration").
 - Rebase/replay policy: which actions auto-replay, and what happens to pending
-  operations from an older action version. The store provides the revision check and
-  the receipt; the frame/worker decides.
-- Content-version ("source changed") checking: a portable commit is not conditional on
-  the artifact's head version, only on the state revision. The runner rejects stale
-  action versions before it invokes a handler.
-- Legacy state routes and the storage shim: unchanged. Their writes bump the revision
-  through the triggers; they never read it.
+  operations from an older action version that has no automatic replay. The store
+  provides both pins, the receipt and the retirement ladder; the frame/worker decides.
+- Which action versions are still valid, argument schemas, and resource limits in the
+  runner: the format and `internal/actionworker` own those.

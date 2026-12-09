@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -240,11 +241,26 @@ func TestReadPortableStateBeforeAnyWrite(t *testing.T) {
 	assert.Equal(t, PortableProtocolV2, state.Protocol)
 }
 
+// writeStateDirect inserts one state row the way a database written before
+// migration 059 (or a migration repair) holds one: outside every viewer path,
+// with the trigger advancing the revision. It is setup for a test that needs
+// state without the legacy write it is about to exercise, never the behaviour
+// under test.
+func writeStateDirect(t *testing.T, s *SQLiteStore, artifactID string, viewer int64, key, value string) {
+	t.Helper()
+	_, err := s.db.ExecContext(context.Background(),
+		`INSERT INTO artifact_state (artifact_id, user_id, key, value, updated_at)
+		 VALUES (?, ?, ?, ?, datetime('now'))
+		 ON CONFLICT(artifact_id, user_id, key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+		artifactID, viewer, key, value)
+	require.NoError(t, err)
+}
+
 func TestCommitPortableStateAppliesEveryKeyAndAdvancesTheRevision(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 	newPortableArtifact(t, s, 1, "runs", PortableProtocolV2)
-	require.NoError(t, s.SetState(ctx, 1, "runs", 1, "note", "keep me"))
+	writeStateDirect(t, s, "runs", 1, "note", "keep me")
 	before := readPortable(t, s, 1, "runs")
 
 	result, err := s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
@@ -359,7 +375,7 @@ func TestCommitPortableStateDeduplicatesARepeatedOperation(t *testing.T) {
 
 	// Somebody else writes, so the state is no longer at the revision the
 	// original commit produced.
-	require.NoError(t, s.SetState(ctx, 1, "runs", 1, "note", "a later write"))
+	writeStateDirect(t, s, "runs", 1, "note", "a later write")
 
 	replay, err := s.CommitPortableState(ctx, 1, "runs", commit)
 	require.NoError(t, err)
@@ -408,81 +424,165 @@ func TestCommitPortableStateConflictLeavesCommittedStateIntact(t *testing.T) {
 	assert.Equal(t, `[{"km":5}]`, state.State["runs"], "the refused write changed nothing")
 }
 
-// The coverage test: every path that can write participating state advances the
-// revision, so an outstanding one is invalidated by whichever of them ran. This
-// is what "agent writes are safe once every writer honours the contract" means
-// at the store; the triggers in migration 059 are how it is true rather than
-// promised.
-func TestEveryStateWriterAdvancesTheRevision(t *testing.T) {
+// legacyWriter is one unconditional viewer mutation of saved state: the paths
+// that existed before portable actions and that a stale frame, an inspector or
+// a raw agent PUT still reaches. Each is named once and used by the two tests
+// below — the portable answer (refused) and the legacy one (unchanged).
+type legacyWriter struct {
+	name string
+	// setup runs before the revision under test is read and may write state
+	// directly, the way pre-existing data does.
+	setup func(t *testing.T, s *SQLiteStore)
+	// write is the mutation under test.
+	write func(t *testing.T, s *SQLiteStore) error
+}
+
+func legacyStateWriters() []legacyWriter {
 	ctx := context.Background()
-	writers := []struct {
-		name string
-		// setup runs before the baseline is read, and may change the artifact.
-		setup func(t *testing.T, s *SQLiteStore)
-		// write is the mutation under test.
-		write func(t *testing.T, s *SQLiteStore)
-	}{
+	return []legacyWriter{
 		{
 			name: "SetState",
-			write: func(t *testing.T, s *SQLiteStore) {
-				require.NoError(t, s.SetState(ctx, 1, "runs", 1, "runs", `[{"km":5}]`))
+			write: func(t *testing.T, s *SQLiteStore) error {
+				return s.SetState(ctx, 1, "runs", 1, "runs", `[{"km":5}]`)
 			},
 		},
 		{
 			name: "DeleteState",
 			setup: func(t *testing.T, s *SQLiteStore) {
-				require.NoError(t, s.SetState(ctx, 1, "runs", 1, "draft", "typed"))
+				writeStateDirect(t, s, "runs", 1, "draft", "typed")
 			},
-			write: func(t *testing.T, s *SQLiteStore) {
-				require.NoError(t, s.DeleteState(ctx, 1, "runs", 1, "draft"))
+			write: func(t *testing.T, s *SQLiteStore) error {
+				return s.DeleteState(ctx, 1, "runs", 1, "draft")
 			},
 		},
 		{
 			name: "ClearState",
 			setup: func(t *testing.T, s *SQLiteStore) {
-				require.NoError(t, s.SetState(ctx, 1, "runs", 1, "runs", "[]"))
+				writeStateDirect(t, s, "runs", 1, "runs", "[]")
 			},
-			write: func(t *testing.T, s *SQLiteStore) {
-				require.NoError(t, s.ClearState(ctx, 1, "runs", 1))
+			write: func(t *testing.T, s *SQLiteStore) error {
+				return s.ClearState(ctx, 1, "runs", 1)
 			},
 		},
 		{
 			name: "SetStateAsViewer",
-			write: func(t *testing.T, s *SQLiteStore) {
-				require.NoError(t, s.SetStateAsViewer(ctx, 1, "runs", "runs", `[{"km":5}]`))
+			write: func(t *testing.T, s *SQLiteStore) error {
+				return s.SetStateAsViewer(ctx, 1, "runs", "runs", `[{"km":5}]`)
 			},
 		},
 		{
 			name: "DeleteStateAsViewer",
 			setup: func(t *testing.T, s *SQLiteStore) {
-				require.NoError(t, s.SetStateAsViewer(ctx, 1, "runs", "draft", "typed"))
+				writeStateDirect(t, s, "runs", 1, "draft", "typed")
 			},
-			write: func(t *testing.T, s *SQLiteStore) {
-				require.NoError(t, s.DeleteStateAsViewer(ctx, 1, "runs", "draft"))
+			write: func(t *testing.T, s *SQLiteStore) error {
+				return s.DeleteStateAsViewer(ctx, 1, "runs", "draft")
 			},
 		},
 		{
 			name: "ClearStateAsViewer",
 			setup: func(t *testing.T, s *SQLiteStore) {
-				require.NoError(t, s.SetStateAsViewer(ctx, 1, "runs", "runs", "[]"))
+				writeStateDirect(t, s, "runs", 1, "runs", "[]")
 			},
-			write: func(t *testing.T, s *SQLiteStore) {
-				require.NoError(t, s.ClearStateAsViewer(ctx, 1, "runs"))
+			write: func(t *testing.T, s *SQLiteStore) error {
+				return s.ClearStateAsViewer(ctx, 1, "runs")
 			},
 		},
 		{
-			// The versioned frame write (the storage shim's X-Exhibit-Version path).
+			// The storage shim's X-Exhibit-Version path: a frame that pins the
+			// source it was rendered with, which says nothing about the state
+			// revision a committed action moved.
 			name: "versioned frame write",
-			write: func(t *testing.T, s *SQLiteStore) {
+			write: func(t *testing.T, s *SQLiteStore) error {
 				head, err := s.HeadVersionSeq(ctx, 1, "runs")
 				require.NoError(t, err)
-				require.NoError(t, s.mutateVersionedState(ctx, 1, "runs", 1, strPtr("runs"), strPtr("[]"), head))
+				return s.mutateVersionedState(ctx, 1, "runs", 1, strPtr("runs"), strPtr("[]"), head)
 			},
 		},
+		{
+			// The same write carrying a stale generation, which is what a tab
+			// loaded before an edit sends. It is still the portable refusal that
+			// answers: the generation is not what is wrong with the write.
+			name: "versioned frame write at a stale generation",
+			write: func(t *testing.T, s *SQLiteStore) error {
+				return s.mutateVersionedState(ctx, 1, "runs", 1, strPtr("runs"), strPtr("[]"), 1)
+			},
+		},
+	}
+}
+
+// The original race, at the store: an agent's action commits, then a client that
+// read the state before it writes what it last saw. Every unconditional path is
+// refused, and — the part a revision trigger cannot give you — the committed
+// state is still there afterwards. A trigger that bumps the revision *after* the
+// overwrite would leave the action already lost.
+func TestAStaleLegacyWriteCannotClobberAPortableCommit(t *testing.T) {
+	ctx := context.Background()
+	for _, writer := range legacyStateWriters() {
+		t.Run(writer.name, func(t *testing.T) {
+			s := newTestStore(t)
+			newPortableArtifact(t, s, 1, "runs", PortableProtocolV2)
+			if writer.setup != nil {
+				writer.setup(t, s)
+			}
+			// The stale client's read is what the commit then invalidates.
+			stale := readPortable(t, s, 1, "runs")
+
+			committed, err := s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
+				ExpectedRevision: stale.Revision, OperationID: "agent-op", ActionHash: "log_run@v1",
+				Set: map[string]string{"runs": `[{"id":"r1","km":5}]`}, Result: "logged r1",
+			})
+			require.NoError(t, err)
+
+			require.ErrorIs(t, writer.write(t, s), ErrPortableCommitRequired,
+				"%s must be refused on a portable artifact, not applied and then revised", writer.name)
+
+			after := readPortable(t, s, 1, "runs")
+			assert.Equal(t, committed.Revision, after.Revision,
+				"the refusal wrote nothing — not even a revision")
+			assert.Equal(t, `[{"id":"r1","km":5}]`, after.State["runs"],
+				"the committed action survived the stale write")
+		})
+	}
+}
+
+// Legacy behavior is unchanged: an artifact that declares no protocol has no
+// revision to honour, so its client keeps writing unconditionally and the
+// triggers keep advancing the revision nobody there reads.
+func TestLegacyArtifactsKeepUnconditionalStateWrites(t *testing.T) {
+	for _, writer := range legacyStateWriters() {
+		t.Run(writer.name, func(t *testing.T) {
+			s := newTestStore(t)
+			newPortableArtifact(t, s, 1, "runs", PortableProtocolLegacy)
+			if writer.setup != nil {
+				writer.setup(t, s)
+			}
+			outstanding := readPortable(t, s, 1, "runs").Revision
+
+			require.NoError(t, writer.write(t, s),
+				"%s is what a legacy artifact's client has always done", writer.name)
+
+			assert.NotEqual(t, outstanding, readPortable(t, s, 1, "runs").Revision,
+				"the legacy write still advances the revision, which is all an upgraded database needs")
+		})
+	}
+}
+
+// Maintenance writes stay allowed on a portable artifact, and their whole job
+// towards the revision contract is to invalidate it: an import, a restore or a
+// released connection replaces state on purpose, so every outstanding commit
+// must conflict afterwards rather than land on top of it.
+func TestMaintenanceWritersInvalidateOutstandingCommits(t *testing.T) {
+	ctx := context.Background()
+	writers := []struct {
+		name  string
+		setup func(t *testing.T, s *SQLiteStore)
+		write func(t *testing.T, s *SQLiteStore)
+	}{
 		{
 			name: "ImportState",
 			setup: func(t *testing.T, s *SQLiteStore) {
-				require.NoError(t, s.SetState(ctx, 1, "runs", 1, "runs", "[]"))
+				writeStateDirect(t, s, "runs", 1, "runs", "[]")
 			},
 			write: func(t *testing.T, s *SQLiteStore) {
 				require.NoError(t, s.ImportState(ctx, 1, "runs", map[string]string{"runs": `[{"km":5}]`}, true))
@@ -492,7 +592,7 @@ func TestEveryStateWriterAdvancesTheRevision(t *testing.T) {
 			// Restores replace the owner's rows with a version's snapshot.
 			name: "RestoreVersion",
 			setup: func(t *testing.T, s *SQLiteStore) {
-				require.NoError(t, s.SetState(ctx, 1, "runs", 1, "runs", "[]"))
+				writeStateDirect(t, s, "runs", 1, "runs", "[]")
 				_, err := s.CommitVersion(ctx, 1, "runs", VersionChange{
 					BodyBlobID: strPtr("second-body"), SourceText: strPtr("second"),
 				})
@@ -507,7 +607,7 @@ func TestEveryStateWriterAdvancesTheRevision(t *testing.T) {
 			// Releasing provider data clears the viewer's effective state.
 			name: "ClearConnectionData",
 			setup: func(t *testing.T, s *SQLiteStore) {
-				require.NoError(t, s.SetState(ctx, 1, "runs", 1, "balance", "12"))
+				writeStateDirect(t, s, "runs", 1, "balance", "12")
 			},
 			write: func(t *testing.T, s *SQLiteStore) {
 				require.NoError(t, s.ClearConnectionData(ctx, 1, "runs"))
@@ -519,9 +619,7 @@ func TestEveryStateWriterAdvancesTheRevision(t *testing.T) {
 		t.Run(writer.name, func(t *testing.T) {
 			s := newTestStore(t)
 			newPortableArtifact(t, s, 1, "runs", PortableProtocolV2)
-			if writer.setup != nil {
-				writer.setup(t, s)
-			}
+			writer.setup(t, s)
 			outstanding := readPortable(t, s, 1, "runs").Revision
 
 			writer.write(t, s)
@@ -540,6 +638,136 @@ func TestEveryStateWriterAdvancesTheRevision(t *testing.T) {
 	}
 }
 
+// The other half of the same race, and the reason the legacy refusal lives in
+// the write's transaction: the artifact was legacy when the client read it and
+// portable when it wrote. A handler that checked the protocol before the write
+// would let this through; re-reading it inside the transaction cannot.
+func TestALegacyWriteIsRefusedAfterTheArtifactBecomesPortable(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	newPortableArtifact(t, s, 1, "runs", PortableProtocolLegacy)
+	stale := readPortable(t, s, 1, "runs")
+	require.Equal(t, PortableProtocolLegacy, stale.Protocol)
+	writeStateDirect(t, s, "runs", 1, "note", "typed in the stale frame")
+
+	// The owner saves a body that declares the portable protocol.
+	portable := PortableProtocolV2
+	_, err := s.CommitVersion(ctx, 1, "runs", VersionChange{
+		BodyBlobID: strPtr("portable-body"), SourceText: strPtr("portable"),
+		PortableProtocol: &portable,
+	})
+	require.NoError(t, err)
+
+	require.ErrorIs(t, s.SetStateAsViewer(ctx, 1, "runs", "note", "the stale frame's write"),
+		ErrPortableCommitRequired,
+		"the protocol the write sees is the one in the row it is writing to")
+	assert.Equal(t, "typed in the stale frame", readPortable(t, s, 1, "runs").State["note"])
+
+	// And the commit computed from the legacy read is refused too: it was
+	// resolved out of a source whose protocol has changed, which the state
+	// revision alone cannot notice.
+	_, err = s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
+		ExpectedRevision:       stale.Revision,
+		ExpectedSourceRevision: stale.SourceRevision,
+		OperationID:            "agent-op", ActionHash: "log_run@v1",
+		Set: map[string]string{"runs": `[{"km":5}]`},
+	})
+	assert.ErrorIs(t, err, ErrSourceChanged)
+
+	// A commit that pins the source it actually read lands.
+	fresh := readPortable(t, s, 1, "runs")
+	_, err = s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
+		ExpectedRevision:       fresh.Revision,
+		ExpectedSourceRevision: fresh.SourceRevision,
+		OperationID:            "agent-op-2", ActionHash: "log_run@v1",
+		Set: map[string]string{"runs": `[{"km":5}]`},
+	})
+	require.NoError(t, err)
+}
+
+// A portable artifact whose body moves back to a legacy source refuses the
+// commit: the action was resolved against a protocol that is no longer there,
+// and nothing it would write is safe to interpret.
+func TestAPortableCommitIsRefusedAfterTheSourceStopsDeclaringIt(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	newPortableArtifact(t, s, 1, "runs", PortableProtocolV2)
+	read := readPortable(t, s, 1, "runs")
+	require.Equal(t, PortableProtocolV2, read.Protocol)
+
+	legacy := PortableProtocolLegacy
+	_, err := s.CommitVersion(ctx, 1, "runs", VersionChange{
+		BodyBlobID: strPtr("plain-body"), SourceText: strPtr("plain"), PortableProtocol: &legacy,
+	})
+	require.NoError(t, err)
+
+	_, err = s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
+		ExpectedRevision:       read.Revision,
+		ExpectedSourceRevision: read.SourceRevision,
+		OperationID:            "agent-op", ActionHash: "log_run@v1",
+		Set: map[string]string{"runs": `[{"km":5}]`},
+	})
+	assert.ErrorIs(t, err, ErrPortableProtocolInactive)
+	assert.Empty(t, readPortable(t, s, 1, "runs").State)
+}
+
+// The source pin is checked in the commit's transaction, so a body edit that
+// lands between a read and a commit refuses the commit rather than running old
+// action code against new rules.
+func TestPortableCommitPinsTheSourceItWasResolvedFrom(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	newPortableArtifact(t, s, 1, "runs", PortableProtocolV2)
+	read := readPortable(t, s, 1, "runs")
+	require.NotEmpty(t, read.SourceRevision)
+
+	// A widget-only edit leaves the source alone, so the pin still matches.
+	_, err := s.CommitVersion(ctx, 1, "runs", VersionChange{WidgetBlobID: strPtr("widget")})
+	require.NoError(t, err)
+	assert.Equal(t, read.SourceRevision, readPortable(t, s, 1, "runs").SourceRevision,
+		"a widget change is not a source change")
+
+	_, err = s.CommitVersion(ctx, 1, "runs", VersionChange{
+		BodyBlobID: strPtr("second-body"), SourceText: strPtr("second"),
+	})
+	require.NoError(t, err)
+
+	_, err = s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
+		ExpectedRevision:       read.Revision,
+		ExpectedSourceRevision: read.SourceRevision,
+		OperationID:            "agent-op", ActionHash: "log_run@v1",
+		Set: map[string]string{"runs": `[{"km":5}]`},
+	})
+	assert.ErrorIs(t, err, ErrSourceChanged)
+	assert.Empty(t, readPortable(t, s, 1, "runs").State, "a refused commit applies nothing")
+
+	// Re-reading gives the source that is current now.
+	fresh := readPortable(t, s, 1, "runs")
+	require.NotEqual(t, read.SourceRevision, fresh.SourceRevision)
+	_, err = s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
+		ExpectedRevision:       fresh.Revision,
+		ExpectedSourceRevision: fresh.SourceRevision,
+		OperationID:            "agent-op", ActionHash: "log_run@v1",
+		Set: map[string]string{"runs": `[{"km":5}]`},
+	})
+	require.NoError(t, err)
+}
+
+// A caller that does not pin is still accepted: a browser frame carries its own
+// code, and the revision is the only thing it can name. The pin is a capability,
+// not a new required field for every client.
+func TestPortableCommitWithoutASourcePinIsAllowed(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	newPortableArtifact(t, s, 1, "runs", PortableProtocolV2)
+
+	_, err := s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
+		ExpectedRevision: StateRevisionInitial, OperationID: "frame-op", ActionHash: "toggle@v1",
+		Set: map[string]string{"done": "1"},
+	})
+	require.NoError(t, err)
+}
+
 // Duplication copies state rows into the new artifact, so the copy starts with
 // its own revision rather than at "0" — a client cannot commit over copied state
 // as though it were empty.
@@ -547,7 +775,7 @@ func TestDuplicatedStateStartsWithItsOwnRevision(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 	newPortableArtifact(t, s, alice, "runs", PortableProtocolV2)
-	require.NoError(t, s.SetState(ctx, OwnerID(alice), "runs", ViewerID(alice), "runs", `[{"km":5}]`))
+	writeStateDirect(t, s, "runs", alice, "runs", `[{"km":5}]`)
 
 	created, err := s.DuplicateArtifact(ctx, alice, "runs", ArtifactDuplicate{
 		ID: "runs-copy", Title: "Copy", BodyBlobID: "blob-runs", SourceText: "runs",
@@ -612,7 +840,7 @@ func TestPortableStateIsDeniedToAViewerWhoCannotReachTheArtifact(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 	newPortableArtifact(t, s, alice, "private", PortableProtocolV2)
-	require.NoError(t, s.SetState(ctx, OwnerID(alice), "private", ViewerID(alice), "runs", "ALICE-ONLY"))
+	writeStateDirect(t, s, "private", alice, "runs", "ALICE-ONLY")
 
 	_, err := s.ReadPortableState(ctx, ViewerID(bob), "private")
 	assert.ErrorIs(t, err, ErrNotFound, "a foreign artifact is indistinguishable from a missing one")
@@ -707,7 +935,7 @@ func TestDeleteAccountTakesPortableBookkeepingOnAnotherOwnersArtifact(t *testing
 	require.NoError(t, err)
 
 	// The owner's own private rows, which the guest's deletion must leave alone.
-	require.NoError(t, s.SetState(ctx, OwnerID(alice), "private-tool", ViewerID(alice), "runs", "ALICE-ONLY"))
+	writeStateDirect(t, s, "private-tool", alice, "runs", "ALICE-ONLY")
 	ownerRevision := readPortable(t, s, alice, "private-tool").Revision
 
 	// Bob's own private rows on alice's artifact: his revision, his receipt.
@@ -804,4 +1032,196 @@ func TestReplaceArtifactSnapshotCarriesThePortableProtocol(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, PortableProtocolV2, readPortable(t, s, 1, "runs").Protocol)
+}
+
+// A committed operation's result is persisted, not recomputed: the retry that
+// answers the caller has to report the decision the first attempt made (the id it
+// generated, the date it resolved), or two attempts at one command disagree.
+func TestCommitPortableStateReplaysTheOriginalResult(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	newPortableArtifact(t, s, 1, "runs", PortableProtocolV2)
+
+	commit := PortableStateCommit{
+		ExpectedRevision: StateRevisionInitial, OperationID: "op-run-1", ActionHash: "log_run@v1",
+		Set:    map[string]string{"runs": `[{"id":"r1","km":5}]`},
+		Result: `{"run_id":"r1","miles":5}`,
+	}
+	first, err := s.CommitPortableState(ctx, 1, "runs", commit)
+	require.NoError(t, err)
+	assert.Equal(t, `{"run_id":"r1","miles":5}`, first.Result)
+	assert.False(t, first.Replayed)
+
+	// The state moves on, the caller refetches and rebases its retry: the same
+	// operation with the same arguments is still a replay, because the request
+	// fingerprint covers what the command does and not the revision it guessed.
+	writeStateDirect(t, s, "runs", 1, "note", "a later write")
+	rebased := commit
+	rebased.ExpectedRevision = readPortable(t, s, 1, "runs").Revision
+
+	replay, err := s.CommitPortableState(ctx, 1, "runs", rebased)
+	require.NoError(t, err)
+	assert.True(t, replay.Replayed)
+	assert.False(t, replay.Retired)
+	assert.Equal(t, `{"run_id":"r1","miles":5}`, replay.Result,
+		"the retry reports the first attempt's decision, not a fresh one")
+	assert.Equal(t, `[{"id":"r1","km":5}]`, readPortable(t, s, 1, "runs").State["runs"])
+}
+
+// An operation id names one request. The same id carrying different arguments is
+// not a retry: answering "already done" would drop a real command, so it is
+// refused as a used id rather than replayed.
+func TestCommitPortableStateRefusesAReusedOperationForOtherArguments(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	newPortableArtifact(t, s, 1, "runs", PortableProtocolV2)
+
+	_, err := s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
+		ExpectedRevision: StateRevisionInitial, OperationID: "op-run-1", ActionHash: "log_run@v1",
+		Set: map[string]string{"runs": `[{"id":"r1","km":5}]`},
+	})
+	require.NoError(t, err)
+	revision := readPortable(t, s, 1, "runs").Revision
+
+	_, err = s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
+		ExpectedRevision: revision, OperationID: "op-run-1", ActionHash: "log_run@v1",
+		Set: map[string]string{"runs": `[{"id":"r1","km":8}]`},
+	})
+	assert.ErrorIs(t, err, ErrStateOperationReused,
+		"same action, same id, different arguments: a different command")
+	assert.Equal(t, `[{"id":"r1","km":5}]`, readPortable(t, s, 1, "runs").State["runs"])
+
+	_, err = s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
+		ExpectedRevision: revision, OperationID: "op-run-1", ActionHash: "log_run@v1",
+		Set:    map[string]string{"note": "x"},
+		Delete: []string{"draft"},
+	})
+	assert.ErrorIs(t, err, ErrStateOperationReused, "different keys are different arguments too")
+}
+
+// Delete order is not part of a request's identity: two callers that built the
+// same delete list differently sent the same command.
+func TestRequestFingerprintIgnoresArgumentOrdering(t *testing.T) {
+	a := PortableStateCommit{ActionHash: "h", Set: map[string]string{"a": "1", "b": "2"}, Delete: []string{"x", "y"}}
+	b := PortableStateCommit{ActionHash: "h", Set: map[string]string{"b": "2", "a": "1"}, Delete: []string{"y", "x"}}
+	assert.Equal(t, portableRequestFingerprint(a), portableRequestFingerprint(b))
+
+	c := PortableStateCommit{ActionHash: "h", Set: map[string]string{"a": "2", "b": "2"}, Delete: []string{"x", "y"}}
+	assert.NotEqual(t, portableRequestFingerprint(a), portableRequestFingerprint(c))
+	assert.NotEqual(t, portableRequestFingerprint(a),
+		portableRequestFingerprint(PortableStateCommit{ActionHash: "other", Set: a.Set, Delete: a.Delete}),
+		"the action is part of the identity")
+}
+
+// The expiration hazard, end to end: an operation logs a run, a later operation
+// removes it, the log's receipt falls out of the live window, and the log is
+// retried. A bounded window that *deleted* receipts would read the retry as a
+// fresh command and put the deleted run back. Retirement keeps the identity, so
+// the retry replays as landed and applies nothing.
+func TestRetiredReceiptDoesNotResurrectDeletedState(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	newPortableArtifact(t, s, 1, "runs", PortableProtocolV2)
+
+	logRun := PortableStateCommit{
+		ExpectedRevision: StateRevisionInitial, OperationID: "log-run", ActionHash: "log_run@v1",
+		Set:    map[string]string{"runs": `[{"id":"r1","km":5}]`},
+		Result: `{"run_id":"r1"}`,
+	}
+	first, err := s.CommitPortableState(ctx, 1, "runs", logRun)
+	require.NoError(t, err)
+
+	_, err = s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
+		ExpectedRevision: first.Revision, OperationID: "delete-run", ActionHash: "delete_run@v1",
+		Set: map[string]string{"runs": `[]`},
+	})
+	require.NoError(t, err)
+
+	// Push the log receipt out of the live window with ordinary actions.
+	for i := 0; i < MaxPortableOperationReceipts+4; i++ {
+		_, err := s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
+			ExpectedRevision: readPortable(t, s, 1, "runs").Revision,
+			OperationID:      fmt.Sprintf("noop-%d", i), ActionHash: "noop@v1",
+		})
+		require.NoError(t, err)
+	}
+
+	retry, err := s.CommitPortableState(ctx, 1, "runs", logRun)
+	require.NoError(t, err, "a retired receipt still answers the retry")
+	assert.True(t, retry.Replayed)
+	assert.True(t, retry.Retired, "and says the result is no longer retained")
+	assert.Empty(t, retry.Result)
+	assert.Equal(t, `[]`, readPortable(t, s, 1, "runs").State["runs"],
+		"the deleted run stays deleted: a retired receipt never re-applies what it recorded")
+}
+
+// The retirement ladder at three rows instead of five thousand: live receipts
+// keep their result, retired ones keep their identity, and the oldest are
+// forgotten only past the tombstone bound — where the revision check is the
+// remaining guard.
+func TestReceiptRetirementKeepsIdentityAndDropsTheResult(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	newPortableArtifact(t, s, 1, "runs", PortableProtocolV2)
+
+	commits := make([]PortableStateCommit, 4)
+	for i := range commits {
+		commits[i] = PortableStateCommit{
+			ExpectedRevision: readPortable(t, s, 1, "runs").Revision,
+			OperationID:      fmt.Sprintf("op-%d", i), ActionHash: "log_run@v1",
+			Set:    map[string]string{"runs": fmt.Sprintf(`[{"id":"r%d"}]`, i)},
+			Result: fmt.Sprintf(`{"run_id":"r%d"}`, i),
+		}
+		_, err := s.CommitPortableState(ctx, 1, "runs", commits[i])
+		require.NoError(t, err)
+	}
+	revision := readPortable(t, s, 1, "runs").Revision
+
+	prune := func() {
+		tx, err := s.db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		require.NoError(t, pruneOperationReceiptsTx(ctx, tx, "runs", 1, 1, 2))
+		require.NoError(t, tx.Commit())
+	}
+	prune()
+
+	// op-3 is inside the live window.
+	live, err := s.CommitPortableState(ctx, 1, "runs", commits[3])
+	require.NoError(t, err)
+	assert.True(t, live.Replayed)
+	assert.False(t, live.Retired)
+	assert.Equal(t, `{"run_id":"r3"}`, live.Result)
+
+	// op-2 and op-1 are retired: recognised, and their results are gone.
+	for _, i := range []int{2, 1} {
+		retired, err := s.CommitPortableState(ctx, 1, "runs", commits[i])
+		require.NoError(t, err)
+		assert.True(t, retired.Replayed, "op-%d is still the operation that landed", i)
+		assert.True(t, retired.Retired)
+		assert.Empty(t, retired.Result)
+	}
+
+	// A retired receipt still refuses different arguments under the same id.
+	different := commits[2]
+	different.Set = map[string]string{"runs": `[{"id":"other"}]`}
+	_, err = s.CommitPortableState(ctx, 1, "runs", different)
+	assert.ErrorIs(t, err, ErrStateOperationReused)
+
+	// op-0 is past the tombstone bound and is forgotten. Its retry is a new
+	// commit, so the revision check is what stops it overwriting newer state.
+	_, err = s.CommitPortableState(ctx, 1, "runs", commits[0])
+	assert.ErrorIs(t, err, ErrStateConflict)
+	assert.Equal(t, revision, readPortable(t, s, 1, "runs").Revision, "nothing was applied")
+}
+
+func TestCommitPortableStateRejectsAnOversizedResult(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	newPortableArtifact(t, s, 1, "runs", PortableProtocolV2)
+
+	_, err := s.CommitPortableState(ctx, 1, "runs", PortableStateCommit{
+		ExpectedRevision: StateRevisionInitial, OperationID: "op", ActionHash: "hash",
+		Result: strings.Repeat("r", MaxPortableOperationResultBytes+1),
+	})
+	assert.ErrorIs(t, err, ErrInvalidStateCommit)
 }

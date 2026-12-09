@@ -316,10 +316,11 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	require.NoError(t, s.SetInferenceConsent(ctx, ViewerID(member.ID), "grant-source", true))
 	require.NoError(t, s.RecordRelayActivity(ctx, member.ID, deletedArtifact, RelayActivity{Origin: "https://api.example.test", Method: "GET", Status: 200, Bytes: 10}))
 	require.NoError(t, s.PutRelaySchedule(ctx, RelaySchedule{ID: "member-refresh", ViewerID: member.ID, ArtifactID: deletedArtifact, URL: "https://api.example.test/accounts", StateKey: "accounts", IntervalSeconds: 86400, NextRunAt: time.Now().Unix(), Enabled: true}, 10))
-	require.NoError(t, s.SetState(ctx, OwnerID(member.ID), deletedArtifact, ViewerID(member.ID), "runs", "12"))
-	// A committed portable operation (mct-ioe4), so the receipt table holds a row
-	// for this account before deletion instead of being asserted empty because
-	// nothing ever wrote to it.
+	// A committed portable operation (mct-ioe4): a row in artifact_state, a
+	// revision and a receipt for this account before deletion, rather than an
+	// emptiness assertion over tables nothing ever wrote to. It also stands in
+	// for the legacy SetState seed a portable artifact now refuses.
+
 	portable, err := s.ReadPortableState(ctx, ViewerID(member.ID), deletedArtifact)
 	require.NoError(t, err)
 	_, err = s.CommitPortableState(ctx, ViewerID(member.ID), deletedArtifact, PortableStateCommit{

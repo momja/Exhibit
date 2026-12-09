@@ -52,6 +52,19 @@ func seedLegacyArtifact(t *testing.T, db *sql.DB, id string, ownerID int64, titl
 	require.NoError(t, err)
 }
 
+// seedLegacyState writes a state row at an older schema, the way a store of that
+// vintage would. The store's own SetState cannot stand in: on a portable artifact
+// it refuses (mct-ioe4), and before migration 059 the column its guard reads does
+// not exist yet. Either way these tests are about data written by the old
+// version, so they write it in the old version's row shape.
+func seedLegacyState(t *testing.T, db *sql.DB, artifactID string, viewerID int64, key, value string) {
+	t.Helper()
+	_, err := db.Exec(
+		`INSERT INTO artifact_state (artifact_id, user_id, key, value) VALUES (?, ?, ?, ?)`,
+		artifactID, viewerID, key, value)
+	require.NoError(t, err)
+}
+
 // commitLegacyVersion records one new version of a legacy-seeded artifact, in
 // the shape commitVersionTx wrote before portable_protocol existed: the outgoing
 // version keeps the assets it left behind, and the head pointers follow the new

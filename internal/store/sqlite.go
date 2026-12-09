@@ -1224,26 +1224,57 @@ func (s *SQLiteStore) GetState(ctx context.Context, ownerID OwnerID, artifactID 
 	return state, rows.Err()
 }
 
+// SetState writes one key for one viewer, unconditionally.
+//
+// It refuses (ErrPortableCommitRequired) on a portable artifact, read inside the
+// write's transaction rather than passed in: a client that cannot name a
+// revision would otherwise overwrite a committed action, and checking before the
+// transaction would let a source edit that activates the protocol slip between
+// the check and the write. See portable.go's refuseLegacyStateWriteTx.
 func (s *SQLiteStore) SetState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID, key, value string) error {
 	if err := s.ownsArtifact(ctx, int64(ownerID), artifactID); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := refuseLegacyStateWriteTx(ctx, tx, artifactID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO artifact_state (artifact_id, user_id, key, value, updated_at)
          VALUES (?, ?, ?, ?, datetime('now'))
          ON CONFLICT(artifact_id, user_id, key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
-		artifactID, int64(userID), key, value)
-	return err
+		artifactID, int64(userID), key, value); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // DeleteState removes one key's row for one viewer. A key that was never stored
 // is not an error: the row is gone either way, which is the only thing the
 // caller asked for.
+//
+// Portable artifacts refuse it for the same reason SetState does; the refusal is
+// in the transaction, so an artifact that became portable a moment ago is still
+// protected.
 func (s *SQLiteStore) DeleteState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID, key string) error {
-	_, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := refuseLegacyStateWriteTx(ctx, tx, artifactID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM artifact_state WHERE artifact_id=? AND user_id=? AND key=? AND "+ownedArtifact("artifact_state"),
-		artifactID, int64(userID), key, int64(ownerID))
-	return err
+		artifactID, int64(userID), key, int64(ownerID)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ClearState removes every state row this viewer holds on the artifact, leaving
@@ -1251,11 +1282,25 @@ func (s *SQLiteStore) DeleteState(ctx context.Context, ownerID OwnerID, artifact
 // untouched, and leaving any other viewer's rows alone. "Erase all my state" is
 // the operation the state inspector offers; erasing *someone else's* state is a
 // different, deliberate act that no route grants today.
+//
+// It is an unconditional viewer mutation like the two above, so a portable
+// artifact refuses it. Losing the keys is not the issue (a portable commit can
+// delete every key); doing it without naming a revision is.
 func (s *SQLiteStore) ClearState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID) error {
-	_, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := refuseLegacyStateWriteTx(ctx, tx, artifactID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM artifact_state WHERE artifact_id=? AND user_id=? AND "+ownedArtifact("artifact_state"),
-		artifactID, int64(userID), int64(ownerID))
-	return err
+		artifactID, int64(userID), int64(ownerID)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // The four state methods a VIEWER reaches (av-v991) — see the Store interface

@@ -432,6 +432,13 @@ func snapshotStateTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID 
 }
 
 // replaceStateTx makes the owner's state rows exactly the snapshot.
+//
+// This is a maintenance write, so it is deliberately not gated by
+// refuseLegacyStateWriteTx: a restore is the owner replacing state on purpose,
+// not a client replaying what it last saw. What it must do — and what the
+// triggers in migration 059 do — is advance the revision, so every outstanding
+// portable commit (and every stale frame write) is refused afterwards instead of
+// landing on top of the restored state.
 func replaceStateTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID, snapshot string) error {
 	var state map[string]string
 	if err := json.Unmarshal([]byte(snapshot), &state); err != nil {
@@ -483,12 +490,22 @@ var ErrVersionChanged = errors.New("the artifact changed; reload it before savin
 
 // mutateVersionedState checks the frame's generation and mutates its state in
 // one transaction, so even a request queued before a restore cannot undo it.
+//
+// The generation is the *source* a frame was rendered with, not the state
+// revision, so it does not make the write safe on a portable artifact: the frame
+// would still be writing what it last saw over a committed action. Those
+// artifacts refuse it (ErrPortableCommitRequired), and the refusal is the first
+// thing that happens in this transaction — before the generation check, because
+// the generation is not the thing that is wrong with the write.
 func (s *SQLiteStore) mutateVersionedState(ctx context.Context, owner OwnerID, artifactID string, viewer ViewerID, key, value *string, version int) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := refuseLegacyStateWriteTx(ctx, tx, artifactID); err != nil {
+		return err
+	}
 	var current int
 	err = tx.QueryRowContext(ctx, `SELECT MAX(v.seq) FROM artifact_versions v
 		JOIN artifacts a ON a.id = v.artifact_id WHERE a.id = ? AND a.owner_id = ?`, artifactID, owner).Scan(&current)

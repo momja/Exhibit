@@ -57,6 +57,21 @@ func writeArtifactError(w http.ResponseWriter, r *http.Request, label string, er
 		connectionError(w, err)
 		return
 	}
+	// An unconditional write of state on a portable artifact. 428 rather than
+	// 409: the request is not in conflict with anything it named — it named
+	// nothing to be in conflict with — and what is required is a precondition it
+	// did not send. The pointer is part of the answer because the client cannot
+	// invent the revisioned route's shape, and a bare 428 would leave it reloading
+	// into the same refusal.
+	if errors.Is(err, store.ErrPortableCommitRequired) {
+		writeJSON(w, http.StatusPreconditionRequired, map[string]string{
+			"error":          err.Error(),
+			"code":           "state_commit_required",
+			"resource":       "state",
+			"portable_state": "/api/artifacts/" + urlParamID(r, "artifactID") + "/portable-state",
+		})
+		return
+	}
 	var resource string
 	if errors.Is(err, store.ErrSourceChanged) {
 		resource = "source"

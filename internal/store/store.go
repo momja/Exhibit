@@ -782,6 +782,13 @@ type StateStore interface {
 	// idempotent through it: rows the caller cannot reach are not rows they
 	// asked to have removed, so an unreachable artifact is a silent no-op
 	// rather than an error.
+	//
+	// All four write methods above (and the three below) refuse with
+	// ErrPortableCommitRequired on a portable artifact: they cannot name a
+	// revision, so they would overwrite whatever action committed last. The
+	// refusal is raised inside the write's own transaction, against the
+	// protocol the row holds at that moment. Empty-expected-revision commits
+	// are the other half of the same rule (CommitPortableState refuses them).
 	GetStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID string) (map[string]string, error)
 	SetStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID, key, value string, version ...int) error
 	DeleteStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID, key string, version ...int) error
@@ -802,17 +809,21 @@ type StateStore interface {
 	// predicate, so neither method can address somebody else's rows — and an
 	// artifact the viewer cannot read is ErrNotFound, as everywhere here.
 	//
-	// ReadPortableState returns the rows and their revision from one read
-	// transaction, so the pair is consistent. CommitPortableState compares the
-	// expected revision, applies every key change and records the operation's
-	// receipt in one transaction, so a commit either lands whole at a new
-	// revision or changes nothing. Committing is refused outright
+	// ReadPortableState returns the rows, their revision and the source
+	// revision they were read at from one read transaction, so the triple is
+	// consistent. CommitPortableState compares both pins, applies every key
+	// change and records the operation's receipt (with the caller's result) in
+	// one transaction, so a commit either lands whole at a new revision or
+	// changes nothing. The receipt is the retry answer: same operation id, action
+	// and arguments replays the recorded revision and result; anything else
+	// under that id is refused. Committing is refused outright
 	// (ErrPortableProtocolInactive) on an artifact whose source declares no
 	// portable protocol: agent writes stay off wherever a legacy client can
 	// still write unconditionally.
 	//
 	// docs/designs/portable-store-contract.md is the full contract — revision
-	// semantics, dedup, limits, error values and what the callers own.
+	// semantics, dedup and receipt retirement, limits, error values, the 428
+	// mapping and what the callers own.
 	ReadPortableState(ctx context.Context, viewerID ViewerID, artifactID string) (*PortableState, error)
 	CommitPortableState(ctx context.Context, viewerID ViewerID, artifactID string, commit PortableStateCommit) (*PortableCommitResult, error)
 }
