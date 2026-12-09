@@ -751,7 +751,7 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 			// is listening for.
 			portableChannel = ""
 		}
-		if portable, ok := portableDocument(body, a.ID, rd.cfg.AppOrigin, portableChannel); ok {
+		if portable, ok := portableDocument(body, a.ID, rd.cfg.AppOrigin, portableChannel, a.SourceRevision); ok {
 			body = portable
 		}
 	}
@@ -811,8 +811,8 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 // returned unchanged and reported not-ok, so it renders exactly as it did
 // before the format existed. An unreadable manifest is the artifact's problem
 // to show, not the render surface's to fail on.
-func portableDocument(body, artifactID, appOrigin, channel string) (string, bool) {
-	return portableactions.HostedWithChannel(body, artifactID, appOrigin, channel)
+func portableDocument(body, artifactID, appOrigin, channel, sourceRevision string) (string, bool) {
+	return portableactions.HostedWithChannel(body, artifactID, appOrigin, channel, sourceRevision)
 }
 
 // Fetch Metadata is available only in potentially trustworthy contexts. Plain

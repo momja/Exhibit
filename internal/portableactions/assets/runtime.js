@@ -41,16 +41,34 @@ var ExhibitPortable = (function () {
   var regions = {};
   var booted = false;
 
-  // Runtime state. `state` is the reconciled state document, `pending` is the
-  // ordered queue of local operations the host has not acknowledged yet (empty
-  // in local/standalone mode after a synchronous write).
+  // Runtime state. `state` is the document the renderers draw, rebuilt from
+  // `authoritative` — the last document the host gave us — and the pending
+  // queue, so an operation is never applied twice or on top of its own earlier
+  // effect. `pending` holds every operation the host has not acknowledged yet,
+  // with the id, date, source and version it was created under (spec §5.3); it
+  // is empty in local/standalone mode after a synchronous write.
   var manifest = null;
   var bootstrap = null;
   var state = {};
+  var authoritative = {};
   var pending = [];
   var revision = null;
   var live = false;
   var started = false;
+  // A hosted document holds its changes instead of writing them. Before the
+  // host has answered, writing the legacy key would save the change somewhere
+  // the shared board never reads — which is how an action entered before the
+  // first snapshot used to disappear. Only a document whose host never speaks
+  // falls back to local storage, and only after the hello budget (§5.4).
+  var localFallback = false;
+  // The artifact source this document's code was rendered from. Every commit
+  // this document makes is pinned to it, so a source edit after the render
+  // refuses the commit instead of applying a command under different rules.
+  var sourceRevision = '';
+  // The one operation posted to the host and awaiting an answer. Sending one at
+  // a time keeps the queue in order and lets an acknowledgement rebase the next
+  // operation before it goes out rather than after it has conflicted.
+  var offered = null;
   var paintToken = 0;
   var paintChain = Promise.resolve();
   var transient = { lastAction: null, error: null };
@@ -367,18 +385,28 @@ var ExhibitPortable = (function () {
     } catch (e) { /* a host that went away is not an artifact failure */ }
   }
 
+  // postHost is the one route for a commit, an acknowledgement or a report. It
+  // answers whether the message went anywhere: a message for a port that is
+  // already gone reaches nobody, and the operation it carried stays pending so
+  // the next verified handshake can offer it again.
   function postHost(msg) {
-    if (!hosted()) return;
-    if (!hostPort || hostEpoch === null) return;
+    if (!hosted() || !hostPort || hostEpoch === null) return false;
     msg.__exhibitPortable = true;
     msg.artifactId = bootstrap.artifactId;
     msg.epoch = hostEpoch;
     try {
       hostPort.postMessage(msg);
-    } catch (e) { /* a closed port is a host that went away */ }
+      return true;
+    } catch (e) {
+      // A closed port is a host that went away; the queue outlives it.
+      return false;
+    }
   }
 
   function closeHostPort() {
+    // Whatever was on the wire has no answer now: the operation it carried has
+    // to be offered again on the next port rather than wait forever.
+    offered = null;
     if (!hostPort) return;
     var closing = hostPort;
     hostPort = null;
@@ -412,9 +440,9 @@ var ExhibitPortable = (function () {
       if (d.type !== 'port' || !event.ports || event.ports.length !== 1) return;
       if (typeof bootstrap.channel !== 'string' || bootstrap.channel === '') return;
       if (typeof d.epoch !== 'number') return;
-      var offered = event.ports[0];
+      var offeredPort = event.ports[0];
       closeHostPort();
-      hostPort = offered;
+      hostPort = offeredPort;
       hostEpoch = d.epoch;
       hostPort.onmessage = function (messageEvent) { onHostMessage(messageEvent, d.epoch); };
       if (typeof hostPort.start === 'function') hostPort.start();
@@ -425,6 +453,7 @@ var ExhibitPortable = (function () {
         epoch: d.epoch,
         channel: bootstrap.channel,
         stateKey: stateKey(),
+        sourceRevision: sourceRevision,
         format: FORMAT
       });
     });
@@ -437,32 +466,431 @@ var ExhibitPortable = (function () {
     if (d.epoch !== hostEpoch) return;
     if (d.type === 'snapshot') {
       applySnapshot(d);
+    } else if (d.type === 'pending') {
+      adoptPending(d);
     } else if (d.type === 'committed') {
-      pending = pending.filter(function (op) { return op.operationId !== d.operationId; });
-      if (d.state) { state = d.state; revision = d.revision; }
-      postHost({ type: 'ack', operationId: d.operationId, revision: revision });
-      paint('committed');
+      commitConfirmed(d);
     } else if (d.type === 'conflict') {
-      applySnapshot({ revision: d.revision, state: d.state });
-      if (d.retryable === true) {
-        // The action is idempotent under its operation id, so the frame — the
-        // only party that can run the handler — re-runs it against the
-        // authoritative snapshot and offers the host the rebased commit. The
-        // pending record stays until `committed`, so nothing is dropped if
-        // this second send also loses its race.
-        replayConflicted(d);
-      } else {
-        transient.error = { message: 'This copy could not be synced. Your change is still here.', field: null };
-      }
-      paint('conflict');
+      commitConflicted(d);
+    } else if (d.type === 'rejected') {
+      commitRejected(d);
+    } else if (d.type === 'recover') {
+      recoverOperations(d.operationIds);
+    } else if (d.type === 'discarded') {
+      discardOperation(d.operationId);
     } else if (d.type === 'reconnect') {
       // The host re-established its subscription. Re-announce on the port we
       // already proved rather than handshaking again; the host answers with a
       // fresh snapshot.
-      postHost({ type: 'hello', format: FORMAT, stateKey: stateKey(), revision: revision, hasActions: Object.keys(manifest.actions || {}).length > 0 });
+      postHost({
+        type: 'hello', format: FORMAT, stateKey: stateKey(), sourceRevision: sourceRevision,
+        revision: revision, hasActions: Object.keys(manifest.actions || {}).length > 0
+      });
     } else if (d.type === 'invoke') {
       runInvoked(d);
     }
+  }
+
+  /* ---- The pending queue -------------------------------------------------
+   *
+   * The frame owns execution and the host owns durability (spec §5.3). What
+   * connects them is this list: every operation the person caused, in order,
+   * with the operation id, date, source and action version it was created
+   * under. It survives a port loss, a rehandshake and a source pin, because it
+   * lives here in memory; the host's copy is what makes it survive a reload.
+   *
+   * At most one operation is on the wire. The next one is offered only after
+   * the host answers the previous one, so an acknowledgement can rebase the
+   * queue before it is sent rather than after it has already conflicted.
+   */
+
+  function pendingOperation(operationId) {
+    for (var i = 0; i < pending.length; i++) {
+      if (pending[i].operationId === operationId) return pending[i];
+    }
+    return null;
+  }
+
+  function removePending(operationId) {
+    for (var i = 0; i < pending.length; i++) {
+      if (pending[i].operationId !== operationId) continue;
+      var op = pending[i];
+      pending.splice(i, 1);
+      return op;
+    }
+    return null;
+  }
+
+  // reconcilePending rebuilds the view from the last authoritative document and
+  // the queue, in order. Every operation is applied once, on top of the host's
+  // document rather than on top of its own previous effect, which is what keeps
+  // a rebase from doubling a run.
+  //
+  // rebased names the operations that are also being committed again at the
+  // current revision: their payload and base revision move with the recomputed
+  // state. An operation that is merely being re-rendered keeps the payload it
+  // will send, so an unsolicited snapshot cannot silently rebase work the
+  // person has not seen a conflict for.
+  function reconcilePending(rebased) {
+    var applied = {};
+    var working = clone(authoritative);
+    for (var i = 0; i < pending.length; i++) {
+      var op = pending[i];
+      var action = (manifest.actions || {})[op.action];
+      var handler = action ? actions[action.handler || op.action] : null;
+      if (typeof handler !== 'function') {
+        // The document cannot run this operation any more. Its effect cannot be
+        // shown either, so the view stops here and the person is asked.
+        break;
+      }
+      var next;
+      try {
+        next = handler(clone(working), clone(op.args), clone(op.ctx));
+      } catch (e) {
+        break;
+      }
+      if (!next || !isPlainObject(next.state)) break;
+      working = next.state;
+      applied[op.operationId] = true;
+      if (rebased && rebased[op.operationId]) {
+        op.document = next.state;
+        if (typeof revision === 'string' && revision !== '') op.baseRevision = revision;
+      }
+    }
+    state = working;
+    return applied;
+  }
+
+  // offerPending puts the next operation on the wire. The head of the queue is
+  // the only candidate: an operation behind a held one was computed on top of
+  // it, so sending it first would apply work whose base is not there.
+  function offerPending() {
+    if (localFallback || !live || !hostPort || hostEpoch === null || offered) return;
+    var op = pending.length ? pending[0] : null;
+    if (!op || op.status === 'rejected') return;
+    if (typeof op.baseRevision !== 'string' || op.baseRevision === '') {
+      if (typeof revision !== 'string' || revision === '') return;
+      op.baseRevision = revision;
+    }
+    offered = op.operationId;
+    var posted = postHost({
+      type: 'commit',
+      operationId: op.operationId,
+      action: op.action,
+      actionVersion: op.actionVersion,
+      args: op.args,
+      date: op.date,
+      today: op.today,
+      baseRevision: op.baseRevision,
+      sourceRevision: op.sourceRevision || '',
+      stateKey: stateKey(),
+      state: op.document,
+      retry: op.retry,
+      actionHash: op.actionHash
+    });
+    if (!posted) offered = null;
+  }
+
+  // applySnapshot installs the host's authoritative document. A snapshot is
+  // the only thing that makes a document live: before it arrives, nothing is
+  // sent, because there is no revision to commit against.
+  function applySnapshot(d) {
+    live = true;
+    localFallback = false;
+    if (typeof d.sourceRevision === 'string' && d.sourceRevision !== '') sourceRevision = d.sourceRevision;
+    var same = false;
+    // Revisions are opaque (a host may use strings, and this runtime must not
+    // guess at their order). The one comparison that is always safe is
+    // equality: the revision already applied is applied once.
+    if (typeof d.revision === 'string' || typeof d.revision === 'number') {
+      if (d.revision !== '' && revision !== null && d.revision === revision) same = true;
+      revision = d.revision;
+    }
+    if (!same) {
+      if (isPlainObject(d.state)) authoritative = d.state;
+      // Work entered before this document had a revision was computed against
+      // whatever the frame could see, not against the host's document. It must
+      // move onto the snapshot, or its first commit would carry a document that
+      // never included the host's changes. Work that already names a base keeps
+      // it: an unsolicited snapshot is not a conflict, and silently rebasing it
+      // would apply a command to a view the person never approved.
+      var unbased = {};
+      pending.forEach(function (op) {
+        if (typeof op.baseRevision !== 'string' || op.baseRevision === '') unbased[op.operationId] = true;
+      });
+      reconcilePending(unbased);
+      paint('snapshot');
+    }
+    offerPending();
+  }
+
+  // commitConfirmed answers an acknowledgement. The operation is gone from the
+  // queue, and everything behind it is reconciled on top of what the host says
+  // it produced — before painting, so the person does not see their later
+  // changes vanish for a round trip.
+  function commitConfirmed(d) {
+    var done = removePending(d.operationId);
+    offered = null;
+    var named = typeof d.revision === 'string' || typeof d.revision === 'number';
+    // The answer is current unless a snapshot moved the page past the base this
+    // operation was committed against while it was on the wire.
+    var base = done && done.baseRevision;
+    var current = revision === null || revision === d.revision || (!!base && revision === base);
+    if (named && d.revision !== '' && current) {
+      // This commit is what the page is now at: the operations behind it were
+      // computed on top of it, so they move with it rather than conflicting
+      // against their own base.
+      revision = d.revision;
+      if (isPlainObject(d.state)) authoritative = d.state;
+      reconcilePending(rebasedAll());
+    } else {
+      // A newer snapshot overtook this answer. It is still the acknowledgement
+      // of this operation, but its document is historical: reconcile the rest
+      // against what the page already has and let the server report a real
+      // conflict if one is left.
+      reconcilePending();
+    }
+    postHost({ type: 'ack', operationId: d.operationId, revision: revision });
+    if (done) transient.error = null;
+    paint('committed');
+    offerPending();
+  }
+
+  function rebasedAll() {
+    var ids = {};
+    pending.forEach(function (op) { ids[op.operationId] = true; });
+    return ids;
+  }
+
+  function oneOperation(operationId) {
+    var ids = {};
+    if (operationId) ids[operationId] = true;
+    return ids;
+  }
+
+  // commitConflicted is the one case the host does not resolve: the operation
+  // lost a race. It may be re-run without asking only when the action is the
+  // one that produced it and the source has not moved since (spec §5.2). Either
+  // way the record stays: it is the person's work, and a source change is their
+  // decision to recover or discard, never the host's to drop.
+  function commitConflicted(d) {
+    var op = pendingOperation(d.operationId);
+    offered = null;
+    live = true;
+    localFallback = false;
+    // The snapshot's source first: whether this operation may be re-run depends
+    // on it, so it has to be current before that question is asked.
+    if (typeof d.sourceRevision === 'string' && d.sourceRevision !== '') sourceRevision = d.sourceRevision;
+    if (typeof d.revision === 'string' || typeof d.revision === 'number') revision = d.revision;
+    var replay = !!op && d.retryable === true && replayable(op);
+    if (op && !replay) {
+      op.status = 'rejected';
+      op.reason = rejectionReason(op, d);
+    }
+    if (isPlainObject(d.state)) authoritative = d.state;
+    // The rebase is computed before anything is offered, so the payload that
+    // goes out names the snapshot's revision rather than the one it just lost.
+    var applied = reconcilePending(replay ? oneOperation(op.operationId) : null);
+    if (op && replay && !applied[op.operationId]) {
+      // The handler cannot run against the newer document (its arguments no
+      // longer fit, or it refuses that state). Re-running it would fail the
+      // same way, so the person decides.
+      op.status = 'rejected';
+      op.reason = 'handler_error';
+    }
+    if (op && op.status === 'rejected') {
+      transient.error = { message: rejectionMessage(op.reason), field: null };
+      // The host holds the durable record, so it has to know the decision too:
+      // otherwise its page cannot offer the person recover or discard.
+      postHost({ type: 'held', operationId: op.operationId, code: op.reason });
+    }
+    paint('conflict');
+    offerPending();
+  }
+
+  // commitRejected marks a record the host refused. The queue stops at it —
+  // later operations were applied on top of this one and cannot be committed
+  // without it — and the person is offered an explicit recover or discard.
+  function commitRejected(d) {
+    var op = pendingOperation(d.operationId);
+    offered = null;
+    if (!op) return;
+    op.status = 'rejected';
+    op.reason = d.code || 'refused';
+    transient.error = { message: rejectionMessage(op.reason), field: null };
+    paint('rejected');
+  }
+
+  // replayable is the format's opt-in: an idempotent action at the version that
+  // produced the operation, pinned to the source it was created under. Anything
+  // else is an explicit decision, because it would run old work under new rules.
+  function replayable(op) {
+    var action = (manifest.actions || {})[op.action];
+    if (!action || action.version !== op.actionVersion) return false;
+    if (op.sourceRevision && sourceRevision && op.sourceRevision !== sourceRevision) return false;
+    return true;
+  }
+
+  function rejectionReason(op, d) {
+    if (d && d.reason) return d.reason;
+    var action = (manifest.actions || {})[op.action];
+    if (!action) return 'unknown_action';
+    if (action.version !== op.actionVersion) return 'action_version_changed';
+    if (op.sourceRevision && sourceRevision && op.sourceRevision !== sourceRevision) return 'source_conflict';
+    return 'state_conflict';
+  }
+
+  var REJECTION_MESSAGES = {
+    source_conflict: 'The artifact was updated after this change was made, so it is held here. Retry to apply it to the current version, or discard it.',
+    action_version_changed: 'This action changed after this change was made, so it is held here. Retry to apply it to the current version, or discard it.',
+    state_conflict: 'Exhibit has newer saved data, so this change is held here. Retry to apply it on top of the latest data, or discard it.',
+    unknown_action: 'This action no longer exists in the artifact, so the change is held here. Discard it to continue.',
+    operation_reused: 'Exhibit already saved a different change under this operation, so this one is held here. Discard it to keep the saved version.',
+    artifact_not_portable: 'This artifact no longer saves through actions, so this change cannot be applied. Discard it to continue.',
+    invalid_commit: 'Exhibit could not accept this change. Retry to try again, or discard it.'
+  };
+
+  function rejectionMessage(reason) {
+    return REJECTION_MESSAGES[reason] || 'This change could not be saved. Retry to try again, or discard it.';
+  }
+
+  // adoptPending takes the host's durable queue. A reloaded document has no
+  // memory of work the person did before, so the host hands it back over the
+  // verified port with the original id, date, source and action version — and
+  // this document decides what may be re-offered.
+  //
+  // An operation whose base is still the snapshot's is committed again as it
+  // was; a replayable one is rebased; anything else waits for the person.
+  function adoptPending(d) {
+    var records = d && d.operations;
+    if (!Array.isArray(records)) return;
+    var adopted = 0;
+    var rebase = {};
+    records.forEach(function (record) {
+      if (!record || typeof record.operationId !== 'string' || record.operationId === '') return;
+      if (pendingOperation(record.operationId)) return; // this document already knows it
+      var actionVersion = Number(record.actionVersion) || 0;
+      var op = {
+        operationId: record.operationId,
+        action: typeof record.action === 'string' ? record.action : '',
+        actionVersion: actionVersion,
+        args: record.args,
+        date: record.date,
+        today: record.today || record.date,
+        ctx: {
+          operationId: record.operationId,
+          today: record.today || record.date,
+          date: record.date,
+          actionVersion: actionVersion
+        },
+        baseRevision: typeof record.baseRevision === 'string' ? record.baseRevision : '',
+        sourceRevision: typeof record.sourceRevision === 'string' ? record.sourceRevision : '',
+        document: isPlainObject(record.document) ? record.document : {},
+        retry: record.retry === 'replay' ? 'replay' : 'none',
+        actionHash: typeof record.actionHash === 'string' ? record.actionHash : '',
+        status: record.status === 'rejected' ? 'rejected' : 'queued',
+        reason: record.status === 'rejected' ? (record.reason || 'refused') : null
+      };
+      var action = (manifest.actions || {})[op.action];
+      var handler = action ? actions[action.handler || op.action] : null;
+      if (op.status === 'queued' && record.recovered === true && typeof handler === 'function') {
+        // The person already said to apply this to the artifact as it is now.
+        // That decision outlives the reload, so the record moves to the current
+        // declaration and source instead of asking again.
+        op.actionVersion = action.version;
+        op.retry = action.retry === 'replay' ? 'replay' : 'none';
+        op.actionHash = actionHash(action, handler);
+        op.sourceRevision = sourceRevision;
+        op.ctx.actionVersion = action.version;
+      } else if (op.status === 'queued') {
+        if (!action || typeof handler !== 'function') {
+          op.status = 'rejected';
+          op.reason = 'unknown_action';
+        } else if (actionVersion !== action.version) {
+          op.status = 'rejected';
+          op.reason = 'action_version_changed';
+        } else if (op.sourceRevision && sourceRevision && op.sourceRevision !== sourceRevision) {
+          op.status = 'rejected';
+          op.reason = 'source_conflict';
+        } else if (op.baseRevision && typeof revision === 'string' && revision !== '' &&
+                   op.baseRevision !== revision && op.retry !== 'replay') {
+          // The base moved while this document was gone and the action has no
+          // replay semantics, so re-running it would invent a command.
+          op.status = 'rejected';
+          op.reason = 'state_conflict';
+        }
+      }
+      if (op.status === 'queued') rebase[op.operationId] = true;
+      pending.push(op);
+      adopted++;
+      if (op.status === 'rejected') {
+        // A record the host believed was still sendable is not: this document
+        // cannot commit it, and the person has to decide.
+        postHost({ type: 'held', operationId: op.operationId, code: op.reason });
+      }
+    });
+    if (!adopted) return;
+    reconcilePending(rebase);
+    var head = pending.length ? pending[0] : null;
+    if (head && head.status === 'rejected') {
+      transient.error = { message: rejectionMessage(head.reason), field: null };
+    }
+    paint('pending');
+    offerPending();
+  }
+
+  // recoverOperations is the person saying yes: apply this held work to the
+  // artifact as it is now. It is the only path that may move an operation to a
+  // newer declaration or source, because it is the only one they asked for.
+  function recoverOperations(operationIds) {
+    if (!Array.isArray(operationIds)) return;
+    var rebase = {};
+    operationIds.forEach(function (operationId) {
+      var op = pendingOperation(operationId);
+      if (!op) return;
+      var action = (manifest.actions || {})[op.action];
+      var handler = action ? actions[action.handler || op.action] : null;
+      if (typeof handler !== 'function') {
+        op.status = 'rejected';
+        op.reason = 'unknown_action';
+        postHost({ type: 'held', operationId: op.operationId, code: op.reason });
+        return;
+      }
+      op.status = 'queued';
+      op.reason = null;
+      op.actionVersion = action.version;
+      op.retry = action.retry === 'replay' ? 'replay' : 'none';
+      op.actionHash = actionHash(action, handler);
+      // Recovering is applying the work to the artifact as it is now; the old
+      // pin is exactly what would refuse it, so it is replaced.
+      op.sourceRevision = sourceRevision;
+      op.ctx = clone(op.ctx) || {};
+      op.ctx.actionVersion = action.version;
+      rebase[op.operationId] = true;
+    });
+    offered = null;
+    var applied = reconcilePending(rebase);
+    operationIds.forEach(function (operationId) {
+      var op = pendingOperation(operationId);
+      if (!op || op.status !== 'queued' || applied[operationId]) return;
+      op.status = 'rejected';
+      op.reason = 'handler_error';
+      postHost({ type: 'held', operationId: op.operationId, code: op.reason });
+    });
+    transient.error = null;
+    paint('recover');
+    offerPending();
+  }
+
+  // discardOperation drops held work the person chose to let go. The view falls
+  // back to the authoritative document plus whatever is still pending.
+  function discardOperation(operationId) {
+    if (!removePending(operationId)) return;
+    if (offered === operationId) offered = null;
+    reconcilePending();
+    transient.error = null;
+    paint('discarded');
+    offerPending();
   }
 
   // hello announces that this frame speaks the portable protocol (§5.1). It is
@@ -484,99 +912,49 @@ var ExhibitPortable = (function () {
   var HELLO_RETRY_MS = [300, 1000, 2500, 6000, 12000];
 
   function helloMessage() {
-    var msg = { type: 'hello', format: FORMAT, stateKey: stateKey(), revision: revision, hasActions: Object.keys(manifest.actions || {}).length > 0 };
+    var msg = {
+      type: 'hello', format: FORMAT, stateKey: stateKey(), sourceRevision: sourceRevision,
+      revision: revision, hasActions: Object.keys(manifest.actions || {}).length > 0
+    };
     if (typeof bootstrap.channel === 'string' && bootstrap.channel !== '') msg.channel = bootstrap.channel;
     return msg;
   }
 
   function hello() {
-    if (typeof bootstrap.channel !== 'string' || bootstrap.channel === '') return;
+    if (typeof bootstrap.channel !== 'string' || bootstrap.channel === '') {
+      settleLocalMode();
+      return;
+    }
     postWindow(helloMessage());
-    if (live || hostPort) return;
+    if (hostPort) return;
     var attempt = 0;
     (function again() {
-      if (live || hostPort || attempt >= HELLO_RETRY_MS.length || !hosted()) return;
+      if (hostPort || attempt >= HELLO_RETRY_MS.length || !hosted()) return;
       setTimeout(function () {
-        if (live || hostPort || !hosted()) return;
+        if (hostPort || !hosted()) return;
         // A later hello carries the same key; only an edit that replaced the
-        // document changes it, and the host takes the newest hello's key.
+        // document changes it, and the host takes the newest hello's key. A
+        // port that was lost mid-session is re-earned the same way, so held
+        // work is offered again instead of waiting for a reload.
         postWindow(helloMessage());
         attempt++;
-        again();
+        if (attempt >= HELLO_RETRY_MS.length) settleLocalMode();
+        else again();
       }, HELLO_RETRY_MS[attempt]);
     })();
   }
 
-  // replayConflicted re-executes one pending operation the host reported as
-  // retryable. Spec §5.2 lets a `retry: replay` action be re-run on the newest
-  // snapshot without asking; execution lives here, so the frame runs it and
-  // offers the host the rebased commit. The operation keeps its id and date,
-  // which is what makes the re-run a no-op for state that already contains it.
-  function replayConflicted(d) {
-    for (var i = 0; i < pending.length; i++) {
-      var op = pending[i];
-      if (op.operationId !== d.operationId) continue;
-      var action = (manifest.actions || {})[op.action];
-      if (!action) {
-        pending.splice(i, 1);
-        postHost({ type: 'error', operationId: op.operationId, code: 'unknown_action', message: 'Unknown action.' });
-        return;
-      }
-      // Re-execute against the authoritative snapshot, not the reconciled view
-      // applySnapshot just built: committing that view would also carry any
-      // operations queued behind this one before their own turn.
-      var reconciled = state;
-      state = clone(isPlainObject(d.state) ? d.state : {});
-      var outcome = execute(op.action, op.args, { operationId: op.operationId, date: op.date, persist: false });
-      state = reconciled;
-      if (!outcome.ok) {
-        pending.splice(i, 1);
-        transient.error = { message: outcome.message, field: outcome.field || null };
-        postHost({ type: 'error', operationId: op.operationId, code: outcome.code, message: outcome.message });
-        return;
-      }
-      op.baseRevision = d.revision;
-      op.ctx = outcome.ctx;
-      postHost({
-        type: 'commit', operationId: op.operationId, action: op.action, actionVersion: action.version,
-        args: op.args, date: op.date, baseRevision: d.revision, state: outcome.state,
-        retry: action.retry, actionHash: actionHash(action, actions[action.handler || op.action])
-      });
-      return;
-    }
-  }
-
-  function applySnapshot(d) {
-    live = true;
-    // Revisions are opaque (a host may use strings, and this runtime must not
-    // guess at their order). The one comparison that is always safe is
-    // equality: the revision already applied is applied once. Everything else —
-    // ordering, coalescing, refetching after a gap — is the host's job, which
-    // is the only party that can see the sequence.
-    if (typeof d.revision === 'string' || typeof d.revision === 'number') {
-      if (d.revision !== '' && revision !== null && d.revision === revision) return;
-      revision = d.revision;
-    }
-    if (isPlainObject(d.state)) state = d.state;
-    pending = pending.filter(function (op) { return !op.acknowledged; });
-    reconcilePending();
-    paint('snapshot');
-  }
-
-  // reconcilePending replays unacknowledged local operations on top of the
-  // fresh snapshot, with their ORIGINAL operation id and date, so the view does
-  // not flicker back to a state the viewer already moved past. A handler that
-  // is idempotent under its operation id (a format requirement for `replay`)
-  // makes this a no-op when the snapshot already contains the operation.
-  function reconcilePending() {
-    pending.forEach(function (op) {
-      var action = (manifest.actions || {})[op.action];
-      if (!action || typeof actions[action.handler || op.action] !== 'function') return;
-      try {
-        var outcome = actions[action.handler || op.action](clone(state), clone(op.args), op.ctx);
-        if (outcome && isPlainObject(outcome.state)) state = outcome.state;
-      } catch (e) { /* a pending operation that cannot replay leaves the snapshot as-is */ }
-    });
+  // settleLocalMode is §5.4: a host that never answers leaves this document to
+  // read and write storage itself, exactly as the artifact did before the
+  // format existed. Held operations are written in one go — each was already
+  // applied to `state` — so an action entered while the host was deciding is
+  // saved rather than lost.
+  function settleLocalMode() {
+    if (live || hostPort) return;
+    localFallback = true;
+    if (pending.length === 0) return;
+    writeLocalState(state);
+    pending = [];
   }
 
   function runInvoked(d) {
@@ -619,7 +997,9 @@ var ExhibitPortable = (function () {
     if (!checked.ok) return { ok: false, code: 'invalid_args', message: checked.message, field: checked.field };
     var args = checked.args;
 
-    var today = todayISO();
+    // A retry keeps the admission time it was created with: a queued operation
+    // that crosses midnight is still the command the person submitted.
+    var today = opts.today || todayISO();
     var ctx = {
       operationId: opts.operationId || 'op-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10),
       today: today,
@@ -652,9 +1032,11 @@ var ExhibitPortable = (function () {
     return { ok: true, state: next.state, result: next.result, ctx: ctx };
   }
 
-  // persist writes the new state through whichever adapter owns it. Hosted (and
-  // live) goes to the host with a revision check; everything else writes the
-  // storage key directly, exactly as the artifact did before the format.
+  // persist writes the new state through whichever adapter owns it. A hosted
+  // document records the command and offers it to the host; a document with no
+  // host (standalone, local mode) writes the storage key directly, exactly as
+  // the artifact did before the format.
+  //
   // actionHash is the identity a commit receipt binds to (spec §6.4): the
   // action's declaration plus its handler's source. A version bump covers a
   // deliberate change; the hash also covers an edit that forgot to bump one.
@@ -668,29 +1050,39 @@ var ExhibitPortable = (function () {
   function persist(action, name, args, ctx, nextState, handler) {
     transient.error = null;
     transient.lastAction = { name: name, operationId: ctx.operationId, date: ctx.date };
+    if (!hosted() || localFallback) {
+      // Local and standalone mode own their storage (§5.4, §5.5).
+      writeLocalState(nextState);
+      return;
+    }
+    // Everything the command is made of travels with it, so a reoffer after a
+    // handshake, a rebase after a conflict and a reload that rebuilds the queue
+    // all send the same command rather than a lookalike (spec §5.3).
     var op = {
       operationId: ctx.operationId,
       action: name,
       actionVersion: action.version,
       args: args,
       date: ctx.date,
-      ctx: ctx,
-      baseRevision: revision
+      today: ctx.today,
+      ctx: clone(ctx),
+      baseRevision: typeof revision === 'string' ? revision : '',
+      sourceRevision: frameSourceRevision(),
+      document: nextState,
+      retry: action.retry === 'replay' ? 'replay' : 'none',
+      actionHash: actionHash(action, handler),
+      status: 'queued',
+      reason: null
     };
-    if (live) {
-      pending.push(op);
-      postHost({
-        type: 'commit', operationId: op.operationId, action: name, actionVersion: action.version,
-        args: args, date: ctx.date, baseRevision: revision, state: nextState,
-        // The host records these next to the operation: the retry policy lets
-        // it say "this may be re-run" on a conflict, and the hash is what a
-        // commit receipt is bound to.
-        retry: action.retry,
-        actionHash: actionHash(action, handler)
-      });
-      return;
-    }
-    writeLocalState(nextState);
+    pending.push(op);
+    offerPending();
+  }
+
+  // frameSourceRevision is the source this document was rendered from: the pin
+  // every commit carries, so a command built by old action code is refused by
+  // a source that has moved on rather than run under the new rules.
+  function frameSourceRevision() {
+    return bootstrap && typeof bootstrap.sourceRevision === 'string' ? bootstrap.sourceRevision : '';
   }
 
   /* ==========================================================================
@@ -1040,6 +1432,9 @@ var ExhibitPortable = (function () {
 
       state = readLocalState();
       if (bootstrap && isPlainObject(bootstrap.state)) state = bootstrap.state;
+      // Before the first snapshot the legacy document is the base a held
+      // operation is applied to; a host that answers replaces it.
+      authoritative = state;
 
       booted = true;
       started = true;

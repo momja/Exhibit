@@ -50,8 +50,9 @@ const response = (body, status = 200) => ({
   json: async () => body
 });
 
-const snapshot = (revision, document) => response({
+const snapshot = (revision, document, sourceRevision = "src-1") => response({
   revision,
+  source_revision: sourceRevision,
   protocol: 2,
   state: { [STATE_KEY]: JSON.stringify(document) }
 });
@@ -271,6 +272,7 @@ test("hello opens a port and the proof is answered with the snapshot at its revi
     artifactId: ID,
     type: "snapshot",
     revision: "3",
+    sourceRevision: "src-1",
     state: { runs: [{ id: "s1" }] },
     stateKey: STATE_KEY
   });
@@ -388,7 +390,7 @@ test("a commit is durable, revision-checked, and acknowledged", async (t) => {
   assert.deepEqual(plain(message.state), { runs: [{ id: "op-1", km: 8.05 }] });
 });
 
-test("pending work survives a reload and is re-sent", async (t) => {
+test("pending work survives a reload and is handed to the document that can run it", async (t) => {
   const storage = memoryStorage();
   const first = await host(t, {
     storage,
@@ -417,7 +419,21 @@ test("pending work survives a reload and is re-sent", async (t) => {
   await second.frame.hello();
   await second.frame.accept();
 
-  assert.equal(second.queue.size(), 0, "the operation the first page could not send has been committed");
+  // Only the document can run the handler and produce the document to commit,
+  // so the host hands the record back over the verified port and sends nothing
+  // of its own until the frame answers.
+  const [handover] = second.frame.posts("pending");
+  assert.ok(handover, "the durable queue is offered to the verified document");
+  const [record] = plain(handover.operations);
+  assert.equal(record.operationId, "op-1");
+  assert.equal(record.baseRevision, "0");
+  assert.equal(record.retry, "replay");
+  assert.equal(second.calls.filter((call) => call.method === "POST").length, 0,
+    "a record is committed by the page only after the frame offers it again");
+  assert.equal(second.queue.size(), 1);
+
+  await second.frame.post(commitMessage());
+  assert.equal(second.queue.size(), 0);
   assert.equal(second.frame.posts("committed")[0].operationId, "op-1");
 });
 
@@ -517,7 +533,7 @@ test("a conflict on an action without replay is not retryable", async (t) => {
     "an action with no replay semantics waits for the person, not for the host");
 });
 
-test("an operation the server can never accept is dropped and reported", async (t) => {
+test("a refused operation is held, reported, and discarded only when the person says so", async (t) => {
   const { queue, instance, reports, frame } = await host(t, {
     responses: [
       { path: STATE_PATH, response: snapshot("0", {}) },
@@ -528,8 +544,99 @@ test("an operation the server can never accept is dropped and reported", async (
   await frame.accept();
   await frame.post(commitMessage());
 
-  assert.equal(queue.size(), 0, "retrying a refusal that cannot change would strand the queue forever");
+  assert.equal(queue.size(), 1, "a refusal is a fact about this attempt, not permission to drop the change");
+  assert.equal(queue.entries()[0].status, "rejected");
+  assert.equal(queue.entries()[0].reason, "artifact_not_portable");
   assert.equal(reports.at(-1).error, "artifact_not_portable");
+  assert.equal(reports.at(-1).rejected, 1);
+  assert.equal(reports.at(-1).recoverable, false,
+    "this artifact will never accept the change, so only discarding can close it");
+
+  const [rejected] = frame.posts("rejected");
+  assert.equal(rejected.operationId, "op-1");
+  assert.equal(rejected.code, "artifact_not_portable");
+
+  instance.discardRejected();
+  await flush();
+  assert.equal(queue.size(), 0);
+  const [discarded] = frame.posts("discarded");
+  assert.equal(discarded.operationId, "op-1");
+});
+
+test("a source change holds the commit until an explicit recover re-runs it", async (t) => {
+  const { calls, queue, instance, reports, frame } = await host(t, {
+    responses: [
+      { path: STATE_PATH, response: snapshot("0", {}) },
+      { path: COMMIT_PATH, response: response({ code: "source_conflict", error: "moved" }, 409) },
+      // The refresh after the source edit names the new source.
+      { path: STATE_PATH, response: snapshot("0", {}, "src-2") },
+      { path: COMMIT_PATH, response: committed("1") }
+    ]
+  });
+  await frame.hello();
+  await frame.accept();
+  await frame.post(commitMessage({ sourceRevision: "src-1" }));
+
+  const sends = calls.filter((call) => call.method === "POST");
+  assert.equal(sends.length, 1);
+  assert.equal(sends[0].body.expected_source_revision, "src-1",
+    "the browser commit pins the source the frame's code came from");
+  assert.equal(queue.size(), 1, "the change is kept");
+  assert.equal(queue.entries()[0].status, "rejected");
+  assert.equal(queue.entries()[0].reason, "source_conflict");
+  assert.equal(reports.at(-1).error, "source_conflict");
+  assert.equal(reports.at(-1).recoverable, true);
+  assert.equal(frame.posts("conflict").length, 0,
+    "a source change is not a revision conflict, and it is never replayed on its own");
+
+  instance.recover("op-1");
+  await flush();
+
+  const [recover] = frame.posts("recover");
+  assert.deepEqual(plain(recover.operationIds), ["op-1"]);
+  assert.equal(queue.entries()[0].status, "queued");
+  assert.equal(calls.filter((call) => call.method === "POST").length, 1,
+    "the host waits for the frame to run it under the current source");
+
+  // The frame re-runs the operation and offers the commit pinned to the source
+  // it now has.
+  await frame.post(commitMessage({ sourceRevision: "src-2", baseRevision: "0" }));
+
+  const after = calls.filter((call) => call.method === "POST");
+  assert.equal(after.length, 2);
+  assert.equal(after[1].body.expected_source_revision, "src-2");
+  assert.equal(queue.size(), 0);
+});
+
+test("a queue of two operations is sent one at a time, each at its own revision", async (t) => {
+  const { calls, queue, frame } = await host(t, {
+    responses: [
+      { path: STATE_PATH, response: snapshot("0", {}) },
+      { path: COMMIT_PATH, response: committed("1") },
+      { path: COMMIT_PATH, response: committed("2") }
+    ]
+  });
+  await frame.hello();
+  await frame.accept();
+  await frame.post(commitMessage());
+
+  assert.equal(calls.filter((call) => call.method === "POST").length, 1,
+    "the second operation waits for the first answer");
+
+  // The frame reconciles its queue onto the committed state and offers the next
+  // operation at the revision that commit produced.
+  await frame.post(commitMessage({
+    operationId: "op-2",
+    baseRevision: "1",
+    state: { runs: [{ id: "op-1", km: 8.05 }, { id: "op-2", km: 5 }] }
+  }));
+
+  const sends = calls.filter((call) => call.method === "POST");
+  assert.equal(sends.length, 2);
+  assert.equal(sends[0].body.expected_revision, "0");
+  assert.equal(sends[1].body.expected_revision, "1",
+    "the second operation names the revision the first produced");
+  assert.equal(queue.size(), 0);
 });
 
 test("offline keeps the change and says so", async (t) => {

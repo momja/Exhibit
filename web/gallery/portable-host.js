@@ -78,7 +78,15 @@ export function connectPortableHost(options) {
   // The revision the frame has been given. A snapshot equal to it is not sent
   // again: applying it would be a no-op, and posting it would be noise.
   let appliedRevision = null;
+  // The artifact source the snapshot was read at. The frame pins every commit
+  // to the source its own code came from, and this is the source it can compare
+  // that against before deciding whether a conflicted operation may be re-run.
+  let sourceRevision = '';
   let flushing = false;
+  // A command that arrived while one was being sent. It replaces the record in
+  // place (a rebase) or queues behind it, and the flush that is running is not
+  // allowed to forget it.
+  let flushQueued = false;
   let stopped = false;
   let retryTimer = null;
   let retryMs = retryBaseMs;
@@ -147,13 +155,21 @@ export function connectPortableHost(options) {
   function report(extra) {
     extra = extra || {};
     if ('error' in extra) failure = extra.error || null;
+    const rejected = queue.entries().filter((record) => record.status === 'rejected');
+    const reason = rejected.length ? rejected[0].reason || 'refused' : null;
     onChange({
       speaking,
       pending: queue.size(),
       conflict,
       revision: appliedRevision,
       durable: extra.durable,
-      error: failure
+      error: failure,
+      // Held work the server refused. The page can offer the person the one
+      // decision that is theirs — apply it to the artifact as it is now, or let
+      // it go — instead of reporting a count of something invisible.
+      rejected: rejected.length,
+      rejection: reason,
+      recoverable: reason !== null && reason !== 'operation_reused' && reason !== 'artifact_not_portable'
     });
   }
 
@@ -212,21 +228,61 @@ export function connectPortableHost(options) {
     if (at !== epoch) return null;
     if (!body || typeof body.revision !== 'string') return null;
     retryMs = retryBaseMs;
+    if (typeof body.source_revision === 'string') sourceRevision = body.source_revision;
     if (!force && body.revision === appliedRevision) {
       // The notification we just received is the snapshot already rendered. The
       // frame ignores a revision it has seen, and so does this.
-      flush();
+      handOverPending();
       return body;
     }
     appliedRevision = body.revision;
     post('snapshot', {
       revision: body.revision,
+      sourceRevision,
       state: parseDocument(body.state && body.state[stateKey]),
       stateKey
     }, at);
     report({ pending: queue.size() });
-    flush();
+    // The frame is the only party that can run a handler, so the durable queue
+    // goes back to the document rather than being committed from here.
+    handOverPending();
     return body;
+  }
+
+  // handOverPending gives the verified document the records this page holds.
+  // Only the frame can rebase or re-run an operation, and only the frame knows
+  // the document the record produces, so a record written before a reload is
+  // the frame's to commit. Nothing is sent from here: the frame answers with a
+  // commit at the revision it has, and that commit is what this page sends.
+  function handOverPending() {
+    if (!verified || !port) return;
+    const records = queue.entries();
+    if (records.length === 0) return;
+    post('pending', { operations: records.map(transferable) }, epoch);
+  }
+
+  // transferable is the record as the frame's runtime reads it: the command's
+  // identity and everything needed to rebase it, and nothing about this page.
+  function transferable(record) {
+    return {
+      operationId: record.operationId,
+      action: record.action || '',
+      actionVersion: Number(record.actionVersion) || 0,
+      args: record.args,
+      date: record.date,
+      today: record.today || '',
+      baseRevision: record.baseRevision || '',
+      sourceRevision: record.sourceRevision || '',
+      document: record.document && typeof record.document === 'object' ? record.document : {},
+      retry: record.retry === 'replay' ? 'replay' : 'none',
+      actionHash: record.actionHash || '',
+      status: record.status === 'rejected' ? 'rejected' : 'queued',
+      reason: record.reason || null,
+      // The person already chose to apply this work to an artifact newer than
+      // the one that produced it. A reload must not turn that decision back
+      // into a question.
+      recovered: record.recovered === true
+    };
   }
 
   function scheduleFlush() {
@@ -237,51 +293,62 @@ export function connectPortableHost(options) {
     }, retryMs);
   }
 
-  // flush sends the durable queue in order, one operation at a time. Every
-  // outcome either removes the record (committed, or permanently refused) or
-  // keeps it (offline, conflict), so nothing the person did is dropped without
-  // being reported.
+  // flush sends the head of the durable queue. One operation per answer is the
+  // ordering guarantee (format §5.3): the frame offers its next operation only
+  // after this one is answered, which is what lets an acknowledgement move the
+  // queue onto the revision it produced.
+  //
+  // Nothing is dropped here. A commit removes the record; a conflict, a refusal
+  // and an offline send all keep it, and the page says why.
   async function flush() {
-    if (stopped || flushing || conflict || !speaking || !stateKey) return;
+    if (stopped || !speaking || !stateKey) return;
+    if (flushing) {
+      flushQueued = true;
+      return;
+    }
     // A commit is the artifact's data leaving this page, so it travels the
-    // verified port and nowhere else. With no port the queue waits.
+    // verified port and nowhere else. With no port the queue waits for the next
+    // handshake to hand it to a document that can run it.
     if (!verified || !port) return;
-    const pending = queue.entries();
-    if (pending.length === 0) {
+    if (queue.size() === 0) {
       report({ pending: 0 });
       return;
     }
     flushing = true;
-    let durable = true;
+    let outcome = 'idle';
     try {
       await queue.withLock(async () => {
-        while (!stopped && !conflict) {
-          const records = queue.entries();
-          const operation = records[0];
-          if (!operation) break;
-          const outcome = await send(operation);
-          if (outcome === 'retry') break;
-          if (outcome === 'committed') {
+        const operation = queue.entries()[0];
+        if (!operation) return;
+        // A refused record is the person's decision now: sending it again
+        // unchanged would refuse again, and anything behind it was computed on
+        // top of a change that is not there.
+        if (operation.status === 'rejected') return;
+        outcome = await send(operation);
+        if (outcome === 'committed') {
+          // Remove the record only if it is still the one that was sent: a
+          // rebase that replaced it while the answer was on the wire is newer
+          // work, and dropping it would lose the person's change.
+          const head = queue.entries()[0];
+          if (head && head.operationId === operation.operationId &&
+              JSON.stringify(head.document) === JSON.stringify(operation.document)) {
             queue.remove(operation.operationId);
-            retryMs = retryBaseMs;
-            continue;
           }
-          // A conflict leaves the operation queued and stops the queue: the
-          // operations behind it were computed from a revision that is no
-          // longer current either, so sending them would only multiply the
-          // same conflict.
-          if (outcome === 'conflict') break;
-          queue.remove(operation.operationId);
+          retryMs = retryBaseMs;
         }
       });
-      durable = queue.entries().every((record) => record.durable !== false);
     } finally {
       flushing = false;
     }
+    const durable = queue.entries().every((record) => record.durable !== false);
     report({ pending: queue.size(), durable });
-    if (!conflict && queue.size() > 0) {
+    if (outcome === 'retry') {
       retryMs = Math.min(retryMs * 2, retryMaxMs);
       scheduleFlush();
+    }
+    if (flushQueued) {
+      flushQueued = false;
+      flush();
     }
   }
 
@@ -289,7 +356,8 @@ export function connectPortableHost(options) {
   // them changes what the host does next:
   //   committed  the server has it; drop the record and move the revision
   //   conflict   refetch, tell the frame, keep the record
-  //   refused    can never succeed; drop it and say why
+  //   held       could not be sent and will not be retried on a timer (a
+  //              refusal, a source change, a lost authority); the record stays
   //   retry      worth trying again (offline, a 5xx)
   async function send(operation) {
     // The document this commit was computed for. An answer that returns after
@@ -300,17 +368,7 @@ export function connectPortableHost(options) {
     try {
       response = await fetchImpl(COMMIT_PATH(artifactId), {
         method: 'POST',
-        body: JSON.stringify({
-          expected_revision: operation.baseRevision,
-          operation_id: operation.operationId,
-          // The receipt binds an operation id to the implementation that
-          // produced it. The frame supplies the hash when it knows one; the
-          // action id and version are the strongest stable identity available
-          // otherwise.
-          action_hash: operation.actionHash || (operation.action + '@v' + operation.actionVersion),
-          set: { [stateKey]: JSON.stringify(operation.document) },
-          delete: []
-        })
+        body: JSON.stringify(commitBody(operation))
       });
     } catch {
       // Offline is not a refusal: the record stays and the page says so. This is
@@ -337,11 +395,13 @@ export function connectPortableHost(options) {
       return 'committed';
     }
     // The page's authority or policy is gone; nothing this bridge could send
-    // next would be accepted either. Stop addressing the frame.
+    // next would be accepted either. Stop addressing the frame, and keep the
+    // records: they are this viewer's work and become sendable again if the
+    // grant comes back.
     if (response.status === 401 || response.status === 403 || response.status === 404) {
       invalidate();
       report({ error: 'unavailable', pending: queue.size() });
-      return 'refused';
+      return 'held';
     }
     const body = await response.json().catch(() => ({}));
     const code = body && body.code;
@@ -356,22 +416,77 @@ export function connectPortableHost(options) {
         operationId: operation.operationId,
         revision: snapshot ? snapshot.revision : body.current || '',
         state: snapshot ? parseDocument(snapshot.state && snapshot.state[stateKey]) : {},
+        sourceRevision,
         // Only an action that declares `retry: replay` may be re-run without
-        // asking, and only at the version that produced it (format §6.4). The
-        // frame owns that policy; the host states the fact and lets it decide.
+        // asking, and only at the version and source that produced it (format
+        // §5.3). The frame owns that policy; the host states the fact and lets
+        // it decide.
         retryable: operation.retry === 'replay'
       }, at);
       report({ pending: queue.size() });
       return 'conflict';
     }
+    if (response.status === 409 && code === 'source_conflict') {
+      // The artifact's code changed after this operation was built. Re-running
+      // it here would execute old work under new rules, which is the person's
+      // decision, not a retry. The record stays for an explicit recover.
+      markRejected(operation.operationId, 'source_conflict');
+      failure = 'source_conflict';
+      refresh({ force: true });
+      report({ error: 'source_conflict', pending: queue.size() });
+      return 'held';
+    }
     if (response.status >= 500) {
       report({ error: 'unavailable', pending: queue.size() });
       return 'retry';
     }
-    // 400 invalid commit, 409 operation_reused, 409 artifact_not_portable, 403,
-    // 404: none of these become true by trying again.
-    report({ error: code || 'refused', pending: queue.size() });
-    return 'refused';
+    // 400 invalid commit, 409 operation_reused, 409 artifact_not_portable: none
+    // of these become true by trying again, and none of them is a reason to
+    // throw away what the person did. The record is held with its reason and the
+    // page offers recover or discard.
+    markRejected(operation.operationId, code || 'refused');
+    failure = code || 'refused';
+    report({ pending: queue.size() });
+    return 'held';
+  }
+
+  // commitBody is the revisioned commit the store checks: the revision the
+  // operation was computed against, the source its code came from when the
+  // frame knew one, and the document it produces.
+  function commitBody(operation) {
+    const body = {
+      expected_revision: operation.baseRevision,
+      operation_id: operation.operationId,
+      // The receipt binds an operation id to the implementation that produced
+      // it. The frame supplies the hash when it knows one; the action id and
+      // version are the strongest stable identity available otherwise.
+      action_hash: operation.actionHash || (operation.action + '@v' + operation.actionVersion),
+      set: { [operation.stateKey || stateKey]: JSON.stringify(operation.document) },
+      delete: []
+    };
+    if (operation.sourceRevision) body.expected_source_revision = operation.sourceRevision;
+    return body;
+  }
+
+  // markRejected keeps a record the server refused and tells the frame, which
+  // renders the held work and offers the person the decision. It is deliberately
+  // not a removal: a refusal is a fact about this attempt, not permission to
+  // discard the change. The message the person reads is the frame's and the
+  // page's own, chosen from the code, so there is one wording per surface.
+  function markRejected(operationId, reason) {
+    if (!mirrorRejected(operationId, reason)) return;
+    post('rejected', { operationId, code: reason }, epoch);
+  }
+
+  // mirrorRejected records the decision without telling the frame, which is
+  // what a decision the frame made needs: it already knows.
+  function mirrorRejected(operationId, reason) {
+    const records = queue.entries();
+    const at = records.findIndex((record) => record.operationId === operationId);
+    if (at < 0) return false;
+    records[at] = { ...records[at], status: 'rejected', reason };
+    queue.enqueue(records[at]);
+    return true;
   }
 
   // enqueue is the commit path's front door: write the operation down first,
@@ -391,7 +506,17 @@ export function connectPortableHost(options) {
       actionVersion: Number(message.actionVersion) || 0,
       args: message.args,
       date: message.date,
+      // The admission date travels with the command, so a rebase after a reload
+      // is still the day the person submitted it (format §3.1).
+      today: typeof message.today === 'string' ? message.today : '',
       baseRevision: typeof message.baseRevision === 'string' ? message.baseRevision : '',
+      // The source the frame's code came from, pinned on the commit itself. A
+      // source edit after this is refused rather than applied under the new
+      // rules (format §5.3).
+      sourceRevision: typeof message.sourceRevision === 'string' ? message.sourceRevision : '',
+      // The frame names the key its document belongs to; this page's handshake
+      // key is the fallback for a record written by an older runtime.
+      stateKey: typeof message.stateKey === 'string' && message.stateKey !== '' ? message.stateKey : stateKey,
       document: message.state && typeof message.state === 'object' ? message.state : {},
       actionHash: typeof message.actionHash === 'string' ? message.actionHash : '',
       // The action's retry policy is the frame's knowledge, not the host's: it
@@ -399,11 +524,57 @@ export function connectPortableHost(options) {
       // commit so a conflict can say whether the operation may be re-run
       // without asking (format §2.2). Absent means "not retryable".
       retry: message.retry === 'replay' ? 'replay' : 'none',
+      status: 'queued',
+      reason: null,
       queuedAt: Date.now()
     };
     const { durable } = queue.enqueue(record);
     report({ pending: queue.size(), durable });
     flush();
+  }
+
+  // recoverRejected is the page's Retry button when records were refused. The
+  // records are queued again before the frame is asked, so a frame that never
+  // answers leaves the work pending rather than lost, and the next handshake
+  // hands it over.
+  function recoverRejected() {
+    const ids = queue.entries()
+      .filter((record) => record.status === 'rejected' && record.reason !== 'operation_reused' && record.reason !== 'artifact_not_portable')
+      .map((record) => record.operationId);
+    recoverOperations(ids);
+  }
+
+  function recoverOperations(operationIds) {
+    const held = operationIds.filter(Boolean);
+    if (held.length === 0) return;
+    const records = queue.entries();
+    held.forEach((operationId) => {
+      const at = records.findIndex((record) => record.operationId === operationId);
+      if (at < 0) return;
+      records[at] = { ...records[at], status: 'queued', reason: null, recovered: true };
+      queue.enqueue(records[at]);
+    });
+    conflict = null;
+    failure = null;
+    retryMs = retryBaseMs;
+    // The verified document is the only party that can run the handler and
+    // produce the document to commit, so nothing is sent from here: it answers
+    // with a commit and that commit is what this page sends. If no document is
+    // there, the record waits for the next handshake to hand it over.
+    post('recover', { operationIds: held }, epoch);
+    report({ pending: queue.size(), durable: true });
+  }
+
+  function discardOperations(operationIds) {
+    const gone = operationIds.filter(Boolean);
+    gone.forEach((operationId) => {
+      queue.remove(operationId);
+      if (conflict && conflict.operationId === operationId) conflict = null;
+      post('discarded', { operationId }, epoch);
+    });
+    if (gone.length === 0) return;
+    failure = null;
+    report({ pending: queue.size(), durable: true });
   }
 
   // hello starts a handshake. The message arrived over the window, so it says
@@ -484,6 +655,14 @@ export function connectPortableHost(options) {
       case 'ack':
         // The frame applied our committed snapshot. The record is already gone;
         // this only confirms it.
+        return;
+      case 'held':
+        // The frame decided this record cannot be committed — a conflict it may
+        // not replay, an action or version that no longer exists. The durable
+        // record follows that decision so the page can offer recover or discard;
+        // nothing is sent back, because the frame already knows.
+        mirrorRejected(message.operationId, message.code || 'held');
+        report({ pending: queue.size() });
         return;
       case 'error':
         report({ error: message.code || 'handler_error' });
@@ -591,11 +770,33 @@ export function connectPortableHost(options) {
     // subscription says access changed; the next snapshot read confirms what is
     // still reachable and the frame's next hello starts a new handshake.
     invalidate,
-    // retry is the person's "try again" on a conflict or a stuck queue.
+    // retry is the person's "try again" on a conflict or a stuck queue. Held
+    // work that the server refused is recovered — applied to the artifact as it
+    // is now — rather than only refetched, because a refetch alone would leave
+    // the same record in the same place.
     retry() {
+      if (queue.entries().some((record) => record.status === 'rejected')) {
+        recoverRejected();
+        return;
+      }
       conflict = null;
       retryMs = retryBaseMs;
       refresh({ force: true });
+    },
+    // recover is the explicit decision to apply one held operation to the
+    // artifact as it is now. It is the only path that may move work to a newer
+    // source or action version.
+    recover(operationId) {
+      recoverOperations([operationId]);
+    },
+    // discard lets go of held work the person chose not to apply. The frame is
+    // told so it can stop rendering a change that will never be saved.
+    discard(operationId) {
+      discardOperations([operationId]);
+    },
+    discardRejected() {
+      discardOperations(queue.entries().filter((record) => record.status === 'rejected')
+        .map((record) => record.operationId));
     },
     flush,
     stop() {

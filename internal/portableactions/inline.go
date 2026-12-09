@@ -30,6 +30,12 @@ type Bootstrap struct {
 	// standalone file, an anonymous or public-share render, and any frame a host
 	// could not verify; such a document stays in local mode.
 	Channel string `json:"channel,omitempty"`
+	// SourceRevision is the artifact source this render's code came from. The
+	// runtime pins every commit it makes to it, so a command built by action
+	// code that has since been replaced is refused instead of applied under the
+	// new rules (spec §5.3). Empty where there is no artifact source to pin — a
+	// standalone file, or a document no host is driving.
+	SourceRevision string `json:"sourceRevision,omitempty"`
 	// Standalone enables the manifest's standalone affordances (data import
 	// and export). Always false for a hosted render.
 	Standalone bool `json:"standalone,omitempty"`
@@ -183,19 +189,20 @@ func Inline(body string, opts InlineOptions) (out string, found bool, err error)
 // hosted and keep one copy. The report distinguishes "not portable" from
 // "portable", exactly as Inline does.
 func Hosted(body, artifactID, apiOrigin string) (string, bool) {
-	return HostedWithChannel(body, artifactID, apiOrigin, "")
+	return HostedWithChannel(body, artifactID, apiOrigin, "", "")
 }
 
 // HostedWithChannel is Hosted with the viewer's artifact channel, which the
-// runtime must present before the host sends it any saved state (spec §5.6).
-// The render surface passes the channel only where it inlines that channel for
-// the frame; every other caller keeps using Hosted, whose document stays in
-// local mode because no host can verify it.
-func HostedWithChannel(body, artifactID, apiOrigin, channel string) (string, bool) {
+// runtime must present before the host sends it any saved state (spec §5.6),
+// and the source revision its commits are pinned to (spec §5.3). The render
+// surface passes both only where it inlines that channel for the frame; every
+// other caller keeps using Hosted, whose document stays in local mode because
+// no host can verify it.
+func HostedWithChannel(body, artifactID, apiOrigin, channel, sourceRevision string) (string, bool) {
 	if _, found, err := Parse(body); err != nil || !found {
 		return body, false
 	}
-	return insertPortable(body, HostedMarkupWithChannel(artifactID, apiOrigin, channel)), true
+	return insertPortable(body, HostedMarkupWithChannel(artifactID, apiOrigin, channel, sourceRevision)), true
 }
 
 // HostedMarkup is the render surface's half of the same contract: the same
@@ -209,17 +216,24 @@ func HostedWithChannel(body, artifactID, apiOrigin, channel string) (string, boo
 // and the preview run the same bytes" true by construction rather than by two
 // files that must be kept equal.
 func HostedMarkup(artifactID, apiOrigin string) string {
-	return HostedMarkupWithChannel(artifactID, apiOrigin, "")
+	return HostedMarkupWithChannel(artifactID, apiOrigin, "", "")
 }
 
 // HostedMarkupWithChannel is HostedMarkup for a verified frame: the same bytes
 // and the same ordering, with the viewer's channel in the bootstrap so the
-// runtime can prove which document it is before the host sends it state.
-func HostedMarkupWithChannel(artifactID, apiOrigin, channel string) string {
+// runtime can prove which document it is before the host sends it state, and
+// the source revision every commit from that document is pinned to.
+func HostedMarkupWithChannel(artifactID, apiOrigin, channel, sourceRevision string) string {
 	a := Bundle()
 	var out strings.Builder
 	out.WriteString(scriptElement(a.HTMX))
-	out.WriteString(Bootstrap{Mode: "hosted", ArtifactID: artifactID, APIOrigin: apiOrigin, Channel: channel}.Script())
+	bootstrap := Bootstrap{Mode: "hosted", ArtifactID: artifactID, APIOrigin: apiOrigin, Channel: channel}
+	if channel != "" {
+		// A document no host can verify never speaks to one, so it has no
+		// commits to pin. Keeping the field off that bootstrap says so.
+		bootstrap.SourceRevision = sourceRevision
+	}
+	out.WriteString(bootstrap.Script())
 	out.WriteString(scriptElement(a.Runtime))
 	return out.String()
 }

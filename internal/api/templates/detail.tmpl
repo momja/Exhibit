@@ -149,15 +149,18 @@
 </div>
 {{/* A portable artifact's pending work (mct-ioe4). The change is already
      rendered by the frame and recorded on this device; what this banner reports
-     is whether Exhibit has it yet. Hidden unless there is something to say, and
-     the Retry button is the person's way out of a conflict the host will not
-     resolve on its own. */}}
+     is whether Exhibit has it yet. Hidden unless there is something to say.
+
+     Retry and Discard are the two decisions only the person can make about held
+     work: a conflict, a source edit after the change was made, or a refused
+     commit keeps the record, and it is never dropped on their behalf. */}}
 <div id="portable-sync-banner" class="banner" role="status" hidden>
   <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>
   <div class="banner-body">
     <span id="portable-sync-status">Saved on this device. Exhibit has not confirmed this change yet.</span>
   </div>
   <button type="button" class="banner-action" id="portable-sync-retry"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i> Retry</button>
+  <button type="button" class="banner-action" id="portable-sync-discard" hidden><i class="ph ph-trash" aria-hidden="true"></i> Discard</button>
 </div>
 {{/* Status from the page's own requests: an approval that failed to save, a
      refetch in progress or its result. Empty most of the time, and an empty

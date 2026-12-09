@@ -280,19 +280,49 @@ if (stateReloadBtn) {
 //
 // The pending queue behind the portable host is durable and per viewer, so the
 // reported state is what the page tells the person: pending work is saved on
-// this device, a conflict is waiting for them to decide, and a drained queue has
-// nothing to say.
+// this device, a held change is waiting for them to decide, and a drained queue
+// has nothing to say.
+//
+// A held change is never discarded on its own — a conflict, a source edit and a
+// refused commit all keep the record — so the banner carries both decisions:
+// Retry recovers the work onto the artifact as it is now, Discard lets it go.
+const REJECTION_STATUS = {
+  source_conflict: 'The artifact was updated after this change was made, so it is held here. Retry to apply it to the current version, or discard it.',
+  action_version_changed: 'This action changed after this change was made, so it is held here. Retry to apply it to the current version, or discard it.',
+  state_conflict: 'Exhibit has newer saved data, so this change is held here. Retry to apply it on top of the latest data, or discard it.',
+  unknown_action: 'This action no longer exists in the artifact, so the change is held here. Discard it to continue.',
+  operation_reused: 'Exhibit already saved a different change under this operation, so this one is held here. Discard it to keep the saved version.',
+  artifact_not_portable: 'This artifact no longer saves through actions, so this change cannot be applied.'
+};
+
 function renderPortableSync(report) {
   const banner = document.getElementById('portable-sync-banner');
   const status = document.getElementById('portable-sync-status');
+  const retry = document.getElementById('portable-sync-retry');
+  const discard = document.getElementById('portable-sync-discard');
   if (!banner || !status) return;
+  const setButtons = (showRetry, showDiscard) => {
+    if (retry) retry.hidden = !showRetry;
+    if (discard) discard.hidden = !showDiscard;
+  };
+  if (report.rejected > 0) {
+    status.textContent = REJECTION_STATUS[report.rejection] ||
+      'This change could not be saved. Retry to try again, or discard it.';
+    setButtons(report.recoverable !== false, true);
+    banner.hidden = false;
+    return;
+  }
   if (report.conflict) {
     status.textContent = 'Exhibit has newer saved data, so this change is waiting. Retry to check it against the latest data.';
+    setButtons(true, false);
     banner.hidden = false;
     return;
   }
   if (report.error === 'unavailable') {
+    // Nothing this page can send would be accepted, so there is no action to
+    // offer but a reload; the work stays on this device meanwhile.
     status.textContent = 'This artifact’s saved data is not available to this page. Reload the artifact to try again.';
+    setButtons(false, false);
     banner.hidden = false;
     return;
   }
@@ -300,6 +330,7 @@ function renderPortableSync(report) {
     status.textContent = report.error === 'offline'
       ? 'Saved on this device. Exhibit is offline, so this change is not synced yet.'
       : 'Saved on this device. Exhibit has not confirmed this change yet.';
+    setButtons(true, false);
     banner.hidden = false;
     return;
   }
@@ -320,6 +351,11 @@ if (stateSyncEnabled()) {
   });
   document.getElementById('portable-sync-retry')?.addEventListener('click', function () {
     portable.retry();
+  });
+  // Discard is the other half of an explicit decision: the held work will never
+  // be saved, and the frame goes back to the committed document.
+  document.getElementById('portable-sync-discard')?.addEventListener('click', function () {
+    portable.discardRejected();
   });
 
   // One subscription, two consumers, and both are idempotent: the legacy

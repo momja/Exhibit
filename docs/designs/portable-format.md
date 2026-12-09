@@ -401,12 +401,13 @@ The first message travels the window; the rest travel the established port.
 
 | `type` | Fields | Meaning |
 | --- | --- | --- |
-| `hello` | `artifactId`, `format`, `stateKey`, `hasActions`, `channel` | Sent after the runtime has a manifest, over `postMessage` to `window.parent`, and re-sent with bounded backoff until a port is offered. Announces that this frame speaks the portable protocol and names the channel its bootstrap was rendered with. The host checks the channel and answers with a port; a host that does not answer leaves the frame in **local mode** (§5.4). |
-| `commit` | `operationId`, `action`, `actionVersion`, `actionHash`, `args`, `date`, `baseRevision`, `state`, `retry` | A command was applied locally and rendered optimistically. `state` is the JSON state document after the operation. The host commits it only if `baseRevision` still matches, and deduplicates on `operationId`. `retry` (`replay` \| `none`) and `actionHash` (the action declaration plus its handler source, hashed) travel with the operation so the host can record what a receipt binds to and say whether a conflicted operation may be re-run without asking. Sent over the port; a commit presented over the window is ignored. |
+| `hello` | `artifactId`, `format`, `stateKey`, `hasActions`, `channel`, `sourceRevision` | Sent after the runtime has a manifest, over `postMessage` to `window.parent`, and re-sent with bounded backoff until a port is offered. Announces that this frame speaks the portable protocol and names the channel its bootstrap was rendered with. The host checks the channel and answers with a port; a host that does not answer leaves the frame in **local mode** (§5.4). `sourceRevision` is the one the document already knows, empty at boot. |
+| `commit` | `operationId`, `action`, `actionVersion`, `actionHash`, `args`, `date`, `today`, `baseRevision`, `sourceRevision`, `stateKey`, `state`, `retry` | A command was applied locally and rendered optimistically. `state` is the JSON state document after the operation. The host commits it only if `baseRevision` and, when present, `sourceRevision` still match, and deduplicates on `operationId`. `date` and `today` are the command's own admission values and are reused by every rebase and every reload. `retry` (`replay` \| `none`) and `actionHash` (the action declaration plus its handler source, hashed) travel with the operation so the host can record what a receipt binds to and say whether a conflicted operation may be re-run without asking. Sent over the port; a commit presented over the window is ignored. |
+| `held` | `operationId`, `code` | The frame decided a record the host handed it cannot be committed: the source or action version that produced it is gone, its arguments no longer validate, or the conflict it lost may not be replayed. The host copies the decision onto its durable record so the page can offer **recover** or **discard**. |
 | `request` | `action`, `args`, `operationId`, `date`, `actionVersion` | The host asked the frame to execute an agent invocation and the frame has done so; this message carries the outcome instead of a commit. (`type: "result"` is the same message with `ok: true/false`.) |
 | `ack` | `operationId`, `revision` | The frame has applied the host's `committed` snapshot; safe to drop the pending record. |
 | `error` | `operationId`, `code`, `message` | The frame could not execute (`invalid_args`, `handler_threw`, `unknown_action`, `action_version_mismatch`). |
-| `ready` | `epoch`, `channel`, `stateKey`, `format` | The first message on a newly offered port and the frame's proof of identity (§5.6). No other message is accepted on that port until a correct `ready` arrives. |
+| `ready` | `epoch`, `channel`, `stateKey`, `sourceRevision`, `format` | The first message on a newly offered port and the frame's proof of identity (§5.6). No other message is accepted on that port until a correct `ready` arrives. |
 
 `baseRevision` and `revision` are opaque: they are whatever the host's store
 uses (the app's are strings), and the frame only ever compares them for
@@ -417,9 +418,13 @@ equality. `baseRevision` is `null` when the host has never spoken.
 | `type` | Fields | Meaning |
 | --- | --- | --- |
 | `port` | `epoch` | The handshake's window message: an answer to `hello` that transfers one port. It carries no channel value and no state, so a document that merely receives it (a navigation raced the offer) learns nothing and cannot prove it is this page's frame. Sent at target origin `*` because the sandboxed frame's origin is opaque; the `ready` proof, not the target origin, admits it. |
-| `snapshot` | `revision`, `state`, `stateKey` | The authoritative state document at `revision`. Sent on `hello`, after every commit, and on reconnect. The frame applies it unless it is the revision already applied — ordering, coalescing and refetch-after-gap are the host's job, because only the host sees the sequence. Applying one twice is idempotent either way. |
-| `committed` | `operationId`, `revision`, `state` | The commit for `operationId` succeeded and this is the resulting state. The frame drops the pending record for `operationId` and renders. |
-| `conflict` | `operationId`, `revision`, `state`, `retryable` | The commit lost a revision race. `state` is the current authoritative snapshot. With `retryable: true` the action declares `retry: replay`, so the frame re-runs the operation against `state` with its original `operationId` and `date` and offers the rebased `commit`; the host sends it at `revision`. With `retryable: false` the pending operation is kept, the frame shows the sync failure, and the user decides. |
+| `snapshot` | `revision`, `sourceRevision`, `state`, `stateKey` | The authoritative state document at `revision`. Sent on `hello`, after every commit, and on reconnect. The frame applies it unless it is the revision already applied — ordering, coalescing and refetch-after-gap are the host's job, because only the host sees the sequence. Applying one twice is idempotent either way. `sourceRevision` is what a conflicted operation is compared against before it may be re-run (§5.3). |
+| `pending` | `operations` | The host's durable queue, handed to the verified document after the authoritative snapshot. Each entry carries the command's original `operationId`, `action`, `actionVersion`, `args`, `date`, `today`, `baseRevision`, `sourceRevision`, `document`, `retry`, `actionHash` and status. Only the frame can run a handler, so a reloaded document is the only party that can rebase or re-offer the work; the host sends nothing of its own until the frame answers with a `commit`. |
+| `committed` | `operationId`, `revision`, `state` | The commit for `operationId` succeeded and this is the resulting state. The frame drops the pending record for `operationId`, reconciles the operations behind it onto this state, and renders. |
+| `conflict` | `operationId`, `revision`, `sourceRevision`, `state`, `retryable`, `reason` | The commit lost a revision race. `state` is the current authoritative snapshot. With `retryable: true` the action declares `retry: replay`, the operation was created by the action version still declared, and `sourceRevision` is the one the operation was pinned to, so the frame re-runs it against `state` with its original `operationId`, `date` and `today` and offers the rebased `commit`; the host sends it at `revision`. Anything else — `retryable: false`, a version bump, or a source that moved — keeps the pending operation, tells the frame why (`reason`), and waits for the person to recover or discard it. |
+| `rejected` | `operationId`, `code`, `message` | The server refused this commit and retrying it unchanged cannot help. The record is kept, the frame holds the operation, and the page offers the person the decision. |
+| `recover` | `operationIds` | The person chose to apply held work to the artifact as it is now. The frame re-runs each operation under the current declaration and source, with its original `operationId`, `date` and `today`, and offers the resulting `commit`. |
+| `discarded` | `operationId` | The person chose to let held work go. The frame drops the record, reconciles what remains onto the authoritative state, and renders. |
 | `invoke` | `operationId`, `action`, `actionVersion`, `args`, `date`, `revision` | An authorized agent (or another surface) asked for this action. The frame executes it **once**, reports `result`, and the host commits with the revision check. The frame does not commit on the agent's behalf. |
 | `reconnect` | `revision` | The host's subscription was re-established, or a frame load retired the port; the frame may refetch by sending `hello` again. Sent over the port for a subscription, and over the window (with no revision, channel or state) after a load, because the document that receives it is what has to prove itself. |
 
@@ -430,7 +435,24 @@ equality. `baseRevision` is `null` when the host has never spoken.
   operations strictly in order, and never retries a `commit` under a new
   `operationId`. **Durability of a pending operation is the host's**: a frame's
   storage is in-memory by design, so the host persists the command it was told
-  to commit before it answers, and replays its own queue after a reload.
+  to commit before it answers. The frame owns execution, so "replaying the
+  host's queue after a reload" means handing the records back over the verified
+  port (`pending`) and letting the document re-offer them — not sending a state
+  document the page cannot compute.
+- An action entered before the first `snapshot` is held, not written. A hosted
+  document has no revision to commit against, and writing the legacy key would
+  save the change somewhere the shared board never reads. It is committed with
+  its original id, date, version and source as soon as the snapshot arrives. A
+  document whose host never answers falls back to local storage (§5.4) after the
+  bounded `hello` attempts, and writes what it held in that one write.
+- A pending operation is dropped only when it commits or when the person
+  discards it. A conflict, a source or version change, a refused commit and an
+  offline send all keep the record; the page reports it and offers **recover**
+  (re-run it under the artifact as it is now) or **discard**. Nothing a person
+  entered is removed because the server said no once.
+- An acknowledgement rebases the queue: the operations behind it are recomputed
+  onto the state the commit produced before the frame paints, so neither the
+  person's later changes nor the committed one disappear for a round trip.
 - The host commits an operation at most once. `(artifact, principal,
   operationId)` is the dedup key, recorded in the same transaction as the state
   write and the revision bump. A repeated `commit` for a known operation
@@ -443,6 +465,11 @@ equality. `baseRevision` is `null` when the host has never spoken.
   version and the action hash. On a version mismatch the host holds the
   operation for review and tells the frame `error` with
   `action_version_mismatch`.
+- Every browser `commit` pins the source its code came from, both in the
+  document's bootstrap and on the commit itself. The store refuses a commit
+  whose source moved, and the frame never auto-replays an operation across a
+  source change: an explicit **recover** is the only path that may apply old
+  work under new rules.
 
 ### 5.4 Local mode
 
@@ -478,9 +505,11 @@ one the host rendered.
 1. The runtime sends `hello` over the window. It carries the artifact channel
    the render wrote into its bootstrap (`window.ExhibitPortableBootstrap.channel`)
    — the same per-artifact, per-viewer MAC the legacy resync presents as
-   `X-Exhibit-State-Channel`. A render with no channel (anonymous, a public
-   share, a standalone file) sends no hello and stays in local mode: no host can
-   verify it.
+   `X-Exhibit-State-Channel`. The bootstrap also carries the artifact's
+   `sourceRevision`, so every commit the document makes names the source its own
+   code came from and cannot be applied under a source that replaced it. A
+   render with no channel (anonymous, a public share, a standalone file) sends
+   no hello and stays in local mode: no host can verify it.
 2. If the channel matches the iframe's `data-artifact-channel`, the host opens a
    `MessageChannel`, transfers one end to the frame, keeps the other, and
    advances its **epoch** (a counter naming this handshake). The `port` message

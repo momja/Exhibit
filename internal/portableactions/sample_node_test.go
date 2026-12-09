@@ -27,10 +27,12 @@ func TestSampleHandlersInNode(t *testing.T) {
 		t.Skip("node is not installed; the portable handler suite needs it")
 	}
 	dir := filepath.Join("..", "..", "dev", "samples", "run-tracker")
-	if _, err := os.Stat(filepath.Join(dir, "portable.test.mjs")); err != nil {
-		t.Fatalf("sample test file missing: %v", err)
+	for _, name := range []string{"portable.test.mjs", "host-bridge.test.mjs"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("sample test file missing: %v", err)
+		}
 	}
-	cmd := exec.Command(node, "--test", "portable.test.mjs")
+	cmd := exec.Command(node, "--test", "portable.test.mjs", "host-bridge.test.mjs")
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {

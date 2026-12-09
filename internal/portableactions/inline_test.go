@@ -281,12 +281,26 @@ func TestHostedMarkupPinsTheChannel(t *testing.T) {
 // place the runtime can read it without trusting a global the artifact could
 // forge — so it travels there, and only for a frame a host can verify.
 func TestHostedMarkupCarriesTheFrameChannel(t *testing.T) {
-	markup := HostedMarkupWithChannel("art-1", "https://app.example", "viewer-channel")
+	markup := HostedMarkupWithChannel("art-1", "https://app.example", "viewer-channel", "source-7")
 	if !strings.Contains(markup, `"channel":"viewer-channel"`) {
 		t.Error("a verifiable hosted render must carry the channel it will prove")
 	}
 	if strings.Contains(HostedMarkup("art-1", "https://app.example"), `"channel":`) {
 		t.Error("a render with no channel must not name one: its runtime stays in local mode")
+	}
+}
+
+// A commit is pinned to the source the frame's own code came from (spec §5.3),
+// so the runtime has to be told which source that is. It belongs with the
+// channel: both describe the document a host verified, and neither is meaningful
+// for a document no host is driving.
+func TestHostedMarkupCarriesTheSourceRevisionToPin(t *testing.T) {
+	markup := HostedMarkupWithChannel("art-1", "https://app.example", "viewer-channel", "source-7")
+	if !strings.Contains(markup, `"sourceRevision":"source-7"`) {
+		t.Error("a verified hosted render must carry the source its commits are pinned to")
+	}
+	if strings.Contains(HostedMarkupWithChannel("art-1", "https://app.example", "", "source-7"), `"sourceRevision":`) {
+		t.Error("a render with no channel has no commits to pin, so it names no source")
 	}
 }
 
