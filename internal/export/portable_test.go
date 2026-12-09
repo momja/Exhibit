@@ -54,6 +54,23 @@ func TestMaterializeInlinesPortableAndAssetsTogether(t *testing.T) {
 		"define() has to find the runtime global already declared")
 }
 
+// Materialize is called on stored bytes, and an exported file that was imported
+// back into Exhibit is exactly that: bytes that already carry the runtime, htmx
+// and a local bootstrap. The export must replace that block, not stack a second
+// one, or the same artifact would run its handlers twice after a round trip.
+func TestMaterializeDoesNotStackOnAReimportedExport(t *testing.T) {
+	first, err := Materialize(sampleBody(t), nil, nil, nil)
+	require.NoError(t, err)
+	second, err := Materialize(first, nil, nil, nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, first, second, "exporting a reimported export must be a no-op")
+	assert.Equal(t, 1, strings.Count(second, "var ExhibitPortable = (function ()"))
+	assert.Equal(t, 1, strings.Count(second, "window.ExhibitPortableBootstrap="))
+	assert.Equal(t, 1, strings.Count(second, "var htmx=(()=>{"))
+	assert.Contains(t, second, `"mode":"local"`)
+}
+
 // A legacy artifact's bytes must not move because the export path grew a new
 // concern.
 func TestMaterializeLeavesLegacyArtifactsByteIdentical(t *testing.T) {

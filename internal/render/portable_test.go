@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/momja/Exhibit/internal/portableactions"
 )
 
 func sampleArtifactBody(t *testing.T) string {
@@ -53,6 +55,33 @@ func TestPortableDocumentInlinesTheRuntime(t *testing.T) {
 	// The artifact's manifest is still the document's, untouched.
 	if !strings.Contains(out, `"exhibit.run-tracker.v1"`) {
 		t.Error("the manifest must survive the render")
+	}
+}
+
+func TestPortableDocumentReplacesAStandaloneBlockOnReimport(t *testing.T) {
+	// A stored body created from a downloaded export already carries a local
+	// runtime and bootstrap. The render must switch it to hosted and keep one
+	// copy of each script; two runtimes would be two state documents and two
+	// host listeners over one frame.
+	exported, found, err := portableactions.Inline(sampleArtifactBody(t), portableactions.InlineOptions{})
+	if err != nil || !found {
+		t.Fatalf("Inline: found=%v err=%v", found, err)
+	}
+	out, ok := portableDocument(exported, "art-1", "https://app.example")
+	if !ok {
+		t.Fatal("the reimported export still declares a manifest")
+	}
+	for _, marker := range []string{
+		"var ExhibitPortable = (function ()",
+		"window.ExhibitPortableBootstrap=",
+		"var htmx=(()=>{",
+	} {
+		if got := strings.Count(out, marker); got != 1 {
+			t.Errorf("%q appears %d times", marker, got)
+		}
+	}
+	if !strings.Contains(out, `"mode":"hosted"`) || strings.Contains(out, `"mode":"local"`) {
+		t.Error("the render must boot the reimported file in hosted mode")
 	}
 }
 

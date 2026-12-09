@@ -17,12 +17,16 @@ func TestInlineMaterializesTheSample(t *testing.T) {
 		t.Fatal("the sample declares a manifest; Inline must materialize it")
 	}
 
-	// The runtime and htmx appear exactly once: an export is a document, not a
-	// bundle that appended itself twice.
-	if got := strings.Count(out, "ExhibitPortableBootstrap"); got < 2 {
-		// one definition in the bootstrap script, and the runtime reads it; a
-		// missing one means the file has no host mode at all.
-		t.Errorf("bootstrap occurrences = %d", got)
+	// Each of the three pieces is present exactly once. An export is a document,
+	// not a bundle that appended itself twice.
+	for _, marker := range []string{
+		"var ExhibitPortable = (function ()",
+		"window.ExhibitPortableBootstrap=",
+		"<!-- htmx " + HTMXVersion + ", Zero-Clause BSD.",
+	} {
+		if got := strings.Count(out, marker); got != 1 {
+			t.Errorf("%q appears %d times; the materialization must write each once", marker, got)
+		}
 	}
 	if !strings.Contains(out, `"mode":"local"`) || !strings.Contains(out, `"standalone":true`) {
 		t.Error("a materialized file bootstraps in local standalone mode")
@@ -111,6 +115,89 @@ func TestInlineAddsNoForeignURL(t *testing.T) {
 		if strings.Contains(out, needle) {
 			t.Errorf("materialized file contains %q; a standalone artifact must not depend on an origin", needle)
 		}
+	}
+}
+
+func TestInlineIsIdempotentWhenAnExportIsReimported(t *testing.T) {
+	first, found, err := Inline(sampleArtifact(t), InlineOptions{})
+	if err != nil || !found {
+		t.Fatalf("found=%v err=%v", found, err)
+	}
+	// A downloaded file imported back into Exhibit is a stored body that already
+	// carries a runtime, htmx and a local bootstrap. Exporting it again must not
+	// stack a second copy: one runtime is the difference between a working file
+	// and a frame where every action runs twice.
+	second, found, err := Inline(first, InlineOptions{})
+	if err != nil || !found {
+		t.Fatalf("found=%v err=%v", found, err)
+	}
+	if second != first {
+		t.Error("materializing a materialized document must be a no-op")
+	}
+	for _, marker := range []string{
+		"var ExhibitPortable = (function ()",
+		"window.ExhibitPortableBootstrap=",
+		"<!-- htmx " + HTMXVersion + ", Zero-Clause BSD.",
+	} {
+		if got := strings.Count(second, marker); got != 1 {
+			t.Errorf("%q appears %d times after a reimport", marker, got)
+		}
+	}
+	if !strings.Contains(second, `"mode":"local"`) || !strings.Contains(second, `"standalone":true`) {
+		t.Error("a reimported export is still a standalone file")
+	}
+}
+
+func TestHostedReplacesAStandaloneBlockOnReimport(t *testing.T) {
+	exported, found, err := Inline(sampleArtifact(t), InlineOptions{})
+	if err != nil || !found {
+		t.Fatalf("found=%v err=%v", found, err)
+	}
+	out, ok := Hosted(exported, "art-1", "https://app.example")
+	if !ok {
+		t.Fatal("the reimported export still declares a manifest; it must render hosted")
+	}
+	for _, marker := range []string{
+		"var ExhibitPortable = (function ()",
+		"window.ExhibitPortableBootstrap=",
+		"var htmx=(()=>{",
+	} {
+		if got := strings.Count(out, marker); got != 1 {
+			t.Errorf("%q appears %d times; the hosted render must replace the file's block", marker, got)
+		}
+	}
+	if !strings.Contains(out, `"mode":"hosted"`) || strings.Contains(out, `"mode":"local"`) {
+		t.Error("a reimported export rendered hosted must boot in hosted mode, not local")
+	}
+	if strings.Contains(out, `"standalone":true`) {
+		t.Error("a hosted render is not a standalone file")
+	}
+}
+
+func TestHostedIsIdempotent(t *testing.T) {
+	first, ok := Hosted(sampleArtifact(t), "art-1", "https://app.example")
+	if !ok {
+		t.Fatal("the sample declares a manifest")
+	}
+	second, ok := Hosted(first, "art-1", "https://app.example")
+	if !ok {
+		t.Fatal("the first render still declares a manifest")
+	}
+	if second != first {
+		t.Error("rendering a rendered document must be a no-op")
+	}
+	if got := strings.Count(second, "var ExhibitPortable = (function ()"); got != 1 {
+		t.Errorf("runtime appears %d times", got)
+	}
+}
+
+func TestStripInlineBlocksLeavesStrayMarkersAlone(t *testing.T) {
+	// A stray begin marker without its end belongs to the artifact, not to a
+	// previous materialization; truncating to end-of-document over it would
+	// delete markup the author wrote.
+	body := `<html><head><!--exhibit-portable:begin--><title>x</title></head><body>y</body></html>`
+	if got := stripInlineBlocks(body); got != body {
+		t.Fatalf("stray marker was removed:\n got %q\nwant %q", got, body)
 	}
 }
 

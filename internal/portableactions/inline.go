@@ -46,6 +46,22 @@ func (b Bootstrap) Script() string {
 	return "<script>window.ExhibitPortableBootstrap=" + string(payload) + ";</script>"
 }
 
+// inlineBlockStart and inlineBlockEnd fence the markup this package inlines.
+//
+// The fence is what makes materialization idempotent. An exported file is a
+// document, and importing it back into Exhibit gives the render and export
+// paths a body that already carries a runtime, htmx and a bootstrap. Prepending
+// a second copy would leave the frame with two runtimes, two htmx extensions and
+// two host listeners over one document. Stripping the previous block first is
+// what lets the reimported file be re-rendered (with a hosted bootstrap) or
+// re-exported (with a local one) and still hold exactly one copy. The marker is
+// reserved for this package: an artifact that writes one is asking to have the
+// text between the markers replaced.
+const (
+	inlineBlockStart = "<!--exhibit-portable:begin-->"
+	inlineBlockEnd   = "<!--exhibit-portable:end-->"
+)
+
 // standaloneScripts is everything a materialized file needs, in the order the
 // document must see it: htmx, then (from the artifact's own script) define(),
 // then the runtime — except the runtime only needs the bootstrap before it
@@ -65,6 +81,49 @@ func standaloneScripts(b Bootstrap) string {
 	out.WriteString(b.Script())
 	out.WriteString(scriptElement(a.Runtime))
 	return out.String()
+}
+
+// fenced wraps one copy of the format's inlined markup in the marker that lets a
+// later pass recognise and replace it.
+func fenced(markup string) string {
+	return inlineBlockStart + "\n" + markup + inlineBlockEnd + "\n"
+}
+
+// stripInlineBlocks removes every fenced block a previous materialization left.
+//
+// It removes one newline on each side of the fence as well, because InsertHead
+// chooses its own leading newline and fenced writes a trailing one. Without
+// that, materializing an already-materialized document would be stable in
+// content but accumulate blank lines on every pass.
+func stripInlineBlocks(body string) string {
+	for {
+		start := strings.Index(body, inlineBlockStart)
+		if start < 0 {
+			return body
+		}
+		end := strings.Index(body[start:], inlineBlockEnd)
+		if end < 0 {
+			// An unterminated marker is the artifact's own text, not a block this
+			// package wrote. Leaving it alone is safer than truncating a document
+			// from a stray comment to its end.
+			return body
+		}
+		end = start + end + len(inlineBlockEnd)
+		if start > 0 && body[start-1] == '\n' {
+			start--
+		}
+		if end < len(body) && body[end] == '\n' {
+			end++
+		}
+		body = body[:start] + body[end:]
+	}
+}
+
+// insertPortable replaces any previous inline block and installs this one. Both
+// materialization paths go through it; a path that forgot would be the
+// difference between a document that can be reimported and one that doubles.
+func insertPortable(body, markup string) string {
+	return InsertHead(stripInlineBlocks(body), fenced(markup))
 }
 
 // scriptElement wraps JavaScript in an inline script element. `</script` can
@@ -105,7 +164,22 @@ func Inline(body string, opts InlineOptions) (out string, found bool, err error)
 		return "", true, fmt.Errorf("portableactions: seed state is not valid JSON")
 	}
 	bootstrap := Bootstrap{Mode: "local", Standalone: true, State: opts.State}
-	return InsertHead(body, standaloneScripts(bootstrap)), true, nil
+	return insertPortable(body, standaloneScripts(bootstrap)), true, nil
+}
+
+// Hosted materializes the render surface's document: the same embedded bytes and
+// the same ordering as a standalone file, with a bootstrap that names the host.
+//
+// It replaces a standalone block rather than adding to it. An artifact may have
+// been created from an exported file ("source reimport"), so the stored body can
+// already carry a local runtime; rendering it hosted must switch the bootstrap to
+// hosted and keep one copy. The report distinguishes "not portable" from
+// "portable", exactly as Inline does.
+func Hosted(body, artifactID, apiOrigin string) (string, bool) {
+	if _, found, err := Parse(body); err != nil || !found {
+		return body, false
+	}
+	return insertPortable(body, HostedMarkup(artifactID, apiOrigin)), true
 }
 
 // HostedMarkup is the render surface's half of the same contract: the same

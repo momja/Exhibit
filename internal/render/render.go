@@ -789,17 +789,17 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 // The same embedded bytes go into a standalone export (internal/export calls
 // portableactions.Inline), which is the property that makes "works in the
 // preview" and "works after download" one claim: there is one runtime, not a
-// hosted one and a downloadable one.
+// hosted one and a downloadable one. portableactions.Hosted also replaces a
+// standalone block a reimported export already carries, so a body that came
+// back through the download path renders with one runtime and a hosted
+// bootstrap rather than two runtimes and a local one.
 //
 // An artifact with no manifest, or with a manifest this build cannot read, is
 // returned unchanged and reported not-ok, so it renders exactly as it did
 // before the format existed. An unreadable manifest is the artifact's problem
 // to show, not the render surface's to fail on.
 func portableDocument(body, artifactID, appOrigin string) (string, bool) {
-	if _, found, err := portableactions.Parse(body); !found || err != nil {
-		return body, false
-	}
-	return portableactions.InsertHead(body, portableactions.HostedMarkup(artifactID, appOrigin)), true
+	return portableactions.Hosted(body, artifactID, appOrigin)
 }
 
 // Fetch Metadata is available only in potentially trustworthy contexts. Plain
