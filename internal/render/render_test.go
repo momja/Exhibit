@@ -1147,6 +1147,174 @@ console.log(JSON.stringify({ sent: sent(), targets: posted.map(function(p) { ret
 	}
 }
 
+// Exh-zhq4: the band is the frame's viewport, so a bar state change resizes the
+// page under the person and the browser moves the scroll position to match. A
+// small movement right after a resize is that, not the person scrolling; sent
+// back as a direction it drove the bar that caused it, and at the end of a long
+// artifact the two flipped each other's state several times a second.
+func TestBarScriptIgnoresReclampAfterFrameResize(t *testing.T) {
+	got := barHarness(t, `
+run();
+var doc = document.scrollingElement;   // 2000 tall in a 500px frame: end at 1500
+scrollTo(doc, 700);                    // the person scrolls down: reported
+// The bar compacts; this frame grows and the platform re-anchors the position
+// 20px up. Two more steps of the same, and none of it is a person scrolling.
+fire('resize', {});
+scrollTo(doc, 680);
+scrollTo(doc, 660);
+now += 50;                             // the band settles
+scrollTo(doc, 700);                    // the person drags on: down, already sent
+scrollTo(doc, 1497);                   // and reaches the end: reported
+console.log(JSON.stringify({ sent: sent() }));
+`)
+	want := `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"down"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"end"}]`
+	gotSent, err := json.Marshal(got["sent"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotSent) != want {
+		t.Errorf("messages:\n got %s\nwant %s", gotSent, want)
+	}
+}
+
+// Exh-zhq4, the press: a press inside the artifact compacts the bar so a tool
+// that never scrolls is not left with full controls over it. At the end of the
+// page there is nothing to uncover, and compacting there only shrinks the bar
+// until the drag that follows reaches the end again and grows it back.
+func TestBarScriptDoesNotCompactOnUseAtTheEnd(t *testing.T) {
+	got := barHarness(t, `
+run();
+var doc = document.scrollingElement;
+scrollTo(doc, 1500);       // the end
+fire('pointerdown', {});   // pressing there: quiet
+now += 400;
+scrollTo(doc, 1200);       // up, and the end is left
+fire('pointerdown', {});   // pressing mid-page: reported
+console.log(JSON.stringify({ sent: sent() }));
+`)
+	want := `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"end"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"up"},` +
+		`{"__avBar":"use","artifactId":"abc"}]`
+	gotSent, err := json.Marshal(got["sent"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotSent) != want {
+		t.Errorf("messages:\n got %s\nwant %s", gotSent, want)
+	}
+}
+
+// Exh-zhq4, the other half: at the end of a scroller there is nothing below to
+// reveal, so pushing down must leave the bar where it is. The band handing room
+// back *moves* the end, so without this the push through that room compacts the
+// bar, which hands the room back again, and the bar shrinks and expands around
+// the person's finger every time they push at the bottom.
+func TestBarScriptKeepsTheBarAtTheEndOfAScroller(t *testing.T) {
+	got := barHarness(t, `
+run();
+var doc = document.scrollingElement;   // 2000 tall in 500px: end at 1500
+scrollTo(doc, 1400);                   // the person scrolls down: reported
+scrollTo(doc, 1500);                   // and reaches the end: reported
+// The bar expands, so this frame shrinks by 40 and the end moves to 1540.
+doc.clientHeight = 460;
+fire('resize', {});
+now += 100;                            // the band settles
+scrollTo(doc, 1520);                   // the person pushes on: quiet
+scrollTo(doc, 1540);                   // the end again: quiet
+scrollTo(doc, 1530);                   // up: reported, and the end is left
+scrollTo(doc, 1300);                   // up: not re-sent
+scrollTo(doc, 1400);                   // down again: reported
+console.log(JSON.stringify({ sent: sent() }));
+`)
+	want := `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"down"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"end"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"up"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"down"}]`
+	gotSent, err := json.Marshal(got["sent"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotSent) != want {
+		t.Errorf("messages:\n got %s\nwant %s", gotSent, want)
+	}
+}
+
+// The end of a scroller is read from its live geometry, not remembered: content
+// arriving below the end and a page that stops scrolling both have to free the
+// bar again, and a press inside a panel at its own end is the same case as one
+// at the end of the page.
+func TestBarScriptFreesTheEndWhenTheGeometryChanges(t *testing.T) {
+	for name, tc := range map[string]struct{ scenario, want string }{
+		"content arrives below the end": {`
+var doc = document.scrollingElement;   // 2000 tall in 500px: end at 1500
+scrollTo(doc, 1500);                   // the person reaches the end
+doc.scrollHeight = 4000;               // a list appends below it
+scrollTo(doc, 1700);                   // and they scroll into it: reported
+`, `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+			`{"__avBar":"scroll","artifactId":"abc","dir":"end"},` +
+			`{"__avBar":"scroll","artifactId":"abc","dir":"down"}]`},
+
+		"the page stops scrolling": {`
+var doc = document.scrollingElement;
+scrollTo(doc, 1500);                   // the end
+doc.scrollHeight = 520;                // 20px of overflow: too short to scroll
+fire('pointerdown', {});               // a press is the only way to compact: reported
+`, `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+			`{"__avBar":"scroll","artifactId":"abc","dir":"end"},` +
+			`{"__avBar":"use","artifactId":"abc"}]`},
+
+		"a panel at its own end": {`
+var doc = document.scrollingElement;
+var panel = { scrollTop: 0, scrollHeight: 900, clientHeight: 400 };
+scrollTo(doc, 300);                    // the page, not at its end
+scrollTo(panel, 500);                  // then a panel, to its end
+fire('pointerdown', {});               // pressing in it: quiet
+`, `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+			`{"__avBar":"scroll","artifactId":"abc","dir":"down"},` +
+			`{"__avBar":"scroll","artifactId":"abc","dir":"end"}]`},
+	} {
+		got := barHarness(t, "run();\n"+tc.scenario+"\nconsole.log(JSON.stringify({ sent: sent() }));\n")
+		gotSent, err := json.Marshal(got["sent"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(gotSent) != tc.want {
+			t.Errorf("%s:\n got %s\nwant %s", name, gotSent, tc.want)
+		}
+	}
+}
+
+// A real gesture is bigger than the band, so it is reported even while the
+// frame is resizing, and the quiet window is only as long as the resize.
+func TestBarScriptStillReportsRealScrollingAroundAResize(t *testing.T) {
+	got := barHarness(t, `
+run();
+var doc = document.scrollingElement;
+scrollTo(doc, 700);                    // down
+fire('resize', {});
+scrollTo(doc, 200);                    // a page of scrolling, not a re-clamp: up
+now += 50;                             // the band settles
+scrollTo(doc, 190);                    // a small movement of the person's own
+scrollTo(doc, 400);                    // down
+console.log(JSON.stringify({ sent: sent() }));
+`)
+	want := `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"down"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"up"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"down"}]`
+	gotSent, err := json.Marshal(got["sent"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotSent) != want {
+		t.Errorf("messages:\n got %s\nwant %s", gotSent, want)
+	}
+}
+
 // Only an exact "overlay" (whitespace trimmed) opts in: a misspelling must
 // leave the artifact uncovered. Overlay also pads keyboard focus clear of the
 // bar (docs/artifact-bar.md §6.2).
