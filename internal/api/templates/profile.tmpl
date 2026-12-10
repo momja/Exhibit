@@ -298,7 +298,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
      default; the status line stays outside the swap so the confirmation
      survives it. Data: the LibraryLook string. */}}
 {{define "libraryLookPanel"}}<section class="card" id="library-look" aria-labelledby="library-look-heading" data-controller="library-look">
-  <h3 class="settings-h3" id="library-look-heading"><i class="ph ph-book-open" aria-hidden="true"></i> Library look</h3>
+  <h3 class="settings-h3" id="library-look-heading"><i class="ph ph-books" aria-hidden="true"></i> Library look</h3>
   <p class="settings-copy">Choose the default look for artifacts without their own setting. Folio is warm paper with serif titles; Studio is cool neutrals with blue accents. People you share with see your choice.</p>
   <div id="library-look-body" hx-get="/partials/library-look" hx-trigger="exhibit:library-look-changed from:body" hx-swap="innerHTML">{{template "libraryLookBody" .}}</div>
   <p class="settings-status" id="library-look-status" data-library-look-target="status" role="status" hidden></p>
