@@ -16,7 +16,7 @@ font-family:var(--ex-font-body);font-size:1rem;line-height:1.6;
    gallery card shows through; only .ex-doc / table regions paint surface. */
 :where(.exhibit-ui-v1:has(>.ex-widget)){background:transparent}
 /* Reading page: comfortable measure, calm vertical rhythm. */
-:where(.exhibit-ui-v1) :where(.ex-doc){
+:where(.exhibit-ui-v1.ex-doc,.exhibit-ui-v1 .ex-doc){
 max-width:var(--ex-measure);margin-inline:auto;
 padding:var(--ex-space-6) var(--ex-space-4)}
 :where(.exhibit-ui-v1) :where(.ex-doc>*+*){margin-block-start:var(--ex-space-4)}
@@ -75,7 +75,7 @@ border:1px solid transparent;border-radius:.5rem;padding:var(--ex-space-2) var(-
 color:var(--ex-accent);background:transparent;border-color:var(--ex-border)}
 /* Widget: one glanceable figure, a label, and a quiet secondary line.
    Transparent so the gallery card shows through; never interactive. */
-:where(.exhibit-ui-v1) :where(.ex-widget){
+:where(.exhibit-ui-v1.ex-widget,.exhibit-ui-v1 .ex-widget){
 box-sizing:border-box;background:transparent;display:flex;flex-direction:column;justify-content:center;
 gap:var(--ex-space-1);inline-size:100%;block-size:100%;min-block-size:0;
 padding:var(--ex-space-3) var(--ex-space-4);overflow:hidden}
@@ -89,7 +89,7 @@ font-variant-numeric:tabular-nums}
 outline:2px solid var(--ex-focus);outline-offset:2px;border-radius:.25rem}
 /* Narrow viewports: keep 320px usable without sideways scrolling. */
 @media (max-width:30rem){
-:where(.exhibit-ui-v1) :where(.ex-doc){padding:var(--ex-space-4) var(--ex-space-3)}
+:where(.exhibit-ui-v1.ex-doc,.exhibit-ui-v1 .ex-doc){padding:var(--ex-space-4) var(--ex-space-3)}
 :where(.exhibit-ui-v1) :where(h1){font-size:1.625rem}
 :where(.exhibit-ui-v1) :where(table.ex-data){font-size:.875rem}}
 @media (prefers-reduced-motion:reduce){
