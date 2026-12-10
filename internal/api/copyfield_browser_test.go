@@ -164,8 +164,7 @@ func TestCopyFieldBrowser(t *testing.T) {
 func TestCopyFieldTokenBrowser(t *testing.T) {
 	ro := newTestRouter(t)
 	ro.cfg.MCPURL = "https://agents.example.test/mcp"
-	app := httptest.NewServer(ro)
-	defer app.Close()
+	app := newBrowserServer(t, ro)
 	b := newModalBrowser(t, 390)
 	b.run(chromedp.Navigate(app.URL + "/settings"))
 	b.wait(`document.getElementById('agent-grant-form') && window.apiFetch`)
@@ -183,8 +182,7 @@ func TestShareCopyFieldsBrowser(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)
 			id := createTestArtifact(t, ro, "Copy fields")
-			app := httptest.NewServer(ro)
-			defer app.Close()
+			app := newBrowserServer(t, ro)
 			ro.cfg.AppOrigin = app.URL
 			b := newModalBrowser(t, width)
 			b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))

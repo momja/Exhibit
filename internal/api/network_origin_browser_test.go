@@ -61,10 +61,8 @@ func TestNetworkOriginBrowserKeepsApprovedStylesheetAlongsideConnections(t *test
 	require.NoError(t, err)
 
 	appMux, renderMux := http.NewServeMux(), http.NewServeMux()
-	app := httptest.NewServer(appMux)
-	defer app.Close()
-	frame := httptest.NewServer(renderMux)
-	defer frame.Close()
+	app := newBrowserServer(t, appMux)
+	frame := newBrowserServer(t, renderMux)
 	ro.cfg.AppOrigin, ro.cfg.RenderOrigin = app.URL, frame.URL
 	renderMux.Handle("/", ro.RenderHandler(testRenderStore(ro)))
 	appMux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
