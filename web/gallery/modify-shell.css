@@ -983,6 +983,35 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   outline: 2px solid var(--brand-blue);
   outline-offset: 2px;
 }
+/* The composer draws its focus on the rounded surface (#modify-compose:focus-within),
+ * so the bare textarea inside it must not add a square ring to the round box. */
+#modify-mode #modify-compose #modify-request:focus-visible {
+  outline: none;
+}
+#modify-mode .modify-field-btn:focus-visible {
+  outline-offset: -2px;
+}
+/* Forced colors drops box-shadow, and the surface's ring is one: give the
+   composer back a real outline there rather than leaving a keyboard user with
+   no focus indicator. */
+@media (forced-colors: active) {
+  #modify-mode #modify-compose:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+/* Below 760 the composer form is display: contents and paints nothing, so the
+ * field itself carries that outline there. Same selector specificity as the
+ * desktop rule above; this block only wins because it comes later. */
+@media (forced-colors: active) and (max-width: 759px) {
+  #modify-mode #modify-compose:focus-within {
+    outline: none;
+  }
+  #modify-mode #modify-compose #modify-request:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
 #modify-pill .modify-pill-btn:focus-visible {
   outline-offset: -2px;
 }
