@@ -356,7 +356,15 @@ async function save() {
   if (geolocationApprovedDirty) payload.geolocation_approved = geolocationApproved;
   if (inferenceApprovedDirty) payload.inference_approved = inferenceApproved;
   if (networkUnrestrictedDirty) payload.network_unrestricted = networkUnrestricted;
-  if (lookDirty) payload.look = artifactLook;
+  if (lookDirty) {
+    payload.look = artifactLook;
+    // Textareas normalize line endings. A presentation change must leave
+    // the stored source and the revision that backs this editor untouched.
+    if (body === savedArtifact.body) {
+      delete payload.body;
+      delete payload.expected_source_revision;
+    }
+  }
   const resp = await apiFetch('/api/artifacts/' + ID, {
     method: 'PATCH',
     body: JSON.stringify(payload)
@@ -368,7 +376,7 @@ async function save() {
       : 'Couldn’t save: ' + (data.error || resp.statusText);
     return false;
   }
-  document.getElementById('body').dataset.revision = data.artifact?.source_revision;
+  if ('body' in payload) document.getElementById('body').dataset.revision = data.artifact?.source_revision;
   // PATCH overrides blocks only for submitted allow decisions. A queued Forget
   // remains an unsaved operation until its own DELETE succeeds below.
   const savedAllowlist = data.artifact?.network_allowlist ?? submitted.allowlist;
