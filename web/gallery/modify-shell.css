@@ -983,6 +983,14 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   outline: 2px solid var(--brand-blue);
   outline-offset: 2px;
 }
+/* The composer draws its focus on the rounded surface (#modify-compose:focus-within),
+ * so the bare textarea inside it must not add a square ring to the round box. */
+#modify-mode #modify-compose #modify-request:focus-visible {
+  outline: none;
+}
+#modify-mode .modify-field-btn:focus-visible {
+  outline-offset: -2px;
+}
 #modify-pill .modify-pill-btn:focus-visible {
   outline-offset: -2px;
 }
