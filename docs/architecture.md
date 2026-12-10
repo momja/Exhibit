@@ -213,8 +213,10 @@ it safe behind the no-auth share path (§7).
   - **Bar script** (Exh-i8q4): posts `{__avBar: 'scroll'|'use'|'mode'}` to the
     host so the artifact bar can shrink and decide band or overlay, and sets
     `--exhibit-bar` from the host's `{__avBarHeight}` (checked origin, source and
-    range). No authority: a forged message only resizes Exhibit's own bar and
-    band. Framed, host-present, non-widget renders; [artifact-bar.md](artifact-bar.md) §4.
+    range). A small scroll right after the frame's own resize is the band moving
+    the page, not the reader, and is not reported (Exh-zhq4). No authority: a
+    forged message only resizes Exhibit's own bar and band. Framed,
+    host-present, non-widget renders; [artifact-bar.md](artifact-bar.md) §4.
   - **`data:` fetch shim** (agaf-02xs): answers `fetch(data:…)` in-frame, because
     WebKit refuses large `data:` fetches from an opaque origin. Must install before
     any artifact script.

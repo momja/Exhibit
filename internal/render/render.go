@@ -1639,8 +1639,36 @@ const barScript = `
       // with overflow:auto) counts as well as the document. Positions are
       // tracked per element, and a direction is sent only when it differs from
       // the last one sent, so a long scroll is one message, not hundreds.
+      //
+      // The bar's band is this frame's viewport, so every state change resizes
+      // this window, and the browser moves the page to match: it re-clamps the
+      // position, and WebKit re-anchors it as well. That movement is Exhibit's,
+      // not the person's, and reporting it drove the bar that caused it — at the
+      // end of a long artifact the two kept setting each other off several times
+      // a second (Exh-zhq4). A resize is that movement's own signal in here: a
+      // band's worth of movement, right after one, only updates the position.
+      // BAND_PX is the most a band moves the page by at any text size (never
+      // much over 100px, docs/artifact-bar.md §2) plus room for an artifact whose
+      // own page grows with the frame; a page of scrolling or a keyboard step is
+      // far larger and is never mistaken for it.
+      var resizedAt = -Infinity;
+      window.addEventListener('resize', function() { resizedAt = Date.now(); }, { passive: true });
+      var BAND_SETTLE_MS = 50, BAND_PX = 120;
       var lastTop = new WeakMap();
       var lastDir = '';
+      // The scrollers the person has taken to their end, and the one that moved
+      // last. Nothing below the end is worth the bar shrinking for, or the band
+      // handing room back that the next push scrolls through, or a press that
+      // uncovers nothing — each of those only made the bar shrink and grow again
+      // (Exh-zhq4). The geometry is read live rather than remembered, so content
+      // arriving below the end and a page that stops scrolling both free it.
+      var atEnd = new WeakSet();
+      var lastEl = null;
+      function pinnedAtEnd(el) {
+        if (!el || !atEnd.has(el)) return false;
+        var room = el.scrollHeight - el.clientHeight;
+        return room >= 40 && room - el.scrollTop < BAND_PX;
+      }
       window.addEventListener('scroll', function(e) {
         var el = e.target;
         if (!el || el === document || el === window) el = document.scrollingElement || document.documentElement;
@@ -1657,7 +1685,16 @@ const barScript = `
         // A movement under 3px leaves the recorded position alone, so a slow
         // scroll still adds up to a direction.
         if (!dir) return;
+        var moved = top > prev ? top - prev : prev - top;
         lastTop.set(el, top);
+        lastEl = el;
+        if (dir === 'end') atEnd.add(el);
+        else if (dir !== 'down') atEnd.delete(el);
+        // At the end of a scroller, pushing down leaves the bar where it is.
+        if (dir === 'down' && pinnedAtEnd(el)) return;
+        // Quiet, not forgotten: lastDir keeps the last *reported* direction, so
+        // a real scroll that follows the same way is still reported later.
+        if (moved <= BAND_PX && Date.now() - resizedAt < BAND_SETTLE_MS) return;
         if (dir === lastDir) return;
         lastDir = dir;
         barPost({ __avBar: 'scroll', dir: dir });
@@ -1667,11 +1704,17 @@ const barScript = `
       // tool that never scrolls is not left with full controls over it.
       // Forgetting the last direction means the next scroll up is reported
       // even if the last one sent was also 'up'.
+      //
+      // Not at the end of a scroller, though: there is nothing below to uncover,
+      // and the bar would only come straight back when the scroll reaches the
+      // end again — a press there shrank it and the drag that followed grew it
+      // (Exh-zhq4).
       var lastUse = 0;
       var barUsed = function() {
         var now = Date.now();
         if (now - lastUse < 300) return;
         lastUse = now;
+        if (pinnedAtEnd(lastEl) || pinnedAtEnd(document.scrollingElement || document.documentElement)) return;
         lastDir = '';
         barPost({ __avBar: 'use' });
       };
