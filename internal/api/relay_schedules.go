@@ -34,7 +34,7 @@ func (ro *Router) createRelaySchedule(w http.ResponseWriter, r *http.Request) {
 	if store.PortableActionsEnabled(a.PortableProtocol) {
 		writeError(w, http.StatusConflict,
 			"this artifact saves state through portable actions, so a scheduled refresh cannot write its response; "+
-			"have the artifact render that data itself instead")
+				"have the artifact render that data itself instead")
 		return
 	}
 	var input struct {

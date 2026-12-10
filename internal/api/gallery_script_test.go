@@ -45,6 +45,8 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		// per-document MessagePort handshake it waits for before any saved data
 		// reaches a frame.
 		"portable-host.test.mjs",
+		"state-queue.test.mjs",
+		"state-sync.test.mjs",
 		"assets-export.test.mjs",
 		"storage-import.test.mjs",
 		"state-import.test.mjs",
