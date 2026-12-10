@@ -105,7 +105,7 @@ func TestArtifactLookPersistsAndValidates(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, look, got.Look)
 		require.NoError(t, s.SetLibraryLook(ctx, OwnerID(1), look))
-			lib, err := s.GetLibraryLook(ctx, OwnerID(1))
+		lib, err := s.GetLibraryLook(ctx, OwnerID(1))
 		require.NoError(t, err)
 		assert.Equal(t, look, lib)
 	}
