@@ -233,9 +233,10 @@ func (s *SQLiteStore) GetArtifactUnscoped(ctx context.Context, id string) (*Arti
 // It is written here, once, and used only by viewer-scoped methods (the
 // artifact read, and the share-link lookup that joins it through a live
 // link, mct-r8if). That is the point — it is deliberately *not* folded into
-// ownedArtifact, which every artifact-child query interpolates: widening that predicate would hand a
-// recipient the DELETE, the body rewrite and the origin decisions along with
-// the read, and it would do so silently, because no call site mentions it.
+// ownedArtifact, which every artifact-child query interpolates: widening
+// that predicate would hand a recipient the DELETE, the body rewrite and the
+// origin decisions along with the read, and it would do so silently, because
+// no call site mentions it.
 //
 // `recipient_id = ?` never matches the anonymous link's NULL, which is correct
 // and not incidental: a link is authorized by holding its id at /s/:shareID,
