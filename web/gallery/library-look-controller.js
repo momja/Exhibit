@@ -15,7 +15,7 @@ export default class extends Controller {
   }
 
   checkRefresh(event) {
-    if (event.detail.ctx.response.status >= 500) {
+    if (event.detail.ctx.response.status >= 400) {
       event.preventDefault();
       this.refreshFailed();
     }

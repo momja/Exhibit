@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -21,11 +22,9 @@ func TestIndependentAppearanceSettingsBrowser(t *testing.T) {
 			case code := <-partialStatus:
 				if code == http.StatusUnauthorized {
 					w.Header().Set("HX-Refresh", "true")
-					w.WriteHeader(code)
-					return
 				}
-				if code != http.StatusOK {
-					http.Error(w, "refresh unavailable", http.StatusServiceUnavailable)
+				if code >= 400 {
+					http.Error(w, http.StatusText(code), code)
 					return
 				}
 			case <-r.Context().Done():
@@ -52,10 +51,20 @@ func TestIndependentAppearanceSettingsBrowser(t *testing.T) {
 	b.wait(`!originalLook.isConnected && document.querySelector('#library-look input[value=folio]:enabled')?.defaultChecked`)
 
 	// A failed refresh preserves the saved choice and releases the controls.
-	partialStatus <- http.StatusServiceUnavailable
-	b.eval(`document.querySelector('#library-look input[value=""]').click()`)
-	b.wait(`document.getElementById('library-look-status').textContent.includes('Reload')`)
-	b.check(`document.querySelector('#library-look input[value=""]:enabled').checked`)
+	for _, tc := range []struct {
+		status int
+		look   string
+	}{
+		{http.StatusServiceUnavailable, ""},
+		{http.StatusForbidden, "studio"},
+	} {
+		partialStatus <- tc.status
+		selector := fmt.Sprintf("#library-look input[value=%q]", tc.look)
+		b.run(chromedp.Click(chromedp.CSS(selector)))
+		b.wait(`document.getElementById('library-look-status').textContent.includes('Reload')`)
+		b.check(fmt.Sprintf("document.querySelector(%q).matches(':enabled:checked')", selector))
+	}
+
 	// htmx must still honor a session-expiry refresh from the server.
 	partialStatus <- http.StatusUnauthorized
 	response, err := chromedp.RunResponse(b.ctx, chromedp.Click(chromedp.CSS("#library-look input[value=folio]")))
