@@ -1638,6 +1638,11 @@ user opened. What that costs, and what it does not:
   re-renders on every save.
 - It cannot reach another artifact, the library listing, the provider key, or a
   share link: none of those is in the credential's scope.
+- Code execution does not widen that scope (`Exh-9sy8`). The sandbox the agent
+  can run JavaScript in has no filesystem, network, or timers, and the only
+  tools a script can call are the same scoped ones. Injected content can
+  therefore steer a script, but only toward computing a value or writing the
+  artifact the session already owns.
 - It is *wrong*, not *exfiltrating* in a way this scoping alone prevents: an
   agent-written body keeps the artifact's approved network origins, by design —
   approval attaches to the artifact, not to a version of its body (`av-hrtv`).

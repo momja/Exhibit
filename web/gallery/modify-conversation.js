@@ -26,6 +26,7 @@ const SHELL_TEMPLATE_IDS = {
 // doing, in the person's words for the artifact, and never quotes model prose
 // or artifact text into the transcript.
 const TOOL_LABELS = {
+  codemode: 'Computing',
   get_selection: 'Reading selection',
   get_artifact: 'Reading artifact source',
   write_artifact: 'Writing artifact',

@@ -10,7 +10,7 @@ ingest path.
 
 Pi (`pi-mono`, Mario Zechner's agent harness) runs as a **sidecar subprocess**,
 one per chat session, spawned by the Go service as
-`pi --mode rpc --session <scratch>/session.jsonl --no-builtin-tools -e exhibit.ts`. The image
+`pi --mode rpc --session <scratch>/session.jsonl --no-builtin-tools -e builtin:codemode --tools +codemode -e exhibit.ts`. The image
 ships `pi`; unlike the satellites in architecture §3.6 it is not optional. The
 service talks strict JSONL over stdin/stdout (Pi's RPC mode) and fans events
 out to the browser over SSE.
@@ -35,6 +35,27 @@ materialized to the data dir at startup). Artifact tools call back into the
 Exhibit HTTP API; `ask_user` uses Pi's interactive RPC channel. Agent output is scanned like any other ingest; scanned origins are
 **never** auto-approved — the chat UI tells the user when a saved artifact has
 a network footprint awaiting approval.
+
+### Computation (Exh-9sy8)
+
+One more tool sits beside them: Pi's own `codemode`, a JavaScript sandbox with
+no filesystem, network, or timers. It runs a script and returns only what the
+script prints or returns, so the agent converts, hashes, sums, sorts and parses
+exactly instead of in its head (a dark-mode colour it derived, a sorted list, a
+byte count). It is a built-in Pi extension, which `--no-extensions` disables,
+so the spawn names `builtin:codemode` explicitly and adds it to the selection
+with `--tools +codemode` — loading it alone would leave it inactive.
+
+It does not widen what a session may touch. A script reaches the artifact only
+by calling the same tools (`await tools.get_artifact({})`), which go to the same
+API under the same scoped credential, so the single write path and the
+deny-by-default grant are unchanged; text it reads that way is data exactly as
+a tool result is. The sandbox also cannot fetch a URL, which keeps network
+access the artifact's own business, and its `models` global — Pi's non-chat
+models, billed to the same key — is metered like every other request (see Token
+metering). Nothing in a script persists except through an artifact tool: Pi's
+`store()` kernel state rides along in the session file, which Exhibit keeps but
+never projects into the conversation.
 
 ## External agents (MCP)
 
@@ -1168,7 +1189,9 @@ and the real-agent suites cover Exhibit's RPC and session contracts:
   on resume. An actual 0.99.1 transcript is kept under `internal/api/testdata`
   and resumed with the current Pi in the API suite.
 - Pi 1.3.0 restores active tools on resume. Exhibit's explicit
-  `--no-builtin-tools` still selects the extension's tools on every spawn.
+  `--no-builtin-tools` still selects the extension's tools on every spawn, and
+  `--tools +codemode` adds the sandbox the same way on every spawn, resumed or
+  not.
   Pi 1.2.0 also expanded `before_agent_start` to custom-message runs; Exhibit
   currently uses no such handler. A future handler reading `event.prompt`
   must first check `event.messageType === "user"`.

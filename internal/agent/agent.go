@@ -375,6 +375,15 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		"--session", sessionFile,
 		"--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files",
 		"--no-builtin-tools",
+		// Computation (Exh-9sy8): Pi's codemode tool runs a JavaScript script in
+		// a QuickJS sandbox with no filesystem, network, or timers, so the agent
+		// can convert, hash, sum and parse exactly instead of in its head. It is
+		// a built-in extension, which --no-extensions above disables, so it is
+		// named explicitly; without --tools it would load but stay inactive.
+		// Its scripts reach the artifact only through these same tools, so the
+		// single write path and the scoped credential are unchanged.
+		"-e", "builtin:codemode",
+		"--tools", "+codemode",
 		"-e", m.extPath,
 		"--system-prompt", sysPrompt,
 	}

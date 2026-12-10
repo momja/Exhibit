@@ -43,8 +43,12 @@ type piHarness struct {
 type transcriptRecorder struct {
 	inner http.Handler
 
-	mu    sync.Mutex
-	turns [][]recordedMessage
+	mu sync.Mutex
+	// declared holds, per recorded turn, the tool names Pi advertised to the
+	// model. It is what the model was actually offered, which no server-side
+	// list can show.
+	declared [][]string
+	turns    [][]recordedMessage
 }
 
 type recordedMessage struct {
@@ -63,15 +67,39 @@ func (rec *transcriptRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	if err == nil {
 		var req struct {
 			Messages []recordedMessage `json:"messages"`
+			Tools    []struct {
+				Function struct {
+					Name string `json:"name"`
+				} `json:"function"`
+			} `json:"tools"`
 		}
 		if json.Unmarshal(raw, &req) == nil && len(req.Messages) > 0 {
+			var names []string
+			for _, t := range req.Tools {
+				names = append(names, t.Function.Name)
+			}
 			rec.mu.Lock()
 			rec.turns = append(rec.turns, req.Messages)
+			rec.declared = append(rec.declared, names)
 			rec.mu.Unlock()
 		}
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	rec.inner.ServeHTTP(w, r)
+}
+
+// declaredTools returns the tool names the model was offered, from the widest
+// recorded request (an earlier turn may have had fewer tools declared).
+func (rec *transcriptRecorder) declaredTools() []string {
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	var widest []string
+	for _, names := range rec.declared {
+		if len(names) > len(widest) {
+			widest = names
+		}
+	}
+	return widest
 }
 
 // systemPrompts returns the system message of every recorded turn.
@@ -406,6 +434,25 @@ func TestAgentSessionReadsTheArtifactItself(t *testing.T) {
 		assert.Equal(c, []string{"get_artifact", "write_artifact"}, h.llm.toolCallNames())
 	}, 5*time.Second, 10*time.Millisecond)
 	assert.Contains(t, strings.Join(h.llm.messagesInRole("tool"), "\n"), "UNIQUE-MARKER")
+}
+
+// Computation (Exh-9sy8): every session is offered Pi's codemode sandbox
+// beside the extension's tools, so the agent can convert, hash, sum and parse
+// exactly instead of in its head. No built-in tool comes with it — the sandbox
+// has no filesystem or network, and a script reaches the artifact only through
+// the same tools, under the same scoped credential.
+func TestAgentSessionOffersCodemodeAndNoBuiltinTool(t *testing.T) {
+	h := newPiHarness(t)
+
+	id := createArtifact(t, h.router, map[string]any{"title": "Counter", "body": counterBody})
+	conversation(t, h, id, "make the button purple")
+
+	tools := h.llm.declaredTools()
+	require.Contains(t, tools, "codemode")
+	require.Contains(t, tools, "edit_artifact", "the extension's own tools are still declared")
+	for _, builtin := range []string{"read", "bash", "edit", "write", "grep", "find", "ls", "tool_search"} {
+		assert.NotContains(t, tools, builtin)
+	}
 }
 
 // Elements the user selected in the preview are untrusted too — an element's
