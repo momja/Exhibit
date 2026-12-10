@@ -2,7 +2,7 @@ import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch } from './api-module.js';
 
 export default class extends Controller {
-  static targets = ['option', 'status'];
+  static targets = ['choices', 'option', 'status'];
 
   report(message, failed = false) {
     this.statusTarget.hidden = false;
@@ -10,11 +10,22 @@ export default class extends Controller {
     this.statusTarget.classList.toggle('is-error', failed);
   }
 
+  refreshFailed() {
+    this.report('Library default saved. Reload to refresh the choices.', true);
+  }
+
+  checkRefresh(event) {
+    if (event.detail.ctx.response.status >= 500) {
+      event.preventDefault();
+      this.refreshFailed();
+    }
+  }
+
   async change(event) {
-    if (this.saving) return;
-    this.saving = true;
+    const choices = this.choicesTarget;
+    if (choices.disabled) return;
+    choices.disabled = true;
     const look = event.target.value;
-    for (const option of this.optionTargets) option.disabled = true;
     this.report('Saving library look…');
     try {
       const response = await apiFetch('/api/library/look', {
@@ -28,15 +39,16 @@ export default class extends Controller {
       if (!this.element.isConnected) return;
       for (const option of this.optionTargets) option.defaultChecked = option.value === look;
       this.report(look === '' ? 'Library default cleared.' : 'Library default saved.');
-      document.body.dispatchEvent(new CustomEvent('exhibit:library-look-changed'));
     } catch (error) {
       if (!this.element.isConnected) return;
       // Read the latest server-rendered defaults, including any htmx swap.
       for (const option of this.optionTargets) option.checked = option.defaultChecked;
       this.report('Couldn’t save: ' + error.message, true);
+      return;
     } finally {
-      for (const option of this.optionTargets) option.disabled = false;
-      this.saving = false;
+      choices.disabled = false;
     }
+    // hx-disable keeps the same fieldset locked while htmx replaces its radios.
+    document.body.dispatchEvent(new CustomEvent('exhibit:library-look-changed'));
   }
 }

@@ -82,9 +82,9 @@ func newPortableFixture(t *testing.T, artifactLook, libraryLook string) (*Render
 // built-in folio — through the real route, with the owner's token.
 func TestPortableLiveRenderResolvesArtifactThenLibraryThenFolio(t *testing.T) {
 	cases := []struct {
-		name                  string
-		artifact, library     string
-		want                  string
+		name              string
+		artifact, library string
+		want              string
 	}{
 		{"both empty inherits folio", "", "", `data-look="folio"`},
 		{"library fills empty override", "", "studio", `data-look="studio"`},

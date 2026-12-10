@@ -38,8 +38,7 @@ func TestParseGalleryTheme(t *testing.T) {
 }
 
 // The endpoint stores the viewer's choice and nothing else: a preference, not
-// a credential, so the cookie must stay readable to page script (no
-// HttpOnly) and host-only (no Domain, so it never reaches the render origin).
+// a credential. The server reads it on navigation and scopes it to the app host.
 func TestSetGalleryThemeEndpoint(t *testing.T) {
 	in := newTwoOwnerInstance(t)
 
@@ -92,11 +91,7 @@ func TestSetGalleryThemeEndpoint(t *testing.T) {
 	assert.Equal(t, "studio", cookiesOf(w)[galleryThemeCookieName].Value)
 }
 
-// Every themed page prepaints from the cookie: the attribute is on <html>
-// for the first paint, the Studio sheet is linked, and the head carries the
-// reconciling script for a cookie fresher than the render (another tab,
-// back-forward restore). Login-adjacent and artifact surfaces keep their
-// defaults: only gallery pages and Settings link the pilot sheet.
+// The server paints the gallery and Settings with the theme from the cookie.
 func TestGalleryPagesPrepaintViewerTheme(t *testing.T) {
 	ro := newTestRouter(t)
 	seedGalleryArtifacts(t, ro, 1)
@@ -147,6 +142,17 @@ func TestSettingsAppearanceControl(t *testing.T) {
 	assert.Contains(t, page, `name="theme" value="studio"`)
 	assert.Contains(t, page, `data-gallery-theme-target="option" data-action="change->gallery-theme#change"`)
 	assert.Contains(t, page, `data-gallery-theme-target="status"`)
+	assert.Contains(t, page, "Enable JavaScript to save appearance")
+	assert.NotContains(t, page, ">Save appearance</button>")
+
+	in := newTwoOwnerInstance(t)
+	req := httptest.NewRequest(http.MethodGet, "/settings", nil)
+	req.AddCookie(in.cookieTwo)
+	w := httptest.NewRecorder()
+	in.ro.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), ">Save appearance</button>")
+	assert.NotContains(t, w.Body.String(), "Enable JavaScript to save appearance")
 }
 
 // Studio's effective tokens are Folio's layered with the pilot sheet's
