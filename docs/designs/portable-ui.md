@@ -6,9 +6,9 @@ Make a library feel related while supporting a reading page, a dense interactive
 
 ## UI guidelines
 
-Use semantic HTML. Give reading pages a comfortable line length and a clear heading scale, tables aligned numbers and compact rows, and widgets one clear primary action. Let authors compose their own layout and use named surface, ink, muted text, accent, border, focus, spacing and type variables. Scope styles to opt-in markup. Preserve visible keyboard focus, native form semantics, reduced motion, text contrast and usable narrow layouts at 320–390px.
+Use semantic HTML. Give reading pages a comfortable line length and a clear heading scale, tables aligned numbers and compact rows, and widgets one main figure with a label and a quiet secondary line. Let authors compose their own layout and use named surface, ink, muted text, accent, border, focus, spacing and type variables. Scope styles to opt-in markup. Preserve visible keyboard focus, native form semantics, reduced motion, text contrast and usable narrow layouts at 320–390px.
 
-The default, Folio, uses warm paper, ink and restrained editorial typography. Studio uses cool neutrals, blue accents and a more compact sans-serif hierarchy. Both follow the OS light/dark preference. Give the agent an authoring reference with examples. Keep Phosphor icons self-hosted and use existing gallery components.
+The default, Folio, uses warm paper, ink and restrained editorial typography. Studio uses cool neutrals, blue accents and a more compact sans-serif hierarchy. Both follow the OS light/dark preference. Give the agent an authoring reference with examples. Use system font stacks in artifacts. Keep gallery Phosphor icons self-hosted and use existing gallery components.
 
 ## Architecture and delivery
 
@@ -17,3 +17,11 @@ The default, Folio, uses warm paper, ink and restrained editorial typography. St
 3. Use the same transformation for live artifact, widget and standalone export at their existing document boundaries. Leave source untouched. Embed the selected stylesheet in the downloaded document. Interactions in the examples use native controls and document-local script. Source history follows current owner styling, while a previously downloaded file keeps its selected stylesheet.
 4. Pilot gallery theming using the existing gallery stylesheet variables and server-rendered controls. Persist the viewer's choice for the browser, independent of owner storage. Reuse gallery behavior for filters and menus. Keep theme identity separate from light/dark mode.
 5. Verify the normal edit, view, share and export paths, existing artifact compatibility, independent preferences and both visual directions. Exercise an exported file offline, including keyboard interaction. Inspect real gallery and artifact compositions in desktop and mobile light/dark, capture review evidence, and run independent standards and spec reviews. Compare against the earlier experiment only after implementation.
+
+## Decisions after plan review
+
+- Opt in with the exact HTML class exhibit-ui-v1. Use tokenized HTML detection and a named CSS layer with low specificity so authors can override every visual decision. Unknown versions pass through. Scope color-scheme to document roots and preserve widget canvas behavior.
+- The visual API includes --ex-surface, --ex-surface-2, --ex-ink, --ex-muted, --ex-accent, --ex-on-accent, --ex-border, --ex-focus, --ex-space-1 through -6, --ex-font-body, --ex-font-display, --ex-font-mono and --ex-measure. Use one structural stylesheet, with theme differences expressed in variables. Aim for under 8 KB per document.
+- Store canonical folio or studio values. Empty inherits. Copy the override on duplication, keep owner preferences valid in no-login mode, and include them in account deletion. Keep look changes under owner authority.
+- Cover the share widget and share snapshot, historical view, HTML export and portable bundle. Preserve first-script guarantees, CSP, and source bytes. Test owner resolution on anonymous or recipient reads.
+- Server-render browser gallery preferences using a host-only cookie and a Settings control. Theme the complete gallery page including navigation. Scope the pilot to gallery pages and Settings. Keep login, Clerk, manifest and other app surfaces on existing defaults. Validate Studio contrast for both color schemes.
