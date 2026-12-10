@@ -1,6 +1,6 @@
 ---
 id: mct-4egj
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-10T07:43:41Z
