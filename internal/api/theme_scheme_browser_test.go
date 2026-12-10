@@ -11,6 +11,7 @@ import (
 
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/require"
 )
@@ -95,4 +96,25 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 		require.Equal(t, light, previews["light"][look].artifact, "%s light document preview", look)
 		require.NotEqual(t, dark, light, "%s export must repaint without a reload", look)
 	}
+}
+
+// A component can opt itself in or inherit the opt-in from a container.
+func TestPortableComponentRootBrowser(t *testing.T) {
+	b := newModalBrowser(t, 320)
+	body := `<!doctype html><meta charset=utf-8>
+<main class="exhibit-ui-v1 ex-doc">Document</main>
+<section class="exhibit-ui-v1 ex-widget">Widget</section>
+<div class="exhibit-ui-v1"><main class="ex-doc">Document</main><section class="ex-widget">Widget</section></div>`
+	path := filepath.Join(t.TempDir(), "components.html")
+	require.NoError(t, os.WriteFile(path, []byte(portableui.Materialize(t.Context(), nil, &store.Artifact{Look: store.LookFolio}, body)), 0600))
+	file := url.URL{Scheme: "file", Path: path}
+	b.run(chromedp.Navigate(file.String()))
+	b.check(`[...document.querySelectorAll('.ex-doc')].every(el => {
+		const style = getComputedStyle(el);
+		return style.maxWidth !== 'none' && style.paddingInlineStart === '12px';
+	})`)
+	b.check(`[...document.querySelectorAll('.ex-widget')].every(el => {
+		const style = getComputedStyle(el);
+		return style.display === 'flex' && style.backgroundColor === 'rgba(0, 0, 0, 0)';
+	})`)
 }

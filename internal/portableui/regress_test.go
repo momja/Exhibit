@@ -121,3 +121,19 @@ func TestStylesheetStaysOutsideNestedHeadTemplates(t *testing.T) {
 		t.Fatalf("stylesheet must follow the document charset and precede the inert templates: %s", got)
 	}
 }
+
+func TestDocumentCharsetAfterTemplate(t *testing.T) {
+	const charset = `<meta charset=utf-8>`
+	for _, inert := range []string{
+		`<template><svg><template/></svg></template>`,
+		`<template><math><template/></math></template>`,
+		`<template><svg><foreignObject><template/><meta charset=bogus></template></foreignObject></svg></template>`,
+		`<template><template/><meta charset=bogus></template></template>`,
+	} {
+		body := "<!doctype html>" + inert + charset + `<body class=exhibit-ui-v1>café`
+		got := Inject(body, LookFolio, Styles(LookFolio))
+		if !strings.HasPrefix(got, "<!doctype html>"+inert+charset+"<style ") {
+			t.Errorf("stylesheet misplaced after %s", inert)
+		}
+	}
+}

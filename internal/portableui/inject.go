@@ -52,6 +52,10 @@ func scanDocument(body string) (insert int, stale []byteRange, marked bool) {
 	offset, styleStart := 0, -1
 	inPreamble := true
 	templateDepth := 0
+	// Foreign subtrees inside an inert template cannot contribute document
+	// head tokens. Ignore their contents for template nesting, including SVG
+	// self-closing elements whose HTML namesakes would stay open.
+	var foreignRoots []string
 	for {
 		kind := z.Next()
 		start := offset
@@ -78,8 +82,12 @@ func scanDocument(body string) (insert int, stale []byteRange, marked bool) {
 					stale = append(stale, byteRange{styleStart, end})
 					styleStart = -1
 				}
+			case "svg", "math":
+				if n := len(foreignRoots); n > 0 && string(name) == foreignRoots[n-1] {
+					foreignRoots = foreignRoots[:n-1]
+				}
 			case "template":
-				if templateDepth > 0 {
+				if templateDepth > 0 && len(foreignRoots) == 0 {
 					templateDepth--
 				}
 			case "head":
@@ -94,8 +102,14 @@ func scanDocument(body string) (insert int, stale []byteRange, marked bool) {
 				if inPreamble && templateDepth == 0 {
 					insert = offset
 				}
+			case "svg", "math":
+				if templateDepth > 0 && kind == html.StartTagToken {
+					foreignRoots = append(foreignRoots, tag.Data)
+				}
 			case "template":
-				templateDepth++
+				if len(foreignRoots) == 0 {
+					templateDepth++
+				}
 			case "body":
 				if templateDepth == 0 {
 					inPreamble = false
