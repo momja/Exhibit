@@ -77,14 +77,20 @@ export default class AgentSettingsController extends Controller {
     if (configured) this.showMaskedKey(); else this.clearMaskedKey();
     this.currentTarget.hidden = false;
     this.currentTarget.textContent = configured
-      ? msg('agentSettings.savedFor', {
-        provider: this.providerLabel(saved.provider),
-        model: saved.model || msg('agentSettings.providerDefaultModel'),
-        keyHint: saved.key_hint || msg('agentSettings.keySaved'),
-      })
+      ? this.savedSummary(this.providerLabel(saved.provider), saved.model, saved.key_hint)
       : msg('agentSettings.noKey');
     this.removeTarget.hidden = !configured;
     this.providerChanged();
+  }
+
+  // The saved summary names the model and the key's ending when the server
+  // knows them. Each combination is a whole message, so a translation never
+  // receives a stand-in phrase in place of a value.
+  savedSummary(provider, model, keyHint) {
+    if (model && keyHint) return msg('agentSettings.savedFor', { provider, model, keyHint });
+    if (model) return msg('agentSettings.savedForKeySaved', { provider, model });
+    if (keyHint) return msg('agentSettings.savedForDefaultModel', { provider, keyHint });
+    return msg('agentSettings.savedForDefaultModelKeySaved', { provider });
   }
 
   providerLabel(provider) {

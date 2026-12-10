@@ -138,8 +138,8 @@ func TestDetailPageRendersMediaGate(t *testing.T) {
 	require.NoError(t, err)
 	js := string(detailJS)
 	assert.Contains(t, js, "d.__avMedia !== true")
-	assert.Contains(t, js, `setCapabilityApproved('camera_approved', true, msg('detail.permission.camera'),`)
-	assert.Contains(t, js, `setCapabilityApproved('microphone_approved', true, msg('detail.permission.microphone'),`)
+	assert.Contains(t, js, `setCapabilityApproved('camera_approved', true, msg('detail.permission.cameraFailed'),`)
+	assert.Contains(t, js, `setCapabilityApproved('microphone_approved', true, msg('detail.permission.microphoneFailed'),`)
 	assert.Contains(t, js, "exhibit:open-directly")
 	// Every path settles the artifact's promise — a getUserMedia left pending is
 	// a hang, which is the failure this gate exists to remove. The three that

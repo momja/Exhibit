@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import english from './messages-en.js';
+import english from './messages-en.json' with { type: 'json' };
 
 // The controller reads its status copy through msg(). In a browser that comes
 // from messages.js; here the imports are stripped to data-URL modules, so the
@@ -10,7 +10,7 @@ import english from './messages-en.js';
 const stubMsg = (source) => source.replace(
   "import { msg } from './messages.js';",
   'const MESSAGES = ' + JSON.stringify(english) +
-  '; const msg = (key, params) => { const template = MESSAGES[key]; if (template === undefined) return key; ' +
+  '; const msg = (key, params) => { const template = MESSAGES[key]?.message; if (template === undefined) return key; ' +
   'return params === undefined ? template : template.replace(/\\{([A-Za-z0-9_]+)\\}/g, (m, name) => Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : m); };'
 );
 

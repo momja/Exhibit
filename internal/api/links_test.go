@@ -143,7 +143,7 @@ func TestDetailPageRendersLinkConfirmationModal(t *testing.T) {
 	assert.Regexp(t, `id="link-block"[^>]*autofocus[^>]*data-modal-dismiss`, page)
 	// The capability label is first-party copy: the grant call names the key and
 	// the English label ships in the browser catalog.
-	assert.Contains(t, string(detailJS), `setCapabilityApproved('links_approved', approved, msg('detail.permission.link'),`)
+	assert.Contains(t, string(detailJS), `setCapabilityApproved('links_approved', approved, msg('detail.permission.linkFailed'),`)
 	assert.Contains(t, string(detailJS), `await checkedLinkDestination(link.url)`)
 	assert.Contains(t, string(detailJS), `window.open(destination, '_blank', 'noopener,noreferrer')`)
 }

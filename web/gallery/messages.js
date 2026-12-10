@@ -1,7 +1,8 @@
 // Browser message lookup for first-party gallery and editor copy.
 //
-// English strings live in messages-en.js. Page scripts ask for a flat,
-// semantic key and pass any dynamic values separately, by name, so a
+// English strings live in messages-en.json, each entry a message (or its
+// plural forms) and a description for the translator. Page scripts ask for a
+// flat, semantic key and pass any dynamic values separately, by name, so a
 // translator can reorder them; a sentence is never assembled from pieces.
 // Modules import `msg` from here; the helper also publishes it on the global
 // object for classic scripts (api.js), which call it only from event handlers
@@ -9,10 +10,10 @@
 //
 // The locale is the page's <html lang>, which the server sets (en-US today).
 // It picks the catalog and the plural and number rules. A message whose
-// wording depends on a number is an object of CLDR plural forms,
+// wording depends on a number carries CLDR plural forms instead of a message,
 // { one: '…', other: '…' }, chosen from params.count; an exact value such as
 // '=0' takes precedence, as in ICU MessageFormat.
-import english from './messages-en.js';
+import english from './messages-en.json' with { type: 'json' };
 
 const catalogs = { 'en-US': english, en: english };
 const fallback = 'en-US';
@@ -42,7 +43,8 @@ export function formatNumber(value) {
 function template(key, params) {
   const lang = locale();
   const entry = catalog(lang)[key];
-  if (entry === undefined || typeof entry === 'string') return entry;
+  if (entry === undefined) return undefined;
+  if (entry.message !== undefined) return entry.message;
   const count = Number(params?.count);
   if (!Number.isFinite(count)) return entry.other;
   if (entry['=' + count] !== undefined) return entry['=' + count];

@@ -8,16 +8,57 @@ in, and no number, date, list or plural formatted by hand.
 
 ## Catalogs
 
-| File | Prefix | Read by |
-|------|--------|---------|
-| `internal/messages/en.templates.json` | `templates.` | Go templates |
-| `internal/messages/en.server.json` | `server.` | Go handlers and packages |
-| `internal/messages/en.runtime.json` | `runtime.` | JavaScript the server embeds (`__EXHIBIT_MESSAGE__`), the portable runner, export instructions |
-| `internal/messages/en.cli.json` | `cmd.` | Operator commands |
-| `web/gallery/messages-en.js` | the page area | Gallery and editor page scripts |
+The catalogs are plain JSON data, not code: a translator, or a translation
+tool, can read and write them without knowing Go or JavaScript. They are split
+by who renders the message, because each reader loads its catalog differently.
+
+| File | Prefix | What it holds | Read by |
+|------|--------|---------------|---------|
+| `internal/messages/en.templates.json` | `templates.` | Server-rendered page copy: headings, labels, buttons, dialogs, accessibility text | Go `html/template` pages and partials, through `msg`/`msgHTML` |
+| `internal/messages/en.server.json` | `server.` | Text Go code produces at request time: API errors, notices, page titles, values a template shows | Go handlers and packages, through `messages.Text`/`HTML` |
+| `internal/messages/en.runtime.json` | `runtime.` | Text in JavaScript the server writes into documents it serves: the render preamble inside an artifact (permission and storage errors an artifact's code sees), the portable runner and its README, export instructions | The server, which replaces `__EXHIBIT_MESSAGE__("key")` with the message when it embeds the script |
+| `internal/messages/en.cli.json` | `cmd.` | Operator command output | `cmd/server` subcommands |
+| `web/gallery/messages-en.json` | the page area | Copy that page scripts set after load: statuses, confirmations, errors | Gallery and editor page scripts, through `msg` in `web/gallery/messages.js`, which imports the file as a JSON module |
+
+The four `internal/messages` files are embedded in the binary. The page-script
+catalog is served from the app origin beside the scripts that read it, so a
+page loads only browser copy and the server's copy never reaches the browser.
 
 Keys are dotted lowerCamel segments: the area, then what the message says
 (`server.api.profile.artifactCount`). Each file holds only its own prefix.
+
+## Entries
+
+Every entry is an object with a `description` for its translator, saying who
+reads the message, where it appears, and what each value is. A key and an
+English sentence cannot say whether "Open" is a button or a status, or whether
+`{name}` is a person or a file; the description does.
+
+```json
+"templates.agentAPIConnector.trust": {
+  "message": "I trust {origin} with my key.",
+  "description": "Checkbox the person ticks before approving. {origin} is the destination web address, shown in bold."
+}
+```
+
+A description is required in the English catalogs, which are the source a
+translation starts from. A translated catalog holds the same keys and may
+leave descriptions out.
+
+Product terms keep one translation everywhere. Descriptions use them as
+defined here:
+
+| Term | Meaning |
+|------|---------|
+| artifact, tool | One saved self-contained web page in a library. The copy uses both words for the same thing; keep each one's translation consistent. |
+| library | One person's collection of artifacts. |
+| gallery | The pages that list artifacts as cards. |
+| widget | The small live view of an artifact shown on its gallery card. |
+| saved data | What an artifact stores for itself (its `localStorage`), kept on the server. |
+| share, public link | Access given to named accounts, or to anyone holding one link. |
+| connection, connector | A person's account at another service that Exhibit can use for a tool. |
+| relay | Exhibit making an approved web request on a tool's behalf. |
+| Exhibit | The product name. Not translated. |
 
 ## Writing a message
 
@@ -32,13 +73,15 @@ Keys are dotted lowerCamel segments: the area, then what the message says
   or assets), write one whole message per case and choose between them in
   code. A server-rendered prompt whose case is known only in the browser
   renders every variant and lets the script show one (`hidden`).
-- **Counts are plural entries**, not `== 1` checks at the call site:
+- **Counts are plural entries**, not `== 1` checks at the call site. Their
+  forms replace `message`:
 
   ```json
   "server.api.profile.artifactCount": {
     "=0": "no artifacts",
     "one": "{count} artifact",
-    "other": "{count} artifacts"
+    "other": "{count} artifacts",
+    "description": "Number of tools in an account, shown inside a sentence on Settings. {count} is the number."
   }
   ```
 
@@ -87,14 +130,20 @@ The locale comes from the page's `<html lang>`, which every page renders with
 
 User-authored content, protocol identifiers (header names, confirmation
 phrases the server compares), log lines, and internal error text that is
-mapped to a message before anyone reads it. Text written for a model rather
-than a person (the agent's tool descriptions and system prompts, MCP tool
-results) is also not catalogued: it is an instruction, not copy.
+mapped to a message before anyone reads it.
+
+Text written for a model rather than a person is not catalogued either: the
+agent's system prompts and tool descriptions, and what the MCP server returns
+to a connected agent. It is an instruction, and translating it changes what
+the model does rather than what a person reads. The model already answers the
+person in their own language, whatever language its tools speak. Where an MCP
+result passes on an API error, that error is a `server.` message in the
+request's locale, which for an agent is the default.
 
 ## Tests
 
 `internal/messages/catalog_test.go` reads every Go call, template and embedded
-script. It fails on a key that does not exist, a placeholder that is not
+script. It fails on an entry with no description, a key that does not exist, a placeholder that is not
 passed or one that is passed and never used, a plural entry used without
 `count`, markup rendered as plain text, a key named for a piece of a sentence
 (`…Prefix`, `…Suffix`), a message that starts or ends with a space, a printf

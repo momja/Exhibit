@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import english from './messages-en.js';
+import english from './messages-en.json' with { type: 'json' };
 import { formatList, msg } from './messages.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -127,19 +127,34 @@ test('a page language without a catalog falls back to English', () => {
   }
 });
 
+// Every wording of an entry: its message, or each of its plural forms. The
+// description is for the translator and never rendered.
+function wordings(entry) {
+  return entry.message !== undefined
+    ? [entry.message]
+    : Object.entries(entry).filter(([name]) => name !== 'description').map(([, text]) => text);
+}
+
+const isPlural = entry => entry.message === undefined;
+
 // Every placeholder any form of an entry names: a translation may need a value
 // in one plural form that English uses in another.
 function placeholders(entry) {
-  const texts = typeof entry === 'string' ? [entry] : Object.values(entry);
+  const texts = wordings(entry);
   return [...new Set(texts.flatMap(text => [...text.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(m => m[1])))];
 }
 
 test('plural entries are well formed and whole', () => {
   const problems = [];
   for (const [key, entry] of Object.entries(english)) {
-    if (typeof entry === 'string') continue;
+    if (!isPlural(entry)) {
+      if (Object.keys(entry).some(name => name !== 'message' && name !== 'description')) {
+        problems.push(key + ': a message entry has no plural forms');
+      }
+      continue;
+    }
     if (typeof entry.other !== 'string') problems.push(key + ': no "other" form');
-    for (const form of Object.keys(entry)) {
+    for (const form of Object.keys(entry).filter(name => name !== 'description')) {
       if (!['zero', 'one', 'two', 'few', 'many', 'other'].includes(form) && !/^=\d+$/.test(form)) {
         problems.push(key + ': unknown plural form ' + form);
       }
@@ -158,7 +173,7 @@ test('messages are whole sentences, not pieces', () => {
     if (/(?:[_.](?:prefix|suffix|before|after|lead|tail)|[a-z](?:Prefix|Suffix|Before|After|Lead|Tail))$/.test(key)) {
       problems.push(key + ': fragment key');
     }
-    for (const text of typeof entry === 'string' ? [entry] : Object.values(entry)) {
+    for (const text of wordings(entry)) {
       if (text !== text.trimStart() || text.replace(/\n$/, '') !== text.replace(/\n$/, '').trimEnd()) {
         problems.push(key + ': leading or trailing space');
       }
@@ -171,7 +186,7 @@ test('every page-script key exists, with exactly the placeholders it passes', ()
   const problems = [];
   for (const directory of scripts) {
     for (const file of readdirSync(directory)) {
-      if (!file.endsWith('.js') || file === 'messages-en.js') continue;
+      if (!file.endsWith('.js')) continue;
       const source = readFileSync(path.join(directory, file), 'utf8');
       for (const found of source.matchAll(/(?<![\w.])(msg|msgFragment)\(/g)) {
         // A key chosen by a condition (`msg(one ? 'a' : 'b')`) still names a
@@ -213,11 +228,19 @@ test('catalog keys are dotted lowerCamel', () => {
   assert.deepEqual(bad, []);
 });
 
+// A translator sees a key and an English sentence, and neither says who reads
+// it, where, or what a value will be. Every entry carries a description.
+test('every entry describes itself for its translator', () => {
+  const undescribed = Object.keys(english).filter(key => !String(english[key].description ?? '').trim());
+  assert.deepEqual(undescribed, []);
+});
+
 // A duplicated key is silently overwritten by the second definition, which
-// would leave one surface's copy rendering another's phrase.
+// would leave one surface's copy rendering another's phrase. JSON.parse keeps
+// the last silently, so the keys are counted in the file's text.
 test('the catalog defines each key once', () => {
-  const source = readFileSync(path.join(here, 'messages-en.js'), 'utf8');
-  const defined = [...source.matchAll(/^\s*['"]([A-Za-z0-9_.]+)['"]\s*:/gm)].map(m => m[1]);
+  const source = readFileSync(path.join(here, 'messages-en.json'), 'utf8');
+  const defined = [...source.matchAll(/^ {2}"([A-Za-z0-9_.]+)":/gm)].map(m => m[1]);
   const duplicates = defined.filter((key, index) => defined.indexOf(key) !== index);
   assert.deepEqual(duplicates, []);
   assert.equal(defined.length, Object.keys(english).length);
@@ -229,7 +252,7 @@ test('every catalog key is used by a page script', () => {
   let sources = '';
   for (const directory of scripts) {
     for (const file of readdirSync(directory)) {
-      if (!file.endsWith('.js') || file === 'messages-en.js' || file.includes('.test.')) continue;
+      if (!file.endsWith('.js') || file.includes('.test.')) continue;
       sources += readFileSync(path.join(directory, file), 'utf8');
     }
   }

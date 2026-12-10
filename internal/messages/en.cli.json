@@ -1,46 +1,134 @@
 {
-  "cmd.exhibitMcp.maxBodyPositive": "MAX_REQUEST_BODY_BYTES must be a positive integer",
-  "cmd.exhibitMcp.usage": "usage: exhibit-mcp",
-  "cmd.exhibitRun.addrFlag": "listen address (loopback by default)",
-  "cmd.exhibitRun.credentialsHint": "Open Connections in the page to enter local credentials; saved data: {path}",
-  "cmd.exhibitRun.publicHostFlag": "additional exact host:port accepted by the local runner",
-  "cmd.exhibitRun.running": "\"{title}\" is running at http://{address}/",
-  "cmd.exhibitRun.usage": "usage: exhibit-run [-addr host:port] [-public-host name:port] <app.zip | directory>",
-  "cmd.server.createdFirstAdmin": "created {name} (owner id {id}) — the first account on an instance is its admin\n",
-  "cmd.server.createdUser": "created {name} (owner id {id})\n",
-  "cmd.server.disabledUser": "disabled {account} — signed out everywhere, and no further sign-in. `user enable {name}` undoes it.\n",
-  "cmd.server.enabledUser": "enabled {name} — they can sign in again with their existing password\n",
-  "cmd.server.lastAdmin": "\"{name}\" is the last admin who can still sign in — promote or enable another account first",
-  "cmd.server.needsLoginName": "needs a login name",
-  "cmd.server.noAccountOnInstance": "\"{name}\" has no account on this instance — `user list` shows the ones that do",
-  "cmd.server.noAccountsYet": "no accounts yet — the first login on this instance becomes its admin",
-  "cmd.server.noLocalAccount": "\"{name}\" has no local account — `user add` creates one",
-  "cmd.server.nothingStored": "nothing stored",
-  "cmd.server.passwordChanged": "password changed for {name}\n",
-  "cmd.server.passwordPrompt": "Enter the password, then press Enter and ctrl-D:",
-  "cmd.server.passwordPromptFor": "Enter a password for {name}, then press Enter and ctrl-D:",
-  "cmd.server.restartForLogin": "restart the server so it starts requiring a login",
-  "cmd.server.setHashHint": "Set this as LOGIN_PASSWORD_HASH (with LOGIN_USERNAME):",
+  "cmd.exhibitMcp.maxBodyPositive": {
+    "message": "MAX_REQUEST_BODY_BYTES must be a positive integer",
+    "description": "exhibit-mcp startup error when the MAX_REQUEST_BODY_BYTES environment variable is not a positive integer. Keep the variable name as is."
+  },
+  "cmd.exhibitMcp.usage": {
+    "message": "usage: exhibit-mcp",
+    "description": "exhibit-mcp command-line usage line. 'exhibit-mcp' is the command name; do not translate it."
+  },
+  "cmd.exhibitRun.addrFlag": {
+    "message": "listen address (loopback by default)",
+    "description": "Help text for the -addr flag of exhibit-run, the local runner for an exported app: the network address it listens on."
+  },
+  "cmd.exhibitRun.credentialsHint": {
+    "message": "Open Connections in the page to enter local credentials; saved data: {path}",
+    "description": "Log line printed when exhibit-run starts. Tells the operator to open the Connections page in the app to enter credentials. {path} is the file where the app's saved data is written."
+  },
+  "cmd.exhibitRun.publicHostFlag": {
+    "message": "additional exact host:port accepted by the local runner",
+    "description": "Help text for the -public-host flag of exhibit-run: an extra host:port the runner accepts requests for."
+  },
+  "cmd.exhibitRun.running": {
+    "message": "\"{title}\" is running at http://{address}/",
+    "description": "Log line printed when exhibit-run starts. {title} is the app's title; {address} is host:port, e.g. 127.0.0.1:8787."
+  },
+  "cmd.exhibitRun.usage": {
+    "message": "usage: exhibit-run [-addr host:port] [-public-host name:port] <app.zip | directory>",
+    "description": "exhibit-run command-line usage line. Keep the command name, flags and argument syntax as is."
+  },
+  "cmd.server.createdFirstAdmin": {
+    "message": "created {name} (owner id {id}) — the first account on an instance is its admin\n",
+    "description": "Printed by the 'user add' operator command after creating the first account on an instance, which becomes its administrator. {name} is the login name; {id} is the numeric account id."
+  },
+  "cmd.server.createdUser": {
+    "message": "created {name} (owner id {id})\n",
+    "description": "Printed by the 'user add' operator command after creating an account. {name} is the login name; {id} is the numeric account id."
+  },
+  "cmd.server.disabledUser": {
+    "message": "disabled {account} — signed out everywhere, and no further sign-in. `user enable {name}` undoes it.\n",
+    "description": "Printed by the 'user disable' operator command. {account} describes the account; {name} is its login name, used in the 'user enable' command that undoes it. Keep the command in backticks as is."
+  },
+  "cmd.server.enabledUser": {
+    "message": "enabled {name} — they can sign in again with their existing password\n",
+    "description": "Printed by the 'user enable' operator command. {name} is the login name."
+  },
+  "cmd.server.lastAdmin": {
+    "message": "\"{name}\" is the last admin who can still sign in — promote or enable another account first",
+    "description": "Operator command error: the account cannot be demoted or disabled because it is the last administrator who can sign in. {name} is the login name."
+  },
+  "cmd.server.needsLoginName": {
+    "message": "needs a login name",
+    "description": "Operator command error: 'user add' was run without a login name."
+  },
+  "cmd.server.noAccountOnInstance": {
+    "message": "\"{name}\" has no account on this instance — `user list` shows the ones that do",
+    "description": "Operator command error: no account has this name. {name} is the name typed. Keep the `user list` command as is."
+  },
+  "cmd.server.noAccountsYet": {
+    "message": "no accounts yet — the first login on this instance becomes its admin",
+    "description": "Printed by 'user list' when the instance has no accounts yet."
+  },
+  "cmd.server.noLocalAccount": {
+    "message": "\"{name}\" has no local account — `user add` creates one",
+    "description": "Operator command error: the account has no password-based (local) login. {name} is the login name. Keep the `user add` command as is."
+  },
+  "cmd.server.nothingStored": {
+    "message": "nothing stored",
+    "description": "Printed by the storage report command when nothing is stored."
+  },
+  "cmd.server.passwordChanged": {
+    "message": "password changed for {name}\n",
+    "description": "Printed by 'user passwd' after changing an account's password. {name} is the login name."
+  },
+  "cmd.server.passwordPrompt": {
+    "message": "Enter the password, then press Enter and ctrl-D:",
+    "description": "Terminal prompt asking the operator to type a password on standard input. Keep 'ctrl-D' as is."
+  },
+  "cmd.server.passwordPromptFor": {
+    "message": "Enter a password for {name}, then press Enter and ctrl-D:",
+    "description": "Terminal prompt asking the operator to type a password for an account. {name} is the login name. Keep 'ctrl-D' as is."
+  },
+  "cmd.server.restartForLogin": {
+    "message": "restart the server so it starts requiring a login",
+    "description": "Printed after creating the first local account: the server must be restarted before it requires sign-in."
+  },
+  "cmd.server.setHashHint": {
+    "message": "Set this as LOGIN_PASSWORD_HASH (with LOGIN_USERNAME):",
+    "description": "Printed by 'hash-password' before the generated hash. Keep the environment variable names as is."
+  },
   "cmd.server.storageMeasuredLine": {
     "one": "owner {owner} {size}  {count} blob measured",
-    "other": "owner {owner} {size}  {count} blobs measured"
+    "other": "owner {owner} {size}  {count} blobs measured",
+    "description": "One row of the 'storage recompute' report. {owner} is an account id, {size} a formatted size such as '4.0 MiB', {count} the number of stored files (blobs) measured. Columns are separated by two spaces."
   },
   "cmd.server.storageMeasuredLineUnreadable": {
     "one": "owner {owner} {size}  {count} blob measured, {unreadable} unreadable (size left as recorded)",
-    "other": "owner {owner} {size}  {count} blobs measured, {unreadable} unreadable (size left as recorded)"
+    "other": "owner {owner} {size}  {count} blobs measured, {unreadable} unreadable (size left as recorded)",
+    "description": "One row of the 'storage recompute' report when some files could not be read. {owner} is an account id, {size} a formatted size, {count} files measured, {unreadable} files that could not be read and kept their recorded size."
   },
-  "cmd.server.storageNeedsSubcommand": "needs a subcommand",
-  "cmd.server.storageOnDisk": "on disk",
+  "cmd.server.storageNeedsSubcommand": {
+    "message": "needs a subcommand",
+    "description": "Operator command error: 'storage' was run without a subcommand."
+  },
+  "cmd.server.storageOnDisk": {
+    "message": "on disk",
+    "description": "Label for the on-disk total row of the storage report. Padded to a fixed column width, so keep it short."
+  },
   "cmd.server.storageOnDiskLine": {
     "one": "{label} {size}  {count} blob stored",
-    "other": "{label} {size}  {count} blobs stored"
+    "other": "{label} {size}  {count} blobs stored",
+    "description": "Total row of the storage report. {label} is the 'on disk' label, {size} a formatted size, {count} the number of stored files."
   },
   "cmd.server.storageOwnerLine": {
     "one": "owner {owner} {size}  {count} blob",
-    "other": "owner {owner} {size}  {count} blobs"
+    "other": "owner {owner} {size}  {count} blobs",
+    "description": "One row of the storage report. {owner} is an account id, {size} a formatted size, {count} the number of stored files."
   },
-  "cmd.server.unknownSubcommand": "unknown subcommand \"{name}\"",
-  "cmd.server.usage": "subcommands:\n  hash-password          print a LOGIN_PASSWORD_HASH value for a password read from stdin\n  user list              list the accounts on this instance\n  user add <name>        provision an account, password read from stdin\n  user passwd <name>     change an account's password, read from stdin\n  user disable <name>    stop an account signing in, and sign it out everywhere\n  user enable <name>     let a disabled account sign in again\n  storage usage          print stored bytes per owner, heaviest first\n  storage recompute      re-measure every stored blob and rewrite the recorded sizes\n",
-  "cmd.server.userAlreadyHasAccount": "\"{name}\" already has an account — `user passwd` changes its password",
-  "cmd.server.userNeedsSubcommand": "needs a subcommand"
+  "cmd.server.unknownSubcommand": {
+    "message": "unknown subcommand \"{name}\"",
+    "description": "Operator command error: the subcommand typed does not exist. {name} is what was typed."
+  },
+  "cmd.server.usage": {
+    "message": "subcommands:\n  hash-password          print a LOGIN_PASSWORD_HASH value for a password read from stdin\n  user list              list the accounts on this instance\n  user add <name>        provision an account, password read from stdin\n  user passwd <name>     change an account's password, read from stdin\n  user disable <name>    stop an account signing in, and sign it out everywhere\n  user enable <name>     let a disabled account sign in again\n  storage usage          print stored bytes per owner, heaviest first\n  storage recompute      re-measure every stored blob and rewrite the recorded sizes\n",
+    "description": "The server binary's subcommand help. Translate the descriptions only; keep each command, its arguments and the column alignment."
+  },
+  "cmd.server.userAlreadyHasAccount": {
+    "message": "\"{name}\" already has an account — `user passwd` changes its password",
+    "description": "Operator command error from 'user add': the name already has an account. {name} is the login name. Keep the `user passwd` command as is."
+  },
+  "cmd.server.userNeedsSubcommand": {
+    "message": "needs a subcommand",
+    "description": "Operator command error: 'user' was run without a subcommand."
+  }
 }

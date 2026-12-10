@@ -123,6 +123,18 @@ func TestCatalogMessagesAreWholeSentences(t *testing.T) {
 	}
 }
 
+// A translator sees a key and an English sentence, and neither says who reads
+// it, where, or what a value will be: "Open" may be a verb on a button or an
+// adjective in a status. Every entry therefore carries a description, and a
+// message is not added without one.
+func TestCatalogEntriesDescribeThemselves(t *testing.T) {
+	for key, e := range english {
+		if strings.TrimSpace(e.description) == "" {
+			t.Errorf("%q has no description for its translator", key)
+		}
+	}
+}
+
 // Each catalog file holds one audience's copy, and a key says which by its
 // first segment, so a translator can take the files one at a time. Keys are
 // dotted lowerCamel segments: the area, then what the message is.
