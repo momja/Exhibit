@@ -540,6 +540,11 @@ type RenderStore interface {
 	GetVersionView(ctx context.Context, ownerID int64, artifactID string, seq int) (*VersionView, error)
 	GetState(ctx context.Context, ownerID OwnerID, artifactID string, viewerID ViewerID) (map[string]string, error)
 	ListOriginDecisions(ctx context.Context, ownerID int64, artifactID string) ([]OriginDecision, error)
+	// GetLibraryLook is the owner's library-default look (mct-4egj). It
+	// lives on the render surface explicitly so a look read is a normal
+	// store read, not an optional capability probe: absence is inherit,
+	// failure degrades to inherit, and a look never fails a document.
+	GetLibraryLook(ctx context.Context, ownerID OwnerID) (string, error)
 }
 
 // ArtifactStore manages artifacts with owner-scoped writes and viewer-resolved reads.

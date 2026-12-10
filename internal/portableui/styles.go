@@ -4,6 +4,8 @@ package portableui
 import (
 	_ "embed"
 	"strings"
+
+	"github.com/momja/Exhibit/internal/store"
 )
 
 const (
@@ -14,13 +16,16 @@ const (
 	Class = "exhibit-ui-v1"
 
 	// LookFolio and LookStudio are the canonical stored look values: warm
-	// paper and editorial type, cool neutrals and compact sans.
-	LookFolio  = "folio"
-	LookStudio = "studio"
+	// paper and editorial type, cool neutrals and compact sans. They alias
+	// the store constants so the vocabulary, the settings validation and
+	// the render resolution cannot drift apart; compare with ==, not with
+	// a second copy of the literal.
+	LookFolio  = store.LookFolio
+	LookStudio = store.LookStudio
 
 	// DefaultLook is the built-in fallback when neither the artifact nor
 	// its owner's library names a look.
-	DefaultLook = LookFolio
+	DefaultLook = store.LookFolio
 )
 
 //go:embed vocabulary.css

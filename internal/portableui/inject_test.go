@@ -1,6 +1,7 @@
 package portableui
 
 import (
+	"github.com/momja/Exhibit/internal/store"
 	"strings"
 	"testing"
 )
@@ -141,4 +142,16 @@ func TestApplyResolvesLookThenInjects(t *testing.T) {
 	if got, want := Apply(body, "studio", "folio"), Styles("studio"); !strings.Contains(got, want) {
 		t.Fatalf("Apply must embed the resolved look's stylesheet")
 	}
+}
+
+func HasUI(body string) bool { _, _, marked := scanDocument(body); return marked }
+func Inject(body, look, css string) string {
+	if css == "" {
+		return body
+	}
+	return rewrite(body, func() string { return styleElement(look, css) })
+}
+func Apply(body, artifactLook, libraryLook string) string {
+	look := store.ResolveLook(artifactLook, libraryLook)
+	return Inject(body, look, Styles(look))
 }

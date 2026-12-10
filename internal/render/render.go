@@ -21,6 +21,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/artifacticon"
 	"github.com/momja/Exhibit/internal/blob"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/momja/Exhibit/internal/tile"
@@ -736,7 +737,7 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	// documents pass through byte-identical. It goes in ahead of the
 	// preamble so the shim keeps its first-script guarantee, and author
 	// styles later in <head> still win ties under the stylesheet's layer.
-	body = rd.portableStyled(r.Context(), body, a)
+	body = portableui.Materialize(r.Context(), rd.cfg.Store, a, body)
 	artifactChannel := ""
 	if !viewer.Anonymous && viewer.ViewerID > 0 {
 		artifactChannel = rd.cfg.Tokens.ArtifactChannel(a.ID, viewer.ViewerID)

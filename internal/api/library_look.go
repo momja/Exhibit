@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/momja/Exhibit/internal/store"
@@ -24,7 +25,7 @@ func (ro *Router) getLibraryLook(w http.ResponseWriter, r *http.Request) {
 }
 
 type libraryLookRequest struct {
-	Look string `json:"look"`
+	Look *string `json:"look"`
 }
 
 func (ro *Router) setLibraryLook(w http.ResponseWriter, r *http.Request) {
@@ -40,13 +41,36 @@ func (ro *Router) setLibraryLook(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if !store.ValidLook(req.Look) {
+	if req.Look == nil || !store.ValidLook(*req.Look) {
 		writeError(w, http.StatusBadRequest, `look must be empty, "folio" or "studio"`)
 		return
 	}
-	if err := ro.cfg.Store.SetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())), req.Look); err != nil {
+	if err := ro.cfg.Store.SetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())), *req.Look); err != nil {
 		serverError(w, r, "set library look", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"look": req.Look})
+	writeJSON(w, http.StatusOK, map[string]string{"look": *req.Look})
+}
+
+// libraryLookPartial re-renders the Settings library-look choices after a
+// successful save, so the radios always show the persisted default. The
+// controller PUTs /api/library/look and then dispatches
+// exhibit:library-look-changed; the #library-look-body wrapper above
+// re-fetches this fragment via htmx. Same rule as every other partial
+// (av-6m3e): one template definition shared by the full page and the
+// fragment, no markup rebuilt in page JS, and a scoped event so unrelated
+// saves never trigger a refresh.
+func (ro *Router) libraryLookPartial(w http.ResponseWriter, r *http.Request) {
+	look, err := ro.cfg.Store.GetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())))
+	if err != nil {
+		fragmentServerError(w, r, "library look partial lookup", err)
+		return
+	}
+	fragment, err := renderPage("libraryLookBody", look)
+	if err != nil {
+		fragmentServerError(w, r, "library look partial render", err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fmt.Fprint(w, fragment)
 }

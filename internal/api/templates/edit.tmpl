@@ -193,7 +193,7 @@
       <label class="row">
         <span class="spacer field-label">Artifact look</span>
         <span class="feature-select">
-          <select id="look-select" class="select" aria-describedby="look-select-hint">
+          <select id="look-select" data-library-look="{{.LibraryLook}}" class="select" aria-describedby="look-select-hint">
             <option value=""{{if eq .Look ""}} selected{{end}}>Inherit{{if .LibraryLook}} ({{.LibraryLook}}){{else}} (Folio){{end}}</option>
             <option value="folio"{{if eq .Look "folio"}} selected{{end}}>Folio</option>
             <option value="studio"{{if eq .Look "studio"}} selected{{end}}>Studio</option>
@@ -308,14 +308,20 @@
        The preview is an htmx target: after a save the panel re-fetches the
        cardWidget fragment and swaps it in, so the tile updates without a page
        reload (which would drop both editors) and without page JS rebuilding
-       markup the partial already owns. */}}
+       markup the partial already owns.
+
+       The slot listens to both saves: widget-saved for the widget's own
+       endpoint, and artifact-saved for the artifact PATCH — the portable-UI
+       look rides the artifact save, and the widget document carries the
+       resolved look, so a look save must re-fetch the tile. Scoped to
+       these two saves only, so unrelated settings never trigger a refresh. */}}
   <details class="details-panel" id="widget-panel">
     <summary>{{template "panelCaret"}} Card widget — <span id="widget-summary-text">{{if .WidgetSrc}}custom{{else}}default{{end}}</span></summary>
     <div class="panel-body widget-body">
       <div class="widget-preview">
         <div id="widget-preview-slot"
              hx-get="/partials/card-widget?artifact={{.ID}}"
-             hx-trigger="exhibit:widget-saved from:body"
+             hx-trigger="exhibit:widget-saved from:body, exhibit:artifact-look-changed from:body"
              hx-swap="innerHTML">{{template "cardWidget" .Widget}}</div>
         <p class="form-help">A read-only preview on this artifact’s Gallery card. It can show saved data; clicking it opens the artifact.</p>
       </div>
@@ -420,8 +426,6 @@ let microphoneApproved = {{if .MicrophoneApproved}}true{{else}}false{{end}};
 let geolocationApproved = {{if .GeolocationApproved}}true{{else}}false{{end}};
 let inferenceApproved = {{if .InferenceApproved}}true{{else}}false{{end}};
 let networkUnrestricted = {{if .NetworkUnrestricted}}true{{else}}false{{end}};
-let artifactLook = {{.Look}};
-let libraryLook = {{.LibraryLook}};
 </script>
 <script src="{{asset "gallery/api.js"}}"></script>
 <script type="module" src="{{asset "gallery/edit.js"}}"></script>

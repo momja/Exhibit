@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"html/template"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -68,19 +67,6 @@ type connectionPageView struct {
 	VendorUsage      []store.VendorUsage
 	UsagePeriod      string
 	pageCredentials
-}
-
-// portableLibraryLook resolves the owner's library-default look for the
-// portable design system (mct-4egj). A read failure degrades to inherit
-// (built-in Folio): a look must never fail an export or a bundle.
-func (ro *Router) portableLibraryLook(ctx context.Context, ownerID int64) string {
-	look, err := ro.cfg.Store.GetLibraryLook(ctx, store.OwnerID(ownerID))
-	if err != nil {
-		slog.WarnContext(ctx, "portable library look read failed",
-			slog.Int64("owner", ownerID), slog.String("err", err.Error()))
-		return ""
-	}
-	return look
 }
 
 func (ro *Router) connectionOrigins(ctx context.Context, viewer int64, artifact string, base []string) ([]string, error) {
@@ -386,7 +372,7 @@ func (ro *Router) exportRelayBundle(w http.ResponseWriter, r *http.Request) {
 	// The portable design system rides along in the page itself (mct-4egj):
 	// the bundle server serves it byte-for-byte, so the runner shows the
 	// presentation the owner exported.
-	page = portableui.Apply(page, a.Look, ro.portableLibraryLook(r.Context(), a.OwnerID))
+	page = portableui.Materialize(r.Context(), ro.cfg.Store, a, page)
 	app := bundle.New(a.Title, export.DisableAI(page), state, allowed, requirements)
 	data, err := app.Bytes(strings.TrimSuffix(exportFilename(a.Title), ".html"))
 	if err != nil {

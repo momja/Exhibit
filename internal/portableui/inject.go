@@ -1,35 +1,108 @@
 package portableui
 
 import (
+	"context"
+	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/momja/Exhibit/internal/store"
 	"golang.org/x/net/html"
 )
 
-// HasUI reports whether body opts into the design system: some element
-// carries the exact Class token in its class attribute. The document is
-// tokenized rather than searched, so Class inside a comment, a script or
-// style string, or a longer token such as exhibit-ui-v2, is not an opt-in —
-// unknown versions pass through untouched.
-func HasUI(body string) bool {
+type libraryLooks interface {
+	GetLibraryLook(context.Context, store.OwnerID) (string, error)
+}
+
+// OwnerLook also keys the public widget snapshot cache.
+func OwnerLook(ctx context.Context, library libraryLooks, a *store.Artifact) string {
+	if a.Look != "" && store.ValidLook(a.Look) {
+		return a.Look
+	}
+	look, err := library.GetLibraryLook(ctx, store.OwnerID(a.OwnerID))
+	if err != nil {
+		slog.WarnContext(ctx, "reading artifact owner's default look", "owner", a.OwnerID, "error", err)
+		return store.LookFolio
+	}
+	return store.ResolveLook("", look)
+}
+
+func Materialize(ctx context.Context, library libraryLooks, a *store.Artifact, body string) string {
+	return rewrite(body, func() string {
+		look := OwnerLook(ctx, library, a)
+		return styleElement(look, Styles(look))
+	})
+}
+
+func styleElement(look, css string) string {
+	return "<style data-exhibit-ui=\"v1\" data-look=\"" + look + "\">\n" + css + "\n</style>"
+}
+
+type byteRange struct{ start, end int }
+
+func classSeparator(r rune) bool { return r == ' ' || r == '\t' || r == '\r' || r == '\n' || r == '\f' }
+
+// Retain source bytes and the doctype. A charset declaration must stay
+// ahead of the embedded stylesheet for offline encoding detection.
+func scanDocument(body string) (insert int, stale []byteRange, marked bool) {
+	if !strings.Contains(body, Class) && !strings.Contains(body, "&") {
+		return
+	}
 	z := html.NewTokenizer(strings.NewReader(body))
+	offset, styleStart := 0, -1
+	inPreamble := true
 	for {
-		tt := z.Next()
-		if tt == html.ErrorToken {
-			return false
-		}
-		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
-			continue
-		}
-		more := true
-		for more {
-			var k, v []byte
-			k, v, more = z.TagAttr()
-			if strings.EqualFold(string(k), "class") {
-				for _, field := range strings.Fields(string(v)) {
-					if field == Class {
-						return true
+		kind := z.Next()
+		start := offset
+		offset += len(z.Raw())
+		switch kind {
+		case html.ErrorToken:
+			if styleStart >= 0 {
+				stale = append(stale, byteRange{styleStart, len(body)})
+			}
+			return
+		case html.DoctypeToken:
+			if inPreamble {
+				insert = offset
+			}
+		case html.EndTagToken:
+			name, _ := z.TagName()
+			switch string(name) {
+			case "style":
+				if styleStart >= 0 {
+					end := offset
+					if strings.HasPrefix(body[end:], "\n") {
+						end++
+					}
+					stale = append(stale, byteRange{styleStart, end})
+					styleStart = -1
+				}
+			case "head":
+				inPreamble = false
+			}
+		case html.StartTagToken, html.SelfClosingTagToken:
+			tag := z.Token()
+			switch tag.Data {
+			case "head", "html":
+				if inPreamble {
+					insert = offset
+				}
+			case "body":
+				inPreamble = false
+			}
+			for _, attr := range tag.Attr {
+				switch attr.Key {
+				case "class":
+					if !marked {
+						marked = slices.Contains(strings.FieldsFunc(attr.Val, classSeparator), Class)
+					}
+				case "data-exhibit-ui":
+					if tag.Data == "style" && attr.Val == "v1" {
+						styleStart = start
+					}
+				case "charset", "http-equiv":
+					if inPreamble && tag.Data == "meta" && (attr.Key == "charset" || strings.EqualFold(attr.Val, "content-type")) {
+						insert = offset
 					}
 				}
 			}
@@ -37,138 +110,30 @@ func HasUI(body string) bool {
 	}
 }
 
-// StyleElement wraps css in the single element Inject adds to a document.
-// data-look names the resolved look for debugging and tests; data-exhibit-ui
-// carries the vocabulary version so a future v2 can coexist with v1.
-func StyleElement(look, css string) string {
-	version := strings.TrimPrefix(Class, "exhibit-ui-")
-	return `<style data-exhibit-ui="` + version + `" data-look="` + look + `">` + "\n" + css + "\n</style>"
-}
-
-// Inject returns body with the look's stylesheet applied, or body unchanged
-// when it does not opt in or css is empty. The style element goes at the
-// very top of <head> — ahead of the render preamble, the relay and manifest
-// scripts, and any author styles — so the preamble keeps its first-script
-// guarantee and equal-specificity author rules still win by order, with the
-// stylesheet's own layer beneath unlayered author CSS either way.
-//
-// Only the one element is added; every other byte is preserved, so legacy
-// documents and author markup survive untouched.
-func Inject(body, look, css string) string {
-	if css == "" || !HasUI(body) {
+// Resolve the look only after detecting opt-in. Legacy documents incur no
+// preference query. Reimport replaces the v1 styles previously generated by
+// Exhibit while preserving author styles and other contract versions.
+func rewrite(body string, stylesheet func() string) string {
+	insert, stale, marked := scanDocument(body)
+	if !marked {
 		return body
 	}
-	look = displayLook(look)
-	element := StyleElement(look, css)
-	if at, ok := headContentStart(body); ok {
-		return body[:at] + element + "\n" + body[at:]
-	}
-	if at, ok := headEndStart(body); ok {
-		return body[:at] + element + "\n" + body[at:]
-	}
-	return insertAboveBody(body, element)
-}
-
-// Apply detects the opt-in class and injects the resolved look's
-// stylesheet: the artifact's override, then the owner's library default,
-// then built-in Folio (store.ResolveLook). Unmarked documents come back
-// byte-identical, whatever the settings hold.
-//
-// The stylesheet itself comes from Styles (one structural stylesheet whose
-// variables carry the look, under 8 KB per document, scoped to the opt-in
-// markup with color-scheme on document roots and the widget canvas left
-// transparent).
-func Apply(body, artifactLook, libraryLook string) string {
-	if !HasUI(body) {
-		return body
-	}
-	resolved := store.ResolveLook(artifactLook, libraryLook)
-	return Inject(body, resolved, Styles(resolved))
-}
-
-// displayLook mirrors Styles' fallback for the data-look attribute, so the
-// marker always names the stylesheet the document actually carries.
-func displayLook(look string) string {
-	if strings.EqualFold(strings.TrimSpace(look), LookStudio) {
-		return LookStudio
-	}
-	return LookFolio
-}
-
-// headContentStart returns the offset just past the document's <head> start
-// tag, attributes and all. A head start tag after the body has begun is
-// ignored by browsers, and so is ignored here.
-func headContentStart(body string) (int, bool) {
-	z := html.NewTokenizer(strings.NewReader(body))
-	offset := 0
-	for {
-		tt := z.Next()
-		if tt == html.ErrorToken {
-			return 0, false
+	var out strings.Builder
+	cursor := 0
+	writeThrough := func(end int) {
+		if cursor <= insert && insert <= end {
+			out.WriteString(body[cursor:insert])
+			out.WriteString(stylesheet())
+			out.WriteByte('\n')
+			cursor = insert
+			insert = -1
 		}
-		offset += len(z.Raw())
-		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
-			continue
-		}
-		switch name, _ := z.TagName(); string(name) {
-		case "head":
-			return offset, true
-		case "body":
-			return 0, false
-		}
+		out.WriteString(body[cursor:end])
 	}
-}
-
-// headEndStart returns the offset at which the document's </head> end tag
-// begins, for documents whose head was never opened explicitly.
-func headEndStart(body string) (int, bool) {
-	z := html.NewTokenizer(strings.NewReader(body))
-	offset := 0
-	for {
-		tt := z.Next()
-		if tt == html.ErrorToken {
-			return 0, false
-		}
-		raw := len(z.Raw())
-		if tt == html.EndTagToken {
-			if name, _ := z.TagName(); string(name) == "head" {
-				return offset, true
-			}
-		}
-		if tt == html.StartTagToken {
-			if name, _ := z.TagName(); string(name) == "body" {
-				return 0, false
-			}
-		}
-		offset += raw
+	for _, r := range stale {
+		writeThrough(r.start)
+		cursor = r.end
 	}
-}
-
-// insertAboveBody places the style element where the parser opens an
-// implicit head — past the doctype and the <html> start tag — or prepends
-// it to a fragment with no document declaration at all. Never before the
-// doctype, which would drop the document into quirks mode.
-func insertAboveBody(body, element string) string {
-	z := html.NewTokenizer(strings.NewReader(body))
-	offset, insert := 0, -1
-	for {
-		tt := z.Next()
-		if tt == html.ErrorToken {
-			break
-		}
-		raw := len(z.Raw())
-		switch tt {
-		case html.DoctypeToken:
-			insert = offset + raw
-		case html.StartTagToken, html.SelfClosingTagToken:
-			if name, _ := z.TagName(); string(name) == "html" {
-				insert = offset + raw
-			}
-		}
-		offset += raw
-	}
-	if insert < 0 {
-		return element + "\n" + body
-	}
-	return body[:insert] + "\n" + element + body[insert:]
+	writeThrough(len(body))
+	return out.String()
 }

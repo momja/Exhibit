@@ -242,3 +242,17 @@ test('Save and leave joins a pending save and refuses to leave with later edits'
  assert.equal(p.context.artifactDirty(),true);
  assert.equal(p.byId('body').value,'<p>typed after Save</p>');
 });
+
+test('changing presentation preserves the original source and widget bytes', async () => {
+ const page = await load([sourceSaved]);
+ const select = page.byId('look-select');
+ select.value = 'studio';
+ await select.dispatchEvent({type: 'change', target: select});
+ await page.context.save();
+ assert.deepEqual(page.api.calls.map(call => call.method), ['PATCH']);
+ const patch = JSON.parse(page.api.calls[0].body);
+ assert.equal(patch.look, 'studio');
+ assert.ok(!('body' in patch));
+ assert.ok(!('expected_source_revision' in patch));
+ assert.equal(page.byId('body').dataset.revision, 'source-v1');
+});

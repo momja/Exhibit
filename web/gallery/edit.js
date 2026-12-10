@@ -24,8 +24,6 @@
  *   geolocationApproved - persisted first-use location approval (mutable)
  *   inferenceApproved  - persisted first-use AI approval (mutable, Exh-zue3)
  *   networkUnrestricted - the "any site" switch: allowlist off (mutable, Exh-rxbp)
- *   artifactLook - portable-UI override: "", "folio" or "studio" (mutable, mct-4egj)
- *   libraryLook  - owner library default, read-only here; names what "" inherits
  */
 
 import { connectInferenceHost } from './inference-host.js';
@@ -115,6 +113,8 @@ function renderPresentationPanel() {
   if (summary) summary.textContent = '· ' + effectiveLookName(artifactLook, libraryLook);
 }
 const lookSelect = document.getElementById('look-select');
+let artifactLook = lookSelect?.value || '';
+const libraryLook = lookSelect?.dataset.libraryLook || '';
 if (lookSelect) {
   lookSelect.value = artifactLook || '';
   lookSelect.addEventListener('change', function(e) {
@@ -395,6 +395,7 @@ async function save() {
   if (networkUnrestricted === submitted.networkUnrestricted) networkUnrestrictedDirty = false;
   if (artifactLook === submitted.artifactLook) lookDirty = false;
   renderPresentationPanel();
+  if ('look' in payload) document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
   document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));
   if (data.footprint_changed) pendingSourceFootprint = data.network_footprint || [];
   pendingSourceWarnings = data.network_warnings || [];
@@ -406,7 +407,7 @@ async function save() {
   const originsSaved = submitted.forgotten.length === 0 || await forgetBlockedOrigins(status, submitted);
   renderSecurityPanel();
   if (!originsSaved) return false;
-  if (widgetPanel && !(await widgetPanel.save())) {
+  if (widgetPanel && (!('look' in payload) || widgetPanel.isDirty()) && !(await widgetPanel.save())) {
     status.textContent = 'Artifact saved, but the widget was not saved. ' +
       document.getElementById('widget-status').textContent;
     return false;

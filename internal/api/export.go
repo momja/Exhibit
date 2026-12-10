@@ -67,7 +67,7 @@ func (ro *Router) exportArtifact(w http.ResponseWriter, r *http.Request) {
 	// the presentation it was exported with. Unmarked bodies pass through
 	// byte-identical. The style element is inert markup, not script, so the
 	// relay note and the AI stand-in keep their head order around it.
-	doc = portableui.Apply(doc, a.Look, ro.portableLibraryLook(r.Context(), a.OwnerID))
+	doc = portableui.Materialize(r.Context(), ro.cfg.Store, a, doc)
 	if ro.cfg.Relay.Enabled {
 		doc = export.RelayNote(doc, scanner.FetchOrigins(body))
 	}

@@ -345,6 +345,12 @@ As with any ingest, residual origins surface in `network_footprint` for
 **explicit** approval — the snapshot never seeds the `network_allowlist`, so a
 snapshotted artifact stays network-inert until you approve its residual origins.
 
+## Artifact and gallery appearance
+
+Opt in to the shared stylesheet with the HTML class `exhibit-ui-v1` on a document root or section. The artifact owner can set `look` to `"studio"`, `"folio"`, or `""` (inherit) with `PATCH /api/artifacts/:id`. Omitting the field preserves the current setting. `GET /api/library/look` returns the owner default as `{"look":"studio"}`, for example. `PUT /api/library/look` accepts the same shape. Empty selects the built-in Folio default. These are owner presentation settings outside source history.
+
+Shared artifacts resolve the owner's look. HTML downloads embed the selected CSS at export time. The separate browser setting for gallery pages and Settings is applied with `POST /api/gallery-theme` and `{"theme":"studio"}` or `{"theme":"folio"}`. It persists in a host-only cookie.
+
 ## Personal artifact preferences
 
 Authenticated owners and grant recipients may update their own preferences for
