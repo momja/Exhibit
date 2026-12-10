@@ -12,7 +12,7 @@ import (
 var sharedGallery = galleryDefinition{
 	ID: "shared-gallery", Title: "Shared", PagePath: "/shared", FragmentPath: "/partials/gallery-grid/shared",
 	Select: selectAllShared, NoFilters: true,
-	Empty: galleryEmptyState{Icon: "ph-share-network", Message: "Nothing shared yet", Hint: "Share one of your artifacts, or ask someone to share with you."},
+	Empty: galleryEmptyState{Icon: "ph-share-network", Message: "Nothing shared yet", Hint: "Share one of your artifacts, or ask someone to share with you.", ActionURL: "/search", ActionLabel: "Browse your artifacts"},
 }
 
 func selectAllShared(ro *Router, r *http.Request, offset, limit int, query string) ([]galleryCard, url.Values, error) {
