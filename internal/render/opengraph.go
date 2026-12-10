@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/ogsnap"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/store"
 	"golang.org/x/sync/singleflight"
 )
@@ -146,7 +147,7 @@ func (rd *Renderer) ServeSharePreviewImage(w http.ResponseWriter, r *http.Reques
 	// The snapshot is of the widget document, which carries the owner's
 	// resolved look: key the cache by it so a look change re-renders
 	// instead of serving the previous look until the TTL lapses.
-	look := store.ResolveLook(a.Look, rd.portableLibraryLook(r.Context(), a.OwnerID))
+	look := portableui.OwnerLook(r.Context(), rd.cfg.Store, a)
 	png := rd.previews.get(r.Context(),
 		sharePreviewKey(shareID, look),
 		rd.cfg.RenderOrigin+"/s/"+shareID+"/widget")
@@ -272,4 +273,8 @@ func (c *previewCache) store(key string, png []byte) {
 		delete(c.entries, k)
 	}
 	c.entries[key] = previewEntry{png: png, at: now}
+}
+
+func sharePreviewKey(shareID, look string) string {
+	return shareID + "\x00" + store.ResolveLook(look, "")
 }

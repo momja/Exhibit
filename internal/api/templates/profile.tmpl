@@ -17,7 +17,11 @@
 <link rel="stylesheet" href="{{asset "gallery/settings.css"}}">
 {{/* Studio theme pilot (mct-4egj): after every sheet it overrides, Settings only. */}}
 <link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
-{{if or .AgentGrants .AI}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
+{{/* htmx drives every server-rendered partial swap on this page (av-6m3e):
+     agent grants, AI permissions, and the library-look choices below. Always
+     loaded — the library control is always present even when the other two
+     sections are absent. */}}
+<script src="{{asset "htmx/htmx.min.js"}}"></script>
 </head>
 <body>
 {{template "appHeader" .Header}}
@@ -288,14 +292,24 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
      presentation for artifacts without their own override. Empty inherits
      to Folio. Native radios plus a small script that PUTs
      /api/library/look and reports inline; the control is owner-only and
-     never touched by agent credentials. Data: the LibraryLook string. */}}
+     never touched by agent credentials. #library-look-body is the htmx
+     target re-fetched from /partials/library-look on
+     exhibit:library-look-changed, so the radios always show the persisted
+     default; the status line stays outside the swap so the confirmation
+     survives it. Data: the LibraryLook string. */}}
 {{define "libraryLookPanel"}}<section class="card" id="library-look" aria-labelledby="library-look-heading" data-controller="library-look">
   <h3 class="settings-h3" id="library-look-heading"><i class="ph ph-book-open" aria-hidden="true"></i> Library look</h3>
   <p class="settings-copy">Choose the default look for artifacts without their own setting. Folio is warm paper with serif titles; Studio is cool neutrals with blue accents. People you share with see your choice.</p>
-  <div class="appearance-choices" role="radiogroup" aria-label="Library default look">
+  <div id="library-look-body" hx-get="/partials/library-look" hx-trigger="exhibit:library-look-changed from:body" hx-swap="innerHTML">{{template "libraryLookBody" .}}</div>
+  <p class="settings-status" id="library-look-status" data-library-look-target="status" role="status" hidden></p>
+</section>{{end}}
+
+{{/* libraryLookBody is the swappable half of the panel above: the same
+     radios the full page render uses, re-rendered from the persisted
+     default so a successful save (or another tab) cannot leave the control
+     showing a value the server never stored. */}}
+{{define "libraryLookBody"}}<div class="appearance-choices" role="radiogroup" aria-label="Library default look">
     <label class="appearance-choice"><input type="radio" name="library-look" value=""{{if eq . ""}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change"><span><strong>Inherit (Folio)</strong><span class="appearance-hint">Built-in default</span></span></label>
     <label class="appearance-choice"><input type="radio" name="library-look" value="folio"{{if eq . "folio"}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change"><span><strong>Folio</strong><span class="appearance-hint">Warm paper · serif titles</span></span></label>
     <label class="appearance-choice"><input type="radio" name="library-look" value="studio"{{if eq . "studio"}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change"><span><strong>Studio</strong><span class="appearance-hint">Cool neutrals · blue accents</span></span></label>
-  </div>
-  <p class="settings-status" id="library-look-status" data-library-look-target="status" role="status" hidden></p>
-</section>{{end}}
+  </div>{{end}}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/momja/Exhibit/internal/store"
@@ -72,4 +73,56 @@ func TestArtifactPatchLookValidatesAndBlocksAgents(t *testing.T) {
 	got, err = ro.cfg.Store.GetArtifact(ctx, 1, "look-1")
 	require.NoError(t, err)
 	assert.Equal(t, "folio", got.Look, "agent write must not change the look")
+}
+
+// The Settings control refreshes from the server after a save: the htmx
+// target re-fetches this fragment, so the checked radio is the persisted
+// default rather than the optimistic click.
+func TestLibraryLookPartialRendersPersistedDefault(t *testing.T) {
+	ro := newTestRouter(t)
+	get := func() string {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/partials/library-look", nil)
+		w := httptest.NewRecorder()
+		ro.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+		return w.Body.String()
+	}
+
+	frag := get()
+	assert.Contains(t, frag, `value="" checked`)
+	assert.NotContains(t, frag, `value="folio" checked`)
+
+	w := doJSON(t, ro, "PUT", "/api/library/look", map[string]any{"look": "studio"})
+	require.Equal(t, http.StatusOK, w.Code)
+	frag = get()
+	assert.Contains(t, frag, `value="studio" checked`)
+
+	w = doJSON(t, ro, "PUT", "/api/library/look", map[string]any{"look": ""})
+	require.Equal(t, http.StatusOK, w.Code)
+	frag = get()
+	assert.Contains(t, frag, `value="" checked`)
+}
+
+// The full Settings page and the fragment share one template definition:
+// the page embeds the htmx wrapper, the fragment renders its body.
+func TestLibraryLookSettingsPageWiresScopedRefresh(t *testing.T) {
+	ro := newTestRouter(t)
+	page := getPage(t, ro, "/settings")
+	assert.Contains(t, page, `id="library-look-body"`)
+	assert.Contains(t, page, `hx-get="/partials/library-look"`)
+	assert.Contains(t, page, `hx-trigger="exhibit:library-look-changed from:body"`)
+}
+
+// A look save rides the artifact PATCH, and the widget document carries the
+// resolved look — so the edit page's widget preview must re-fetch on the
+// shared artifact-saved event, not only on widget-saved. Scoped to those two
+// saves so unrelated settings never trigger a refresh.
+func TestWidgetPreviewRefreshesOnArtifactSave(t *testing.T) {
+	ro := newTestRouter(t)
+	id := createTestArtifact(t, ro, "Look preview")
+	page := getPage(t, ro, "/artifacts/"+id+"/edit")
+	assert.Contains(t, page, `id="widget-preview-slot"`)
+	assert.Contains(t, page, `hx-trigger="exhibit:widget-saved from:body, exhibit:artifact-look-changed from:body"`)
 }

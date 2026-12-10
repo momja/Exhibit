@@ -8,10 +8,9 @@
  * and type tokens plus a few scoped polish rules.
  *
  * The choice is a per-browser viewer preference, independent of owner storage:
- * the server reads a host-only cookie (gallerytheme.go) and renders
- * data-gallery-theme on <html>, and a tiny head script in the gallery and
- * Settings templates reconciles it with a fresher cookie (another tab,
- * back-forward restore) before first paint. Every rule here is scoped under
+ * the server reads a host-only HttpOnly cookie (gallerytheme.go) and renders
+ * data-gallery-theme on <html>, so the first paint already carries the theme
+ * with no flash. Every rule here is scoped under
  * html[data-gallery-theme="studio"], so the default renders byte-identical
  * tokens.css and an unknown value falls back to Folio.
  *
