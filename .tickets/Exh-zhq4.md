@@ -31,3 +31,7 @@ Root cause: the bar's band is the frame's viewport, so every compact/full change
 **2026-12-10T02:38:47Z**
 
 PR: https://github.com/momja/Exhibit/pull/341 — node regression test (TestBarScriptIgnoresReclampAfterFrameResize) fails on the old reporter and passes on the new; render goldens for the artifact and version documents re-measured; pip.test.mjs (23) and TestFloatingAppHeaderBrowser pass.
+
+**2026-12-10T04:51:29Z**
+
+Follow-up found by the reporter after the first fix: at the bottom, pushing down still compacted the bar and it expanded again a moment later. Cause: the compact bar hands 40px of band back, which moves the scroller's end, so the continued push scrolls through that room and reports 'down'; reaching the end again reports 'end'. Fix: the frame refuses to report 'down' from a scroller it has taken to its end, until a real scroll up. Measured with the same artifact at 390x844, pushing for 2.5s at the bottom: before, 2 state changes ('down' then 'end'); after, 0.

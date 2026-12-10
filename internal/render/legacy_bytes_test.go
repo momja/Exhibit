@@ -51,11 +51,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "d2b5f29602545f5d410684907ff02f1e0e1d1fbe5066259a938644d1dc3983b3",
+		"artifact-and-direct-open": "535184388596dd642616da638386d5fafa3194f7f3c8ecf8b3b22e3b561d94b4",
 		"widget":                   "677c972ac710039eeb45678f9774cebf04269747dd758028d82e07396cdea518",
 		"share-widget":             "ecc1a8111194a9f0810efc476d43fd7b6101e4ada1319e143db121cba63d436f",
 		"share":                    "f4a6b5dd639702cf80d188b2a90efaea3c3c46fe4f20b14c7e8df883c06d9dcc",
-		"version":                  "f8ea4e6fc1e23496d0777bcfed1d1225b6b7e2cb52b65ac1664dd94ec2b061e9",
+		"version":                  "5fadaa50534a466635cf1e023b7a6b20fa25c929e63746e9ed66a5d692d4ccfa",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)

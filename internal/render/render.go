@@ -1656,6 +1656,13 @@ const barScript = `
       var RECLAMP_MS = 50, RECLAMP_PX = 120;
       var lastTop = new WeakMap();
       var lastDir = '';
+      // The scrollers the person has taken to their end. Downward movement from
+      // there is not worth the bar shrinking for: there is nothing below the end
+      // to reveal, and the room a compact bar hands back *moves* the end, so the
+      // next push scrolls through it and the bar compacts and expands again
+      // around the person's finger (Exh-zhq4). Reaching the end sets it; any real
+      // scroll up clears it.
+      var atEnd = new WeakSet();
       window.addEventListener('scroll', function(e) {
         var el = e.target;
         if (!el || el === document || el === window) el = document.scrollingElement || document.documentElement;
@@ -1664,6 +1671,7 @@ const barScript = `
         // A scroller not seen before started at the top, so even a single
         // jump (scrollTo, an anchor link) is a direction.
         var prev = lastTop.has(el) ? lastTop.get(el) : 0;
+        var wasAtEnd = atEnd.has(el);
         var dir = '';
         if (top <= 4) dir = 'top';
         else if (top + el.clientHeight >= el.scrollHeight - 4) dir = 'end';
@@ -1674,6 +1682,10 @@ const barScript = `
         if (!dir) return;
         var moved = top > prev ? top - prev : prev - top;
         lastTop.set(el, top);
+        if (dir === 'end') atEnd.add(el);
+        else if (dir !== 'down') atEnd.delete(el);
+        // At the end of a scroller, pushing down leaves the bar where it is.
+        if (dir === 'down' && wasAtEnd) return;
         // Quiet, not forgotten: lastDir keeps the last *reported* direction, so
         // a real scroll that follows the same way is still reported later.
         if (moved <= RECLAMP_PX && Date.now() - resizedAt < RECLAMP_MS) return;

@@ -1179,6 +1179,42 @@ console.log(JSON.stringify({ sent: sent() }));
 	}
 }
 
+// Exh-zhq4, the other half: at the end of a scroller there is nothing below to
+// reveal, so pushing down must leave the bar where it is. The band handing room
+// back *moves* the end, so without this the push through that room compacts the
+// bar, which hands the room back again, and the bar shrinks and expands around
+// the person's finger every time they push at the bottom.
+func TestBarScriptKeepsTheBarAtTheEndOfAScroller(t *testing.T) {
+	got := barHarness(t, `
+run();
+var doc = document.scrollingElement;   // 2000 tall in 500px: end at 1500
+scrollTo(doc, 1400);                   // the person scrolls down: reported
+scrollTo(doc, 1500);                   // and reaches the end: reported
+// The bar expands, so this frame shrinks by 40 and the end moves to 1540.
+doc.clientHeight = 460;
+fire('resize', {});
+now += 100;                            // the band settles
+scrollTo(doc, 1520);                   // the person pushes on: quiet
+scrollTo(doc, 1540);                   // the end again: quiet
+scrollTo(doc, 1530);                   // up: reported, and the end is left
+scrollTo(doc, 1300);                   // up: not re-sent
+scrollTo(doc, 1400);                   // down again: reported
+console.log(JSON.stringify({ sent: sent() }));
+`)
+	want := `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"down"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"end"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"up"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"down"}]`
+	gotSent, err := json.Marshal(got["sent"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotSent) != want {
+		t.Errorf("messages:\n got %s\nwant %s", gotSent, want)
+	}
+}
+
 // A real gesture is bigger than the band, so it is reported even while the
 // frame is resizing, and the quiet window is only as long as the resize.
 func TestBarScriptStillReportsRealScrollingAroundAResize(t *testing.T) {

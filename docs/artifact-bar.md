@@ -81,6 +81,11 @@ same curve so the band and the bar move together.
 
 - Compaction is refused while a popup (info card, ⋮ menu) is open or focus is
   inside the bar.
+- Compaction is also refused at the end of the scroller. Pushing down there
+  reveals nothing, and the room a compact bar hands back *moves* the end, so
+  the next push would scroll through it and compact the bar again — the bar
+  would shrink and expand around the finger every time it reached the bottom
+  (Exh-zhq4). The end expands the bar, and only a real scroll up leaves it.
 - A tap on the compact strip only expands it. It does not also open the info
   card under the finger. The bar expands on the `pointerdown` itself, because
   a tap does not always end in a click (synthetic touch in Chromium does not),
@@ -156,12 +161,20 @@ also re-anchors it as the band animates. Each compensation is a scroll event,
 and read as a direction it drove the bar that caused it. On a long artifact
 this closed a loop at the end of the scroller — the bar flipped between full
 and compact several times a second, dragging the frame and the artifact with
-it (Exh-zhq4). A `resize` inside the frame is that motion's own signal: a
-movement no larger than the band can make, within 50ms of one, updates the
-tracked position and reports nothing, and `lastDir` keeps the last *reported*
-direction so the person's next real scroll is still sent. A bigger movement
-(a page of scrolling, a keyboard step) is never the band and is reported
-normally.
+it (Exh-zhq4). Two rules break it:
+
+- A `resize` inside the frame is that motion's own signal: a movement no larger
+  than the band can make, within 50ms of one, updates the tracked position and
+  reports nothing. A bigger movement (a page of scrolling, a keyboard step) is
+  never the band and is reported normally.
+- A scroller that has been taken to its end stays there for this purpose: a
+  downward movement from it is not reported at all, because there is nothing
+  below the end to make room for and the band's own room is not the person
+  travelling. A real scroll up clears it, so the next downward scroll compacts
+  the bar as usual.
+
+Neither rule consumes the last reported direction (`lastDir`), so a real scroll
+that follows the same way is still reported once the band settles.
 
 ## 5. Changes by file
 
@@ -300,7 +313,8 @@ against the prototype in WebKit; the rest are design requirements.
 - **Node (`render_test.go`, `barHarness`)** on the frame's half: direction and
   `use`, the mode announcement, the height receiver, and Exh-zhq4 — a small
   movement right after the frame's own `resize` is not reported, while a big
-  one is and the quiet window expires.
+  one is and the quiet window expires; a downward movement at the end of a
+  scroller is not reported, and a scroll up there resumes it.
 - **Node (`pip.test.mjs`)**, through `testdom.mjs`'s postMessage boundary:
   scroll `down` and `use` compact the bar; `up`, `top` and `end` expand it;
   messages from any other source are ignored; no compaction with a popup open
@@ -334,8 +348,11 @@ against the prototype in WebKit; the rest are design requirements.
    did not settle. Reaching the end expands the bar, which shortens the frame,
    and the platform re-anchors the page into the new viewport; the frame
    reported that as a direction, the bar followed it, and the two oscillated
-   several times a second. The frame now ignores movement its own resize
-   caused (§4), so the end settles and the artifact stays put.
+   several times a second. A second form appeared once that was fixed: pushing
+   on at the bottom compacted the bar through the room it had just handed back,
+   then expanded it again at the end. The frame now ignores movement its own
+   resize caused, and refuses to compact at the end of a scroller (§4), so the
+   end settles and the artifact stays put.
 3. **Stacking with Safari's own bar.** In a browser tab on iPhone our bar sits
    above Safari's: two bars at the bottom. In a home-screen web app there is
    only ours. *Decided: leave it.* Safari's toolbar likely never minimises
