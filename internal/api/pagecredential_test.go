@@ -86,6 +86,8 @@ var appOriginGETRoutePaths = []pageRoute{
 	{route: "/profile", path: "/profile"},
 	{route: "/settings", path: "/settings"},
 	{route: "/partials/agent-grants", path: "/partials/agent-grants"},
+	{route: "/api/library/look", path: "/api/library/look"},
+	{route: "/partials/library-look", path: "/partials/library-look"},
 	{route: "/partials/ai-permissions", path: "/partials/ai-permissions"},
 	{route: "/api/agent-grants", path: "/api/agent-grants"},
 	{route: "/api/agent/credential", path: "/api/agent/credential"},

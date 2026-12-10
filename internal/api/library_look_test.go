@@ -126,3 +126,22 @@ func TestWidgetPreviewRefreshesOnArtifactSave(t *testing.T) {
 	assert.Contains(t, page, `id="widget-preview-slot"`)
 	assert.Contains(t, page, `hx-trigger="exhibit:widget-saved from:body, exhibit:artifact-look-changed from:body"`)
 }
+
+func TestLibraryLookReadsSessionOwner(t *testing.T) {
+	in := newTwoOwnerInstance(t)
+	require.NoError(t, in.ro.cfg.Store.SetLibraryLook(t.Context(), store.OwnerID(in.ownerOne), "folio"))
+	require.NoError(t, in.ro.cfg.Store.SetLibraryLook(t.Context(), store.OwnerID(in.ownerTwo), "studio"))
+	for _, path := range []string{"/api/library/look", "/partials/library-look"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.AddCookie(in.cookieTwo)
+		w := httptest.NewRecorder()
+		in.ro.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+		if path == "/api/library/look" {
+			assert.JSONEq(t, `{"look":"studio"}`, w.Body.String())
+		} else {
+			assert.Contains(t, w.Body.String(), `value="studio" checked`)
+			assert.NotContains(t, w.Body.String(), `value="folio" checked`)
+		}
+	}
+}

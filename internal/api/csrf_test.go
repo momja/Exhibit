@@ -140,6 +140,8 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/partials/share-panel"},
 	// Connected agents lists credentials; issuing/revoking require POST/DELETE.
 	{route: "/partials/agent-grants"},
+	{route: "/api/library/look"},
+	{route: "/partials/library-look"},
 	{route: "/partials/ai-permissions"},
 	{route: "/api/agent-grants"},
 	{route: "/api/agent/credential"},
