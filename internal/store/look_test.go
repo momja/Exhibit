@@ -10,11 +10,17 @@ import (
 
 func TestValidLookAcceptsCanonicalAndEmpty(t *testing.T) {
 	assert.True(t, ValidLook(""))
-	assert.True(t, ValidLook(LookFolio))
-	assert.True(t, ValidLook(LookStudio))
+	for _, look := range Looks() {
+		assert.True(t, ValidLook(look), look)
+	}
 	assert.False(t, ValidLook("Folio"))
 	assert.False(t, ValidLook("dark"))
 	assert.False(t, ValidLook("studio "))
+	assert.False(t, ValidLook("noir"))
+}
+
+func TestLooksListsSixInPreferenceOrder(t *testing.T) {
+	assert.Equal(t, []string{"folio", "studio", "grove", "tide", "kiln", "iris"}, Looks())
 }
 
 func TestResolveLookPrefersArtifactThenLibraryThenFolio(t *testing.T) {
@@ -27,6 +33,15 @@ func TestResolveLookPrefersArtifactThenLibraryThenFolio(t *testing.T) {
 	assert.Equal(t, LookFolio, ResolveLook("", "unknown-studio"))
 	// Unknown artifact falls through to a valid library default.
 	assert.Equal(t, LookStudio, ResolveLook("unknown", LookStudio))
+	// Every later look resolves in both positions and keeps its order:
+	// the artifact override beats the library default either way round.
+	for _, look := range []string{LookGrove, LookTide, LookKiln, LookIris} {
+		assert.Equal(t, look, ResolveLook(look, ""))
+		assert.Equal(t, look, ResolveLook("", look))
+		assert.Equal(t, look, ResolveLook(look, LookFolio))
+		assert.Equal(t, LookFolio, ResolveLook(LookFolio, look))
+		assert.Equal(t, look, ResolveLook("unknown", look))
+	}
 }
 
 func TestLibraryLookRoundTripsAndClears(t *testing.T) {
@@ -74,6 +89,27 @@ func TestArtifactLookPersistsAndValidates(t *testing.T) {
 	got, err = s.GetArtifact(ctx, 1, "a1")
 	require.NoError(t, err)
 	assert.Equal(t, LookFolio, got.Look)
+
+	// Every canonical look round-trips through both write paths.
+	for _, look := range Looks() {
+		require.NoError(t, s.PutArtifact(ctx, &Artifact{ID: "look-" + look, OwnerID: 1, Title: look, SourceBlobID: "b", Tier: Tier1, Look: look}))
+		got, err := s.GetArtifact(ctx, 1, "look-"+look)
+		require.NoError(t, err)
+		assert.Equal(t, look, got.Look)
+		require.NoError(t, s.UpdateArtifact(ctx, 1, "look-"+look, map[string]any{"look": ""}))
+		got, err = s.GetArtifact(ctx, 1, "look-"+look)
+		require.NoError(t, err)
+		assert.Equal(t, "", got.Look)
+		require.NoError(t, s.UpdateArtifact(ctx, 1, "look-"+look, map[string]any{"look": look}))
+		got, err = s.GetArtifact(ctx, 1, "look-"+look)
+		require.NoError(t, err)
+		assert.Equal(t, look, got.Look)
+		require.NoError(t, s.SetLibraryLook(ctx, OwnerID(1), look))
+			lib, err := s.GetLibraryLook(ctx, OwnerID(1))
+		require.NoError(t, err)
+		assert.Equal(t, look, lib)
+	}
+	require.NoError(t, s.SetLibraryLook(ctx, OwnerID(1), ""))
 
 	assert.Error(t, s.UpdateArtifact(ctx, 1, "a1", map[string]any{"look": "midnight"}))
 	assert.Error(t, s.PutArtifact(ctx, &Artifact{ID: "bad", OwnerID: 1, Title: "B", SourceBlobID: "b", Tier: Tier1, Look: "midnight"}))

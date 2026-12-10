@@ -30,9 +30,10 @@ export default class extends Controller {
   }
 
   async change(event) {
-    const theme = event.target && event.target.value === 'studio' ? 'studio' : 'folio';
+    const theme = event.target.value;
     if (this.busy || theme === this.current) return;
     const previous = this.current;
+    const hadFocus = document.activeElement === event.target;
     this.busy = true;
     for (const option of this.optionTargets) option.disabled = true;
     this.say('Saving appearance…');
@@ -54,7 +55,7 @@ export default class extends Controller {
       this.current = theme;
       document.documentElement.setAttribute('data-gallery-theme', theme);
       this.sync();
-      this.say(theme === 'studio' ? 'Studio applied in this browser.' : 'Folio applied in this browser.');
+      this.say(theme.charAt(0).toUpperCase() + theme.slice(1) + ' applied in this browser.');
     } catch (err) {
       this.current = previous;
       this.sync();
@@ -62,6 +63,9 @@ export default class extends Controller {
     } finally {
       for (const option of this.optionTargets) option.disabled = false;
       this.busy = false;
+      if (hadFocus && this.element.isConnected && document.activeElement === document.body) {
+        this.optionTargets.find(option => option.checked)?.focus({ preventScroll: true });
+      }
     }
   }
 }

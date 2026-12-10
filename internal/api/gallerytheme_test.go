@@ -21,11 +21,12 @@ func TestParseGalleryTheme(t *testing.T) {
 		cookie *http.Cookie
 		want   galleryTheme
 	}{
-		{"absent is Folio", nil, galleryThemeFolio},
-		{"folio", &http.Cookie{Name: galleryThemeCookieName, Value: "folio"}, galleryThemeFolio},
-		{"studio", &http.Cookie{Name: galleryThemeCookieName, Value: "studio"}, galleryThemeStudio},
-		{"unknown is Folio", &http.Cookie{Name: galleryThemeCookieName, Value: "poster"}, galleryThemeFolio},
-		{"empty is Folio", &http.Cookie{Name: galleryThemeCookieName, Value: ""}, galleryThemeFolio},
+		{"absent is Folio", nil, "folio"},
+		{"folio", &http.Cookie{Name: galleryThemeCookieName, Value: "folio"}, "folio"},
+		{"studio", &http.Cookie{Name: galleryThemeCookieName, Value: "studio"}, "studio"},
+		{"unknown is Folio", &http.Cookie{Name: galleryThemeCookieName, Value: "poster"}, "folio"},
+		{"case-insensitive cookie", &http.Cookie{Name: galleryThemeCookieName, Value: "IRIS"}, "iris"},
+		{"empty is Folio", &http.Cookie{Name: galleryThemeCookieName, Value: ""}, "folio"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -132,14 +133,15 @@ func TestGalleryPagesPrepaintViewerTheme(t *testing.T) {
 	assert.NotContains(t, getPage(t, ro, "/new"), "gallery/themes.css")
 }
 
-// The Settings appearance control is the pilot's only writer: two native
-// radios naming the two looks, wired to the controller, with a live status.
+// Settings renders a native radio for each gallery theme and a live save status.
 func TestSettingsAppearanceControl(t *testing.T) {
 	ro := newTestRouter(t)
 	page := getPage(t, ro, "/settings")
 	assert.Contains(t, page, `data-controller="gallery-theme"`)
 	assert.Contains(t, page, `name="theme" value="folio" checked`)
-	assert.Contains(t, page, `name="theme" value="studio"`)
+	for _, choice := range themeChoices() {
+		assert.Contains(t, page, `name="theme" value="`+choice.ID+`"`)
+	}
 	assert.Contains(t, page, `data-gallery-theme-target="option" data-action="change->gallery-theme#change"`)
 	assert.Contains(t, page, `data-gallery-theme-target="status"`)
 	assert.Contains(t, page, "Enable JavaScript to save appearance")
@@ -155,71 +157,49 @@ func TestSettingsAppearanceControl(t *testing.T) {
 	assert.NotContains(t, w.Body.String(), "Enable JavaScript to save appearance")
 }
 
-// Studio's effective tokens are Folio's layered with the pilot sheet's
-// overrides, in both schemes. Every pair the Folio test holds to AA must
-// hold for Studio too — the sheet only redefines color and type tokens, so
-// the same list is the same promise.
-var studioRootDecl = regexp.MustCompile(`:root\[data-gallery-theme="studio"\]\{([^}]*)\}`)
-
-func studioTokens(t *testing.T) (light, dark map[string]string) {
+// Resolve each theme's light declarations over the base tokens, then apply its
+// dark overrides. The browser test checks that switching schemes activates them.
+func galleryPalette(t *testing.T, css, look string) (map[string]string, map[string]string) {
 	t.Helper()
-	light, dark = parseTokens(t)
-	raw, err := os.ReadFile("../../web/gallery/themes.css")
-	require.NoError(t, err)
-	css := string(raw)
-	at := strings.Index(css, "@media (prefers-color-scheme:dark){")
-	require.Positive(t, at, "themes.css must keep its single dark block")
-	comment := regexp.MustCompile(`(?s)/\*.*?\*/`)
-	for _, loc := range studioRootDecl.FindAllStringSubmatchIndex(css, -1) {
-		block := comment.ReplaceAllString(css[loc[2]:loc[3]], "")
-		target := light
-		if loc[0] > at {
-			target = dark
-		}
-		for _, decl := range tokenDecl.FindAllStringSubmatch(block, -1) {
-			target[decl[1]] = strings.TrimSpace(decl[2])
-		}
+	light, dark := parseTokens(t)
+	if look == "folio" {
+		return light, dark
 	}
-	require.Contains(t, light["--brand-blue"], "#1d4ed8", "the light Studio accent must apply")
-	require.Contains(t, dark["--brand-blue"], "#7c9bf0", "the dark Studio accent must apply")
+	selector := regexp.QuoteMeta(`:root[data-gallery-theme="` + look + `"]`)
+	rule := regexp.MustCompile(selector + `[^{}]*\{([^{}]*)\}`)
+	blocks := rule.FindAllStringSubmatch(css, -1)
+	require.Len(t, blocks, 2, "light and dark palettes for %s", look)
+	for _, decl := range tokenDecl.FindAllStringSubmatch(blocks[0][1], -1) {
+		light[decl[1]] = strings.TrimSpace(decl[2])
+		dark[decl[1]] = light[decl[1]]
+	}
+	for _, decl := range tokenDecl.FindAllStringSubmatch(blocks[1][1], -1) {
+		dark[decl[1]] = strings.TrimSpace(decl[2])
+	}
 	return light, dark
 }
 
-func TestStudioPaletteContrastAA(t *testing.T) {
-	light, dark := studioTokens(t)
-	for mode, tokens := range map[string]map[string]string{"light": light, "dark": dark} {
-		for _, p := range paletteTextPairs {
-			ratio := contrastRatio(resolveToken(t, tokens, p.ink), resolveToken(t, tokens, p.surface))
-			if ratio < p.min {
-				t.Errorf("%s: %s on %s is %.2f:1, needs %.1f:1", mode, p.ink, p.surface, ratio, p.min)
-			}
-		}
-	}
-}
-
-func TestStudioPrimaryHoverIsPerceptible(t *testing.T) {
-	light, dark := studioTokens(t)
-	for mode, tokens := range map[string]map[string]string{"light": light, "dark": dark} {
-		ratio := contrastRatio(resolveToken(t, tokens, "brand-blue"), resolveToken(t, tokens, "brand-blue-hover"))
-		if ratio < minHoverStep {
-			t.Errorf("%s: studio hover fill is %.2f:1 from rest, needs %.1f:1", mode, ratio, minHoverStep)
-		}
-	}
-}
-
-// The monogram's letters hold AA on their plate for every palette hue in
-// both Studio schemes, like Folio's. Studio keeps Folio's tile ramps, so
-// this pins that the sheet never redefines them by accident.
-func TestStudioTilePaletteKeepsTextContrast(t *testing.T) {
-	light, dark := studioTokens(t)
-	for mode, tokens := range map[string]map[string]string{"light": light, "dark": dark} {
-		inkS, inkL := tileSL(t, tokens, "tile-mono-ink")
-		fillS, fillL := tileSL(t, tokens, "tile-mono-fill")
-		for _, hue := range tile.Palette {
-			ratio := contrastRatio(hslToLinearRGB(float64(hue), inkS, inkL), hslToLinearRGB(float64(hue), fillS, fillL))
-			if ratio < 4.8 {
-				t.Errorf("%s: studio monogram on hue %d is %.2f:1, needs 4.8:1", mode, hue, ratio)
-			}
+func TestGalleryThemeContrast(t *testing.T) {
+	raw, err := os.ReadFile("../../web/gallery/themes.css")
+	require.NoError(t, err)
+	css := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(raw), "")
+	for _, choice := range themeChoices() {
+		light, dark := galleryPalette(t, css, choice.ID)
+		for mode, tokens := range map[string]map[string]string{"light": light, "dark": dark} {
+			t.Run(choice.ID+"/"+mode, func(t *testing.T) {
+				for _, pair := range paletteTextPairs {
+					ratio := contrastRatio(resolveToken(t, tokens, pair.ink), resolveToken(t, tokens, pair.surface))
+					assert.GreaterOrEqual(t, ratio, pair.min, "%s on %s", pair.ink, pair.surface)
+				}
+				hover := contrastRatio(resolveToken(t, tokens, "brand-blue"), resolveToken(t, tokens, "brand-blue-hover"))
+				assert.GreaterOrEqual(t, hover, minHoverStep, "primary action hover")
+				inkS, inkL := tileSL(t, tokens, "tile-mono-ink")
+				fillS, fillL := tileSL(t, tokens, "tile-mono-fill")
+				for _, hue := range tile.Palette {
+					ratio := contrastRatio(hslToLinearRGB(float64(hue), inkS, inkL), hslToLinearRGB(float64(hue), fillS, fillL))
+					assert.GreaterOrEqual(t, ratio, 4.8, "tile hue %d", hue)
+				}
+			})
 		}
 	}
 }

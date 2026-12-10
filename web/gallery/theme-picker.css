@@ -1,0 +1,81 @@
+/* Gallery thumbnails use gallery tokens. Document thumbnails use the exported look. */
+#library-look-body{margin:0;padding:0;border:0;min-inline-size:0}
+.appearance-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4);margin-top:var(--space-5)}
+@media (min-width:42rem){
+	.appearance-choices{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
+.appearance-choice{display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--color-border);border-radius:var(--radius-md);cursor:pointer}
+.appearance-name{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-4) var(--space-5)}
+.appearance-name input{flex:0 0 auto;width:18px;height:18px;margin:0;accent-color:var(--brand-blue)}
+.appearance-name strong{font-size:.8125rem;line-height:1.4;color:var(--color-ink-soft)}
+
+.appearance-choice:has(input:focus-visible){outline:2px solid var(--brand-blue);outline-offset:2px}
+.appearance-choice:has(input:checked){border-color:var(--brand-blue);background:var(--color-accent-tint);box-shadow:inset 0 0 0 2px var(--brand-blue)}
+@media (forced-colors:active){
+	.appearance-choice:has(input:checked),.appearance-choice:has(input:focus-visible){outline:2px solid Highlight}
+}
+
+.theme-preview{
+	--tp-bg:var(--color-ground);
+	--tp-panel:var(--color-panel);
+	--tp-ink:var(--color-ink);
+	--tp-muted:var(--color-muted);
+	--tp-accent:var(--brand-blue);
+	--tp-line:var(--color-hairline);
+	--tp-track:var(--color-muted);
+	--tp-tint:var(--color-accent-tint);
+	--tp-display:var(--font-display);
+	--tp-body:var(--font-sans);
+	display:block;overflow:hidden;
+	min-height:7.5rem;padding:.625rem;
+	background:var(--tp-bg);color:var(--tp-ink);
+	border-bottom:1px solid var(--tp-line);
+	font-family:var(--tp-body);
+}
+
+.theme-preview.theme-preview-document{
+	--tp-bg:var(--ex-surface);
+	--tp-panel:var(--ex-surface-2);
+	--tp-ink:var(--ex-ink);
+	--tp-muted:var(--ex-muted);
+	--tp-accent:var(--ex-accent);
+	--tp-line:var(--ex-border);
+	--tp-track:var(--ex-muted);
+	--tp-tint:color-mix(in srgb,var(--ex-accent) 16%,var(--ex-surface-2));
+	--tp-display:var(--ex-font-display);
+	--tp-body:var(--ex-font-body);
+}
+
+.tp-line,.tp-cap,.tp-site{opacity:.6}
+.tp-head{display:flex;align-items:center;gap:.375rem}
+.tp-logo{flex:0 0 auto;width:.625rem;height:.625rem;border-radius:999px;background:var(--tp-accent);opacity:1}
+.tp-site{flex:0 0 auto;width:2.5rem;height:.3125rem;border-radius:999px;background:var(--tp-muted)}
+.tp-pill{flex:0 0 auto;margin-left:auto;width:1.5rem;height:.75rem;border-radius:999px;border:1px solid var(--tp-accent)}
+.tp-galtitle{display:block;margin:.5rem 0 .375rem;font-family:var(--tp-display);font-size:.8125rem;line-height:1.2;color:var(--tp-ink)}
+.tp-row{display:grid;grid-template-columns:repeat(3,1fr);gap:.375rem}
+.tp-tile{display:block;overflow:hidden;background:var(--tp-panel);border:1px solid var(--tp-line);border-radius:.25rem;padding:.25rem}
+.tp-art{display:block;height:1.75rem;border-radius:.1875rem;background:var(--tp-tint);opacity:1}
+.tp-tile:nth-child(1) .tp-art{background:var(--tp-accent)}
+.tp-tile:nth-child(3) .tp-art{background:linear-gradient(135deg,var(--tp-accent) 0%,var(--tp-tint) 78%)}
+.tp-cap{display:block;height:.25rem;margin-top:.25rem;border-radius:999px;background:var(--tp-track)}
+.tp-w60{width:60%}
+
+.tp-eyebrow{display:block;font-family:var(--tp-display);font-size:.5rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--tp-accent);opacity:1}
+.tp-doctitle{display:block;margin:.25rem 0 .375rem;font-family:var(--tp-display);font-size:.875rem;line-height:1.2;color:var(--tp-ink)}
+.tp-line{display:block;height:.3125rem;width:100%;margin-top:.3125rem;border-radius:999px;background:var(--tp-track)}
+.theme-preview-document .tp-line:nth-of-type(3){width:94%}
+.theme-preview-document .tp-line:nth-of-type(4){width:86%}
+.theme-preview-document .tp-line:nth-of-type(6){width:70%}
+.tp-figure{display:block;position:relative;height:2.25rem;margin-top:.4375rem;border-radius:.25rem;background:var(--tp-tint);border-left:.1875rem solid var(--tp-accent);opacity:1}
+
+@media (max-width:22.5rem){
+	.theme-preview{min-height:6.5rem;padding:.5rem}
+	.tp-art{height:1.5rem}
+	.tp-figure{height:2rem}
+}
+
+@media (forced-colors:active){
+	.theme-preview{border:1px solid CanvasText}
+	.tp-logo,.tp-art,.tp-figure{forced-color-adjust:none}
+}

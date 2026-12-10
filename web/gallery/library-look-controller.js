@@ -21,9 +21,21 @@ export default class extends Controller {
     }
   }
 
+  restoreFocus() {
+    if (!this.hadFocus) return;
+    this.hadFocus = false;
+    // htmx re-enables the fieldset just after its finally:request event.
+    queueMicrotask(() => {
+      if (this.element.isConnected && document.activeElement === document.body) {
+        this.optionTargets.find(option => option.checked)?.focus({ preventScroll: true });
+      }
+    });
+  }
+
   async change(event) {
     const choices = this.choicesTarget;
     if (choices.disabled) return;
+    this.hadFocus = document.activeElement === event.target;
     choices.disabled = true;
     const look = event.target.value;
     this.report('Saving library look…');
@@ -44,6 +56,7 @@ export default class extends Controller {
       // Read the latest server-rendered defaults, including any htmx swap.
       for (const option of this.optionTargets) option.checked = option.defaultChecked;
       this.report('Couldn’t save: ' + error.message, true);
+      this.restoreFocus();
       return;
     } finally {
       choices.disabled = false;

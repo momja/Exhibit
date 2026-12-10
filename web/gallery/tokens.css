@@ -27,6 +27,7 @@
 	navigation:auto;
 }
 
+.theme-preview[data-gallery-theme="folio"],
 :root{
 	/* Native controls, scrollbars and form fields follow the page. It also
 	 * decides how embedded frames are composited: a frame whose own
@@ -223,6 +224,7 @@
  * step lighter so shadows still read. The accent turns from ink to cream, so
  * accent fills take dark text instead (--color-on-accent), as danger fills do. */
 @media (prefers-color-scheme:dark){
+	.theme-preview[data-gallery-theme="folio"],
 	:root{
 		--brand-blue:#efe8d6;
 		--brand-blue-hover:#bab29b;

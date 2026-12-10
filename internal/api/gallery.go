@@ -1164,7 +1164,7 @@ type galleryPageData struct {
 	Grid    galleryGridData
 	Spaces  []gallerySpace
 	// GalleryTheme is the viewer's browser appearance (mct-4egj pilot):
-	// Folio or Studio, read from the host-only cookie and rendered onto
+	// a canonical look read from the host-only cookie and rendered onto
 	// <html> for a first paint with no flash. Kept separate from color
 	// scheme, which still follows the OS.
 	GalleryTheme galleryTheme
@@ -1417,9 +1417,9 @@ type editPageData struct {
 	// LibraryLook is the owner's default the empty value inherits through.
 	// EffectiveLook is ResolveLook(Look, LibraryLook) — what the artifact
 	// renders with — shown so "inherit" reads as an answer, not a blank.
-	Look           string
-	LibraryLook    string
-	EffectiveLook  string
+	Look          string
+	LibraryLook   string
+	EffectiveLook string
 	// The gallery widget (av-fafu): its source for the editor, and the same
 	// tile view the library renders for the live preview beside it. WidgetSrc
 	// is "" when the artifact has no widget, which is also when Widget renders
@@ -1540,7 +1540,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		ActionSettings:      inst.ActionSettings,
 		NetworkUnrestricted: a.NetworkUnrestricted,
 		Look:                a.Look,
-		LibraryLook:         inst.LibraryLook,
+		LibraryLook:         store.ResolveLook("", inst.LibraryLook),
 		EffectiveLook:       store.ResolveLook(a.Look, inst.LibraryLook),
 	})
 }

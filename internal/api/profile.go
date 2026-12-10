@@ -110,11 +110,7 @@ type profilePageData struct {
 	Agent       *agentSettingsView
 	Connections profileConnectionAllowance
 	IsAdmin     bool
-	// GalleryTheme is the viewer's browser gallery appearance (mct-4egj
-	// pilot): Folio or Studio, read from the host-only cookie. The
-	// galleryThemePanel card below is this pilot's only control; owner
-	// library look settings are a separate slice with their own fields
-	// and partial, so the two never share a hunk.
+	// GalleryTheme comes from this viewer's browser cookie.
 	GalleryTheme galleryTheme
 	// LibraryLook is the effective owner default shown on Settings.
 	LibraryLook string

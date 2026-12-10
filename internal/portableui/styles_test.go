@@ -19,50 +19,110 @@ var tokens = []string{
 }
 
 func TestStylesContract(t *testing.T) {
-	folio, studio := Styles(LookFolio), Styles(LookStudio)
-	if folio == studio {
-		t.Fatal("looks must differ")
+	byLook := map[string]string{}
+	for _, look := range Looks() {
+		byLook[look] = Styles(look)
 	}
-	for name, css := range map[string]string{"folio": folio, "studio": studio} {
+	if len(byLook) != 6 {
+		t.Fatalf("six looks must ship, got %d", len(byLook))
+	}
+	seen := map[string]string{}
+	for look, css := range byLook {
+		if prev, dup := seen[css]; dup {
+			t.Fatalf("looks %s and %s must differ", prev, look)
+		}
+		seen[css] = look
 		if len(css) > 8*1024 {
-			t.Errorf("%s: %d bytes exceeds the 8 KB per-document budget", name, len(css))
+			t.Errorf("%s: %d bytes exceeds the 8 KB per-document budget", look, len(css))
 		}
 		if !strings.Contains(css, "@layer exhibit-ui") {
-			t.Errorf("%s: missing the named CSS layer", name)
+			t.Errorf("%s: missing the named CSS layer", look)
 		}
 		if !strings.Contains(css, Class) {
-			t.Errorf("%s: not scoped to the opt-in class", name)
+			t.Errorf("%s: not scoped to the opt-in class", look)
 		}
 		if !strings.Contains(css, "color-scheme:light dark") {
-			t.Errorf("%s: must declare both color schemes", name)
+			t.Errorf("%s: must declare both color schemes", look)
 		}
 		if !strings.Contains(css, "prefers-color-scheme:dark") {
-			t.Errorf("%s: must follow the OS dark preference", name)
+			t.Errorf("%s: must follow the OS dark preference", look)
 		}
 		if !strings.Contains(css, "prefers-reduced-motion") {
-			t.Errorf("%s: must respect reduced motion", name)
+			t.Errorf("%s: must respect reduced motion", look)
 		}
 		for _, tok := range tokens {
 			if !strings.Contains(css, tok+":") {
-				t.Errorf("%s: missing token %s", name, tok)
+				t.Errorf("%s: missing token %s", look, tok)
 			}
 		}
 	}
 	// Folio is the built-in default: empty and unknown resolve to it.
-	if def := Styles(""); def != folio {
+	if def := Styles(""); def != byLook[LookFolio] {
 		t.Error("empty look must resolve to Folio")
 	}
-	if unknown := Styles("noir"); unknown != folio {
+	if unknown := Styles("noir"); unknown != byLook[LookFolio] {
 		t.Error("unknown look must resolve to Folio")
 	}
-	if got := Styles("  STUDIO "); got != studio {
-		t.Error("look names must match case-insensitively with whitespace trimmed")
+	for _, tc := range []struct{ in, want string }{
+		{"  STUDIO ", LookStudio},
+		{"Grove", LookGrove},
+		{" tide\t", LookTide},
+		{"KILN", LookKiln},
+		{"iris", LookIris},
+	} {
+		if got := Styles(tc.in); got != byLook[tc.want] {
+			t.Errorf("look names must match case-insensitively with whitespace trimmed (%q)", tc.in)
+		}
 	}
 	// The vocabulary is one structural stylesheet: no color or font literals
 	// outside var() references, so theme differences stay in variables.
 	for _, lit := range []string{"#", "Georgia", "Roboto", "serif", "sans-serif"} {
 		if strings.Contains(vocabulary, lit) {
 			t.Errorf("vocabulary.css must not carry theme values (found %q)", lit)
+		}
+	}
+}
+
+// PreviewStyles carries the actual per-look palettes under the thumbnail
+// scope, without the vocabulary and without the opt-in class.
+func TestPreviewStylesContract(t *testing.T) {
+	css := PreviewStyles()
+	if len(css) == 0 {
+		t.Fatal("PreviewStyles must not be empty")
+	}
+	if len(css) > 16*1024 {
+		t.Errorf("PreviewStyles is %d bytes, over the 16 KB thumbnail budget", len(css))
+	}
+	if strings.Contains(css, "exhibit-ui-v1") {
+		t.Error("PreviewStyles must not carry the opt-in class")
+	}
+	// No vocabulary selectors: thumbnails paint tokens only.
+	for _, sel := range []string{".ex-doc", ".ex-widget", ".ex-table-wrap", ".ex-controls", ".ex-btn"} {
+		if strings.Contains(css, sel) {
+			t.Errorf("PreviewStyles must exclude vocabulary layout (found %q)", sel)
+		}
+	}
+	if !strings.Contains(css, "prefers-color-scheme:dark") {
+		t.Error("PreviewStyles must retain the OS dark preference")
+	}
+	for _, look := range Looks() {
+		scope := `.theme-preview-document[data-gallery-theme="` + look + `"]`
+		if n := strings.Count(css, scope); n != 2 {
+			t.Errorf("PreviewStyles must scope %s in both schemes (found %d)", look, n)
+		}
+		palette := lookTokens(look)
+		for _, tok := range []string{"--ex-surface:", "--ex-accent:", "--ex-font-display:"} {
+			i := strings.Index(palette, tok)
+			if i < 0 {
+				t.Fatalf("%s: palette missing %s", look, tok)
+			}
+			val := palette[i+len(tok):]
+			if end := strings.IndexAny(val, ";}"); end >= 0 {
+				val = val[:end]
+			}
+			if !strings.Contains(css, tok+val) {
+				t.Errorf("PreviewStyles must carry the actual %s value for %s (%q)", tok, look, val)
+			}
 		}
 	}
 }

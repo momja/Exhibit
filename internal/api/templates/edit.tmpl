@@ -188,20 +188,19 @@
        until then — and the save refreshes the widget preview beside the
        source through the shared exhibit:artifact-saved event. */}}
   <details class="details-panel" id="presentation-panel">
-    <summary id="presentation-summary">{{template "panelCaret"}} <span>Presentation <span class="security-summary-note" id="presentation-summary-text">· {{.EffectiveLook}}</span></span></summary>
+    <summary id="presentation-summary">{{template "panelCaret"}} <span>Presentation <span class="security-summary-note" id="presentation-summary-text">· {{themeName .EffectiveLook}}</span></span></summary>
     <div class="panel-body">
       <label class="row">
         <span class="spacer field-label">Artifact look</span>
         <span class="feature-select">
           <select id="look-select" data-library-look="{{.LibraryLook}}" class="select" aria-describedby="look-select-hint">
-            <option value=""{{if eq .Look ""}} selected{{end}}>Use library default ({{if eq .LibraryLook "studio"}}Studio{{else}}Folio{{end}})</option>
-            <option value="folio"{{if eq .Look "folio"}} selected{{end}}>Folio</option>
-            <option value="studio"{{if eq .Look "studio"}} selected{{end}}>Studio</option>
+            <option value=""{{if eq .Look ""}} selected{{end}}>Use library default ({{themeName .LibraryLook}})</option>
+            {{range themeChoices}}<option value="{{.ID}}"{{if eq $.Look .ID}} selected{{end}}>{{.Name}}</option>{{end}}
           </select>
           <i class="ph ph-caret-down" aria-hidden="true"></i>
         </span>
       </label>
-      <p class="form-help" id="look-select-hint">Folio is warm paper with serif titles; Studio is cool neutrals with blue accents. People you share with see this choice.</p>
+      <p class="form-help" id="look-select-hint">This look applies when people open or download this artifact.</p>
     </div>
   </details>
 

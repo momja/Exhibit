@@ -3,25 +3,43 @@ package api
 import (
 	"net/http"
 	"strings"
+
+	"github.com/momja/Exhibit/internal/store"
 )
 
 const galleryThemeCookieName = "exhibit_gallery_theme"
 
 type galleryTheme string
 
-const (
-	galleryThemeFolio  galleryTheme = "folio"
-	galleryThemeStudio galleryTheme = "studio"
-)
+type themeChoice struct {
+	ID   string
+	Name string
+}
+
+// Template choices use the same canonical IDs accepted by storage and export.
+func themeChoices() []themeChoice {
+	var choices []themeChoice
+	for _, id := range store.Looks() {
+		choices = append(choices, themeChoice{ID: id, Name: themeName(id)})
+	}
+	return choices
+}
+
+func themeName(id string) string {
+	if id == "" {
+		return ""
+	}
+	return strings.ToUpper(id[:1]) + id[1:]
+}
 
 // Gallery appearance is local to the browser. The server sets the HTML
 // attribute before first paint, independently of the artifact owner's look.
 func parseGalleryTheme(r *http.Request) galleryTheme {
 	cookie, err := r.Cookie(galleryThemeCookieName)
-	if err == nil && strings.EqualFold(strings.TrimSpace(cookie.Value), string(galleryThemeStudio)) {
-		return galleryThemeStudio
+	if err != nil {
+		return galleryTheme(store.LookFolio)
 	}
-	return galleryThemeFolio
+	return galleryTheme(store.ResolveLook("", strings.ToLower(strings.TrimSpace(cookie.Value))))
 }
 
 func (ro *Router) setGalleryTheme(w http.ResponseWriter, r *http.Request) {
@@ -38,8 +56,8 @@ func (ro *Router) setGalleryTheme(w http.ResponseWriter, r *http.Request) {
 	} else if !decodeJSON(w, r, &choice) {
 		return
 	}
-	if choice.Theme != galleryThemeStudio && choice.Theme != galleryThemeFolio {
-		writeError(w, http.StatusBadRequest, "choose Folio or Studio")
+	if choice.Theme == "" || !store.ValidLook(string(choice.Theme)) {
+		writeError(w, http.StatusBadRequest, "unknown gallery theme")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{

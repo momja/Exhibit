@@ -34,7 +34,7 @@ func (s *SQLiteStore) GetLibraryLook(ctx context.Context, ownerID OwnerID) (stri
 // preference without a users row). Anything ValidLook rejects is refused.
 func (s *SQLiteStore) SetLibraryLook(ctx context.Context, ownerID OwnerID, look string) error {
 	if !ValidLook(look) {
-		return errors.New("look must be empty, \"folio\" or \"studio\"")
+		return ErrInvalidLook
 	}
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO owner_library_look (owner_id, look) VALUES (?, ?)

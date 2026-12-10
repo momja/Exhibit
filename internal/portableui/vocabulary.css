@@ -1,7 +1,7 @@
 @layer exhibit-ui{
 /* Structural half of the portable vocabulary: layout and rhythm only.
    Every color, font and radius resolves through --ex-* tokens, whose values
-   live in the look file (folio.css / studio.css) shipped alongside this one.
+   live in the selected look file shipped alongside this one.
    Selectors use :where() so the whole layer stays at zero specificity and
    authors can override any decision without fighting it. */
 :where(html.exhibit-ui-v1,body.exhibit-ui-v1){color-scheme:light dark}

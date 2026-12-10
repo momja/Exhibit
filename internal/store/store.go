@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -144,8 +145,8 @@ type Artifact struct {
 	// value *means* at render time is av-v991's.
 	ShareStateMode   string `json:"share_state_mode"`
 	ShareAttribution string `json:"share_attribution"`
-	// Look is the artifact's portable-UI override (mct-4egj): canonical
-	// 'folio' or 'studio', or empty to inherit. Stored outside authored
+	// Look is the artifact's portable-UI override (mct-4egj): a canonical
+	// look ID, or empty to inherit. Stored outside authored
 	// source so unmarked documents keep existing rendering; resolved as
 	// artifact override, then the owner's library default
 	// (GetLibraryLook), then built-in Folio. Copied on duplication, never
@@ -226,20 +227,39 @@ func ValidShareStateMode(v string) bool {
 	return v == ShareStateOwn || v == ShareStateShared
 }
 
-// Canonical portable-UI looks (mct-4egj). Stored values are LookFolio or
-// LookStudio; empty means inherit. The constants exist so the schema CHECK,
-// the store validation, the API validation and the render resolution agree
-// on spelling in one place.
+// Canonical portable-UI looks (mct-4egj; grove/tide/kiln/iris added later).
+// Stored values are the Looks entries; empty means inherit. The constants
+// exist so the schema CHECK, the store validation, the API validation and
+// the render resolution agree on spelling in one place.
 const (
 	LookFolio  = "folio"
 	LookStudio = "studio"
+	LookGrove  = "grove"
+	LookTide   = "tide"
+	LookKiln   = "kiln"
+	LookIris   = "iris"
 )
+
+// Looks lists the canonical portable-UI looks in preference order: the two
+// originals first, then grove, tide, kiln and iris. Portable rendering
+// (internal/portableui) serves exactly this list; keep the two in agreement
+// by aliasing the constants, never by retyping the literals.
+func Looks() []string {
+	return []string{LookFolio, LookStudio, LookGrove, LookTide, LookKiln, LookIris}
+}
+
+// ErrInvalidLook is the single validation error every storage writer
+// returns for a look that is neither empty (inherit) nor canonical:
+// PutArtifact, UpdateArtifact and SetLibraryLook all refuse the write with
+// it, so the six names appear in exactly one message.
+var ErrInvalidLook = errors.New(`look must be empty or a canonical look ("folio", "studio", "grove", "tide", "kiln", "iris")`)
 
 // ValidLook reports whether v may be stored as an artifact override or an
 // owner library default: empty (inherit) or a canonical look. Both the API
 // handler (400) and UpdateArtifact/SetLibraryLook (refuse the write) ask it.
+// The canonical list lives in Looks, so the six names appear exactly once.
 func ValidLook(v string) bool {
-	return v == "" || v == LookFolio || v == LookStudio
+	return v == "" || slices.Contains(Looks(), v)
 }
 
 // ResolveLook answers which look an artifact renders with: its own override,
@@ -249,10 +269,10 @@ func ValidLook(v string) bool {
 // Look and GetLibraryLook's answer for the artifact's owner (the owner's
 // settings for shared views, per the portable-ui design).
 func ResolveLook(artifactLook, libraryLook string) string {
-	if artifactLook == LookFolio || artifactLook == LookStudio {
+	if ValidLook(artifactLook) && artifactLook != "" {
 		return artifactLook
 	}
-	if libraryLook == LookFolio || libraryLook == LookStudio {
+	if ValidLook(libraryLook) && libraryLook != "" {
 		return libraryLook
 	}
 	return LookFolio
@@ -600,7 +620,7 @@ type ArtifactStore interface {
 	SpaceCounts(ctx context.Context, viewer ViewerID) (sharedWith, sharedBy int, err error)
 	UpdateArtifact(ctx context.Context, ownerID int64, id string, updates map[string]any) error
 	// GetLibraryLook resolves an owner's library-default look (mct-4egj):
-	// canonical 'folio'/'studio', or empty to inherit (built-in Folio). No
+	// a canonical look ID, or empty to inherit (built-in Folio). No
 	// row — including a no-login instance whose owner 1 has no users row —
 	// reads as empty, never as an error. The render surface calls this with
 	// the artifact's owner for shared views, so an anonymous or granted

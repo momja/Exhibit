@@ -42,7 +42,7 @@ func (ro *Router) setLibraryLook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Look == nil || !store.ValidLook(*req.Look) {
-		writeError(w, http.StatusBadRequest, `look must be empty, "folio" or "studio"`)
+		writeError(w, http.StatusBadRequest, "look must be a supported theme or empty to inherit")
 		return
 	}
 	if err := ro.cfg.Store.SetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())), *req.Look); err != nil {

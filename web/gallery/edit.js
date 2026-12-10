@@ -103,23 +103,18 @@ let inferenceApprovedDirty = false;
 // host frame never changes it. Still a working copy until Save, like every
 // other control here.
 let lookDirty = false;
-function effectiveLookName(value, fallback) {
-  if (value === 'folio' || value === 'studio') return value;
-  if (fallback === 'folio' || fallback === 'studio') return fallback;
-  return 'folio';
-}
 function renderPresentationPanel() {
   const summary = document.getElementById('presentation-summary-text');
-  if (summary) summary.textContent = '· ' + effectiveLookName(artifactLook, libraryLook);
+  const look = artifactLook || libraryLook;
+  if (summary) summary.textContent = '· ' + look.charAt(0).toUpperCase() + look.slice(1);
 }
 const lookSelect = document.getElementById('look-select');
 let artifactLook = lookSelect?.value || '';
-const libraryLook = lookSelect?.dataset.libraryLook || '';
+const libraryLook = lookSelect?.dataset.libraryLook || 'folio';
 if (lookSelect) {
   lookSelect.value = artifactLook || '';
   lookSelect.addEventListener('change', function(e) {
-    const v = e.target.value;
-    artifactLook = (v === 'folio' || v === 'studio') ? v : '';
+    artifactLook = e.target.value;
     lookDirty = true;
     renderPresentationPanel();
     editorChanged();
