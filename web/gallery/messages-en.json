@@ -1,0 +1,2183 @@
+{
+  "payload.unreadable": {
+    "message": "This AI request could not be read.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. The request could not be read."
+  },
+  "payload.payloadShape": {
+    "message": "complete() takes { messages, system?, schema?, maxTokens? }.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Describes what complete() accepts. Keep the code-like part as is."
+  },
+  "payload.messageShape": {
+    "message": "Each message is { role, content }.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Describes the shape of a message. Keep the code-like part as is."
+  },
+  "payload.promptAndMessages": {
+    "message": "Pass either prompt or messages, not both.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep 'prompt' and 'messages' as is."
+  },
+  "payload.messageCount": {
+    "message": "complete() needs between 1 and {count} messages.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {count} is the maximum number of messages."
+  },
+  "payload.role": {
+    "message": "Each message's role must be \"user\" or \"assistant\".",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the quoted values as is."
+  },
+  "payload.lastUser": {
+    "message": "The last message must be from the user.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. "
+  },
+  "payload.emptyText": {
+    "message": "A message's content must be non-empty text.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. "
+  },
+  "payload.contentShape": {
+    "message": "A message's content must be text, or a list of { type: 'text', text } and { type: 'image', mimeType, data } parts.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the code-like parts as is."
+  },
+  "payload.partCount": {
+    "message": "A message's content list needs between 1 and {count} parts.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {count} is the maximum number of parts."
+  },
+  "payload.textPart": {
+    "message": "A text part is { type: 'text', text } with non-empty text.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the code-like part as is."
+  },
+  "payload.imageRole": {
+    "message": "Only user messages may carry images.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. "
+  },
+  "payload.imagePart": {
+    "message": "An image part is { type: 'image', mimeType, data } with base64 data.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the code-like part as is."
+  },
+  "payload.partType": {
+    "message": "A content part's type must be \"text\" or \"image\".",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the quoted values as is."
+  },
+  "payload.imageCount": {
+    "message": "complete() takes at most {count} images.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {count} is the maximum number of images."
+  },
+  "payload.imageTotal": {
+    "message": "complete() images are limited to {size} MB in total. Downscale them in a canvas before sending.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {size} is the limit in megabytes."
+  },
+  "payload.dataURL": {
+    "message": "An image's data must be base64, or a base64 data: URL.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep 'base64' and 'data:' as is."
+  },
+  "payload.dataURLType": {
+    "message": "An image's mimeType does not match its data: URL.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep 'mimeType' and 'data:' as is."
+  },
+  "payload.imageType": {
+    "message": "Images must be PNG, JPEG or WebP (mimeType image/png, image/jpeg or image/webp).",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the format and type names as is."
+  },
+  "payload.imageSize": {
+    "message": "Each image is limited to {size} MB. Downscale it in a canvas before sending.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {size} is the limit in megabytes."
+  },
+  "payload.imageBase64": {
+    "message": "An image's data must be non-empty base64.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. "
+  },
+  "payload.imageAnimated": {
+    "message": "Animated images are not supported. Send a still image.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. "
+  },
+  "payload.imageMislabel": {
+    "message": "An image's data is not the {mimeType} its mimeType says.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {mimeType} is the declared type, e.g. image/png."
+  },
+  "payload.imageMalformed": {
+    "message": "An image's data is not a well-formed {mimeType} file.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {mimeType} is the image's type, e.g. image/png."
+  },
+  "payload.schemaSize": {
+    "message": "A schema is limited to {size} KB.",
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {size} is the limit in kilobytes."
+  },
+  "detail.clipboard.denied": {
+    "message": "Clipboard access denied",
+    "description": "Error a tool's code receives when the person refused clipboard access. Mirrors the browser's own wording."
+  },
+  "detail.media.denied": {
+    "message": "Permission denied",
+    "description": "Error a tool's code receives when the person refused camera or microphone access. Mirrors the browser's own wording."
+  },
+  "detail.location.denied": {
+    "message": "User denied Geolocation",
+    "description": "Error a tool's code receives when the person refused location access. Mirrors the browser's own wording."
+  },
+  "edit.htmlSourceRequired": {
+    "message": "HTML source cannot be empty.",
+    "description": "On a tool's edit page, status text beside the buttons. Error when saving an empty source."
+  },
+  "edit.anySite": {
+    "message": "any site",
+    "description": "On a tool's edit page, status text beside the buttons. Inserted as {sites} in the permissions summary when the tool may contact any site. Lowercase."
+  },
+  "edit.applying": {
+    "message": "Applying…",
+    "description": "On a tool's edit page, status text beside the buttons. While allowed sites are saved."
+  },
+  "edit.couldnTUpdateAllowedSites": {
+    "message": "Couldn’t update allowed sites.",
+    "description": "On a tool's edit page, status text beside the buttons. "
+  },
+  "edit.deleteConfirm": {
+    "message": "Delete “{title}”? Its versions, saved data, and share links will be deleted. This cannot be undone.",
+    "description": "Browser confirmation before deleting a tool. {title} is the tool's title."
+  },
+  "edit.deleteRequestFailed": {
+    "message": "Couldn’t delete the artifact: {reason}",
+    "description": "On a tool's edit page, status text beside the buttons. {reason} is the technical reason."
+  },
+  "edit.deleteResponseFailed": {
+    "message": "Couldn’t delete the artifact: {reason}",
+    "description": "On a tool's edit page, status text beside the buttons. {reason} is the server's error message."
+  },
+  "edit.deleting": {
+    "message": "Deleting…",
+    "description": "On a tool's edit page, status text beside the buttons. "
+  },
+  "edit.generateWidget": {
+    "message": "Generate widget",
+    "description": "Button on the edit page that asks the agent to make a widget."
+  },
+  "edit.generatingWidget": {
+    "message": "Generating widget…",
+    "description": "On a tool's edit page, status text beside the buttons. "
+  },
+  "edit.lostTheConnectionToTheAgent": {
+    "message": "✗ Lost the connection to the agent.",
+    "description": "On a tool's edit page, status text beside the buttons. Widget generation failed. The ✗ is decorative."
+  },
+  "edit.features": {
+    "one": "· {sites} · {count} feature allowed",
+    "other": "· {sites} · {count} features allowed",
+    "description": "Rest of the permissions summary on the edit page, after the section title. {sites} is a phrase like '3 sites' or 'any site'; {count} is the number of features allowed. Starts with a separator dot."
+  },
+  "edit.sites": {
+    "one": "{count} site",
+    "other": "{count} sites",
+    "description": "Inserted as {sites} in the permissions summary. {count} is the number of allowed sites."
+  },
+  "edit.regenerate": {
+    "message": "Regenerate",
+    "description": "Button on the edit page that asks the agent to make the widget again."
+  },
+  "edit.removeThisArtifactSCustomWidget": {
+    "message": "Remove this artifact’s custom widget? Its Gallery card will use the default widget.",
+    "description": "Browser confirmation before removing a tool's widget. 'Gallery' is the person's library."
+  },
+  "edit.removed": {
+    "message": "Removed",
+    "description": "On a tool's edit page, status text beside the buttons. After the widget was removed."
+  },
+  "edit.removing": {
+    "message": "Removing…",
+    "description": "On a tool's edit page, status text beside the buttons. "
+  },
+  "edit.resetBlockFailed": {
+    "message": "Saved, but couldn’t reset the block on {origin}.",
+    "description": "On a tool's edit page, status text beside the buttons. {origin} is a web address."
+  },
+  "edit.saveFailed": {
+    "message": "Couldn’t save: {reason}",
+    "description": "On a tool's edit page, status text beside the buttons. {reason} is the server's error message."
+  },
+  "edit.saved": {
+    "message": "Saved",
+    "description": "On a tool's edit page, status text beside the buttons. "
+  },
+  "edit.savedReviewNetworkAccessBeforeLeaving": {
+    "message": "Saved. Review network access before leaving.",
+    "description": "On a tool's edit page, status text beside the buttons. Saved, but the tool now uses new sites to review."
+  },
+  "edit.saving": {
+    "message": "Saving…",
+    "description": "On a tool's edit page, status text beside the buttons. "
+  },
+  "edit.sourceChangedElsewhereYourEditsAre": {
+    "message": "✗ Source changed elsewhere. Your edits are still here. Copy them before reloading, then compare and retry.",
+    "description": "On a tool's edit page, status text beside the buttons. Someone else changed the source since the page loaded. The ✗ is decorative."
+  },
+  "edit.theAgentFinishedWithoutSavingA": {
+    "message": "✗ The agent finished without saving a widget.",
+    "description": "On a tool's edit page, status text beside the buttons. Widget generation ended without a widget. The ✗ is decorative."
+  },
+  "edit.timedOutWaitingForTheAgent": {
+    "message": "✗ Timed out waiting for the agent. Try again, or write the widget by hand.",
+    "description": "On a tool's edit page, status text beside the buttons. Widget generation took too long. The ✗ is decorative."
+  },
+  "edit.title": {
+    "message": "Edit: {title} — Exhibit",
+    "description": "Browser tab title of a tool's edit page. {title} is the tool's title."
+  },
+  "edit.untitled": {
+    "message": "Untitled",
+    "description": "Title used when the title field is left empty."
+  },
+  "edit.widgetChangedElsewhereYourEditsAre": {
+    "message": "✗ Widget changed elsewhere. Your edits are still here. Copy them before reloading, then compare and retry.",
+    "description": "On a tool's edit page, status text beside the buttons. Someone else changed the widget since the page loaded. The ✗ is decorative."
+  },
+  "edit.widgetGenerated": {
+    "message": "Widget generated",
+    "description": "On a tool's edit page, status text beside the buttons. "
+  },
+  "edit.widgetGeneratedBlocked": {
+    "message": "Widget generated. Network access to {origins} is blocked. Allow these sites under Permissions.",
+    "description": "On a tool's edit page, status text beside the buttons. {origins} is a list of web addresses. 'Permissions' is the section name."
+  },
+  "edit.widgetHtmlCannotBeEmptyChoose": {
+    "message": "✗ Widget HTML cannot be empty. Choose Remove to use the default widget.",
+    "description": "On a tool's edit page, status text beside the buttons. 'Remove' is the button's name. The ✗ is decorative."
+  },
+  "edit.widgetSavePartial": {
+    "message": "Artifact saved, but the widget was not saved. {reason}",
+    "description": "On a tool's edit page, status text beside the buttons. {reason} is the server's error message."
+  },
+  "edit.widgetSavedBlocked": {
+    "message": "Saved. Network access to {origins} is blocked. Allow these sites under Permissions.",
+    "description": "On a tool's edit page, status text beside the buttons. {origins} is a list of web addresses. 'Permissions' is the section name."
+  },
+  "new.addFailed": {
+    "message": "Couldn’t add the artifact: {reason}",
+    "description": "On the page for adding a tool. Error. {reason} is the server's error message."
+  },
+  "new.addingArtifact": {
+    "message": "Adding artifact…",
+    "description": "On the page for adding a tool. Status while the tool is saved."
+  },
+  "new.applying": {
+    "message": "Applying…",
+    "description": "On the page for adding a tool. Status while allowed sites are saved."
+  },
+  "new.buildingWithTheAgentIsNot": {
+    "message": "Building with the agent is not available on this server. Add HTML or a page URL instead.",
+    "description": "On the page for adding a tool. Error when the agent is not installed."
+  },
+  "new.bytes": {
+    "message": "{value} B",
+    "description": "On the page for adding a tool. A file size in bytes. {value} is a number."
+  },
+  "new.couldnTReachTheServerCheck": {
+    "message": "Couldn’t reach the server. Check your connection and try again.",
+    "description": "On the page for adding a tool. Network error."
+  },
+  "new.couldnTReachTheServerSo": {
+    "message": "Couldn’t reach the server, so the artifact may or may not have been created. Check Search before trying again.",
+    "description": "On the page for adding a tool. Network error while creating; it may or may not have worked. 'Search' is the library tab."
+  },
+  "new.couldnTReadTheServerS": {
+    "message": "Couldn’t read the server’s response. Try again.",
+    "description": "On the page for adding a tool. Error when the server's answer could not be read."
+  },
+  "new.createFailed": {
+    "message": "Couldn’t create the artifact: {reason}",
+    "description": "On the page for adding a tool. Error. {reason} is the server's error message."
+  },
+  "new.creatingYourArtifact": {
+    "message": "Creating your artifact…",
+    "description": "On the page for adding a tool. Status while the tool is created."
+  },
+  "new.describeWhatYouWantTheArtifact": {
+    "message": "Describe what you want the artifact to do.",
+    "description": "On the page for adding a tool. Error when the description is empty."
+  },
+  "new.enterAFullHttpOrHttps": {
+    "message": "Enter a full http:// or https:// page URL.",
+    "description": "On the page for adding a tool. Error when the URL is not a full web address."
+  },
+  "new.enterAUrlFirst": {
+    "message": "Enter a URL first.",
+    "description": "On the page for adding a tool. Error when the URL field is empty."
+  },
+  "new.fetchingThePageAndItsFiles": {
+    "message": "Fetching the page and its files…",
+    "description": "On the page for adding a tool. Status while a web page is downloaded."
+  },
+  "new.kilobytes": {
+    "message": "{value} KB",
+    "description": "On the page for adding a tool. A file size in kilobytes. {value} is a number."
+  },
+  "new.megabytes": {
+    "message": "{value} MB",
+    "description": "On the page for adding a tool. A file size in megabytes. {value} is a number."
+  },
+  "new.openItInModify": {
+    "message": "open it in Modify",
+    "description": "On the page for adding a tool. Link text inserted as {link} into the recovery message. Lowercase because it continues that sentence. 'Modify' is the name of the editing mode."
+  },
+  "new.openingYourArtifact": {
+    "message": "Opening your artifact…",
+    "description": "On the page for adding a tool. Status before going to the new tool."
+  },
+  "new.pasteHtmlFirst": {
+    "message": "Paste HTML first.",
+    "description": "On the page for adding a tool. Error when nothing was pasted."
+  },
+  "new.placeholderDescription": {
+    "message": "This is a placeholder. Your first request replaces it with the artifact you described.",
+    "description": "Text of the placeholder page a new tool shows before the agent builds it."
+  },
+  "new.placeholderHeading": {
+    "message": "Waiting for its first build.",
+    "description": "Heading of that placeholder page."
+  },
+  "new.placeholderTitle": {
+    "message": "Waiting for its first build",
+    "description": "Browser tab title of that placeholder page."
+  },
+  "new.saved": {
+    "message": "✓ Saved — {link}",
+    "description": "On the page for adding a tool. Status after saving. {link} is a link, e.g. 'View artifact'. The ✓ is decorative."
+  },
+  "new.savedOpeningArtifact": {
+    "message": "✓ Saved — opening artifact…",
+    "description": "On the page for adding a tool. Status after saving, before opening the tool. The ✓ is decorative."
+  },
+  "new.savedReviewNetworkAccessBeforeContinuing": {
+    "message": "Saved. Review network access before continuing.",
+    "description": "On the page for adding a tool. Saved, but the tool uses sites to review."
+  },
+  "new.sitesUpdateFailed": {
+    "message": "Couldn’t update allowed sites: {reason}",
+    "description": "On the page for adding a tool. Error. {reason} is the server's error message."
+  },
+  "new.snapshotComplete": {
+    "message": "The scan found no remaining external references.",
+    "description": "On the page for adding a tool. Report after saving a web page: everything was saved."
+  },
+  "new.snapshotFailed": {
+    "message": "The original page was saved, but its files still need network access.",
+    "description": "On the page for adding a tool. Report after saving a web page: its files could not be saved."
+  },
+  "new.snapshotFailedTitle": {
+    "message": "Couldn’t save the page’s files",
+    "description": "On the page for adding a tool. Bold title of that report."
+  },
+  "new.snapshotAssetsFailed": {
+    "one": "{count} asset could not be saved. These files still need network access:",
+    "other": "{count} assets could not be saved. These files still need network access:",
+    "description": "On the page for adding a tool. Report line. {count} is the number of files not saved; a list follows."
+  },
+  "new.snapshotFailure": {
+    "message": "{ref} — {kind}",
+    "description": "On the page for adding a tool. One line of that list. {ref} is the file's address; {kind} is the kind of failure."
+  },
+  "new.snapshotFailureDetail": {
+    "message": "{ref} — {kind} ({detail})",
+    "description": "On the page for adding a tool. One line of that list. {ref} is the file's address; {kind} is the kind of failure; {detail} is technical detail."
+  },
+  "new.snapshotSaved": {
+    "one": "{count} asset saved with the artifact ({size}).",
+    "other": "{count} assets saved with the artifact ({size}).",
+    "description": "On the page for adding a tool. Report line. {count} is the number of files saved; {size} is their total size."
+  },
+  "new.snapshotSavedAssets": {
+    "message": "Saved assets",
+    "description": "On the page for adding a tool. Expander listing the saved files."
+  },
+  "new.snapshotSavedFiles": {
+    "message": "Saved files",
+    "description": "On the page for adding a tool. Bold title of the report."
+  },
+  "new.buildRecovery": {
+    "message": "The artifact is saved, but this browser would not store your brief for it. Copy your description, then {link}.",
+    "description": "On the page for adding a tool. When the browser would not keep the description. {link} is a link whose text is 'open it in Modify'."
+  },
+  "new.theArtifactWasCreatedButThe": {
+    "message": "The artifact was created, but the server’s answer could not be read. Check Search rather than creating it again.",
+    "description": "On the page for adding a tool. Error after creating. 'Search' is the library tab."
+  },
+  "new.thisBrowserIsBlockingTheStorage": {
+    "message": "This browser is blocking the storage that carries your brief to the new artifact. Allow site data for this site, then try again.",
+    "description": "On the page for adding a tool. Error when the browser blocks site data."
+  },
+  "new.untitled": {
+    "message": "Untitled",
+    "description": "Title used when the title field is left empty."
+  },
+  "new.untitledArtifact": {
+    "message": "Untitled artifact",
+    "description": "Title used for a new tool built by the agent when no title was given."
+  },
+  "new.viewArtifact": {
+    "message": "View artifact",
+    "description": "On the page for adding a tool. Link text inserted as {link} after saving."
+  },
+  "modify.build.buildThisToolReplacingThePlaceholder": {
+    "message": "Build this tool, replacing the placeholder page.",
+    "description": "Instruction sent to the agent, with the person's description, when building a new tool. Shown in the conversation as the person's message."
+  },
+  "modify.build.couldNotSendYourBriefIt": {
+    "message": "Could not send your brief — it is still in the message field.",
+    "description": "Error in Modify when the build description could not be sent."
+  },
+  "modify.build.title": {
+    "message": "Title: {title}",
+    "description": "First line of the build message sent to the agent. {title} is the tool's title."
+  },
+  "modify.build.yourBriefIsStillHereReview": {
+    "message": "Your brief is still here — review it and send when you are ready.",
+    "description": "Notice in Modify when the build description is waiting to be sent."
+  },
+  "modify.composer.heldUntilYouReviewItYour": {
+    "message": "Held until you review it — your draft is still here.",
+    "description": "Notice in Modify when a message was held back for review."
+  },
+  "modify.composer.insertMarkLabel": {
+    "message": "Write “mark {number}” in the change",
+    "description": "Tooltip of a drawn mark's number badge. {number} is the mark's number. The quoted text must match markReference."
+  },
+  "modify.composer.keptNothingWasSent": {
+    "message": "Kept — nothing was sent.",
+    "description": "Notice in Modify after cancelling a send."
+  },
+  "modify.composer.markLabel": {
+    "message": "Mark {number}",
+    "description": "Accessible label of a drawn mark. {number} is its number."
+  },
+  "modify.composer.markOutdated": {
+    "message": "Mark {number} was marked on an older version — mark it again.",
+    "description": "Warning in Modify when a mark was drawn on an older version. {number} is its number."
+  },
+  "modify.composer.markReference": {
+    "message": "mark {number}",
+    "description": "Text inserted into the person's message to refer to a drawn mark. {number} is its number. Lowercase; must match the wording in insertMarkLabel."
+  },
+  "modify.composer.queueChange": {
+    "message": "Queue change",
+    "description": "Button in Modify that queues a message to send after the current one."
+  },
+  "modify.composer.removeMark": {
+    "message": "Remove mark {number}",
+    "description": "Modify mode (the agent conversation on a tool's page). Accessible label of the button that deletes a drawn mark. {number} is its number."
+  },
+  "modify.composer.send": {
+    "message": "Send",
+    "description": "Modify mode (the agent conversation on a tool's page). Send button label."
+  },
+  "modify.composer.sendingInASecondCancelTo": {
+    "message": "Sending in a second — Cancel to keep it.",
+    "description": "Modify mode (the agent conversation on a tool's page). Notice during the short delay before a message is sent. 'Cancel' is the button's name."
+  },
+  "modify.composer.thereIsNothingToSendYet": {
+    "message": "There is nothing to send yet.",
+    "description": "Modify mode (the agent conversation on a tool's page). Shown when Send is pressed with an empty message."
+  },
+  "modify.conversation.agentSpendLimitReached": {
+    "message": "Agent spend limit reached.",
+    "description": "Modify mode (the agent conversation on a tool's page). Error when the agent's spending limit is reached."
+  },
+  "modify.conversation.changedTheArtifactSSavedData": {
+    "message": "Changed the artifact’s saved data.",
+    "description": "Modify mode (the agent conversation on a tool's page). Notice after the agent changed the tool's saved data."
+  },
+  "modify.conversation.couldNotFinishDetail": {
+    "message": "Couldn’t finish: {detail}",
+    "description": "Modify mode (the agent conversation on a tool's page). Error. {detail} is the reason."
+  },
+  "modify.conversation.couldNotFinishRetry": {
+    "message": "Couldn’t finish. Try again.",
+    "description": "Modify mode (the agent conversation on a tool's page). Error without a reason."
+  },
+  "modify.conversation.createdTheArtifact": {
+    "message": "Created the artifact.",
+    "description": "Modify mode (the agent conversation on a tool's page). Notice after the agent created the tool."
+  },
+  "modify.conversation.creatingArtifact": {
+    "message": "Creating artifact",
+    "description": "Status line in the agent conversation while the agent uses a tool. "
+  },
+  "modify.conversation.deletingKey": {
+    "message": "Deleting “{key}”",
+    "description": "Status line in the agent conversation while the agent uses a tool. {key} is a saved data entry's name."
+  },
+  "modify.conversation.editingArtifact": {
+    "message": "Editing artifact",
+    "description": "Status line in the agent conversation while the agent uses a tool. "
+  },
+  "modify.conversation.editingCardWidget": {
+    "message": "Editing card widget",
+    "description": "Status line in the agent conversation while the agent uses a tool. The card widget is the live tile on the tool's gallery card."
+  },
+  "modify.conversation.erasingSavedData": {
+    "message": "Erasing saved data",
+    "description": "Status line in the agent conversation while the agent uses a tool. "
+  },
+  "modify.conversation.providerRetry": {
+    "message": "The AI provider didn’t respond. Retrying ({attempt}/{maxAttempts})…",
+    "description": "Modify mode (the agent conversation on a tool's page). Notice while retrying the AI provider. {attempt} and {maxAttempts} are numbers, e.g. 2/3."
+  },
+  "modify.conversation.readingArtifactSource": {
+    "message": "Reading artifact source",
+    "description": "Status line in the agent conversation while the agent uses a tool. "
+  },
+  "modify.conversation.readingCardWidget": {
+    "message": "Reading card widget",
+    "description": "Status line in the agent conversation while the agent uses a tool. "
+  },
+  "modify.conversation.readingSavedData": {
+    "message": "Reading saved data",
+    "description": "Status line in the agent conversation while the agent uses a tool. "
+  },
+  "modify.conversation.readingSelection": {
+    "message": "Reading selection",
+    "description": "Status line in the agent conversation while the agent uses a tool. The selection is the page elements the person picked."
+  },
+  "modify.conversation.savedAChangeToTheArtifact": {
+    "message": "Saved a change to the artifact.",
+    "description": "Modify mode (the agent conversation on a tool's page). Notice after the agent saved a change."
+  },
+  "modify.conversation.savedTheCardWidget": {
+    "message": "Saved the card widget.",
+    "description": "Modify mode (the agent conversation on a tool's page). Notice after the agent saved the widget."
+  },
+  "modify.conversation.savingCardWidget": {
+    "message": "Saving card widget",
+    "description": "Status line in the agent conversation while the agent uses a tool. "
+  },
+  "modify.conversation.savingData": {
+    "message": "Saving data",
+    "description": "Status line in the agent conversation while the agent uses a tool. "
+  },
+  "modify.conversation.savingKey": {
+    "message": "Saving “{key}”",
+    "description": "Status line in the agent conversation while the agent uses a tool. {key} is a saved data entry's name."
+  },
+  "modify.conversation.theAgentEncounteredAnErrorTry": {
+    "message": "The agent encountered an error. Try again.",
+    "description": "Modify mode (the agent conversation on a tool's page). Generic error."
+  },
+  "modify.conversation.working": {
+    "message": "Working",
+    "description": "Status line in the agent conversation while the agent uses a tool. Used for a tool with no specific label."
+  },
+  "modify.conversation.writingArtifact": {
+    "message": "Writing artifact",
+    "description": "Status line in the agent conversation while the agent uses a tool. "
+  },
+  "modify.history.couldNotLoadThatConversation": {
+    "message": "Could not load that conversation.",
+    "description": "Modify mode (the agent conversation on a tool's page). Error in the History list."
+  },
+  "modify.history.couldNotLoadYourEarlierConversations": {
+    "message": "Could not load your earlier conversations.",
+    "description": "Modify mode (the agent conversation on a tool's page). Error in the History list."
+  },
+  "modify.history.starting": {
+    "message": "Starting…",
+    "description": "Modify mode (the agent conversation on a tool's page). Status while a past conversation is continued."
+  },
+  "modify.history.thatConversationWasNotContinued": {
+    "message": "That conversation was not continued.",
+    "description": "Modify mode (the agent conversation on a tool's page). Status when continuing failed."
+  },
+  "modify.history.theRestoreMayNotHaveCompleted": {
+    "message": "The restore may not have completed. Check the artifact before trying again.",
+    "description": "Modify mode (the agent conversation on a tool's page). Warning when it is unknown whether a restore worked."
+  },
+  "modify.history.thisConversationCannotBeContinuedOn": {
+    "message": "This conversation cannot be continued on this page.",
+    "description": "Modify mode (the agent conversation on a tool's page). Status when a past conversation belongs to another page."
+  },
+  "modify.outcome.artifactChangedElsewhere": {
+    "message": "Artifact changed elsewhere",
+    "description": "Modify mode, the outcome notice after the agent's turn. Heading: the tool was changed by someone or something else."
+  },
+  "modify.outcome.changeSaved": {
+    "message": "Change saved",
+    "description": "Modify mode, the outcome notice after the agent's turn. Heading: the agent saved a change."
+  },
+  "modify.outcome.checkLatestFailed": {
+    "message": "Couldn’t check the artifact’s latest version. Try again.",
+    "description": "Modify mode, the outcome notice after the agent's turn. Error."
+  },
+  "modify.outcome.checkVersionFailed": {
+    "message": "Couldn’t check the artifact’s version. Try again.",
+    "description": "Modify mode, the outcome notice after the agent's turn. Error."
+  },
+  "modify.outcome.couldNotFinish": {
+    "message": "Couldn’t finish",
+    "description": "Modify mode, the outcome notice after the agent's turn. Heading: the turn failed."
+  },
+  "modify.outcome.exhibitNeedsYourAnswer": {
+    "message": "Exhibit needs your answer",
+    "description": "Modify mode, the outcome notice after the agent's turn. Heading: the agent asked a question. 'Exhibit' is the agent here."
+  },
+  "modify.outcome.finishTheCurrentRestoreOrRefresh": {
+    "message": "Finish the current restore or refresh first.",
+    "description": "Modify mode, the outcome notice after the agent's turn. Error when another action is running."
+  },
+  "modify.outcome.finishedWithoutASave": {
+    "message": "Finished without a save",
+    "description": "Modify mode, the outcome notice after the agent's turn. Heading: the agent finished without changing the tool."
+  },
+  "modify.outcome.loadUpdate": {
+    "message": "Load update",
+    "description": "Modify mode, the outcome notice after the agent's turn. Button that reloads the preview with the change."
+  },
+  "modify.outcome.markAgain": {
+    "message": "Mark it again: it no longer points at what is on screen. Your notes are kept.",
+    "description": "Modify mode, the outcome notice after the agent's turn. Warning that a drawn mark is out of date."
+  },
+  "modify.outcome.openUpdatedArtifact": {
+    "message": "Open updated artifact",
+    "description": "Modify mode, the outcome notice after the agent's turn. Button that opens the changed tool (when it must open in a new tab)."
+  },
+  "modify.outcome.remarkNumbered": {
+    "message": "Mark {numbers} again: it no longer points at what is on screen. Your notes are kept.",
+    "description": "Modify mode, the outcome notice after the agent's turn. Warning that drawn marks are out of date. {numbers} is a list of mark numbers, e.g. '1, 2 and 4'."
+  },
+  "modify.outcome.restoreConfirmation": {
+    "message": "Restore v{version}? This restores code and saved data and may discard data saved since that version.",
+    "description": "Modify mode, the outcome notice after the agent's turn. Confirmation before undoing. {version} is a number; 'v' abbreviates 'version'."
+  },
+  "modify.outcome.restoreFailed": {
+    "message": "Couldn’t restore that version. Try again.",
+    "description": "Modify mode, the outcome notice after the agent's turn. Error."
+  },
+  "modify.outcome.restoreUnconfirmed": {
+    "message": "Couldn’t reach the server. Check the artifact before trying again.",
+    "description": "Modify mode, the outcome notice after the agent's turn. Error when the server could not be reached."
+  },
+  "modify.outcome.restored": {
+    "message": "Restored v{version}",
+    "description": "Modify mode, the outcome notice after the agent's turn. Heading after undoing. {version} is a number."
+  },
+  "modify.outcome.someChangesWereSaved": {
+    "message": "Some changes were saved",
+    "description": "Modify mode, the outcome notice after the agent's turn. Heading: the turn failed after saving part of the change."
+  },
+  "modify.outcome.stopped": {
+    "message": "Stopped",
+    "description": "Modify mode, the outcome notice after the agent's turn. Heading: the person stopped the agent."
+  },
+  "modify.outcome.thePreviewChangedSinceYouMarked": {
+    "message": "The preview changed since you marked it. Load the update and mark again.",
+    "description": "Modify mode, the outcome notice after the agent's turn. Error when marks were drawn on an old preview."
+  },
+  "modify.outcome.thePreviewIsBehindTheArtifact": {
+    "message": "The preview is behind the artifact",
+    "description": "Modify mode, the outcome notice after the agent's turn. Heading: the preview shows an older version than the saved tool."
+  },
+  "modify.sendFailed": {
+    "message": "Could not send — try again.",
+    "description": "Modify mode (the agent conversation on a tool's page). Error when a message could not be sent."
+  },
+  "modify.sending": {
+    "message": "Sending…",
+    "description": "Modify mode (the agent conversation on a tool's page). Status while sending."
+  },
+  "modify.services.thisServerHasNoAgentSo": {
+    "message": "This server has no agent, so this conversation is read-only.",
+    "description": "Modify mode (the agent conversation on a tool's page). Shown when the agent is not installed."
+  },
+  "modify.session.anotherRequestReachedThisConversation": {
+    "message": "Another request reached this conversation.",
+    "description": "Modify mode, a notice or refusal in the conversation. Reason a waiting message was held."
+  },
+  "modify.session.anotherRequestReachedThisConversationThis": {
+    "message": "Another request reached this conversation. This change will not be sent automatically.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.answerOrSkipExhibitSQuestion": {
+    "message": "Answer or skip Exhibit’s question before continuing another conversation.",
+    "description": "Modify mode, a notice or refusal in the conversation. 'Exhibit' is the agent here."
+  },
+  "modify.session.changeAlreadyQueued": {
+    "message": "A change is already waiting to be sent.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.checkLatestFailed": {
+    "message": "Couldn’t check the artifact’s latest version. Try again.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.couldNotCheckTheArtifactS": {
+    "message": "Could not check the artifact’s current version. Try again.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.couldNotContinueThatConversation": {
+    "message": "Could not continue that conversation.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.couldNotOpenThatConversation": {
+    "message": "Could not open that conversation.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.couldNotReachTheAgentTo": {
+    "message": "Could not reach the agent to stop it. It may still be working.",
+    "description": "Modify mode, a notice or refusal in the conversation. After pressing Stop."
+  },
+  "modify.session.couldNotSendYourAnswerTry": {
+    "message": "Could not send your answer. Try again.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.couldNotStartAnAgentSession": {
+    "message": "Could not start an agent session.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.couldNotTellWhetherThatConversation": {
+    "message": "Could not tell whether that conversation started. Check before trying again.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.exhibitIsWaitingForYourAnswer": {
+    "message": "Exhibit is waiting for your answer. Reply to the question first, then send this change.",
+    "description": "Modify mode, a notice or refusal in the conversation. 'Exhibit' is the agent here."
+  },
+  "modify.session.finishOrClearTheDraftIn": {
+    "message": "Finish or clear the draft in the composer first.",
+    "description": "Modify mode, a notice or refusal in the conversation. The composer is the message box."
+  },
+  "modify.session.finishOrStopTheChangeIn": {
+    "message": "Finish or stop the change in flight before continuing another conversation.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.heldAfterDisconnect": {
+    "message": "Held: the connection to the agent dropped.",
+    "description": "Modify mode, a notice or refusal in the conversation. Reason a waiting message was held."
+  },
+  "modify.session.lostTheConnectionToTheAgent": {
+    "message": "Lost the connection to the agent. Reconnecting…",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.lostTheConnectionToThisConversation": {
+    "message": "Lost the connection to this conversation.",
+    "description": "Modify mode, a notice or refusal in the conversation. While watching a conversation running elsewhere."
+  },
+  "modify.session.markDetached": {
+    "message": "Mark {mark} points at something that is no longer there. Mark it again.",
+    "description": "Modify mode, a notice or refusal in the conversation. {mark} is a mark's number."
+  },
+  "modify.session.markNote": {
+    "message": "Mark {mark}: {note}",
+    "description": "Line added to the message sent to the agent for each drawn mark with a note. {mark} is the mark's number; {note} is what the person wrote."
+  },
+  "modify.session.oneChangeIsAlreadyWaitingRemove": {
+    "message": "One change is already waiting. Remove it before queueing another.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.reconnectedToYourConversation": {
+    "message": "Reconnected to your conversation.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.removeOrRestoreTheWaitingChange": {
+    "message": "Remove or restore the waiting change before continuing another conversation.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.respondToExhibitSRequestIn": {
+    "message": "Respond to Exhibit’s request in the conversation first.",
+    "description": "Modify mode, a notice or refusal in the conversation. 'Exhibit' is the agent here."
+  },
+  "modify.session.restoreFailed": {
+    "message": "Could not restore v{version}. Check the artifact and try again.",
+    "description": "Modify mode, a notice or refusal in the conversation. {version} is a number; 'v' abbreviates 'version'."
+  },
+  "modify.session.historyReadOnly": {
+    "message": "Return to the current conversation before sending a change.",
+    "description": "Modify mode, a notice or refusal in the conversation. When trying to send while reading History."
+  },
+  "modify.session.sendsWhenThisChangeSettles": {
+    "message": "Sends when this change settles.",
+    "description": "Modify mode, a notice or refusal in the conversation. Status of a waiting message."
+  },
+  "modify.session.someEarlierLiveUpdatesAreNo": {
+    "message": "Some earlier live updates are no longer available.",
+    "description": "Modify mode, a notice or refusal in the conversation. After reconnecting, some updates were missed."
+  },
+  "modify.session.stopping": {
+    "message": "Stopping…",
+    "description": "Modify mode, a notice or refusal in the conversation. Status after pressing Stop."
+  },
+  "modify.session.switchInProgress": {
+    "message": "A conversation switch is already in progress.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.thatConversationCouldNotBeFound": {
+    "message": "That conversation could not be found.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.thatConversationIsStillRunningIn": {
+    "message": "That conversation is still running in another tab. Stop it there, or continue its current version.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.theAgentCouldNotAcceptThis": {
+    "message": "The agent could not accept this change.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.theArtifactChangedSinceYouChose": {
+    "message": "The artifact changed since you chose that version. Choose again.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.theArtifactChangedSinceYouMarked": {
+    "message": "The artifact changed since you marked it. Load the update and mark again, or send the note without marks.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.theConversationChangedTryAgain": {
+    "message": "The conversation changed. Try again.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.theConversationSwitchWasCancelled": {
+    "message": "The conversation switch was cancelled.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.thePreviousChangeCouldNotBe": {
+    "message": "The previous change could not be confirmed.",
+    "description": "Modify mode, a notice or refusal in the conversation. Reason a waiting message was held."
+  },
+  "modify.session.thePreviousChangeDidNotFinish": {
+    "message": "The previous change did not finish cleanly.",
+    "description": "Modify mode, a notice or refusal in the conversation. Reason a waiting message was held."
+  },
+  "modify.session.thePreviousChangeWasNotAccepted": {
+    "message": "The previous change was not accepted.",
+    "description": "Modify mode, a notice or refusal in the conversation. Reason a waiting message was held."
+  },
+  "modify.session.theQuestionIsStillLoadingTry": {
+    "message": "The question is still loading. Try again in a moment.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.theRequestMayNotHaveReached": {
+    "message": "The request may not have reached the agent. Check the conversation before sending it again.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.theRestoreMayNotHaveFinished": {
+    "message": "The restore may not have finished. Check the artifact’s version before trying again.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.theVersionWasRestoredButThe": {
+    "message": "The version was restored, but the conversation is no longer available to continue.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.thisAgentSessionEndedYourNext": {
+    "message": "This agent session ended. Your next message starts a new one.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.thisConversationEndedWhatWasKept": {
+    "message": "This conversation ended. What was kept of it is still here.",
+    "description": "Modify mode, a notice or refusal in the conversation. While watching a conversation running elsewhere."
+  },
+  "modify.session.thisConversationIsBeingRunSomewhere": {
+    "message": "This conversation is being run somewhere else. Watch it, or continue it once it settles.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.thisIsANewConversationThe": {
+    "message": "This is a new conversation. The earlier messages are in your previous conversation.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.thisPageIsAlreadyInA": {
+    "message": "This page is already in a conversation. Finish it before attaching to another.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.thisPageIsClosing": {
+    "message": "This page is closing.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.session.typeWhatShouldChange": {
+    "message": "Type what should change.",
+    "description": "Modify mode, a notice or refusal in the conversation. When sending an empty message."
+  },
+  "modify.session.typeYourAnswerToTheAgent": {
+    "message": "Type your answer to the agent’s question.",
+    "description": "Modify mode, a notice or refusal in the conversation. When sending an empty answer."
+  },
+  "modify.session.waitingForYouToConfirmSending": {
+    "message": "Waiting for you to confirm sending this change.",
+    "description": "Modify mode, a notice or refusal in the conversation. Status of a held message."
+  },
+  "modify.session.watchingAConversationAnotherTabIs": {
+    "message": "Watching a conversation another tab is running. You can answer Exhibit’s questions here.",
+    "description": "Modify mode, a notice or refusal in the conversation. 'Exhibit' is the agent here."
+  },
+  "modify.session.youStoppedThisChange": {
+    "message": "You stopped this change.",
+    "description": "Modify mode, a notice or refusal in the conversation. "
+  },
+  "modify.shell.answerNeeded": {
+    "message": "Answer needed",
+    "description": "Modify mode (the agent conversation on a tool's page). Short status label when the agent asked a question."
+  },
+  "modify.shell.describeTheChange": {
+    "message": "Describe the change…",
+    "description": "Modify mode (the agent conversation on a tool's page). Hint in the empty message box before the conversation starts."
+  },
+  "modify.shell.draftCarry": {
+    "one": "{count} mark on the artifact goes with this change.",
+    "other": "{count} marks on the artifact go with this change.",
+    "description": "Modify mode (the agent conversation on a tool's page). Note above the message box. {count} is the number of drawn marks sent with the message."
+  },
+  "modify.shell.oneChangeIsAlreadyWaitingThis": {
+    "message": "One change is already waiting. This one can go once it has.",
+    "description": "Modify mode (the agent conversation on a tool's page). Note when a message is already waiting."
+  },
+  "modify.shell.reply": {
+    "message": "Reply…",
+    "description": "Modify mode (the agent conversation on a tool's page). Hint in the empty message box after the conversation started."
+  },
+  "modify.shell.replyToExhibit": {
+    "message": "Reply to Exhibit",
+    "description": "Modify mode (the agent conversation on a tool's page). Label of the message box. 'Exhibit' is the agent here."
+  },
+  "modify.shell.stillSendingTheLastChangeTry": {
+    "message": "Still sending the last change. Try again in a moment.",
+    "description": "Modify mode (the agent conversation on a tool's page). "
+  },
+  "modify.shell.typeYourAnswer": {
+    "message": "Type your answer…",
+    "description": "Modify mode (the agent conversation on a tool's page). Hint in the empty message box when the agent asked a question."
+  },
+  "modify.shell.yourAnswerToExhibit": {
+    "message": "Your answer to Exhibit",
+    "description": "Modify mode (the agent conversation on a tool's page). Label of the message box when the agent asked a question."
+  },
+  "modify.voice.microphoneBlockedTypeInstead": {
+    "message": "Microphone blocked — type instead.",
+    "description": "Modify mode, voice input notice. "
+  },
+  "modify.voice.noMicrophoneWasFoundTypeInstead": {
+    "message": "No microphone was found — type instead.",
+    "description": "Modify mode, voice input notice. "
+  },
+  "modify.voice.scratchedOnlyWhatYouTypedIs": {
+    "message": "Scratched. Only what you typed is left.",
+    "description": "Modify mode, voice input notice. After discarding the spoken text."
+  },
+  "modify.voice.speechRecognitionIsNotAllowedHere": {
+    "message": "Speech recognition is not allowed here — type instead.",
+    "description": "Modify mode, voice input notice. "
+  },
+  "modify.voice.speechRecognitionNeedsAConnectionType": {
+    "message": "Speech recognition needs a connection — type instead.",
+    "description": "Modify mode, voice input notice. "
+  },
+  "modify.voice.thisBrowserCannotTranscribeSpeechType": {
+    "message": "This browser cannot transcribe speech — type instead.",
+    "description": "Modify mode, voice input notice. "
+  },
+  "modify.voice.voiceDidNotStartTypeInstead": {
+    "message": "Voice did not start — type instead.",
+    "description": "Modify mode, voice input notice. "
+  },
+  "modify.voice.voiceNeedsHttpsOpenTheHttps": {
+    "message": "Voice needs HTTPS — open the https:// address, or type instead.",
+    "description": "Modify mode, voice input notice. Keep 'https://' as is."
+  },
+  "modify.voice.voiceStoppedTypeInstead": {
+    "message": "Voice stopped — type instead.",
+    "description": "Modify mode, voice input notice. "
+  },
+  "modify.working": {
+    "message": "Working…",
+    "description": "Modify mode (the agent conversation on a tool's page). Status while the agent works."
+  },
+  "gallery.readOnly": {
+    "message": "This Gallery is read-only — sign in to make changes.",
+    "description": "Error when a visitor without an account tries to change something. 'Gallery' is the library."
+  },
+  "gallery.state.readOnly": {
+    "message": "This artifact cannot save data for you.",
+    "description": "Error a tool's code receives when it cannot save data for this viewer."
+  },
+  "messageActions.copy.failed": {
+    "message": "Could not copy. Select the text and copy manually.",
+    "description": "Status after copying a message failed."
+  },
+  "messageActions.copy.done": {
+    "message": "Copied",
+    "description": "Status after copying a message."
+  },
+  "versions.restore.confirm": {
+    "message": "Restore v{seq}?\n\nThis sets the artifact's code and its saved data back to how they were when v{seq} was replaced. What you have now is kept as its own version, so you can come back to it.\n\nUnsaved changes in the editors on this page will be lost.",
+    "description": "Browser confirmation before restoring a version on the edit page. {seq} is a version number; 'v' abbreviates 'version'. Keep the blank line."
+  },
+  "versions.restoring": {
+    "message": "Restoring…",
+    "description": "Status while a version is restored."
+  },
+  "versions.restore.failed": {
+    "message": "Could not restore: {error}",
+    "description": "Error. {error} is the server's error message."
+  },
+  "versions.httpStatus": {
+    "message": "HTTP {status}",
+    "description": "Fallback error text. {status} is an HTTP status code, e.g. 500."
+  },
+  "editor.search.next": {
+    "message": "Next",
+    "description": "Code editor search panel (CodeMirror). Button: next match."
+  },
+  "editor.search.previous": {
+    "message": "Previous",
+    "description": "Code editor search panel (CodeMirror). Button: previous match."
+  },
+  "editor.search.all": {
+    "message": "All",
+    "description": "Code editor search panel (CodeMirror). Button: select all matches."
+  },
+  "editor.search.replace": {
+    "message": "Replace",
+    "description": "Code editor search panel (CodeMirror). Button and field label."
+  },
+  "editor.search.replaceAll": {
+    "message": "Replace all",
+    "description": "Code editor search panel (CodeMirror). Button."
+  },
+  "editor.search.matchCase": {
+    "message": "Match case",
+    "description": "Code editor search panel (CodeMirror). Checkbox."
+  },
+  "editor.search.regexp": {
+    "message": "Regex",
+    "description": "Code editor search panel (CodeMirror). Checkbox: search with a regular expression."
+  },
+  "editor.search.byWord": {
+    "message": "Whole word",
+    "description": "Code editor search panel (CodeMirror). Checkbox: match whole words only."
+  },
+  "editor.search.close": {
+    "message": "Close",
+    "description": "Code editor search panel (CodeMirror). Button."
+  },
+  "editor.search.go": {
+    "message": "Go",
+    "description": "Code editor search panel (CodeMirror). Button in the go-to-line field."
+  },
+  "editor.htmlSource": {
+    "message": "HTML source",
+    "description": "Accessible label of the HTML code editor when it has no visible label."
+  },
+  "common.httpStatus": {
+    "message": "HTTP {status}",
+    "description": "Fallback error text. {status} is an HTTP status code, e.g. 500."
+  },
+  "accountDeletion.deleting": {
+    "message": "Deleting your account…",
+    "description": "Status on Settings while the account is deleted."
+  },
+  "accountDeletion.requestFailed": {
+    "message": "Request failed ({status})",
+    "description": "Error on Settings. {status} is an HTTP status code."
+  },
+  "accountDeletion.networkError": {
+    "message": "Network error. The outcome is unknown — reload the page to check whether the account was deleted. Do not retry.",
+    "description": "Error on Settings when the server could not be reached during account deletion."
+  },
+  "agentQuestions.progress": {
+    "message": "{answered} of {total} answered",
+    "description": "Progress through the agent's questions. {answered} and {total} are numbers."
+  },
+  "agentQuestions.unanswered": {
+    "message": "Answer each question before sending, or skip this set.",
+    "description": "Error when sending answers with some questions unanswered."
+  },
+  "assetsExport.exporting": {
+    "message": "Exporting…",
+    "description": "Status on the edit page while stored files are exported."
+  },
+  "assetsExport.failed": {
+    "message": "Could not export assets: {error}",
+    "description": "Error on the edit page. {error} is the reason."
+  },
+  "colorPicker.custom": {
+    "message": "Custom",
+    "description": "Name shown for a colour that is not a preset."
+  },
+  "colorPicker.invalid": {
+    "message": "Enter a six-digit color, like #377a64.",
+    "description": "Error under the custom colour field. Keep the example colour code."
+  },
+  "copyField.copied": {
+    "message": "Copied.",
+    "description": "Screen reader announcement after copying a field's value."
+  },
+  "copyField.failed": {
+    "message": "Could not copy. Select and copy.",
+    "description": "Screen reader announcement when copying failed."
+  },
+  "editorSession.unsavedAttention": {
+    "message": "Some changes need your attention. Review the messages in the editor before leaving.",
+    "description": "Shown when leaving the editor and some sections could not save."
+  },
+  "editorSession.saveFailed": {
+    "message": "Could not save: {error}",
+    "description": "Shown when leaving the editor and saving failed. {error} is the reason."
+  },
+  "sessionPreparation.timeout": {
+    "message": "Agent session startup timed out. Send again to retry.",
+    "description": "Error in Modify when the agent took too long to start."
+  },
+  "stateExport.exporting": {
+    "message": "Exporting…",
+    "description": "Status on the edit page while saved data is exported."
+  },
+  "stateExport.failed": {
+    "message": "Could not export saved data: {error}",
+    "description": "Error on the edit page. {error} is the reason."
+  },
+  "agentGrants.saving": {
+    "message": "Saving changes…",
+    "description": "Status on Settings → Connected agents."
+  },
+  "agentGrants.issued": {
+    "message": "Token issued. Copy it before leaving this page.",
+    "description": "Status on Settings → Connected agents after creating a token."
+  },
+  "agentGrants.issueFailed": {
+    "message": "Could not issue a token. Try again.",
+    "description": "Error on Settings → Connected agents."
+  },
+  "agentGrants.revoked": {
+    "message": "Token revoked.",
+    "description": "Status on Settings → Connected agents after disconnecting an agent."
+  },
+  "agentGrants.revokeFailed": {
+    "message": "Could not revoke the token. Try again.",
+    "description": "On Settings → Connected agents. Error."
+  },
+  "agentGrants.refreshFailed": {
+    "message": "The list could not refresh. Reload the page to see your connections.",
+    "description": "On Settings → Connected agents. Error."
+  },
+  "agentInteractions.conversationEnded": {
+    "message": "This conversation has ended.",
+    "description": "Agent conversation, a card where the agent asks the person something. Status when the conversation ended before an answer."
+  },
+  "agentInteractions.sending": {
+    "message": "Sending…",
+    "description": "Agent conversation, a card where the agent asks the person something. Status while sending."
+  },
+  "agentInteractions.sendFailed": {
+    "message": "Could not send. Please try again.",
+    "description": "Agent conversation, a card where the agent asks the person something. Error."
+  },
+  "agentInteractions.noLongerWaiting": {
+    "message": "This request is no longer waiting for a response.",
+    "description": "Agent conversation, a card where the agent asks the person something. Status when the request closed."
+  },
+  "agentInteractions.decisionSaved": {
+    "message": "Your decision was saved. Sending it to the agent needs another try.",
+    "description": "Agent conversation, a card where the agent asks the person something. Status when the answer was saved but not delivered."
+  },
+  "agentInteractions.responseSent": {
+    "message": "Response sent.",
+    "description": "Agent conversation, a card where the agent asks the person something. Status after sending."
+  },
+  "agentSettings.unreachable": {
+    "message": "Could not reach the server. Try again.",
+    "description": "On Settings, the agent section. Network error."
+  },
+  "agentSettings.loadFailed": {
+    "message": "Could not load your agent settings.",
+    "description": "On Settings, the agent section. Error."
+  },
+  "agentSettings.savedFor": {
+    "message": "Saved for {provider}: {model}, key {keyHint}.",
+    "description": "On Settings, the agent section. Status after saving. {provider} is the AI provider; {model} is the model's name; {keyHint} is the last characters of the key."
+  },
+  "agentSettings.savedForDefaultModel": {
+    "message": "Saved for {provider}: the provider default model, key {keyHint}.",
+    "description": "On Settings, the agent section. Status after saving, when no model was chosen. {provider} is the AI provider; {keyHint} is the last characters of the key."
+  },
+  "agentSettings.savedForKeySaved": {
+    "message": "Saved for {provider}: {model}, key saved.",
+    "description": "On Settings, the agent section. Status after saving, when the key's ending is not known. {provider} is the AI provider; {model} is the model's name."
+  },
+  "agentSettings.savedForDefaultModelKeySaved": {
+    "message": "Saved for {provider}: the provider default model, key saved.",
+    "description": "On Settings, the agent section. Status after saving, when no model was chosen and the key's ending is not known. {provider} is the AI provider."
+  },
+  "agentSettings.noKey": {
+    "message": "No API key saved yet. The agent stays off until you add one.",
+    "description": "On Settings, the agent section. Status when no key is saved."
+  },
+  "agentSettings.enterKey": {
+    "message": "Enter the API key for {provider}.",
+    "description": "On Settings, the agent section. Error when saving without a key. {provider} is the AI provider's name."
+  },
+  "agentSettings.saveFailed": {
+    "message": "Could not save your agent settings.",
+    "description": "On Settings, the agent section. Error."
+  },
+  "agentSettings.saved": {
+    "message": "Agent settings saved. New conversations use them.",
+    "description": "On Settings, the agent section. Status after saving."
+  },
+  "agentSettings.removeConfirm": {
+    "message": "Remove the stored API key? The agent stops until you add one.",
+    "description": "On Settings, the agent section. Browser confirmation before deleting the key."
+  },
+  "agentSettings.removeFailed": {
+    "message": "Could not remove the key. Try again.",
+    "description": "On Settings, the agent section. Error."
+  },
+  "agentSettings.removed": {
+    "message": "API key removed. The agent is off until you add one.",
+    "description": "On Settings, the agent section. Status after deleting the key."
+  },
+  "aiSettings.stopFailed": {
+    "message": "✗ Could not stop that tool using AI. Try again.",
+    "description": "On Settings, AI section: error after pressing Stop. The ✗ is decorative."
+  },
+  "aiSettings.stopped": {
+    "message": "Stopped. The tool will ask again if it needs AI.",
+    "description": "On Settings, AI section: status after pressing Stop for a tool."
+  },
+  "artifactExport.sharingUnavailable": {
+    "message": "File sharing is unavailable.",
+    "description": "Saving or sharing a tool's HTML file from its menu (phones). Error."
+  },
+  "artifactExport.preparing": {
+    "message": "Preparing HTML…",
+    "description": "Saving or sharing a tool's HTML file from its menu (phones). Status."
+  },
+  "artifactExport.cannotShare": {
+    "message": "This device can’t share the HTML file.",
+    "description": "Saving or sharing a tool's HTML file from its menu (phones). Error."
+  },
+  "artifactExport.saveHint": {
+    "message": "Choose Save to Files in the share sheet to keep a copy.",
+    "description": "Saving or sharing a tool's HTML file from its menu (phones). Hint. 'Save to Files' is the iOS share sheet's option; use the name iOS shows in the language."
+  },
+  "artifactExport.prepareFailed": {
+    "message": "Couldn’t prepare the HTML file.",
+    "description": "Saving or sharing a tool's HTML file from its menu (phones). Error."
+  },
+  "artifactExport.shareSheetFailed": {
+    "message": "Couldn’t open the share sheet.",
+    "description": "Saving or sharing a tool's HTML file from its menu (phones). Error."
+  },
+  "clerk.unavailable": {
+    "message": "Account service unavailable. Please reload to try again.",
+    "description": "Hosted account panel (Clerk is the sign-in service). Error when its script failed to load."
+  },
+  "clerk.noResponse": {
+    "message": "The account service did not respond. Reload this page to retry. If this continues, check whether your browser or network is blocking Clerk.",
+    "description": "Hosted account panel (Clerk is the sign-in service). Error when it took too long to load."
+  },
+  "clerk.notConfigured": {
+    "message": "Account service is not configured.",
+    "description": "Hosted account panel (Clerk is the sign-in service). Error when sign-in is misconfigured."
+  },
+  "clerk.loadingAccount": {
+    "message": "Loading your account…",
+    "description": "Hosted account panel (Clerk is the sign-in service). Status while loading."
+  },
+  "clerk.sessionUnavailable": {
+    "message": "Your account session is unavailable. Reload this page to sign in again.",
+    "description": "Hosted account panel (Clerk is the sign-in service). Error when the person is no longer signed in."
+  },
+  "clerk.accountReady": {
+    "message": "Account menu ready.",
+    "description": "Hosted account panel (Clerk is the sign-in service). Screen reader status when the account menu is ready."
+  },
+  "clerk.noAccess": {
+    "message": "Your account cannot access Exhibit. Contact the administrator.",
+    "description": "Hosted account panel (Clerk is the sign-in service). Error when the account is not allowed to use this instance."
+  },
+  "clerk.menuTimeout": {
+    "message": "Your account menu did not finish loading. Reload this page to try again.",
+    "description": "Hosted account panel (Clerk is the sign-in service). Error when the account menu took too long."
+  },
+  "clerk.loadingProfile": {
+    "message": "Loading your profile…",
+    "description": "Hosted account panel (Clerk is the sign-in service). Status while the profile panel loads."
+  },
+  "clerk.menuSettings": {
+    "message": "Settings",
+    "description": "Hosted account panel (Clerk is the sign-in service). Item in the account menu that opens Exhibit's Settings page."
+  },
+  "directOpen.popupBlocked": {
+    "message": "Your browser blocked the new tab. Allow popups for Exhibit and try again.",
+    "description": "Error when opening a tool in a new tab was blocked by the browser."
+  },
+  "directOpen.openFailed": {
+    "message": "Unable to open the artifact. Try again.",
+    "description": "Error when opening a tool in a new tab failed."
+  },
+  "duplicate.copyTitle": {
+    "message": "{title} (copy)",
+    "description": "In the duplicate dialog. Default title of the copy. {title} is the original tool's title."
+  },
+  "duplicate.submit": {
+    "message": "Duplicate artifact",
+    "description": "In the duplicate dialog. Submit button."
+  },
+  "duplicate.titleRequired": {
+    "message": "Enter a title for the copy.",
+    "description": "In the duplicate dialog. Error when the title is empty."
+  },
+  "duplicate.duplicating": {
+    "message": "Duplicating artifact…",
+    "description": "In the duplicate dialog. Status while copying."
+  },
+  "duplicate.failed": {
+    "message": "Could not duplicate this artifact. Try again.",
+    "description": "In the duplicate dialog. Error."
+  },
+  "duplicate.uncertain": {
+    "message": "Could not confirm duplication. Try again to check the saved result.",
+    "description": "In the duplicate dialog. Error when it is unknown whether the copy was made."
+  },
+  "duplicate.retry": {
+    "message": "Try again",
+    "description": "In the duplicate dialog. Submit button after an error."
+  },
+  "assets.deleteConfirm": {
+    "message": "Delete {sourceUrl}?\n\nThis cannot be undone. If the artifact still loads that file, it will stop working.",
+    "description": "Browser confirmation before deleting a stored file on the edit page. {sourceUrl} is the file's original address. Keep the blank line."
+  },
+  "assets.deleting": {
+    "message": "Deleting…",
+    "description": "Status on the edit page while a stored file is deleted."
+  },
+  "assets.deleted": {
+    "message": "Deleted.",
+    "description": "Status on the edit page after deleting a stored file."
+  },
+  "assets.deleteFailed": {
+    "message": "Could not delete: {error}",
+    "description": "Error on the edit page. {error} is the reason."
+  },
+  "networkPrompt.blockedBy": {
+    "message": "Blocked by {directive}",
+    "description": "In the site permission dialog, the technical rule that blocked the request. {directive} is a Content Security Policy directive, e.g. connect-src; keep it as is."
+  },
+  "networkPrompt.saveFailed": {
+    "message": "✗ Failed to save the decision for {origin}",
+    "description": "Error in the site permission dialog. {origin} is a web address. The ✗ is decorative."
+  },
+  "networkPrompt.applying": {
+    "message": "Applying…",
+    "description": "Status in the site permission dialog while the decision is saved."
+  },
+  "share.saving": {
+    "message": "Saving changes…",
+    "description": "In the share panel. Status."
+  },
+  "share.saved": {
+    "message": "✓ Changes saved",
+    "description": "In the share panel. Status after a change. The ✓ is decorative."
+  },
+  "share.grantUnknown": {
+    "message": "{name}: no account with that name or address",
+    "description": "In the share panel. Per-name result after sharing. {name} is what the person typed."
+  },
+  "share.grantAmbiguous": {
+    "message": "{name}: that address matches more than one account",
+    "description": "In the share panel. Per-name result after sharing. {name} is what the person typed."
+  },
+  "share.grantFailed": {
+    "message": "{name}: could not grant access",
+    "description": "In the share panel. Per-name result after sharing. {name} is what the person typed."
+  },
+  "share.grantErrors": {
+    "message": "Check these names: {errors}.",
+    "description": "In the share panel. Summary of names that failed. {errors} is a list of the per-name results."
+  },
+  "share.grantFailedRetry": {
+    "message": "Could not grant access. Your names are still in the field; try again.",
+    "description": "In the share panel. Error when sharing failed entirely."
+  },
+  "share.attributionFailed": {
+    "message": "Could not change attribution. Your previous setting is restored; try again.",
+    "description": "In the share panel. Error."
+  },
+  "share.linkFailed": {
+    "message": "Could not change link access. Your previous setting is restored; try again.",
+    "description": "In the share panel. Error."
+  },
+  "share.modeFailed": {
+    "message": "Could not change the data mode. Your previous setting is restored; try again.",
+    "description": "In the share panel. Error. 'Data mode' is the choice between Shared data and Separate data."
+  },
+  "share.revokeFailed": {
+    "message": "Could not revoke access. This person still appears in the list; try again.",
+    "description": "In the share panel. Error."
+  },
+  "share.replaceFailed": {
+    "message": "Could not replace the link. Try again.",
+    "description": "In the share panel. Error."
+  },
+  "share.refreshFailed": {
+    "message": "The sharing panel could not refresh. Close and reopen it to retry.",
+    "description": "In the share panel. Error."
+  },
+  "tags.statusHint": {
+    "message": "Adding or removing a tag saves immediately.",
+    "description": "In the tag dialog, status text. Default hint."
+  },
+  "tags.refreshed": {
+    "message": "Tags refreshed.",
+    "description": "In the tag dialog, status text. "
+  },
+  "tags.nameRequired": {
+    "message": "Name is required.",
+    "description": "In the tag dialog, status text. Error when the name is empty."
+  },
+  "tags.removing": {
+    "message": "Removing tag…",
+    "description": "In the tag dialog, status text. "
+  },
+  "tags.removeFailed": {
+    "message": "Could not remove the tag. Try again.",
+    "description": "In the tag dialog, status text. Error."
+  },
+  "tags.removed": {
+    "message": "Tag removed from this artifact.",
+    "description": "In the tag dialog, status text. "
+  },
+  "tags.chooseExisting": {
+    "message": "Choose an existing tag to add.",
+    "description": "In the tag dialog, status text. Error when Add is pressed with no tag chosen."
+  },
+  "tags.adding": {
+    "message": "Adding tag…",
+    "description": "In the tag dialog, status text. "
+  },
+  "tags.addFailed": {
+    "message": "Could not add the tag. Try again.",
+    "description": "In the tag dialog, status text. Error."
+  },
+  "tags.added": {
+    "message": "Tag added.",
+    "description": "In the tag dialog, status text. "
+  },
+  "tags.creating": {
+    "message": "Creating tag…",
+    "description": "In the tag dialog, status text. "
+  },
+  "tags.creatingLabel": {
+    "message": "Creating…",
+    "description": "In the tag dialog, status text. Button label while creating."
+  },
+  "tags.exists": {
+    "message": "A tag with this name already exists.",
+    "description": "In the tag dialog, status text. Error."
+  },
+  "tags.createFailed": {
+    "message": "Could not create the tag. Try again.",
+    "description": "In the tag dialog, status text. Error."
+  },
+  "tags.createdNotAdded": {
+    "message": "Tag created, but not added. {error}",
+    "description": "In the tag dialog, status text. {error} is the reason, a whole sentence."
+  },
+  "tags.chooseToRetry": {
+    "message": "Choose it above to try again.",
+    "description": "In the tag dialog, status text. Used as {error} in 'Tag created, but not added.' when there is no other reason."
+  },
+  "tags.createdChoose": {
+    "message": "Tag created. Choose it above to add it.",
+    "description": "In the tag dialog, status text. "
+  },
+  "tags.createdAdded": {
+    "message": "Tag created and added.",
+    "description": "In the tag dialog, status text. "
+  },
+  "tags.createAndAdd": {
+    "message": "Create and add tag",
+    "description": "In the tag dialog, status text. Button label."
+  },
+  "tags.deleteTitle": {
+    "message": "Delete tag?",
+    "description": "In the tag dialog, status text. Dialog heading while confirming deletion."
+  },
+  "tags.editTitle": {
+    "message": "Edit tag",
+    "description": "In the tag dialog, status text. Dialog heading."
+  },
+  "tags.deletingLabel": {
+    "message": "Deleting…",
+    "description": "In the tag dialog, status text. Button label while deleting."
+  },
+  "tags.savingLabel": {
+    "message": "Saving…",
+    "description": "In the tag dialog, status text. Button label while saving."
+  },
+  "tags.deleting": {
+    "message": "Deleting tag…",
+    "description": "In the tag dialog, status text. "
+  },
+  "tags.saving": {
+    "message": "Saving tag…",
+    "description": "In the tag dialog, status text. "
+  },
+  "tags.deleteFailed": {
+    "message": "Could not delete the tag. Try again.",
+    "description": "In the tag dialog, status text. Error."
+  },
+  "tags.saveFailed": {
+    "message": "Could not save the tag. Try again.",
+    "description": "In the tag dialog, status text. Error."
+  },
+  "tags.deleted": {
+    "message": "Tag deleted from your Gallery.",
+    "description": "In the tag dialog, status text. 'Gallery' is the person's library."
+  },
+  "tags.saved": {
+    "message": "Tag saved across your Gallery.",
+    "description": "In the tag dialog, status text. 'Gallery' is the person's library."
+  },
+  "tags.deleteButton": {
+    "message": "Delete tag",
+    "description": "In the tag dialog, status text. Button label."
+  },
+  "tags.saveButton": {
+    "message": "Save tag",
+    "description": "In the tag dialog, status text. Button label."
+  },
+  "connections.continueGitHub": {
+    "message": "Continue to GitHub",
+    "description": "On the Connections page. Submit button for a GitHub connection."
+  },
+  "connections.continueProvider": {
+    "message": "Continue to provider",
+    "description": "On the Connections page. Submit button for a managed connection."
+  },
+  "connections.saveButton": {
+    "message": "Save connection",
+    "description": "On the Connections page. Submit button for a custom connection."
+  },
+  "connections.saveFailed": {
+    "message": "The change could not be saved.",
+    "description": "On the Connections page. Error."
+  },
+  "connections.popupConnect": {
+    "message": "Allow popups to connect this provider, then try again.",
+    "description": "On the Connections page. Error when the provider's window was blocked."
+  },
+  "connections.credentialFallback": {
+    "message": "credential",
+    "description": "On the Connections page. Inserted as {credential} in the credential warning when the kind of credential is not known. Lowercase."
+  },
+  "connections.warning": {
+    "message": "{credential} detected. It normally goes to {expected}. Saving it here sends it to {destination} instead.",
+    "description": "On the Connections page. Warning before sending a credential somewhere unusual. {credential} names it, e.g. 'Anthropic API key'; {expected} and {destination} are web addresses."
+  },
+  "connections.sendAnyway": {
+    "message": "Send to {destination} anyway",
+    "description": "On the Connections page. Button that sends the credential despite the warning. {destination} is a web address."
+  },
+  "connections.popupReconnect": {
+    "message": "Allow popups to reconnect this account, then try again.",
+    "description": "On the Connections page. Error when the provider's window was blocked."
+  },
+  "connections.disconnectConfirm": {
+    "message": "Disconnect {name}? Artifacts using this account will lose access. Saved results will remain.",
+    "description": "On the Connections page. Browser confirmation. {name} is the account's name."
+  },
+  "connections.disconnected": {
+    "message": "Account disconnected. Saved results remain.",
+    "description": "On the Connections page. Status."
+  },
+  "connections.chooseCurrent": {
+    "message": "Choose a current connection.",
+    "description": "On the Connections page. Error when no account is chosen."
+  },
+  "connections.allowFailed": {
+    "message": "Could not allow the account’s service.",
+    "description": "On the Connections page. Error."
+  },
+  "connections.accessGranted": {
+    "message": "Connection access granted.",
+    "description": "On the Connections page. Status."
+  },
+  "connections.accessRemoved": {
+    "message": "Connection access removed.",
+    "description": "On the Connections page. Status."
+  },
+  "connections.clearDataConfirm": {
+    "message": "Permanently clear saved data for this artifact? If you own it, this also clears data in saved versions; otherwise, it clears your saved data. This cannot be undone. Account and network permissions stay unchanged. Open pages may still hold copies.",
+    "description": "On the Connections page. Browser confirmation before erasing saved data."
+  },
+  "connections.dataCleared": {
+    "message": "Saved data cleared.",
+    "description": "On the Connections page. Status."
+  },
+  "connections.relaySaved": {
+    "message": "Relay permissions saved.",
+    "description": "On the Connections page. Status after saving the relay setting."
+  },
+  "connections.refreshScheduled": {
+    "message": "Refresh scheduled. The artifact can be closed.",
+    "description": "On the Connections page. Status."
+  },
+  "connections.refreshRemoved": {
+    "message": "Scheduled refresh removed.",
+    "description": "On the Connections page. Status."
+  },
+  "connections.requestDismissed": {
+    "message": "Request dismissed.",
+    "description": "On the Connections page. Status."
+  },
+  "connections.consentPending": {
+    "message": "Complete consent in the provider window. This page will update when your account is connected.",
+    "description": "On the Connections page. Status while the provider's window is open."
+  },
+  "connections.popupClosed": {
+    "message": "The provider window was closed before connecting. Try again when ready.",
+    "description": "On the Connections page. Error."
+  },
+  "connections.sessionExpired": {
+    "message": "The connection session expired. Start again to reconnect.",
+    "description": "On the Connections page. Error."
+  },
+  "detail.capability.cameraDetail": {
+    "message": "The preview can’t use your camera. Open this artifact in a new tab, where your browser can ask for permission.",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. "
+  },
+  "detail.capability.microphoneDetail": {
+    "message": "The preview can’t use your microphone. Open this artifact in a new tab, where your browser can ask for permission.",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. "
+  },
+  "detail.capability.cameraMicrophoneDetail": {
+    "message": "The preview can’t use your camera or microphone. Open this artifact in a new tab, where your browser can ask for permission.",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. "
+  },
+  "detail.capability.geolocationDetail": {
+    "message": "The preview does not share your location. Open this artifact in a new tab, where your browser can ask for permission.",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. "
+  },
+  "detail.capability.redirectedHeadline": {
+    "message": "A request was redirected to a site that is not allowed.",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. Headline when a request was redirected to a site that is not allowed."
+  },
+  "detail.capability.redirectedDetail": {
+    "message": "An allowed site redirected this request to another site. Your browser hides that destination from Exhibit. If you know it, add it under Edit → Permissions. Opening a new tab does not bypass these permissions; your browser’s Network panel can show the destination.",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. Explanation for the owner."
+  },
+  "detail.capability.redirectedRecipientDetail": {
+    "message": "An allowed site redirected this request to another site. Your browser hides that destination from Exhibit. Only the owner can allow this destination. Ask them to review this request. Opening a new tab does not bypass these permissions.",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. Explanation for someone the tool was shared with."
+  },
+  "detail.capability.moduleWorkerDetail": {
+    "message": "The preview can’t run this artifact’s background worker. Open it in a new tab to run it.",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. "
+  },
+  "detail.capability.fallbackDetail": {
+    "message": "The preview can’t provide this browser feature. Try opening this artifact in a new tab.",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. For a feature with no specific explanation."
+  },
+  "detail.capability.deviceResource": {
+    "message": "Device: {resource}",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. Technical detail line. {resource} is a device name, e.g. camera."
+  },
+  "detail.capability.requestResource": {
+    "message": "Request: {resource}",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. Technical detail line. {resource} is a web address."
+  },
+  "detail.capability.blockedRequestResource": {
+    "message": "Blocked request: {resource}",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. Technical detail line. {resource} is a web address."
+  },
+  "detail.capability.workerScriptResource": {
+    "message": "Worker script: {resource}",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. Technical detail line. {resource} is a script address."
+  },
+  "detail.capability.otherResource": {
+    "message": "Resource: {resource}",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. Technical detail line. {resource} is a technical identifier."
+  },
+  "detail.capability.connectedUnavailable": {
+    "message": "This feature is unavailable while the artifact uses connected accounts or private saved data in Exhibit.",
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. For a tool using connected accounts."
+  },
+  "detail.permission.downloadFailed": {
+    "message": "✗ Failed to update the download permission",
+    "description": "Error on a tool's page when its download permission could not be saved. The ✗ is decorative."
+  },
+  "detail.permission.clipboardFailed": {
+    "message": "✗ Failed to update the clipboard permission",
+    "description": "Error on a tool's page when its clipboard permission could not be saved. The ✗ is decorative."
+  },
+  "detail.permission.linkFailed": {
+    "message": "✗ Failed to update the link permission",
+    "description": "Error on a tool's page when its link permission could not be saved. The ✗ is decorative."
+  },
+  "detail.permission.cameraFailed": {
+    "message": "✗ Failed to update the camera permission",
+    "description": "Error on a tool's page when its camera permission could not be saved. The ✗ is decorative."
+  },
+  "detail.permission.microphoneFailed": {
+    "message": "✗ Failed to update the microphone permission",
+    "description": "Error on a tool's page when its microphone permission could not be saved. The ✗ is decorative."
+  },
+  "detail.permission.locationFailed": {
+    "message": "✗ Failed to update the location permission",
+    "description": "Error on a tool's page when its location permission could not be saved. The ✗ is decorative."
+  },
+  "detail.linkNotPermitted": {
+    "message": "This link is not permitted.",
+    "description": "Error when a tool tries to open a link that is not allowed."
+  },
+  "detail.linkCheckFailed": {
+    "message": "Could not check this link. Try reopening the artifact.",
+    "description": "Error when a link could not be checked."
+  },
+  "detail.popupBlocked": {
+    "message": "Your browser blocked the new tab. Allow popups and try again.",
+    "description": "Error when the browser blocked a new tab."
+  },
+  "detail.media.connected": {
+    "message": "Connected data must stay inside Exhibit; capture devices are unavailable in this preview.",
+    "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. For a tool using connected data."
+  },
+  "detail.media.openDirectly": {
+    "message": "Capture devices are unavailable in the embedded preview; open the artifact directly",
+    "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. The tool should open itself directly."
+  },
+  "detail.media.openedDirectly": {
+    "message": "Capture devices are unavailable in the embedded preview; the artifact was opened directly",
+    "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. Exhibit already opened the tool directly."
+  },
+  "detail.geolocation.connected": {
+    "message": "Connected data must stay inside Exhibit; location is unavailable in this preview.",
+    "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. For a tool using connected data."
+  },
+  "detail.geolocation.openDirectly": {
+    "message": "Location is unavailable in the embedded preview; open the artifact directly",
+    "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. The tool should open itself directly."
+  },
+  "detail.geolocation.openedDirectly": {
+    "message": "Location is unavailable in the embedded preview; the artifact was opened directly",
+    "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. Exhibit already opened the tool directly."
+  },
+  "detail.blockedOrigin.single": {
+    "message": "This artifact tried to reach {origin}. The owner has not allowed it.",
+    "description": "Shown to someone a tool was shared with when it tried to reach a site that is not allowed. {origin} is a web address."
+  },
+  "detail.blockedOrigin.several": {
+    "one": "This artifact tried to reach {count} site the owner has not allowed.",
+    "other": "This artifact tried to reach {count} sites the owner has not allowed.",
+    "description": "Same, for several sites. {count} is the number of sites."
+  },
+  "detail.refetch.warning": {
+    "message": "Update from the source URL?\n\n{sourceUrl}\n\nThe fetched page and its files are saved as a new version. You can restore the current version from Edit → Versions. Network permissions stay the same; new sites need your approval. Saved data is kept, but may not work with the updated page.",
+    "description": "Browser confirmation before downloading a tool again from its source. {sourceUrl} is the address. Keep the blank lines."
+  },
+  "detail.refetch.fetching": {
+    "message": "Fetching…",
+    "description": "Status while the tool is downloaded again."
+  },
+  "detail.refetch.failed": {
+    "message": "Couldn’t update: {error}",
+    "description": "Error. {error} is the reason."
+  },
+  "detail.refetch.upToDate": {
+    "message": "Already up to date.",
+    "description": "Status when nothing changed."
+  },
+  "detail.refetch.updatedReloading": {
+    "message": "Updated. Reloading…",
+    "description": "Status after updating, before reloading."
+  },
+  "detail.refetch.updatedOrigins": {
+    "message": "Updated. It now contacts {origins}, which will ask for approval when used.",
+    "description": "Status after downloading a tool again. {origins} is a list of web addresses."
+  },
+  "detail.refetch.updatedAssets": {
+    "one": "Updated. {count} asset could not be saved into the file and still load from the source site.",
+    "other": "Updated. {count} assets could not be saved into the file and still load from the source site.",
+    "description": "Status after downloading a tool again. {count} is the number of files that could not be saved."
+  },
+  "detail.refetch.updatedOriginsAssets": {
+    "one": "Updated. It now contacts {origins}, which will ask for approval when used. {count} asset could not be saved into the file and still load from the source site.",
+    "other": "Updated. It now contacts {origins}, which will ask for approval when used. {count} assets could not be saved into the file and still load from the source site.",
+    "description": "Status after downloading a tool again. {origins} is a list of web addresses; {count} is the number of files that could not be saved."
+  },
+  "detail.refetch.reload": {
+    "message": "Reload",
+    "description": "Button that reloads the tool after it was updated."
+  },
+  "inference.unavailable": {
+    "message": "AI is not available here.",
+    "description": "Error a tool's code receives when AI is not available on this page."
+  },
+  "inference.notApproved": {
+    "message": "This tool has not been allowed to use AI.",
+    "description": "Error a tool's code receives when its owner has not allowed AI."
+  },
+  "inference.payerOwnKey": {
+    "message": "Requests are billed to your own AI key.",
+    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Who pays, in the AI permission dialog."
+  },
+  "inference.payerOwnerAllowance": {
+    "message": "Requests use your Exhibit AI allowance.",
+    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Who pays, in the AI permission dialog for the owner."
+  },
+  "inference.payerRecipientAllowance": {
+    "message": "Requests use your own Exhibit AI allowance, not the owner’s.",
+    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Who pays, in the AI permission dialog for someone the tool was shared with."
+  },
+  "inference.saveChoiceFailed": {
+    "message": "✗ Could not save your choice. Try again.",
+    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Error in the AI permission dialog. The ✗ is decorative."
+  },
+  "inference.ownerNote": {
+    "message": "This tool uses AI, but its owner has not allowed that. Only the owner can turn it on.",
+    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Shown to someone a tool was shared with whose owner has not allowed AI."
+  },
+  "inference.failed": {
+    "message": "The AI request failed.",
+    "description": "Error a tool's code receives when an AI request failed with no other message."
+  },
+  "inference.noKeyBanner": {
+    "message": "This tool tried to use AI, but you have not added an AI key yet.",
+    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Banner when the person has no AI key."
+  },
+  "inference.addKey": {
+    "message": "Add your own AI key to use AI in artifacts.",
+    "description": "Error a tool's code receives when the person has no AI key."
+  },
+  "inference.notAllowed": {
+    "message": "AI use was not allowed.",
+    "description": "Error a tool's code receives when the person declined AI use."
+  },
+  "inference.notSent": {
+    "message": "The AI request could not be sent.",
+    "description": "Error a tool's code receives when the AI request could not be sent."
+  },
+  "inference.tooLarge": {
+    "message": "This AI request is too large for this Exhibit. Send less with it, such as fewer or smaller images.",
+    "description": "Error a tool's code receives when the AI request is too large for this instance. 'Exhibit' here means this instance."
+  },
+  "inference.limitReached": {
+    "message": "The AI allowance is used up for this month.",
+    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Banner when the monthly AI allowance is used up."
+  },
+  "settings.requestFailed": {
+    "message": "Request failed ({status})",
+    "description": "On the admin accounts page, status text. Error. {status} is an HTTP status code."
+  },
+  "settings.passwordPrompt": {
+    "message": "New password for {name} (at least 8 characters).\n\nTell them out of band — nothing is emailed.",
+    "description": "Browser prompt on the admin page asking for a new password. {name} is the account name. Keep the blank line."
+  },
+  "settings.settingPassword": {
+    "message": "Setting the password…",
+    "description": "On the admin accounts page, status while a change is saved. "
+  },
+  "settings.promoting": {
+    "message": "Promoting {name}…",
+    "description": "On the admin accounts page, status while a change is saved. {name} is the account name."
+  },
+  "settings.demoting": {
+    "message": "Demoting {name}…",
+    "description": "On the admin accounts page, status while a change is saved. {name} is the account name."
+  },
+  "settings.enabling": {
+    "message": "Enabling {name}…",
+    "description": "On the admin accounts page, status while a change is saved. {name} is the account name."
+  },
+  "settings.disabling": {
+    "message": "Disabling {name}…",
+    "description": "On the admin accounts page, status while a change is saved. {name} is the account name."
+  },
+  "settings.disableSelf": {
+    "message": "Disable your own account? You will be signed out immediately and will not be able to sign back in.",
+    "description": "Browser confirmation on the admin page before disabling your own account."
+  },
+  "settings.disableOther": {
+    "message": "Disable {name}? They are signed out everywhere immediately. Nothing is deleted.",
+    "description": "Browser confirmation on the admin page. {name} is the account name."
+  },
+  "settings.storageInvalid": {
+    "message": "A storage limit is a whole number of bytes, or empty to put this account back on the instance default.",
+    "description": "On the admin accounts page, status text. Error in the limits dialog."
+  },
+  "settings.unreachable": {
+    "message": "Could not reach the server. Your fields are kept; try again.",
+    "description": "On the admin accounts page, status text. Network error."
+  },
+  "settings.entitlementSaved": {
+    "message": "Saved the entitlement for {name}",
+    "description": "On the admin accounts page, status text. {name} is the account name."
+  },
+  "settings.loginRequired": {
+    "message": "A login name is required.",
+    "description": "On the admin accounts page, status text. Error on the create-account form."
+  },
+  "settings.creatingAccount": {
+    "message": "Creating the account…",
+    "description": "On the admin accounts page, status text. "
+  },
+  "storageImport.importing": {
+    "message": "Importing…",
+    "description": "On a tool's edit page, importing saved data or stored files. Status."
+  },
+  "storageImport.confirmState": {
+    "message": "Import saved data?\n\nReplace this artifact’s current saved data with the file’s contents? The current contents will be permanently replaced. Older versions may still hold earlier copies. Unsaved data edits will also be discarded.",
+    "description": "On a tool's edit page, importing saved data or stored files. Browser confirmation before replacing saved data. Keep the blank line."
+  },
+  "storageImport.confirmAssets": {
+    "message": "Import stored assets?\n\nReplace this artifact’s current stored assets with the file’s contents? The current contents will be permanently replaced. Older versions may still hold earlier copies.",
+    "description": "On a tool's edit page, importing saved data or stored files. Browser confirmation before replacing stored files. Keep the blank line."
+  },
+  "storageImport.cancelled": {
+    "message": "Import cancelled.",
+    "description": "On a tool's edit page, importing saved data or stored files. Status."
+  },
+  "storageImport.imported": {
+    "message": "Imported.",
+    "description": "On a tool's edit page, importing saved data or stored files. Status."
+  },
+  "storageImport.failedState": {
+    "message": "Could not import saved data: {error}",
+    "description": "On a tool's edit page, importing saved data or stored files. Error. {error} is the reason."
+  },
+  "storageImport.failedAssets": {
+    "message": "Could not import assets: {error}",
+    "description": "On a tool's edit page, importing saved data or stored files. Error. {error} is the reason."
+  },
+  "state.type.text": {
+    "message": "text",
+    "description": "Saved data editor on a tool's edit page. Small lowercase badge naming a value's type."
+  },
+  "state.type.number": {
+    "message": "number",
+    "description": "Saved data editor on a tool's edit page. Small lowercase badge naming a value's type."
+  },
+  "state.type.trueFalse": {
+    "message": "true/false",
+    "description": "Saved data editor on a tool's edit page. Small lowercase badge naming a value's type (yes/no)."
+  },
+  "state.type.list": {
+    "message": "list",
+    "description": "Saved data editor on a tool's edit page. Small lowercase badge naming a value's type."
+  },
+  "state.type.records": {
+    "message": "records",
+    "description": "Saved data editor on a tool's edit page. Small lowercase badge naming a value's type: a list of objects shown as a table."
+  },
+  "state.type.object": {
+    "message": "object",
+    "description": "Saved data editor on a tool's edit page. Small lowercase badge naming a value's type (a JSON object)."
+  },
+  "state.select.text": {
+    "message": "Text",
+    "description": "Saved data editor on a tool's edit page. Value type option."
+  },
+  "state.select.number": {
+    "message": "Number",
+    "description": "Saved data editor on a tool's edit page. Value type option."
+  },
+  "state.select.trueFalse": {
+    "message": "True/false",
+    "description": "Saved data editor on a tool's edit page. Value type option (yes/no)."
+  },
+  "state.select.list": {
+    "message": "List",
+    "description": "Saved data editor on a tool's edit page. Value type option."
+  },
+  "state.select.object": {
+    "message": "Object",
+    "description": "Saved data editor on a tool's edit page. Value type option (a JSON object)."
+  },
+  "state.unsaved": {
+    "message": "Unsaved changes",
+    "description": "Saved data editor on a tool's edit page. Status."
+  },
+  "state.removeProperty": {
+    "message": "Remove property",
+    "description": "Saved data editor on a tool's edit page. Accessible label of the button that removes a field from an object."
+  },
+  "state.noProperties": {
+    "message": "no properties",
+    "description": "Saved data editor on a tool's edit page. Shown for an empty object. Lowercase."
+  },
+  "state.newProperty": {
+    "message": "New property",
+    "description": "Saved data editor on a tool's edit page. Hint in the empty new field name."
+  },
+  "state.addProperty": {
+    "message": "Add property",
+    "description": "Saved data editor on a tool's edit page. Button."
+  },
+  "state.propertyNameRequired": {
+    "message": "Give the new property a name.",
+    "description": "Saved data editor on a tool's edit page. Error."
+  },
+  "state.propertyExists": {
+    "message": "Property \"{key}\" already exists.",
+    "description": "Saved data editor on a tool's edit page. Error. {key} is the field name."
+  },
+  "state.readOnlyNote": {
+    "message": "This value can be viewed or deleted, but not edited here.",
+    "description": "Saved data editor on a tool's edit page. Note on a value the editor cannot edit."
+  },
+  "state.readOnlyBadge": {
+    "message": "read-only",
+    "description": "Saved data editor on a tool's edit page. Small lowercase badge."
+  },
+  "state.deletedOnSave": {
+    "message": "deleted on save",
+    "description": "Saved data editor on a tool's edit page. Note on an entry marked for deletion. Lowercase."
+  },
+  "state.keepKey": {
+    "message": "Keep this key",
+    "description": "Saved data editor on a tool's edit page. Accessible label of the button that undoes a deletion."
+  },
+  "state.deleteKey": {
+    "message": "Delete this key",
+    "description": "Saved data editor on a tool's edit page. Accessible label of the button that deletes an entry."
+  },
+  "state.empty": {
+    "message": "No saved data yet. Add a key to enter data manually.",
+    "description": "Saved data editor on a tool's edit page. Empty state."
+  },
+  "state.savedData": {
+    "message": "Saved data",
+    "description": "Saved data editor on a tool's edit page. Section heading before it loads."
+  },
+  "state.summary": {
+    "one": "Saved data · {count} key",
+    "other": "Saved data · {count} keys",
+    "description": "Saved data editor on a tool's edit page. Section heading. {count} is the number of entries ('keys')."
+  },
+  "state.summaryEmpty": {
+    "message": "Saved data · empty",
+    "description": "Saved data editor on a tool's edit page. Section heading when there is no saved data."
+  },
+  "state.loading": {
+    "message": "Loading…",
+    "description": "Saved data editor on a tool's edit page. Status."
+  },
+  "state.loadFailed": {
+    "message": "✗ Could not load saved data: {error}",
+    "description": "Saved data editor on a tool's edit page. Error. {error} is the reason. The ✗ is decorative."
+  },
+  "state.nothingToSave": {
+    "message": "Nothing to save.",
+    "description": "Saved data editor on a tool's edit page. Status."
+  },
+  "state.saving": {
+    "message": "Saving…",
+    "description": "Saved data editor on a tool's edit page. Status."
+  },
+  "state.deleteError": {
+    "message": "deleting \"{key}\": {status}",
+    "description": "Saved data editor on a tool's edit page. Error detail. {key} is the entry's name; {status} is an HTTP status code."
+  },
+  "state.saveError": {
+    "message": "saving \"{key}\": {status}",
+    "description": "Saved data editor on a tool's edit page. Error detail. {key} is the entry's name; {status} is an HTTP status code."
+  },
+  "state.saved": {
+    "message": "✓ Saved. Reload the artifact to use this data.",
+    "description": "Saved data editor on a tool's edit page. Status. The ✓ is decorative."
+  },
+  "state.editsDiscarded": {
+    "message": "Edits discarded.",
+    "description": "Saved data editor on a tool's edit page. Status."
+  },
+  "state.eraseConfirm": {
+    "message": "Erase current saved data for “{title}”?\n\nThis permanently deletes the current saved data. Older versions and open pages may still hold copies. The artifact and its permissions stay unchanged.",
+    "description": "Saved data editor on a tool's edit page. Browser confirmation. {title} is the tool's title. Keep the blank line."
+  },
+  "state.erasing": {
+    "message": "Erasing…",
+    "description": "Saved data editor on a tool's edit page. Status."
+  },
+  "state.eraseFailed": {
+    "message": "✗ Erase failed: {error}",
+    "description": "Saved data editor on a tool's edit page. Error. {error} is the reason. The ✗ is decorative."
+  },
+  "state.erased": {
+    "message": "✓ Current saved data erased.",
+    "description": "Saved data editor on a tool's edit page. Status. The ✓ is decorative."
+  },
+  "state.keyNameRequired": {
+    "message": "Give the new key a name.",
+    "description": "Saved data editor on a tool's edit page. Error."
+  },
+  "state.keyExists": {
+    "message": "Key \"{key}\" already exists.",
+    "description": "Saved data editor on a tool's edit page. Error. {key} is the entry's name."
+  },
+  "state.removeItem": {
+    "message": "Remove item",
+    "description": "Saved data editor on a tool's edit page. Accessible label of the button that removes a list item."
+  },
+  "state.emptyList": {
+    "message": "empty list",
+    "description": "Saved data editor on a tool's edit page. Shown for an empty list. Lowercase."
+  },
+  "state.removeRecord": {
+    "message": "Remove record",
+    "description": "Saved data editor on a tool's edit page. Accessible label of the button that removes a table row."
+  },
+  "state.moveUp": {
+    "message": "Move up",
+    "description": "Saved data editor on a tool's edit page. Accessible label."
+  },
+  "state.moveDown": {
+    "message": "Move down",
+    "description": "Saved data editor on a tool's edit page. Accessible label."
+  },
+  "state.addItem": {
+    "message": "Add item",
+    "description": "Saved data editor on a tool's edit page. Button."
+  },
+  "state.addRecord": {
+    "message": "Add record",
+    "description": "Saved data editor on a tool's edit page. Button."
+  },
+  "agentConnector.retryKey": {
+    "message": "Enter your key and confirm trust again to retry.",
+    "description": "On the agent's proposed connection card, after a failure. 'Confirm trust' refers to the trust checkbox."
+  },
+  "agentConnector.retryDecline": {
+    "message": "You can try Decline again.",
+    "description": "On the agent's proposed connection card, after a failure. 'Decline' is the button's name."
+  },
+  "agentConnector.retryContinue": {
+    "message": "Choose Continue to send the saved outcome again.",
+    "description": "On the agent's proposed connection card, after a failure. 'Continue' is the button's name."
+  },
+  "unsaved.saving": {
+    "message": "Saving…",
+    "description": "Status beside the editor's Save button."
+  },
+  "unsaved.review": {
+    "message": "Review",
+    "description": "Status beside the editor's Save button when a section needs attention."
+  },
+  "unsaved.unsaved": {
+    "message": "Unsaved",
+    "description": "Status beside the editor's Save button when there are unsaved changes."
+  },
+  "unsaved.saved": {
+    "message": "Saved",
+    "description": "Status beside the editor's Save button when everything is saved."
+  },
+  "relay.declined": {
+    "message": "Relay access was declined.",
+    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer. "
+  },
+  "relay.refused": {
+    "message": "The relay request was refused.",
+    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer. "
+  },
+  "relay.failed": {
+    "message": "Relay request failed.",
+    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer. "
+  },
+  "relay.connectionRefused": {
+    "message": "Connection access was refused.",
+    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer. "
+  },
+  "relay.readPermissionsFailed": {
+    "message": "Could not read relay permissions.",
+    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer. "
+  },
+  "relay.savePermissionFailed": {
+    "message": "Could not save relay permission.",
+    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer. "
+  }
+}

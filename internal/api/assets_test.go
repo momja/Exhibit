@@ -22,6 +22,19 @@ func TestEditorAssetServed(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "ArtifactEditor")
 }
 
+// messages.js imports its catalog as a JSON module, which a browser refuses
+// unless the response is served as JSON.
+func TestBrowserMessageCatalogServedAsJSON(t *testing.T) {
+	r := newTestRouter(t)
+
+	req := httptest.NewRequest("GET", assetURL("gallery/messages-en.json"), nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Header().Get("Content-Type"), "application/json")
+	assert.Contains(t, w.Body.String(), `"description"`)
+}
+
 func TestPhosphorIconAssetsServed(t *testing.T) {
 	r := newTestRouter(t)
 

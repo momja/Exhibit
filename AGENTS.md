@@ -16,8 +16,9 @@ This file provides instructions and context for AI coding agents working on this
 
 ## Message Catalogs
 First-party copy a person reads comes from a message catalog. Rules, examples and the tests that enforce them: `docs/messages.md`.
+- **Every entry has a `description`** for its translator: who reads it, where, and what each `{placeholder}` is. A single message is `{"message": …, "description": …}`.
 - **Never concatenate translated text.** One whole message per sentence or label, with named `{placeholders}` for values. When the wording changes with a word, write one whole message per case.
-- **Counts are plural entries** (`{"one": …, "other": …}`, optional `"=0"`), never an `== 1` check at the call site.
+- **Counts are plural entries** (`{"one": …, "other": …, "description": …}`, optional `"=0"`), never an `== 1` check at the call site.
 - **Pass a locale**: `requestLocale(r)` in handlers, `messages.EnglishUS` where no request is in scope. Pages render `<html lang="{{lang}}">`; page scripts read it.
 - **Markup inside a sentence** goes in a value: `msgHTML` with `tag`/`render` in templates, `msgFragment` in page scripts.
 - **Format numbers, sizes, money, dates and lists with the `messages` helpers** (`formatNumber`/`formatList` in page scripts), never a literal layout or `strings.Join`.

@@ -211,6 +211,12 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
   async function loadModule(modulePath, inspectBindings = []) {
     if (!vm.SourceTextModule) throw new Error('Module tests require node --experimental-vm-modules');
     const readModule = (filename) => {
+      if (!modules.has(filename) && filename.endsWith('.json')) {
+        // A JSON module (import … with { type: 'json' }) is one default export,
+        // parsed in the page context so its objects belong to that realm.
+        const value = vm.runInContext('JSON.parse', context)(readFileSync(filename, 'utf8'));
+        modules.set(filename, new vm.SyntheticModule(['default'], function () { this.setExport('default', value); }, { context, identifier: filename }));
+      }
       if (!modules.has(filename)) modules.set(filename, new vm.SourceTextModule(
         readFileSync(filename, 'utf8') + (filename === resolve(modulePath) && inspectBindings.length ? '\nexport { ' + inspectBindings.join(', ') + ' };' : ''), { context, identifier: filename }));
       return modules.get(filename);

@@ -42,8 +42,17 @@ func TestTextChoosesThePluralFormByTheLocalesRules(t *testing.T) {
 
 func TestPluralEntriesRequireAnOtherForm(t *testing.T) {
 	var e entry
-	assert.Error(t, e.UnmarshalJSON([]byte(`{"one":"{count} file"}`)))
-	assert.Error(t, e.UnmarshalJSON([]byte(`{"other":"x","several":"y"}`)))
+	assert.Error(t, e.UnmarshalJSON([]byte(`{"one":"{count} file","description":"d"}`)))
+	assert.Error(t, e.UnmarshalJSON([]byte(`{"other":"x","several":"y","description":"d"}`)))
+}
+
+func TestEntriesAreObjects(t *testing.T) {
+	var e entry
+	assert.Error(t, e.UnmarshalJSON([]byte(`"bare text"`)), "a bare string has nowhere to describe itself")
+	assert.Error(t, e.UnmarshalJSON([]byte(`{"message":"x","other":"y","description":"d"}`)))
+	assert.NoError(t, e.UnmarshalJSON([]byte(`{"message":"Open","description":"Button that opens the tool."}`)))
+	assert.Equal(t, "Open", e.text)
+	assert.Equal(t, "Button that opens the tool.", e.description)
 }
 
 func TestHTMLEscapesTextAndValuesButKeepsMarkupValues(t *testing.T) {

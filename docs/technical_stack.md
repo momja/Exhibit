@@ -469,8 +469,9 @@ differently is the Go template tests' half to catch.
 
 **Product copy comes from message catalogs (mct-r71q).** Templates, handlers,
 embedded scripts, the CLI and page scripts read English (US) from
-`internal/messages` and `web/gallery/messages-en.js`, one whole message per
-sentence with named placeholders, CLDR plural entries, and locale-aware
+the JSON catalogs in `internal/messages` and `web/gallery/messages-en.json`,
+one whole message per sentence with named placeholders and a description for
+its translator, CLDR plural entries, and locale-aware
 numbers, sizes, dates and lists (`golang.org/x/text` on the server, `Intl` in
 the browser). Every page renders its locale into `<html lang>`. Rules and the
 tests that enforce them: `messages.md`.

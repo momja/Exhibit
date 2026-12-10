@@ -461,7 +461,7 @@ function triggerDownload(dl) {
 // via PATCH (the single write path). Downloads and clipboard both ride this.
 // The viewer never surfaces a revoke control (that's now Edit-page-only,
 // av-hwx2) — this only grants on the artifact's first attempt.
-async function setCapabilityApproved(field, approved, label, stillPending = () => true) {
+async function setCapabilityApproved(field, approved, failureMessage, stillPending = () => true) {
   const st = document.getElementById('al-status');
   const promptID = { downloads_approved: 'dl-modal', clipboard_approved: 'clip-modal', links_approved: 'link-modal', camera_approved: 'media-modal', microphone_approved: 'media-modal', geolocation_approved: 'geo-modal' }[field];
   const promptStatus = document.getElementById(promptID)?.querySelector('[data-permission-status]');
@@ -472,7 +472,7 @@ async function setCapabilityApproved(field, approved, label, stillPending = () =
   }).catch(function() { return null; });
   if (!stillPending()) return false;
   if (!r || !r.ok) {
-    const message = msg('detail.permission.failed', { label: label });
+    const message = failureMessage;
     st.textContent = message;
     if (promptStatus) promptStatus.textContent = message;
     return false;
@@ -481,7 +481,7 @@ async function setCapabilityApproved(field, approved, label, stillPending = () =
 }
 
 async function setDownloadsApproved(approved, request) {
-  if (!(await setCapabilityApproved('downloads_approved', approved, msg('detail.permission.download'), () => pendingDownload === request && currentPreviewRequest(request)))) return false;
+  if (!(await setCapabilityApproved('downloads_approved', approved, msg('detail.permission.downloadFailed'), () => pendingDownload === request && currentPreviewRequest(request)))) return false;
   downloadsApproved = approved;
   return true;
 }
@@ -576,7 +576,7 @@ async function performClipboard(req) {
   replyClip(req, result.ok, result.text, result.error);
 }
 async function setClipboardApproved(approved, request) {
-  if (!(await setCapabilityApproved('clipboard_approved', approved, msg('detail.permission.clipboard'), () => pendingClip === request && currentPreviewRequest(request)))) return false;
+  if (!(await setCapabilityApproved('clipboard_approved', approved, msg('detail.permission.clipboardFailed'), () => pendingClip === request && currentPreviewRequest(request)))) return false;
   clipboardApproved = approved;
   return true;
 }
@@ -675,7 +675,7 @@ window.addEventListener('message', async function(e) {
 // viewer is read-only (av-hwx2) — like downloads/clipboard, it only grants on
 // the artifact's first attempt; the revoke control lives on the Edit page.
 async function setLinksApproved(approved, request) {
-  if (!(await setCapabilityApproved('links_approved', approved, msg('detail.permission.link'), () => pendingLink === request && currentPreviewRequest(request)))) return false;
+  if (!(await setCapabilityApproved('links_approved', approved, msg('detail.permission.linkFailed'), () => pendingLink === request && currentPreviewRequest(request)))) return false;
   linksApproved = approved;
   return true;
 }
@@ -824,11 +824,11 @@ function replyMedia(req, banner, error, name) {
 // a dictation tool approved for a microphone never comes away with a camera.
 async function setMediaApproved(req) {
   if (req.video && !cameraApproved) {
-    if (!(await setCapabilityApproved('camera_approved', true, msg('detail.permission.camera'), () => pendingMedia === req && currentPreviewRequest(req)))) return false;
+    if (!(await setCapabilityApproved('camera_approved', true, msg('detail.permission.cameraFailed'), () => pendingMedia === req && currentPreviewRequest(req)))) return false;
     cameraApproved = true;
   }
   if (req.audio && !microphoneApproved) {
-    if (!(await setCapabilityApproved('microphone_approved', true, msg('detail.permission.microphone'), () => pendingMedia === req && currentPreviewRequest(req)))) return false;
+    if (!(await setCapabilityApproved('microphone_approved', true, msg('detail.permission.microphoneFailed'), () => pendingMedia === req && currentPreviewRequest(req)))) return false;
     microphoneApproved = true;
   }
   return true;
@@ -932,7 +932,7 @@ function replyGeolocation(req, banner, error) {
 }
 
 async function setGeolocationApproved(req) {
-  if (!(await setCapabilityApproved('geolocation_approved', true, msg('detail.permission.location'), () => pendingGeolocation === req && currentPreviewRequest(req)))) return false;
+  if (!(await setCapabilityApproved('geolocation_approved', true, msg('detail.permission.locationFailed'), () => pendingGeolocation === req && currentPreviewRequest(req)))) return false;
   geolocationApproved = true;
   return true;
 }

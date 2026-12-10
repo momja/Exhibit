@@ -37,7 +37,7 @@ function gateSource() {
   const catalog = JSON.parse(readFileSync(path.join(here, "../../internal/messages/en.runtime.json"), "utf8"));
   return go.slice(start, end).replace(/__EXHIBIT_MESSAGE__\("([A-Za-z0-9._-]+)"\)/g, (_, key) => {
     assert.ok(Object.hasOwn(catalog, key), `Missing runtime message ${key}`);
-    return JSON.stringify(catalog[key]);
+    return JSON.stringify(catalog[key].message);
   });
 }
 

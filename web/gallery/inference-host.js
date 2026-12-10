@@ -91,8 +91,9 @@ export function connectInferenceHost({ artifactId, title }) {
       const allow = document.getElementById('ai-allow');
       const status = dialog.querySelector('[data-permission-status]');
       dialog.dataset.aiMode = st.owner ? 'owner' : 'recipient';
-      const titleEl = dialog.querySelector('[data-ai-artifact-title]');
-      if (titleEl && title) titleEl.textContent = title() || titleEl.textContent;
+      for (const titleEl of dialog.querySelectorAll('[data-ai-artifact-title]')) {
+        if (title) titleEl.textContent = title() || titleEl.textContent;
+      }
       dialog.querySelector('[data-ai-payer]').textContent = st.payer === 'own_key'
         ? msg('inference.payerOwnKey')
         : (st.owner ? msg('inference.payerOwnerAllowance') : msg('inference.payerRecipientAllowance'));

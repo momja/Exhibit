@@ -1,168 +1,666 @@
 {
-  "runtime.ai.invalidRequest": "The request must be plain JSON data.",
-  "runtime.ai.requestFailed": "The AI request failed.",
-  "runtime.ai.unavailable": "AI is not available here.",
-  "runtime.bundle.allowedOrigins": "Connections add authentication for their own origin. The app can also call other approved origins without a connection. The app's allowed origins are: {origins}.",
-  "runtime.bundle.apiKeyHeader": "API key header",
-  "runtime.bundle.apiKeyOrBearer": "API key or bearer token",
-  "runtime.bundle.back": "← Back to app",
-  "runtime.bundle.basicAccessUrl": "Basic access URL (HTTPS with embedded username and password)",
-  "runtime.bundle.basicAuthentication": "Basic authentication",
-  "runtime.bundle.basicCredentialsHint": "Or enter the credentials separately when the API has no private base path.",
-  "runtime.bundle.basicPassword": "Basic password",
-  "runtime.bundle.basicUsername": "Basic username",
-  "runtime.bundle.bearerToken": "Bearer token",
-  "runtime.bundle.cacheMinutes": "Reuse successful GET/HEAD responses for minutes (optional)",
-  "runtime.bundle.connect": "Connect locally",
-  "runtime.bundle.connectIntro": "Connect {title} on this machine. Credentials stay outside the app frame and remain only until this runner stops. Reconnect after restarting.",
-  "runtime.bundle.connectedLocally": "Connected locally",
-  "runtime.bundle.connectedLocallyCredentialsRemainInThe": "Connected locally. Credentials remain in the runner's memory until it stops.",
-  "runtime.bundle.connectionHelp": "Credentials are used only for this origin. Reconnecting replaces the current local connection. Limits and reuse apply during this runner session.",
-  "runtime.bundle.connectionKind": "Connection kind",
-  "runtime.bundle.connectionRemovedFromThisRunner": "Connection removed from this runner.",
-  "runtime.bundle.dailyLimit": "Maximum provider requests per UTC day (optional)",
-  "runtime.bundle.disconnect": "Disconnect",
-  "runtime.bundle.go.bundleEntriesHaveDifferentRoots": "bundle entries have different roots",
-  "runtime.bundle.go.bundleEntriesRequireOneCommonDirectory": "bundle entries require one common directory",
-  "runtime.bundle.go.bundleEntryExceedsSizeLimit": "bundle entry exceeds size limit",
-  "runtime.bundle.go.bundleFileExceedsSizeLimit": "bundle file exceeds size limit",
-  "runtime.bundle.go.bundleMustUseTheStandardPageAndState": "bundle must use the standard page and state files",
-  "runtime.bundle.go.connectThisAppLocallyUsingConnectionsInThe": "Connect this app locally using Connections in the page header",
-  "runtime.bundle.go.connectionsChangedReloadTheApp": "connections changed; reload the app",
-  "runtime.bundle.go.connectionsChangedReloadingTheApp": "Connections changed; reloading the app",
-  "runtime.bundle.go.connectorRedirectsMustStayAtTheirAuthorizedOrigin": "connector redirects must stay at their authorized origin",
-  "runtime.bundle.go.couldNotSaveData": "Could not save data",
-  "runtime.bundle.go.credentialsCannotContainLineBreaks": "credentials cannot contain line breaks",
-  "runtime.bundle.go.destinationIsNotApprovedForThisApp": "destination is not approved for this app",
-  "runtime.bundle.go.destinationIsNotInThisBundleSAllowlist": "Destination is not in this bundle's allowlist",
-  "runtime.bundle.go.duplicateBundleArchiveEntry": "duplicate bundle archive entry",
-  "runtime.bundle.go.enterABasicAccessUrlOrAUsername": "enter a Basic access URL, or a username and password",
-  "runtime.bundle.go.enterABearerToken": "enter a bearer token",
-  "runtime.bundle.go.enterAnApiKeyAndAPermittedHeader": "enter an API key and a permitted header",
-  "runtime.bundle.go.enterAnHttpsBasicAccessUrlWithEmbedded": "enter an HTTPS Basic access URL with embedded username and password, without query or fragment",
-  "runtime.bundle.go.enterNonnegativeRequestAndResponseReuseLimitsReuse": "enter nonnegative request and response reuse limits (reuse at most 525600 minutes)",
-  "runtime.bundle.go.enterWholeNumbersForRequestAndResponseReuse": "Enter whole numbers for request and response reuse limits.",
-  "runtime.bundle.go.exhibitConnectionsMustBeAJsonArray": "EXHIBIT_CONNECTIONS must be a JSON array",
-  "runtime.bundle.go.invalidApiKeyHeader": "invalid API key header",
-  "runtime.bundle.go.invalidBundleDirectoryName": "invalid bundle directory name",
-  "runtime.bundle.go.invalidConnectionForm": "Invalid connection form",
-  "runtime.bundle.go.invalidConnectionRequestOrResponseReuseLimit": "invalid connection request or response reuse limit",
-  "runtime.bundle.go.invalidLocalRunnerHost": "invalid local runner host",
-  "runtime.bundle.go.invalidPathForThisConnection": "Invalid path for this connection",
-  "runtime.bundle.go.invalidRelayBodyOrHeaders": "Invalid relay body or headers",
-  "runtime.bundle.go.invalidRelayOrigin": "Invalid relay origin",
-  "runtime.bundle.go.invalidRelayRequest": "Invalid relay request",
-  "runtime.bundle.go.invalidRelayUrl": "Invalid relay URL",
-  "runtime.bundle.go.invalidSavedDataOperation": "Invalid saved data operation",
-  "runtime.bundle.go.localConnectionOriginMustBeAnAllowedHttps": "local connection origin must be an allowed https origin",
-  "runtime.bundle.go.localConnectionRequiresAnAllowedNormalizedHttpsOrigin": "local connection requires an allowed normalized HTTPS origin",
-  "runtime.bundle.go.localRequestFailedItsOriginOrSessionCheck": "Local request failed its origin or session check",
-  "runtime.bundle.go.localRunnerRequiresExplicitAllowedHosts": "local runner requires explicit allowed hosts",
-  "runtime.bundle.go.redirectLeavesTheConnectionSPrivateBasePath": "redirect leaves the connection's private base path",
-  "runtime.bundle.go.savedDataExceedsTheLocalLimit": "Saved data exceeds the local limit",
-  "runtime.bundle.go.theBasicAccessUrlMustUseThisConnection": "the Basic access URL must use this connection's allowed origin",
-  "runtime.bundle.go.theLocalRelayIsBusyTryAgain": "The local relay is busy; try again",
-  "runtime.bundle.go.theLocalRelayRefusedOrCouldNotComplete": "The local relay refused or could not complete this request",
-  "runtime.bundle.go.thisConnectionSDailyRequestLimitHasBeen": "this connection's daily request limit has been reached",
-  "runtime.bundle.go.unknownLocalConnection": "Unknown local connection",
-  "runtime.bundle.go.unknownSavedDataOperation": "Unknown saved data operation",
-  "runtime.bundle.go.unrecognizedLocalRunnerHost": "Unrecognized local runner host",
-  "runtime.bundle.go.unsafeBundleArchivePath": "unsafe bundle archive path",
-  "runtime.bundle.go.unsupportedExhibitRelayBundleFormat": "unsupported Exhibit relay bundle format",
-  "runtime.bundle.go.unsupportedLocalConnectionKindExportAgainAndReconnect": "unsupported local connection kind; export again and reconnect using a generic connection",
-  "runtime.bundle.go.unsupportedLocalConnectionKindReconnectUsingAGeneric": "unsupported local connection kind; reconnect using a generic connection",
-  "runtime.bundle.host.theLocalRequestFailed": "The local request failed.",
-  "runtime.bundle.localConnections": "Local connections",
-  "runtime.bundle.noAllowedOrigins": "none",
-  "runtime.bundle.noLocalCredentials": "No local credentials",
-  "runtime.bundle.noOrigins": "This app has no allowed external origins.",
-  "runtime.bundle.openConnections": "Connections",
-  "runtime.bundle.pageTitle": "Local connections · {title}",
-  "runtime.bundle.readme": "# {title}\n\nRun this browser app with Node 18 or newer, Bun, or Deno (with network and file\npermissions):\n\n    node serve.mjs\n\nOpen the address printed by the runner. PORT changes the default port, 8787.\nOr run the same folder or ZIP with the Go runner:\n\n    exhibit-run .\n\nUse Connections in the local page to enter credentials again. They stay in the\nrunner's memory until it stops; they never reach the app frame or state.json.\nEXHIBIT_CONNECTIONS can optionally hold JSON entries with origin, kind, header,\nsecret, username, password, access_url, daily_limit and cache_minutes fields\ninstead of using the form. A Basic connection can accept an HTTPS URL\nwith embedded credentials; its private base path stays in the runner. Do not put that\nenvironment variable or a secret file in a shared bundle.\n\nThe app can use every approved origin, with or without a connection. Each\nconnection adds authentication only for its own origin; it does not change the\nnetwork allowlist. Credentials are never forwarded to another origin during\nredirects. Legacy data_origins metadata and saved policy files are ignored.\nRequest limits and response reuse apply while this runner is running; reconnect\nafter restarting.\nOlder unsupported connector requirements must be exported again and reconnected\nusing a generic connection. No setup token is redeemed by the runner.\n\nAllowed relay origins: {origins}. Both runners require HTTPS, check each redirect and\nblock private, loopback, metadata and other reserved addresses. Existing browser\nassets may still load from these origins. The page runs in an opaque sandbox;\nconnections and saved data are handled by the local runner. No artifact code\nruns on the server. Saved data persists in state.json; the ZIP runner writes a\nseparate .state.json file beside its ZIP. Stop the runner to stop local access.\n\nAI features (window.exhibit.ai) are turned off in exported copies, even when\nonline: available() reports nothing available and complete() and decide()\nreject with code \"unavailable\". This bundle has no AI route and needs no AI\nruntime. index.html keeps the artifact's AI calls unchanged, so you can wire up\nyour own AI integration in that source if you want to; Exhibit does not.\n",
-  "runtime.bundle.runnerLabel": "Exhibit · local relay",
-  "runtime.bundle.runnerStarted": "{title} is running at {url}",
-  "runtime.bundle.serve.allowlistEntriesMustBeOrigins": "Allowlist entries must be origins.",
-  "runtime.bundle.serve.ambiguousNumericDestinationIsNotAllowed": "Ambiguous numeric destination is not allowed.",
-  "runtime.bundle.serve.connectThisAppLocallyUsingConnections": "Connect this app locally using Connections in the page header.",
-  "runtime.bundle.serve.connectionRequiresAnAllowedHttpsOrigin": "Connection requires an allowed HTTPS origin.",
-  "runtime.bundle.serve.connectionsChangedReloadingTheApp": "Connections changed; reloading the app.",
-  "runtime.bundle.serve.connectorRedirectsMustStayAtTheir": "Connector redirects must stay at their authorized origin.",
-  "runtime.bundle.serve.credentialsCannotContainLineBreaks": "Credentials cannot contain line breaks.",
-  "runtime.bundle.serve.decodedResponseExceedsTheRelayByte": "Decoded response exceeds the relay byte limit.",
-  "runtime.bundle.serve.destinationDnsIncludesANonPublic": "Destination DNS includes a non-public address.",
-  "runtime.bundle.serve.destinationIsNotApprovedForThis": "Destination is not approved for this app.",
-  "runtime.bundle.serve.destinationIsNotInThisBundle": "Destination is not in this bundle's allowlist.",
-  "runtime.bundle.serve.destinationIsNotPubliclyRoutable": "Destination is not publicly routable.",
-  "runtime.bundle.serve.enterAnHttpsBasicAccessUrl": "Enter an HTTPS Basic access URL with embedded credentials at this connection's allowed origin, without query or fragment.",
-  "runtime.bundle.serve.enterTheRequiredCredentialsForA": "Enter the required credentials for a generic connection; reconnect older unsupported connections.",
-  "runtime.bundle.serve.enterWholeNonnegativeRequestAndResponse": "Enter whole nonnegative request and response reuse limits.",
-  "runtime.bundle.serve.invalidAllowlistOrigin": "Invalid allowlist origin.",
-  "runtime.bundle.serve.invalidIpv6Address": "Invalid IPv6 address.",
-  "runtime.bundle.serve.invalidPathForThisConnection": "Invalid path for this connection.",
-  "runtime.bundle.serve.invalidRelayBody": "Invalid relay body.",
-  "runtime.bundle.serve.invalidRelayUrl": "Invalid relay URL.",
-  "runtime.bundle.serve.localRequestFailedItsOriginOr": "Local request failed its origin or session check.",
-  "runtime.bundle.serve.notFound": "Not found.",
-  "runtime.bundle.serve.onlyHttpsUrlsWithoutCredentialsAre": "Only HTTPS URLs without credentials are allowed.",
-  "runtime.bundle.serve.plaintextAllowlistOriginIsNotLoopback": "Plaintext allowlist origin is not loopback.",
-  "runtime.bundle.serve.redirectLeavesTheConnectionSPrivate": "Redirect leaves the connection's private base path.",
-  "runtime.bundle.serve.relayHeadersExceedTheirByteLimit": "Relay headers exceed their byte limit.",
-  "runtime.bundle.serve.relayRequestExceedsItsLimit": "Relay request exceeds its limit.",
-  "runtime.bundle.serve.requestExceedsLocalRunnerByteLimit": "Request exceeds local runner byte limit.",
-  "runtime.bundle.serve.responseReuseCannotExceed525600Minutes": "Response reuse cannot exceed 525600 minutes.",
-  "runtime.bundle.serve.savedDataExceedsLocalLimit": "Saved data exceeds local limit.",
-  "runtime.bundle.serve.theLocalRelayIsBusyTry": "The local relay is busy; try again.",
-  "runtime.bundle.serve.theRelayTimedOut": "The relay timed out.",
-  "runtime.bundle.serve.thisConnectionSDailyRequestLimit": "This connection's daily request limit has been reached.",
-  "runtime.bundle.serve.tooManyRedirects": "Too many redirects.",
-  "runtime.bundle.serve.unknownLocalConnection": "Unknown local connection.",
-  "runtime.bundle.serve.unknownSavedDataOperation": "Unknown saved data operation.",
-  "runtime.bundle.serve.unrecognizedLocalRunnerHost": "Unrecognized local runner host.",
-  "runtime.bundle.serve.unsupportedContentEncoding": "Unsupported content encoding.",
-  "runtime.bundle.serve.unsupportedExhibitRelayBundle": "Unsupported Exhibit relay bundle.",
-  "runtime.bundle.serve.unsupportedLocalConnectionRequirementExportAgain": "Unsupported local connection requirement; export again and reconnect using a generic connection.",
-  "runtime.bundle.serve.unsupportedRelayMethod": "Unsupported relay method.",
-  "runtime.bundle.shim.openThisAppThroughItsRunner": "Open this app through its runner's home page.",
-  "runtime.bundle.shim.requestExceedsTheLocalRelayByte": "Request exceeds the local relay byte limit.",
-  "runtime.bundle.shim.theLocalRelayTimedOut": "The local relay timed out.",
-  "runtime.bundle.shim.theOperationWasAborted": "The operation was aborted.",
-  "runtime.bundle.theLocalRunnerRefusedOrCould": "The local runner refused or could not complete this request.",
-  "runtime.clipboard.denied": "Clipboard access denied",
-  "runtime.fetch.aborted": "The user aborted a request.",
-  "runtime.filesystem.aborted": "The user aborted the request.",
-  "runtime.filesystem.directoryReadonly": "Directory is read-only",
-  "runtime.filesystem.streamClosed": "Writable stream is closed",
-  "runtime.geolocation.denied": "User denied Geolocation",
-  "runtime.geolocation.invalidCallback": "Failed to execute '{method}' on 'Geolocation': The callback provided as parameter 1 is not a function.",
-  "runtime.geolocation.versionUnavailable": "Geolocation is unavailable in a version preview",
-  "runtime.media.denied": "Media access denied",
-  "runtime.media.noTracksRequested": "At least one of audio and video must be requested",
-  "runtime.relay.aSameOriginRequestCannotReach": "A same-origin request cannot reach another origin.",
-  "runtime.relay.exhibitConnectionRequestTimedOut": "Exhibit connection request timed out.",
-  "runtime.relay.exhibitRelayPermissionOrRequestTimed": "Exhibit relay permission or request timed out.",
-  "runtime.relay.exhibitRelayRequestsAreLimitedTo": "Exhibit relay requests are limited to 1 MiB.",
-  "runtime.relay.invalidExhibitRelayResponse": "Invalid Exhibit relay response.",
-  "runtime.relay.theOperationWasAborted": "The operation was aborted.",
-  "runtime.relay.tooManyPendingExhibitRelayRequests": "Too many pending Exhibit relay requests.",
-  "runtime.relay.tooManyPendingExhibitRequests": "Too many pending Exhibit requests.",
-  "runtime.render.artifactAccessChangedReopenItThroughExhibit": "Artifact access changed. Reopen it through Exhibit.",
-  "runtime.render.artifactBodyNotFound": "artifact body not found",
-  "runtime.render.attribution.label": "Exhibit attribution",
-  "runtime.render.attribution.madeWith": "made with exhibit",
-  "runtime.render.attribution.openShare": "Exhibit attribution — open the share directly to visit Exhibit",
-  "runtime.render.connectionPolicyIsUnavailable": "connection policy is unavailable",
-  "runtime.render.connectionSharingPolicyIsUnavailable": "connection sharing policy is unavailable",
-  "runtime.render.failedToReadArtifactBody": "failed to read artifact body",
-  "runtime.render.internalError": "internal error",
-  "runtime.render.notFound": "not found",
-  "runtime.render.preview.artifactAlt": "A preview of {title}",
-  "runtime.render.preview.description": "An interactive tool, shared from Exhibit.",
-  "runtime.render.preview.genericDescription": "A library for self-contained web tools.",
-  "runtime.render.preview.logoAlt": "The Exhibit logo",
-  "runtime.render.preview.untitled": "Untitled artifact",
-  "runtime.render.private.heading": "Open this artifact in Exhibit",
-  "runtime.render.private.open": "Open in Exhibit",
-  "runtime.render.private.privatePreview": "Connected accounts and private saved data are available in the Exhibit preview.",
-  "runtime.render.private.title": "Open through Exhibit",
-  "runtime.render.shareUnavailable": "This link is unavailable. Ask the sender for a new link."
+  "runtime.ai.invalidRequest": {
+    "message": "The request must be plain JSON data.",
+    "description": "Error a tool's own code receives when it calls the AI with something that is not plain JSON data. Shown to the tool's developer, inside the artifact."
+  },
+  "runtime.ai.requestFailed": {
+    "message": "The AI request failed.",
+    "description": "Generic error a tool receives when an AI request fails and the provider gave no message."
+  },
+  "runtime.ai.unavailable": {
+    "message": "AI is not available here.",
+    "description": "Error a tool receives when it calls the AI where AI is not available (for example a public link or an exported file)."
+  },
+  "runtime.bundle.allowedOrigins": {
+    "message": "Connections add authentication for their own origin. The app can also call other approved origins without a connection. The app's allowed origins are: {origins}.",
+    "description": "Paragraph on the local runner's Connections page. {origins} is a comma-separated list of web origins, e.g. https://api.example.com, or the word for 'none'."
+  },
+  "runtime.bundle.apiKeyHeader": {
+    "message": "API key header",
+    "description": "Form label on the local runner's Connections page: the HTTP header name the API key is sent in."
+  },
+  "runtime.bundle.apiKeyOrBearer": {
+    "message": "API key or bearer token",
+    "description": "Option in the connection kind menu on the local runner's Connections page."
+  },
+  "runtime.bundle.back": {
+    "message": "← Back to app",
+    "description": "Link at the top of the local runner's Connections page that returns to the app. The arrow is decorative."
+  },
+  "runtime.bundle.basicAccessUrl": {
+    "message": "Basic access URL (HTTPS with embedded username and password)",
+    "description": "Form label on the local runner's Connections page: a URL with the username and password embedded in it."
+  },
+  "runtime.bundle.basicAuthentication": {
+    "message": "Basic authentication",
+    "description": "Option in the connection kind menu on the local runner's Connections page (HTTP Basic authentication)."
+  },
+  "runtime.bundle.basicCredentialsHint": {
+    "message": "Or enter the credentials separately when the API has no private base path.",
+    "description": "Hint under the Basic access URL field: the username and password can be entered separately instead."
+  },
+  "runtime.bundle.basicPassword": {
+    "message": "Basic password",
+    "description": "Form label: the password for HTTP Basic authentication."
+  },
+  "runtime.bundle.basicUsername": {
+    "message": "Basic username",
+    "description": "Form label: the username for HTTP Basic authentication."
+  },
+  "runtime.bundle.bearerToken": {
+    "message": "Bearer token",
+    "description": "Option in the connection kind menu, and form label: a bearer token sent in the Authorization header."
+  },
+  "runtime.bundle.cacheMinutes": {
+    "message": "Reuse successful GET/HEAD responses for minutes (optional)",
+    "description": "Form label: for how many minutes a successful GET/HEAD response may be reused instead of asking the provider again. Optional field."
+  },
+  "runtime.bundle.connect": {
+    "message": "Connect locally",
+    "description": "Submit button on the local runner's connection form: connects this API on this computer."
+  },
+  "runtime.bundle.connectIntro": {
+    "message": "Connect {title} on this machine. Credentials stay outside the app frame and remain only until this runner stops. Reconnect after restarting.",
+    "description": "Introduction on the local runner's Connections page. {title} is the app's title."
+  },
+  "runtime.bundle.connectedLocally": {
+    "message": "Connected locally",
+    "description": "Status shown beside a connection that has credentials entered on this computer."
+  },
+  "runtime.bundle.connectedLocallyCredentialsRemainInThe": {
+    "message": "Connected locally. Credentials remain in the runner's memory until it stops.",
+    "description": "Confirmation after connecting on the local runner: credentials are kept in memory until the runner stops."
+  },
+  "runtime.bundle.connectionHelp": {
+    "message": "Credentials are used only for this origin. Reconnecting replaces the current local connection. Limits and reuse apply during this runner session.",
+    "description": "Help text under a connection on the local runner's Connections page."
+  },
+  "runtime.bundle.connectionKind": {
+    "message": "Connection kind",
+    "description": "Form label for the menu choosing how the API authenticates (API key, bearer token, Basic)."
+  },
+  "runtime.bundle.connectionRemovedFromThisRunner": {
+    "message": "Connection removed from this runner.",
+    "description": "Confirmation after disconnecting a connection on the local runner."
+  },
+  "runtime.bundle.dailyLimit": {
+    "message": "Maximum provider requests per UTC day (optional)",
+    "description": "Form label: the most requests per UTC day sent to the provider. Optional field."
+  },
+  "runtime.bundle.disconnect": {
+    "message": "Disconnect",
+    "description": "Button that removes a connection's credentials from the local runner."
+  },
+  "runtime.bundle.go.bundleEntriesHaveDifferentRoots": {
+    "message": "bundle entries have different roots",
+    "description": "Error when exporting or opening an app bundle (ZIP) whose files are not under one top-level folder."
+  },
+  "runtime.bundle.go.bundleEntriesRequireOneCommonDirectory": {
+    "message": "bundle entries require one common directory",
+    "description": "Error when opening an app bundle (ZIP) whose files are not under one common folder."
+  },
+  "runtime.bundle.go.bundleEntryExceedsSizeLimit": {
+    "message": "bundle entry exceeds size limit",
+    "description": "Error when a file inside an app bundle (ZIP) is too large."
+  },
+  "runtime.bundle.go.bundleFileExceedsSizeLimit": {
+    "message": "bundle file exceeds size limit",
+    "description": "Error when an app bundle (ZIP) file is too large."
+  },
+  "runtime.bundle.go.bundleMustUseTheStandardPageAndState": {
+    "message": "bundle must use the standard page and state files",
+    "description": "Error when an app bundle does not use the standard page and saved-data file names."
+  },
+  "runtime.bundle.go.connectThisAppLocallyUsingConnectionsInThe": {
+    "message": "Connect this app locally using Connections in the page header",
+    "description": "Error the local runner returns when the app calls an API that needs credentials not yet entered. 'Connections' is the link name in the page header."
+  },
+  "runtime.bundle.go.connectionsChangedReloadTheApp": {
+    "message": "connections changed; reload the app",
+    "description": "Error when the local runner's connections changed while the app was open; the app must be reloaded."
+  },
+  "runtime.bundle.go.connectionsChangedReloadingTheApp": {
+    "message": "Connections changed; reloading the app",
+    "description": "Notice when the local runner's connections changed; the app reloads itself."
+  },
+  "runtime.bundle.go.connectorRedirectsMustStayAtTheirAuthorizedOrigin": {
+    "message": "connector redirects must stay at their authorized origin",
+    "description": "Error when an API response redirects to a different site than the one the credentials are for."
+  },
+  "runtime.bundle.go.couldNotSaveData": {
+    "message": "Could not save data",
+    "description": "Error when the local runner could not write the app's saved data to disk."
+  },
+  "runtime.bundle.go.credentialsCannotContainLineBreaks": {
+    "message": "credentials cannot contain line breaks",
+    "description": "Error on the local runner's connection form when a credential contains a line break."
+  },
+  "runtime.bundle.go.destinationIsNotApprovedForThisApp": {
+    "message": "destination is not approved for this app",
+    "description": "Error when the app tries to reach a site it is not approved to contact."
+  },
+  "runtime.bundle.go.destinationIsNotInThisBundleSAllowlist": {
+    "message": "Destination is not in this bundle's allowlist",
+    "description": "Error when the app tries to reach a site that is not in the exported bundle's list of allowed sites."
+  },
+  "runtime.bundle.go.duplicateBundleArchiveEntry": {
+    "message": "duplicate bundle archive entry",
+    "description": "Error when an app bundle (ZIP) contains the same file twice."
+  },
+  "runtime.bundle.go.enterABasicAccessUrlOrAUsername": {
+    "message": "enter a Basic access URL, or a username and password",
+    "description": "Error on the connection form when Basic authentication was chosen and neither a URL nor a username and password were entered."
+  },
+  "runtime.bundle.go.enterABearerToken": {
+    "message": "enter a bearer token",
+    "description": "Error on the connection form when the bearer token field is empty."
+  },
+  "runtime.bundle.go.enterAnApiKeyAndAPermittedHeader": {
+    "message": "enter an API key and a permitted header",
+    "description": "Error on the connection form when the API key or its header name is missing or not allowed."
+  },
+  "runtime.bundle.go.enterAnHttpsBasicAccessUrlWithEmbedded": {
+    "message": "enter an HTTPS Basic access URL with embedded username and password, without query or fragment",
+    "description": "Error on the connection form when the Basic access URL is not an HTTPS URL with a username and password, or has a query or fragment."
+  },
+  "runtime.bundle.go.enterNonnegativeRequestAndResponseReuseLimitsReuse": {
+    "message": "enter nonnegative request and response reuse limits (reuse at most 525600 minutes)",
+    "description": "Error on the connection form when the daily request limit or the response reuse minutes are negative or too large. 525600 is the maximum number of minutes (one year)."
+  },
+  "runtime.bundle.go.enterWholeNumbersForRequestAndResponseReuse": {
+    "message": "Enter whole numbers for request and response reuse limits.",
+    "description": "Error on the connection form when the request limit or reuse minutes are not whole numbers."
+  },
+  "runtime.bundle.go.exhibitConnectionsMustBeAJsonArray": {
+    "message": "EXHIBIT_CONNECTIONS must be a JSON array",
+    "description": "Startup error when the EXHIBIT_CONNECTIONS environment variable is not a JSON array. Keep the variable name as is."
+  },
+  "runtime.bundle.go.invalidApiKeyHeader": {
+    "message": "invalid API key header",
+    "description": "Error in an app bundle's configuration: the API key header name is not allowed."
+  },
+  "runtime.bundle.go.invalidBundleDirectoryName": {
+    "message": "invalid bundle directory name",
+    "description": "Error when an app bundle's top-level folder name is not valid."
+  },
+  "runtime.bundle.go.invalidConnectionForm": {
+    "message": "Invalid connection form",
+    "description": "Error when the local runner receives a connection form it cannot read."
+  },
+  "runtime.bundle.go.invalidConnectionRequestOrResponseReuseLimit": {
+    "message": "invalid connection request or response reuse limit",
+    "description": "Error in an app bundle's configuration: a request limit or response reuse value is not valid."
+  },
+  "runtime.bundle.go.invalidLocalRunnerHost": {
+    "message": "invalid local runner host",
+    "description": "Startup error when a host given to the local runner is not valid."
+  },
+  "runtime.bundle.go.invalidPathForThisConnection": {
+    "message": "Invalid path for this connection",
+    "description": "Error when the app requests a path outside the connection's allowed API path."
+  },
+  "runtime.bundle.go.invalidRelayBodyOrHeaders": {
+    "message": "Invalid relay body or headers",
+    "description": "Error when an API request the app sends through the local runner has a body or headers that cannot be forwarded."
+  },
+  "runtime.bundle.go.invalidRelayOrigin": {
+    "message": "Invalid relay origin",
+    "description": "Error when an API request sent through the local runner names a site that is not valid."
+  },
+  "runtime.bundle.go.invalidRelayRequest": {
+    "message": "Invalid relay request",
+    "description": "Error when the local runner cannot read an API request the app sent."
+  },
+  "runtime.bundle.go.invalidRelayUrl": {
+    "message": "Invalid relay URL",
+    "description": "Error when an API request sent through the local runner has a URL that is not valid."
+  },
+  "runtime.bundle.go.invalidSavedDataOperation": {
+    "message": "Invalid saved data operation",
+    "description": "Error when the app's request to change its saved data cannot be read."
+  },
+  "runtime.bundle.go.localConnectionOriginMustBeAnAllowedHttps": {
+    "message": "local connection origin must be an allowed https origin",
+    "description": "Error in an app bundle's configuration: a connection's site must be an allowed HTTPS origin."
+  },
+  "runtime.bundle.go.localConnectionRequiresAnAllowedNormalizedHttpsOrigin": {
+    "message": "local connection requires an allowed normalized HTTPS origin",
+    "description": "Error on the connection form: the connection's site must be an allowed HTTPS origin written in its standard form."
+  },
+  "runtime.bundle.go.localRequestFailedItsOriginOrSessionCheck": {
+    "message": "Local request failed its origin or session check",
+    "description": "Error when a request to the local runner did not come from its own page or session."
+  },
+  "runtime.bundle.go.localRunnerRequiresExplicitAllowedHosts": {
+    "message": "local runner requires explicit allowed hosts",
+    "description": "Startup error: the local runner was started without the list of hosts it accepts."
+  },
+  "runtime.bundle.go.redirectLeavesTheConnectionSPrivateBasePath": {
+    "message": "redirect leaves the connection's private base path",
+    "description": "Error when an API response redirects outside the connection's private base path."
+  },
+  "runtime.bundle.go.savedDataExceedsTheLocalLimit": {
+    "message": "Saved data exceeds the local limit",
+    "description": "Error when the app's saved data is larger than the local runner allows."
+  },
+  "runtime.bundle.go.theBasicAccessUrlMustUseThisConnection": {
+    "message": "the Basic access URL must use this connection's allowed origin",
+    "description": "Error on the connection form: the Basic access URL is for a different site than this connection."
+  },
+  "runtime.bundle.go.theLocalRelayIsBusyTryAgain": {
+    "message": "The local relay is busy; try again",
+    "description": "Error when the local runner is handling too many API requests at once."
+  },
+  "runtime.bundle.go.theLocalRelayRefusedOrCouldNotComplete": {
+    "message": "The local relay refused or could not complete this request",
+    "description": "Generic error when the local runner refused an API request or could not complete it."
+  },
+  "runtime.bundle.go.thisConnectionSDailyRequestLimitHasBeen": {
+    "message": "this connection's daily request limit has been reached",
+    "description": "Error when a connection has used up its requests for the current UTC day."
+  },
+  "runtime.bundle.go.unknownLocalConnection": {
+    "message": "Unknown local connection",
+    "description": "Error when a request names a connection the local runner does not have."
+  },
+  "runtime.bundle.go.unknownSavedDataOperation": {
+    "message": "Unknown saved data operation",
+    "description": "Error when the app asks the local runner for a saved-data operation it does not support."
+  },
+  "runtime.bundle.go.unrecognizedLocalRunnerHost": {
+    "message": "Unrecognized local runner host",
+    "description": "Error when the local runner receives a request for a host name it does not accept."
+  },
+  "runtime.bundle.go.unsafeBundleArchivePath": {
+    "message": "unsafe bundle archive path",
+    "description": "Error when an app bundle (ZIP) contains a file path that would write outside its folder."
+  },
+  "runtime.bundle.go.unsupportedExhibitRelayBundleFormat": {
+    "message": "unsupported Exhibit relay bundle format",
+    "description": "Error when an app bundle was made by a version of Exhibit this runner does not support."
+  },
+  "runtime.bundle.go.unsupportedLocalConnectionKindExportAgainAndReconnect": {
+    "message": "unsupported local connection kind; export again and reconnect using a generic connection",
+    "description": "Error when an app bundle uses an old connection kind: export the app again and reconnect with a generic connection."
+  },
+  "runtime.bundle.go.unsupportedLocalConnectionKindReconnectUsingAGeneric": {
+    "message": "unsupported local connection kind; reconnect using a generic connection",
+    "description": "Error when a connection uses an old connection kind: reconnect it with a generic connection."
+  },
+  "runtime.bundle.host.theLocalRequestFailed": {
+    "message": "The local request failed.",
+    "description": "Generic error shown in the app when a request through the local runner fails without a message."
+  },
+  "runtime.bundle.localConnections": {
+    "message": "Local connections",
+    "description": "Heading of the local runner's Connections page."
+  },
+  "runtime.bundle.noAllowedOrigins": {
+    "message": "none",
+    "description": "Word used in place of the list of allowed sites when there are none (inserted into another sentence as {origins})."
+  },
+  "runtime.bundle.noLocalCredentials": {
+    "message": "No local credentials",
+    "description": "Status beside a connection that has no credentials entered on this computer."
+  },
+  "runtime.bundle.noOrigins": {
+    "message": "This app has no allowed external origins.",
+    "description": "Shown on the local runner's Connections page when the app may contact no outside sites."
+  },
+  "runtime.bundle.openConnections": {
+    "message": "Connections",
+    "description": "Link in the local runner's page header that opens the Connections page."
+  },
+  "runtime.bundle.pageTitle": {
+    "message": "Local connections · {title}",
+    "description": "Browser tab title of the local runner's Connections page. {title} is the app's title."
+  },
+  "runtime.bundle.readme": {
+    "message": "# {title}\n\nRun this browser app with Node 18 or newer, Bun, or Deno (with network and file\npermissions):\n\n    node serve.mjs\n\nOpen the address printed by the runner. PORT changes the default port, 8787.\nOr run the same folder or ZIP with the Go runner:\n\n    exhibit-run .\n\nUse Connections in the local page to enter credentials again. They stay in the\nrunner's memory until it stops; they never reach the app frame or state.json.\nEXHIBIT_CONNECTIONS can optionally hold JSON entries with origin, kind, header,\nsecret, username, password, access_url, daily_limit and cache_minutes fields\ninstead of using the form. A Basic connection can accept an HTTPS URL\nwith embedded credentials; its private base path stays in the runner. Do not put that\nenvironment variable or a secret file in a shared bundle.\n\nThe app can use every approved origin, with or without a connection. Each\nconnection adds authentication only for its own origin; it does not change the\nnetwork allowlist. Credentials are never forwarded to another origin during\nredirects. Legacy data_origins metadata and saved policy files are ignored.\nRequest limits and response reuse apply while this runner is running; reconnect\nafter restarting.\nOlder unsupported connector requirements must be exported again and reconnected\nusing a generic connection. No setup token is redeemed by the runner.\n\nAllowed relay origins: {origins}. Both runners require HTTPS, check each redirect and\nblock private, loopback, metadata and other reserved addresses. Existing browser\nassets may still load from these origins. The page runs in an opaque sandbox;\nconnections and saved data are handled by the local runner. No artifact code\nruns on the server. Saved data persists in state.json; the ZIP runner writes a\nseparate .state.json file beside its ZIP. Stop the runner to stop local access.\n\nAI features (window.exhibit.ai) are turned off in exported copies, even when\nonline: available() reports nothing available and complete() and decide()\nreject with code \"unavailable\". This bundle has no AI route and needs no AI\nruntime. index.html keeps the artifact's AI calls unchanged, so you can wire up\nyour own AI integration in that source if you want to; Exhibit does not.\n",
+    "description": "README.md file written into an exported app bundle. Markdown; keep the commands, file names and indentation of code blocks. {title} is the app's title."
+  },
+  "runtime.bundle.runnerLabel": {
+    "message": "Exhibit · local relay",
+    "description": "Small label in the local runner's page header naming the runner."
+  },
+  "runtime.bundle.runnerStarted": {
+    "message": "{title} is running at {url}",
+    "description": "Console line printed when the local runner starts. {title} is the app's title; {url} is its local address."
+  },
+  "runtime.bundle.serve.allowlistEntriesMustBeOrigins": {
+    "message": "Allowlist entries must be origins.",
+    "description": "Startup error in the local runner: every entry in the list of allowed sites must be an origin (scheme and host only)."
+  },
+  "runtime.bundle.serve.ambiguousNumericDestinationIsNotAllowed": {
+    "message": "Ambiguous numeric destination is not allowed.",
+    "description": "Error when the app tries to reach a numeric host name that could be read as more than one address."
+  },
+  "runtime.bundle.serve.connectThisAppLocallyUsingConnections": {
+    "message": "Connect this app locally using Connections in the page header.",
+    "description": "Error the local runner returns when the app calls an API that needs credentials not yet entered. 'Connections' is the link name in the page header."
+  },
+  "runtime.bundle.serve.connectionRequiresAnAllowedHttpsOrigin": {
+    "message": "Connection requires an allowed HTTPS origin.",
+    "description": "Error: a connection's site must be an allowed HTTPS origin."
+  },
+  "runtime.bundle.serve.connectionsChangedReloadingTheApp": {
+    "message": "Connections changed; reloading the app.",
+    "description": "Notice when the local runner's connections changed; the app reloads itself."
+  },
+  "runtime.bundle.serve.connectorRedirectsMustStayAtTheir": {
+    "message": "Connector redirects must stay at their authorized origin.",
+    "description": "Error when an API response redirects to a different site than the one the credentials are for."
+  },
+  "runtime.bundle.serve.credentialsCannotContainLineBreaks": {
+    "message": "Credentials cannot contain line breaks.",
+    "description": "Error on the connection form when a credential contains a line break."
+  },
+  "runtime.bundle.serve.decodedResponseExceedsTheRelayByte": {
+    "message": "Decoded response exceeds the relay byte limit.",
+    "description": "Error when an API response, once decompressed, is larger than the local runner allows."
+  },
+  "runtime.bundle.serve.destinationDnsIncludesANonPublic": {
+    "message": "Destination DNS includes a non-public address.",
+    "description": "Error when the site the app tries to reach resolves to a private or local network address."
+  },
+  "runtime.bundle.serve.destinationIsNotApprovedForThis": {
+    "message": "Destination is not approved for this app.",
+    "description": "Error when the app tries to reach a site it is not approved to contact."
+  },
+  "runtime.bundle.serve.destinationIsNotInThisBundle": {
+    "message": "Destination is not in this bundle's allowlist.",
+    "description": "Error when the app tries to reach a site that is not in the exported bundle's list of allowed sites."
+  },
+  "runtime.bundle.serve.destinationIsNotPubliclyRoutable": {
+    "message": "Destination is not publicly routable.",
+    "description": "Error when the site the app tries to reach is not on the public internet (for example localhost)."
+  },
+  "runtime.bundle.serve.enterAnHttpsBasicAccessUrl": {
+    "message": "Enter an HTTPS Basic access URL with embedded credentials at this connection's allowed origin, without query or fragment.",
+    "description": "Error on the connection form when the Basic access URL is not valid for this connection."
+  },
+  "runtime.bundle.serve.enterTheRequiredCredentialsForA": {
+    "message": "Enter the required credentials for a generic connection; reconnect older unsupported connections.",
+    "description": "Error on the connection form when a required credential is missing, or the connection uses an old unsupported kind."
+  },
+  "runtime.bundle.serve.enterWholeNonnegativeRequestAndResponse": {
+    "message": "Enter whole nonnegative request and response reuse limits.",
+    "description": "Error on the connection form when the request limit or reuse minutes are not whole, non-negative numbers."
+  },
+  "runtime.bundle.serve.invalidAllowlistOrigin": {
+    "message": "Invalid allowlist origin.",
+    "description": "Startup error in the local runner: an entry in the list of allowed sites is not a valid origin."
+  },
+  "runtime.bundle.serve.invalidIpv6Address": {
+    "message": "Invalid IPv6 address.",
+    "description": "Error when the app tries to reach an IPv6 address that is not valid."
+  },
+  "runtime.bundle.serve.invalidPathForThisConnection": {
+    "message": "Invalid path for this connection.",
+    "description": "Error when the app requests a path outside the connection's allowed API path."
+  },
+  "runtime.bundle.serve.invalidRelayBody": {
+    "message": "Invalid relay body.",
+    "description": "Error when an API request sent through the local runner has a body that cannot be decoded."
+  },
+  "runtime.bundle.serve.invalidRelayUrl": {
+    "message": "Invalid relay URL.",
+    "description": "Error when an API request sent through the local runner has a URL that is not valid."
+  },
+  "runtime.bundle.serve.localRequestFailedItsOriginOr": {
+    "message": "Local request failed its origin or session check.",
+    "description": "Error when a request to the local runner did not come from its own page or session."
+  },
+  "runtime.bundle.serve.notFound": {
+    "message": "Not found.",
+    "description": "Local runner error page for an address that does not exist (HTTP 404)."
+  },
+  "runtime.bundle.serve.onlyHttpsUrlsWithoutCredentialsAre": {
+    "message": "Only HTTPS URLs without credentials are allowed.",
+    "description": "Error when the app tries to reach a URL that is not HTTPS or has a username and password in it."
+  },
+  "runtime.bundle.serve.plaintextAllowlistOriginIsNotLoopback": {
+    "message": "Plaintext allowlist origin is not loopback.",
+    "description": "Startup error: an allowed site uses plain http:// but is not this computer (localhost)."
+  },
+  "runtime.bundle.serve.redirectLeavesTheConnectionSPrivate": {
+    "message": "Redirect leaves the connection's private base path.",
+    "description": "Error when an API response redirects outside the connection's private base path."
+  },
+  "runtime.bundle.serve.relayHeadersExceedTheirByteLimit": {
+    "message": "Relay headers exceed their byte limit.",
+    "description": "Error when the headers of an API request sent through the local runner are too large."
+  },
+  "runtime.bundle.serve.relayRequestExceedsItsLimit": {
+    "message": "Relay request exceeds its limit.",
+    "description": "Error when an API request sent through the local runner has too many headers or is too large."
+  },
+  "runtime.bundle.serve.requestExceedsLocalRunnerByteLimit": {
+    "message": "Request exceeds local runner byte limit.",
+    "description": "Error when a request to the local runner is larger than it accepts."
+  },
+  "runtime.bundle.serve.responseReuseCannotExceed525600Minutes": {
+    "message": "Response reuse cannot exceed 525600 minutes.",
+    "description": "Error on the connection form: responses can be reused for at most 525600 minutes (one year)."
+  },
+  "runtime.bundle.serve.savedDataExceedsLocalLimit": {
+    "message": "Saved data exceeds local limit.",
+    "description": "Error when the app's saved data is larger than the local runner allows."
+  },
+  "runtime.bundle.serve.theLocalRelayIsBusyTry": {
+    "message": "The local relay is busy; try again.",
+    "description": "Error when the local runner is handling too many API requests at once."
+  },
+  "runtime.bundle.serve.theRelayTimedOut": {
+    "message": "The relay timed out.",
+    "description": "Error when an API request sent through the local runner took too long."
+  },
+  "runtime.bundle.serve.thisConnectionSDailyRequestLimit": {
+    "message": "This connection's daily request limit has been reached.",
+    "description": "Error when a connection has used up its requests for the current UTC day."
+  },
+  "runtime.bundle.serve.tooManyRedirects": {
+    "message": "Too many redirects.",
+    "description": "Error when an API response redirected too many times."
+  },
+  "runtime.bundle.serve.unknownLocalConnection": {
+    "message": "Unknown local connection.",
+    "description": "Error when a request names a connection the local runner does not have."
+  },
+  "runtime.bundle.serve.unknownSavedDataOperation": {
+    "message": "Unknown saved data operation.",
+    "description": "Error when the app asks the local runner for a saved-data operation it does not support."
+  },
+  "runtime.bundle.serve.unrecognizedLocalRunnerHost": {
+    "message": "Unrecognized local runner host.",
+    "description": "Error when the local runner receives a request for a host name it does not accept."
+  },
+  "runtime.bundle.serve.unsupportedContentEncoding": {
+    "message": "Unsupported content encoding.",
+    "description": "Error when an API response is compressed in a format the local runner cannot decode."
+  },
+  "runtime.bundle.serve.unsupportedExhibitRelayBundle": {
+    "message": "Unsupported Exhibit relay bundle.",
+    "description": "Startup error when the app bundle was made in a format this runner does not support."
+  },
+  "runtime.bundle.serve.unsupportedLocalConnectionRequirementExportAgain": {
+    "message": "Unsupported local connection requirement; export again and reconnect using a generic connection.",
+    "description": "Startup error when the app bundle uses an old connection kind: export the app again and reconnect with a generic connection."
+  },
+  "runtime.bundle.serve.unsupportedRelayMethod": {
+    "message": "Unsupported relay method.",
+    "description": "Error when the app sends an API request with an HTTP method the local runner does not forward."
+  },
+  "runtime.bundle.shim.openThisAppThroughItsRunner": {
+    "message": "Open this app through its runner's home page.",
+    "description": "Error inside an exported app opened directly rather than through the local runner's home page."
+  },
+  "runtime.bundle.shim.requestExceedsTheLocalRelayByte": {
+    "message": "Request exceeds the local relay byte limit.",
+    "description": "Error inside an exported app when an API request body is larger than the local runner accepts."
+  },
+  "runtime.bundle.shim.theLocalRelayTimedOut": {
+    "message": "The local relay timed out.",
+    "description": "Error inside an exported app when an API request through the local runner took too long."
+  },
+  "runtime.bundle.shim.theOperationWasAborted": {
+    "message": "The operation was aborted.",
+    "description": "Error inside an exported app when its code cancelled a request. Mirrors the browser's standard AbortError message."
+  },
+  "runtime.bundle.theLocalRunnerRefusedOrCould": {
+    "message": "The local runner refused or could not complete this request.",
+    "description": "Generic error when the local runner refused an API request or could not complete it."
+  },
+  "runtime.clipboard.denied": {
+    "message": "Clipboard access denied",
+    "description": "Error a tool's code receives when clipboard access was refused. Mirrors the browser's own wording, read by the tool's developer."
+  },
+  "runtime.fetch.aborted": {
+    "message": "The user aborted a request.",
+    "description": "Error a tool's code receives when a request was cancelled. Mirrors the browser's standard AbortError message."
+  },
+  "runtime.filesystem.aborted": {
+    "message": "The user aborted the request.",
+    "description": "Error a tool's code receives when the person cancelled a file picker. Mirrors the browser's standard AbortError message."
+  },
+  "runtime.filesystem.directoryReadonly": {
+    "message": "Directory is read-only",
+    "description": "Error a tool's code receives when it tries to write into a folder it may only read."
+  },
+  "runtime.filesystem.streamClosed": {
+    "message": "Writable stream is closed",
+    "description": "Error a tool's code receives when it writes to a file stream that is already closed."
+  },
+  "runtime.geolocation.denied": {
+    "message": "User denied Geolocation",
+    "description": "Error a tool's code receives when location access was refused. Mirrors the browser's own wording."
+  },
+  "runtime.geolocation.invalidCallback": {
+    "message": "Failed to execute '{method}' on 'Geolocation': The callback provided as parameter 1 is not a function.",
+    "description": "TypeError a tool's code receives when it calls a location function without a callback. Mirrors the browser's own wording; {method} is the function name, e.g. getCurrentPosition. Keep 'Geolocation' and the method name as is."
+  },
+  "runtime.geolocation.versionUnavailable": {
+    "message": "Geolocation is unavailable in a version preview",
+    "description": "Error a tool's code receives when it asks for location while an earlier version is being previewed."
+  },
+  "runtime.media.denied": {
+    "message": "Media access denied",
+    "description": "Error a tool's code receives when camera or microphone access was refused."
+  },
+  "runtime.media.noTracksRequested": {
+    "message": "At least one of audio and video must be requested",
+    "description": "TypeError a tool's code receives when it asks for media without requesting audio or video. Mirrors the browser's own wording."
+  },
+  "runtime.relay.aSameOriginRequestCannotReach": {
+    "message": "A same-origin request cannot reach another origin.",
+    "description": "TypeError a tool's code receives when a request marked same-origin targets another site."
+  },
+  "runtime.relay.exhibitConnectionRequestTimedOut": {
+    "message": "Exhibit connection request timed out.",
+    "description": "TypeError a tool's code receives when a request through a connected account took too long."
+  },
+  "runtime.relay.exhibitRelayPermissionOrRequestTimed": {
+    "message": "Exhibit relay permission or request timed out.",
+    "description": "TypeError a tool's code receives when the person did not answer the relay permission prompt in time, or the request took too long."
+  },
+  "runtime.relay.exhibitRelayRequestsAreLimitedTo": {
+    "message": "Exhibit relay requests are limited to 1 MiB.",
+    "description": "TypeError a tool's code receives when a request body sent through Exhibit is over 1 MiB."
+  },
+  "runtime.relay.invalidExhibitRelayResponse": {
+    "message": "Invalid Exhibit relay response.",
+    "description": "TypeError a tool's code receives when Exhibit's reply to a relayed request cannot be read."
+  },
+  "runtime.relay.theOperationWasAborted": {
+    "message": "The operation was aborted.",
+    "description": "Error a tool's code receives when it cancelled a relayed request. Mirrors the browser's standard AbortError message."
+  },
+  "runtime.relay.tooManyPendingExhibitRelayRequests": {
+    "message": "Too many pending Exhibit relay requests.",
+    "description": "TypeError a tool's code receives when too many relayed requests are waiting at once."
+  },
+  "runtime.relay.tooManyPendingExhibitRequests": {
+    "message": "Too many pending Exhibit requests.",
+    "description": "TypeError a tool's code receives when too many requests through connected accounts are waiting at once."
+  },
+  "runtime.render.artifactAccessChangedReopenItThroughExhibit": {
+    "message": "Artifact access changed. Reopen it through Exhibit.",
+    "description": "Plain-text error page when a tool's access link expired or its permissions changed; the person should open it again from Exhibit."
+  },
+  "runtime.render.artifactBodyNotFound": {
+    "message": "artifact body not found",
+    "description": "Plain-text error page (HTTP 404) when the tool's stored file is missing."
+  },
+  "runtime.render.attribution.label": {
+    "message": "Exhibit attribution",
+    "description": "Accessible label for the 'made with Exhibit' badge shown on a publicly shared tool."
+  },
+  "runtime.render.attribution.madeWith": {
+    "message": "made with exhibit",
+    "description": "Text of the small badge shown on a publicly shared tool. Written in lowercase on purpose; 'exhibit' is the product name."
+  },
+  "runtime.render.attribution.openShare": {
+    "message": "Exhibit attribution — open the share directly to visit Exhibit",
+    "description": "Accessible label for the attribution badge when the shared tool is embedded in another site: open the share directly to visit Exhibit."
+  },
+  "runtime.render.connectionPolicyIsUnavailable": {
+    "message": "connection policy is unavailable",
+    "description": "Plain-text error page (HTTP 500) when the tool's connected-account settings could not be read."
+  },
+  "runtime.render.connectionSharingPolicyIsUnavailable": {
+    "message": "connection sharing policy is unavailable",
+    "description": "Plain-text error page (HTTP 500) when the tool's sharing settings for connected accounts could not be read."
+  },
+  "runtime.render.failedToReadArtifactBody": {
+    "message": "failed to read artifact body",
+    "description": "Plain-text error page (HTTP 500) when the tool's stored file could not be read."
+  },
+  "runtime.render.internalError": {
+    "message": "internal error",
+    "description": "Plain-text error page (HTTP 500) for an unexpected failure."
+  },
+  "runtime.render.notFound": {
+    "message": "not found",
+    "description": "Plain-text error page (HTTP 404)."
+  },
+  "runtime.render.preview.artifactAlt": {
+    "message": "A preview of {title}",
+    "description": "Alt text of the link-preview image shown when a shared tool's link is pasted into a chat. {title} is the tool's title."
+  },
+  "runtime.render.preview.description": {
+    "message": "An interactive tool, shared from Exhibit.",
+    "description": "Description shown in the link preview when a shared tool's link is pasted into a chat."
+  },
+  "runtime.render.preview.genericDescription": {
+    "message": "A library for self-contained web tools.",
+    "description": "Description shown in the link preview for Exhibit itself, or for a link that no longer works."
+  },
+  "runtime.render.preview.logoAlt": {
+    "message": "The Exhibit logo",
+    "description": "Alt text of the Exhibit logo image in a link preview."
+  },
+  "runtime.render.preview.untitled": {
+    "message": "Untitled artifact",
+    "description": "Title used in a link preview when the shared tool has no title. 'Artifact' is Exhibit's name for a saved tool."
+  },
+  "runtime.render.private.heading": {
+    "message": "Open this artifact in Exhibit",
+    "description": "Heading of the page shown when a tool that uses private data is opened directly; it must be opened inside Exhibit."
+  },
+  "runtime.render.private.open": {
+    "message": "Open in Exhibit",
+    "description": "Button on that page that opens the tool inside Exhibit."
+  },
+  "runtime.render.private.privatePreview": {
+    "message": "Connected accounts and private saved data are available in the Exhibit preview.",
+    "description": "Explanation on that page: connected accounts and private saved data work only in Exhibit's preview."
+  },
+  "runtime.render.private.title": {
+    "message": "Open through Exhibit",
+    "description": "Browser tab title of that page."
+  },
+  "runtime.render.shareUnavailable": {
+    "message": "This link is unavailable. Ask the sender for a new link.",
+    "description": "Page shown for a share link that no longer works."
+  }
 }

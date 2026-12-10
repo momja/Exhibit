@@ -5,10 +5,10 @@
 // the served bytes greppable by the Go tests that assert on rule/function
 // presence.
 //
-// Each .js file is syntax-checked (node --check) before copying, so a slip in
-// these hand-maintained scripts fails the asset build instead of surfacing as
-// a broken page at runtime.
-import { copyFileSync, mkdirSync } from "node:fs";
+// Each .js file is syntax-checked (node --check), and each .json file parsed,
+// before copying, so a slip in these hand-maintained files fails the asset
+// build instead of surfacing as a broken page at runtime.
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -25,10 +25,10 @@ const files = [
   // api.js joins them (av-5imk): it is the one credentialed API client every
   // page script calls instead of building an Authorization header itself.
   "tokens.css", "components.css", "components.js", "api.js", "api-module.js",
-  // Browser message catalog and lookup. The catalog is a native ES module, so
-  // the helper and its English data ride the same relative-import rules as the
-  // page scripts and need no bundler.
-  "messages.js", "messages-en.js",
+  // Browser message lookup and its English catalog. The catalog is plain JSON,
+  // imported as a JSON module, so the helper and its data ride the same
+  // relative-import rules as the page scripts and need no bundler.
+  "messages.js", "messages-en.json",
   "artifact-opened.js", "artifact-stars-controller.js", "artifact-export-controller.js", "app-header-controller.js", "controllers.js", "copy-field-controller.js", "floating-header-controller.js", "clerk.js", "clerk-controller.js", "clerk-client.js", "clerk-appearance.js", "clerk-menu.js", "account-deletion-controller.js", "action-menu-controller.js", "outside-press.js", "modal-controller.js", "modal.js", "filter-sheet-controller.js", "unsaved-changes-controller.js", "editor-session.js",
   "event-scope.js", "menu-focus.js", "gallery-controller.js", "gallery-space-controller.js", "space-tabs-controller.js",
   "scroll-chrome.js", "scroll-chrome-controller.js",
@@ -81,6 +81,9 @@ for (const f of files) {
   const src = path.join(here, f);
   if (f.endsWith(".js")) {
     execFileSync(process.execPath, ["--check", src], { stdio: "inherit" });
+  }
+  if (f.endsWith(".json")) {
+    JSON.parse(readFileSync(src, "utf8"));
   }
   copyFileSync(src, path.join(outDir, f));
 }

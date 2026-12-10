@@ -49,8 +49,8 @@ import { msg } from './messages.js';
     return body.trim() || msg('settings.requestFailed', { status: response.status });
   }
 
-  async function patchUser(id, changes, doing) {
-    say(msg('settings.doing', { doing }), false);
+  async function patchUser(id, changes, progress) {
+    say(progress, false);
     const r = await apiFetch('/api/admin/users/' + encodeURIComponent(id), {
       method: 'PATCH',
       body: JSON.stringify(changes)

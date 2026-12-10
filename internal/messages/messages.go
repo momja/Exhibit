@@ -5,10 +5,12 @@
 // one seam that will later read a preference). A message is a whole sentence
 // with named placeholders, {title}; callers pass values as name/value pairs and
 // never assemble a sentence from pieces, so a translation can reorder them.
-// A message whose wording depends on a number is a plural entry, an object of
-// CLDR forms ({"one": …, "other": …}) chosen from the "count" value by the
-// locale's plural rules. An exact value, "=0", takes precedence over the
-// forms, as in ICU MessageFormat.
+// Every entry is an object carrying a "description" for its translator: who
+// reads the message, where, and what each value is. A single message is
+// {"message": …, "description": …}. A message whose wording depends on a
+// number is a plural entry, CLDR forms ({"one": …, "other": …, "description":
+// …}) chosen from the "count" value by the locale's plural rules. An exact
+// value, "=0", takes precedence over the forms, as in ICU MessageFormat.
 package messages
 
 import (
@@ -36,11 +38,13 @@ const CountArg = "count"
 //go:embed en.*.json
 var files embed.FS
 
-// entry is one catalog value: a single message, or the plural forms of one.
+// entry is one catalog value: a single message, or the plural forms of one,
+// with the description a translator reads beside it.
 type entry struct {
-	text  string
-	forms map[plural.Form]string
-	exact map[int64]string
+	text        string
+	forms       map[plural.Form]string
+	exact       map[int64]string
+	description string
 }
 
 var pluralForms = map[string]plural.Form{
@@ -49,18 +53,24 @@ var pluralForms = map[string]plural.Form{
 }
 
 func (e *entry) UnmarshalJSON(data []byte) error {
-	if err := json.Unmarshal(data, &e.text); err == nil {
+	var fields map[string]string
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return fmt.Errorf(`an entry is {"message", "description"} or an object of plural forms with a "description": %w`, err)
+	}
+	e.description = fields["description"]
+	delete(fields, "description")
+	if message, ok := fields["message"]; ok {
+		if len(fields) != 1 {
+			return fmt.Errorf("an entry with a \"message\" has no plural forms")
+		}
+		e.text = message
 		return nil
 	}
-	var forms map[string]string
-	if err := json.Unmarshal(data, &forms); err != nil {
-		return fmt.Errorf("a message is a string or an object of plural forms: %w", err)
+	if _, ok := fields["other"]; !ok {
+		return fmt.Errorf("an entry has a \"message\" or a plural \"other\" form")
 	}
-	if _, ok := forms["other"]; !ok {
-		return fmt.Errorf("plural message has no \"other\" form")
-	}
-	e.forms = make(map[plural.Form]string, len(forms))
-	for name, message := range forms {
+	e.forms = make(map[plural.Form]string, len(fields))
+	for name, message := range fields {
 		if strings.HasPrefix(name, "=") {
 			n, err := strconv.ParseInt(name[1:], 10, 64)
 			if err != nil {

@@ -17,9 +17,9 @@
     <span data-ai-copy="owner">{{msg "templates.inference.titleOwner"}}</span>
     <span data-ai-copy="recipient">{{msg "templates.inference.titleRecipient"}}</span>
   </h2>
-  <p><strong data-ai-artifact-title>{{.}}</strong>
-    <span data-ai-copy="owner">{{msg "templates.inference.bodyOwner"}}</span>
-    <span data-ai-copy="recipient">{{msg "templates.inference.bodyRecipient"}}</span>
+  <p>
+    <span data-ai-copy="owner">{{msgHTML "templates.inference.bodyOwner" "title" (tag "strong" . "data-ai-artifact-title" "")}}</span>
+    <span data-ai-copy="recipient">{{msgHTML "templates.inference.bodyRecipient" "title" (tag "strong" . "data-ai-artifact-title" "")}}</span>
   </p>
   <ul class="ai-facts">
     <li><i class="ph ph-database" aria-hidden="true"></i><span>{{msg "templates.inference.sends"}}</span></li>
