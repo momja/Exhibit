@@ -515,4 +515,3 @@ test("nothing is sent before the document has proved its channel", async () => {
   assert.equal(env.storage.size, 0);
 });
 
-
