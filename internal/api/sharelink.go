@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -85,12 +86,18 @@ type shareSignInData struct {
 // they have access), or carry on to the public view. Either is one click,
 // and neither happens without one.
 func (ro *Router) renderShareSignIn(w http.ResponseWriter, r *http.Request, shareID string) {
-	// A local session cookie that reached here names no live session (it was
-	// revoked or its account disabled). Dropping it asks this question once,
-	// rather than on every public link this browser opens until it expires.
-	// Clerk's cookies are Clerk's to manage.
+	// A local session cookie that names no live session (revoked, expired, or
+	// its account disabled) is dropped, so this question is asked once rather
+	// than on every public link this browser opens until the cookie expires.
+	// Only when the store says the session is gone: a failed lookup is not
+	// proof, and must not sign out somebody whose session is fine. Clerk's
+	// cookies are Clerk's to manage.
 	if ro.cfg.Clerk == nil {
-		ro.clearCookie(w, sessionCookieName)
+		if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
+			if _, err := ro.cfg.Store.GetSession(r.Context(), c.Value); errors.Is(err, store.ErrNotFound) {
+				ro.clearCookie(w, sessionCookieName)
+			}
+		}
 	}
 	next := "/s/" + url.PathEscape(shareID)
 	page, err := renderPage("shareSignIn", shareSignInData{

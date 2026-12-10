@@ -231,9 +231,9 @@ func (s *SQLiteStore) GetArtifactUnscoped(ctx context.Context, id string) (*Arti
 // (av-lrae): the artifact's owner, or an account a grant row names on it.
 //
 // It is written here, once, and used only by viewer-scoped methods (the
-// artifact read, and the share-link lookup that joins it through a live link,
-// mct-r8if). That is the point — it is deliberately *not* folded into ownedArtifact, which every
-// artifact-child query interpolates: widening that predicate would hand a
+// artifact read, and the share-link lookup that joins it through a live
+// link, mct-r8if). That is the point — it is deliberately *not* folded into
+// ownedArtifact, which every artifact-child query interpolates: widening that predicate would hand a
 // recipient the DELETE, the body rewrite and the origin decisions along with
 // the read, and it would do so silently, because no call site mentions it.
 //

@@ -346,6 +346,12 @@ func TestNoLoginInstancesShareTheRenderOriginLink(t *testing.T) {
 	ro := newTestRouter(t)
 	require.False(t, ro.loginEnabled())
 	artifactID := createTestArtifact(t, ro, "Proxy share")
+	// With Public view off the panel must not promise a sign-in this
+	// instance does not have.
+	private := getPage(t, ro, "/artifacts/"+artifactID)
+	assert.Contains(t, private, "Anyone who can reach this Exhibit can open this link.")
+	assert.NotContains(t, private, "Nobody else can.")
+
 	link, err := ro.cfg.Store.CreateAnonymousLink(context.Background(), 1, artifactID)
 	require.NoError(t, err)
 	page := getPage(t, ro, "/artifacts/"+artifactID)

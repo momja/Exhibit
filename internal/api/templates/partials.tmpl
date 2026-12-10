@@ -346,7 +346,7 @@
   <div class="copy-field share-artifact-link">
     {{template "copyFieldContent" .LinkField}}
   </div>
-  <p class="form-help" id="share-artifact-access">{{if .Shares.Link}}Anyone with this link can open the public view.{{if .LoginEnabled}} People you add open the artifact itself when they’re signed in.{{end}}{{else}}People you add can open this link after signing in. Nobody else can.{{end}}</p>
+  <p class="form-help" id="share-artifact-access">{{if .Shares.Link}}Anyone with this link can open the public view.{{if .LoginEnabled}} People you add open the artifact itself when they’re signed in.{{end}}{{else if .LoginEnabled}}People you add can open this link after signing in. Nobody else can.{{else}}Anyone who can reach this Exhibit can open this link.{{end}}</p>
   </div>
   <p class="share-data-note" role="note"><i class="ph ph-info" aria-hidden="true"></i><span>Sharing can expose saved results from connected accounts, but never grants account access.</span></p>
   <section class="share-col">
