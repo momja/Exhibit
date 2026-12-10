@@ -5,8 +5,7 @@ import { apiFetch } from './api-module.js';
  *
  * The server owns the persisted value (host-only cookie, POST
  * /api/gallery-theme) and renders it onto <html> for a paint with no flash;
- * this controller owns the instant apply and the failure path. Radios stay
- * native so the choice is readable and reversible with no script at all. */
+ * this controller owns the instant apply and the failure path. Session-authenticated browsers can also submit the native form. */
 
 export default class extends Controller {
   static targets = ['option', 'status'];

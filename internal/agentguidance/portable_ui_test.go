@@ -1,6 +1,8 @@
 package agentguidance
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"text/template"
@@ -42,26 +44,14 @@ func TestPortableUITeachesTheVocabulary(t *testing.T) {
 	}
 }
 
-// tokenNames lists the --ex-* custom properties a stylesheet defines.
+// tokenNames lists each --ex-* declaration once, including rule-leading ones.
 func tokenNames(css string) []string {
-	var toks []string
-	for _, line := range strings.Split(css, ";") {
-		line = strings.TrimSpace(line)
-		if rest, ok := strings.CutPrefix(line, "--ex-"); ok {
-			name := "--ex-" + rest[:strings.Index(rest, ":")]
-			if !contains(toks, name) {
-				toks = append(toks, name)
-			}
+	var tokens []string
+	declaration := regexp.MustCompile(`(?:^|[;{])\s*(--ex-[\w-]+)\s*:`)
+	for _, match := range declaration.FindAllStringSubmatch(css, -1) {
+		if !slices.Contains(tokens, match[1]) {
+			tokens = append(tokens, match[1])
 		}
 	}
-	return toks
-}
-
-func contains(ss []string, s string) bool {
-	for _, v := range ss {
-		if v == s {
-			return true
-		}
-	}
-	return false
+	return tokens
 }
