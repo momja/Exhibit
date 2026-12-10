@@ -116,10 +116,7 @@ type profilePageData struct {
 	// library look settings are a separate slice with their own fields
 	// and partial, so the two never share a hunk.
 	GalleryTheme galleryTheme
-	// LibraryLook is the owner's default artifact presentation (mct-4egj,
-	// owner slice): canonical 'folio'/'studio', or empty to inherit
-	// (built-in Folio). Stored per owner outside authored source; the
-	// libraryLookPanel below owns the only control.
+	// LibraryLook is the effective owner default shown on Settings.
 	LibraryLook string
 	pageCredentials
 }
@@ -224,7 +221,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		Connections:     connectionAllowance,
 		IsAdmin:         ro.adminRequest(r),
 		GalleryTheme:    parseGalleryTheme(r),
-		LibraryLook:     libraryLook,
+		LibraryLook:     store.ResolveLook("", libraryLook),
 		pageCredentials: creds,
 	})
 	if err != nil {

@@ -41,21 +41,22 @@ func TestIndependentAppearanceSettingsBrowser(t *testing.T) {
 	b.wait(`document.querySelector('#appearance input[value=studio]')`)
 	b.eval(`document.querySelector('#appearance input[value=studio]').click()`)
 	b.wait(`document.documentElement.dataset.galleryTheme === "studio"`)
-	b.check(`document.querySelector('#library-look input:checked').value === ''`)
-	b.eval(`window.originalLook = document.querySelector('#library-look input[value=folio]'); window.originalLook.click()`)
+	b.check(`document.querySelectorAll('#library-look input').length === 2`)
+	b.check(`document.querySelector('#library-look input:checked').value === 'folio'`)
+	b.eval(`window.originalLook = document.querySelector('#library-look input[value=studio]'); window.originalLook.click()`)
 	b.wait(`document.getElementById("library-look-status").textContent.includes("saved")`)
 	b.check(`originalLook.matches(':disabled')`)
-	b.eval(`document.querySelector('#library-look input[value=studio]').click()`)
+	b.eval(`document.querySelector('#library-look input[value=folio]').click()`)
 	b.check(`originalLook.checked`)
 	partialStatus <- http.StatusOK
-	b.wait(`!originalLook.isConnected && document.querySelector('#library-look input[value=folio]:enabled')?.defaultChecked`)
+	b.wait(`!originalLook.isConnected && document.querySelector('#library-look input[value=studio]:enabled')?.defaultChecked`)
 
 	// A failed refresh preserves the saved choice and releases the controls.
 	for _, tc := range []struct {
 		status int
 		look   string
 	}{
-		{http.StatusServiceUnavailable, ""},
+		{http.StatusServiceUnavailable, "folio"},
 		{http.StatusForbidden, "studio"},
 	} {
 		partialStatus <- tc.status

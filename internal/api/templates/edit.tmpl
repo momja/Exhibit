@@ -194,14 +194,14 @@
         <span class="spacer field-label">Artifact look</span>
         <span class="feature-select">
           <select id="look-select" data-library-look="{{.LibraryLook}}" class="select" aria-describedby="look-select-hint">
-            <option value=""{{if eq .Look ""}} selected{{end}}>Inherit{{if .LibraryLook}} ({{.LibraryLook}}){{else}} (Folio){{end}}</option>
+            <option value=""{{if eq .Look ""}} selected{{end}}>Use library default ({{if eq .LibraryLook "studio"}}Studio{{else}}Folio{{end}})</option>
             <option value="folio"{{if eq .Look "folio"}} selected{{end}}>Folio</option>
             <option value="studio"{{if eq .Look "studio"}} selected{{end}}>Studio</option>
           </select>
           <i class="ph ph-caret-down" aria-hidden="true"></i>
         </span>
       </label>
-      <p class="form-help" id="look-select-hint">Folio is warm paper with serif titles; Studio is cool neutrals with blue accents. Empty uses your library default{{if .LibraryLook}} ({{.LibraryLook}}){{else}} (Folio){{end}}. People you share with see this choice.</p>
+      <p class="form-help" id="look-select-hint">Folio is warm paper with serif titles; Studio is cool neutrals with blue accents. People you share with see this choice.</p>
     </div>
   </details>
 
