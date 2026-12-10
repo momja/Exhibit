@@ -27,3 +27,7 @@ The bottom of a long artifact scrolls without the bar flickering; the bar compac
 **2026-12-10T02:34:19Z**
 
 Root cause: the bar's band is the frame's viewport, so every compact/full change resizes the artifact frame and the browser moves the page to match (clamp, plus WebKit re-anchoring). The frame's scroll reporter sent that movement back to the host as a scroll direction, which toggled the bar that caused it. Reproduced in the dev instance with the reported artifact (390x844): 51 bar state changes / 55 direction messages in 2s while dragging at the end of the page; with the fix, 0. Fix: barScript ignores a movement of <=120px within 50ms of the frame's own resize, without consuming the last reported direction.
+
+**2026-12-10T02:38:47Z**
+
+PR: https://github.com/momja/Exhibit/pull/341 — node regression test (TestBarScriptIgnoresReclampAfterFrameResize) fails on the old reporter and passes on the new; render goldens for the artifact and version documents re-measured; pip.test.mjs (23) and TestFloatingAppHeaderBrowser pass.
