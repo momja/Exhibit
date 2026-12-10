@@ -1,8 +1,14 @@
 {{/* Gallery index (library) page. Data: galleryPageData (gallery.go). */}}
 {{define "gallery"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-gallery-theme="{{.GalleryTheme}}">
 <head>
 <meta charset="utf-8">
+{{/* Gallery theme pilot (mct-4egj): the cookie is fresher than the server
+     render when another tab changed it or the page came back from the
+     back-forward cache, so reconcile before the stylesheets paint. The
+     attribute above is the server prepaint; this is the three-line belt
+     beside it, and both fall back to Folio. */}}
+<script>try{var m=/(?:^|;\s*)exhibit_gallery_theme=(folio|studio)/.exec(document.cookie);if(m&&m[1]!==document.documentElement.getAttribute("data-gallery-theme")){document.documentElement.setAttribute("data-gallery-theme",m[1]);}}catch(e){}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1{{if .Spaces}},viewport-fit=cover{{end}}">
 <title>{{if .Grid.Title}}{{.Grid.Title}} · {{end}}Exhibit</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
@@ -13,6 +19,10 @@
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/index.css"}}">
+{{/* Studio lives here, after every sheet it overrides, and only on gallery
+     pages and Settings (mct-4egj pilot). Login, Clerk and the artifact
+     surfaces keep their defaults. */}}
+<link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 </head>
 <body>
 <div id="gallery-shell" data-gallery data-controller="gallery filter-sheet scroll-chrome">

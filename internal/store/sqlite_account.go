@@ -181,6 +181,7 @@ func (s *SQLiteStore) deleteAccount(ctx context.Context, userID int64, hosted bo
 		"DELETE FROM collections WHERE owner_id = ?",
 		"DELETE FROM agent_keys WHERE owner_id = ?",
 		"DELETE FROM agent_grants WHERE owner_id = ?",
+		"DELETE FROM owner_library_look WHERE owner_id = ?",
 		"DELETE FROM artifact_connection_grants WHERE viewer_id = ?",
 		"DELETE FROM artifact_connection_data_policies WHERE viewer_id = ?",
 		"DELETE FROM connections WHERE owner_id = ?",

@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/export"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/scanner"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -61,6 +62,12 @@ func (ro *Router) exportArtifact(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "export: materialize", err)
 		return
 	}
+	// The portable design system (mct-4egj): embed the resolved look's
+	// stylesheet in the downloaded file, so a file opened years later keeps
+	// the presentation it was exported with. Unmarked bodies pass through
+	// byte-identical. The style element is inert markup, not script, so the
+	// relay note and the AI stand-in keep their head order around it.
+	doc = portableui.Apply(doc, a.Look, ro.portableLibraryLook(r.Context(), a.OwnerID))
 	if ro.cfg.Relay.Enabled {
 		doc = export.RelayNote(doc, scanner.FetchOrigins(body))
 	}

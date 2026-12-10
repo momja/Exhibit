@@ -24,6 +24,8 @@
  *   geolocationApproved - persisted first-use location approval (mutable)
  *   inferenceApproved  - persisted first-use AI approval (mutable, Exh-zue3)
  *   networkUnrestricted - the "any site" switch: allowlist off (mutable, Exh-rxbp)
+ *   artifactLook - portable-UI override: "", "folio" or "studio" (mutable, mct-4egj)
+ *   libraryLook  - owner library default, read-only here; names what "" inherits
  */
 
 import { connectInferenceHost } from './inference-host.js';
@@ -98,6 +100,32 @@ let cameraApprovedDirty = false;
 let microphoneApprovedDirty = false;
 let geolocationApprovedDirty = false;
 let inferenceApprovedDirty = false;
+// Portable-UI look (mct-4egj): an override, so unlike the capability flags
+// it ships as a plain value and needs no cross-tab staleness guard — the
+// host frame never changes it. Still a working copy until Save, like every
+// other control here.
+let lookDirty = false;
+function effectiveLookName(value, fallback) {
+  if (value === 'folio' || value === 'studio') return value;
+  if (fallback === 'folio' || fallback === 'studio') return fallback;
+  return 'folio';
+}
+function renderPresentationPanel() {
+  const summary = document.getElementById('presentation-summary-text');
+  if (summary) summary.textContent = '· ' + effectiveLookName(artifactLook, libraryLook);
+}
+const lookSelect = document.getElementById('look-select');
+if (lookSelect) {
+  lookSelect.value = artifactLook || '';
+  lookSelect.addEventListener('change', function(e) {
+    const v = e.target.value;
+    artifactLook = (v === 'folio' || v === 'studio') ? v : '';
+    lookDirty = true;
+    renderPresentationPanel();
+    editorChanged();
+  });
+  renderPresentationPanel();
+}
 // The AI row (Exh-zue3) renders only where the instance offers AI.
 const aiSelect = document.getElementById('ai-select');
 if (aiSelect) aiSelect.value = String(inferenceApproved);
@@ -261,7 +289,8 @@ function artifactDraft() {
     body: document.getElementById('body').value,
     allowlist: [...allowlist], unapproved: [...unapproved], blocked: [...blocked], forgotten: [...forgotten],
     downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved, inferenceApproved,
-    networkUnrestricted
+    networkUnrestricted,
+    artifactLook
   };
 }
 
@@ -270,7 +299,7 @@ function artifactDirty() {
   const {title: savedTitle, body: savedBody, ...savedSettings} = savedArtifact;
   // Sources can be many megabytes. Compare their strings directly rather
   // than serializing another copy on every input event.
-  return networkUnrestrictedDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 || title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
+  return networkUnrestrictedDirty || lookDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 || title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
 }
 
 function discardArtifact() {
@@ -283,12 +312,15 @@ function discardArtifact() {
   microphoneApproved = draft.microphoneApproved; geolocationApproved = draft.geolocationApproved;
   inferenceApproved = draft.inferenceApproved;
   networkUnrestricted = draft.networkUnrestricted;
+  artifactLook = draft.artifactLook || '';
   renderNetworkMode();
+  renderPresentationPanel();
   if (aiSelect) aiSelect.value = String(inferenceApproved);
+  if (lookSelect) lookSelect.value = artifactLook || '';
   for (const [id, value] of [['dl-select', downloadsApproved], ['clip-select', clipboardApproved], ['link-select', linksApproved], ['cam-select', cameraApproved], ['mic-select', microphoneApproved], ['geo-select', geolocationApproved]]) {
     document.getElementById(id).value = String(value);
   }
-  linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = networkUnrestrictedDirty = false;
+  linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = networkUnrestrictedDirty = lookDirty = false;
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
   document.getElementById('source-network-warnings').hidden = false;
@@ -324,6 +356,7 @@ async function save() {
   if (geolocationApprovedDirty) payload.geolocation_approved = geolocationApproved;
   if (inferenceApprovedDirty) payload.inference_approved = inferenceApproved;
   if (networkUnrestrictedDirty) payload.network_unrestricted = networkUnrestricted;
+  if (lookDirty) payload.look = artifactLook;
   const resp = await apiFetch('/api/artifacts/' + ID, {
     method: 'PATCH',
     body: JSON.stringify(payload)
@@ -352,6 +385,8 @@ async function save() {
   if (geolocationApproved === submitted.geolocationApproved) geolocationApprovedDirty = false;
   if (inferenceApproved === submitted.inferenceApproved) inferenceApprovedDirty = false;
   if (networkUnrestricted === submitted.networkUnrestricted) networkUnrestrictedDirty = false;
+  if (artifactLook === submitted.artifactLook) lookDirty = false;
+  renderPresentationPanel();
   document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));
   if (data.footprint_changed) pendingSourceFootprint = data.network_footprint || [];
   pendingSourceWarnings = data.network_warnings || [];

@@ -2,9 +2,12 @@
      profile and security; this page owns storage, connected agents and library deletion. All
      data is resolved from the session owner, never an account ID in the URL. */}}
 {{define "profile"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-gallery-theme="{{.GalleryTheme}}">
 <head>
 <meta charset="utf-8">
+{{/* Same head prepaint as the gallery (mct-4egj pilot): the Settings page
+     wears the viewer's theme too. */}}
+<script>try{var m=/(?:^|;\s*)exhibit_gallery_theme=(folio|studio)/.exec(document.cookie);if(m&&m[1]!==document.documentElement.getAttribute("data-gallery-theme")){document.documentElement.setAttribute("data-gallery-theme",m[1]);}}catch(e){}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Settings — Exhibit</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
@@ -15,6 +18,8 @@
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/settings.css"}}">
+{{/* Studio theme pilot (mct-4egj): after every sheet it overrides, Settings only. */}}
+<link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 {{if or .AgentGrants .AI}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
 </head>
 <body>
@@ -71,6 +76,20 @@
   <p class="muted text-sm settings-note">Includes artifact files, widgets, versions, and assets.</p>
 </section>
 {{end}}
+
+{{/* Gallery appearance pilot (mct-4egj): the viewer's own Folio/Studio
+     choice for this browser. Independent of owner storage — it changes no
+     artifact and nobody else's view — so it sits outside the Account card
+     and far from the owner library look controls, which are a separate
+     slice with their own partial. Data: galleryTheme (profile.go). */}}
+{{template "galleryThemePanel" .GalleryTheme}}
+
+{{/* Owner library default (mct-4egj, owner slice): the presentation
+     artifacts without an override inherit. Stored per owner, served to
+     anonymous and granted readers as the owner's settings. Independent of
+     the viewer's Appearance choice above — that changes this browser,
+     this changes what other people see. Data: .LibraryLook. */}}
+{{template "libraryLookPanel" .LibraryLook}}
 
 {{with .AI}}{{template "aiSettingsPanel" .}}{{end}}
 {{with .Agent}}{{template "agentSettingsPanel" .}}{{end}}
@@ -250,3 +269,33 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
   </table>
 </div>
 {{else}}<p class="muted text-sm">No agents connected yet.</p>{{end}}{{end}}
+
+{{/* Gallery appearance (mct-4egj pilot): the viewer's Folio/Studio choice for
+     this browser. Native radios, so the choice is readable and reversible
+     with no script; gallery-theme-controller.js owns the instant apply and
+     the failure path. Data: galleryTheme — the string "folio" or "studio". */}}
+{{define "galleryThemePanel"}}<section class="card" id="appearance" aria-labelledby="appearance-heading" data-controller="gallery-theme">
+  <h3 class="settings-h3" id="appearance-heading"><i class="ph ph-palette" aria-hidden="true"></i> Appearance</h3>
+  <p class="settings-copy">Choose how your Gallery looks in this browser. Folio is warm paper with serif titles; Studio is cool neutrals with blue accents and compact sans-serif titles. This choice stays on this device and never changes what other people see.</p>
+  <div class="appearance-choices" role="radiogroup" aria-label="Gallery appearance">
+    <label class="appearance-choice"><input type="radio" name="gallery-theme" value="folio"{{if eq . "folio"}} checked{{end}} data-gallery-theme-target="option" data-action="change->gallery-theme#change"><span><strong>Folio</strong><span class="appearance-hint">Warm paper · serif titles</span></span></label>
+    <label class="appearance-choice"><input type="radio" name="gallery-theme" value="studio"{{if eq . "studio"}} checked{{end}} data-gallery-theme-target="option" data-action="change->gallery-theme#change"><span><strong>Studio</strong><span class="appearance-hint">Cool neutrals · blue accents · sans-serif titles</span></span></label>
+  </div>
+  <p class="settings-status" id="gallery-theme-status" data-gallery-theme-target="status" role="status" hidden></p>
+</section>{{end}}
+
+{{/* Owner library default look (mct-4egj, owner slice): the default
+     presentation for artifacts without their own override. Empty inherits
+     to Folio. Native radios plus a small script that PUTs
+     /api/library/look and reports inline; the control is owner-only and
+     never touched by agent credentials. Data: the LibraryLook string. */}}
+{{define "libraryLookPanel"}}<section class="card" id="library-look" aria-labelledby="library-look-heading" data-controller="library-look">
+  <h3 class="settings-h3" id="library-look-heading"><i class="ph ph-book-open" aria-hidden="true"></i> Library look</h3>
+  <p class="settings-copy">Choose the default look for artifacts without their own setting. Folio is warm paper with serif titles; Studio is cool neutrals with blue accents. People you share with see your choice.</p>
+  <div class="appearance-choices" role="radiogroup" aria-label="Library default look">
+    <label class="appearance-choice"><input type="radio" name="library-look" value=""{{if eq . ""}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change"><span><strong>Inherit (Folio)</strong><span class="appearance-hint">Built-in default</span></span></label>
+    <label class="appearance-choice"><input type="radio" name="library-look" value="folio"{{if eq . "folio"}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change"><span><strong>Folio</strong><span class="appearance-hint">Warm paper · serif titles</span></span></label>
+    <label class="appearance-choice"><input type="radio" name="library-look" value="studio"{{if eq . "studio"}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change"><span><strong>Studio</strong><span class="appearance-hint">Cool neutrals · blue accents</span></span></label>
+  </div>
+  <p class="settings-status" id="library-look-status" data-library-look-target="status" role="status" hidden></p>
+</section>{{end}}

@@ -110,6 +110,17 @@ type profilePageData struct {
 	Agent       *agentSettingsView
 	Connections profileConnectionAllowance
 	IsAdmin     bool
+	// GalleryTheme is the viewer's browser gallery appearance (mct-4egj
+	// pilot): Folio or Studio, read from the host-only cookie. The
+	// galleryThemePanel card below is this pilot's only control; owner
+	// library look settings are a separate slice with their own fields
+	// and partial, so the two never share a hunk.
+	GalleryTheme galleryTheme
+	// LibraryLook is the owner's default artifact presentation (mct-4egj,
+	// owner slice): canonical 'folio'/'studio', or empty to inherit
+	// (built-in Folio). Stored per owner outside authored source; the
+	// libraryLookPanel below owns the only control.
+	LibraryLook string
 	pageCredentials
 }
 
@@ -198,6 +209,11 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		}
 		connectionAllowance = profileConnectionAllowance{Enabled: true, CustomEnabled: ro.cfg.Connections != nil && ro.cfg.Connections.CustomEnabled(), Native: connectionLimitDescription(allowance.Connections.Native, "connection"), OAuth: connectionLimitDescription(allowance.Connections.OAuth, "connection"), Vendor: connectionLimitDescription(allowance.Connections.Vendor, "connection"), Schedules: connectionLimitDescription(allowance.Schedules, "schedule")}
 	}
+	libraryLook, err := ro.cfg.Store.GetLibraryLook(ctx, store.OwnerID(ownerIDFromCtx(ctx)))
+	if err != nil {
+		serverError(w, r, "profile library look", err)
+		return
+	}
 	page, err := renderPage("profile", profilePageData{
 		Header:          profileHeader(creds.Clerk),
 		Favicon:         template.URL(exhibitLogoDataURI),
@@ -207,6 +223,8 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		Agent:           ro.agentSettings(),
 		Connections:     connectionAllowance,
 		IsAdmin:         ro.adminRequest(r),
+		GalleryTheme:    parseGalleryTheme(r),
+		LibraryLook:     libraryLook,
 		pageCredentials: creds,
 	})
 	if err != nil {

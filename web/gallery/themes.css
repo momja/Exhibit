@@ -1,0 +1,150 @@
+/* Gallery theme pilot (mct-4egj): Folio vs Studio.
+ *
+ * Folio is the default and lives in tokens.css unchanged: warm paper, ink and
+ * restrained editorial serif titles. Studio is the opt-in alternative: cool
+ * neutrals, blue accents and a more compact sans-serif hierarchy. Both follow
+ * the OS light/dark preference; theme identity stays separate from color
+ * scheme, so this sheet never touches `color-scheme` and only redefines color
+ * and type tokens plus a few scoped polish rules.
+ *
+ * The choice is a per-browser viewer preference, independent of owner storage:
+ * the server reads a host-only cookie (gallerytheme.go) and renders
+ * data-gallery-theme on <html>, and a tiny head script in the gallery and
+ * Settings templates reconciles it with a fresher cookie (another tab,
+ * back-forward restore) before first paint. Every rule here is scoped under
+ * html[data-gallery-theme="studio"], so the default renders byte-identical
+ * tokens.css and an unknown value falls back to Folio.
+ *
+ * Loaded after tokens.css, components.css and the page sheet on gallery pages
+ * and Settings only. Login, Clerk, manifest and the artifact surfaces keep
+ * their defaults and never link this sheet.
+ */
+
+/* Studio light: cool paper, slate ink, blue accent. Feedback tokens
+ * (danger/warn/success/info/note) are intentionally untouched: they already
+ * hold WCAG AA on these lighter surfaces, and a second red would be a second
+ * thing to keep in agreement. gallerytheme_test.go holds every text/surface
+ * pair for both Studio palettes, the way palette_contrast_test.go does for
+ * Folio. */
+:root[data-gallery-theme="studio"]{
+	--brand-blue:#1d4ed8;
+	--brand-blue-hover:#1a3478;
+	--color-accent:var(--brand-blue);
+	--color-on-accent:#ffffff;
+	--color-accent-disabled:#c9d4e6;
+	--color-on-accent-disabled:#3b4a5f;
+	--color-accent-tint:#d9e2f2;
+	--color-accent-tint-border:#b7c6e3;
+	--color-accent-tint-strong:#c3d2ea;
+	--color-accent-tint-ink:#1a2f5c;
+	--color-link:#1d4ed8;
+	--color-link-hover:#1a3478;
+
+	--color-ink:#141f2e;
+	--color-ink-soft:#232f42;
+	--color-ink-mid:#3b4a5f;
+	--color-muted:#4e5f76;
+	--color-label:#4e5f76;
+	--color-faint:#4e5f76;
+	--color-placeholder:#4e5f76;
+	--color-field-border:#64748f;
+	--color-field:#ffffff;
+	--color-code-muted:#4e5f76;
+	--color-code-active:rgba(29,78,216,.08);
+	--color-code-selection:#d7e1f2;
+	--color-code-match:rgba(20,31,46,.08);
+	--color-ground:#e9edf4;
+	--color-panel:#ffffff;
+	--color-subtle:#f0f4f9;
+	--color-hairline:#d8e0ec;
+	--color-hairline-strong:#c3cddd;
+	--color-border:#bfc9d9;
+	--color-card-border:#c3cddd;
+	--color-hover-fill:#dfe7f2;
+	--color-press-fill:rgba(20,31,46,.10);
+	--color-on-accent-edge:rgba(255,255,255,.5);
+	--color-tag-ring:rgba(20,31,46,.16);
+
+	--shadow-header:0 1px 0 rgba(15,23,42,.12);
+	--shadow-card:0 1px 0 rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.06);
+	--shadow-card-hover:0 3px 10px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.08);
+	--shadow-panel:0 8px 24px rgba(15,23,42,.12),0 1px 3px rgba(15,23,42,.10);
+	--shadow-modal:0 4px 24px rgba(15,23,42,.22);
+	--shadow-raised:0 1px 2px rgba(15,23,42,.12);
+	--shadow-sheet:0 -4px 24px rgba(15,23,42,.22);
+	--overlay:rgba(20,31,46,.45);
+
+	/* The typographic difference: Studio titles are the text face, not the
+	 * display serif. --font-display is the one token the headline class
+	 * reads, so this single line carries every .font-headline with it. */
+	--font-display:"Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+
+/* Studio dark: neutral-cool slate ground, brighter blue accent. Same rule as
+ * above — feedback hues stay shared; only the surfaces, inks and accent move. */
+@media (prefers-color-scheme:dark){
+	:root[data-gallery-theme="studio"]{
+		--brand-blue:#7c9bf0;
+		--brand-blue-hover:#b9cdfb;
+		--color-on-accent:#0b1220;
+		--color-accent-disabled:#2c3a58;
+		--color-on-accent-disabled:#a7b3c7;
+		--color-accent-tint:#1c2946;
+		--color-accent-tint-border:#31436b;
+		--color-accent-tint-strong:#26355a;
+		--color-accent-tint-ink:#cfdaef;
+		--color-link:#9db9e8;
+		--color-link-hover:#bccdf2;
+
+		--color-ink:#e8edf3;
+		--color-ink-soft:#c9d3e0;
+		--color-ink-mid:#a7b3c7;
+		--color-muted:#93a1b8;
+		--color-label:#93a1b8;
+		--color-faint:#93a1b8;
+		--color-placeholder:#93a1b8;
+		--color-field-border:#7d8aa3;
+		--color-field:#10151f;
+		--color-code-muted:#9aa7bd;
+		--color-code-active:rgba(124,155,240,.16);
+		--color-code-selection:#26355a;
+		--color-code-match:rgba(232,237,243,.08);
+		--color-ground:#0e131b;
+		--color-panel:#161d29;
+		--color-subtle:#10151f;
+		--color-hairline:#28324a;
+		--color-hairline-strong:#31405f;
+		--color-border:#3b4c72;
+		--color-card-border:#31405f;
+		--color-hover-fill:#232d40;
+		--color-press-fill:rgba(232,237,243,.14);
+		--color-on-accent-edge:rgba(11,18,32,.35);
+		--color-tag-ring:rgba(232,237,243,.28);
+	}
+}
+
+/* Studio polish and compact sans-serif hierarchy, both schemes. Specificity
+ * stays at one attribute plus the page selector so a page sheet keeps working
+ * and forced-colors keeps its outlines. */
+
+/* Headlines lose the serif's negative tracking; the gallery title steps down
+ * a size and the section labels become compact kickers. */
+html[data-gallery-theme="studio"] .font-headline{letter-spacing:0}
+html[data-gallery-theme="studio"] .gallery-heading{font-size:1.375rem;line-height:1.3;margin-bottom:var(--space-5)}
+html[data-gallery-theme="studio"] .settings-h3{font-size:.8125rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--color-label)}
+
+/* Cards trade the shadow-only edge for a crisp hairline; the meta row drops a
+ * step to match the tighter headings. */
+html[data-gallery-theme="studio"] .card{border:1px solid var(--color-card-border)}
+html[data-gallery-theme="studio"] .card-meta{min-height:44px}
+
+/* The Settings appearance control. Native radios — the form needs no script
+ * to be readable — dressed as a choice of two cards. Uses tokens only, so it
+ * reads correctly in both themes and both schemes. */
+.appearance-choices{display:flex;flex-direction:column;gap:var(--space-3);margin-top:var(--space-5)}
+.appearance-choice{display:flex;gap:var(--space-4);align-items:flex-start;padding:var(--space-5) var(--space-6);border:1px solid var(--color-border);border-radius:var(--radius-md);cursor:pointer}
+.appearance-choice:has(input:checked){border-color:var(--brand-blue);background:var(--color-accent-tint)}
+.appearance-choice input{flex:0 0 auto;width:18px;height:18px;margin-top:2px;accent-color:var(--brand-blue)}
+.appearance-choice strong{display:block;font-size:.875rem;color:var(--color-ink-soft)}
+.appearance-choice .appearance-hint{display:block;margin-top:2px;font-size:.75rem;line-height:1.5;color:var(--color-muted)}
+@media (forced-colors:active){.appearance-choice:has(input:checked){outline:2px solid Highlight}}

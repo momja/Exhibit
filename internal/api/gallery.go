@@ -239,7 +239,7 @@ func (ro *Router) serveGalleryPage(w http.ResponseWriter, r *http.Request, galle
 	if gallery.ReadOnly {
 		creds.ReadOnly = true
 	}
-	page, err := renderGalleryRegion(galleryTemplate(r), grid, newGallerySpaces(gallery.PagePath, sharedWith, sharedBy), creds, ro.adminRequest(r))
+	page, err := renderGalleryRegion(galleryTemplate(r), grid, newGallerySpaces(gallery.PagePath, sharedWith, sharedBy), creds, ro.adminRequest(r), parseGalleryTheme(r))
 	if err != nil {
 		serverError(w, r, "gallery index render", err)
 		return
@@ -249,6 +249,10 @@ func (ro *Router) serveGalleryPage(w http.ResponseWriter, r *http.Request, galle
 	w.Header().Add("Vary", "HX-Request")
 	w.Header().Add("Vary", "HX-Target")
 	w.Header().Add("Vary", "HX-History-Restore-Request")
+	// The themed markup varies on the viewer's cookie, like the htmx headers
+	// above: a shared cache must not serve one browser's Studio to another's
+	// Folio. (Cache-Control is already no-store; Vary names the reason.)
+	w.Header().Add("Vary", "Cookie")
 	fmt.Fprint(w, page)
 }
 
@@ -430,10 +434,16 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	canGenerate, generateHint := ro.widgetGenerateAvailability(r)
+	libraryLook, err := ro.cfg.Store.GetLibraryLook(r.Context(), store.OwnerID(ownerID))
+	if err != nil {
+		serverError(w, r, "gallery edit library look", err)
+		return
+	}
 	page, err := renderEditPage(a, decisions, library, string(src), ro.widgetSource(r, a), ro.pageCredentials(r), ro.renderURLs(r), canGenerate, generateHint, versions, editorReturn(r, a), editPageInstance{
 		InferenceEnabled: ro.cfg.Inference.Enabled(),
 		HostedActions:    ro.cfg.Actions != nil,
 		ActionSettings:   actionView,
+		LibraryLook:      libraryLook,
 	})
 	if err != nil {
 		serverError(w, r, "gallery edit render", err)
@@ -1153,6 +1163,11 @@ type galleryPageData struct {
 	Favicon template.URL
 	Grid    galleryGridData
 	Spaces  []gallerySpace
+	// GalleryTheme is the viewer's browser appearance (mct-4egj pilot):
+	// Folio or Studio, read from the host-only cookie and rendered onto
+	// <html> for a first paint with no flash. Kept separate from color
+	// scheme, which still follows the OS.
+	GalleryTheme galleryTheme
 	pageCredentials
 }
 
@@ -1166,12 +1181,13 @@ func galleryTemplate(r *http.Request) string {
 	return "gallery"
 }
 
-func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool) (string, error) {
+func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool, theme galleryTheme) (string, error) {
 	return renderPage(name, galleryPageData{
 		Favicon:         template.URL(exhibitLogoDataURI),
 		Header:          galleryHeader(grid, isAdmin, creds.Clerk),
 		Grid:            grid,
 		Spaces:          spaces,
+		GalleryTheme:    theme,
 		pageCredentials: creds,
 	})
 }
@@ -1397,6 +1413,13 @@ type editPageData struct {
 	ActionSettings    *actionSettings
 	// NetworkUnrestricted is the owner's "any site" switch (Exh-rxbp).
 	NetworkUnrestricted bool
+	// Look is the artifact's portable-UI override (mct-4egj): '' inherits.
+	// LibraryLook is the owner's default the empty value inherits through.
+	// EffectiveLook is ResolveLook(Look, LibraryLook) — what the artifact
+	// renders with — shown so "inherit" reads as an answer, not a blank.
+	Look           string
+	LibraryLook    string
+	EffectiveLook  string
 	// The gallery widget (av-fafu): its source for the editor, and the same
 	// tile view the library renders for the live preview beside it. WidgetSrc
 	// is "" when the artifact has no widget, which is also when Widget renders
@@ -1466,6 +1489,9 @@ type editPageInstance struct {
 	HostedActions    bool
 	ActionSettings   *actionSettings
 	InferenceEnabled bool
+	// LibraryLook is the owner's default presentation (mct-4egj), resolved
+	// by the caller via GetLibraryLook. Empty inherits to Folio.
+	LibraryLook string
 }
 
 func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library []*store.Tag, src, widgetSrc string, creds pageCredentials, urls renderURLs, canGenerate bool, generateHint string, versions []store.Version, navigation editNavigation, instance ...editPageInstance) (string, error) {
@@ -1513,6 +1539,9 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		HostedActions:       inst.HostedActions,
 		ActionSettings:      inst.ActionSettings,
 		NetworkUnrestricted: a.NetworkUnrestricted,
+		Look:                a.Look,
+		LibraryLook:         inst.LibraryLook,
+		EffectiveLook:       store.ResolveLook(a.Look, inst.LibraryLook),
 	})
 }
 
