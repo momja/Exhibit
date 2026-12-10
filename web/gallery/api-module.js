@@ -12,6 +12,11 @@ export function apiStateFetch(path, options) {
   return window.apiStateFetch(path, options);
 }
 
+// Null when the classic client predates the stream, so callers can skip it.
+export function apiStateStream() {
+  return typeof window.apiStateStream === 'function' ? window.apiStateStream : null;
+}
+
 // Viewer resources belong to the signed-in person even on a received artifact.
 // Keep this narrow: it does not confer permission to edit somebody else's file.
 export function viewerFetch(path, options = {}) {

@@ -45,7 +45,11 @@ async function loadNavigation({ approved = true, readOnly = false, publicNavigat
       tabs.push(tab);
       return tab;
     },
+    AbortController,
     fetch: async (url, options) => {
+      // The page holds its saved-data change stream open (Exh-1axc). It is
+      // not a navigation call, so leave it open and out of the log.
+      if (url.endsWith('/state/events')) return new Promise(() => {});
       calls.push({ url, options });
       if (url.endsWith('/navigation-check')) {
         const destination = JSON.parse(options.body).url;

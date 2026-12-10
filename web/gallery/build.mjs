@@ -31,7 +31,7 @@ const files = [
   "relay-host-controller.js", "relay-request.js", "connections-controller.js", "connections.css",
   "index.css", "index.js", "gallery.js", "gallery-return.js", "gallery-widgets.js", "duplicate.js",
   "new.css", "new.js",
-  "detail.css", "detail.js", "direct-open.js", "pip.js", "pip-placement.js",
+  "detail.css", "detail.js", "state-feed.js", "direct-open.js", "pip.js", "pip-placement.js",
   // Modify mode on the owner's artifact page (Exh-64uv): the shell and the
   // four feature modules modify-services.js wires together.
   "modify-shell.css", "modify-shell.js", "modify-shell-controller.js", "modify-services.js",

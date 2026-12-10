@@ -49,7 +49,7 @@ const HIDDEN = {
 // changing between two polls.
 const stateResponse = (state) => ({ ok: true, status: 200, json: async () => state });
 
-async function loadDetail({ readOnly = false, stateWritable = true, shared = false, responses = [], connectionProtected = false, frameChannel = "authorized" } = {}) {
+async function loadDetail({ readOnly = false, stateWritable = true, shared = false, responses = [], connectionProtected = false, frameChannel = "authorized", stream = null } = {}) {
   const api = recordingApi(responses);
   const page = loadPageScript(DETAIL_JS, {
     TOKEN: "",
@@ -66,7 +66,10 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
     cameraApproved: false,
     microphoneApproved: false,
     apiFetch: api.apiFetch,
-    apiStateFetch: api.apiStateFetch
+    apiStateFetch: api.apiStateFetch,
+    // The change stream (Exh-1axc) is only wired when a test supplies one, so
+    // the tests above keep counting exactly the requests they always did.
+    ...(stream ? { apiStateStream: stream.request, AbortController, TextDecoder } : {})
   }, HIDDEN);
   const netDialog = permissionDialog(page, 'net-modal');
   permissionDialog(page, 'dl-modal');
@@ -248,4 +251,86 @@ test("a sync report from anywhere but our own frame is ignored", async () => {
 
   assert.equal(byId("state-changed-banner").hidden, true,
     "the frame's origin is opaque, so identity is the source window and nothing else");
+});
+
+// --- the change stream (Exh-1axc) ------------------------------------------
+
+// changeStream is the server end of GET /state/events: the page opens it, and
+// the test writes SSE into it.
+function changeStream() {
+  let controller;
+  const encoder = new TextEncoder();
+  const requests = [];
+  return {
+    requests,
+    request(url) {
+      requests.push(url);
+      const body = new ReadableStream({ start(c) { controller = c; } });
+      return Promise.resolve({ ok: true, status: 200, body });
+    },
+    send(name) { controller.enqueue(encoder.encode("event: " + name + "\ndata: {}\n\n")); },
+  };
+}
+const settle = () => new Promise((r) => setTimeout(r, 0));
+const stateReads = (api) => api.calls.filter((c) => c.method === "GET" && c.path === STATE_URL).length;
+
+test("the change stream opens for a viewer with rows, and every notice resyncs", async () => {
+  const stream = changeStream();
+  const { api, pendingSync } = await loadDetail({
+    stream, responses: [stateResponse({}), stateResponse({ runs: "[5]" })]
+  });
+  await settle();
+  assert.deepEqual(stream.requests, [STATE_URL + "/events"]);
+
+  stream.send("ready");
+  await settle();
+  await pendingSync();
+  assert.equal(stateReads(api), 1, "subscribing catches up with anything written since the page rendered");
+
+  stream.send("state");
+  await settle();
+  await pendingSync();
+  assert.equal(stateReads(api), 2,
+    "an agent's set_state, another device or another player: one notice, one re-read, " +
+    "and the shim turns the difference into storage events");
+});
+
+test("a change notice that lands during a local write is held, then honored", async () => {
+  const stream = changeStream();
+  let finishPut;
+  const { api, postFromFrame, pendingSync } = await loadDetail({
+    stream,
+    responses: [new Promise((r) => { finishPut = r; }), stateResponse({ runs: "[5,3]" })]
+  });
+  await settle();
+  stream.send("ready");
+  postFromFrame(stateWrite("runs", "[5]"));
+  await settle();
+  stream.send("state");
+  await settle();
+  assert.equal(stateReads(api), 0,
+    "re-reading now would push the pre-write copy back over what the user just did");
+
+  finishPut({ ok: true, status: 204 });
+  await settle(); await settle();
+  await pendingSync();
+  assert.equal(stateReads(api), 1, "but the other writer's change is not dropped: it is read once the write settles");
+});
+
+test("no stream for a visitor with no rows of their own", async () => {
+  const stream = changeStream();
+  await loadDetail({ stream, readOnly: true, stateWritable: false });
+  await settle();
+  assert.deepEqual(stream.requests, []);
+});
+
+test("while the stream is live a shared artifact stops polling", async () => {
+  const stream = changeStream();
+  const { api, tickIntervals } = await loadDetail({ stream, shared: true, responses: [stateResponse({})] });
+  await settle();
+  stream.send("ready");
+  await settle();
+  const before = stateReads(api);
+  await tickIntervals();
+  assert.equal(stateReads(api), before, "push already says everything the poll would learn");
 });
