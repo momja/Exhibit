@@ -35,7 +35,7 @@
  * around the textarea inside a bordered box reads as a field within a field. */
 #modify-compose:focus-within {
 	border-color: var(--brand-blue);
-	box-shadow: 0 0 0 1px var(--brand-blue);
+	box-shadow: 0 0 0 2px var(--brand-blue);
 }
 
 .modify-field-row {
