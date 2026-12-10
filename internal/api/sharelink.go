@@ -13,7 +13,7 @@ import (
 )
 
 // clerkClientUATCookie is Clerk's record that this browser has a signed-in
-// client; "0" once it signs out. Only its presence is read here.
+// client; "0" once it signs out. Only whether it says signed in is read here.
 const clerkClientUATCookie = "__client_uat"
 
 // serveShare resolves an artifact's public link on the app origin
@@ -85,6 +85,13 @@ type shareSignInData struct {
 // they have access), or carry on to the public view. Either is one click,
 // and neither happens without one.
 func (ro *Router) renderShareSignIn(w http.ResponseWriter, r *http.Request, shareID string) {
+	// A local session cookie that reached here names no live session (it was
+	// revoked or its account disabled). Dropping it asks this question once,
+	// rather than on every public link this browser opens until it expires.
+	// Clerk's cookies are Clerk's to manage.
+	if ro.cfg.Clerk == nil {
+		ro.clearCookie(w, sessionCookieName)
+	}
 	next := "/s/" + url.PathEscape(shareID)
 	page, err := renderPage("shareSignIn", shareSignInData{
 		Header:    authPageHeader("Open shared artifact"),

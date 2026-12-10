@@ -724,6 +724,7 @@ func (ro *Router) sharePanel(r *http.Request, a *store.Artifact) (sharePanelView
 		ArtifactTitle:      a.Title,
 		ArtifactURL:        strings.TrimRight(ro.cfg.AppOrigin, "/") + "/artifacts/" + url.PathEscape(a.ID),
 		Shares:             newArtifactSharesView(shares, ro.shareLinkURL),
+		LoginEnabled:       ro.loginEnabled(),
 		StateModeShared:    a.ShareStateMode == store.ShareStateShared,
 		Attribution:        a.ShareAttribution,
 		AttributionDefault: ro.cfg.ShareAttributionEnabled,
@@ -961,9 +962,12 @@ type widgetView struct {
 // offers a choice between exactly two answers and a template comparing strings
 // would be a third place the enum's spelling has to be right.
 type sharePanelView struct {
-	ArtifactID         string
-	ArtifactTitle      string
-	ArtifactURL        string
+	ArtifactID    string
+	ArtifactTitle string
+	ArtifactURL   string
+	// LoginEnabled: only an instance with a login has grants, so only there
+	// does the panel speak about people you add opening the public link.
+	LoginEnabled       bool
 	Shares             artifactSharesView
 	StateModeShared    bool
 	Attribution        string

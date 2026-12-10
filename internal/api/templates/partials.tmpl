@@ -342,10 +342,12 @@
   {{/* The link lives in the swapped half because Public view changes which
        URL it is. The header's Share button belongs to the same copy-field
        controller (on the dialog), whose targets are looked up on use. */}}
+  <div class="share-link-block">
   <div class="copy-field share-artifact-link">
     {{template "copyFieldContent" .LinkField}}
   </div>
-  <p class="form-help" id="share-artifact-access">{{if .Shares.Link}}Anyone with this link can open the public view. People you add open the artifact itself when they’re signed in.{{else}}People you add can open this link after signing in. Nobody else can.{{end}}</p>
+  <p class="form-help" id="share-artifact-access">{{if .Shares.Link}}Anyone with this link can open the public view.{{if .LoginEnabled}} People you add open the artifact itself when they’re signed in.{{end}}{{else}}People you add can open this link after signing in. Nobody else can.{{end}}</p>
+  </div>
   <p class="share-data-note" role="note"><i class="ph ph-info" aria-hidden="true"></i><span>Sharing can expose saved results from connected accounts, but never grants account access.</span></p>
   <section class="share-col">
     <h3>People</h3>
@@ -388,7 +390,7 @@
          to know about it. */}}
     <label class="modal-check">
       <input type="checkbox" id="share-link-toggle" aria-describedby="share-link-permissions"{{if .Shares.Link}} checked data-share-id="{{.Shares.Link.ID}}"{{end}}>
-      <span class="spacer">Anyone with the link can open a public view<small id="share-link-permissions">Turning this on gives you a new link to share. Public visitors can view your saved data without signing in and cannot change it.</small></span>
+      <span class="spacer">Anyone with the link can open a public view<small id="share-link-permissions">Turning this on gives you a new link to share; turning it off stops that link working. Public visitors can view your saved data without signing in and cannot change it.</small></span>
     </label>
     <label for="share-attribution">Exhibit attribution</label>
     <select id="share-attribution" class="field" aria-describedby="share-attribution-help">
@@ -404,7 +406,7 @@
          is the whole credential, so this really does cut the old URL off. */}}
     <div class="btn-row share-replace-row">
       <button type="button" class="btn btn-sm btn-sec" id="share-link-replace"><i class="ph ph-arrows-clockwise" aria-hidden="true"></i> Replace link</button>
-      <span class="form-help">The current link and embeds stop working. People you add keep their access.</span>
+      <span class="form-help">The current link and embeds stop working, for everyone. People you add keep access through the artifact link.</span>
     </div>
     {{/* The shared tile (av-ei5h): an iframe snippet for the link's widget,
          or its default tile when it has none (av-cp7j). The URL inside is

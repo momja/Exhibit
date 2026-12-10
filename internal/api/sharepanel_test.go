@@ -304,6 +304,7 @@ func TestTheSharedLinkCarriesARotatableCredential(t *testing.T) {
 	owner = assertResponse(path, in.cookieOne, http.StatusOK, "")
 	assert.Contains(t, owner.Body.String(), ">"+linkURL+"</textarea>", "the panel hands out the share link")
 	assert.Contains(t, owner.Body.String(), `id="share-link-replace"`)
+	assert.Contains(t, owner.Body.String(), "People you add open the artifact itself when they’re signed in.")
 
 	// The share link routes each holder.
 	shared := assertResponse(linkPath, nil, http.StatusFound, publicURL)
@@ -317,6 +318,8 @@ func TestTheSharedLinkCarriesARotatableCredential(t *testing.T) {
 	assert.Equal(t, "no-store", choice.Header().Get("Cache-Control"))
 	assert.Contains(t, choice.Body.String(), `href="/auth/login?next=%2Fs%2F`+link.ID+`"`)
 	assert.Contains(t, choice.Body.String(), `href="`+publicURL+`"`)
+	assert.Contains(t, choice.Header().Get("Set-Cookie"), sessionCookieName+"=;",
+		"the dead session cookie is dropped, so the question is asked once")
 
 	// Revoking a grant closes the artifact page, while the public link still
 	// opens the public view for that person.
@@ -347,6 +350,8 @@ func TestNoLoginInstancesShareTheRenderOriginLink(t *testing.T) {
 	require.NoError(t, err)
 	page := getPage(t, ro, "/artifacts/"+artifactID)
 	assert.Contains(t, page, ">"+ro.shareURL(link.ID)+"</textarea>")
+	assert.NotContains(t, page, "People you add open the artifact itself",
+		"an instance with no login has no grants to speak of")
 
 	w := httptest.NewRecorder()
 	ro.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/s/"+link.ID, nil))
@@ -363,7 +368,7 @@ func TestTheStateModeChoicesTrackSavedMode(t *testing.T) {
 	assert.Contains(t, page, `id="state-how-it-works">`)
 	assert.Contains(t, page, "What happens when I switch?")
 	assert.Contains(t, page, "People you add can view and update your saved data. Changes affect everyone with access.")
-	assert.Contains(t, page, "Turning this on gives you a new link to share.")
+	assert.Contains(t, page, "Turning this on gives you a new link to share; turning it off stops that link working.")
 	assert.Contains(t, page, "Anyone with the link can open a public view")
 	assert.Contains(t, page, `id="share-close" data-modal-dismiss>Done</button>`)
 	assert.Contains(t, page, "Sharing can expose saved results from connected accounts, but never grants account access.")

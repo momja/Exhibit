@@ -666,13 +666,12 @@ POST   /api/shares                 Grant access {"artifact_id":"...","recipients
 GET    /api/artifacts/:id/shares    List the owner's anonymous link and grants
 DELETE /api/shares/:id             Revoke an anonymous link (owner only)
 DELETE /api/artifacts/:id/grants?recipient=:userID  Revoke a grant (owner only)
-GET    /s/:shareID                 View anonymously shared artifact (render origin)
-GET    /s/:shareID                 Resolve a share link (app origin; see below)
+GET    /s/:shareID                 View anonymously shared artifact (render origin); on the app origin, resolve it per viewer (below)
 ```
 
 An anonymous link is a capability URL: anyone holding it can view the artifact without an account. It resolves on the render origin under the artifact's own CSP. Each artifact has at most one anonymous link; creating another returns `409`. Send `{"artifact_id":"...","replace":true}` to rotate it atomically, invalidating the old URL. A successful link create or replacement returns `201` with `share` (`id`, `artifact_id`) and `share_url`. Migration 039 preserves existing link ids and their URLs (Exh-grj9).
 
-On the app origin, `/s/:shareID` is the link the sharing panel hands out when the instance has a login (mct-r8if). It never authenticates anything itself and answers `no-store`: a signed-in owner or grantee of the linked artifact gets `302` to `/artifacts/:id`; a visitor whose sign-in has lapsed gets a `200` page offering sign-in (returning to the same link) or the public view; everyone else gets `302` to the render-origin `/s/:shareID`, which answers a dead link with `404`. `/artifacts/:id` itself never falls back to a public view.
+On the app origin, `/s/:shareID` is the link the sharing panel hands out when the instance has a login (mct-r8if). It never authenticates anything itself and answers `no-store`: a signed-in owner or grantee of the linked artifact gets `302` to `/artifacts/:id`; a visitor whose sign-in has lapsed gets a `200` page offering sign-in (returning to the same link) or the public view; everyone else gets `302` to the render-origin `/s/:shareID`, which answers a dead link with `404`. `/artifacts/:id` itself never falls back to a public view. The `share_url` in share API responses is always the render-origin URL; the panel shows the app-origin form on instances with a login.
 
 For restricted access, supply `recipients` with account login names or email addresses. This creates directed grants: recipients sign in and open the ordinary `/artifacts/:id` page. Grants have no ID; only `share_links.id` resolves at `/s/:shareID` (Exh-grj9). The response is `200` with a `results` entry per name (`granted`, `already_shared`, `unknown`, `ambiguous`, or `self`). `replace` is refused on grant requests. The store uses separate `CreateGrant` and `CreateAnonymousLink` paths; a grant requires a positive recipient ID, so a missing recipient cannot publish a link.
 

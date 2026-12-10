@@ -55,6 +55,8 @@ export default class extends Controller {
   }
 
   async share() {
+    // The field can be absent while its region shows an error fragment.
+    if (!this.hasInputTarget || !this.hasButtonTarget) return;
     if (this.sharing || this.buttonTarget.disabled || this.shareButtonTarget.hidden) return;
     const connection = this.connection;
     this.sharing = true;
