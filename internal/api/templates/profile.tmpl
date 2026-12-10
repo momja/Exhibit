@@ -5,9 +5,6 @@
 <html lang="en" data-gallery-theme="{{.GalleryTheme}}">
 <head>
 <meta charset="utf-8">
-{{/* Same head prepaint as the gallery (mct-4egj pilot): the Settings page
-     wears the viewer's theme too. */}}
-<script>try{var m=/(?:^|;\s*)exhibit_gallery_theme=(folio|studio)/.exec(document.cookie);if(m&&m[1]!==document.documentElement.getAttribute("data-gallery-theme")){document.documentElement.setAttribute("data-gallery-theme",m[1]);}}catch(e){}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Settings — Exhibit</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
@@ -276,11 +273,14 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
      the failure path. Data: galleryTheme — the string "folio" or "studio". */}}
 {{define "galleryThemePanel"}}<section class="card" id="appearance" aria-labelledby="appearance-heading" data-controller="gallery-theme">
   <h3 class="settings-h3" id="appearance-heading"><i class="ph ph-palette" aria-hidden="true"></i> Appearance</h3>
-  <p class="settings-copy">Choose how your Gallery looks in this browser. Folio is warm paper with serif titles; Studio is cool neutrals with blue accents and compact sans-serif titles. This choice stays on this device and never changes what other people see.</p>
+  <p class="settings-copy">Choose how the gallery looks in this browser.</p>
+  <form method="post" action="/api/gallery-theme">
   <div class="appearance-choices" role="radiogroup" aria-label="Gallery appearance">
-    <label class="appearance-choice"><input type="radio" name="gallery-theme" value="folio"{{if eq . "folio"}} checked{{end}} data-gallery-theme-target="option" data-action="change->gallery-theme#change"><span><strong>Folio</strong><span class="appearance-hint">Warm paper · serif titles</span></span></label>
-    <label class="appearance-choice"><input type="radio" name="gallery-theme" value="studio"{{if eq . "studio"}} checked{{end}} data-gallery-theme-target="option" data-action="change->gallery-theme#change"><span><strong>Studio</strong><span class="appearance-hint">Cool neutrals · blue accents · sans-serif titles</span></span></label>
+    <label class="appearance-choice"><input type="radio" name="theme" value="folio"{{if eq . "folio"}} checked{{end}} data-gallery-theme-target="option" data-action="change->gallery-theme#change"><span><strong>Folio</strong><span class="appearance-hint">Warm paper · serif titles</span></span></label>
+    <label class="appearance-choice"><input type="radio" name="theme" value="studio"{{if eq . "studio"}} checked{{end}} data-gallery-theme-target="option" data-action="change->gallery-theme#change"><span><strong>Studio</strong><span class="appearance-hint">Cool neutrals · blue accents · sans-serif titles</span></span></label>
   </div>
+  <noscript><button type="submit" class="btn btn-sec">Save appearance</button></noscript>
+  </form>
   <p class="settings-status" id="gallery-theme-status" data-gallery-theme-target="status" role="status" hidden></p>
 </section>{{end}}
 

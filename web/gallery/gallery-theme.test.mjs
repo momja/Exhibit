@@ -7,28 +7,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { loadPageScript } from './testdom.mjs';
 
-const helpersURL = new URL('../../internal/api/assets/gallery/gallery-theme.js', import.meta.url);
 const controllerURL = new URL('../../internal/api/assets/gallery/gallery-theme-controller.js', import.meta.url);
-
-test('gallery theme helpers parse, normalize and echo the cookie', async () => {
-  const helpers = await import(helpersURL);
-  assert.equal(helpers.parseGalleryThemeCookie(''), 'folio');
-  assert.equal(helpers.parseGalleryThemeCookie('other=1'), 'folio');
-  assert.equal(helpers.parseGalleryThemeCookie('exhibit_gallery_theme=studio'), 'studio');
-  assert.equal(helpers.parseGalleryThemeCookie('a=1; exhibit_gallery_theme=studio; b=2'), 'studio');
-  assert.equal(helpers.parseGalleryThemeCookie('exhibit_gallery_theme=folio'), 'folio');
-  assert.equal(helpers.parseGalleryThemeCookie('exhibit_gallery_theme=poster'), 'folio');
-  assert.equal(helpers.normalizeGalleryTheme('studio'), 'studio');
-  assert.equal(helpers.normalizeGalleryTheme('anything'), 'folio');
-  const cookie = helpers.galleryThemeCookieString('studio');
-  assert.match(cookie, /^exhibit_gallery_theme=studio; Path=\/; Max-Age=31536000; SameSite=Lax$/);
-  assert.ok(!cookie.includes('Domain='), 'host-only: no Domain attribute');
-  const root = { value: null, setAttribute(k, v) { this.value = [k, v]; } };
-  assert.equal(helpers.applyGalleryTheme('studio', root), 'studio');
-  assert.deepEqual(root.value, ['data-gallery-theme', 'studio']);
-  assert.equal(helpers.applyGalleryTheme('bogus', root), 'folio');
-  assert.deepEqual(root.value, ['data-gallery-theme', 'folio']);
-});
 
 /* A Settings appearance control: two native radios and a status region. The
  * fake document root stands in for <html>; testdom's document stub has no

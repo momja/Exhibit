@@ -3,12 +3,6 @@
 <html lang="en" data-gallery-theme="{{.GalleryTheme}}">
 <head>
 <meta charset="utf-8">
-{{/* Gallery theme pilot (mct-4egj): the cookie is fresher than the server
-     render when another tab changed it or the page came back from the
-     back-forward cache, so reconcile before the stylesheets paint. The
-     attribute above is the server prepaint; this is the three-line belt
-     beside it, and both fall back to Folio. */}}
-<script>try{var m=/(?:^|;\s*)exhibit_gallery_theme=(folio|studio)/.exec(document.cookie);if(m&&m[1]!==document.documentElement.getAttribute("data-gallery-theme")){document.documentElement.setAttribute("data-gallery-theme",m[1]);}}catch(e){}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1{{if .Spaces}},viewport-fit=cover{{end}}">
 <title>{{if .Grid.Title}}{{.Grid.Title}} · {{end}}Exhibit</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">

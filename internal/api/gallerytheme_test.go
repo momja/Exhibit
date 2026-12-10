@@ -70,7 +70,7 @@ func TestSetGalleryThemeEndpoint(t *testing.T) {
 	assert.Equal(t, "studio", set.Value)
 	assert.Equal(t, "/", set.Path)
 	assert.Empty(t, set.Domain, "host-only: never scoped widely enough to reach the render origin")
-	assert.False(t, set.HttpOnly, "page script must read it for the instant apply and head prepaint")
+	assert.True(t, set.HttpOnly)
 	assert.Equal(t, http.SameSiteLaxMode, set.SameSite)
 	assert.Positive(t, set.MaxAge)
 
@@ -121,7 +121,7 @@ func TestGalleryPagesPrepaintViewerTheme(t *testing.T) {
 		folio := get(path, nil)
 		assert.Contains(t, folio, `<html lang="en" data-gallery-theme="folio">`, path)
 		assert.Contains(t, folio, `href="`+assetURL("gallery/themes.css")+`"`, path)
-		assert.Contains(t, folio, `exhibit_gallery_theme=(folio|studio)`, path)
+		assert.NotContains(t, folio, "document.cookie", path)
 		assert.Contains(t, folio, `href="`+assetURL(pageSheet)+`"`, path)
 
 		themed := get(path, &studio)
@@ -143,8 +143,8 @@ func TestSettingsAppearanceControl(t *testing.T) {
 	ro := newTestRouter(t)
 	page := getPage(t, ro, "/settings")
 	assert.Contains(t, page, `data-controller="gallery-theme"`)
-	assert.Contains(t, page, `name="gallery-theme" value="folio" checked`)
-	assert.Contains(t, page, `name="gallery-theme" value="studio"`)
+	assert.Contains(t, page, `name="theme" value="folio" checked`)
+	assert.Contains(t, page, `name="theme" value="studio"`)
 	assert.Contains(t, page, `data-gallery-theme-target="option" data-action="change->gallery-theme#change"`)
 	assert.Contains(t, page, `data-gallery-theme-target="status"`)
 }

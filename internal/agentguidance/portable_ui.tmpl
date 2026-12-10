@@ -1,5 +1,9 @@
 For a portable Exhibit look, put class="exhibit-ui-v1" on html or a section. Exhibit supplies the stylesheet in the viewer and the export. The owner can switch between folio and studio without editing markup. Use native HTML and leave the look unspecified in the source.
 
-A reading page uses main.ex-doc, a heading and p.ex-lede (reading.html). For a data tool use .ex-controls with labeled native filters, .ex-table-wrap around table.ex-data, and .ex-num for numeric cells (data.html). A widget uses .ex-widget with .ex-widget-figure, .ex-widget-label and .ex-widget-sub for a read-only summary (widget.html). Sources are in docs/examples/portable-ui/.
+A reading page uses main.ex-doc, a heading and p.ex-lede (reading.html). For a data tool use .ex-controls with labeled native filters, .ex-table-wrap around table.ex-data, and .ex-num for numeric cells (data.html). A widget uses .ex-widget with .ex-widget-figure, .ex-widget-label and .ex-widget-sub for a read-only summary (widget.html). The same three compositions are shown below.
+
+<main class="exhibit-ui-v1"><article class="ex-doc"><h1>Field notes</h1><p class="ex-lede">A week on the trail.</p></article></main>
+<section class="exhibit-ui-v1"><div class="ex-table-wrap"><table class="ex-data"><caption>Weekly mileage</caption><tr><th scope="row">Monday</th><td class="ex-num">8 km</td></tr></table></div></section>
+<div class="exhibit-ui-v1"><section class="ex-widget"><strong class="ex-widget-figure">24 km</strong><span class="ex-widget-label">This week</span></section></div>
 
 Custom layouts can use --ex-surface, --ex-surface-2, --ex-ink, --ex-muted, --ex-accent, --ex-on-accent, --ex-border, --ex-focus, --ex-font-body, --ex-font-display, --ex-font-mono, --ex-measure and the spacing scale --ex-space-1, --ex-space-2, --ex-space-3, --ex-space-4, --ex-space-5, --ex-space-6. Author rules can override the layer. Keep interactive behavior in the document for offline use.

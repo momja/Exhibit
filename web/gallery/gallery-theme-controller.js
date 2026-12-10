@@ -1,6 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch } from './api-module.js';
-import { applyGalleryTheme, parseGalleryThemeCookie } from './gallery-theme.js';
 
 /* Gallery theme pilot (mct-4egj): the Settings appearance control.
  *
@@ -14,27 +13,13 @@ export default class extends Controller {
 
   connect() {
     this.busy = false;
-    this.current = this.readCurrent();
+    this.current = document.documentElement.getAttribute('data-gallery-theme');
     this.sync();
-  }
-
-  /* The head prepaint (or another tab) may know better than the server
-   * render this page arrived with, so the document wins over the radios. */
-  readCurrent() {
-    const root = typeof document !== 'undefined' ? document.documentElement : null;
-    const rendered = root && root.getAttribute ? root.getAttribute('data-gallery-theme') : null;
-    if (rendered === 'studio' || rendered === 'folio') return rendered;
-    const cookie = typeof document !== 'undefined' ? document.cookie : '';
-    return parseGalleryThemeCookie(cookie);
   }
 
   sync() {
     for (const option of this.optionTargets) {
       option.checked = option.value === this.current;
-      if (option.getAttribute) {
-        if (option.checked) option.setAttribute('checked', '');
-        else option.removeAttribute('checked');
-      }
     }
   }
 
@@ -50,6 +35,7 @@ export default class extends Controller {
     if (this.busy || theme === this.current) return;
     const previous = this.current;
     this.busy = true;
+    for (const option of this.optionTargets) option.disabled = true;
     this.say('Saving appearance…');
     try {
       const response = await apiFetch('/api/gallery-theme', {
@@ -67,7 +53,7 @@ export default class extends Controller {
         throw new Error(message);
       }
       this.current = theme;
-      applyGalleryTheme(theme, typeof document !== 'undefined' ? document.documentElement : null);
+      document.documentElement.setAttribute('data-gallery-theme', theme);
       this.sync();
       this.say(theme === 'studio' ? 'Studio applied in this browser.' : 'Folio applied in this browser.');
     } catch (err) {
@@ -75,6 +61,7 @@ export default class extends Controller {
       this.sync();
       this.say(err && err.message ? err.message : 'Could not save appearance.', true);
     } finally {
+      for (const option of this.optionTargets) option.disabled = false;
       this.busy = false;
     }
   }
