@@ -514,4 +514,3 @@ test("nothing is sent before the document has proved its channel", async () => {
     "commits travel the verified port, never the window");
   assert.equal(env.storage.size, 0);
 });
-
