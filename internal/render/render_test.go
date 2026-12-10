@@ -1179,6 +1179,34 @@ console.log(JSON.stringify({ sent: sent() }));
 	}
 }
 
+// Exh-zhq4, the press: a press inside the artifact compacts the bar so a tool
+// that never scrolls is not left with full controls over it. At the end of the
+// page there is nothing to uncover, and compacting there only shrinks the bar
+// until the drag that follows reaches the end again and grows it back.
+func TestBarScriptDoesNotCompactOnUseAtTheEnd(t *testing.T) {
+	got := barHarness(t, `
+run();
+var doc = document.scrollingElement;
+scrollTo(doc, 1500);       // the end
+fire('pointerdown', {});   // pressing there: quiet
+now += 400;
+scrollTo(doc, 1200);       // up, and the end is left
+fire('pointerdown', {});   // pressing mid-page: reported
+console.log(JSON.stringify({ sent: sent() }));
+`)
+	want := `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"end"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"up"},` +
+		`{"__avBar":"use","artifactId":"abc"}]`
+	gotSent, err := json.Marshal(got["sent"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotSent) != want {
+		t.Errorf("messages:\n got %s\nwant %s", gotSent, want)
+	}
+}
+
 // Exh-zhq4, the other half: at the end of a scroller there is nothing below to
 // reveal, so pushing down must leave the bar where it is. The band handing room
 // back *moves* the end, so without this the push through that room compacts the

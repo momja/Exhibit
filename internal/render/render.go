@@ -1698,11 +1698,17 @@ const barScript = `
       // tool that never scrolls is not left with full controls over it.
       // Forgetting the last direction means the next scroll up is reported
       // even if the last one sent was also 'up'.
+      //
+      // Not at the end of the page, though: there is nothing below to uncover,
+      // and the bar would only come straight back when the scroll reaches the
+      // end again — a press at the bottom would shrink it and the drag that
+      // followed would grow it (Exh-zhq4).
       var lastUse = 0;
       var barUsed = function() {
         var now = Date.now();
         if (now - lastUse < 300) return;
         lastUse = now;
+        if (atEnd.has(document.scrollingElement || document.documentElement)) return;
         lastDir = '';
         barPost({ __avBar: 'use' });
       };

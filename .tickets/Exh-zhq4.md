@@ -35,3 +35,7 @@ PR: https://github.com/momja/Exhibit/pull/341 — node regression test (TestBarS
 **2026-12-10T04:51:29Z**
 
 Follow-up found by the reporter after the first fix: at the bottom, pushing down still compacted the bar and it expanded again a moment later. Cause: the compact bar hands 40px of band back, which moves the scroller's end, so the continued push scrolls through that room and reports 'down'; reaching the end again reports 'end'. Fix: the frame refuses to report 'down' from a scroller it has taken to its end, until a real scroll up. Measured with the same artifact at 390x844, pushing for 2.5s at the bottom: before, 2 state changes ('down' then 'end'); after, 0.
+
+**2026-12-10T05:28:02Z**
+
+Third form, reported on the phone: at the bottom, the touch itself compacted the bar ('use' on pointerdown), and the next scroll event at the end expanded it again — a shrink then grow with no scrolling at all. Fix: the frame does not post 'use' while the page's own scroller is at its end. Measured at 390x844, settled at the bottom, press then a scroll event at the end: before, full -> compact (10ms) -> full (406ms); after, no change, no messages. Away from the end a press still compacts (checked live: full -> compact on tap mid-page).

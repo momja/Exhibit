@@ -81,11 +81,12 @@ same curve so the band and the bar move together.
 
 - Compaction is refused while a popup (info card, ⋮ menu) is open or focus is
   inside the bar.
-- Compaction is also refused at the end of the scroller. Pushing down there
-  reveals nothing, and the room a compact bar hands back *moves* the end, so
-  the next push would scroll through it and compact the bar again — the bar
-  would shrink and expand around the finger every time it reached the bottom
-  (Exh-zhq4). The end expands the bar, and only a real scroll up leaves it.
+- Compaction is also refused at the end of the scroller, from a scroll down and
+  from a press inside the artifact alike. There is nothing below to reveal or
+  to uncover, and the room a compact bar hands back *moves* the end, so the next
+  push would scroll through it and compact the bar again — the bar would shrink
+  and expand around the finger every time it reached the bottom (Exh-zhq4). The
+  end expands the bar, and only a real scroll up leaves it.
 - A tap on the compact strip only expands it. It does not also open the info
   card under the finger. The bar expands on the `pointerdown` itself, because
   a tap does not always end in a click (synthetic touch in Chromium does not),
@@ -123,7 +124,7 @@ the band, which is the artifact affecting only its own presentation.
 | Message | When |
 |---|---|
 | `{__avBar: 'scroll', dir: 'down'\|'up'\|'top'\|'end'}` | A scroller with ≥40px of overflow moves ≥3px, or reaches either end (4px tolerance). Sent only when `dir` changes. Captured on `window` so inner scrollers count. A movement of 120px or less within 50ms of the frame's own `resize` is never sent: that is the band moving the page, not the person (see below). |
-| `{__avBar: 'use'}` | `pointerdown` or `keydown` in the frame, at most every 300ms. Resets the last scroll direction so the next scroll up is reported. |
+| `{__avBar: 'use'}` | `pointerdown` or `keydown` in the frame, at most every 300ms, and not while the page's own scroller is at its end (§3). Resets the last scroll direction so the next scroll up is reported. |
 | `{__avBar: 'mode', mode: 'overlay'\|'band'}` | Once the DOM is parsed: the first `meta[name="exhibit-bar"]`, `overlay` only on an exact match. |
 
 The host accepts these only when `e.source === frame.contentWindow` for
@@ -314,7 +315,8 @@ against the prototype in WebKit; the rest are design requirements.
   `use`, the mode announcement, the height receiver, and Exh-zhq4 — a small
   movement right after the frame's own `resize` is not reported, while a big
   one is and the quiet window expires; a downward movement at the end of a
-  scroller is not reported, and a scroll up there resumes it.
+  scroller is not reported, and a scroll up there resumes it; a press at the
+  end does not compact the bar, and one away from it does.
 - **Node (`pip.test.mjs`)**, through `testdom.mjs`'s postMessage boundary:
   scroll `down` and `use` compact the bar; `up`, `top` and `end` expand it;
   messages from any other source are ignored; no compaction with a popup open
