@@ -51,6 +51,7 @@ func scanDocument(body string) (insert int, stale []byteRange, marked bool) {
 	z := html.NewTokenizer(strings.NewReader(body))
 	offset, styleStart := 0, -1
 	inPreamble := true
+	templateDepth := 0
 	for {
 		kind := z.Next()
 		start := offset
@@ -62,7 +63,7 @@ func scanDocument(body string) (insert int, stale []byteRange, marked bool) {
 			}
 			return
 		case html.DoctypeToken:
-			if inPreamble {
+			if inPreamble && templateDepth == 0 {
 				insert = offset
 			}
 		case html.EndTagToken:
@@ -77,18 +78,28 @@ func scanDocument(body string) (insert int, stale []byteRange, marked bool) {
 					stale = append(stale, byteRange{styleStart, end})
 					styleStart = -1
 				}
+			case "template":
+				if templateDepth > 0 {
+					templateDepth--
+				}
 			case "head":
-				inPreamble = false
+				if templateDepth == 0 {
+					inPreamble = false
+				}
 			}
 		case html.StartTagToken, html.SelfClosingTagToken:
 			tag := z.Token()
 			switch tag.Data {
 			case "head", "html":
-				if inPreamble {
+				if inPreamble && templateDepth == 0 {
 					insert = offset
 				}
+			case "template":
+				templateDepth++
 			case "body":
-				inPreamble = false
+				if templateDepth == 0 {
+					inPreamble = false
+				}
 			}
 			for _, attr := range tag.Attr {
 				switch attr.Key {
@@ -101,7 +112,7 @@ func scanDocument(body string) (insert int, stale []byteRange, marked bool) {
 						styleStart = start
 					}
 				case "charset", "http-equiv":
-					if inPreamble && tag.Data == "meta" && (attr.Key == "charset" || strings.EqualFold(attr.Val, "content-type")) {
+					if inPreamble && templateDepth == 0 && tag.Data == "meta" && (attr.Key == "charset" || strings.EqualFold(attr.Val, "content-type")) {
 						insert = offset
 					}
 				}

@@ -111,3 +111,13 @@ func TestAuthorHeadSurvivesAroundTheInjection(t *testing.T) {
 		t.Fatalf("generated style must precede author styles so they win ties:\n%s", got)
 	}
 }
+
+func TestStylesheetStaysOutsideNestedHeadTemplates(t *testing.T) {
+	const charset = `<meta charset="utf-8">`
+	const templates = `<template><template><meta charset="utf-8"></template><meta http-equiv="content-type" content="text/html; charset=utf-8"></template>`
+	body := `<html><head>` + charset + templates + `</head><body class="exhibit-ui-v1"></body></html>`
+	got := Inject(body, LookFolio, ":root{}")
+	if !strings.Contains(got, charset+styleElement(LookFolio, ":root{}")+"\n"+templates) {
+		t.Fatalf("stylesheet must follow the document charset and precede the inert templates: %s", got)
+	}
+}
