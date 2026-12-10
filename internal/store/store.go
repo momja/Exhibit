@@ -821,9 +821,11 @@ type InferenceStore interface {
 
 // ShareStore manages owner-scoped shares and viewer-resolved access.
 type ShareStore interface {
-	// FindPublicShareID returns only the live public share ID for an artifact.
-	// An empty result covers both restricted and missing artifacts.
-	FindPublicShareID(ctx context.Context, artifactID string) (string, error)
+	// ArtifactIDForShareLinkReadableBy maps a live anonymous link to its
+	// artifact ID, but only for a viewer who owns the artifact or holds a
+	// grant. Everyone else, and every dead link, reads "". It is how the
+	// app-origin link sends a signed-in reader to their own artifact page.
+	ArtifactIDForShareLinkReadableBy(ctx context.Context, viewerID ViewerID, shareID string) (string, error)
 
 	// Shares are created, listed and revoked by the artifact's owner.
 	// Anonymous links and grants are independent: revoking a link leaves all

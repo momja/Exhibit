@@ -264,11 +264,14 @@ test('phone share controls and choices compose cleanly in both themes', async ({
       await page.evaluate(() => document.fonts.ready);
       const layout = await page.locator('#share-panel').evaluate(panel => {
         const rect = (selector: string) => panel.querySelector(selector)!.getBoundingClientRect();
+        const replace = rect('#share-link-replace');
+        const helper = rect('.share-replace-row > span');
         const link = rect('#share-artifact-url');
         const field = panel.querySelector('#share-artifact-url')!.closest('.copy-field-box')!.getBoundingClientRect();
         const copy = rect('#share-artifact-url-copy');
         const choices = [...panel.querySelectorAll('.state-choice > span')].map(element => element.getBoundingClientRect());
         return {
+          helperBelow: helper.top >= replace.bottom - .5,
           // copyField keeps the action in its own column inside the field frame (#287).
           copyInsideField: copy.left >= field.left && copy.right <= field.right && copy.top >= field.top && copy.bottom <= field.bottom,
           // and the scrollport ends left of it, so text never hides under the icon.
@@ -279,7 +282,7 @@ test('phone share controls and choices compose cleanly in both themes', async ({
           fits: panel.scrollWidth <= panel.clientWidth,
         };
       });
-      expect(layout, `${width}px ${colorScheme}`).toEqual({ copyInsideField: true, inputBeforeAction: true, copyTouchTarget: true, stackedChoices: true, wideChoices: true, fits: true });
+      expect(layout, `${width}px ${colorScheme}`).toEqual({ helperBelow: true, copyInsideField: true, inputBeforeAction: true, copyTouchTarget: true, stackedChoices: true, wideChoices: true, fits: true });
       await page.locator('#share-close').click();
     }
   }

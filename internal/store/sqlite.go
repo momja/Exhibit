@@ -1518,13 +1518,20 @@ func (s *SQLiteStore) GetAnonymousShareUnscoped(ctx context.Context, id string) 
 		"SELECT id, artifact_id FROM share_links WHERE id=?", id)
 }
 
-func (s *SQLiteStore) FindPublicShareID(ctx context.Context, artifactID string) (string, error) {
-	var shareID string
-	err := s.db.QueryRowContext(ctx, "SELECT id FROM share_links WHERE artifact_id=?", artifactID).Scan(&shareID)
+// ArtifactIDForShareLinkReadableBy resolves a live anonymous link to its
+// artifact only when the viewer could already open that artifact: its owner,
+// or a recipient of a grant. Anyone else reads "" exactly as for a link that
+// does not exist, so the lookup reveals nothing the link itself does not.
+func (s *SQLiteStore) ArtifactIDForShareLinkReadableBy(ctx context.Context, viewerID ViewerID, shareID string) (string, error) {
+	var artifactID string
+	err := s.db.QueryRowContext(ctx,
+		"SELECT artifacts.id FROM share_links JOIN artifacts ON artifacts.id = share_links.artifact_id "+
+			"WHERE share_links.id = ? AND "+readableByViewer,
+		shareID, int64(viewerID), int64(viewerID)).Scan(&artifactID)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}
-	return shareID, err
+	return artifactID, err
 }
 
 func (s *SQLiteStore) getShareWhere(ctx context.Context, query string, args ...any) (*Share, error) {

@@ -358,7 +358,9 @@ test('concurrent grant and public-link revocations treat DELETE 404 as success',
   ] });
   await page.revoke('42');
   await page.refresh();
-  assert.equal(page.byId('share-status').textContent, '✓ Changes saved');
+  assert.equal(page.byId('share-status').textContent,
+    'Access removed. They can still open the public link until you replace it or turn it off.',
+    'with the public link on, revoking says the person can still open it');
   await page.linkOn(false);
   await page.refresh({ link: '' });
   assert.equal(page.byId('share-status').textContent, '✓ Changes saved');

@@ -490,15 +490,6 @@ func (ro *Router) sessionGate(next http.Handler) http.Handler {
 		if ro.cfg.Clerk != nil && ro.cfg.Clerk.HandshakeRedirect(w, r) {
 			return
 		}
-		// Only the artifact page can fall back to a public view. Edit, open,
-		// API and fragment routes keep their own authentication policies.
-		if artifactID, ok := strings.CutPrefix(r.URL.Path, "/artifacts/"); ok &&
-			artifactID != "" && !strings.Contains(artifactID, "/") {
-			w.Header().Set("Cache-Control", "no-store")
-			if ro.redirectToPublicArtifact(w, r, artifactID) {
-				return
-			}
-		}
 		dest := "/auth/login"
 		if returnTo := safeNext(r.URL.RequestURI()); returnTo != "" {
 			dest += "?next=" + url.QueryEscape(returnTo)

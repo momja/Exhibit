@@ -222,7 +222,12 @@ needs configuring in Exhibit for this — leave `OIDC_ISSUER` unset and the
 instance stays a single-user library behind whatever door you put on it.
 
 Gate the **app origin**. The render origin serves artifacts and share links,
-which are meant to be openable by people who have no account.
+which are meant to be openable by people who have no account. With no login in
+Exhibit itself, the share panel hands out the render-origin link
+(`RENDER_ORIGIN/s/<id>`), so public sharing works through this setup unchanged.
+If you also turn on an Exhibit login behind the same proxy, the panel hands
+out `APP_ORIGIN/s/<id>` instead (mct-r8if); leave `/s/*` on the app origin
+outside the proxy's login so visitors without an account can follow it.
 
 ### 3.2 Log in with a username and password
 

@@ -517,6 +517,15 @@ Sharing is a first-class resource, not an export-to-file action.
 - `GET /s/:shareId` serves only a `share_links` id, with no auth, from the isolated
   render origin under the artifact's CSP. Holding the link authorizes access;
   grants require the named account. Migration 039 preserves existing link ids.
+- **The share ID is the public credential, never the artifact ID** (mct-r8if).
+  The artifact ID is printed in every page an artifact serves, cannot be
+  changed, and therefore cannot be revoked; `/artifacts/:id` opens only for the
+  owner and grantees whatever Public view says. When the instance has a login,
+  the link handed out is `APP_ORIGIN/s/:shareId`: it sends someone signed in
+  with access to their own artifact page, asks someone whose sign-in has lapsed
+  whether to sign in first, and sends everyone else to the public view. Without
+  a login there are no grants to route and the app origin may sit behind the
+  operator's proxy, so the link is the render-origin view itself.
 - **A grantee gets the ordinary artifact page, in a read-only mode** (av-awr4).
   Same URL, same template: what a grant buys is running the tool, not a second
   surface. The page withholds everything a grant does not carry — the source,
@@ -551,11 +560,14 @@ Sharing is a first-class resource, not an export-to-file action.
   typo neither refuses the others nor passes unmentioned. The field confirms
   existence on purpose: answering "added" for a name nobody holds leaves the
   owner believing their friend has access when the friend has none, which is
-  worse than leaking one bit per guessed name. The public link is a **toggle**
-  rather than a create button — an artifact has exactly one — plus a "replace
-  link" that rotates it in one step and says outright that the old URL stops
-  working, because a leaked link wants rotating and toggling off-then-on leaves
-  the user unsure it worked.
+  worse than leaking one bit per guessed name. The panel shows **one link** to
+  copy or hand to the device's share sheet: the artifact URL while Public view
+  is off, the public link while it is on. Public view is a **toggle** rather
+  than a create button — an artifact has exactly one public link — plus a
+  "replace link" that rotates it in one step and says outright that the old URL
+  and its embeds stop working, because a leaked link wants rotating and
+  toggling off-then-on leaves the user unsure it worked. Revoking a person
+  while Public view is on says that they can still open the public link.
 - **Enumeration is not optional.** You cannot audit what you cannot list, and a
   grant carrying live state makes that worse rather than better. Every gallery
   card shows **one glyph naming the strongest thing true** — a shared data
@@ -617,9 +629,10 @@ into the storage shim. Transparent to the artifact.
 
 Open the artifact, open its share panel, and take one of two routes. Type the
 names of people with accounts here and submit once — they open the same
-`/artifacts/:id` you do, because a grant is not a link. Or switch the public
-link on and hand out `/s/:shareId`, openable by anyone in any browser with no
-account and no dependency on the originating assistant. Either way the artifact
+`/artifacts/:id` you do, because a grant is not a link. Or switch Public view
+on and hand out the link the panel now shows, openable by anyone in any browser
+with no account and no dependency on the originating assistant; the people you
+added who open it while signed in still land on their own artifact page. Either way the artifact
 grows a sharing glyph on its gallery card, so a month later the library itself is the
 answer to "what have I shared". Export to a single self-contained `.html` is
 the third route, and needs no service at all.

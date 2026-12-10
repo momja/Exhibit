@@ -190,7 +190,10 @@ function initializeSharePanel() {
     const revoke = target.closest ? target.closest('[data-action="revoke"]') : null;
     if (revoke) {
       return mutate(() => request('/api/artifacts/' + encodeURIComponent(artifactID) + '/grants?recipient=' + encodeURIComponent(revoke.dataset.recipientId), { method: 'DELETE' })
-        .then(() => ''), 'Could not revoke access. This person still appears in the list; try again.');
+        // Revoking a grant leaves the public link alone, and the owner should
+        // not believe this person is cut off while it still opens for them.
+        .then(() => saved.linkID ? 'Access removed. They can still open the public link until you replace it or turn it off.' : ''),
+      'Could not revoke access. This person still appears in the list; try again.');
     }
     const button = target.closest ? target.closest('button') : target;
     if (!button) return;

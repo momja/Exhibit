@@ -287,9 +287,6 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		if r.Header.Get("HX-Request") == "" && ro.redirectToPublicArtifact(w, r, id) {
-			return
-		}
 		ro.notFound(w, r)
 		return
 	}
@@ -726,7 +723,7 @@ func (ro *Router) sharePanel(r *http.Request, a *store.Artifact) (sharePanelView
 		ArtifactID:         a.ID,
 		ArtifactTitle:      a.Title,
 		ArtifactURL:        strings.TrimRight(ro.cfg.AppOrigin, "/") + "/artifacts/" + url.PathEscape(a.ID),
-		Shares:             newArtifactSharesView(shares, ro.shareURL),
+		Shares:             newArtifactSharesView(shares, ro.shareLinkURL),
 		StateModeShared:    a.ShareStateMode == store.ShareStateShared,
 		Attribution:        a.ShareAttribution,
 		AttributionDefault: ro.cfg.ShareAttributionEnabled,
@@ -980,10 +977,17 @@ type sharePanelView struct {
 	WidgetEmbed string
 }
 
-func (view sharePanelView) ArtifactLinkField() copyFieldView {
-	return copyFieldView{
-		ID: "share-artifact-url", Label: "Artifact link", Value: view.ArtifactURL, CopyLabel: "Copy link",
+// LinkField is the one link the panel hands out (mct-r8if). With Public view
+// off it is the artifact page, which opens only for people signed in with
+// access. With it on it is the public link, whose share ID is the credential:
+// replacing or switching it off cuts off everyone holding only that URL,
+// while people with access still reach the artifact page through it.
+func (view sharePanelView) LinkField() copyFieldView {
+	value := view.ArtifactURL
+	if view.Shares.Link != nil {
+		value = view.Shares.Link.URL
 	}
+	return copyFieldView{ID: "share-artifact-url", Label: "Artifact link", Value: value, CopyLabel: "Copy link"}
 }
 
 func (view sharePanelView) WidgetEmbedField() copyFieldView {

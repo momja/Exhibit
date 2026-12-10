@@ -480,7 +480,6 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		"SetAgentKey":               "carries the owner in AgentKey.OwnerID",
 		"GetArtifactUnscoped":       "deliberate render/share exception (av-c5aq)",
 		"GetAnonymousShareUnscoped": "deliberate share exception (architecture §7); narrowed to the link (av-lrae)",
-		"FindPublicShareID":         "resolves only an explicitly published link ID, with no artifact metadata or grants",
 
 		// The non-owner read accessor (av-lrae). It takes a ViewerID and not
 		// an owner, and that is the point rather than an omission: the two
@@ -491,15 +490,16 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		// row names on it, and nothing else. What keeps that narrow is that it
 		// is a *separate* accessor rather than a wider predicate inside
 		// ownedArtifact, which every mutating query would have inherited.
-		"ArtifactPreferences":       "takes the VIEWER; personal preferences never grant access to the underlying artifact",
-		"SetArtifactStarred":        "takes the VIEWER; writes only that viewer's preferences after a readable-artifact check",
-		"RecordArtifactOpened":      "takes the VIEWER; records only that viewer's opening history after checking access",
-		"ListViewerGallery":         "takes the VIEWER; selects owned and explicitly granted artifacts, including personal stars",
-		"SearchArtifactsReadableBy": "takes the VIEWER; searches only owned artifacts and explicit incoming grants (Exh-im5m)",
-		"GetArtifactReadableBy":     "takes the VIEWER, deliberately not the owner; read-only by construction (av-lrae)",
-		"ListArtifactsSharedWith":   "takes the VIEWER; lists only incoming grants, never widens the owner predicate (Exh-wcxf)",
-		"SharedWithOwners":          "takes the VIEWER; counts only incoming grants by owner (Exh-wcxf)",
-		"SpaceCounts":               "takes the VIEWER; counts incoming grants and the viewer’s own shared artifacts (Exh-wcxf)",
+		"ArtifactPreferences":              "takes the VIEWER; personal preferences never grant access to the underlying artifact",
+		"SetArtifactStarred":               "takes the VIEWER; writes only that viewer's preferences after a readable-artifact check",
+		"RecordArtifactOpened":             "takes the VIEWER; records only that viewer's opening history after checking access",
+		"ListViewerGallery":                "takes the VIEWER; selects owned and explicitly granted artifacts, including personal stars",
+		"SearchArtifactsReadableBy":        "takes the VIEWER; searches only owned artifacts and explicit incoming grants (Exh-im5m)",
+		"GetArtifactReadableBy":            "takes the VIEWER, deliberately not the owner; read-only by construction (av-lrae)",
+		"ArtifactIDForShareLinkReadableBy": "takes the VIEWER; same predicate as GetArtifactReadableBy, joined through a live link (mct-r8if)",
+		"ListArtifactsSharedWith":          "takes the VIEWER; lists only incoming grants, never widens the owner predicate (Exh-wcxf)",
+		"SharedWithOwners":                 "takes the VIEWER; counts only incoming grants by owner (Exh-wcxf)",
+		"SpaceCounts":                      "takes the VIEWER; counts incoming grants and the viewer’s own shared artifacts (Exh-wcxf)",
 
 		// The state methods a viewer reaches (av-v991), on the same grounds one
 		// step further: they take a ViewerID and no owner because a viewer

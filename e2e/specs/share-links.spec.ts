@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { test, expect } from '../fixtures';
 import { appOrigin } from '../environment';
 
-test('Share and Copy use one artifact URL across both access settings', async ({ page, artifacts }) => {
+test('Share and Copy hand out the artifact URL, then the public link when Public view is on', async ({ page, artifacts }) => {
   const recipient = `reader-${randomUUID()}`;
   const user = await page.request.post('/api/admin/users', {
     data: { username: recipient, password: 'test-account-password' },
@@ -58,19 +58,31 @@ test('Share and Copy use one artifact URL across both access settings', async ({
   await expect(panel.locator('#share-artifact-url-status')).toContainText('Use Copy link');
   await expect(copy).toBeEnabled();
 
+  // Public view hands out the share link, whose ID is the credential: the
+  // artifact URL itself never becomes public (mct-r8if).
   await panel.locator('#share-link-toggle').check();
-  await expect(panel.locator('#share-artifact-access')).toContainText('Anyone with the link can open the public view.');
-  await expect(panel.getByRole('textbox', { name: 'Public view link', exact: true })).toHaveCount(0);
-  await expect(input).toHaveValue(artifactURL);
+  await expect(panel.locator('#share-artifact-access')).toContainText('Anyone with this link can open the public view.');
+  // This server has no login, so the link is the render-origin view itself.
+  await expect(input).toHaveValue(/^https?:\/\/[^/]+\/s\/[^/]+$/);
+  const publicURL = await input.inputValue();
   await share.click();
   const calls = await page.evaluate(() => Reflect.get(window, 'shareCalls'));
-  expect(calls).toEqual([artifactURL, artifactURL, artifactURL, artifactURL].map(url => ({
+  expect(calls).toEqual([artifactURL, artifactURL, artifactURL, publicURL].map(url => ({
     data: { title, url }, userActivated: true,
   })));
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await copy.click();
-  await expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(artifactURL);
+  await expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(publicURL);
+
+  // Replacing the link rotates it.
+  await panel.locator('#share-link-replace').click();
+  await expect(input).not.toHaveValue(publicURL);
+  await expect(input).toHaveValue(/\/s\/[^/]+$/);
+
+  // With Public view off again, the artifact URL is what is handed out.
+  await panel.locator('#share-link-toggle').uncheck();
+  await expect(input).toHaveValue(artifactURL);
 
   // A browser without Web Share can still copy the artifact URL.
   await page.evaluate(() => sessionStorage.setItem('disableWebShare', 'true'));

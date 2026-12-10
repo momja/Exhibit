@@ -202,7 +202,9 @@ func TestShareCopyFieldsBrowser(t *testing.T) {
 			b.wait(`document.getElementById('share-widget-embed').value!==copied[1] && !document.getElementById('share-close').disabled`)
 			b.run(chromedp.Click(chromedp.CSS(`#share-artifact-url-copy`)))
 			b.wait(`copied.length===3`)
-			b.check(`copied[2]===copied[0] && document.getElementById('share-widget-details').open`)
+			// Replacing rotates the link itself (mct-r8if): the field now
+			// carries the new URL, and the old one is no longer handed out.
+			b.check(`copied[2]===document.getElementById('share-artifact-url').value && copied[2]!==copied[0] && document.getElementById('share-widget-details').open`)
 			// Native fieldset locking continues to cover the generic controls.
 			b.eval(`document.getElementById('share-body').disabled=true;document.getElementById('share-widget-embed-copy').click()`)
 			b.check(`copied.length===3 && document.getElementById('share-widget-embed-copy').matches(':disabled')`)

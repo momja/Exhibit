@@ -268,54 +268,90 @@ func TestTheFragmentRendersTheSameListTheFullPageDoes(t *testing.T) {
 	}
 }
 
-func TestArtifactLinkResolvesByViewerAndPublicAccess(t *testing.T) {
+// mct-r8if: the panel hands out one link, and its credential is never the
+// artifact ID. With Public view off it is the artifact page, which only the
+// owner and grantees can open. With it on it is the share link, which sends
+// people with access to their own page and everyone else to the public view.
+// Replacing the link cuts off whoever holds only the old one.
+func TestTheSharedLinkCarriesARotatableCredential(t *testing.T) {
 	in := newGrantedInstance(t)
+	ctx := context.Background()
 	path := "/artifacts/" + in.granted
 	artifactURL := in.ro.cfg.AppOrigin + path
-	loginURL := "/auth/login?next=%2Fartifacts%2F" + in.granted
 	assertResponse := func(path string, cookie *http.Cookie, status int, location string) *httptest.ResponseRecorder {
 		t.Helper()
 		response := in.get(t, path, cookie)
 		require.Equal(t, status, response.Code)
 		assert.Equal(t, location, response.Header().Get("Location"))
-		assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 		return response
 	}
 
 	owner := assertResponse(path, in.cookieOne, http.StatusOK, "")
+	assert.Equal(t, "no-store", owner.Header().Get("Cache-Control"))
 	assert.Contains(t, owner.Body.String(), ">"+artifactURL+"</textarea>")
 	assert.Contains(t, owner.Body.String(), `id="share-artifact-url-share"`)
 	assertResponse(path, in.cookieTwo, http.StatusOK, "")
-	assertResponse(path, nil, http.StatusFound, loginURL)
+	assertResponse(path, nil, http.StatusFound, "/auth/login?next=%2Fartifacts%2F"+in.granted)
 
-	link, err := in.ro.cfg.Store.CreateAnonymousLink(context.Background(), in.ownerOne, in.granted)
+	link, err := in.ro.cfg.Store.CreateAnonymousLink(ctx, in.ownerOne, in.granted)
 	require.NoError(t, err)
+	linkPath := "/s/" + link.ID
+	linkURL := in.ro.cfg.AppOrigin + linkPath
 	publicURL := in.ro.shareURL(link.ID)
 
+	// Public view does not open the artifact page to anyone new.
+	assertResponse(path, nil, http.StatusFound, "/auth/login?next=%2Fartifacts%2F"+in.granted)
 	owner = assertResponse(path, in.cookieOne, http.StatusOK, "")
-	assert.Contains(t, owner.Body.String(), ">"+artifactURL+"</textarea>")
-	assert.NotContains(t, owner.Body.String(), `id="share-link-url"`)
-	recipient := assertResponse(path, in.cookieTwo, http.StatusOK, "")
-	assert.NotContains(t, recipient.Body.String(), `id="share-panel"`)
-	assertResponse(path+"?campaign=example", nil, http.StatusFound, publicURL)
+	assert.Contains(t, owner.Body.String(), ">"+linkURL+"</textarea>", "the panel hands out the share link")
+	assert.Contains(t, owner.Body.String(), `id="share-link-replace"`)
 
-	edit := in.get(t, path+"/edit", nil)
-	require.Equal(t, http.StatusFound, edit.Code)
-	assert.Contains(t, edit.Header().Get("Location"), "/auth/login?")
-	req := httptest.NewRequest(http.MethodGet, path, nil)
-	req.Header.Set("HX-Request", "true")
-	fragment := httptest.NewRecorder()
-	in.ro.ServeHTTP(fragment, req)
-	assert.Equal(t, http.StatusUnauthorized, fragment.Code)
+	// The share link routes each holder.
+	shared := assertResponse(linkPath, nil, http.StatusFound, publicURL)
+	assert.Equal(t, "no-store", shared.Header().Get("Cache-Control"))
+	assertResponse(linkPath, in.cookieOne, http.StatusFound, path)
+	assertResponse(linkPath, in.cookieTwo, http.StatusFound, path)
 
+	// A lapsed sign-in is asked, not silently given the public copy.
+	stale := &http.Cookie{Name: sessionCookieName, Value: "expired-session"}
+	choice := assertResponse(linkPath, stale, http.StatusOK, "")
+	assert.Equal(t, "no-store", choice.Header().Get("Cache-Control"))
+	assert.Contains(t, choice.Body.String(), `href="/auth/login?next=%2Fs%2F`+link.ID+`"`)
+	assert.Contains(t, choice.Body.String(), `href="`+publicURL+`"`)
+
+	// Revoking a grant closes the artifact page, while the public link still
+	// opens the public view for that person.
 	revoke := deleteGrantAs(in.ro, fmt.Sprintf("/api/artifacts/%s/grants?recipient=%d", in.granted, in.ownerTwo), in.cookieOne)
 	require.Equal(t, http.StatusNoContent, revoke.Code)
-	assertResponse(path, in.cookieTwo, http.StatusFound, publicURL)
-
-	require.NoError(t, in.ro.cfg.Store.DeleteShare(context.Background(), in.ownerOne, link.ID))
-	assertResponse(path, nil, http.StatusFound, loginURL)
 	assertResponse(path, in.cookieTwo, http.StatusNotFound, "")
-	assertResponse(path, in.cookieOne, http.StatusOK, "")
+	assertResponse(linkPath, in.cookieTwo, http.StatusFound, publicURL)
+
+	// Replacing the link leaves the old URL resolving for nobody, not even
+	// the owner: it falls through to the render origin, whose share route
+	// answers a dead link with 404. The artifact page offers no way back.
+	_, err = in.ro.cfg.Store.ReplaceAnonymousLink(ctx, in.ownerOne, in.granted, "replacement-link")
+	require.NoError(t, err)
+	assertResponse(linkPath, in.cookieOne, http.StatusFound, publicURL)
+	assertResponse(linkPath, nil, http.StatusFound, publicURL)
+	assertResponse(path, nil, http.StatusFound, "/auth/login?next=%2Fartifacts%2F"+in.granted)
+	assertResponse("/s/replacement-link", in.cookieOne, http.StatusFound, path)
+}
+
+// mct-r8if: without a login in Exhibit there are no grants to route, and the
+// app origin may sit behind the operator's proxy login, so the panel hands out
+// the render-origin view itself.
+func TestNoLoginInstancesShareTheRenderOriginLink(t *testing.T) {
+	ro := newTestRouter(t)
+	require.False(t, ro.loginEnabled())
+	artifactID := createTestArtifact(t, ro, "Proxy share")
+	link, err := ro.cfg.Store.CreateAnonymousLink(context.Background(), 1, artifactID)
+	require.NoError(t, err)
+	page := getPage(t, ro, "/artifacts/"+artifactID)
+	assert.Contains(t, page, ">"+ro.shareURL(link.ID)+"</textarea>")
+
+	w := httptest.NewRecorder()
+	ro.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/s/"+link.ID, nil))
+	assert.Equal(t, http.StatusFound, w.Code)
+	assert.Equal(t, ro.shareURL(link.ID), w.Header().Get("Location"))
 }
 
 // The server renders the saved choice and both static explanations.
@@ -327,8 +363,8 @@ func TestTheStateModeChoicesTrackSavedMode(t *testing.T) {
 	assert.Contains(t, page, `id="state-how-it-works">`)
 	assert.Contains(t, page, "What happens when I switch?")
 	assert.Contains(t, page, "People you add can view and update your saved data. Changes affect everyone with access.")
-	assert.Contains(t, page, "This applies to links you already shared.")
-	assert.Contains(t, page, "Allow anyone with the artifact link to open the public view")
+	assert.Contains(t, page, "Turning this on gives you a new link to share.")
+	assert.Contains(t, page, "Anyone with the link can open a public view")
 	assert.Contains(t, page, `id="share-close" data-modal-dismiss>Done</button>`)
 	assert.Contains(t, page, "Sharing can expose saved results from connected accounts, but never grants account access.")
 	assert.Contains(t, page, `aria-describedby="share-add-help"`)

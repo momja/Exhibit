@@ -317,9 +317,6 @@
       </div>
     </div>
     <div class="modal-body">
-      <div class="copy-field share-artifact-link">
-        {{template "copyFieldContent" .Share.ArtifactLinkField}}
-      </div>
       <fieldset id="share-body" class="modal-fields" aria-label="Sharing controls"
         hx-get="/partials/share-panel?artifact={{.ID}}"
         hx-trigger="exhibit:shares-changed from:body"
@@ -342,7 +339,13 @@
 
      Data: sharePanelView (gallery.go). */}}
 {{define "sharePanelBody"}}<div class="share-cols" data-artifact-id="{{.ArtifactID}}">
-  <p class="form-help" id="share-artifact-access">{{if .Shares.Link}}Anyone with the link can open the public view. People with access can sign in to open the artifact.{{else}}People you give access to can open this link after signing in.{{end}}</p>
+  {{/* The link lives in the swapped half because Public view changes which
+       URL it is. The header's Share button belongs to the same copy-field
+       controller (on the dialog), whose targets are looked up on use. */}}
+  <div class="copy-field share-artifact-link">
+    {{template "copyFieldContent" .LinkField}}
+  </div>
+  <p class="form-help" id="share-artifact-access">{{if .Shares.Link}}Anyone with this link can open the public view. People you add open the artifact itself when they’re signed in.{{else}}People you add can open this link after signing in. Nobody else can.{{end}}</p>
   <p class="share-data-note" role="note"><i class="ph ph-info" aria-hidden="true"></i><span>Sharing can expose saved results from connected accounts, but never grants account access.</span></p>
   <section class="share-col">
     <h3>People</h3>
@@ -385,7 +388,7 @@
          to know about it. */}}
     <label class="modal-check">
       <input type="checkbox" id="share-link-toggle" aria-describedby="share-link-permissions"{{if .Shares.Link}} checked data-share-id="{{.Shares.Link.ID}}"{{end}}>
-      <span class="spacer">Allow anyone with the artifact link to open the public view<small id="share-link-permissions">This applies to links you already shared. Public visitors can view your saved data without signing in and cannot change it.</small></span>
+      <span class="spacer">Anyone with the link can open a public view<small id="share-link-permissions">Turning this on gives you a new link to share. Public visitors can view your saved data without signing in and cannot change it.</small></span>
     </label>
     <label for="share-attribution">Exhibit attribution</label>
     <select id="share-attribution" class="field" aria-describedby="share-attribution-help">
@@ -395,6 +398,14 @@
     </select>
     <p class="form-help" id="share-attribution-help">Only affects the public view. Embedded shares show plain attribution text instead of a link. Your choice overrides the instance default.</p>
     {{if .Shares.Link}}
+    {{/* Rotation earns its own control: a leaked link wants replacing, and
+         toggling off then on gets there while leaving the user unsure it
+         worked. One step, and it says outright what it costs. The share ID
+         is the whole credential, so this really does cut the old URL off. */}}
+    <div class="btn-row share-replace-row">
+      <button type="button" class="btn btn-sm btn-sec" id="share-link-replace"><i class="ph ph-arrows-clockwise" aria-hidden="true"></i> Replace link</button>
+      <span class="form-help">The current link and embeds stop working. People you add keep their access.</span>
+    </div>
     {{/* The shared tile (av-ei5h): an iframe snippet for the link's widget,
          or its default tile when it has none (av-cp7j). The URL inside is
          live exactly while this link is — replacing the link replaces it. */}}
@@ -403,10 +414,6 @@
       <summary><i class="ph ph-caret-right state-how-closed" aria-hidden="true"></i><i class="ph ph-caret-down state-how-open" aria-hidden="true"></i> Embed widget</summary>
     {{template "copyField" .WidgetEmbedField}}
     <p class="form-help">A read-only card widget showing this artifact’s saved data.</p>
-    <div class="btn-row share-replace-row">
-      <button type="button" class="btn btn-sm btn-sec" id="share-link-replace"><i class="ph ph-arrows-clockwise" aria-hidden="true"></i> Replace embed link</button>
-      <span class="form-help">Existing embeds stop working. The artifact link stays the same.</span>
-    </div>
     </details>
     {{end}}
     {{end}}
