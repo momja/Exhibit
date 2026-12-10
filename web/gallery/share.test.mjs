@@ -24,7 +24,6 @@ async function loadShare({ link = '', stateMode = 'own', responses = [] } = {}) 
     'share-state-mode': { dataset: { savedMode: stateMode } },
     'share-state-own': { checked: stateMode === 'own' },
     'share-state-shared': { checked: stateMode === 'shared' },
-    'share-link-url': { value: 'http://render.test/s/' + link },
     'share-widget-embed': { value: '<iframe src="example"></iframe>' },
     'state-how-it-works': { open: false },
     'share-widget-details': { open: false }
@@ -97,7 +96,6 @@ async function loadShare({ link = '', stateMode = 'own', responses = [] } = {}) 
     if ('link' in saved) link = saved.link;
     page.byId('share-state-mode').dataset.savedMode = stateMode;
     page.byId('share-link-toggle').dataset = link ? { shareId: link } : {};
-    page.byId('share-link-url').value = link ? 'http://render.test/s/' + link : '';
     // Simulate the fresh nodes' default state and radio reconciliation by htmx.
     page.byId('share-add-input').value = '';
     page.byId('share-state-own').checked = false;
@@ -164,7 +162,7 @@ test('IME Enter, active composition, and blank submits do not grant access', asy
   assert.deepEqual(page.api.calls, []);
 });
 
-test('link access saves immediately and its URL is supplied by the fragment', async () => {
+test('link access saves immediately and its share ID is supplied by the fragment', async () => {
   const page = await loadShare({ responses: [response({ share: { id: 'public' } }), response()] });
   await page.linkOn(true);
   assert.deepEqual(paths(page.api), ['POST /api/shares']);
@@ -172,7 +170,6 @@ test('link access saves immediately and its URL is supplied by the fragment', as
   await page.linkOn(true);
   assert.equal(page.api.calls.length, 1, 'blocked until the fragment replaces the obsolete link id');
   await page.refresh({ link: 'public' });
-  assert.equal(page.byId('share-link-url').value, 'http://render.test/s/public');
   await page.linkOn(false);
   assert.deepEqual(paths(page.api), ['POST /api/shares', 'DELETE /api/shares/public']);
   await page.refresh({ link: '' });
@@ -269,7 +266,6 @@ test('failed revoke and rotation retain the saved list and old link', async () =
   await page.refresh();
   await page.click('share-link-replace');
   await page.refresh();
-  assert.equal(page.byId('share-link-url').value, 'http://render.test/s/public');
   assert.match(page.byId('share-status').textContent, /Could not replace the link/);
 });
 
@@ -362,7 +358,9 @@ test('concurrent grant and public-link revocations treat DELETE 404 as success',
   ] });
   await page.revoke('42');
   await page.refresh();
-  assert.equal(page.byId('share-status').textContent, '✓ Changes saved');
+  assert.equal(page.byId('share-status').textContent,
+    'Access removed. They can still open the public link until you replace it or turn it off.',
+    'with the public link on, revoking says the person can still open it');
   await page.linkOn(false);
   await page.refresh({ link: '' });
   assert.equal(page.byId('share-status').textContent, '✓ Changes saved');

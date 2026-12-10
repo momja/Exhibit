@@ -233,6 +233,27 @@ authorization (`architecture.md` §7), which is what lets a shared link work for
 someone with no account. A share render inlines the artifact owner's state,
 because publishing an artifact is publishing it as its owner sees it.
 
+**The share ID is the only public credential; the artifact ID never is**
+(mct-r8if). Every document an artifact serves prints its artifact ID, and that
+ID cannot be rotated, so nothing may become reachable by holding it:
+`/artifacts/:id` opens for the owner and grantees in every state, and never falls
+back to a public view. The link the sharing panel hands out while Public view is
+on is the share link. On an instance with a login that is the app-origin
+`/s/:shareID` (`internal/api/sharelink.go`), a resolver that sits outside
+`sessionGate`, only redirects or renders a choice, writes nothing beyond what
+resolving a session already does on every page (and dropping a dead session
+cookie), and answers
+`no-store` because its answer varies by cookie. A session whose viewer owns or
+holds a grant on the linked artifact (`ArtifactIDForShareLinkReadableBy`, the
+viewer predicate joined through the *live* link) is sent to `/artifacts/:id`;
+anyone else learns nothing about the artifact there and is sent to the render
+origin, which alone decides whether the link is live. A browser whose sign-in
+lapsed gets the Clerk handshake first, then a page offering sign-in or the
+public view; that page clears a stale local session cookie so the question is
+asked once. Replacing or deleting the link therefore cuts off every holder of
+the old URL, grantees included: they keep their grant and reach it through
+`/artifacts/:id`. Without a login the panel hands out the render-origin URL.
+
 **A credential in the URL means every render response withholds its `Referer`**
 (av-nr0p). `Referrer-Policy: no-referrer` is set by middleware on the render mux,
 so it is on all three routes and on their failures alike — a rejected token still

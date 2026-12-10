@@ -742,9 +742,12 @@ monogram tile when there is none. The frame is `pointer-events: none` and
 fragment route.
 
 **Sharing** (av-6xjd, av-tlpv): an owner-only `sharePanel` modal, rendered only
-when `detailPageData.Share` is non-nil, with three sections: the public link
-(toggle plus replace), people (one field, several names, each reported back),
-and saved-data mode. Named recipients write state per the mode; **public-link visitors
+when `detailPageData.Share` is non-nil. Its swapped body starts with the one
+link it hands out (`sharePanelView.LinkField`: the artifact URL, or the public
+link while Public view is on, mct-r8if), shared by its copy button and the
+header's native Share button, then three sections: people (one field, several
+names, each reported back), Public view (toggle plus replace) and saved-data
+mode. Named recipients write state per the mode; **public-link visitors
 see the owner's state in either mode and never write it back**. Changes apply
 immediately. The script is a native ES module. The body is an htmx target
 refreshed from `/partials/share-panel` on `exhibit:shares-changed`.
@@ -1278,8 +1281,19 @@ ingest-time transform, degrades to a report, and never seeds the allowlist.
 Anonymous links live in `share_links(id, artifact_id)`; directed grants in
 `share_grants(artifact_id, recipient_id, created_at)`, with no grant id (Exh-grj9).
 `GET /s/:shareId` resolves only a link id and serves the read-only render surface
-and CSP with no app auth: holding the link is the authorization. Recipients sign
-in and open the ordinary artifact URL. Migration 039 keeps existing link ids,
+and CSP with no app auth: holding the link is the authorization. The share ID is
+the only public credential (mct-r8if): `/artifacts/:id` is owner-and-grantee
+only in every state, because the artifact ID is printed in every page it serves
+and cannot be rotated. With a login configured the panel hands out
+`APP_ORIGIN/s/:shareId` (`serveShare`, `internal/api/sharelink.go`, outside
+`sessionGate`, `no-store`): a signed-in viewer whom
+`ArtifactIDForShareLinkReadableBy` resolves (owner or grantee, joined through
+the live link) is redirected to `/artifacts/:id`; a lapsed sign-in (a stale
+session cookie, or Clerk's `__client_uat` after a failed handshake) gets a page
+offering sign-in or the public view; everyone else is redirected to the render
+origin, which alone decides whether the link is live. Replacing or removing the
+link therefore cuts off everyone holding only its URL. Without a login the panel
+hands out the render-origin URL directly. Migration 039 keeps existing link ids,
 including the keys of cached OG snapshots; Down regenerates discarded grant ids
 while preserving relative grant order. The `.html` export is the service-free fallback.
 

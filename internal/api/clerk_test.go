@@ -260,3 +260,40 @@ func TestClerkLoginNextStaysOnOrigin(t *testing.T) {
 		}
 	}
 }
+
+// mct-r8if: on a hosted instance the share link asks a lapsed browser whether
+// to sign in, after first trying the silent handshake, and sends a browser
+// that never signed in (or signed out) straight to the public view.
+func TestHostedShareLinkAsksALapsedBrowserToSignIn(t *testing.T) {
+	ro, _ := newLoginTestRouter(t, &stubProvider{}, nil, func(c *Config) {
+		c.Clerk = hostedLoginStub{}
+		c.ClerkPublishableKey = "pk_test_example"
+		c.ClerkFrontendAPI = "https://example.clerk.accounts.dev"
+		c.AuthToken = ""
+	})
+	get := func(uat string, handshake bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "https://app.test/s/some-link", nil)
+		if uat != "" {
+			r.AddCookie(&http.Cookie{Name: "__client_uat", Value: uat})
+		}
+		if handshake {
+			r.Header.Set("Test-Clerk-Handshake", "1")
+		}
+		w := httptest.NewRecorder()
+		ro.ServeHTTP(w, r)
+		require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		return w
+	}
+	public := ro.shareURL("some-link")
+
+	for _, uat := range []string{"", "0"} {
+		w := get(uat, false)
+		require.Equal(t, http.StatusFound, w.Code, uat)
+		require.Equal(t, public, w.Header().Get("Location"), uat)
+	}
+	require.Equal(t, http.StatusTemporaryRedirect, get("1700000000", true).Code, "renewal is tried first")
+	w := get("1700000000", false)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), `href="/auth/login?next=%2Fs%2Fsome-link"`)
+	require.Contains(t, w.Body.String(), `href="`+public+`"`)
+}

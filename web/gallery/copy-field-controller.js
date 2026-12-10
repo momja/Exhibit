@@ -1,10 +1,15 @@
 import { Controller } from '../stimulus/stimulus.js';
 
 export default class extends Controller {
-  static targets = ['input', 'button', 'icon', 'status'];
+  static targets = ['input', 'button', 'icon', 'status', 'shareButton'];
 
   connect() {
     this.connection = Symbol();
+    this.sharing = false;
+    if (this.hasShareButtonTarget) {
+      this.shareButtonTarget.hidden = typeof navigator.share !== 'function' ||
+        (typeof navigator.canShare === 'function' && !navigator.canShare({ url: this.inputTarget.value }));
+    }
   }
 
   disconnect() {
@@ -28,7 +33,7 @@ export default class extends Controller {
   }
 
   async copy() {
-    if (this.buttonTarget.disabled) return;
+    if (this.sharing || this.buttonTarget.disabled) return;
     const connection = this.connection;
     clearTimeout(this.resetTimer);
     this.reset();
@@ -46,6 +51,28 @@ export default class extends Controller {
       this.announce('Could not copy. Select and copy.', true);
     } finally {
       if (this.connection === connection) this.buttonTarget.disabled = false;
+    }
+  }
+
+  async share() {
+    // The field can be absent while its region shows an error fragment.
+    if (!this.hasInputTarget || !this.hasButtonTarget) return;
+    if (this.sharing || this.buttonTarget.disabled || this.shareButtonTarget.hidden) return;
+    const connection = this.connection;
+    this.sharing = true;
+    clearTimeout(this.resetTimer);
+    this.reset();
+    try {
+      await navigator.share({
+        title: this.shareButtonTarget.dataset.shareTitle,
+        url: this.inputTarget.value,
+      });
+    } catch (error) {
+      if (this.connection === connection && error.name !== 'AbortError') {
+        this.announce('Could not share. Use Copy link.', true);
+      }
+    } finally {
+      if (this.connection === connection) this.sharing = false;
     }
   }
 }

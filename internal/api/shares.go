@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -193,7 +194,7 @@ func (ro *Router) createShare(w http.ResponseWriter, r *http.Request) {
 // code, and it must not run where the app's cookies live. One definition so
 // the mint response, the panel and any future caller cannot disagree.
 func (ro *Router) shareURL(shareID string) string {
-	return ro.cfg.RenderOrigin + "/s/" + shareID
+	return ro.cfg.RenderOrigin + "/s/" + url.PathEscape(shareID)
 }
 
 // shareWidgetURL is where an anonymous link's widget is served (av-ei5h):

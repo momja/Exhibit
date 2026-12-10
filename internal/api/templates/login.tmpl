@@ -146,3 +146,35 @@
 </main></div>
 </body>
 </html>{{end}}
+
+{{/* shareSignIn (mct-r8if): a public link opened by somebody whose sign-in
+     lapsed. They may hold their own access to the artifact, so they are asked
+     rather than dropped into the read-only public copy, and the public copy
+     stays one click away for anyone who would rather not sign in.
+     Data: shareSignInData (sharelink.go). */}}
+{{define "shareSignIn"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Open shared artifact — Exhibit</title>
+<link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
+{{template "pwaHead"}}
+{{template "fontsHead"}}
+<link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/components.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/login.css"}}">
+</head>
+<body class="login-page">
+{{template "appHeader" .Header}}
+<div class="login-content">
+<main class="login share-sign-in">
+  <h1 class="share-sign-in-title">You’re signed out of Exhibit</h1>
+  <p class="login-sub">If this artifact was shared with you, sign in to open it with your own access and saved data.</p>
+  <a class="btn login-submit" href="{{.SignInURL}}"><i class="ph ph-sign-in" aria-hidden="true"></i> Sign in</a>
+  <a class="btn btn-sec login-submit" href="{{.PublicURL}}">Continue to public view</a>
+</main>
+</div>
+</body>
+</html>{{end}}

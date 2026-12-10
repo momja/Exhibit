@@ -230,11 +230,13 @@ func (s *SQLiteStore) GetArtifactUnscoped(ctx context.Context, id string) (*Arti
 // readableByViewer is the deny-by-default counterpart to ownedArtifact
 // (av-lrae): the artifact's owner, or an account a grant row names on it.
 //
-// It is written here, once, and used by exactly one method. That is the point
-// — it is deliberately *not* folded into ownedArtifact, which every
-// artifact-child query interpolates: widening that predicate would hand a
-// recipient the DELETE, the body rewrite and the origin decisions along with
-// the read, and it would do so silently, because no call site mentions it.
+// It is written here, once, and used only by viewer-scoped methods (the
+// artifact read, and the share-link lookup that joins it through a live
+// link, mct-r8if). That is the point — it is deliberately *not* folded into
+// ownedArtifact, which every artifact-child query interpolates: widening
+// that predicate would hand a recipient the DELETE, the body rewrite and the
+// origin decisions along with the read, and it would do so silently, because
+// no call site mentions it.
 //
 // `recipient_id = ?` never matches the anonymous link's NULL, which is correct
 // and not incidental: a link is authorized by holding its id at /s/:shareID,
@@ -1516,6 +1518,22 @@ func getShareQuery() string {
 func (s *SQLiteStore) GetAnonymousShareUnscoped(ctx context.Context, id string) (*Share, error) {
 	return s.getShareWhere(ctx,
 		"SELECT id, artifact_id FROM share_links WHERE id=?", id)
+}
+
+// ArtifactIDForShareLinkReadableBy resolves a live anonymous link to its
+// artifact only when the viewer could already open that artifact: its owner,
+// or a recipient of a grant. Anyone else reads "" exactly as for a link that
+// does not exist, so the lookup reveals nothing the link itself does not.
+func (s *SQLiteStore) ArtifactIDForShareLinkReadableBy(ctx context.Context, viewerID ViewerID, shareID string) (string, error) {
+	var artifactID string
+	err := s.db.QueryRowContext(ctx,
+		"SELECT artifacts.id FROM share_links JOIN artifacts ON artifacts.id = share_links.artifact_id "+
+			"WHERE share_links.id = ? AND "+readableByViewer,
+		shareID, int64(viewerID), int64(viewerID)).Scan(&artifactID)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return artifactID, err
 }
 
 func (s *SQLiteStore) getShareWhere(ctx context.Context, query string, args ...any) (*Share, error) {

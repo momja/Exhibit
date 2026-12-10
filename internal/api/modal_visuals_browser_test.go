@@ -39,7 +39,9 @@ func checkModalVisuals(t *testing.T, ctx context.Context, selector string) {
    compare(caption, reference.querySelector('label[for]'), ['fontSize','fontWeight','textTransform','color','marginBottom']);
  for (const field of dialog.querySelectorAll('input[type=text]:not([readonly]),input[type=password],select'))
    compare(field, reference.querySelector('input'), ['paddingTop','paddingRight','borderRadius','fontSize','backgroundColor']);
- for (const p of dialog.querySelectorAll('p:not(.modal-error):not([data-permission-status])'))
+ // A copy field's status line is the shared copyField component's own
+ // compact, single-line style (ui-components.md), not body copy.
+ for (const p of dialog.querySelectorAll('p:not(.modal-error):not([data-permission-status]):not(.copy-field-status)'))
    compare(p, reference.querySelector(p.classList.contains('form-help') ? '.form-help' : 'p'), ['fontSize','lineHeight','color']);
  for (const check of dialog.querySelectorAll('.modal-check'))
    compare(check, reference.querySelector('.modal-check'), ['display','fontSize','gap','alignItems']);

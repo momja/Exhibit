@@ -266,9 +266,9 @@ test('phone share controls and choices compose cleanly in both themes', async ({
         const rect = (selector: string) => panel.querySelector(selector)!.getBoundingClientRect();
         const replace = rect('#share-link-replace');
         const helper = rect('.share-replace-row > span');
-        const link = rect('#share-link-url');
-        const field = panel.querySelector('#share-link-url')!.closest('.copy-field-box')!.getBoundingClientRect();
-        const copy = rect('#share-link-url-copy');
+        const link = rect('#share-artifact-url');
+        const field = panel.querySelector('#share-artifact-url')!.closest('.copy-field-box')!.getBoundingClientRect();
+        const copy = rect('#share-artifact-url-copy');
         const choices = [...panel.querySelectorAll('.state-choice > span')].map(element => element.getBoundingClientRect());
         return {
           helperBelow: helper.top >= replace.bottom - .5,

@@ -898,17 +898,3 @@ func (ro *Router) RenderHandler(st store.RenderStore) http.Handler {
 
 	return r
 }
-
-// serveShare handles public share links on the app origin,
-// redirecting to the render origin.
-func (ro *Router) serveShare(w http.ResponseWriter, r *http.Request) {
-	shareID := chi.URLParam(r, "shareID")
-	http.Redirect(w, r, ro.cfg.RenderOrigin+"/s/"+shareID, http.StatusFound)
-}
-
-// serveShareWidget handles public shared-widget links on the app origin,
-// redirecting to the render origin (av-ei5h).
-func (ro *Router) serveShareWidget(w http.ResponseWriter, r *http.Request) {
-	shareID := chi.URLParam(r, "shareID")
-	http.Redirect(w, r, ro.cfg.RenderOrigin+"/s/"+shareID+"/widget", http.StatusFound)
-}

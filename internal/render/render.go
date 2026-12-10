@@ -284,8 +284,8 @@ func (rd *Renderer) ServeShare(w http.ResponseWriter, r *http.Request) {
 	// principal nor a credential. Config.EmbedOrigins holds the argument.
 	//
 	// It is also the one document carrying link-preview tags (av-rclm): the
-	// only render URL a person pastes into a chat, and the only one a crawler
-	// may open with no credential.
+	// destination for a crawler following a public artifact link without a
+	// credential.
 	rd.serveDoc(w, r, a,
 		document{blobID: a.SourceBlobID, kind: kindArtifact, headMeta: rd.previewTags(a, shareID), publicShare: true, attribution: a.ShowShareAttribution(rd.cfg.ShareAttributionEnabled)},
 		rendertoken.Claims{OwnerID: a.OwnerID, ViewerID: a.OwnerID},

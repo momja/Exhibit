@@ -277,6 +277,8 @@ func (ro *Router) galleryNew(w http.ResponseWriter, r *http.Request) {
 // viewer with no grant gets (nil, nil) — the 404 page, indistinguishable from
 // an artifact that never existed.
 func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
+	// A response for this URL depends on both the viewer and revocable access.
+	w.Header().Set("Cache-Control", "no-store")
 	id := urlParamID(r, "artifactID")
 	viewerID := ownerIDFromCtx(r.Context())
 	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(viewerID), id)
@@ -719,7 +721,10 @@ func (ro *Router) sharePanel(r *http.Request, a *store.Artifact) (sharePanelView
 	}
 	view := sharePanelView{
 		ArtifactID:         a.ID,
-		Shares:             newArtifactSharesView(shares, ro.shareURL),
+		ArtifactTitle:      a.Title,
+		ArtifactURL:        strings.TrimRight(ro.cfg.AppOrigin, "/") + "/artifacts/" + url.PathEscape(a.ID),
+		Shares:             newArtifactSharesView(shares, ro.shareLinkURL),
+		LoginEnabled:       ro.loginEnabled(),
 		StateModeShared:    a.ShareStateMode == store.ShareStateShared,
 		Attribution:        a.ShareAttribution,
 		AttributionDefault: ro.cfg.ShareAttributionEnabled,
@@ -957,7 +962,12 @@ type widgetView struct {
 // offers a choice between exactly two answers and a template comparing strings
 // would be a third place the enum's spelling has to be right.
 type sharePanelView struct {
-	ArtifactID         string
+	ArtifactID    string
+	ArtifactTitle string
+	ArtifactURL   string
+	// LoginEnabled: only an instance with a login has grants, so only there
+	// does the panel speak about people you add opening the public link.
+	LoginEnabled       bool
 	Shares             artifactSharesView
 	StateModeShared    bool
 	Attribution        string
@@ -971,12 +981,17 @@ type sharePanelView struct {
 	WidgetEmbed string
 }
 
-func (view sharePanelView) PublicLinkField() copyFieldView {
-	value := ""
+// LinkField is the one link the panel hands out (mct-r8if). With Public view
+// off it is the artifact page, which opens only for people signed in with
+// access. With it on it is the public link, whose share ID is the credential:
+// replacing or switching it off cuts off everyone holding only that URL,
+// while people with access still reach the artifact page through it.
+func (view sharePanelView) LinkField() copyFieldView {
+	value := view.ArtifactURL
 	if view.Shares.Link != nil {
 		value = view.Shares.Link.URL
 	}
-	return copyFieldView{ID: "share-link-url", Label: "Public link", CopyLabel: "Copy public link", Value: value, HideLabel: true}
+	return copyFieldView{ID: "share-artifact-url", Label: "Artifact link", Value: value, CopyLabel: "Copy link"}
 }
 
 func (view sharePanelView) WidgetEmbedField() copyFieldView {
