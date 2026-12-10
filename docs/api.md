@@ -476,6 +476,7 @@ GET    /api/artifacts/:id/state       Get all state key-value pairs
 PUT    /api/artifacts/:id/state         Set one key {"key":"...","value":"..."}
 DELETE /api/artifacts/:id/state?key=K   Remove one key's row
 DELETE /api/artifacts/:id/state         Erase every state row you hold on the artifact
+GET    /api/artifacts/:id/state/events  Event stream: notice that your state changed
 ```
 
 State rows are keyed by `(artifact, viewer, key)` (av-q0ub), and every route
@@ -488,6 +489,16 @@ request.
 These routes back `localStorage` only. The storage shim intercepts it in the iframe: reads are served from state **inlined into the shim at render time** (so `getItem` is correct synchronously); writes are **`postMessage`-ed to the host frame**, which performs the authenticated `PUT` above (the sandboxed iframe has an opaque origin and can't call the API itself). No artifact changes needed — any tool that uses `localStorage` gets cross-device sync automatically.
 
 `sessionStorage` is intercepted too, but into a separate in-memory namespace that never touches these routes — it is frame-local by design and produces no state rows (`security.md` §1.2).
+
+`GET …/state/events` (Exh-1axc) is a `text/event-stream` that tells an open page
+when the rows it reads changed, whoever changed them. It sends `ready` once
+subscribed, `state` after each committed change (coalesced, no data: re-read with
+`GET …/state`), and `gone` before closing when you can no longer read the
+artifact. Comments keep the connection alive, and the server ends each stream
+after five minutes; reconnect, and treat the new `ready` as a change. It follows the same rows `GET`
+returns, so in own-data mode you are never told about another viewer's writes.
+An unreachable artifact is 404. Authenticate it like any API call; it needs no
+SSE ticket because the page reads it with `fetch`.
 
 One `DELETE` route serves both operations, discriminated by whether a `key`
 parameter is **present** — not by its value, since `""` is a legitimate Web

@@ -88,6 +88,8 @@ The only way data changes. Full route reference: `api.md`.
   idempotent. The only route
   family a grantee may write (av-v991): handlers resolve one principal, the viewer,
   and the store's `…AsViewer` methods decide whose rows that means.
+  `GET …/state/events` is the change-notice stream for those same rows (§6,
+  Exh-1axc); agent credentials cannot reach it.
 - `GET …/export`: the artifact as one self-contained file, assets folded back in as
   `data:` URIs (av-vnkt). The file is the canonical artifact; the URL form is
   internal and is materialized wherever the artifact leaves the service. One failed
@@ -1266,10 +1268,22 @@ ingest-time transform, degrades to a report, and never seeds the allowlist.
   so the authenticated host does the `PUT`. Last write wins. Only `localStorage`
   persists; framed `sessionStorage` is a separate in-memory cache that dies with
   the frame.
-- **Resync is the same bridge reversed** (av-v991): the host refetches state on
-  `visibilitychange`, and every few seconds for a `shared` artifact (shim side:
-  §3.2). If no `storage` listener ran, the host offers a reload
-  in app chrome, never automatically. Anonymous frames never resync. Merge is not
+- **Resync is the same bridge reversed** (av-v991): the host refetches state when
+  the server pushes a change notice, on `visibilitychange`, and every few seconds
+  for a `shared` artifact while no notice stream is open (shim side: §3.2). If no
+  `storage` listener ran, the host offers a reload
+  in app chrome, never automatically.
+- **Change notices** (Exh-1axc): every committed `artifact_state` write reports
+  (artifact, principal) from the store (`state_notify.go`), so the state routes,
+  Pi's `set_state`, relay schedules, import, restore and connection-data erase
+  all notify without each remembering to. `internal/statefeed` fans that out
+  in-process to `GET …/state/events`, which follows exactly the rows the viewer
+  reads (`StatePrincipalAsViewer`, rechecked every 20s so revocation ends the
+  stream and a data-mode switch re-targets it). A notice carries no data; the
+  page answers with the ordinary resync. The page reads it with a streamed
+  `fetch` (`state-feed.js`), so the credential travels in a header and needs no
+  ticket, and holds it only while visible, since HTTP/1.1 allows six connections
+  per host. The render origin is untouched. Anonymous frames never resync. Merge is not
   solved at this layer, and the UI must not imply collaborative editing.
 - **Downloads, clipboard and external links** ride host-frame bridges with
   per-artifact first-use approval (`downloads_approved`, `clipboard_approved`,
