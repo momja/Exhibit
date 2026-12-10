@@ -991,6 +991,15 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 #modify-mode .modify-field-btn:focus-visible {
   outline-offset: -2px;
 }
+/* Forced colors drops box-shadow, and the surface's ring is one: give the
+   composer back a real outline there rather than leaving a keyboard user with
+   no focus indicator. */
+@media (forced-colors: active) {
+  #modify-mode #modify-compose:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
 #modify-pill .modify-pill-btn:focus-visible {
   outline-offset: -2px;
 }
