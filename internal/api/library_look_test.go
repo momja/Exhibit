@@ -91,8 +91,8 @@ func TestLibraryLookPartialRendersPersistedDefault(t *testing.T) {
 	}
 
 	frag := get()
-	assert.Contains(t, frag, `value="" checked`)
-	assert.NotContains(t, frag, `value="folio" checked`)
+	assert.Contains(t, frag, `value="folio" checked`)
+	assert.NotContains(t, frag, `name="library-look" value=""`)
 
 	w := doJSON(t, ro, "PUT", "/api/library/look", map[string]any{"look": "studio"})
 	require.Equal(t, http.StatusOK, w.Code)
@@ -102,7 +102,7 @@ func TestLibraryLookPartialRendersPersistedDefault(t *testing.T) {
 	w = doJSON(t, ro, "PUT", "/api/library/look", map[string]any{"look": ""})
 	require.Equal(t, http.StatusOK, w.Code)
 	frag = get()
-	assert.Contains(t, frag, `value="" checked`)
+	assert.Contains(t, frag, `value="folio" checked`)
 }
 
 // The full Settings page and the fragment share one template definition:

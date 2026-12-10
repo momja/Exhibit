@@ -38,7 +38,7 @@ export default class extends Controller {
       }
       if (!this.element.isConnected) return;
       for (const option of this.optionTargets) option.defaultChecked = option.value === look;
-      this.report(look === '' ? 'Library default cleared.' : 'Library default saved.');
+      this.report('Library default saved.');
     } catch (error) {
       if (!this.element.isConnected) return;
       // Read the latest server-rendered defaults, including any htmx swap.
