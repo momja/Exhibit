@@ -1,31 +1,13 @@
-/* Gallery theme pilot (mct-4egj): Folio vs Studio.
- *
- * Folio is the default and lives in tokens.css unchanged: warm paper, ink and
- * restrained editorial serif titles. Studio is the opt-in alternative: cool
- * neutrals, blue accents and a more compact sans-serif hierarchy. Both follow
- * the OS light/dark preference; theme identity stays separate from color
- * scheme, so this sheet never touches `color-scheme` and only redefines color
- * and type tokens plus a few scoped polish rules.
- *
- * The choice is a per-browser viewer preference, independent of owner storage:
- * the server reads a host-only HttpOnly cookie (gallerytheme.go) and renders
- * data-gallery-theme on <html>, so the first paint already carries the theme
- * with no flash. Every rule here is scoped under
- * html[data-gallery-theme="studio"], so the default renders byte-identical
- * tokens.css and an unknown value falls back to Folio.
- *
- * Loaded after tokens.css, components.css and the page sheet on gallery pages
- * and Settings only. Login, Clerk, manifest and the artifact surfaces keep
- * their defaults and never link this sheet.
- */
+/* The gallery and its Settings thumbnails share each palette. Folio uses
+ * tokens.css. The other looks set the same tokens on the page or miniature.
+ * Each dark palette follows the system preference independently of the look. */
 
-/* Studio light: cool paper, slate ink, blue accent. Feedback tokens
- * (danger/warn/success/info/note) are intentionally untouched: they already
- * hold WCAG AA on these lighter surfaces, and a second red would be a second
- * thing to keep in agreement. gallerytheme_test.go holds every text/surface
- * pair for both Studio palettes, the way palette_contrast_test.go does for
- * Folio. */
-:root[data-gallery-theme="studio"]{
+/* Studio light: cool slate paper, blue accent, compact sans hierarchy.
+ * Feedback tokens (danger/warn/success/info/note) are intentionally
+ * untouched: they already hold WCAG AA on these lighter surfaces, and a
+ * second red would be a second thing to keep in agreement. */
+:root[data-gallery-theme="studio"],
+.theme-preview[data-gallery-theme="studio"]{
 	--brand-blue:#1d4ed8;
 	--brand-blue-hover:#1a3478;
 	--color-accent:var(--brand-blue);
@@ -79,52 +61,445 @@
 	--font-display:"Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 }
 
-/* Studio dark: neutral-cool slate ground, brighter blue accent. Same rule as
- * above — feedback hues stay shared; only the surfaces, inks and accent move. */
-@media (prefers-color-scheme:dark){
-	:root[data-gallery-theme="studio"]{
-		--brand-blue:#7c9bf0;
-		--brand-blue-hover:#b9cdfb;
-		--color-on-accent:#0b1220;
-		--color-accent-disabled:#2c3a58;
-		--color-on-accent-disabled:#a7b3c7;
-		--color-accent-tint:#1c2946;
-		--color-accent-tint-border:#31436b;
-		--color-accent-tint-strong:#26355a;
-		--color-accent-tint-ink:#cfdaef;
-		--color-link:#9db9e8;
-		--color-link-hover:#bccdf2;
+/* Grove light: sage-tinted paper, forest-green accent, humanist serif
+ * display. Shares the artifact Grove accent (#2f6b2a), inks and surfaces;
+ * the hover fill is a touch deeper than the artifact surface so muted text
+ * keeps its ratio there. */
+:root[data-gallery-theme="grove"],
+.theme-preview[data-gallery-theme="grove"]{
+	--brand-blue:#2f6b2a;
+	--brand-blue-hover:#163d16;
+	--color-accent:var(--brand-blue);
+	--color-on-accent:#f4f8ec;
+	--color-accent-disabled:#cfd6c2;
+	--color-on-accent-disabled:#3d4a35;
+	--color-accent-tint:#dfe8d2;
+	--color-accent-tint-border:#bcc9a4;
+	--color-accent-tint-strong:#d2dcbd;
+	--color-accent-tint-ink:#223d22;
+	--color-link:#2f5f33;
+	--color-link-hover:#1f421f;
 
-		--color-ink:#e8edf3;
-		--color-ink-soft:#c9d3e0;
-		--color-ink-mid:#a7b3c7;
-		--color-muted:#93a1b8;
-		--color-label:#93a1b8;
-		--color-faint:#93a1b8;
-		--color-placeholder:#93a1b8;
-		--color-field-border:#7d8aa3;
-		--color-field:#10151f;
-		--color-code-muted:#9aa7bd;
-		--color-code-active:rgba(124,155,240,.16);
-		--color-code-selection:#26355a;
-		--color-code-match:rgba(232,237,243,.08);
-		--color-ground:#0e131b;
-		--color-panel:#161d29;
-		--color-subtle:#10151f;
-		--color-hairline:#28324a;
-		--color-hairline-strong:#31405f;
-		--color-border:#3b4c72;
-		--color-card-border:#31405f;
-		--color-hover-fill:#232d40;
-		--color-press-fill:rgba(232,237,243,.14);
-		--color-on-accent-edge:rgba(11,18,32,.35);
-		--color-tag-ring:rgba(232,237,243,.28);
-	}
+	--color-ink:#22301f;
+	--color-ink-soft:#2e3a2a;
+	--color-ink-mid:#46543f;
+	--color-muted:#5f6d58;
+	--color-label:#525f4c;
+	--color-faint:#5f6d58;
+	--color-placeholder:#5f6d58;
+	--color-field-border:#6f7a64;
+	--color-field:#fffdf6;
+	--color-code-muted:#5f6d58;
+	--color-code-active:rgba(34,48,31,.08);
+	--color-code-selection:#d9e0c6;
+	--color-code-match:rgba(34,48,31,.08);
+	--color-ground:#e7ecda;
+	--color-panel:#f8f9f0;
+	--color-subtle:#eef1e2;
+	--color-hairline:#d8d2b6;
+	--color-hairline-strong:#c9bfa0;
+	--color-border:#c4b995;
+	--color-card-border:#c6b998;
+	--color-hover-fill:#e8eeda;
+	--color-press-fill:rgba(34,48,31,.12);
+	--color-on-accent-edge:rgba(244,248,236,.5);
+	--color-tag-ring:rgba(34,48,31,.14);
+
+	--shadow-header:0 1px 0 rgba(30,45,25,.12);
+	--shadow-card:0 1px 0 rgba(30,45,25,.10),0 0 0 1px rgba(30,45,25,.07);
+	--shadow-card-hover:0 3px 10px rgba(30,45,25,.14),0 0 0 1px rgba(30,45,25,.09);
+	--shadow-panel:0 8px 24px rgba(30,45,25,.14),0 1px 3px rgba(30,45,25,.10);
+	--shadow-modal:0 4px 24px rgba(20,30,15,.25);
+	--shadow-raised:0 1px 2px rgba(20,30,15,.14);
+	--shadow-sheet:0 -4px 24px rgba(20,30,15,.25);
+	--overlay:rgba(34,48,31,.45);
+
+	/* Humanist serif display, shared with the artifact Grove look. */
+	--font-display:"Palatino Linotype",Palatino,"Iowan Old Style",Georgia,serif;
 }
 
-/* Studio polish and compact sans-serif hierarchy, both schemes. Specificity
- * stays at one attribute plus the page selector so a page sheet keeps working
- * and forced-colors keeps its outlines. */
+/* Tide light: sea-mist surfaces, deep-teal accent, clean sans throughout
+ * (display is the text face). Shares the artifact Tide accent (#0c6f7e),
+ * inks and surfaces. */
+:root[data-gallery-theme="tide"],
+.theme-preview[data-gallery-theme="tide"]{
+	--brand-blue:#0c6f7e;
+	--brand-blue-hover:#064a54;
+	--color-accent:var(--brand-blue);
+	--color-on-accent:#f2fbfb;
+	--color-accent-disabled:#c3d4d4;
+	--color-on-accent-disabled:#33474a;
+	--color-accent-tint:#d5e9ea;
+	--color-accent-tint-border:#a9c8cc;
+	--color-accent-tint-strong:#c0dcdc;
+	--color-accent-tint-ink:#123e44;
+	--color-link:#0c616c;
+	--color-link-hover:#073f46;
+
+	--color-ink:#123038;
+	--color-ink-soft:#1f383f;
+	--color-ink-mid:#3a5057;
+	--color-muted:#4e6c75;
+	--color-label:#485f66;
+	--color-faint:#4e6c75;
+	--color-placeholder:#4e6c75;
+	--color-field-border:#668086;
+	--color-field:#ffffff;
+	--color-code-muted:#4e6c75;
+	--color-code-active:rgba(18,48,56,.08);
+	--color-code-selection:#cfe0e3;
+	--color-code-match:rgba(18,48,56,.08);
+	--color-ground:#e6eef0;
+	--color-panel:#fbfdfd;
+	--color-subtle:#e9f1f2;
+	--color-hairline:#d3dde0;
+	--color-hairline-strong:#c2cfd3;
+	--color-border:#bcc8cc;
+	--color-card-border:#b9c6cb;
+	--color-hover-fill:#e4ebee;
+	--color-press-fill:rgba(18,48,56,.12);
+	--color-on-accent-edge:rgba(242,251,251,.5);
+	--color-tag-ring:rgba(18,48,56,.14);
+
+	--shadow-header:0 1px 0 rgba(15,45,55,.12);
+	--shadow-card:0 1px 0 rgba(15,45,55,.10),0 0 0 1px rgba(15,45,55,.07);
+	--shadow-card-hover:0 3px 10px rgba(15,45,55,.14),0 0 0 1px rgba(15,45,55,.09);
+	--shadow-panel:0 8px 24px rgba(15,45,55,.14),0 1px 3px rgba(15,45,55,.10);
+	--shadow-modal:0 4px 24px rgba(10,30,38,.25);
+	--shadow-raised:0 1px 2px rgba(10,30,38,.14);
+	--shadow-sheet:0 -4px 24px rgba(10,30,38,.25);
+	--overlay:rgba(18,48,56,.45);
+
+	--font-display:"Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+
+/* Kiln light: sun-baked clay surfaces, fired-terracotta accent, editorial
+ * transitional-serif display. Shares the artifact Kiln accent (#b0512c),
+ * inks and surfaces. */
+:root[data-gallery-theme="kiln"],
+.theme-preview[data-gallery-theme="kiln"]{
+	--brand-blue:#a74e29;
+	--brand-blue-hover:#743415;
+	--color-accent:var(--brand-blue);
+	--color-on-accent:#fff6ec;
+	--color-accent-disabled:#dcc9b8;
+	--color-on-accent-disabled:#4d3a2c;
+	--color-accent-tint:#f9e5d0;
+	--color-accent-tint-border:#dfb48e;
+	--color-accent-tint-strong:#eacaa5;
+	--color-accent-tint-ink:#5f2c12;
+	--color-link:#9c4423;
+	--color-link-hover:#6f3013;
+
+	--color-ink:#352115;
+	--color-ink-soft:#442c1c;
+	--color-ink-mid:#5f4936;
+	--color-muted:#7d6353;
+	--color-label:#71604d;
+	--color-faint:#7d6353;
+	--color-placeholder:#7d6353;
+	--color-field-border:#85705a;
+	--color-field:#fffdf8;
+	--color-code-muted:#7d6353;
+	--color-code-active:rgba(53,33,21,.08);
+	--color-code-selection:#e9d9c2;
+	--color-code-match:rgba(53,33,21,.08);
+	--color-ground:#f5e8d4;
+	--color-panel:#fdf8ee;
+	--color-subtle:#f6ecdc;
+	--color-hairline:#e2d4ba;
+	--color-hairline-strong:#d5c3a2;
+	--color-border:#cfbd9c;
+	--color-card-border:#ccb992;
+	--color-hover-fill:#f4e7d1;
+	--color-press-fill:rgba(53,33,21,.12);
+	--color-on-accent-edge:rgba(255,246,236,.5);
+	--color-tag-ring:rgba(53,33,21,.14);
+
+	--shadow-header:0 1px 0 rgba(70,35,10,.12);
+	--shadow-card:0 1px 0 rgba(70,35,10,.10),0 0 0 1px rgba(70,35,10,.07);
+	--shadow-card-hover:0 3px 10px rgba(70,35,10,.14),0 0 0 1px rgba(70,35,10,.09);
+	--shadow-panel:0 8px 24px rgba(70,35,10,.14),0 1px 3px rgba(70,35,10,.10);
+	--shadow-modal:0 4px 24px rgba(45,20,5,.25);
+	--shadow-raised:0 1px 2px rgba(45,20,5,.14);
+	--shadow-sheet:0 -4px 24px rgba(45,20,5,.25);
+	--overlay:rgba(53,33,21,.45);
+
+	/* Editorial serif display, shared with the artifact Kiln look. */
+	--font-display:Didot,"Bodoni MT",Baskerville,Georgia,serif;
+}
+
+/* Iris light: pale-lavender surfaces, violet accent, monospaced display.
+ * Shares the artifact Iris accent (#6d28d9), inks and surfaces. */
+:root[data-gallery-theme="iris"],
+.theme-preview[data-gallery-theme="iris"]{
+	--brand-blue:#6d28d9;
+	--brand-blue-hover:#3f1485;
+	--color-accent:var(--brand-blue);
+	--color-on-accent:#f7f3ff;
+	--color-accent-disabled:#c9c2d8;
+	--color-on-accent-disabled:#3f3a52;
+	--color-accent-tint:#e4dbf5;
+	--color-accent-tint-border:#c2b2e6;
+	--color-accent-tint-strong:#d4c6ee;
+	--color-accent-tint-ink:#3a2470;
+	--color-link:#6228b5;
+	--color-link-hover:#451a80;
+
+	--color-ink:#241a3d;
+	--color-ink-soft:#352a52;
+	--color-ink-mid:#51476e;
+	--color-muted:#6a5f86;
+	--color-label:#615878;
+	--color-faint:#6a5f86;
+	--color-placeholder:#6a5f86;
+	--color-field-border:#766d8f;
+	--color-field:#ffffff;
+	--color-code-muted:#6a5f86;
+	--color-code-active:rgba(36,26,61,.08);
+	--color-code-selection:#d9d3ea;
+	--color-code-match:rgba(36,26,61,.08);
+	--color-ground:#e7e4f1;
+	--color-panel:#fbfafe;
+	--color-subtle:#efecf6;
+	--color-hairline:#d8d3e6;
+	--color-hairline-strong:#c6bddc;
+	--color-border:#c0b7d6;
+	--color-card-border:#bcb2d4;
+	--color-hover-fill:#e7e2f5;
+	--color-press-fill:rgba(36,26,61,.12);
+	--color-on-accent-edge:rgba(247,243,255,.5);
+	--color-tag-ring:rgba(36,26,61,.14);
+
+	--shadow-header:0 1px 0 rgba(40,25,80,.12);
+	--shadow-card:0 1px 0 rgba(40,25,80,.10),0 0 0 1px rgba(40,25,80,.07);
+	--shadow-card-hover:0 3px 10px rgba(40,25,80,.14),0 0 0 1px rgba(40,25,80,.09);
+	--shadow-panel:0 8px 24px rgba(40,25,80,.14),0 1px 3px rgba(40,25,80,.10);
+	--shadow-modal:0 4px 24px rgba(25,15,55,.25);
+	--shadow-raised:0 1px 2px rgba(25,15,55,.14);
+	--shadow-sheet:0 -4px 24px rgba(25,15,55,.25);
+	--overlay:rgba(36,26,61,.45);
+
+	/* Monospaced display, shared with the artifact Iris look. */
+	--font-display:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+
+@media (prefers-color-scheme:dark){
+/* Studio dark: neutral-cool slate ground, brighter blue accent. Same rule as
+ * above — feedback hues stay shared; only the surfaces, inks and accent move. */
+:root[data-gallery-theme="studio"],
+.theme-preview[data-gallery-theme="studio"]{
+	--brand-blue:#7c9bf0;
+	--brand-blue-hover:#b9cdfb;
+	--color-on-accent:#0b1220;
+	--color-accent-disabled:#2c3a58;
+	--color-on-accent-disabled:#a7b3c7;
+	--color-accent-tint:#1c2946;
+	--color-accent-tint-border:#31436b;
+	--color-accent-tint-strong:#26355a;
+	--color-accent-tint-ink:#cfdaef;
+	--color-link:#9db9e8;
+	--color-link-hover:#bccdf2;
+
+	--color-ink:#e8edf3;
+	--color-ink-soft:#c9d3e0;
+	--color-ink-mid:#a7b3c7;
+	--color-muted:#93a1b8;
+	--color-label:#93a1b8;
+	--color-faint:#93a1b8;
+	--color-placeholder:#93a1b8;
+	--color-field-border:#7d8aa3;
+	--color-field:#10151f;
+	--color-code-muted:#9aa7bd;
+	--color-code-active:rgba(124,155,240,.16);
+	--color-code-selection:#26355a;
+	--color-code-match:rgba(232,237,243,.08);
+	--color-ground:#0e131b;
+	--color-panel:#161d29;
+	--color-subtle:#10151f;
+	--color-hairline:#28324a;
+	--color-hairline-strong:#31405f;
+	--color-border:#3b4c72;
+	--color-card-border:#31405f;
+	--color-hover-fill:#232d40;
+	--color-press-fill:rgba(232,237,243,.14);
+	--color-on-accent-edge:rgba(11,18,32,.35);
+	--color-tag-ring:rgba(232,237,243,.28);
+}
+
+/* Grove dark: deep canopy ground, light fern accent. Shares the artifact
+ * Grove accent (#8fc47e), inks and surfaces. */
+:root[data-gallery-theme="grove"],
+.theme-preview[data-gallery-theme="grove"]{
+	--brand-blue:#8fc47e;
+	--brand-blue-hover:#e2f2dc;
+	--color-on-accent:#101a0e;
+	--color-accent-disabled:#2c3a2c;
+	--color-on-accent-disabled:#a7b3a0;
+	--color-accent-tint:#1c2a1a;
+	--color-accent-tint-border:#33492f;
+	--color-accent-tint-strong:#243423;
+	--color-accent-tint-ink:#ccd8c0;
+	--color-link:#a9cfa3;
+	--color-link-hover:#c4dfbc;
+
+	--color-ink:#e6edda;
+	--color-ink-soft:#c9d2bd;
+	--color-ink-mid:#a7b394;
+	--color-muted:#9aa48c;
+	--color-label:#9aa48c;
+	--color-faint:#9aa48c;
+	--color-placeholder:#9aa48c;
+	--color-field-border:#7d8f76;
+	--color-field:#121a12;
+	--color-code-muted:#9aa78d;
+	--color-code-active:rgba(143,196,126,.16);
+	--color-code-selection:#263420;
+	--color-code-match:rgba(230,237,218,.08);
+	--color-ground:#101812;
+	--color-panel:#1a231b;
+	--color-subtle:#121a12;
+	--color-hairline:#28342a;
+	--color-hairline-strong:#31402f;
+	--color-border:#3b4c38;
+	--color-card-border:#31402f;
+	--color-hover-fill:#242e22;
+	--color-press-fill:rgba(230,237,218,.14);
+	--color-on-accent-edge:rgba(16,26,14,.35);
+	--color-tag-ring:rgba(230,237,218,.28);
+}
+
+/* Tide dark: deep-water ground, light aqua accent. The accent is deepened a
+ * step from the artifact Tide accent (#62cfdb to #55c2cf) so the hover step
+ * stays perceptible; inks and surfaces are shared. */
+:root[data-gallery-theme="tide"],
+.theme-preview[data-gallery-theme="tide"]{
+	--brand-blue:#55c2cf;
+	--brand-blue-hover:#dcf3f4;
+	--color-on-accent:#062b31;
+	--color-accent-disabled:#274049;
+	--color-on-accent-disabled:#9db0b6;
+	--color-accent-tint:#152e33;
+	--color-accent-tint-border:#2c4f57;
+	--color-accent-tint-strong:#1f3f46;
+	--color-accent-tint-ink:#c2d8d5;
+	--color-link:#8fd8dd;
+	--color-link-hover:#b0e6ea;
+
+	--color-ink:#e3f0f2;
+	--color-ink-soft:#c2d4d9;
+	--color-ink-mid:#a3b4ba;
+	--color-muted:#93aeb6;
+	--color-label:#93aeb6;
+	--color-faint:#93aeb6;
+	--color-placeholder:#93aeb6;
+	--color-field-border:#6d8288;
+	--color-field:#0f1e23;
+	--color-code-muted:#93a5ab;
+	--color-code-active:rgba(85,194,207,.16);
+	--color-code-selection:#1f3f46;
+	--color-code-match:rgba(227,240,242,.08);
+	--color-ground:#0d181c;
+	--color-panel:#16272d;
+	--color-subtle:#0f1e23;
+	--color-hairline:#25363d;
+	--color-hairline-strong:#2f4750;
+	--color-border:#354f59;
+	--color-card-border:#2f4750;
+	--color-hover-fill:#22363d;
+	--color-press-fill:rgba(227,240,242,.14);
+	--color-on-accent-edge:rgba(6,43,49,.35);
+	--color-tag-ring:rgba(227,240,242,.28);
+}
+
+/* Kiln dark: ember ground, light terracotta accent. Shares the artifact
+ * Kiln accent (#e8935f), inks and surfaces. */
+:root[data-gallery-theme="kiln"],
+.theme-preview[data-gallery-theme="kiln"]{
+	--brand-blue:#e8935f;
+	--brand-blue-hover:#fce3cd;
+	--color-on-accent:#2b130a;
+	--color-accent-disabled:#4a3226;
+	--color-on-accent-disabled:#bfa893;
+	--color-accent-tint:#33200f;
+	--color-accent-tint-border:#5a3a22;
+	--color-accent-tint-strong:#3d2716;
+	--color-accent-tint-ink:#e2c6a6;
+	--color-link:#f0a671;
+	--color-link-hover:#f8c096;
+
+	--color-ink:#f4e6d5;
+	--color-ink-soft:#decbb4;
+	--color-ink-mid:#c2ab93;
+	--color-muted:#b79c85;
+	--color-label:#b79c85;
+	--color-faint:#b79c85;
+	--color-placeholder:#b79c85;
+	--color-field-border:#8f7a63;
+	--color-field:#1b100b;
+	--color-code-muted:#ab9c86;
+	--color-code-active:rgba(232,147,95,.16);
+	--color-code-selection:#3d2716;
+	--color-code-match:rgba(244,230,213,.08);
+	--color-ground:#190f0a;
+	--color-panel:#241611;
+	--color-subtle:#1b100b;
+	--color-hairline:#3a251a;
+	--color-hairline-strong:#4a2f20;
+	--color-border:#54382a;
+	--color-card-border:#4a2f20;
+	--color-hover-fill:#38231a;
+	--color-press-fill:rgba(244,230,213,.14);
+	--color-on-accent-edge:rgba(43,19,10,.35);
+	--color-tag-ring:rgba(244,230,213,.28);
+}
+
+/* Iris dark: ultraviolet ground, light violet accent. Shares the artifact
+ * Iris accent (#b79cff), inks and surfaces. */
+:root[data-gallery-theme="iris"],
+.theme-preview[data-gallery-theme="iris"]{
+	--brand-blue:#b79cff;
+	--brand-blue-hover:#e9ddff;
+	--color-on-accent:#1c1038;
+	--color-accent-disabled:#38324e;
+	--color-on-accent-disabled:#aaa3c4;
+	--color-accent-tint:#272044;
+	--color-accent-tint-border:#453a75;
+	--color-accent-tint-strong:#322a56;
+	--color-accent-tint-ink:#d5c9f2;
+	--color-link:#c2a9f5;
+	--color-link-hover:#d8c6fa;
+
+	--color-ink:#eae4f9;
+	--color-ink-soft:#d0c9e8;
+	--color-ink-mid:#b0a5cf;
+	--color-muted:#aba0c9;
+	--color-label:#aba0c9;
+	--color-faint:#aba0c9;
+	--color-placeholder:#aba0c9;
+	--color-field-border:#756a99;
+	--color-field:#151226;
+	--color-code-muted:#9d93c0;
+	--color-code-active:rgba(183,156,255,.16);
+	--color-code-selection:#322a56;
+	--color-code-match:rgba(234,228,249,.08);
+	--color-ground:#131022;
+	--color-panel:#1c1830;
+	--color-subtle:#151226;
+	--color-hairline:#2b2547;
+	--color-hairline-strong:#372f5c;
+	--color-border:#403868;
+	--color-card-border:#372f5c;
+	--color-hover-fill:#2a2444;
+	--color-press-fill:rgba(234,228,249,.14);
+	--color-on-accent-edge:rgba(28,16,56,.35);
+	--color-tag-ring:rgba(234,228,249,.28);
+}
+}
+
+/* Theme polish and type hierarchy, both schemes. Specificity stays at one
+ * attribute plus the page selector so a page sheet keeps working and
+ * forced-colors keeps its outlines. */
 
 /* Headlines lose the serif's negative tracking; the gallery title steps down
  * a size and the section labels become compact kickers. */
@@ -137,14 +512,24 @@ html[data-gallery-theme="studio"] .settings-h3:where(:not(.settings-h3-danger)){
 html[data-gallery-theme="studio"] .card:where(:not(.card-danger)){border:1px solid var(--color-card-border)}
 html[data-gallery-theme="studio"] .card-meta{min-height:44px}
 
-/* The Settings appearance control. Native radios — the form needs no script
- * to be readable — dressed as a choice of two cards. Uses tokens only, so it
- * reads correctly in both themes and both schemes. */
-#library-look-body{margin:0;padding:0;border:0;min-inline-size:0}
-.appearance-choices{display:flex;flex-direction:column;gap:var(--space-3);margin-top:var(--space-5)}
-.appearance-choice{display:flex;gap:var(--space-4);align-items:flex-start;padding:var(--space-5) var(--space-6);border:1px solid var(--color-border);border-radius:var(--radius-md);cursor:pointer}
-.appearance-choice:has(input:checked){border-color:var(--brand-blue);background:var(--color-accent-tint)}
-.appearance-choice input{flex:0 0 auto;width:18px;height:18px;margin-top:2px;accent-color:var(--brand-blue)}
-.appearance-choice strong{display:block;font-size:.875rem;color:var(--color-ink-soft)}
-.appearance-choice .appearance-hint{display:block;margin-top:2px;font-size:.75rem;line-height:1.5;color:var(--color-muted)}
-@media (forced-colors:active){.appearance-choice:has(input:checked){outline:2px solid Highlight}}
+/* Grove keeps Folio's editorial measure; the title steps down a touch and
+ * cards take the hairline edge. */
+html[data-gallery-theme="grove"] .gallery-heading{font-size:1.5rem;line-height:1.3}
+html[data-gallery-theme="grove"] .card:where(:not(.card-danger)){border:1px solid var(--color-card-border)}
+
+/* Tide is airy: a larger title, quiet sentence-case labels, hairline cards. */
+html[data-gallery-theme="tide"] .font-headline{letter-spacing:.002em}
+html[data-gallery-theme="tide"] .gallery-heading{font-size:1.625rem;line-height:1.3}
+html[data-gallery-theme="tide"] .settings-h3:where(:not(.settings-h3-danger)){font-size:.8125rem;font-weight:600;color:var(--color-label)}
+html[data-gallery-theme="tide"] .card:where(:not(.card-danger)){border:1px solid var(--color-card-border)}
+
+/* Kiln is editorial: tighter display tracking, a larger title, edged cards. */
+html[data-gallery-theme="kiln"] .font-headline{letter-spacing:-.015em}
+html[data-gallery-theme="kiln"] .gallery-heading{font-size:1.5rem;line-height:1.2}
+html[data-gallery-theme="kiln"] .card:where(:not(.card-danger)){border:1px solid var(--color-card-border)}
+
+/* Iris sets its monospaced display smaller with uppercase kickers. */
+html[data-gallery-theme="iris"] .font-headline{letter-spacing:0}
+html[data-gallery-theme="iris"] .gallery-heading{font-size:1.25rem;line-height:1.35}
+html[data-gallery-theme="iris"] .settings-h3:where(:not(.settings-h3-danger)){font-size:.8125rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--color-label)}
+html[data-gallery-theme="iris"] .card:where(:not(.card-danger)){border:1px solid var(--color-card-border)}

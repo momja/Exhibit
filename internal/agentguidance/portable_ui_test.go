@@ -11,7 +11,7 @@ import (
 )
 
 // The portable-UI authoring reference must stay in agreement with the
-// vocabulary it teaches: the opt-in class, every token, and both looks.
+// vocabulary it teaches: the opt-in class, every token, and every look.
 func TestPortableUITeachesTheVocabulary(t *testing.T) {
 	tmpl := template.Must(template.ParseFS(FS, "portable_ui.tmpl"))
 	var out strings.Builder
@@ -26,11 +26,7 @@ func TestPortableUITeachesTheVocabulary(t *testing.T) {
 		if !strings.Contains(strings.ToLower(guidance), look) {
 			t.Errorf("portable_ui.tmpl must describe the %q look", look)
 		}
-	}
-	for _, css := range []string{
-		portableui.Styles(portableui.LookFolio),
-		portableui.Styles(portableui.LookStudio),
-	} {
+		css := portableui.Styles(look)
 		for _, tok := range tokenNames(css) {
 			if !strings.Contains(guidance, tok) {
 				t.Errorf("portable_ui.tmpl must teach token %s", tok)

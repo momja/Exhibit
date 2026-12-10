@@ -17,6 +17,9 @@
 <link rel="stylesheet" href="{{asset "gallery/settings.css"}}">
 {{/* Studio theme pilot (mct-4egj): after every sheet it overrides, Settings only. */}}
 <link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
+{{/* Miniature previews for the six-look pickers below; after themes.css. */}}
+<link rel="stylesheet" href="{{asset "gallery/theme-picker.css"}}">
+<style>{{artifactPreviewStyles}}</style>
 {{/* htmx drives every server-rendered partial swap on this page (av-6m3e):
      agent grants, AI permissions, and the library-look choices below. Always
      loaded — the library control is always present even when the other two
@@ -273,8 +276,39 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
   <p class="settings-copy">Choose how the gallery looks in this browser.</p>
   <form method="post" action="/api/gallery-theme">
   <div class="appearance-choices" role="radiogroup" aria-label="Gallery appearance">
-    <label class="appearance-choice"><input type="radio" name="theme" value="folio"{{if eq .GalleryTheme "folio"}} checked{{end}} data-gallery-theme-target="option" data-action="change->gallery-theme#change"><span><strong>Folio</strong><span class="appearance-hint">Warm paper · serif titles</span></span></label>
-    <label class="appearance-choice"><input type="radio" name="theme" value="studio"{{if eq .GalleryTheme "studio"}} checked{{end}} data-gallery-theme-target="option" data-action="change->gallery-theme#change"><span><strong>Studio</strong><span class="appearance-hint">Cool neutrals · blue accents · sans-serif titles</span></span></label>
+    {{range themeChoices}}
+    <label class="appearance-choice">
+      <span class="theme-preview" data-gallery-theme="{{.ID}}" aria-hidden="true">
+        <span class="tp-head">
+          <span class="tp-logo"></span>
+          <span class="tp-site"></span>
+          <span class="tp-pill"></span>
+        </span>
+        <span class="tp-galtitle">Gallery</span>
+        <span class="tp-row">
+          <span class="tp-tile">
+            <span class="tp-art"></span>
+            <span class="tp-cap"></span>
+            <span class="tp-cap tp-w60"></span>
+          </span>
+          <span class="tp-tile">
+            <span class="tp-art"></span>
+            <span class="tp-cap"></span>
+            <span class="tp-cap tp-w60"></span>
+          </span>
+          <span class="tp-tile">
+            <span class="tp-art"></span>
+            <span class="tp-cap"></span>
+            <span class="tp-cap tp-w60"></span>
+          </span>
+        </span>
+      </span>
+      <span class="appearance-name">
+        <input type="radio" name="theme" value="{{.ID}}"{{if eq (printf "%s" $.GalleryTheme) .ID}} checked{{end}} data-gallery-theme-target="option" data-action="change->gallery-theme#change">
+        <strong>{{.Name}}</strong>
+      </span>
+    </label>
+    {{end}}
   </div>
   <noscript>{{if .Token}}<p class="settings-copy">Enable JavaScript to save appearance on this instance.</p>{{else}}<button type="submit" class="btn btn-sec">Save appearance</button>{{end}}</noscript>
   </form>
@@ -294,7 +328,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
   <h3 class="settings-h3" id="library-look-heading"><i class="ph ph-books" aria-hidden="true"></i> Library look</h3>
   <p class="settings-copy">Choose the default look for your artifacts, including when you share them. You can override it on each artifact.</p>
   <fieldset id="library-look-body" aria-labelledby="library-look-heading" data-library-look-target="choices"
-    data-action="htmx:before:swap->library-look#checkRefresh htmx:error->library-look#refreshFailed"
+    data-action="htmx:before:swap->library-look#checkRefresh htmx:error->library-look#refreshFailed htmx:finally:request->library-look#restoreFocus"
     hx-disable="this" hx-get="/partials/library-look" hx-trigger="exhibit:library-look-changed from:body" hx-swap="innerHTML">{{template "libraryLookBody" .}}</fieldset>
   <p class="settings-status" id="library-look-status" data-library-look-target="status" role="status" hidden></p>
 </section>{{end}}
@@ -303,7 +337,23 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
      radios the full page render uses, re-rendered from the persisted
      default so a successful save (or another tab) cannot leave the control
      showing a value the server never stored. */}}
-{{define "libraryLookBody"}}<div class="appearance-choices" role="radiogroup" aria-label="Library default look">
-    <label class="appearance-choice"><input type="radio" name="library-look" value="folio"{{if eq . "folio"}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change"><span><strong>Folio</strong><span class="appearance-hint">Warm paper · serif titles</span></span></label>
-    <label class="appearance-choice"><input type="radio" name="library-look" value="studio"{{if eq . "studio"}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change"><span><strong>Studio</strong><span class="appearance-hint">Cool neutrals · blue accents</span></span></label>
-  </div>{{end}}
+{{define "libraryLookBody"}}
+<div class="appearance-choices" role="radiogroup" aria-label="Library default look">
+  {{range themeChoices}}
+  <label class="appearance-choice">
+    <span class="theme-preview theme-preview-document" data-gallery-theme="{{.ID}}" aria-hidden="true">
+      <span class="tp-eyebrow">Exhibit</span>
+      <span class="tp-doctitle">Field notes</span>
+      <span class="tp-line"></span>
+      <span class="tp-line"></span>
+      <span class="tp-figure"></span>
+      <span class="tp-line"></span>
+    </span>
+    <span class="appearance-name">
+      <input type="radio" name="library-look" value="{{.ID}}"{{if eq (printf "%s" $) .ID}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change">
+      <strong>{{.Name}}</strong>
+    </span>
+  </label>
+  {{end}}
+</div>
+{{end}}

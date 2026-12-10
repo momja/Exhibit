@@ -410,8 +410,8 @@ and writes state.
   fresher length. `BackfillBlobSizes` runs at startup.
   Nothing here refuses; limits are §3.8d.
 - **Condemned blob ids**: `pending_blob_deletions` (§3.3a).
-- **Portable-UI looks** (mct-4egj, migration 059): `artifacts.look` (canonical
-  'folio'/'studio', empty inherits) plus `owner_library_look(owner_id, look)`
+- **Portable-UI looks** (mct-4egj, migrations 059–060): `artifacts.look` (a supported
+  theme ID, empty inherits) plus `owner_library_look(owner_id, look)`
   for the owner's default. Both stored outside authored source; resolution is
   artifact override, then owner default, then built-in Folio
   (`store.ResolveLook`). `ValidLook` gates every writer (PUT/PATCH and the

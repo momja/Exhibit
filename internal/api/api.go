@@ -743,7 +743,7 @@ func (ro *Router) setupRoutes() {
 		r.Get("/api/library/look", ro.getLibraryLook)
 		r.Put("/api/library/look", ro.setLibraryLook)
 		// Browser gallery appearance (mct-4egj pilot): the viewer's own
-		// Folio/Studio choice, kept in a host-only cookie. Writes no store
+		// gallery theme choice, kept in a host-only cookie. Writes no store
 		// row and confers no authority; the sibling look routes above are
 		// the owner's presentation, this one is the viewer's preference.
 		r.Post("/api/gallery-theme", ro.setGalleryTheme)

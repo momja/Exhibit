@@ -598,7 +598,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		}
 		mode, isString := v.(string)
 		if !isString || !store.ValidLook(mode) {
-			writeError(w, http.StatusBadRequest, `look must be empty, "folio" or "studio"`)
+			writeError(w, http.StatusBadRequest, "look must be a supported theme or empty to inherit")
 			return
 		}
 	}

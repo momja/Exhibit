@@ -157,7 +157,7 @@ const artifactColsA = "a.id, a.owner_id, a.title, a.source_blob_id, a.source_url
 
 func (s *SQLiteStore) PutArtifact(ctx context.Context, a *Artifact) error {
 	if !ValidLook(a.Look) {
-		return errors.New("look must be empty, \"folio\" or \"studio\"")
+		return ErrInvalidLook
 	}
 	now := a.CreatedAt
 	if now.IsZero() {
@@ -496,7 +496,7 @@ var updatableArtifactColumns = map[string]bool{
 	// wrote.
 	"share_state_mode":  true,
 	"share_attribution": true,
-	// Portable-UI override (mct-4egj): canonical 'folio'/'studio' or empty
+	// Portable-UI override (mct-4egj): a canonical look ID or empty
 	// to inherit. Validated below like share_state_mode, because the render
 	// path reads it as an enum and an unrecognized value is a branch nobody
 	// wrote.
@@ -589,7 +589,7 @@ func updateArtifactTx(ctx context.Context, tx *sql.Tx, ownerID int64, id string,
 			// a value the render resolution does not recognize.
 			mode, ok := v.(string)
 			if !ok || !ValidLook(mode) {
-				return fmt.Errorf("look must be empty, %q or %q", LookFolio, LookStudio)
+				return ErrInvalidLook
 			}
 		}
 		setClauses = append(setClauses, k+"=?")
