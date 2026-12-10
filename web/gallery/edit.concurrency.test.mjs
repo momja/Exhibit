@@ -251,8 +251,6 @@ test('changing presentation preserves the original source and widget bytes', asy
  await page.context.save();
  assert.deepEqual(page.api.calls.map(call => call.method), ['PATCH']);
  const patch = JSON.parse(page.api.calls[0].body);
- assert.equal(patch.look, 'studio');
- assert.ok(!('body' in patch));
- assert.ok(!('expected_source_revision' in patch));
+ assert.deepEqual(patch, {look: 'studio'});
  assert.equal(page.byId('body').dataset.revision, 'source-v1');
 });

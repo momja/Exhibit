@@ -358,6 +358,10 @@ async function save() {
   if (networkUnrestrictedDirty) payload.network_unrestricted = networkUnrestricted;
   if (lookDirty) {
     payload.look = artifactLook;
+    if (submitted.title === savedArtifact.title) delete payload.title;
+    if (JSON.stringify(submitted.allowlist) === JSON.stringify(savedArtifact.allowlist)) delete payload.network_allowlist;
+    if (submitted.downloadsApproved === savedArtifact.downloadsApproved) delete payload.downloads_approved;
+    if (submitted.clipboardApproved === savedArtifact.clipboardApproved) delete payload.clipboard_approved;
     // Textareas normalize line endings. A presentation change must leave
     // the stored source and the revision that backs this editor untouched.
     if (body === savedArtifact.body) {
@@ -383,10 +387,11 @@ async function save() {
   const savedBlocks = savedArtifact.blocked.filter(origin => !savedAllowlist.includes(origin));
   if (JSON.stringify(allowlist) === JSON.stringify(submitted.allowlist)) allowlist = [...savedAllowlist];
   if (data.footprint_changed) sourceFootprint = data.network_footprint || [];
-  savedArtifact = {...submitted, title: payload.title, allowlist: [...savedAllowlist], forgotten: [], ...originGroups(savedAllowlist, savedBlocks)};
-  if (document.getElementById('title').value === submitted.title) document.getElementById('title').value = payload.title;
-  if (typeof TITLE !== 'undefined') TITLE = payload.title;
-  document.title = 'Edit: ' + payload.title + ' — Exhibit';
+  const savedTitle = data.artifact?.title ?? payload.title ?? submitted.title;
+  savedArtifact = {...submitted, title: savedTitle, allowlist: [...savedAllowlist], forgotten: [], ...originGroups(savedAllowlist, savedBlocks)};
+  if (document.getElementById('title').value === submitted.title) document.getElementById('title').value = savedTitle;
+  if (typeof TITLE !== 'undefined') TITLE = savedTitle;
+  document.title = 'Edit: ' + savedTitle + ' — Exhibit';
   if (linksApproved === submitted.linksApproved) linksApprovedDirty = false;
   if (cameraApproved === submitted.cameraApproved) cameraApprovedDirty = false;
   if (microphoneApproved === submitted.microphoneApproved) microphoneApprovedDirty = false;
