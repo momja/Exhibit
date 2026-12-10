@@ -1243,6 +1243,51 @@ console.log(JSON.stringify({ sent: sent() }));
 	}
 }
 
+// The end of a scroller is read from its live geometry, not remembered: content
+// arriving below the end and a page that stops scrolling both have to free the
+// bar again, and a press inside a panel at its own end is the same case as one
+// at the end of the page.
+func TestBarScriptFreesTheEndWhenTheGeometryChanges(t *testing.T) {
+	for name, tc := range map[string]struct{ scenario, want string }{
+		"content arrives below the end": {`
+var doc = document.scrollingElement;   // 2000 tall in 500px: end at 1500
+scrollTo(doc, 1500);                   // the person reaches the end
+doc.scrollHeight = 4000;               // a list appends below it
+scrollTo(doc, 1700);                   // and they scroll into it: reported
+`, `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+			`{"__avBar":"scroll","artifactId":"abc","dir":"end"},` +
+			`{"__avBar":"scroll","artifactId":"abc","dir":"down"}]`},
+
+		"the page stops scrolling": {`
+var doc = document.scrollingElement;
+scrollTo(doc, 1500);                   // the end
+doc.scrollHeight = 520;                // 20px of overflow: too short to scroll
+fire('pointerdown', {});               // a press is the only way to compact: reported
+`, `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+			`{"__avBar":"scroll","artifactId":"abc","dir":"end"},` +
+			`{"__avBar":"use","artifactId":"abc"}]`},
+
+		"a panel at its own end": {`
+var doc = document.scrollingElement;
+var panel = { scrollTop: 0, scrollHeight: 900, clientHeight: 400 };
+scrollTo(doc, 300);                    // the page, not at its end
+scrollTo(panel, 500);                  // then a panel, to its end
+fire('pointerdown', {});               // pressing in it: quiet
+`, `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+			`{"__avBar":"scroll","artifactId":"abc","dir":"down"},` +
+			`{"__avBar":"scroll","artifactId":"abc","dir":"end"}]`},
+	} {
+		got := barHarness(t, "run();\n"+tc.scenario+"\nconsole.log(JSON.stringify({ sent: sent() }));\n")
+		gotSent, err := json.Marshal(got["sent"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(gotSent) != tc.want {
+			t.Errorf("%s:\n got %s\nwant %s", name, gotSent, tc.want)
+		}
+	}
+}
+
 // A real gesture is bigger than the band, so it is reported even while the
 // frame is resizing, and the quiet window is only as long as the resize.
 func TestBarScriptStillReportsRealScrollingAroundAResize(t *testing.T) {

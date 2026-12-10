@@ -1647,22 +1647,28 @@ const barScript = `
       // end of a long artifact the two kept setting each other off several times
       // a second (Exh-zhq4). A resize is that movement's own signal in here: a
       // band's worth of movement, right after one, only updates the position.
-      // RECLAMP_PX covers the band at any text size (never much over 100px,
-      // docs/artifact-bar.md §2) plus an artifact whose own page grows with the
-      // frame; a page of scrolling or a keyboard step is far larger and is
-      // never mistaken for it.
+      // BAND_PX is the most a band moves the page by at any text size (never
+      // much over 100px, docs/artifact-bar.md §2) plus room for an artifact whose
+      // own page grows with the frame; a page of scrolling or a keyboard step is
+      // far larger and is never mistaken for it.
       var resizedAt = -Infinity;
       window.addEventListener('resize', function() { resizedAt = Date.now(); }, { passive: true });
-      var RECLAMP_MS = 50, RECLAMP_PX = 120;
+      var BAND_SETTLE_MS = 50, BAND_PX = 120;
       var lastTop = new WeakMap();
       var lastDir = '';
-      // The scrollers the person has taken to their end. Downward movement from
-      // there is not worth the bar shrinking for: there is nothing below the end
-      // to reveal, and the room a compact bar hands back *moves* the end, so the
-      // next push scrolls through it and the bar compacts and expands again
-      // around the person's finger (Exh-zhq4). Reaching the end sets it; any real
-      // scroll up clears it.
+      // The scrollers the person has taken to their end, and the one that moved
+      // last. Nothing below the end is worth the bar shrinking for, or the band
+      // handing room back that the next push scrolls through, or a press that
+      // uncovers nothing — each of those only made the bar shrink and grow again
+      // (Exh-zhq4). The geometry is read live rather than remembered, so content
+      // arriving below the end and a page that stops scrolling both free it.
       var atEnd = new WeakSet();
+      var lastEl = null;
+      function pinnedAtEnd(el) {
+        if (!el || !atEnd.has(el)) return false;
+        var room = el.scrollHeight - el.clientHeight;
+        return room >= 40 && room - el.scrollTop < BAND_PX;
+      }
       window.addEventListener('scroll', function(e) {
         var el = e.target;
         if (!el || el === document || el === window) el = document.scrollingElement || document.documentElement;
@@ -1671,7 +1677,6 @@ const barScript = `
         // A scroller not seen before started at the top, so even a single
         // jump (scrollTo, an anchor link) is a direction.
         var prev = lastTop.has(el) ? lastTop.get(el) : 0;
-        var wasAtEnd = atEnd.has(el);
         var dir = '';
         if (top <= 4) dir = 'top';
         else if (top + el.clientHeight >= el.scrollHeight - 4) dir = 'end';
@@ -1682,13 +1687,14 @@ const barScript = `
         if (!dir) return;
         var moved = top > prev ? top - prev : prev - top;
         lastTop.set(el, top);
+        lastEl = el;
         if (dir === 'end') atEnd.add(el);
         else if (dir !== 'down') atEnd.delete(el);
         // At the end of a scroller, pushing down leaves the bar where it is.
-        if (dir === 'down' && wasAtEnd) return;
+        if (dir === 'down' && pinnedAtEnd(el)) return;
         // Quiet, not forgotten: lastDir keeps the last *reported* direction, so
         // a real scroll that follows the same way is still reported later.
-        if (moved <= RECLAMP_PX && Date.now() - resizedAt < RECLAMP_MS) return;
+        if (moved <= BAND_PX && Date.now() - resizedAt < BAND_SETTLE_MS) return;
         if (dir === lastDir) return;
         lastDir = dir;
         barPost({ __avBar: 'scroll', dir: dir });
@@ -1699,16 +1705,16 @@ const barScript = `
       // Forgetting the last direction means the next scroll up is reported
       // even if the last one sent was also 'up'.
       //
-      // Not at the end of the page, though: there is nothing below to uncover,
+      // Not at the end of a scroller, though: there is nothing below to uncover,
       // and the bar would only come straight back when the scroll reaches the
-      // end again — a press at the bottom would shrink it and the drag that
-      // followed would grow it (Exh-zhq4).
+      // end again — a press there shrank it and the drag that followed grew it
+      // (Exh-zhq4).
       var lastUse = 0;
       var barUsed = function() {
         var now = Date.now();
         if (now - lastUse < 300) return;
         lastUse = now;
-        if (atEnd.has(document.scrollingElement || document.documentElement)) return;
+        if (pinnedAtEnd(lastEl) || pinnedAtEnd(document.scrollingElement || document.documentElement)) return;
         lastDir = '';
         barPost({ __avBar: 'use' });
       };

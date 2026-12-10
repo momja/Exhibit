@@ -85,8 +85,9 @@ same curve so the band and the bar move together.
   from a press inside the artifact alike. There is nothing below to reveal or
   to uncover, and the room a compact bar hands back *moves* the end, so the next
   push would scroll through it and compact the bar again — the bar would shrink
-  and expand around the finger every time it reached the bottom (Exh-zhq4). The
-  end expands the bar, and only a real scroll up leaves it.
+  and expand around the finger every time it reached the bottom (Exh-zhq4).
+  Reaching the end by scrolling expands the bar, and only a real scroll up
+  leaves it.
 - A tap on the compact strip only expands it. It does not also open the info
   card under the finger. The bar expands on the `pointerdown` itself, because
   a tap does not always end in a click (synthetic touch in Chromium does not),
@@ -168,11 +169,15 @@ it (Exh-zhq4). Two rules break it:
   than the band can make, within 50ms of one, updates the tracked position and
   reports nothing. A bigger movement (a page of scrolling, a keyboard step) is
   never the band and is reported normally.
-- A scroller that has been taken to its end stays there for this purpose: a
-  downward movement from it is not reported at all, because there is nothing
-  below the end to make room for and the band's own room is not the person
-  travelling. A real scroll up clears it, so the next downward scroll compacts
-  the bar as usual.
+- A scroller the person has taken to its end, and that is still within a band
+  of it, does not report a downward movement at all: there is nothing below the
+  end to make room for, and the room the band hands back is not the person
+  travelling. A real scroll up leaves the end, so the next downward scroll
+  compacts the bar as usual. The same state withholds `use` (§3), for the page
+  and for the panel the person scrolled last. Both are read from the scroller's
+  live geometry rather than remembered, so content arriving below the end — a
+  list that grows — and a page that stops scrolling free the bar again rather
+  than leaving it stuck.
 
 Neither rule consumes the last reported direction (`lastDir`), so a real scroll
 that follows the same way is still reported once the band settles.
@@ -316,7 +321,9 @@ against the prototype in WebKit; the rest are design requirements.
   movement right after the frame's own `resize` is not reported, while a big
   one is and the quiet window expires; a downward movement at the end of a
   scroller is not reported, and a scroll up there resumes it; a press at the
-  end does not compact the bar, and one away from it does.
+  end does not compact the bar, and one away from it does; content arriving
+  below the end, a page that stops scrolling and a panel at its own end all
+  behave.
 - **Node (`pip.test.mjs`)**, through `testdom.mjs`'s postMessage boundary:
   scroll `down` and `use` compact the bar; `up`, `top` and `end` expand it;
   messages from any other source are ignored; no compaction with a popup open

@@ -39,3 +39,7 @@ Follow-up found by the reporter after the first fix: at the bottom, pushing down
 **2026-12-10T05:28:02Z**
 
 Third form, reported on the phone: at the bottom, the touch itself compacted the bar ('use' on pointerdown), and the next scroll event at the end expanded it again — a shrink then grow with no scrolling at all. Fix: the frame does not post 'use' while the page's own scroller is at its end. Measured at 390x844, settled at the bottom, press then a scroll event at the end: before, full -> compact (10ms) -> full (406ms); after, no change, no messages. Away from the end a press still compacts (checked live: full -> compact on tap mid-page).
+
+**2026-12-10T06:00:43Z**
+
+Independent review (Claude Opus 5.5): the three guards are the simplest shape for the three mechanisms, but the remembered end flag went stale. Three confirmed holes, all now fixed by reading the end from live geometry (pinnedAtEnd) plus the last scroller that moved: (A) content appended below the end left the bar refusing to compact; (B) a page that stopped scrolling (under 40px of overflow) could never clear the flag, so presses were refused until reload; (C) a press inside a panel at its own end still bounced. New test TestBarScriptFreesTheEndWhenTheGeometryChanges covers A/B/C and fails on the previous code. Re-verified live at 390x844: drag to the bottom 0 changes, press at the end 0, push at the bottom 0, press mid-page still compacts.
