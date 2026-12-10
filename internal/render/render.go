@@ -1639,6 +1639,21 @@ const barScript = `
       // with overflow:auto) counts as well as the document. Positions are
       // tracked per element, and a direction is sent only when it differs from
       // the last one sent, so a long scroll is one message, not hundreds.
+      //
+      // The bar's band is this frame's viewport, so every state change resizes
+      // this window, and the browser moves the page to match: it re-clamps the
+      // position, and WebKit re-anchors it as well. That movement is Exhibit's,
+      // not the person's, and reporting it drove the bar that caused it — at the
+      // end of a long artifact the two kept setting each other off several times
+      // a second (Exh-zhq4). A resize is that movement's own signal in here: a
+      // band's worth of movement, right after one, only updates the position.
+      // RECLAMP_PX covers the band at any text size (never much over 100px,
+      // docs/artifact-bar.md §2) plus an artifact whose own page grows with the
+      // frame; a page of scrolling or a keyboard step is far larger and is
+      // never mistaken for it.
+      var resizedAt = -Infinity;
+      window.addEventListener('resize', function() { resizedAt = Date.now(); }, { passive: true });
+      var RECLAMP_MS = 50, RECLAMP_PX = 120;
       var lastTop = new WeakMap();
       var lastDir = '';
       window.addEventListener('scroll', function(e) {
@@ -1657,7 +1672,11 @@ const barScript = `
         // A movement under 3px leaves the recorded position alone, so a slow
         // scroll still adds up to a direction.
         if (!dir) return;
+        var moved = top > prev ? top - prev : prev - top;
         lastTop.set(el, top);
+        // Quiet, not forgotten: lastDir keeps the last *reported* direction, so
+        // a real scroll that follows the same way is still reported later.
+        if (moved <= RECLAMP_PX && Date.now() - resizedAt < RECLAMP_MS) return;
         if (dir === lastDir) return;
         lastDir = dir;
         barPost({ __avBar: 'scroll', dir: dir });

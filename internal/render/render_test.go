@@ -1147,6 +1147,65 @@ console.log(JSON.stringify({ sent: sent(), targets: posted.map(function(p) { ret
 	}
 }
 
+// Exh-zhq4: the band is the frame's viewport, so a bar state change resizes the
+// page under the person and the browser moves the scroll position to match. A
+// small movement right after a resize is that, not the person scrolling; sent
+// back as a direction it drove the bar that caused it, and at the end of a long
+// artifact the two flipped each other's state several times a second.
+func TestBarScriptIgnoresReclampAfterFrameResize(t *testing.T) {
+	got := barHarness(t, `
+run();
+var doc = document.scrollingElement;   // 2000 tall in a 500px frame: end at 1500
+scrollTo(doc, 700);                    // the person scrolls down: reported
+// The bar compacts; this frame grows and the platform re-anchors the position
+// 20px up. Two more steps of the same, and none of it is a person scrolling.
+fire('resize', {});
+scrollTo(doc, 680);
+scrollTo(doc, 660);
+now += 50;                             // the band settles
+scrollTo(doc, 700);                    // the person drags on: down, already sent
+scrollTo(doc, 1497);                   // and reaches the end: reported
+console.log(JSON.stringify({ sent: sent() }));
+`)
+	want := `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"down"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"end"}]`
+	gotSent, err := json.Marshal(got["sent"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotSent) != want {
+		t.Errorf("messages:\n got %s\nwant %s", gotSent, want)
+	}
+}
+
+// A real gesture is bigger than the band, so it is reported even while the
+// frame is resizing, and the quiet window is only as long as the resize.
+func TestBarScriptStillReportsRealScrollingAroundAResize(t *testing.T) {
+	got := barHarness(t, `
+run();
+var doc = document.scrollingElement;
+scrollTo(doc, 700);                    // down
+fire('resize', {});
+scrollTo(doc, 200);                    // a page of scrolling, not a re-clamp: up
+now += 50;                             // the band settles
+scrollTo(doc, 190);                    // a small movement of the person's own
+scrollTo(doc, 400);                    // down
+console.log(JSON.stringify({ sent: sent() }));
+`)
+	want := `[{"__avBar":"mode","artifactId":"abc","mode":"band"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"down"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"up"},` +
+		`{"__avBar":"scroll","artifactId":"abc","dir":"down"}]`
+	gotSent, err := json.Marshal(got["sent"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotSent) != want {
+		t.Errorf("messages:\n got %s\nwant %s", gotSent, want)
+	}
+}
+
 // Only an exact "overlay" (whitespace trimmed) opts in: a misspelling must
 // leave the artifact uncovered. Overlay also pads keyboard focus clear of the
 // bar (docs/artifact-bar.md §6.2).

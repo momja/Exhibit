@@ -32,6 +32,10 @@ import (
 //
 // All five moved once more when the stand-in's available() gained images:
 // false (Exh-v81w), and nothing else.
+//
+// The artifact and version goldens moved again when the bar script learned to
+// drop scroll movement its own resize caused (Exh-zhq4). The widget and share
+// documents carry no bar script, so they stayed put.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -47,11 +51,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "99a263d55b7ca8f93d40c14d2dc6c6499f3054c38ed99515628c1cd7883010cf",
+		"artifact-and-direct-open": "d2b5f29602545f5d410684907ff02f1e0e1d1fbe5066259a938644d1dc3983b3",
 		"widget":                   "677c972ac710039eeb45678f9774cebf04269747dd758028d82e07396cdea518",
 		"share-widget":             "ecc1a8111194a9f0810efc476d43fd7b6101e4ada1319e143db121cba63d436f",
 		"share":                    "f4a6b5dd639702cf80d188b2a90efaea3c3c46fe4f20b14c7e8df883c06d9dcc",
-		"version":                  "dd27115ed299c31ef3947d7d95631250b79f1223ff47c44488ba24ae0eed1407",
+		"version":                  "f8ea4e6fc1e23496d0777bcfed1d1225b6b7e2cb52b65ac1664dd94ec2b061e9",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)

@@ -117,7 +117,7 @@ the band, which is the artifact affecting only its own presentation.
 
 | Message | When |
 |---|---|
-| `{__avBar: 'scroll', dir: 'down'\|'up'\|'top'\|'end'}` | A scroller with ≥40px of overflow moves ≥3px, or reaches either end (4px tolerance). Sent only when `dir` changes. Captured on `window` so inner scrollers count. |
+| `{__avBar: 'scroll', dir: 'down'\|'up'\|'top'\|'end'}` | A scroller with ≥40px of overflow moves ≥3px, or reaches either end (4px tolerance). Sent only when `dir` changes. Captured on `window` so inner scrollers count. A movement of 120px or less within 50ms of the frame's own `resize` is never sent: that is the band moving the page, not the person (see below). |
 | `{__avBar: 'use'}` | `pointerdown` or `keydown` in the frame, at most every 300ms. Resets the last scroll direction so the next scroll up is reported. |
 | `{__avBar: 'mode', mode: 'overlay'\|'band'}` | Once the DOM is parsed: the first `meta[name="exhibit-bar"]`, `overlay` only on an exact match. |
 
@@ -148,6 +148,20 @@ into `__avBar` as above.
 
 A scroller not seen before is treated as having started at the top, so a
 single jump (`scrollTo`, an anchor link) still reports a direction.
+
+**The band's own motion is not the person's.** The band is the frame's
+viewport, so every state change resizes the page under the reader, and the
+browser compensates: it re-clamps a position that no longer fits, and WebKit
+also re-anchors it as the band animates. Each compensation is a scroll event,
+and read as a direction it drove the bar that caused it. On a long artifact
+this closed a loop at the end of the scroller — the bar flipped between full
+and compact several times a second, dragging the frame and the artifact with
+it (Exh-zhq4). A `resize` inside the frame is that motion's own signal: a
+movement no larger than the band can make, within 50ms of one, updates the
+tracked position and reports nothing, and `lastDir` keeps the last *reported*
+direction so the person's next real scroll is still sent. A bigger movement
+(a page of scrolling, a keyboard step) is never the band and is reported
+normally.
 
 ## 5. Changes by file
 
@@ -283,6 +297,10 @@ against the prototype in WebKit; the rest are design requirements.
 
 ## 7. Tests
 
+- **Node (`render_test.go`, `barHarness`)** on the frame's half: direction and
+  `use`, the mode announcement, the height receiver, and Exh-zhq4 — a small
+  movement right after the frame's own `resize` is not reported, while a big
+  one is and the quiet window expires.
 - **Node (`pip.test.mjs`)**, through `testdom.mjs`'s postMessage boundary:
   scroll `down` and `use` compact the bar; `up`, `top` and `end` expand it;
   messages from any other source are ignored; no compaction with a popup open
@@ -312,9 +330,12 @@ against the prototype in WebKit; the rest are design requirements.
    clears on resize loses its drawing. Options if this bites: snap the band
    only after scrolling stops, or keep the band at the full height and let
    only the bar shrink (no resize, 40px less room).
-2. **End-of-scroll stability.** Reaching the end expands the bar, which
-   shortens the frame. Reasoned to settle expanded, not observed. Test on a
-   device.
+2. **End-of-scroll stability.** *Resolved (Exh-zhq4).* Observed on a phone: it
+   did not settle. Reaching the end expands the bar, which shortens the frame,
+   and the platform re-anchors the page into the new viewport; the frame
+   reported that as a direction, the bar followed it, and the two oscillated
+   several times a second. The frame now ignores movement its own resize
+   caused (§4), so the end settles and the artifact stays put.
 3. **Stacking with Safari's own bar.** In a browser tab on iPhone our bar sits
    above Safari's: two bars at the bottom. In a home-screen web app there is
    only ours. *Decided: leave it.* Safari's toolbar likely never minimises
