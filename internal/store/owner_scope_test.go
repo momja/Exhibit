@@ -515,10 +515,11 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		// passed. What they widen is state, and only state, deliberately: the
 		// owner-scoped four beside them are untouched, and
 		// TestAGrantDoesNotWidenAnyOwnerScopedMethod walks everything else.
-		"GetStateAsViewer":    "takes the VIEWER; whose rows is resolved inside, never passed (av-v991)",
-		"SetStateAsViewer":    "takes the VIEWER; a viewer can only write on their own behalf (av-v991)",
-		"DeleteStateAsViewer": "takes the VIEWER; a viewer can only delete on their own behalf (av-v991)",
-		"ClearStateAsViewer":  "takes the VIEWER; erase-all means mine, resolved inside (av-v991, av-q0ub)",
+		"GetStateAsViewer":       "takes the VIEWER; whose rows is resolved inside, never passed (av-v991)",
+		"SetStateAsViewer":       "takes the VIEWER; a viewer can only write on their own behalf (av-v991)",
+		"DeleteStateAsViewer":    "takes the VIEWER; a viewer can only delete on their own behalf (av-v991)",
+		"ClearStateAsViewer":     "takes the VIEWER; erase-all means mine, resolved inside (av-v991, av-q0ub)",
+		"StatePrincipalAsViewer": "takes the VIEWER; answers whose rows their writes land in, the same resolution the four above use (Exh-1axc)",
 
 		// Artifact inference consent (Exh-zbwk): a recipient's own decision to
 		// spend their own allowance. Viewer-scoped for the same reason as the

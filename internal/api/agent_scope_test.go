@@ -307,6 +307,9 @@ func TestAgentScopeAllowsRejectsPathTricks(t *testing.T) {
 		{"GET", "/api/artifacts/abd/state"},
 		{"POST", "/api/artifacts/abc/state"},
 		{"POST", "/api/artifacts/abc/state/import"},
+		// The change stream is for an open page (Exh-1axc); a session that
+		// holds a long-lived stream would outlive its own revocation checks.
+		{"GET", "/api/artifacts/abc/state/events"},
 		{"POST", "/api/artifacts/abc/assets/import"},
 		{"DELETE", "/api/artifacts/abc/assets/xyz"},
 		{"GET", "/api/artifacts/abc/transcripts"},

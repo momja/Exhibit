@@ -207,6 +207,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/artifacts/", why: "API group: authMiddleware + ownerMiddleware, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/state", why: "API group, covered by owner_scope_test.go"},
+	{route: "/api/artifacts/{artifactID}/state/events", why: "API group, covered by owner_scope_test.go (StatePrincipalAsViewer)"},
 	{route: "/api/artifacts/{artifactID}/connections", scopedByHandler: true, coveredBy: "connections_test.go", why: "API group resolves the viewer and connectionArtifact checks artifact read authority; TestConnectionSurfacesFollowTheSessionViewer verifies own and foreign requests"},
 	{route: "/api/artifacts/{artifactID}/agent-connections", scopedByHandler: true, coveredBy: "connections_test.go", why: "agent metadata is restricted to the request owner; TestConnectionSurfacesFollowTheSessionViewer verifies own and foreign requests"},
 	{route: "/api/artifacts/{artifactID}/inference", why: "API route: GetArtifactReadableBy the session viewer; a foreign artifact is 404 (inference_test.go)"},

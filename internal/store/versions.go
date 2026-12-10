@@ -291,6 +291,7 @@ func (s *SQLiteStore) RestoreVersion(ctx context.Context, ownerID int64, artifac
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	s.noteStateChanged(artifactID, ownerID)
 	return v, nil
 }
 
@@ -487,5 +488,9 @@ func (s *SQLiteStore) mutateVersionedState(ctx context.Context, owner OwnerID, a
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.noteStateChanged(artifactID, int64(viewer))
+	return nil
 }

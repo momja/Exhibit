@@ -26,6 +26,7 @@ import (
 	"github.com/momja/Exhibit/internal/render"
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/secrets"
+	"github.com/momja/Exhibit/internal/statefeed"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -73,7 +74,11 @@ type Config struct {
 	ClerkPublishableKey string
 	ClerkFrontendAPI    string
 
-	Store        Store
+	Store Store
+	// StateFeed delivers saved-data change notices to open artifact pages
+	// (Exh-1axc). Nil gets a private broker, which is all a single process
+	// needs; it is a field so a test can watch subscriptions attach.
+	StateFeed    *statefeed.Broker
 	Blob         blob.Store
 	AppOrigin    string
 	RenderOrigin string
@@ -179,6 +184,8 @@ type Router struct {
 	*chi.Mux
 	cfg        Config
 	stateStore store.StateStore
+	// stateFeed fans committed state writes out to open pages (Exh-1axc).
+	stateFeed *statefeed.Broker
 	// tokens signs the render-origin credentials this surface mints for every
 	// frame and link it points at RENDER_ORIGIN (av-c5aq). Held on the Router
 	// rather than passed around so a page render mints in memory, with no I/O
@@ -405,7 +412,17 @@ func NewRouter(cfg Config) *Router {
 			cfg.ConnectionPolicy = connectors.New(connectors.Config{Store: st, Box: cfg.Secrets})
 		}
 	}
+	if cfg.StateFeed == nil {
+		cfg.StateFeed = statefeed.New()
+	}
+	// The store reports every committed state write; the broker hands each to
+	// the open pages following those rows. Bound here rather than in main so
+	// every router — tests included — gets a working feed with no extra setup.
+	if st, ok := cfg.Store.(*store.SQLiteStore); ok {
+		st.OnStateChange(cfg.StateFeed.Publish)
+	}
 	r := &Router{
+		stateFeed:    cfg.StateFeed,
 		stateStore:   cfg.Store,
 		Mux:          chi.NewRouter(),
 		cfg:          cfg,
@@ -646,6 +663,7 @@ func (ro *Router) setupRoutes() {
 				// resolved away by the browser before the request is sent and
 				// lands on the artifact delete above (av-hh1o).
 				r.Get("/state", ro.getState)
+				r.Get("/state/events", ro.stateEvents)
 				r.Put("/state", ro.setState)
 				r.Delete("/state", ro.deleteState)
 				r.Post("/state/import", ro.importState)

@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -33,6 +34,11 @@ type SQLiteStore struct {
 	// interleave into a referenced blob with no bytes (bloblock.go).
 	blobLocks    blobLocks
 	storageLocks blobLocks
+
+	// stateChanged is the listener every committed artifact_state write
+	// reports to (state_notify.go). Atomic because it is installed after the
+	// store is opened, while background jobs may already be writing.
+	stateChanged atomic.Pointer[StateChangeFunc]
 }
 
 func OpenSQLite(path string) (*SQLiteStore, error) {
@@ -1233,17 +1239,25 @@ func (s *SQLiteStore) SetState(ctx context.Context, ownerID OwnerID, artifactID 
          VALUES (?, ?, ?, ?, datetime('now'))
          ON CONFLICT(artifact_id, user_id, key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
 		artifactID, int64(userID), key, value)
-	return err
+	if err != nil {
+		return err
+	}
+	s.noteStateChanged(artifactID, int64(userID))
+	return nil
 }
 
 // DeleteState removes one key's row for one viewer. A key that was never stored
 // is not an error: the row is gone either way, which is the only thing the
 // caller asked for.
 func (s *SQLiteStore) DeleteState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID, key string) error {
-	_, err := s.db.ExecContext(ctx,
+	res, err := s.db.ExecContext(ctx,
 		"DELETE FROM artifact_state WHERE artifact_id=? AND user_id=? AND key=? AND "+ownedArtifact("artifact_state"),
 		artifactID, int64(userID), key, int64(ownerID))
-	return err
+	if err != nil {
+		return err
+	}
+	s.noteRowsChanged(res, artifactID, int64(userID))
+	return nil
 }
 
 // ClearState removes every state row this viewer holds on the artifact, leaving
@@ -1252,10 +1266,14 @@ func (s *SQLiteStore) DeleteState(ctx context.Context, ownerID OwnerID, artifact
 // the operation the state inspector offers; erasing *someone else's* state is a
 // different, deliberate act that no route grants today.
 func (s *SQLiteStore) ClearState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID) error {
-	_, err := s.db.ExecContext(ctx,
+	res, err := s.db.ExecContext(ctx,
 		"DELETE FROM artifact_state WHERE artifact_id=? AND user_id=? AND "+ownedArtifact("artifact_state"),
 		artifactID, int64(userID), int64(ownerID))
-	return err
+	if err != nil {
+		return err
+	}
+	s.noteRowsChanged(res, artifactID, int64(userID))
+	return nil
 }
 
 // The four state methods a VIEWER reaches (av-v991) — see the Store interface

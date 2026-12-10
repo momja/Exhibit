@@ -190,7 +190,11 @@ func (s *SQLiteStore) ClearConnectionData(ctx context.Context, viewerID int64, a
  ON CONFLICT(artifact_id,viewer_id,connection_id) DO NOTHING`, artifactID, viewerID); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.noteStateChanged(artifactID, int64(principal))
+	return nil
 }
 
 type ConnectionUsageArtifact struct {
