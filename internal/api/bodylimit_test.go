@@ -135,6 +135,7 @@ var writeRoutes = []struct {
 	{"DELETE", "/api/account", false},
 	{"POST", "/api/agent-grants", true},
 	{"DELETE", "/api/agent-grants/{grantID}", false},
+	{"PUT", "/api/library/look", true},
 	{"POST", "/api/shares/", true},
 	{"DELETE", "/api/shares/{shareID}", false},
 	// OAuth also applies a 64 KiB cap before JSON/form parsing. Consent

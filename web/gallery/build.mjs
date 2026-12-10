@@ -25,11 +25,12 @@ const files = [
   // api.js joins them (av-5imk): it is the one credentialed API client every
   // page script calls instead of building an Authorization header itself.
   "tokens.css", "components.css", "components.js", "api.js", "api-module.js",
-  "artifact-opened.js", "artifact-stars-controller.js", "artifact-export-controller.js", "app-header-controller.js", "controllers.js", "copy-field-controller.js", "floating-header-controller.js", "clerk.js", "clerk-controller.js", "clerk-client.js", "clerk-appearance.js", "clerk-menu.js", "account-deletion-controller.js", "action-menu-controller.js", "outside-press.js", "modal-controller.js", "modal.js", "filter-sheet-controller.js", "unsaved-changes-controller.js", "editor-session.js",
+  "artifact-opened.js", "artifact-stars-controller.js", "artifact-export-controller.js", "gallery-theme.js", "gallery-theme-controller.js", "library-look-controller.js", "app-header-controller.js", "controllers.js", "copy-field-controller.js", "floating-header-controller.js", "clerk.js", "clerk-controller.js", "clerk-client.js", "clerk-appearance.js", "clerk-menu.js", "account-deletion-controller.js", "action-menu-controller.js", "outside-press.js", "modal-controller.js", "modal.js", "filter-sheet-controller.js", "unsaved-changes-controller.js", "editor-session.js",
   "event-scope.js", "menu-focus.js", "gallery-controller.js", "gallery-space-controller.js", "space-tabs-controller.js",
   "scroll-chrome.js", "scroll-chrome-controller.js",
   "relay-host-controller.js", "relay-request.js", "connections-controller.js", "connections.css",
   "index.css", "index.js", "gallery.js", "gallery-return.js", "gallery-widgets.js", "duplicate.js",
+  "themes.css",
   "new.css", "new.js",
   "detail.css", "detail.js", "direct-open.js", "pip.js", "pip-placement.js",
   // Modify mode on the owner's artifact page (Exh-64uv): the shell and the

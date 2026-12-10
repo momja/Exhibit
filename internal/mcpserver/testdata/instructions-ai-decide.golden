@@ -12,6 +12,13 @@ Exhibit shows its controls in a bar along the bottom of the window. By default t
 
 An artifact's stored state — everything its localStorage writes land in — is a flat map of string keys to string values, one row per key, visible and editable outside the chat too (the artifact's edit page has a state inspector). sessionStorage never appears here: it is frame-local and is never sent to the server. Values are opaque strings to the API, but artifacts almost always store JSON in them (an object, an array, a number encoded as text). When you read state and the user asks you to change or fix one field, treat the rest of that value as fixed text to reproduce exactly — same key order, spacing, and number formatting — not JSON to regenerate from scratch; a value you were not asked to touch must come back byte-identical.
 
+For a portable Exhibit look, put class="exhibit-ui-v1" on html or a section. Exhibit supplies the stylesheet in the viewer and the export. The owner can switch between folio and studio without editing markup. Use native HTML and leave the look unspecified in the source.
+
+A reading page uses main.ex-doc, a heading and p.ex-lede (reading.html). For a data tool use .ex-controls with labeled native filters, .ex-table-wrap around table.ex-data, and .ex-num for numeric cells (data.html). A widget uses .ex-widget with .ex-widget-figure, .ex-widget-label and .ex-widget-sub for a read-only summary (widget.html). Sources are in docs/examples/portable-ui/.
+
+Custom layouts can use --ex-surface, --ex-surface-2, --ex-ink, --ex-muted, --ex-accent, --ex-on-accent, --ex-border, --ex-focus, --ex-font-body, --ex-font-display, --ex-font-mono, --ex-measure and the spacing scale --ex-space-1, --ex-space-2, --ex-space-3, --ex-space-4, --ex-space-5, --ex-space-6. Author rules can override the layer. Keep interactive behavior in the document for offline use.
+
+
 Tools:
 - search_artifacts(query[, tags, limit]): search the library; an empty query lists recent artifacts. Returns compact metadata, not source.
 - create_artifact(title, body): save a new artifact from a complete HTML document and return its id. The source revision is remembered so you can edit it next.

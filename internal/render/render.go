@@ -730,6 +730,13 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	if !widget {
 		body = injectFavicon(body, artifacticon.DataURI(a.Tags))
 	}
+	// The portable design system (mct-4egj): one opt-in stylesheet for
+	// documents carrying the exhibit-ui-v1 class, resolved from the
+	// artifact's override and its owner's library default. Unmarked
+	// documents pass through byte-identical. It goes in ahead of the
+	// preamble so the shim keeps its first-script guarantee, and author
+	// styles later in <head> still win ties under the stylesheet's layer.
+	body = rd.portableStyled(r.Context(), body, a)
 	artifactChannel := ""
 	if !viewer.Anonymous && viewer.ViewerID > 0 {
 		artifactChannel = rd.cfg.Tokens.ArtifactChannel(a.ID, viewer.ViewerID)

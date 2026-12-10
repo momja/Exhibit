@@ -47,6 +47,12 @@ application.register('connections', ConnectionsController);
 application.register('artifact-stars', ArtifactStarsController);
 application.register('artifact-export', ArtifactExportController);
 
+import GalleryThemeController from './gallery-theme-controller.js';
+application.register('gallery-theme', GalleryThemeController);
+
+import LibraryLookController from './library-look-controller.js';
+application.register('library-look', LibraryLookController);
+
 import CopyFieldController from './copy-field-controller.js';
 application.register('copy-field', CopyFieldController);
 

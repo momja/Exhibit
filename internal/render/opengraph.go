@@ -139,10 +139,17 @@ func (rd *Renderer) serveShareNotFound(w http.ResponseWriter) {
 // app already unfurled is out of anybody's reach.
 func (rd *Renderer) ServeSharePreviewImage(w http.ResponseWriter, r *http.Request) {
 	shareID := chi.URLParam(r, "shareID")
-	if _, ok := rd.resolveShare(w, r, shareID); !ok {
+	a, ok := rd.resolveShare(w, r, shareID)
+	if !ok {
 		return
 	}
-	png := rd.previews.get(r.Context(), shareID, rd.cfg.RenderOrigin+"/s/"+shareID+"/widget")
+	// The snapshot is of the widget document, which carries the owner's
+	// resolved look: key the cache by it so a look change re-renders
+	// instead of serving the previous look until the TTL lapses.
+	look := store.ResolveLook(a.Look, rd.portableLibraryLook(r.Context(), a.OwnerID))
+	png := rd.previews.get(r.Context(),
+		sharePreviewKey(shareID, look),
+		rd.cfg.RenderOrigin+"/s/"+shareID+"/widget")
 	if png == nil {
 		png = rd.cfg.PreviewImagePNG
 	}

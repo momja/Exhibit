@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>November mileage — widget</title>
+<style>
+/* Widget canvas: fluid, transparent, no fixed pixel width. */
+html, body { height: 100%; }
+body { margin: 0; background: transparent; }
+.ex-widget { position: relative; gap: .1rem; }
+.ex-widget-figure, .ex-widget-label, .ex-widget-sub { flex: none; }
+#spark { position: absolute; right: 1rem; top: .9rem; width: 27%; height: 1.6rem; color: var(--ex-accent); }
+</style>
+</head>
+<body>
+<div class="exhibit-ui-v1" style="height:100%">
+<!-- Read-only: no buttons, inputs, or links. Clicks pass through to the artifact. -->
+<section class="ex-widget" aria-label="November mileage">
+<div class="ex-widget-figure" id="figure">–</div>
+<div class="ex-widget-label" id="label">November mileage</div>
+<div class="ex-widget-sub" id="sub">Loading…</div>
+<svg id="spark" width="100%" height="28" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"></svg>
+</section>
+</div>
+<script>
+// Widget contract: synchronous localStorage read of the SAME key and shape
+// the artifact writes ("runs": [{d, route, t, km}]). No writes, no network,
+// no interactivity. Always handles empty state calmly.
+(function () {
+  "use strict";
+  var figure = document.getElementById("figure");
+  var sub = document.getElementById("sub");
+  var spark = document.getElementById("spark");
+  var runs = [];
+  try {
+    runs = JSON.parse(localStorage.getItem("runs") || "[]");
+    if (!Array.isArray(runs)) runs = [];
+  } catch (e) { runs = []; }
+
+  function bars(data) {
+    var last = data.slice(-10);
+    if (!last.length) return;
+    var max = Math.max.apply(null, last.map(function (r) { return +r.km || 0; })) || 1;
+    spark.innerHTML = last.map(function (r, i) {
+      var h = Math.max(2, Math.round((+r.km || 0) / max * 26));
+      return '<rect x="' + (i * 12) + '" y="' + (28 - h) + '" width="8" height="' + h +
+             '" rx="1.5" fill="currentColor" opacity="0.55"/>';
+    }).join("");
+  }
+
+  if (!runs.length) {
+    figure.textContent = "0 km";
+    sub.textContent = "No runs logged yet";
+    return;
+  }
+  var total = runs.reduce(function (s, r) { return s + (+r.km || 0); }, 0);
+  var lastRun = runs[runs.length - 1];
+  figure.textContent = total.toFixed(total < 100 ? 1 : 0) + " km";
+  sub.textContent = runs.length + (runs.length === 1 ? " run" : " runs") +
+    " · latest " + lastRun.d + " (" + (+lastRun.km).toFixed(1) + " km)";
+  bars(runs);
+})();
+</script>
+</body>
+</html>
