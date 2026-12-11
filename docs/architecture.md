@@ -821,9 +821,12 @@ Full flow: `agent.md`.
   what the script prints. It computes values the model would otherwise guess,
   and a script that needs source calls the tools above with `await
   tools.get_artifact({})`, under the same scope, so the write path is
-  unchanged. Its `models` bridge does reach the provider with the session key,
-  which is a spend path the guardrail does not screen; the scope, the metering
-  timing and the temp-file behaviour are in `agent.md`.
+  unchanged. It is registered by `internal/agent/ext/codemode.ts` through Pi's
+  factory with `models: false`, not loaded as `builtin:codemode`, which would
+  add a bridge that runs classifiers and image models with the session's key
+  and cannot be limited to particular models. A sandbox here therefore makes no
+  provider request at all; `agent.md` has the detail and the temp-file
+  behaviour.
 - **Scoped credential** (av-e0yj): `internal/agentscope` mints a token resolving to
   (owner, artifact). `authMiddleware` allows only `POST /api/artifacts` while
   unbound, then `GET`/`PATCH` on the bound artifact plus `agentSubResources`

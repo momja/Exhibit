@@ -42,7 +42,7 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
-//go:embed ext/exhibit.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/prompts/*.tmpl
+//go:embed ext/exhibit.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/prompts/*.tmpl
 var extFS embed.FS
 
 // Config for the Manager.
@@ -128,10 +128,11 @@ type agentStore interface {
 
 // Manager owns all live sessions.
 type Manager struct {
-	cfg       Config
-	st        agentStore
-	extPath   string
-	guardPath string
+	cfg          Config
+	st           agentStore
+	extPath      string
+	guardPath    string
+	codemodePath string
 
 	mu            sync.Mutex
 	sessions      map[string]*Session
@@ -194,7 +195,18 @@ func New(cfg Config, st agentStore) (*Manager, error) {
 	if err := materializeExtPrompts(filepath.Join(cfg.WorkRoot, "prompts")); err != nil {
 		return nil, err
 	}
-	m := &Manager{cfg: cfg, st: st, extPath: extPath, guardPath: guardPath, sessions: map[string]*Session{}}
+	// codemode is Pi's tool registered with its model bridge off (Exh-9sy8): the
+	// sandbox may compute, and may not call a provider. It replaces
+	// `builtin:codemode`, which always exposes `models`.
+	codemodeSrc, err := extFS.ReadFile("ext/codemode.ts")
+	if err != nil {
+		return nil, err
+	}
+	codemodePath := filepath.Join(cfg.WorkRoot, "codemode.ts")
+	if err := os.WriteFile(codemodePath, codemodeSrc, 0o644); err != nil {
+		return nil, fmt.Errorf("materialize codemode extension: %w", err)
+	}
+	m := &Manager{cfg: cfg, st: st, extPath: extPath, guardPath: guardPath, codemodePath: codemodePath, sessions: map[string]*Session{}}
 	go m.reap()
 	return m, nil
 }
@@ -384,14 +396,15 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		"--session", sessionFile,
 		"--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files",
 		"--no-builtin-tools",
-		// Computation (Exh-9sy8): Pi's codemode tool runs a JavaScript script in
-		// a QuickJS sandbox with no filesystem, network, or timers, so the agent
-		// can convert, hash, sum and parse exactly instead of in its head. It is
-		// a built-in extension, which --no-extensions above disables, so it is
-		// named explicitly; without --tools it would load but stay inactive.
-		// Its scripts reach the artifact only through these same tools, so the
-		// single write path and the scoped credential are unchanged.
-		"-e", "builtin:codemode",
+		// Computation (Exh-9sy8): codemode runs a JavaScript script in a QuickJS
+		// sandbox with no filesystem, network, or timers, so the agent can
+		// convert, hash, sum and parse exactly instead of in its head. The
+		// extension materialized above registers it with `models: false`, so a
+		// script cannot call a provider; --tools activates a tool registered
+		// inactive. Its scripts reach the artifact only through these same
+		// tools, so the single write path and the scoped credential are
+		// unchanged.
+		"-e", m.codemodePath,
 		"--tools", "+codemode",
 		"-e", m.extPath,
 		"--system-prompt", sysPrompt,

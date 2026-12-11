@@ -10,7 +10,7 @@ ingest path.
 
 Pi (`pi-mono`, Mario Zechner's agent harness) runs as a **sidecar subprocess**,
 one per chat session, spawned by the Go service as
-`pi --mode rpc --session <scratch>/session.jsonl --no-extensions --no-builtin-tools -e builtin:codemode --tools +codemode -e exhibit.ts`.
+`pi --mode rpc --session <scratch>/session.jsonl --no-extensions --no-builtin-tools -e codemode.ts --tools +codemode -e exhibit.ts`.
 The image ships `pi`; unlike the satellites in architecture §3.6 it is not
 optional. The service talks strict JSONL over stdin/stdout (Pi's RPC mode) and
 fans events out to the browser over SSE.
@@ -42,12 +42,13 @@ One more tool sits with them: Pi's own `codemode`, a JavaScript sandbox with no
 filesystem, network, or timers. It runs a script and returns only what the
 script prints or returns, so the agent converts, hashes, sums, sorts and parses
 exactly instead of in its head (a dark-mode colour it derived, a sorted list, a
-byte count). It is a built-in Pi extension, which `--no-extensions` disables,
-so the spawn names `builtin:codemode` explicitly and adds it to the selection
-with `--tools +codemode` — loading it alone would leave it inactive. An
-operator role prompt replaces the role paragraph and with it this tool's
-instructions, exactly as it replaces every other tool instruction; the data
-contract is appended either way.
+byte count). `internal/agent/ext/codemode.ts`, materialized beside the exhibit
+extension at startup, registers the tool through Pi's exported factory; the
+spawn loads it with `-e codemode.ts` and activates it with `--tools +codemode`,
+since a tool registered inactive is otherwise only described. An operator role
+prompt replaces the role paragraph and with it this tool's instructions,
+exactly as it replaces every other tool instruction; the data contract is
+appended either way.
 
 What it does not change. A script reaches the artifact only by calling the same
 tools (`await tools.get_artifact({})`), which go to the same API under the same
@@ -56,21 +57,21 @@ unchanged; text it reads that way is data exactly as a tool result is. The
 sandbox cannot fetch a URL, which keeps network access the artifact's own
 business. Nothing it computes persists by itself.
 
-What it does add: **Pi's `models` bridge.** From a script, `models.classify()`
-and `models.generateImages()` make real provider requests with the session's
-key, so on a BYOK instance they spend the user's own quota, and in platform
-mode they spend the instance's. Exhibit does not screen those requests: the
-usage-policy guardrail judges user messages, and the save scan sees artifact
-output, while a nested call is neither. They are metered — Pi rolls a tool's
-nested usage into that tool result, and the settle-time reconciliation against
-`get_session_stats` counts anything the events miss (Token metering) — and by
-design a run finishes what it started: the owner and session budgets are
-checked before the next prompt, and only the instance ceiling, or the per-turn
-wall clock, can stop work already under way. So one run can carry a nested call
-past a budget before the next prompt is refused. The system prompt says to use
-the sandbox for computation and to leave `models` alone unless the person asked
-for it; that is guidance, not enforcement. Pi exposes no setting that removes
-the bridge, so the exposure is stated here rather than narrowed.
+No model calls, at all. Pi's own `builtin:codemode` registers the same tool and
+also exposes a `models` global: from a script, `models.classify()` and
+`models.generateImages()` make provider requests with the session's key. That
+bridge is scoped to the provider whose credential the sidecar holds, not to the
+model the conversation uses — under an OpenRouter key it reaches 74 image models
+and 45 classifiers, under opencode-go a couple of Jev classifiers — and nothing
+narrows it further: Pi's `codemode` settings are `mode` and `inlineBudget`, and
+a script can reach the object by any expression (`globalThis['mod' + 'els']`),
+so refusing scripts that mention it would not be enforcement. Exhibit therefore
+loads `ext/codemode.ts` instead, which registers the very same tool through Pi's
+exported factory with `models: false`: the catalog, classifiers and image
+generation do not exist inside the sandbox, and no code execution the agent can
+perform spends money or sends artifact text to a second provider. The flag is
+the factory's, not a setting, so `builtin:codemode` cannot be substituted for
+this file without reopening the bridge.
 
 Two kinds of data leave the sandbox by design. Pi spills oversized output, and
 an image a script produced, to `os.tmpdir()`; the sidecar pins `TMPDIR` inside
@@ -1215,6 +1216,11 @@ and the real-agent suites cover Exhibit's RPC and session contracts:
   `--no-builtin-tools` still selects the extension's tools on every spawn, and
   `--tools +codemode` adds the sandbox the same way on every spawn, resumed or
   not.
+- Pi exports `createCodemodeExtension(options)` with `models?: boolean`
+  (`CodemodeExtensionOptions`) precisely so an SDK host can register the tool
+  without the model bridge; `internal/agent/ext/codemode.ts` is that call and
+  `models: false`. A pin bump must keep that export and option, or sessions
+  would start with a codemode that can reach providers again.
   Pi 1.2.0 also expanded `before_agent_start` to custom-message runs; Exhibit
   currently uses no such handler. A future handler reading `event.prompt`
   must first check `event.messageType === "user"`.

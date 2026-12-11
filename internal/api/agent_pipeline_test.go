@@ -455,6 +455,21 @@ func TestAgentSessionOffersCodemodeAndNoBuiltinTool(t *testing.T) {
 	}
 }
 
+// The sandbox computes and cannot call a model (Exh-9sy8). Pi's own
+// `builtin:codemode` exposes a `models` bridge that makes provider requests with
+// the session key and cannot be narrowed to particular models, so Exhibit
+// registers the same tool through Pi's factory with `models: false`. A script
+// that asks for the global gets `undefined`, which is what the assertion below
+// reads out of the tool result.
+func TestCodemodeSandboxCannotReachModels(t *testing.T) {
+	h := newPiHarness(t)
+	id := createArtifact(t, h.router, map[string]any{"title": "Counter", "body": counterBody})
+	conversation(t, h, id, "mock-codemode-models")
+
+	results := strings.Join(h.llm.messagesInRole("tool"), "\n")
+	assert.Contains(t, results, `{"models":"undefined"}`, "the sandbox has no model catalog")
+}
+
 // What the sandbox spills is the session's (Exh-9sy8). Pi writes an oversized
 // script output to os.tmpdir() and names the path in the tool result; the
 // sidecar's TMPDIR is inside the scratch directory, so the file leaves with the

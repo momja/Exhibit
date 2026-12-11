@@ -226,8 +226,8 @@ func decide(messages []chatMessage) turnPlan {
 			if selectionRe.MatchString(lastUserText) && !selectionRead {
 				return turnPlan{kind: "tool", toolName: "get_selection", toolArgs: map[string]any{}}
 			}
-			if strings.Contains(lastUserText, "mock-codemode-spill") {
-				return turnPlan{kind: "tool", toolName: "codemode", toolArgs: map[string]any{"code": codemodeSpillScript}}
+			if plan, ok := codemodePlan(lastUserText); ok {
+				return plan
 			}
 			newBody, what := transform(bodyFromSourceResult(result), lastUserText)
 			return turnPlan{kind: "tool", toolName: "write_artifact", toolArgs: updateArgs(newBody, rogueID, what)}
@@ -258,8 +258,10 @@ func decide(messages []chatMessage) turnPlan {
 	// inline budget, so Pi writes the full text to os.tmpdir() and names the
 	// path in the result. A test reads that path to see where the sidecar's
 	// TMPDIR is and whether the file goes when the session does.
-	if last.Role == "user" && strings.Contains(lastUserText, "mock-codemode-spill") {
-		return turnPlan{kind: "tool", toolName: "codemode", toolArgs: map[string]any{"code": codemodeSpillScript}}
+	if last.Role == "user" {
+		if plan, ok := codemodePlan(lastUserText); ok {
+			return plan
+		}
 	}
 
 	// A widget-only session writes a tile and nothing else, and needs no read:
@@ -572,6 +574,23 @@ func streamPlan(w http.ResponseWriter, plan turnPlan) {
 // codemodeSpillScript prints far more than the sandbox's 10k-token inline
 // budget, so Pi spills the full text to a file instead of the tool result.
 const codemodeSpillScript = `text('spill '.repeat(12000))`
+
+// codemodeModelsScript reports whether the sandbox can reach Pi's model
+// catalog. Exhibit registers codemode with the bridge off (Exh-9sy8), so the
+// global does not exist and `typeof` says so instead of throwing.
+const codemodeModelsScript = `text(JSON.stringify({models: typeof models}))`
+
+// codemodePlan plays a scripted codemode script for the tests that need the
+// sandbox to answer a question about itself.
+func codemodePlan(userText string) (turnPlan, bool) {
+	switch {
+	case strings.Contains(userText, "mock-codemode-spill"):
+		return turnPlan{kind: "tool", toolName: "codemode", toolArgs: map[string]any{"code": codemodeSpillScript}}, true
+	case strings.Contains(userText, "mock-codemode-models"):
+		return turnPlan{kind: "tool", toolName: "codemode", toolArgs: map[string]any{"code": codemodeModelsScript}}, true
+	}
+	return turnPlan{}, false
+}
 
 // cannedWidget is the tile the scripted agent saves for a widget-only session
 // (av-fafu). It reads the counter the canned tool writes, so the mock's two
