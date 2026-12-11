@@ -271,7 +271,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 {{define "galleryThemePanel"}}<section class="theme-setting" id="appearance" aria-labelledby="appearance-heading" data-controller="gallery-theme">
   <div class="theme-setting-caption">
     <h4 id="appearance-heading">Gallery</h4>
-    <p>This browser only</p>
+    <p>How your gallery looks in this browser.</p>
   </div>
   <form method="post" action="/api/gallery-theme">
   <div class="appearance-strip">
@@ -305,7 +305,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 {{define "libraryLookPanel"}}<section class="theme-setting" id="library-look" aria-labelledby="library-look-heading" data-controller="library-look">
   <div class="theme-setting-caption">
     <h4 id="library-look-heading">Artifact default</h4>
-    <p>Also used when sharing</p>
+    <p>How your artifacts look to you and the people you share them with.</p>
   </div>
   <div class="appearance-strip">
   <fieldset id="library-look-body" aria-labelledby="library-look-heading" data-library-look-target="choices"
