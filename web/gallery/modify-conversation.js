@@ -28,6 +28,7 @@ const SHELL_TEMPLATE_IDS = {
 const TOOL_LABELS = {
   codemode: 'Computing',
   get_selection: 'Reading selection',
+  get_current_time: 'Checking the time',
   get_artifact: 'Reading artifact source',
   write_artifact: 'Writing artifact',
   edit_artifact: 'Editing artifact',

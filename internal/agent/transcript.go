@@ -242,6 +242,8 @@ func toolLabel(name string, args map[string]any) string {
 		return "Reading selected elements"
 	case "codemode":
 		return "Computing"
+	case "get_current_time":
+		return "Checking the time"
 	case "ask_user":
 		return "Asking you"
 	}

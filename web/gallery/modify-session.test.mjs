@@ -261,7 +261,9 @@ test('Modify prepares one session and Send claims it instead of starting another
   const result = await h.session.submit(draft('Rename the heading to “To read”'));
   assert.equal(result.kind, 'accepted');
   assert.equal(h.api.posts('/api/agent/sessions').length, 1, 'Send claimed the prepared session');
-  assert.deepEqual(h.api.promptBodies(), [{ message: 'Rename the heading to “To read”', images: [], snippets: [] }]);
+  // time_zone is the browser's, for get_current_time (Exh-yv8y).
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  assert.deepEqual(h.api.promptBodies(), [{ message: 'Rename the heading to “To read”', images: [], snippets: [], time_zone: zone }]);
   assert.equal(h.lastRun().phase, 'working');
   assert.equal(h.lastRun().sessionId, 'session-1');
   h.dispose();

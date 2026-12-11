@@ -383,6 +383,9 @@ type agentPromptRequest struct {
 	Message  string             `json:"message"`
 	Images   []agentPromptImage `json:"images"`
 	Snippets []string           `json:"snippets"`
+	// TimeZone is the browser's IANA zone at send time, which
+	// get_current_time answers in (Exh-yv8y). Optional.
+	TimeZone string `json:"time_zone"`
 }
 
 type agentPromptImage struct {
@@ -418,7 +421,7 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		descriptors = append(descriptors, descriptor)
 	}
-	if err := prompt(r.Context(), req.Message, images, descriptors); err != nil {
+	if err := prompt(r.Context(), req.Message, images, descriptors, req.TimeZone); err != nil {
 		if errors.Is(err, agent.ErrQuestionPending) || errors.Is(err, agent.ErrConnectorPending) ||
 			errors.Is(err, agent.ErrInteractionStopping) || errors.Is(err, agent.ErrPromptWhileRunning) {
 			writeError(w, http.StatusConflict, err.Error())

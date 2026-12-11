@@ -37,6 +37,7 @@ func TestExtensionSuite(t *testing.T) {
 		"guard.test.ts",
 		"questions.test.ts",
 		"api-connectors.test.ts",
+		"clock.test.ts",
 	}
 	args := append([]string{"--test", "--import", "./testdata/register-hooks.mjs"}, suites...)
 	cmd := exec.Command(node, args...)

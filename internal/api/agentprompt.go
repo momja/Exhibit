@@ -25,6 +25,9 @@ func (req agentPromptRequest) validate() ([]agent.ImageContent, error) {
 	if strings.TrimSpace(req.Message) == "" {
 		return nil, fmt.Errorf("message is required")
 	}
+	if !agent.ValidTimeZone(req.TimeZone) {
+		return nil, fmt.Errorf("time_zone must be an IANA time zone name")
+	}
 	return promptImages(req.Images)
 }
 

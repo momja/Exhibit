@@ -94,7 +94,7 @@ func TestRealPiPreparedSourceLifecycle(t *testing.T) {
 				t.Fatal("replay did not drain")
 			}
 		}
-		require.NoError(t, s.Prompt(context.Background(), text, nil, nil))
+		require.NoError(t, s.Prompt(context.Background(), text, nil, nil, ""))
 		deadline := time.After(15 * time.Second)
 		for {
 			select {

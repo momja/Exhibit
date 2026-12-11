@@ -220,7 +220,7 @@ func (ro *Router) generateWidget(w http.ResponseWriter, r *http.Request) {
 		writeAgentCreateError(w, r, "create widget agent session", err)
 		return
 	}
-	if err := s.Prompt(r.Context(), agent.GenerateWidgetPrompt, nil, nil); err != nil {
+	if err := s.Prompt(r.Context(), agent.GenerateWidgetPrompt, nil, nil, ""); err != nil {
 		// The session is useless without its prompt; don't leave the
 		// subprocess running until the idle reaper notices.
 		ro.cfg.Agent.Close(s.OwnerID, s.ID)

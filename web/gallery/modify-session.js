@@ -301,6 +301,17 @@ function carriesSubmittedPrompt(echo, submitted) {
 // saved transcript. onExternalChange() runs when something changed the artifact
 // without this page sending it — a confirmed restore, or a save observed while
 // watching — so package E can catch the frame up.
+
+// The zone get_current_time answers in (Exh-yv8y), read at send time so a
+// queued prompt reports where the person is when it actually goes out.
+function browserTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {
+    return '';
+  }
+}
+
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
   onRestoreDraft, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
@@ -559,7 +570,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     let uncertain = false;
     try {
       response = await apiFetch(sessionPath() + '/prompt?' + query,
-        { method: 'POST', body: JSON.stringify(entry.request.body) });
+        { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone() }) });
     } catch {
       uncertain = true;
     }

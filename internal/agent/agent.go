@@ -32,6 +32,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,7 +43,7 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
-//go:embed ext/exhibit.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/prompts/*.tmpl
+//go:embed ext/exhibit.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/clock.ts ext/prompts/*.tmpl
 var extFS embed.FS
 
 // Config for the Manager.
@@ -165,7 +166,7 @@ func New(cfg Config, st agentStore) (*Manager, error) {
 		return nil, fmt.Errorf("materialize exhibit extension: %w", err)
 	}
 	// Relative imports must sit beside the extension for Pi's loader.
-	for _, name := range []string{"edit.ts", "questions.ts", "api-connectors.ts"} {
+	for _, name := range []string{"edit.ts", "questions.ts", "api-connectors.ts", "clock.ts"} {
 		source, err := extFS.ReadFile("ext/" + name)
 		if err != nil {
 			return nil, err
@@ -452,6 +453,8 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		// Where get_selection finds the elements the user picked (Prompt writes
 		// it): one definition of the path, so the two sides cannot disagree.
 		"EXHIBIT_SELECTION_FILE=" + filepath.Join(workDir, selectionFile),
+		// Where get_current_time finds the person's time zone (Prompt writes it).
+		"EXHIBIT_TIME_ZONE_FILE=" + filepath.Join(workDir, timeZoneFile),
 		envKey + "=" + opts.APIKey,
 	}
 	if m.cfg.MockLLMURL != "" {
@@ -1036,18 +1039,21 @@ const sessionCwd = "/"
 // subprocess through a file, the prompt says only that elements were selected
 // (a fixed sentence), and the model reads them with get_selection, which
 // returns them as a tool result.
-func (s *Session) Prompt(ctx context.Context, message string, images []ImageContent, selection []string) error {
-	return s.prompt(ctx, message, images, selection, false)
+//
+// timeZone is the IANA zone the person's browser reported with this prompt, or
+// "" when it sent none; get_current_time reads it (Exh-yv8y).
+func (s *Session) Prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
+	return s.prompt(ctx, message, images, selection, timeZone, false)
 }
 
 var ErrPromptWhileRunning = errors.New("a change is already running in this conversation")
 
 // PromptIdle is used by Modify, whose queue starts new turns and never steers.
-func (s *Session) PromptIdle(ctx context.Context, message string, images []ImageContent, selection []string) error {
-	return s.prompt(ctx, message, images, selection, true)
+func (s *Session) PromptIdle(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
+	return s.prompt(ctx, message, images, selection, timeZone, true)
 }
 
-func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, idleOnly bool) error {
+func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool) error {
 	s.promptMu.Lock()
 	defer s.promptMu.Unlock()
 	s.mu.Lock()
@@ -1100,6 +1106,9 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	s.grant.SetPrompt(withoutHostNotices(message))
 
 	if err := s.writeSelection(selection); err != nil {
+		return err
+	}
+	if err := s.writeTimeZone(timeZone); err != nil {
 		return err
 	}
 	text := message
@@ -1182,6 +1191,40 @@ func (s *Session) claimPreparationLocked() {
 		s.preparationTimer.Stop()
 		s.preparationTimer = nil
 	}
+}
+
+// timeZoneFile is the file, in the session's work directory, holding the IANA
+// time zone the person's browser last reported. get_current_time reads it
+// (EXHIBIT_TIME_ZONE_FILE); the instant comes from the subprocess's own clock.
+const timeZoneFile = "timezone"
+
+// ianaTimeZone admits the shape of an IANA zone name and nothing else, so the
+// value that reaches the model through get_current_time cannot carry text.
+var ianaTimeZone = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+\-]{0,31}(/[A-Za-z0-9_+\-]{1,32}){0,2}$`)
+
+// ValidTimeZone reports whether zone is empty or shaped like an IANA name.
+// Whether the name exists is the tool's question: it falls back to UTC, and
+// says so, for one its runtime does not know.
+func ValidTimeZone(zone string) bool {
+	return zone == "" || ianaTimeZone.MatchString(zone)
+}
+
+// writeTimeZone records the zone a prompt reported. A prompt without one
+// leaves the last zone in place: an older tab or an API caller sends none, and
+// the person has not moved because of it.
+func (s *Session) writeTimeZone(zone string) error {
+	if zone == "" {
+		return nil
+	}
+	if !ValidTimeZone(zone) {
+		return fmt.Errorf("invalid time zone")
+	}
+	path := filepath.Join(s.workDir, timeZoneFile)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(zone), 0o600); err != nil {
+		return fmt.Errorf("write time zone: %w", err)
+	}
+	return os.Rename(tmp, path)
 }
 
 // writeSelection makes selection.json say exactly what the user selected with
