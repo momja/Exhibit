@@ -301,8 +301,15 @@ function carriesSubmittedPrompt(echo, submitted) {
 // saved transcript. onExternalChange() runs when something changed the artifact
 // without this page sending it — a confirmed restore, or a save observed while
 // watching — so package E can catch the frame up.
+//
+// onLiveChange({kind: "source"|"state", artifactId}) runs for every committed
+// save this page's stream reports for its own artifact, before the turn that
+// made it settles (mct-ioe4, design §4 "Live feedback"). It is the same
+// accounting the settle uses, delivered early: package E loads the new body or
+// asks the frame to resync while the agent is still composing. A replayed
+// historical event is not news and is not reported.
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
-  onRestoreDraft, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange }) {
+  onRestoreDraft, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onLiveChange }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
   const artifact = String(artifactId || '');
   const transcript = createTranscript({ messages: find('messages') });
@@ -390,6 +397,16 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const body = document.body;
     if (!body?.dispatchEvent) return;
     body.dispatchEvent(new CustomEvent(type, { detail: { artifactId: artifact } }));
+  }
+
+  // A committed save is the artifact's own news, whoever ran the turn: the id
+  // was bound by the server, never read from the model's answer. Delivery here
+  // is what lets the open frame show it before the turn settles; a duplicate
+  // from the state subscription is harmless because the frame renders what it
+  // refetched.
+  function noteLiveChange(kind, historical) {
+    if (historical || disposed || typeof onLiveChange !== 'function') return;
+    onLiveChange({ kind, artifactId: artifact });
   }
 
   function setPhase(next) {
@@ -1134,6 +1151,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       case 'exhibit_artifact_saved':
         if (ev.artifactId === artifact) {
           notifyPage('exhibit:artifact-saved');
+          noteLiveChange('source', historical);
         }
         if (admitted?.echoMatched && ev.artifactId === artifact) admitted.artifactSaved = true;
         break;
@@ -1141,6 +1159,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         if (admitted?.echoMatched && (!ev.artifactId || ev.artifactId === artifact)) admitted.widgetSaved = true;
         break;
       case 'exhibit_state_changed':
+        if (ev.artifactId === artifact) noteLiveChange('state', historical);
         if (admitted?.echoMatched && (!ev.artifactId || ev.artifactId === artifact)) admitted.stateChanged = true;
         break;
       case 'exhibit_connection_requested':

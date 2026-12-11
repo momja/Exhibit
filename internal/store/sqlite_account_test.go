@@ -142,6 +142,18 @@ var accountTables = map[string]accountTable{
 		"migration 014's artifact_state_user_delete on users — and it is the only thing that reaches " +
 			"the rows this person wrote as a *viewer* of somebody else's artifact",
 		"SELECT COUNT(*) FROM artifact_state WHERE user_id = ?1"},
+	// Portable state bookkeeping (mct-ioe4). Migration 059's triggers advance a
+	// revision on every state write, so these two tables hold rows for this
+	// person's own artifacts *and* for state they wrote as a viewer of somebody
+	// else's. DeleteAccount removes both explicitly, and last: the state-row
+	// cascade above runs the revision triggers, so a statement before it would be
+	// undone by rows the cascade puts back.
+	"artifact_state_revisions": {reachExplicit,
+		"the revision this person's state reached, on their artifacts and on other people's shared ones",
+		"SELECT COUNT(*) FROM artifact_state_revisions WHERE user_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
+	"artifact_state_operations": {reachExplicit,
+		"committed operation receipts, the retry window of the same state",
+		"SELECT COUNT(*) FROM artifact_state_operations WHERE user_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
 
 	"artifacts_fts": {reachCascade,
 		"the search index is kept in step by migration 010's artifacts_fts_delete trigger on artifacts",
@@ -272,6 +284,7 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	require.NoError(t, s.PutArtifact(ctx, &Artifact{
 		ID: deletedArtifact, OwnerID: member.ID, Title: "membersearchtoken tracker",
 		SourceBlobID: "member-body", WidgetBlobID: "member-widget", Tier: Tier1,
+		PortableProtocol: PortableProtocolV2,
 	}))
 
 	require.NoError(t, s.SetArtifactStarred(ctx, ViewerID(member.ID), deletedArtifact, true))
@@ -303,7 +316,20 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	require.NoError(t, s.SetInferenceConsent(ctx, ViewerID(member.ID), "grant-source", true))
 	require.NoError(t, s.RecordRelayActivity(ctx, member.ID, deletedArtifact, RelayActivity{Origin: "https://api.example.test", Method: "GET", Status: 200, Bytes: 10}))
 	require.NoError(t, s.PutRelaySchedule(ctx, RelaySchedule{ID: "member-refresh", ViewerID: member.ID, ArtifactID: deletedArtifact, URL: "https://api.example.test/accounts", StateKey: "accounts", IntervalSeconds: 86400, NextRunAt: time.Now().Unix(), Enabled: true}, 10))
-	require.NoError(t, s.SetState(ctx, OwnerID(member.ID), deletedArtifact, ViewerID(member.ID), "runs", "12"))
+	// A committed portable operation (mct-ioe4): a row in artifact_state, a
+	// revision and a receipt for this account before deletion, rather than an
+	// emptiness assertion over tables nothing ever wrote to. It also stands in
+	// for the legacy SetState seed a portable artifact now refuses.
+
+	portable, err := s.ReadPortableState(ctx, ViewerID(member.ID), deletedArtifact)
+	require.NoError(t, err)
+	_, err = s.CommitPortableState(ctx, ViewerID(member.ID), deletedArtifact, PortableStateCommit{
+		ExpectedRevision: portable.Revision,
+		OperationID:      "member-operation",
+		ActionHash:       "run-tracker-v1",
+		Set:              map[string]string{"runs": `[{"km":5}]`},
+	})
+	require.NoError(t, err)
 	require.NoError(t, s.SetAgentKey(ctx, &AgentKey{OwnerID: member.ID, Provider: "anthropic", KeyCiphertext: "sealed"}))
 	require.NoError(t, s.CreateConnection(ctx, &ConnectionRecord{ID: "member-connection", OwnerID: member.ID, Name: "member account", Provider: "bearer", Kind: "native", RecipeJSON: `{"origins":["https://api.example.test"]}`, EncryptedSecret: "sealed"}, -1))
 	require.NoError(t, s.PutConnectionGrant(ctx, ConnectionGrantRecord{ArtifactID: deletedArtifact, ConnectionID: "member-connection", ViewerID: member.ID}))

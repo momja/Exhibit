@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -127,4 +128,67 @@ type failedScheduledAccountStore struct {
 
 func (*failedScheduledAccountStore) GetUser(context.Context, int64) (*store.User, error) {
 	return nil, errors.New("account storage unavailable")
+}
+
+// A schedule writes its response unconditionally, so a portable artifact is the
+// one place it cannot be allowed to write: refusing at creation says so while the
+// person is still looking at the form.
+func TestRelayScheduleRefusesAPortableArtifact(t *testing.T) {
+	ro, id, upstream := relayFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"balance":42}`)
+	}))
+	ctx := t.Context()
+	s, ok := ro.relayStore()
+	require.True(t, ok)
+	require.NoError(t, s.SetRelayGrant(ctx, defaultOwnerID, id, store.RelayGrant{Allowed: true}))
+	portable := store.PortableProtocolV2
+	_, err := ro.cfg.Store.CommitVersion(ctx, defaultOwnerID, id, store.VersionChange{
+		BodyBlobID: strPtr("portable-body"), SourceText: strPtr("portable"), PortableProtocol: &portable,
+	})
+	require.NoError(t, err)
+
+	w := doJSON(t, ro, http.MethodPost, "/api/artifacts/"+id+"/relay-schedules", map[string]any{
+		"url": upstream.URL, "state_key": "accounts", "interval_hours": 24,
+	})
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	var refusal map[string]string
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &refusal))
+	assert.Contains(t, refusal["error"], "portable actions")
+	assert.Contains(t, refusal["error"], "cannot write")
+}
+
+// The same artifact reached the other way round: a schedule created while the
+// artifact was legacy, then a body edit that makes it portable. The tick is
+// refused inside the store's write transaction and reports the real reason, and
+// the committed state is untouched.
+func TestRelayScheduleOnAPortableArtifactLeavesStateAlone(t *testing.T) {
+	ro, id, upstream := relayFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"balance":42}`)
+	}))
+	ctx := t.Context()
+	relay, ok := ro.relayStore()
+	require.True(t, ok)
+	require.NoError(t, relay.SetRelayGrant(ctx, defaultOwnerID, id, store.RelayGrant{Allowed: true}))
+	require.NoError(t, ro.cfg.Store.SetStateAsViewer(ctx, store.ViewerID(defaultOwnerID), id, "accounts", "previous data"))
+
+	portable := store.PortableProtocolV2
+	_, err := ro.cfg.Store.CommitVersion(ctx, defaultOwnerID, id, store.VersionChange{
+		BodyBlobID: strPtr("portable-body"), SourceText: strPtr("portable"), PortableProtocol: &portable,
+	})
+	require.NoError(t, err)
+
+	now := time.Now()
+	job := store.RelaySchedule{ID: "refresh", ArtifactID: id, ViewerID: defaultOwnerID, URL: upstream.URL,
+		StateKey: "accounts", IntervalSeconds: 3600, NextRunAt: now.Unix(), Enabled: true}
+	require.NoError(t, relay.PutRelaySchedule(ctx, job, 10))
+
+	ro.runRelaySchedules(ctx, now)
+
+	jobs, err := relay.ListRelaySchedules(ctx, defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	assert.Contains(t, jobs[0].LastError, "portable actions")
+	state, err := ro.cfg.Store.GetStateAsViewer(ctx, store.ViewerID(defaultOwnerID), id)
+	require.NoError(t, err)
+	assert.Equal(t, "previous data", state["accounts"], "the refused write changed nothing")
 }

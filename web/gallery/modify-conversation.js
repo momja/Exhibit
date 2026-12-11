@@ -36,6 +36,8 @@ const TOOL_LABELS = {
   set_widget: 'Saving card widget',
   edit_widget: 'Editing card widget',
   get_state: 'Reading saved data',
+  list_actions: 'Reading actions',
+  call_action: args => args.name ? 'Running “' + args.name + '”' : 'Running an action',
   set_state: args => args.key ? 'Saving “' + args.key + '”' : 'Saving data',
   delete_state: args => args.key ? 'Deleting “' + args.key + '”' : 'Erasing saved data'
 };

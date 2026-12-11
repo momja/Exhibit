@@ -21,6 +21,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/artifacticon"
 	"github.com/momja/Exhibit/internal/blob"
+	"github.com/momja/Exhibit/internal/portableactions"
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/momja/Exhibit/internal/tile"
@@ -726,13 +727,33 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	}
 	origins.Allowed = allowed
 
-	body := string(bodyBytes)
-	if !widget {
-		body = injectFavicon(body, artifacticon.DataURI(a.Tags))
-	}
+	// The channel the app page and this render share for state sync and
+	// inference (av-5imk). It is inlined into the frame for an authenticated,
+	// non-share document; a portable render also puts it in the runtime
+	// bootstrap, which is the proof the host checks before it sends saved data
+	// over the port (design/portable-format.md §5.6).
 	artifactChannel := ""
 	if !viewer.Anonymous && viewer.ViewerID > 0 {
 		artifactChannel = rd.cfg.Tokens.ArtifactChannel(a.ID, viewer.ViewerID)
+	}
+	body := string(bodyBytes)
+	if !widget {
+		body = injectFavicon(body, artifacticon.DataURI(a.Tags))
+		// A portable artifact gets the shared runtime and htmx, inlined ahead of
+		// its own scripts (design/portable-format.md §4.3, §7). A widget body is
+		// skipped: a gallery tile is pointer-events:none and has no actions to
+		// run, so the bytes would buy nothing.
+		portableChannel := artifactChannel
+		if doc.attribution || doc.publicShare {
+			// A share is framed by whoever embeds it and gets no app page to
+			// prove itself to; the preamble omits the channel there, and the
+			// bootstrap must agree or the runtime would present a proof no host
+			// is listening for.
+			portableChannel = ""
+		}
+		if portable, ok := portableDocument(body, a.ID, rd.cfg.AppOrigin, portableChannel, a.SourceRevision); ok {
+			body = portable
+		}
 	}
 	// Modify is the owner's tool (Exh-64uv, design §3). A grant recipient's
 	// render is authenticated but is not the owner's, so it must not carry a
@@ -773,6 +794,25 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 		slog.String("permissions_policy", permissions),
 	)
 	fmt.Fprint(w, out)
+}
+
+// portableDocument returns body with the portable runtime inlined, for an
+// artifact that declares a portable manifest.
+//
+// The same embedded bytes go into a standalone export (internal/export calls
+// portableactions.Inline), which is the property that makes "works in the
+// preview" and "works after download" one claim: there is one runtime, not a
+// hosted one and a downloadable one. portableactions.Hosted also replaces a
+// standalone block a reimported export already carries, so a body that came
+// back through the download path renders with one runtime and a hosted
+// bootstrap rather than two runtimes and a local one.
+//
+// An artifact with no manifest, or with a manifest this build cannot read, is
+// returned unchanged and reported not-ok, so it renders exactly as it did
+// before the format existed. An unreadable manifest is the artifact's problem
+// to show, not the render surface's to fail on.
+func portableDocument(body, artifactID, appOrigin, channel, sourceRevision string) (string, bool) {
+	return portableactions.HostedWithChannel(body, artifactID, appOrigin, channel, sourceRevision)
 }
 
 // Fetch Metadata is available only in potentially trustworthy contexts. Plain

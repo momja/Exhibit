@@ -130,7 +130,7 @@ func scanArtifact(rows interface{ Scan(...any) error }, extra ...any) (*Artifact
 	var a Artifact
 	// Scan timestamps as any — the modernc sqlite driver may return them as time.Time or string
 	var createdAt, updatedAt any
-	columns := []any{&a.ID, &a.OwnerID, &a.Title, &a.SourceBlobID, &a.SourceURL, &a.Tier, &createdAt, &updatedAt, &a.DownloadsApproved, &a.ClipboardApproved, &a.LinksApproved, &a.CameraApproved, &a.MicrophoneApproved, &a.GeolocationApproved, &a.InferenceApproved, &a.NetworkUnrestricted, &a.WidgetBlobID, &a.ShareStateMode, &a.ShareAttribution, &a.ShareGrantCount, &a.SharePublicLink, &a.VersionSeq}
+	columns := []any{&a.ID, &a.OwnerID, &a.Title, &a.SourceBlobID, &a.SourceURL, &a.Tier, &createdAt, &updatedAt, &a.DownloadsApproved, &a.ClipboardApproved, &a.LinksApproved, &a.CameraApproved, &a.MicrophoneApproved, &a.GeolocationApproved, &a.InferenceApproved, &a.NetworkUnrestricted, &a.WidgetBlobID, &a.ShareStateMode, &a.ShareAttribution, &a.ShareGrantCount, &a.SharePublicLink, &a.VersionSeq, &a.PortableProtocol}
 	err := rows.Scan(append(columns, extra...)...)
 	if err != nil {
 		return nil, err
@@ -152,23 +152,24 @@ func scanArtifact(rows interface{ Scan(...any) error }, extra ...any) (*Artifact
 //
 // Sharing indicators are derived from indexed tables on every read (Exh-grj9),
 // so badges follow link/grant writes and cascades without rollup triggers.
-const artifactCols = "id, owner_id, title, source_blob_id, source_url, tier, created_at, updated_at, downloads_approved, clipboard_approved, links_approved, camera_approved, microphone_approved, geolocation_approved, inference_approved, network_unrestricted, widget_blob_id, share_state_mode, share_attribution, (SELECT COUNT(*) FROM share_grants g WHERE g.artifact_id = artifacts.id), EXISTS (SELECT 1 FROM share_links l WHERE l.artifact_id = artifacts.id), (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = artifacts.id)"
-const artifactColsA = "a.id, a.owner_id, a.title, a.source_blob_id, a.source_url, a.tier, a.created_at, a.updated_at, a.downloads_approved, a.clipboard_approved, a.links_approved, a.camera_approved, a.microphone_approved, a.geolocation_approved, a.inference_approved, a.network_unrestricted, a.widget_blob_id, a.share_state_mode, a.share_attribution, (SELECT COUNT(*) FROM share_grants g WHERE g.artifact_id = a.id), EXISTS (SELECT 1 FROM share_links l WHERE l.artifact_id = a.id), (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = a.id)"
+const artifactCols = "id, owner_id, title, source_blob_id, source_url, tier, created_at, updated_at, downloads_approved, clipboard_approved, links_approved, camera_approved, microphone_approved, geolocation_approved, inference_approved, network_unrestricted, widget_blob_id, share_state_mode, share_attribution, (SELECT COUNT(*) FROM share_grants g WHERE g.artifact_id = artifacts.id), EXISTS (SELECT 1 FROM share_links l WHERE l.artifact_id = artifacts.id), (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = artifacts.id), portable_protocol"
+const artifactColsA = "a.id, a.owner_id, a.title, a.source_blob_id, a.source_url, a.tier, a.created_at, a.updated_at, a.downloads_approved, a.clipboard_approved, a.links_approved, a.camera_approved, a.microphone_approved, a.geolocation_approved, a.inference_approved, a.network_unrestricted, a.widget_blob_id, a.share_state_mode, a.share_attribution, (SELECT COUNT(*) FROM share_grants g WHERE g.artifact_id = a.id), EXISTS (SELECT 1 FROM share_links l WHERE l.artifact_id = a.id), (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = a.id), a.portable_protocol"
 
 func (s *SQLiteStore) PutArtifact(ctx context.Context, a *Artifact) error {
 	now := a.CreatedAt
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
+	a.PortableProtocol = normalizePortableProtocol(a.PortableProtocol)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	_, err = tx.ExecContext(ctx,
-		`INSERT INTO artifacts (id, owner_id, title, source_blob_id, source_url, tier, downloads_approved, clipboard_approved, links_approved, camera_approved, microphone_approved, geolocation_approved, widget_blob_id, source_text, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.OwnerID, a.Title, a.SourceBlobID, a.SourceURL, a.Tier, a.DownloadsApproved, a.ClipboardApproved, a.LinksApproved, a.CameraApproved, a.MicrophoneApproved, a.GeolocationApproved, a.WidgetBlobID, a.SourceText,
+		`INSERT INTO artifacts (id, owner_id, title, source_blob_id, source_url, tier, downloads_approved, clipboard_approved, links_approved, camera_approved, microphone_approved, geolocation_approved, widget_blob_id, source_text, portable_protocol, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.OwnerID, a.Title, a.SourceBlobID, a.SourceURL, a.Tier, a.DownloadsApproved, a.ClipboardApproved, a.LinksApproved, a.CameraApproved, a.MicrophoneApproved, a.GeolocationApproved, a.WidgetBlobID, a.SourceText, a.PortableProtocol,
 		now.Format(time.RFC3339), now.Format(time.RFC3339),
 	)
 	if err != nil {
@@ -864,6 +865,7 @@ func (s *SQLiteStore) ReplaceArtifactSnapshot(ctx context.Context, ownerID int64
 	if snapshot.SourceBlobID != "" {
 		change.BodyBlobID = &snapshot.SourceBlobID
 		change.SourceText = &snapshot.SourceText
+		change.PortableProtocol = snapshot.PortableProtocol
 	}
 	if _, err := commitVersionTx(ctx, tx, ownerID, id, change); err != nil {
 		return nil, err
@@ -1224,26 +1226,57 @@ func (s *SQLiteStore) GetState(ctx context.Context, ownerID OwnerID, artifactID 
 	return state, rows.Err()
 }
 
+// SetState writes one key for one viewer, unconditionally.
+//
+// It refuses (ErrPortableCommitRequired) on a portable artifact, read inside the
+// write's transaction rather than passed in: a client that cannot name a
+// revision would otherwise overwrite a committed action, and checking before the
+// transaction would let a source edit that activates the protocol slip between
+// the check and the write. See portable.go's refuseLegacyStateWriteTx.
 func (s *SQLiteStore) SetState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID, key, value string) error {
 	if err := s.ownsArtifact(ctx, int64(ownerID), artifactID); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := refuseLegacyStateWriteTx(ctx, tx, artifactID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO artifact_state (artifact_id, user_id, key, value, updated_at)
          VALUES (?, ?, ?, ?, datetime('now'))
          ON CONFLICT(artifact_id, user_id, key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
-		artifactID, int64(userID), key, value)
-	return err
+		artifactID, int64(userID), key, value); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // DeleteState removes one key's row for one viewer. A key that was never stored
 // is not an error: the row is gone either way, which is the only thing the
 // caller asked for.
+//
+// Portable artifacts refuse it for the same reason SetState does; the refusal is
+// in the transaction, so an artifact that became portable a moment ago is still
+// protected.
 func (s *SQLiteStore) DeleteState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID, key string) error {
-	_, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := refuseLegacyStateWriteTx(ctx, tx, artifactID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM artifact_state WHERE artifact_id=? AND user_id=? AND key=? AND "+ownedArtifact("artifact_state"),
-		artifactID, int64(userID), key, int64(ownerID))
-	return err
+		artifactID, int64(userID), key, int64(ownerID)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ClearState removes every state row this viewer holds on the artifact, leaving
@@ -1251,11 +1284,25 @@ func (s *SQLiteStore) DeleteState(ctx context.Context, ownerID OwnerID, artifact
 // untouched, and leaving any other viewer's rows alone. "Erase all my state" is
 // the operation the state inspector offers; erasing *someone else's* state is a
 // different, deliberate act that no route grants today.
+//
+// It is an unconditional viewer mutation like the two above, so a portable
+// artifact refuses it. Losing the keys is not the issue (a portable commit can
+// delete every key); doing it without naming a revision is.
 func (s *SQLiteStore) ClearState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID) error {
-	_, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := refuseLegacyStateWriteTx(ctx, tx, artifactID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM artifact_state WHERE artifact_id=? AND user_id=? AND "+ownedArtifact("artifact_state"),
-		artifactID, int64(userID), int64(ownerID))
-	return err
+		artifactID, int64(userID), int64(ownerID)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // The four state methods a VIEWER reaches (av-v991) — see the Store interface

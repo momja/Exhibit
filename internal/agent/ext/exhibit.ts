@@ -2,11 +2,12 @@
  * Exhibit tools extension for Pi (Exh-hvaf, av-lvi1).
  *
  * Loaded by the exhibit service into every agent session it spawns
- * (`pi --mode rpc --no-builtin-tools -e exhibit.ts`). It gives the model twelve
+ * (`pi --mode rpc --no-builtin-tools -e exhibit.ts`). It gives the model fourteen
  * tools — create_artifact / write_artifact / edit_artifact / get_artifact for the document,
- * get_state / set_state / delete_state for the artifact's stored state,
- * set_widget / edit_widget / get_widget for the artifact's gallery-card widget (av-fafu), and
- * get_selection for the elements the user picked in the preview, and ask_user
+ * get_state / set_state / delete_state for the artifact's stored state, list_actions /
+ * call_action for the changes the artifact's own code accepts to that state
+ * (mct-ioe4), set_widget / edit_widget / get_widget for the artifact's gallery-card widget
+ * (av-fafu), get_selection for the elements the user picked in the preview, and ask_user
  * for interactive questions in the chat. Artifact operations go through the exhibit HTTP API, so agent output enters the
  * library through the same single write path as every other ingest (scan,
  * footprint, explicit allowlist approval) and every other state edit (the
@@ -36,6 +37,7 @@
  * pipeline (key entry → spawn → tool calls → ingest → SSE) can run
  * without real provider credentials.
  */
+import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -147,8 +149,17 @@ async function api(method: string, path: string, body?: unknown, signal?: AbortS
 	}
 	const text = await resp.text();
 	if (resp.status === 409 || resp.status === 428) {
+		let data: any;
+		try { data = JSON.parse(text); } catch { /* A proxy may return HTML. */ }
 		const resource = path.endsWith("/widget") ? "widget" : "artifact";
-		throw new Error(`The ${resource} changed or its read revision is missing. Nothing was saved. Read it again with get_${resource} and retry.`);
+		// The status and the API's machine-readable code ride along so a caller
+		// that knows its own request — an action call, a raw state write the
+		// artifact refuses — can say what actually happened instead of pointing
+		// at a source read that is not the missing precondition.
+		throw Object.assign(
+			new Error(`The ${resource} changed or its read revision is missing. Nothing was saved. Read it again with get_${resource} and retry.`),
+			{ status: resp.status, data },
+		);
 	}
 	if (resp.status === 413) {
 		let refusal: any;
@@ -580,6 +591,196 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
+	/**
+	 * The actions this artifact declares for changing its saved data (mct-ioe4).
+	 *
+	 * Discovery is a manifest read: the API executes nothing, so asking is
+	 * cheap and safe even on an artifact whose code is broken. An artifact
+	 * declares no actions either because it is legacy or because its data is
+	 * simply not changeable from outside its UI; both mean "use the tool
+	 * itself", and the text says so rather than leaving the model to guess.
+	 */
+	pi.registerTool({
+		name: "list_actions",
+		label: "List artifact actions",
+		description:
+			"List the actions this artifact declares for changing its saved data, each with a description and " +
+			"the JSON Schema its arguments must match. Call this before changing the artifact's data.",
+		parameters: Type.Object({}),
+		async execute() {
+			const target = requireBoundArtifact();
+			const r = await api("GET", "/api/artifacts/" + encodeURIComponent(target) + "/actions");
+			const actions: any[] = Array.isArray(r?.actions) ? r.actions : [];
+			let text: string;
+			if (actions.length === 0) {
+				text =
+					"This artifact declares no actions, so there is no way for an agent to change its saved data. " +
+					"Its own UI may still save data. If the user asks for a change the artifact cannot do, say so; " +
+					"with their agreement, add an action to its manifest and a handler to its script, then call it.";
+			} else {
+				text =
+					"Actions this artifact declares (call one with call_action):\n\n" +
+					actions
+						.map(
+							(a: any) =>
+								`--- action: ${a.name} ---\nversion: ${a.version}\nretry: ${a.retry}\n` +
+								`description: ${String(a.description ?? "")}\ninput: ${JSON.stringify(a.input ?? {})}`,
+						)
+						.join("\n\n");
+			}
+			return ok(text, {
+				exhibit: "actions_listed",
+				artifactId: target,
+				actions: actions.map((a: any) => a.name),
+			});
+		},
+	});
+
+	/**
+	 * Turn an action call's refusal into the message the model should act on.
+	 * The API's codes distinguish the recoveries — retry the same command,
+	 * re-read the source, correct the arguments, or tell the person — and one
+	 * generic "it failed" would lose that.
+	 */
+	function actionCallError(name: string, operationID: string, error: any): Error {
+		const code = error?.data?.code;
+		const message = error?.data?.error;
+		if (error?.status === 409) {
+			switch (code) {
+				case "state_conflict":
+					return new Error(
+						`The artifact's saved data changed while ${name} was running, so nothing was saved. ` +
+							`Call ${name} again.`,
+					);
+				case "source_conflict":
+					return new Error(
+						`The artifact's code changed while ${name} was running, so nothing was saved. ` +
+							"Read it with get_artifact, then call the action again.",
+					);
+				case "operation_reused":
+					return new Error(
+						"That operation id was already used for a different change, so nothing was saved. " +
+							`Call ${name} again without operation_id.`,
+					);
+				case "action_version_changed":
+					return new Error(
+						"The version you pinned is not the one this artifact declares now, so nothing was saved. " +
+							`Call list_actions, then call ${name} again with the version it reports.`,
+					);
+				case "artifact_not_portable":
+					return new Error(
+						"This artifact does not accept actions, so its saved data cannot be changed by an agent. " +
+							"Tell the person; nothing was saved.",
+					);
+			}
+		}
+		if (error?.status === 422) {
+			return new Error(
+				`${name} was not applied: ${message || "the artifact refused the change"}. Nothing was saved. ` +
+					"Correct the arguments and call it again, or tell the person.",
+			);
+		}
+		if (error?.status === 404) {
+			return new Error(
+				"This artifact is not available to this session's credential, so nothing was saved. " +
+					"Call list_actions to confirm the target.",
+			);
+		}
+		// No answer at all, or an answer that is not a decision: the command may
+		// or may not have landed. The id is what makes the next attempt safe, so it
+		// travels in the error — the next thing the model writes is a new call, and
+		// re-sending with this id turns an applied command into a replay.
+		if (typeof error?.status !== "number" || error.status >= 500) {
+			return new Error(
+				`${name} may or may not have been saved: ${error?.message || "no answer from Exhibit"}. ` +
+					`Re-send it with operation_id ${operationID}: if it landed, that answers with the original ` +
+					"result instead of running again.",
+			);
+		}
+		return error instanceof Error ? error : new Error(String(error));
+	}
+
+	pi.registerTool({
+		name: "call_action",
+		label: "Call artifact action",
+		description:
+			"Run one of this artifact's actions: the same handler its own controls run, with the arguments " +
+			"validated against its schema, committed only if the artifact accepts the change. Use the name and " +
+			"input schema from list_actions. A command that was already applied is reported as replayed rather " +
+			"than applied twice; re-send an uncertain call with the same operation_id to make it a no-op.",
+		parameters: Type.Object({
+			name: Type.String({ description: "An action name from list_actions" }),
+			args: Type.Optional(
+				Type.Object({}, {
+					additionalProperties: true,
+					description: "The action's arguments, matching its input schema; omit when it takes none",
+				}),
+			),
+			date: Type.Optional(Type.String({ description: "The day the change applies to (YYYY-MM-DD); omit for the action's default" })),
+			operation_id: Type.Optional(Type.String({ description: "The command's stable id; reuse it to re-send a call whose outcome is unknown" })),
+			version: Type.Optional(
+				Type.Number({ description: "The action's version from list_actions, to pin the declaration this call was written against" }),
+			),
+		}),
+		async execute(_id, params) {
+			const target = requireBoundArtifact();
+			// The id is minted here, before the request, so an answer that never
+			// arrives still has a name: actionCallError reports it, and re-sending
+			// with it replays an applied command instead of applying it twice.
+			const operationID = params.operation_id || "op-" + randomUUID();
+			const body: Record<string, unknown> = {
+				name: params.name,
+				operation_id: operationID,
+			};
+			if (params.args !== undefined) body.args = params.args;
+			if (params.date) body.date = params.date;
+			if (params.version !== undefined) body.version = params.version;
+			let r: any;
+			try {
+				r = await api("POST", "/api/artifacts/" + encodeURIComponent(target) + "/actions", body);
+			} catch (error) {
+				throw actionCallError(params.name, operationID, error);
+			}
+			let text = `Ran ${params.name}. Saved at revision ${r?.revision}.`;
+			if (r?.replayed) {
+				text = `Ran ${params.name}: this command had already been applied, so nothing was applied again (revision ${r.revision}).`;
+			} else if (r?.retired) {
+				text = `Ran ${params.name}: this command had already been applied; its original result is no longer retained (revision ${r.revision}).`;
+			}
+			const result = r?.result;
+			if (result !== undefined && result !== null) {
+				text += "\nresult: " + JSON.stringify(result).slice(0, 4000);
+			}
+			text += `\noperation_id: ${r?.operation_id}`;
+			if (r?.replayed || r?.retired) text += " (a re-send with this id is a no-op)";
+			return ok(text, {
+				exhibit: "state_changed",
+				artifactId: target,
+				action: "action",
+				key: params.name,
+				operationId: r?.operation_id,
+				revision: r?.revision,
+			});
+		},
+	});
+
+	/**
+	 * A raw state write is refused on an artifact that declares actions (the
+	 * store raises ErrPortableCommitRequired inside the write's transaction).
+	 * The generic 428 text points at the revisioned route, which is not an
+	 * agent tool; here the right next step is the artifact's own action.
+	 */
+	function rawWriteRefusal(error: any): never {
+		if (error?.status === 428 && error?.data?.code === "state_commit_required") {
+			throw new Error(
+				"This artifact saves its data through actions, so writing a state key directly is refused. " +
+					"Use list_actions and call_action instead; if no action fits, tell the person and add one to " +
+					"the artifact's source with their agreement.",
+			);
+		}
+		throw error;
+	}
+
 	pi.registerTool({
 		name: "set_state",
 		label: "Set state key",
@@ -596,10 +797,14 @@ export default function (pi: ExtensionAPI) {
 		}),
 		async execute(_id, params) {
 			const target = requireBoundArtifact();
-			await api("PUT", "/api/artifacts/" + encodeURIComponent(target) + "/state", {
-				key: params.key,
-				value: params.value,
-			});
+			try {
+				await api("PUT", "/api/artifacts/" + encodeURIComponent(target) + "/state", {
+					key: params.key,
+					value: params.value,
+				});
+			} catch (error) {
+				rawWriteRefusal(error);
+			}
 			return ok(`Set state key ${JSON.stringify(params.key)}.`, {
 				exhibit: "state_changed",
 				artifactId: target,
@@ -626,14 +831,18 @@ export default function (pi: ExtensionAPI) {
 			// Presence, not truthiness: "" is a legitimate Web Storage key, and
 			// a falsy test would route a request to delete it into erase-all.
 			if (params.key !== undefined) {
-				await api(
-					"DELETE",
-					// The key is a query value, never a path segment — as a
-					// segment, a key of ".." resolves away and hits the artifact
-					// delete route (av-hh1o).
-					"/api/artifacts/" + encodeURIComponent(target) +
-						"/state?key=" + encodeURIComponent(params.key),
-				);
+				try {
+					await api(
+						"DELETE",
+						// The key is a query value, never a path segment — as a
+						// segment, a key of ".." resolves away and hits the artifact
+						// delete route (av-hh1o).
+						"/api/artifacts/" + encodeURIComponent(target) +
+							"/state?key=" + encodeURIComponent(params.key),
+					);
+				} catch (error) {
+					rawWriteRefusal(error);
+				}
 				return ok(`Deleted state key ${JSON.stringify(params.key)}.`, {
 					exhibit: "state_changed",
 					artifactId: target,
@@ -641,7 +850,11 @@ export default function (pi: ExtensionAPI) {
 					key: params.key,
 				});
 			}
-			await api("DELETE", "/api/artifacts/" + encodeURIComponent(target) + "/state");
+			try {
+				await api("DELETE", "/api/artifacts/" + encodeURIComponent(target) + "/state");
+			} catch (error) {
+				rawWriteRefusal(error);
+			}
 			return ok("Erased all state on this session's artifact.", {
 				exhibit: "state_changed",
 				artifactId: target,

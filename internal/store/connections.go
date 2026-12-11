@@ -147,6 +147,11 @@ const connectionDataPolicySelect = `SELECT g.artifact_id,g.viewer_id,g.connectio
 // their policies, and recipients cannot clear shared state for everybody or
 // release the owner's shared policies. No standalone policy-delete operation
 // is exposed: removing restrictions while retaining old data is unsafe.
+//
+// It is not a viewer mutation of saved state but a consent action ("forget what
+// this connection produced"), so a portable artifact allows it and the deletion
+// advances the revision, which refuses every outstanding commit rather than
+// letting one land on cleared data.
 func (s *SQLiteStore) ClearConnectionData(ctx context.Context, viewerID int64, artifactID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

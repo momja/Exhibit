@@ -16,10 +16,9 @@ func TestRelayConsentUpgradeKeepsOnlyFullGrantsAndDropsAllowWrites(t *testing.T)
 	path := newMigratedTo(t, 49)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	legacy := &SQLiteStore{db: db}
 	ctx := t.Context()
 	for _, id := range []string{"full", "reads-only", "none"} {
-		require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: id, OwnerID: 1, Title: id, SourceBlobID: "body-" + id, Tier: Tier1}))
+		seedLegacyArtifact(t, db, id, 1, id, "body-"+id)
 	}
 	_, err = db.ExecContext(ctx, `INSERT INTO artifact_relay_grants(artifact_id,viewer_id,reads,writes) VALUES ('full',1,1,1),('reads-only',1,1,0),('none',1,0,0)`)
 	require.NoError(t, err)

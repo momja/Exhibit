@@ -3,6 +3,7 @@ module github.com/momja/Exhibit
 go 1.25.7
 
 require (
+	github.com/aperturerobotics/go-quickjs-wasi-reactor v0.15.1
 	github.com/chromedp/cdproto v0.157.8
 	github.com/chromedp/chromedp v0.21.0
 	github.com/clerk/clerk-sdk-go/v2 v2.7.0
@@ -14,6 +15,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/pressly/goose/v3 v3.27.1
 	github.com/stretchr/testify v1.11.1
+	github.com/tetratelabs/wazero v1.12.0
 	github.com/yuin/goldmark/v2 v2.1.9
 	golang.org/x/crypto v0.55.0
 	golang.org/x/net v0.58.0

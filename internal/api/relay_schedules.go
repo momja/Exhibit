@@ -26,6 +26,17 @@ func (ro *Router) createRelaySchedule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "experimental schedules are disabled")
 		return
 	}
+	// A schedule writes its response unconditionally, so a portable artifact has
+	// no room for it: that write would overwrite whatever action committed last.
+	// Refusing here rather than at the first tick tells the person now, while
+	// they are looking at the form, instead of leaving a schedule that silently
+	// never saves.
+	if store.PortableActionsEnabled(a.PortableProtocol) {
+		writeError(w, http.StatusConflict,
+			"this artifact saves state through portable actions, so a scheduled refresh cannot write its response; "+
+				"have the artifact render that data itself instead")
+		return
+	}
 	var input struct {
 		URL           string `json:"url"`
 		StateKey      string `json:"state_key"`
@@ -241,6 +252,13 @@ func (ro *Router) refreshSchedule(ctx context.Context, job store.RelaySchedule) 
 		return response.Status, "Data access changed during the refresh. The response was not saved."
 	}
 	if err = ro.cfg.Store.SetStateAsViewer(ctx, store.ViewerID(job.ViewerID), a.ID, job.StateKey, string(response.Body), a.VersionSeq); err != nil {
+		if errors.Is(err, store.ErrPortableCommitRequired) {
+			// The artifact was edited to declare the portable protocol after this
+			// schedule was created. Its write is refused inside the store's
+			// transaction, so the committed state is untouched — say that, rather
+			// than the generic failure that reads like a network problem.
+			return response.Status, "This artifact now saves state through portable actions, so the scheduled response was not saved."
+		}
 		return response.Status, "Could not save the response. The previous data was kept."
 	}
 	return response.Status, ""

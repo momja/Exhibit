@@ -171,8 +171,7 @@ func TestShareModalBrowser(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)
 			id := createTestArtifact(t, ro, "Sharing sample")
-			app := httptest.NewServer(ro)
-			defer app.Close()
+			app := newBrowserServer(t, ro)
 			ro.cfg.AppOrigin = app.URL
 			b := newModalBrowser(t, width)
 			b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))

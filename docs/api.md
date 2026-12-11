@@ -518,6 +518,59 @@ by that code may still exist; they are indistinguishable from an intentional
 each stored value through a control inferred from its shape and never offers
 raw-text editing of a value.
 
+## Portable state and actions
+
+```
+GET  /api/artifacts/:id/portable-state         {revision, source_revision, protocol, state}
+POST /api/artifacts/:id/portable-state/commit  {expected_revision, expected_source_revision,
+                                               operation_id, action_hash, set, delete, result}
+GET  /api/artifacts/:id/actions                {protocol, source_revision, state_key, actions[]}
+POST /api/artifacts/:id/actions               {name, args, operation_id?, date?, today?, version?}
+```
+
+A portable (v2) artifact declares, in its own manifest, the changes its saved
+data accepts (`designs/portable-format.md`). The commit route is how a browser
+frame or the headless worker saves one: it names the revision it read, and the
+store applies every key, the operation receipt and the new revision in one
+transaction or refuses. The legacy routes above keep their unconditional
+semantics; on a portable artifact they are refused with `428
+state_commit_required`, because a client replaying what it last saw would
+silently undo a committed action.
+
+`GET …/actions` is discovery and runs nothing: it returns the exposed action
+declarations (name, description, version, retry policy, input/result schemas)
+from the manifest. A legacy artifact answers with an empty list and protocol
+`0`. `POST …/actions` runs one declaration's handler in the browser-independent
+worker, applies it to the caller's state document at the revision it read, and
+commits the complete next document under the manifest's state key. It answers
+only after that commit, with the committed revision, the action's own result,
+and an `operation_id` to reuse if the answer is lost.
+
+Re-sending a command is answered from the record its first attempt left and
+runs no handler at all. That record is keyed by what the caller asked for — the
+name, the arguments in canonical form, a `date` or `today` the caller named, and
+a `version` if it pinned one — and never by the state the run produced. So a
+retry still returns the original result and the revision that commit produced
+after another command, a source edit or a deletion has moved the artifact on,
+and a duplicate that raced the first attempt is answered the same way. Reusing
+an id for a different command is `409 operation_reused` even when the two would
+have left identical state: an id means one command. `version` pins the
+declaration this call was written against; a command that names a version the
+artifact no longer declares is `409 action_version_changed`, and omitting it
+accepts whatever the artifact declares now.
+
+Refusals are `422` with the artifact's own message (bad arguments, an
+unexposed action, an undeclared name), `409 state_conflict` when another writer
+moved the state first, `409 source_conflict` when the artifact's code was
+replaced, `409 operation_reused` for an id that belongs to a different command,
+`409 action_version_changed` for a pinned version that moved on, and `409
+artifact_not_portable` for an artifact that never opted in.
+
+Both routes authorize like the state routes — a person on anything they can
+read, an agent only on its owner's artifacts — and the agent allowlist includes
+`actions` but deliberately not the raw `portable-state` commit, so an agent
+grant cannot name keys and values directly.
+
 ## Gallery widget
 
 ```

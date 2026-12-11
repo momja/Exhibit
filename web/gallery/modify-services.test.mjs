@@ -25,6 +25,7 @@ const CONVERSATION_CSS = path.join(here, "modify-conversation.css");
 // conversation's foot would be in the document if the stylesheet let them show.
 async function servicesPage({ noAgent = true } = {}) {
   const posts = [];
+  const streams = [];
   const page = loadPageScript([], {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: () => 1,
@@ -41,8 +42,22 @@ async function servicesPage({ noAgent = true } = {}) {
         : { version_seq: 1, id: "art-1" };
       return { ok: true, status: 200, json: async () => body };
     },
-    // A send opens the run's stream; this page is not what is being tested here.
-    apiEventSource: () => ({ close() {}, onopen: null, onmessage: null, onerror: null })
+    // A send opens the run's stream. Tests that need a save before the settle
+    // deliver it to the latest one.
+    apiEventSource: () => {
+      const named = {};
+      const source = {
+        closed: false,
+        close() { source.closed = true; },
+        addEventListener(type, fn) { named[type] = fn; },
+        deliver(event) {
+          const record = { data: JSON.stringify(event), lastEventId: "", type: "message" };
+          source.onmessage?.(record);
+        }
+      };
+      streams.push(source);
+      return source;
+    }
   });
   const root = page.byId("modify-mode");
   // What gallery.go writes for an owner's conversation link on an instance with
@@ -70,7 +85,7 @@ async function servicesPage({ noAgent = true } = {}) {
     page.byId("modify-request").value = text;
     return services.composer.sendDraft();
   };
-  return { ...page, root, services, send, posts, shellCalls, noAgentRefusal, shell };
+  return { ...page, root, services, send, posts, shellCalls, noAgentRefusal, shell, streams };
 }
 
 test("a conversation with no agent behind it refuses a send and posts nothing", async () => {
@@ -95,6 +110,46 @@ test("the same send on an ordinary Modify page still reaches the session", async
 
   assert.equal(result.kind, "accepted", "a page with an agent behind it sends as it always did");
   assert.equal(page.posts.some((call) => call.method === "POST"), true);
+  page.services.dispose();
+});
+
+// The defining Modify scenario of mct-ioe4: a real session stream reports a
+// committed source save while its turn is held open, and the shipped wiring
+// loads the new body into the frame before anything settles.
+test("a held-open turn's source save reaches the preview through the real session", async () => {
+  const page = await servicesPage({ noAgent: false });
+  // The shell writes this on entering Modify; it is what makes a save reload
+  // the frame automatically instead of waiting for a tap.
+  page.root.dataset.intent = "modify";
+  const requests = [];
+  page.document.addEventListener("exhibit:modify-preview-request", event => {
+    requests.push({ kind: event.detail.kind, artifactId: event.detail.artifactId });
+    event.detail.response = Promise.resolve("requested");
+  });
+
+  const sent = await page.send("Show the chart in miles");
+  assert.equal(sent.kind, "accepted");
+  const stream = page.streams.at(-1);
+  assert.ok(stream, "the send opened the run's stream");
+  stream.deliver({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Show the chart in miles" }], timestamp: 1 }
+  });
+  stream.deliver({ type: "agent_start" });
+
+  // The agent's edit tool result is what the session reports as a save. The
+  // turn stays open: no agent_settled follows.
+  page.byId("modify-request").value = "Half-typed next change";
+  stream.deliver({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated" });
+  await Promise.resolve();
+
+  assert.deepEqual(requests, [{ kind: "source", artifactId: "art-1" }],
+    "the committed body is loaded before the turn settles");
+  assert.equal(page.byId("modify-request").value, "Half-typed next change",
+    "the reload leaves the chat's draft alone");
+  // One prompt is in flight and nothing settled it: the preview moved on its
+  // own, not because a finished turn asked it to.
+  assert.equal(page.posts.filter(call => call.path.includes("/prompt")).length, 1);
   page.services.dispose();
 });
 

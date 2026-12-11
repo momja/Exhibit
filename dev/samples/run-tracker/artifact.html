@@ -172,6 +172,22 @@
   .list-empty{margin:0;padding:6px 0 2px;font-size:13.5px;color:var(--muted)}
 
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+  /* ---------- portable standalone strip ----------
+     Only a materialized standalone file shows this (the manifest's
+     standalone.dataImport). A hosted render has the app's own state import and
+     export, so two controls for one job would be one too many. */
+  #exhibit-portable-local{
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    max-width:1040px;margin:0 auto;padding:14px 20px 0;
+    font-size:12.5px;color:var(--muted);
+  }
+  #exhibit-portable-local button{
+    font:inherit;color:var(--accent-ink);background:var(--surface);
+    border:1px solid var(--line);border-radius:8px;padding:5px 10px;cursor:pointer;
+  }
+  #exhibit-portable-local button:hover{border-color:var(--accent)}
+  #exhibit-portable-local button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 </style>
 </head>
 <body>
@@ -182,15 +198,23 @@
   </header>
 
   <div class="grid">
-    <!-- ------------------------------ log a run ------------------------------ -->
+    <!-- ------------------------------ log a run ------------------------------
+         The form sits outside every region: it is where a draft, a focus ring
+         and a half-typed note live, and a swap must never touch them. htmx owns
+         the submit; /portable/action/log_run is answered inside this document by
+         the portable runtime, not by a server (docs/designs/portable-format.md
+         §4.3). -->
     <section class="side">
       <div class="card card-pad">
         <h2 id="formH">Log a run</h2>
-        <form id="runForm" novalidate>
+        <form id="runForm" novalidate
+              hx-post="/portable/action/log_run"
+              hx-target="#history"
+              hx-swap="innerHTML">
           <div class="row2">
             <div class="field">
-              <label for="km">Distance (km)</label>
-              <input id="km" name="km" type="number" inputmode="decimal" step="0.01" min="0.01" max="500"
+              <label for="distance">Distance (km)</label>
+              <input id="distance" name="distance" type="number" inputmode="decimal" step="0.01" min="0.01" max="500"
                      placeholder="5.0" autocomplete="off" required>
             </div>
             <div class="field">
@@ -202,6 +226,7 @@
             <label for="note">Note <span style="color:var(--muted);font-weight:400">(optional)</span></label>
             <input id="note" name="note" type="text" maxlength="80" placeholder="Easy pace along the river" autocomplete="off">
           </div>
+          <input type="hidden" name="unit" value="km">
           <button class="btn" type="submit">Add run</button>
           <p class="err" id="formErr" role="status" aria-live="polite"></p>
         </form>
@@ -210,96 +235,199 @@
 
     <div class="main">
       <!-- ------------------------------ chart ------------------------------ -->
-      <section class="card card-pad" aria-labelledby="chartH">
-        <div class="chart-head">
-          <div>
-            <div class="eyebrow" id="chartH">Cumulative distance</div>
-            <div class="hero">
-              <span class="hero-val" id="heroVal">0.0</span>
-              <span class="hero-unit">km</span>
-            </div>
-          </div>
-          <div class="range" id="chartRange"></div>
-        </div>
-        <div class="plot" id="plot">
-          <p class="empty" id="chartEmpty">No runs logged yet — add your first one and the line starts here.</p>
-          <div class="tip" id="tip" aria-hidden="true"></div>
-        </div>
+      <section class="card card-pad" aria-label="Cumulative distance">
+        <div class="chart-head" id="summary"></div>
+        <div class="plot" id="plot"></div>
       </section>
 
       <!-- ------------------------------ stats ------------------------------ -->
-      <section class="stats" aria-label="Summary">
-        <div class="card stat"><div class="k">Runs</div><div class="v" id="sRuns">0</div></div>
-        <div class="card stat"><div class="k">Longest run</div><div class="v"><span id="sLongest">0.0</span><small>km</small></div></div>
-        <div class="card stat"><div class="k">Avg per week</div><div class="v"><span id="sAvg">0.0</span><small>km</small></div></div>
-        <div class="card stat"><div class="k">Last 30 days</div><div class="v"><span id="s30">0.0</span><small>km</small></div></div>
-      </section>
+      <section class="stats" id="stats" aria-label="Summary"></section>
 
       <!-- ------------------------------ run list ------------------------------ -->
-      <section class="card card-pad" aria-labelledby="listH">
-        <div class="list-head">
-          <h2 id="listH">Runs</h2>
-          <span class="list-count" id="listCount"></span>
-        </div>
-        <p class="list-empty" id="listEmpty">Nothing logged yet.</p>
-        <ul class="runs" id="runList"></ul>
+      <section class="card card-pad" aria-label="Runs">
+        <div id="history"></div>
       </section>
     </div>
   </div>
 </main>
 
+<script type="application/json" id="exhibit-portable-manifest">
+{
+  "format": 1,
+  "name": "Run Log",
+  "state": {
+    "key": "exhibit.run-tracker.v1",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "runs": {
+          "type": "array",
+          "items": { "type": "object", "additionalProperties": true }
+        }
+      },
+      "required": ["runs"]
+    }
+  },
+  "actions": {
+    "log_run": {
+      "title": "Log a run",
+      "description": "Record one run. Distance may be given in kilometres or miles; the tracker stores kilometres.",
+      "version": 1,
+      "exposed": true,
+      "retry": "replay",
+      "input": {
+        "type": "object",
+        "properties": {
+          "distance": {
+            "type": "number",
+            "description": "How far the run was, in the unit below. Must be greater than zero and no more than 500 km."
+          },
+          "unit": {
+            "type": "string",
+            "enum": ["km", "mi"],
+            "default": "km",
+            "description": "Unit of distance. Miles are converted to kilometres."
+          },
+          "date": {
+            "type": "string",
+            "default": "",
+            "description": "Day of the run as YYYY-MM-DD. Empty means today."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 80,
+            "default": "",
+            "description": "Optional free-text note."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "date": { "type": "string" },
+              "km": { "type": "number" },
+              "note": { "type": "string" }
+            },
+            "required": ["id", "date", "km", "note"]
+          },
+          "totalKm": { "type": "number" }
+        },
+        "required": ["run", "totalKm"]
+      }
+    },
+    "remove_run": {
+      "title": "Remove a run",
+      "description": "Delete one logged run by its id.",
+      "version": 1,
+      "exposed": true,
+      "retry": "replay",
+      "input": {
+        "type": "object",
+        "properties": {
+          "runId": { "type": "string", "description": "The run's id, as it appears in the state document." }
+        },
+        "required": ["runId"],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "removed": { "type": "boolean" },
+          "runId": { "type": "string" },
+          "totalKm": { "type": "number" }
+        },
+        "required": ["removed", "runId", "totalKm"]
+      }
+    },
+    "import_state": {
+      "title": "Import saved runs",
+      "description": "Replace every run with the contents of an exported data file. Not available to agents.",
+      "version": 1,
+      "exposed": false,
+      "retry": "none",
+      "input": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "array",
+            "items": { "type": "object", "additionalProperties": true }
+          }
+        },
+        "required": ["runs"],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": { "count": { "type": "integer" } },
+        "required": ["count"]
+      }
+    }
+  },
+  "regions": {
+    "summary": { "target": "#summary" },
+    "chart": { "target": "#plot" },
+    "stats": { "target": "#stats" },
+    "history": { "target": "#history" },
+    "status": { "target": "#formErr", "role": "status" }
+  },
+  "status": "status",
+  "standalone": {
+    "dataImport": true,
+    "label": "Run Log — saved on this device",
+    "importAction": "import_state"
+  }
+}
+</script>
+
 <script>
+/*
+ * The tracker's handlers and renderers (format spec §3, §4).
+ *
+ * Handlers are pure: no DOM, no storage, no clock, no random ids. Everything a
+ * handler needs arrives as arguments or in ctx, which is what lets the same
+ * function run here, in a headless worker, and again while rebasing a pending
+ * command after a conflict. Renderers produce the HTML; the runtime swaps it.
+ */
 (function () {
   'use strict';
 
-  /* ============================================================================
-   * Persistence
-   * The whole app lives under one localStorage key. Exhibit mirrors this key to
-   * the server, and the widget reads the exact same key/shape — so the shape
-   * below is a contract, not an implementation detail:
-   *   { "runs": [ { id, date:"YYYY-MM-DD", km:Number, note:String }, ... ] }
-   * ========================================================================== */
-  var KEY = 'exhibit.run-tracker.v1';
+  var P = window.ExhibitPortable;
+  var MI_TO_KM = 1.609344;
   var DAY = 86400000;
+  var ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-  var runs = load();          // always kept sorted newest-first
-  var chart = null;           // geometry + data of the current chart render
-  var hoverIndex = -1;
+  /* ==========================================================================
+   * Rows and derived data
+   * ======================================================================== */
 
-  function load() {
-    try {
-      var raw = localStorage.getItem(KEY);
-      if (!raw) return [];
-      var data = JSON.parse(raw);
-      var list = (data && Array.isArray(data.runs)) ? data.runs : [];
-      return list.map(normalize).filter(Boolean).sort(newestFirst);
-    } catch (err) {
-      // Malformed or unreadable storage must never take the app down.
-      console.warn('Run Log: could not read saved runs.', err);
-      return [];
-    }
-  }
-
-  function save() {
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ runs: runs }));
-    } catch (err) {
-      console.warn('Run Log: could not save runs.', err);
-    }
-  }
-
-  // Accept only rows we can actually draw; drop anything else silently.
-  function normalize(r) {
-    if (!r || typeof r !== 'object') return null;
-    var date = (typeof r.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) ? r.date : null;
-    var km = Number(r.km);
+  // Accept only rows we can actually draw, and give an id-less row a stable one
+  // (imported data sometimes has none). Nothing here reads a clock or a random
+  // source, so the same rows always normalise the same way.
+  function normalize(row, fallbackId) {
+    if (!row || typeof row !== 'object') return null;
+    var date = (typeof row.date === 'string' && ISO_DATE.test(row.date)) ? row.date : null;
+    var km = Number(row.km);
     if (!date || !isFinite(km) || km <= 0) return null;
     return {
-      id: r.id ? String(r.id) : uid(),
+      id: row.id ? String(row.id) : fallbackId,
       date: date,
       km: km,
-      note: typeof r.note === 'string' ? r.note : ''
+      note: typeof row.note === 'string' ? row.note : ''
     };
+  }
+
+  function runsOf(state) {
+    var list = (state && Array.isArray(state.runs)) ? state.runs : [];
+    return list
+      .map(function (row, index) { return normalize(row, 'run-' + index); })
+      .filter(Boolean)
+      .sort(newestFirst);
   }
 
   function newestFirst(a, b) {
@@ -307,239 +435,216 @@
     return a.id < b.id ? 1 : -1;
   }
 
-  function uid() {
-    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
-    return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  function totalKm(runs) {
+    return runs.reduce(function (sum, run) { return sum + run.km; }, 0);
   }
 
-  /* ============================================================================
-   * Dates — "YYYY-MM-DD" is parsed as a *local* date. `new Date("2026-07-31")`
-   * would be parsed as UTC and can land on the previous day west of Greenwich.
-   * ========================================================================== */
+  // "YYYY-MM-DD" is a LOCAL date. new Date("2026-07-31") would be parsed as UTC
+  // and can land on the previous day west of Greenwich.
   function parseDate(iso) {
-    var p = iso.split('-');
-    return new Date(+p[0], +p[1] - 1, +p[2]);
+    var parts = iso.split('-');
+    return new Date(+parts[0], +parts[1] - 1, +parts[2]);
   }
-  function toISO(d) {
-    var m = String(d.getMonth() + 1).padStart(2, '0');
-    var day = String(d.getDate()).padStart(2, '0');
-    return d.getFullYear() + '-' + m + '-' + day;
-  }
-  function startOfToday() {
-    var n = new Date();
-    return new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+
+  function dayNumber(iso) {
+    return parseDate(iso).getTime();
   }
 
   var fmtShort = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
   var fmtLong = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 
   function km1(n) {
-    return n.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  }
-  function tickLabel(n) {
-    return n.toLocaleString(undefined, { maximumFractionDigits: 1 });
+    return Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   }
 
-  /* ============================================================================
-   * Derived data
-   * ========================================================================== */
+  function tickLabel(n) {
+    return Number(n).toLocaleString(undefined, { maximumFractionDigits: 1 });
+  }
 
   // One point per day that has runs, carrying the running total.
-  function cumulativeSeries() {
+  function cumulativeSeries(runs) {
     var byDay = new Map();
-    runs.forEach(function (r) {
-      var e = byDay.get(r.date) || { date: r.date, km: 0, runs: [] };
-      e.km += r.km;
-      e.runs.push(r);
-      byDay.set(r.date, e);
+    runs.forEach(function (run) {
+      var entry = byDay.get(run.date) || { date: run.date, km: 0, runs: [] };
+      entry.km += run.km;
+      entry.runs.push(run);
+      byDay.set(run.date, entry);
     });
     var days = Array.from(byDay.values()).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
-    var cum = 0;
-    return days.map(function (d) {
-      cum += d.km;
-      return { date: d.date, t: parseDate(d.date).getTime(), km: d.km, cum: cum, runs: d.runs };
+    var cumulative = 0;
+    return days.map(function (day) {
+      cumulative += day.km;
+      return { date: day.date, t: dayNumber(day.date), km: day.km, cum: cumulative, runs: day.runs };
     });
   }
 
-  function stats() {
+  function stats(runs, today) {
     var total = 0, longest = 0, last30 = 0;
-    var cutoff = startOfToday() - 29 * DAY;   // 30-day window, today inclusive
+    var startOfToday = dayNumber(today);
+    var cutoff = startOfToday - 29 * DAY;   // 30-day window, today inclusive
     var earliest = Infinity;
 
-    runs.forEach(function (r) {
-      var t = parseDate(r.date).getTime();
-      total += r.km;
-      if (r.km > longest) longest = r.km;
-      if (t >= cutoff) last30 += r.km;
+    runs.forEach(function (run) {
+      var t = dayNumber(run.date);
+      total += run.km;
+      if (run.km > longest) longest = run.km;
+      if (t >= cutoff) last30 += run.km;
       if (t < earliest) earliest = t;
     });
 
     // Weeks covered, from the first run through today (never less than one).
     var weeks = 1;
     if (runs.length) {
-      var spanDays = Math.floor((startOfToday() - earliest) / DAY) + 1;
+      var spanDays = Math.floor((startOfToday - earliest) / DAY) + 1;
       weeks = Math.max(1, Math.ceil(spanDays / 7));
     }
 
     return { total: total, count: runs.length, longest: longest, last30: last30, perWeek: total / weeks };
   }
 
-  /* ============================================================================
-   * Rendering
-   * ========================================================================== */
-  var $ = function (id) { return document.getElementById(id); };
-  var plot = $('plot'), tip = $('tip'), chartEmpty = $('chartEmpty');
+  /* ==========================================================================
+   * Actions (spec §3)
+   * ======================================================================== */
 
-  function renderAll() {
-    renderStats();
-    renderList();
-    renderChart();
-  }
+  var actions = {
+    // The saved run's id is the operation id, so a replay (after a conflict, or
+    // a retried agent command) finds the run it already wrote and changes
+    // nothing.
+    log_run: function (state, args, ctx) {
+      var distance = Number(args.distance);
+      var km = args.unit === 'mi' ? distance * MI_TO_KM : distance;
+      km = Math.round(km * 100) / 100;
 
-  function renderStats() {
-    var s = stats();
-    $('heroVal').textContent = km1(s.total);
-    $('sRuns').textContent = String(s.count);
-    $('sLongest').textContent = km1(s.longest);
-    $('sAvg').textContent = km1(s.perWeek);
-    $('s30').textContent = km1(s.last30);
+      if (!isFinite(km) || km <= 0) throw P.error('Enter a distance greater than zero.', { field: 'distance' });
+      if (km > 500) throw P.error('That is further than 500 km — check the number.', { field: 'distance' });
 
-    var range = $('chartRange');
-    if (!runs.length) {
-      range.textContent = '';
-    } else {
-      var first = parseDate(runs[runs.length - 1].date);
-      var last = parseDate(runs[0].date);
-      range.textContent = first.getTime() === last.getTime()
-        ? fmtShort.format(first)
-        : fmtShort.format(first) + ' – ' + fmtShort.format(last);
+      var date = args.date || ctx.date;
+      if (!ISO_DATE.test(date)) throw P.error('Pick a date for this run.', { field: 'date' });
+
+      var run = {
+        id: ctx.operationId,
+        date: date,
+        km: km,
+        note: String(args.note || '').trim()
+      };
+      var runs = runsOf(state).filter(function (existing) { return existing.id !== run.id; });
+      runs.push(run);
+      runs.sort(newestFirst);
+      return { state: { runs: runs }, result: { run: run, totalKm: totalKm(runs) } };
+    },
+
+    // Removing a run that is not there is success, which is what makes a replay
+    // after a delete safe (and recognisable) rather than an error.
+    remove_run: function (state, args, ctx) {
+      var runId = String(args.runId);
+      var before = runsOf(state);
+      var after = before.filter(function (run) { return run.id !== runId; });
+      return {
+        state: { runs: after },
+        result: { removed: after.length !== before.length, runId: runId, totalKm: totalKm(after) }
+      };
+    },
+
+    import_state: function (state, args, ctx) {
+      var rows = Array.isArray(args.runs) ? args.runs : [];
+      var runs = rows
+        .map(function (row, index) { return normalize(row, ctx.operationId + '-' + index); })
+        .filter(Boolean)
+        .sort(newestFirst);
+      return { state: { runs: runs }, result: { count: runs.length } };
     }
+  };
+
+  /* ==========================================================================
+   * Chart
+   * ======================================================================== */
+
+  var MARGIN = { top: 14, right: 16, bottom: 28, left: 44 };
+
+  // Round the y axis up to a friendly step so the ticks read 0 / 10 / 20 / 30.
+  function niceScale(max, count) {
+    count = count || 4;
+    if (!(max > 0)) return { top: 1, ticks: [0, 1] };
+    var raw = max / count;
+    var magnitude = Math.pow(10, Math.floor(Math.log10(raw)));
+    var normalized = raw / magnitude;
+    var step = (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 5 ? 5 : 10) * magnitude;
+    var top = Math.ceil(max / step) * step;
+    var ticks = [];
+    for (var v = 0; v <= top + step / 1000; v += step) ticks.push(Math.round(v * 1000) / 1000);
+    return { top: top, ticks: ticks };
   }
 
-  // Rows are built with DOM nodes rather than innerHTML: notes are free text.
-  function renderList() {
-    var list = $('runList');
-    list.textContent = '';
-    $('listEmpty').style.display = runs.length ? 'none' : 'block';
-    $('listCount').textContent = runs.length
-      ? runs.length + (runs.length === 1 ? ' run' : ' runs')
-      : '';
+  // chartGeometry is the whole chart's arithmetic, with no DOM in it. Render and
+  // mount both call it with the same arguments and get the same answer, so the
+  // hover layer can never disagree with the line it points at.
+  function chartGeometry(runs, today, availableWidth) {
+    var points = cumulativeSeries(runs);
+    if (!points.length) return null;
 
-    runs.forEach(function (r) {
-      var li = document.createElement('li');
-
-      var date = document.createElement('div');
-      date.className = 'r-date';
-      date.textContent = fmtLong.format(parseDate(r.date));
-
-      var body = document.createElement('div');
-      body.className = 'r-body';
-      var km = document.createElement('div');
-      km.className = 'r-km';
-      km.textContent = km1(r.km);
-      var unit = document.createElement('small');
-      unit.textContent = 'km';
-      km.appendChild(unit);
-      body.appendChild(km);
-      if (r.note) {
-        var note = document.createElement('div');
-        note.className = 'r-note';
-        note.textContent = r.note;
-        body.appendChild(note);
-      }
-
-      var del = document.createElement('button');
-      del.className = 'r-del';
-      del.type = 'button';
-      del.setAttribute('aria-label', 'Remove ' + km1(r.km) + ' km run on ' + fmtLong.format(parseDate(r.date)));
-      del.innerHTML = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">'
-        + '<path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
-      del.addEventListener('click', function () { removeRun(r.id); });
-
-      li.appendChild(date);
-      li.appendChild(body);
-      li.appendChild(del);
-      list.appendChild(li);
-    });
-  }
-
-  /* ---------------------------------------------------------------------------
-   * The chart: cumulative km against date, drawn as a staircase because the
-   * total only moves on days that have a run — a straight interpolation would
-   * imply distance covered on rest days.
-   * ------------------------------------------------------------------------- */
-  var M = { top: 14, right: 16, bottom: 28, left: 44 };
-
-  function renderChart() {
-    var old = plot.querySelector('svg');
-    if (old) old.remove();
-    hideTip();
-
-    var pts = cumulativeSeries();
-    if (!pts.length) {
-      chart = null;
-      chartEmpty.style.display = 'flex';
-      return;
-    }
-    chartEmpty.style.display = 'none';
-
-    var W = Math.max(260, Math.round(plot.clientWidth || 640));
+    var W = Math.max(260, Math.round(availableWidth || 640));
     var H = 250;
-    var iw = W - M.left - M.right;
-    var ih = H - M.top - M.bottom;
+    var iw = W - MARGIN.left - MARGIN.right;
+    var ih = H - MARGIN.top - MARGIN.bottom;
 
     // x domain: first run → today (so a lapse in running reads as a flat line).
-    var d0 = pts[0].t;
-    var d1 = Math.max(pts[pts.length - 1].t, startOfToday());
+    var d0 = points[0].t;
+    var d1 = Math.max(points[points.length - 1].t, dayNumber(today));
     if (d1 - d0 <= 0) { d0 -= DAY; d1 += DAY; }
 
-    var yScale = niceScale(pts[pts.length - 1].cum);
-    var x = function (t) { return M.left + (t - d0) / (d1 - d0) * iw; };
-    var y = function (v) { return M.top + ih - (v / yScale.top) * ih; };
-    var baseY = y(0);
+    var yScale = niceScale(points[points.length - 1].cum);
+    var x = function (t) { return MARGIN.left + (t - d0) / (d1 - d0) * iw; };
+    var y = function (v) { return MARGIN.top + ih - (v / yScale.top) * ih; };
 
+    return { W: W, H: H, iw: iw, ih: ih, points: points, d0: d0, d1: d1, x: x, y: y, baseY: y(0), yScale: yScale };
+  }
+
+  function chartMarkup(geo, runs) {
+    var W = geo.W, H = geo.H, M = MARGIN;
     var svg = '';
 
     // Gridlines + y ticks (hairline, solid, recessive).
-    yScale.ticks.forEach(function (v) {
-      var yy = y(v);
+    geo.yScale.ticks.forEach(function (v) {
+      var yy = geo.y(v);
       if (v > 0) svg += '<line class="grid-line" x1="' + M.left + '" y1="' + yy + '" x2="' + (W - M.right) + '" y2="' + yy + '"/>';
-      svg += '<text class="tick tick-y" x="' + (M.left - 9) + '" y="' + (yy + 4) + '">' + tickLabel(v) + '</text>';
+      svg += '<text class="tick tick-y" x="' + (M.left - 9) + '" y="' + (yy + 4) + '">' + P.escape(tickLabel(v)) + '</text>';
     });
-    svg += '<line class="axis-line" x1="' + M.left + '" y1="' + baseY + '" x2="' + (W - M.right) + '" y2="' + baseY + '"/>';
+    svg += '<line class="axis-line" x1="' + M.left + '" y1="' + geo.baseY + '" x2="' + (W - M.right) + '" y2="' + geo.baseY + '"/>';
 
     // x ticks, evenly spaced across the domain. A short span gets fewer of them,
     // and any label that repeats its neighbour collapses into it — a 2-day
     // domain must not print "Jul 30, Jul 30, Jul 31".
-    var spanDays = Math.round((d1 - d0) / DAY);
+    var spanDays = Math.round((geo.d1 - geo.d0) / DAY);
     var nTicks = Math.min(W < 440 ? 3 : 5, Math.max(2, spanDays + 1));
-    var xTicks = [];
+    var ticks = [];
     for (var i = 0; i < nTicks; i++) {
-      var t = d0 + (d1 - d0) * (i / (nTicks - 1));
+      var t = geo.d0 + (geo.d1 - geo.d0) * (i / (nTicks - 1));
       var text = fmtShort.format(new Date(t));
       var anchor = i === 0 ? 'start' : (i === nTicks - 1 ? 'end' : 'middle');
-      var prev = xTicks[xTicks.length - 1];
+      var prev = ticks[ticks.length - 1];
       if (prev && prev.text === text) {
-        xTicks[xTicks.length - 1] = { t: t, text: text, anchor: anchor === 'end' ? 'end' : 'middle' };
+        ticks[ticks.length - 1] = { t: t, text: text, anchor: anchor === 'end' ? 'end' : 'middle' };
       } else {
-        xTicks.push({ t: t, text: text, anchor: anchor });
+        ticks.push({ t: t, text: text, anchor: anchor });
       }
     }
-    xTicks.forEach(function (tk) {
-      svg += '<text class="tick" x="' + x(tk.t) + '" y="' + (H - 8) + '" text-anchor="' + tk.anchor + '">'
-           + tk.text + '</text>';
+    ticks.forEach(function (tick) {
+      svg += '<text class="tick" x="' + geo.x(tick.t) + '" y="' + (H - 8) + '" text-anchor="' + tick.anchor + '">'
+           + P.escape(tick.text) + '</text>';
     });
 
     // Staircase: rise on a run day, hold flat until the next one.
-    var line = 'M' + x(pts[0].t) + ',' + baseY + 'L' + x(pts[0].t) + ',' + y(pts[0].cum);
-    for (var j = 1; j < pts.length; j++) {
-      line += 'L' + x(pts[j].t) + ',' + y(pts[j - 1].cum) + 'L' + x(pts[j].t) + ',' + y(pts[j].cum);
+    var points = geo.points;
+    var line = 'M' + geo.x(points[0].t) + ',' + geo.baseY + 'L' + geo.x(points[0].t) + ',' + geo.y(points[0].cum);
+    for (var j = 1; j < points.length; j++) {
+      line += 'L' + geo.x(points[j].t) + ',' + geo.y(points[j - 1].cum) + 'L' + geo.x(points[j].t) + ',' + geo.y(points[j].cum);
     }
-    var lastX = x(d1);
-    var lastY = y(pts[pts.length - 1].cum);
-    if (lastX > x(pts[pts.length - 1].t)) line += 'L' + lastX + ',' + lastY;
+    var lastX = geo.x(geo.d1);
+    var lastY = geo.y(points[points.length - 1].cum);
+    var lastPointX = geo.x(points[points.length - 1].t);
+    if (lastX > lastPointX) line += 'L' + lastX + ',' + lastY;
 
-    var area = line + 'L' + lastX + ',' + baseY + 'L' + x(pts[0].t) + ',' + baseY + 'Z';
+    var area = line + 'L' + lastX + ',' + geo.baseY + 'L' + geo.x(points[0].t) + ',' + geo.baseY + 'Z';
 
     svg += '<defs><linearGradient id="fillGrad" x1="0" y1="0" x2="0" y2="1">'
          + '<stop offset="0%" stop-color="#23559e" stop-opacity="0.14"/>'
@@ -551,189 +656,243 @@
     svg += '<circle cx="' + lastX + '" cy="' + lastY + '" r="4.5" fill="#23559e" stroke="#fff" stroke-width="2"/>';
 
     // Hover layer: crosshair + dot, driven by the transparent hit rect.
-    svg += '<line class="cross" id="crossLine" x1="0" y1="' + M.top + '" x2="0" y2="' + baseY + '"/>';
+    svg += '<line class="cross" id="crossLine" x1="0" y1="' + M.top + '" x2="0" y2="' + geo.baseY + '"/>';
     svg += '<circle class="cursor-dot" id="cursorDot" r="4.5" fill="#23559e" stroke="#fff" stroke-width="2" cx="0" cy="0"/>';
-    svg += '<rect id="hit" x="' + M.left + '" y="' + M.top + '" width="' + iw + '" height="' + ih + '" fill="transparent"/>';
+    svg += '<rect id="hit" x="' + M.left + '" y="' + M.top + '" width="' + geo.iw + '" height="' + geo.ih + '" fill="transparent"/>';
 
     // Parsed as markup rather than built with createElementNS: the HTML parser
     // puts <svg> in the right namespace on its own, which keeps the namespace
     // URI — the only URL that would otherwise appear in this file — out of it.
     // An ingest scan of this artifact should find no origins at all.
-    var label = 'Cumulative distance over time: ' + km1(pts[pts.length - 1].cum)
+    var label = 'Cumulative distance over time: ' + km1(points[points.length - 1].cum)
       + ' km across ' + runs.length + ' runs. Every run is listed below the chart.';
-    var holder = document.createElement('div');
-    holder.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H
-      + '" role="img" tabindex="0" aria-label="' + label + '">' + svg + '</svg>';
-    var el = holder.firstElementChild;
-    plot.insertBefore(el, tip);
-
-    chart = { el: el, pts: pts, x: x, y: y, W: W, H: H, baseY: baseY, iw: iw, d0: d0, d1: d1 };
-    wireHover();
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" data-w="' + W
+      + '" role="img" tabindex="0" aria-label="' + P.escape(label) + '">' + svg + '</svg>';
   }
 
-  // Round the y axis up to a friendly step so the ticks read 0 / 10 / 20 / 30.
-  function niceScale(max, count) {
-    count = count || 4;
-    if (!(max > 0)) return { top: 1, ticks: [0, 1] };
-    var raw = max / count;
-    var mag = Math.pow(10, Math.floor(Math.log10(raw)));
-    var norm = raw / mag;
-    var step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
-    var top = Math.ceil(max / step) * step;
-    var ticks = [];
-    for (var v = 0; v <= top + step / 1000; v += step) ticks.push(Math.round(v * 1000) / 1000);
-    return { top: top, ticks: ticks };
-  }
+  // Hover / keyboard read-out. The tooltip enhances; the run list below carries
+  // every value, so nothing is only reachable by pointer.
+  function mountChart(plot, view) {
+    var svg = plot.querySelector('svg');
+    if (!svg) return;
+    var geo = chartGeometry(runsOf(view.state), view.ui.today, Number(svg.getAttribute('data-w')));
+    if (!geo) return;
 
-  /* ---------------------------------------------------------------------------
-   * Hover / keyboard read-out. The tooltip enhances; the run list below carries
-   * every value, so nothing is only reachable by pointer.
-   * ------------------------------------------------------------------------- */
-  function wireHover() {
-    var hit = chart.el.querySelector('#hit');
-    hit.addEventListener('pointermove', function (e) {
-      var rect = chart.el.getBoundingClientRect();
-      var px = (e.clientX - rect.left) * (chart.W / rect.width);
+    var tip = plot.querySelector('#tip');
+    var hoverIndex = -1;
+
+    function nearestIndex(px) {
+      var best = 0, bestDistance = Infinity;
+      for (var i = 0; i < geo.points.length; i++) {
+        var d = Math.abs(geo.x(geo.points[i].t) - px);
+        if (d < bestDistance) { bestDistance = d; best = i; }
+      }
+      return best;
+    }
+
+    function div(cls, text) {
+      var el = document.createElement('div');
+      el.className = cls;
+      el.textContent = text;
+      return el;
+    }
+
+    function hideTip() {
+      hoverIndex = -1;
+      if (tip) tip.classList.remove('on');
+      var cross = svg.querySelector('#crossLine'), dot = svg.querySelector('#cursorDot');
+      if (cross) cross.classList.remove('on');
+      if (dot) dot.classList.remove('on');
+    }
+
+    function showAt(index) {
+      if (index < 0 || index >= geo.points.length || !tip) return;
+      hoverIndex = index;
+      var point = geo.points[index];
+      var cx = geo.x(point.t), cy = geo.y(point.cum);
+
+      var cross = svg.querySelector('#crossLine');
+      cross.setAttribute('x1', cx);
+      cross.setAttribute('x2', cx);
+      cross.classList.add('on');
+      var dot = svg.querySelector('#cursorDot');
+      dot.setAttribute('cx', cx);
+      dot.setAttribute('cy', cy);
+      dot.classList.add('on');
+
+      tip.textContent = '';
+      tip.appendChild(div('tip-date', fmtLong.format(parseDate(point.date))));
+      tip.appendChild(div('tip-main', km1(point.cum) + ' km total'));
+      tip.appendChild(div('tip-sub', '+' + km1(point.km) + ' km' + (point.runs.length > 1 ? ' · ' + point.runs.length + ' runs' : '')));
+      var noted = point.runs.filter(function (run) { return run.note; });
+      if (noted.length === 1) tip.appendChild(div('tip-note', noted[0].note));
+      tip.classList.add('on');
+
+      // Centred above the point, but stepped fully to one side rather than
+      // clamped when that would overflow — clamping at the right edge parks the
+      // tooltip on top of the most recent, most interesting part of the line.
+      var scale = plot.clientWidth / geo.W;
+      var cxCss = cx * scale;
+      var maxLeft = plot.clientWidth - tip.offsetWidth - 2;
+      var left = cxCss - tip.offsetWidth / 2;
+      if (left > maxLeft) left = Math.max(2, cxCss - tip.offsetWidth - 10);
+      else if (left < 2) left = Math.min(maxLeft, cxCss + 10);
+
+      var top = cy * (plot.clientHeight / geo.H) - tip.offsetHeight - 12;
+      tip.style.left = left + 'px';
+      tip.style.top = Math.max(2, top) + 'px';
+    }
+
+    var hit = svg.querySelector('#hit');
+    hit.addEventListener('pointermove', function (event) {
+      var rect = svg.getBoundingClientRect();
+      var px = (event.clientX - rect.left) * (geo.W / rect.width);
       showAt(nearestIndex(px));
     });
     hit.addEventListener('pointerleave', hideTip);
-    chart.el.addEventListener('blur', hideTip);
-    chart.el.addEventListener('keydown', function (e) {
-      var last = chart.pts.length - 1;
-      if (e.key === 'ArrowRight') { showAt(Math.min(last, hoverIndex < 0 ? 0 : hoverIndex + 1)); }
-      else if (e.key === 'ArrowLeft') { showAt(Math.max(0, hoverIndex < 0 ? last : hoverIndex - 1)); }
-      else if (e.key === 'Home') { showAt(0); }
-      else if (e.key === 'End') { showAt(last); }
-      else if (e.key === 'Escape') { hideTip(); return; }
+    svg.addEventListener('blur', hideTip);
+    svg.addEventListener('keydown', function (event) {
+      var last = geo.points.length - 1;
+      if (event.key === 'ArrowRight') { showAt(Math.min(last, hoverIndex < 0 ? 0 : hoverIndex + 1)); }
+      else if (event.key === 'ArrowLeft') { showAt(Math.max(0, hoverIndex < 0 ? last : hoverIndex - 1)); }
+      else if (event.key === 'Home') { showAt(0); }
+      else if (event.key === 'End') { showAt(last); }
+      else if (event.key === 'Escape') { hideTip(); return; }
       else return;
-      e.preventDefault();
+      event.preventDefault();
     });
   }
 
-  function nearestIndex(px) {
-    var best = 0, bestD = Infinity;
-    for (var i = 0; i < chart.pts.length; i++) {
-      var d = Math.abs(chart.x(chart.pts[i].t) - px);
-      if (d < bestD) { bestD = d; best = i; }
+  // The chart is drawn at real pixel size, so a width change redraws it. The
+  // renderer asks the runtime to repaint (view.repaint) instead of touching the
+  // snapshot, which keeps rendering in one place.
+  var chartObserver = null;
+  var chartResizeTimer;
+  function observeChartSize(plot, view) {
+    if (!window.ResizeObserver) return;
+    if (chartObserver) chartObserver.disconnect();
+    var svg = plot.querySelector('svg');
+    var renderedWidth = svg ? Number(svg.getAttribute('data-w')) : 0;
+    chartObserver = new ResizeObserver(function () {
+      clearTimeout(chartResizeTimer);
+      chartResizeTimer = setTimeout(function () {
+        if (!plot.isConnected) return;
+        if (Math.abs(plot.clientWidth - renderedWidth) < 8) return;
+        view.repaint();
+      }, 80);
+    });
+    chartObserver.observe(plot);
+  }
+
+  /* ==========================================================================
+   * Regions (spec §4.1). Each renderer returns the whole content of its target.
+   * ======================================================================== */
+
+  var regions = {
+    summary: {
+      render: function (view) {
+        var runs = runsOf(view.state);
+        var summary = stats(runs, view.ui.today);
+        var range = '';
+        if (runs.length) {
+          var first = parseDate(runs[runs.length - 1].date);
+          var last = parseDate(runs[0].date);
+          range = first.getTime() === last.getTime()
+            ? fmtShort.format(first)
+            : fmtShort.format(first) + ' – ' + fmtShort.format(last);
+        }
+        return '<div>'
+            +   '<div class="eyebrow" id="chartH">Cumulative distance</div>'
+            +   '<div class="hero"><span class="hero-val" id="heroVal">' + P.escape(km1(summary.total)) + '</span>'
+            +   '<span class="hero-unit">km</span></div>'
+            + '</div>'
+            + '<div class="range" id="chartRange">' + P.escape(range) + '</div>';
+      }
+    },
+
+    chart: {
+      render: function (view) {
+        var runs = runsOf(view.state);
+        var geo = chartGeometry(runs, view.ui.today, view.ui.regionWidth);
+        var tip = '<div class="tip" id="tip" aria-hidden="true"></div>';
+        if (!geo) {
+          return '<p class="empty" id="chartEmpty">No runs logged yet — add your first one and the line starts here.</p>' + tip;
+        }
+        return chartMarkup(geo, runs) + tip;
+      },
+      mount: function (el, view) {
+        mountChart(el, view);
+        observeChartSize(el, view);
+      }
+    },
+
+    stats: {
+      render: function (view) {
+        var runs = runsOf(view.state);
+        var summary = stats(runs, view.ui.today);
+        function card(label, value, unit) {
+          return '<div class="card stat"><div class="k">' + P.escape(label) + '</div><div class="v">'
+            + '<span>' + P.escape(value) + '</span>' + (unit ? '<small>' + unit + '</small>' : '') + '</div></div>';
+        }
+        return card('Runs', String(summary.count), '')
+          + card('Longest run', km1(summary.longest), 'km')
+          + card('Avg per week', km1(summary.perWeek), 'km')
+          + card('Last 30 days', km1(summary.last30), 'km');
+      }
+    },
+
+    history: {
+      render: function (view) {
+        var runs = runsOf(view.state);
+        var count = runs.length ? runs.length + (runs.length === 1 ? ' run' : ' runs') : '';
+        var rows = runs.map(function (run) {
+          var label = 'Remove ' + km1(run.km) + ' km run on ' + fmtLong.format(parseDate(run.date));
+          return '<li data-run="' + P.escape(run.id) + '">'
+            + '<div class="r-date">' + P.escape(fmtLong.format(parseDate(run.date))) + '</div>'
+            + '<div class="r-body"><div class="r-km">' + P.escape(km1(run.km)) + '<small>km</small></div>'
+            + (run.note ? '<div class="r-note">' + P.escape(run.note) + '</div>' : '')
+            + '</div>'
+            + '<button class="r-del" type="button" aria-label="' + P.escape(label) + '"'
+            + ' hx-post="/portable/action/remove_run" hx-vals=\'' + P.escape(JSON.stringify({ runId: run.id })) + '\''
+            + ' hx-target="#history" hx-swap="innerHTML">'
+            + '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">'
+            + '<path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
+            + '</button></li>';
+        }).join('');
+        return '<div class="list-head"><h2 id="listH">Runs</h2><span class="list-count" id="listCount">' + P.escape(count) + '</span></div>'
+          + '<p class="list-empty" id="listEmpty"' + (runs.length ? ' style="display:none"' : '') + '>Nothing logged yet.</p>'
+          + '<ul class="runs" id="runList">' + rows + '</ul>';
+      }
+    },
+
+    status: {
+      render: function (view) {
+        return view.ui.error ? P.escape(view.ui.error.message) : '';
+      }
     }
-    return best;
+  };
+
+  P.define({ actions: actions, regions: regions });
+
+  /* ==========================================================================
+   * The only DOM the artifact owns: a default date, and clearing the form after
+   * its own submit. An agent's action never clears a draft.
+   * ======================================================================== */
+  function todayISO() {
+    var now = new Date();
+    return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
   }
 
-  function showAt(i) {
-    if (!chart || i < 0 || i >= chart.pts.length) return;
-    hoverIndex = i;
-    var p = chart.pts[i];
-    var cx = chart.x(p.t), cy = chart.y(p.cum);
+  var dateInput = document.getElementById('date');
+  if (dateInput && !dateInput.value) dateInput.value = todayISO();
 
-    var cross = chart.el.querySelector('#crossLine');
-    cross.setAttribute('x1', cx);
-    cross.setAttribute('x2', cx);
-    cross.classList.add('on');
-    var dot = chart.el.querySelector('#cursorDot');
-    dot.setAttribute('cx', cx);
-    dot.setAttribute('cy', cy);
-    dot.classList.add('on');
-
-    tip.textContent = '';
-    tip.appendChild(div('tip-date', fmtLong.format(parseDate(p.date))));
-    tip.appendChild(div('tip-main', km1(p.cum) + ' km total'));
-    tip.appendChild(div('tip-sub', '+' + km1(p.km) + ' km' + (p.runs.length > 1 ? ' · ' + p.runs.length + ' runs' : '')));
-    var noted = p.runs.filter(function (r) { return r.note; });
-    if (noted.length === 1) tip.appendChild(div('tip-note', noted[0].note));
-    tip.classList.add('on');
-
-    // Centred above the point, but stepped fully to one side rather than
-    // clamped when that would overflow — clamping at the right edge parks the
-    // tooltip on top of the most recent, most interesting part of the line.
-    var scale = plot.clientWidth / chart.W;
-    var cxCss = cx * scale;
-    var maxLeft = plot.clientWidth - tip.offsetWidth - 2;
-    var left = cxCss - tip.offsetWidth / 2;
-    if (left > maxLeft) left = Math.max(2, cxCss - tip.offsetWidth - 10);
-    else if (left < 2) left = Math.min(maxLeft, cxCss + 10);
-
-    var top = cy * (plot.clientHeight / chart.H) - tip.offsetHeight - 12;
-    tip.style.left = left + 'px';
-    tip.style.top = Math.max(2, top) + 'px';
-  }
-
-  function div(cls, text) {
-    var d = document.createElement('div');
-    d.className = cls;
-    d.textContent = text;
-    return d;
-  }
-
-  function hideTip() {
-    hoverIndex = -1;
-    tip.classList.remove('on');
-    if (chart) {
-      var c = chart.el.querySelector('#crossLine');
-      var d = chart.el.querySelector('#cursorDot');
-      if (c) c.classList.remove('on');
-      if (d) d.classList.remove('on');
-    }
-  }
-
-  /* ============================================================================
-   * Mutations
-   * ========================================================================== */
-  function addRun(km, date, note) {
-    runs.push({ id: uid(), date: date, km: km, note: note });
-    runs.sort(newestFirst);
-    save();
-    renderAll();
-  }
-
-  function removeRun(id) {
-    runs = runs.filter(function (r) { return r.id !== id; });
-    save();
-    renderAll();
-  }
-
-  /* ============================================================================
-   * Wiring
-   * ========================================================================== */
-  var form = $('runForm'), kmInput = $('km'), dateInput = $('date'), noteInput = $('note'), formErr = $('formErr');
-
-  dateInput.value = toISO(new Date());
-
-  form.addEventListener('submit', function (e) {
-    e.preventDefault();
-    var km = Number(kmInput.value);
-    var date = dateInput.value;
-
-    if (!isFinite(km) || km <= 0) { fail('Enter a distance greater than zero.', kmInput); return; }
-    if (km > 500) { fail('That is further than 500 km — check the number.', kmInput); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { fail('Pick a date for this run.', dateInput); return; }
-
-    formErr.textContent = '';
-    addRun(Math.round(km * 100) / 100, date, noteInput.value.trim());
-    kmInput.value = '';
-    noteInput.value = '';
-    kmInput.focus();
+  document.addEventListener('exhibit:portable:applied', function (event) {
+    if (!event.detail || event.detail.action !== 'log_run') return;
+    var distance = document.getElementById('distance');
+    var note = document.getElementById('note');
+    if (distance) { distance.value = ''; distance.focus(); }
+    if (note) note.value = '';
   });
-
-  function fail(msg, el) {
-    formErr.textContent = msg;
-    el.focus();
-  }
-
-  // The chart is drawn at real pixel size, so it has to be redrawn on resize.
-  var resizeTimer;
-  if (window.ResizeObserver) {
-    new ResizeObserver(function () {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(renderChart, 80);
-    }).observe(plot);
-  } else {
-    window.addEventListener('resize', function () {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(renderChart, 80);
-    });
-  }
-
-  renderAll();
 })();
 </script>
 </body>

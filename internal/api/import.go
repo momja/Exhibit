@@ -48,6 +48,7 @@ func (ro *Router) importState(w http.ResponseWriter, r *http.Request) {
 	if writeImportError(w, r, err) {
 		return
 	}
+	ro.publishStateChange(r, id)
 	w.WriteHeader(http.StatusNoContent)
 }
 

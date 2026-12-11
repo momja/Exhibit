@@ -30,6 +30,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/momja/Exhibit/internal/portableactions"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -47,9 +48,39 @@ type BlobReader func(blobID string) ([]byte, error)
 // the render surface does — but with `data:` values, since there is no route to
 // point at.
 //
-// An artifact with no assets comes back byte-identical. That is the common case
-// and it costs nothing.
+// An artifact with no assets and no portable manifest comes back byte-identical.
+// That is the common case and it costs nothing.
+//
+// A portable artifact (docs/designs/portable-format.md) also has the shared
+// runtime inlined here: its actions and regions are part of what it *is*, so a
+// file without them would be a picture of the artifact rather than the
+// artifact. internal/render inlines the same embedded bytes for the preview,
+// which is what makes the download and the preview one behaviour.
 func Materialize(body string, assets []store.ArtifactAsset, assetURL func(store.ArtifactAsset) string, read BlobReader) (string, error) {
+	out, err := materializeAssets(body, assets, assetURL, read)
+	if err != nil {
+		return "", err
+	}
+	// A portable artifact also carries the runtime that makes its actions and
+	// regions work, and the export path is where that becomes the file's own
+	// bytes (design/portable-format.md §7). Inlining here rather than at a call
+	// site is deliberate: the invariant this package exists to enforce is that
+	// the file is the canonical artifact, and a caller that forgot to opt in
+	// would ship a file whose buttons do nothing. An artifact with no manifest
+	// comes back byte-identical.
+	if inlined, found, inlineErr := portableactions.Inline(out, portableactions.InlineOptions{}); found {
+		if inlineErr != nil {
+			return "", inlineErr
+		}
+		return inlined, nil
+	}
+	return out, nil
+}
+
+// materializeAssets is the asset half of Materialize: fold every out-of-line
+// payload back into the body, as a data: URI (markup assets) or through the
+// runtime-payload manifest (everything else).
+func materializeAssets(body string, assets []store.ArtifactAsset, assetURL func(store.ArtifactAsset) string, read BlobReader) (string, error) {
 	if len(assets) == 0 {
 		return body, nil
 	}

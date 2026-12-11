@@ -184,6 +184,14 @@ func (s *SQLiteStore) deleteAccount(ctx context.Context, userID int64, hosted bo
 		"DELETE FROM artifact_connection_grants WHERE viewer_id = ?",
 		"DELETE FROM artifact_connection_data_policies WHERE viewer_id = ?",
 		"DELETE FROM connections WHERE owner_id = ?",
+		// Portable state bookkeeping (mct-ioe4): the revisions and operation
+		// receipts this user accumulated, on their own artifacts and on other
+		// people's shared ones. Last, after the users row above has already run
+		// migration 014's trigger over their state rows: that trigger's per-row
+		// deletes advance revisions, so this has to be the statement that has the
+		// final word. Their own artifacts' rows went with the artifacts.
+		"DELETE FROM artifact_state_revisions WHERE user_id = ?",
+		"DELETE FROM artifact_state_operations WHERE user_id = ?",
 	} {
 		if _, err := tx.ExecContext(ctx, stmt, userID); err != nil {
 			return nil, err

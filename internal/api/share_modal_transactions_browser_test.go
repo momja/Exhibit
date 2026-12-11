@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/chromedp/chromedp"
@@ -16,7 +15,7 @@ func TestShareModalTransactionsBrowser(t *testing.T) {
 	// Plans control real fragment responses: a delayed swap, server error, and
 	// lost response. The browser still uses actual htmx and authenticated APIs.
 	plans := make(chan chan int, 3)
-	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	app := newBrowserServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/partials/share-panel" {
 			select {
 			case plan := <-plans:
@@ -34,7 +33,6 @@ func TestShareModalTransactionsBrowser(t *testing.T) {
 		}
 		ro.ServeHTTP(w, r)
 	}))
-	defer app.Close()
 	ro.cfg.AppOrigin = app.URL
 	b := newModalBrowser(t, 1280)
 	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))

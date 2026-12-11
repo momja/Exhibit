@@ -57,6 +57,21 @@ func writeArtifactError(w http.ResponseWriter, r *http.Request, label string, er
 		connectionError(w, err)
 		return
 	}
+	// An unconditional write of state on a portable artifact. 428 rather than
+	// 409: the request is not in conflict with anything it named — it named
+	// nothing to be in conflict with — and what is required is a precondition it
+	// did not send. The pointer is part of the answer because the client cannot
+	// invent the revisioned route's shape, and a bare 428 would leave it reloading
+	// into the same refusal.
+	if errors.Is(err, store.ErrPortableCommitRequired) {
+		writeJSON(w, http.StatusPreconditionRequired, map[string]string{
+			"error":          err.Error(),
+			"code":           "state_commit_required",
+			"resource":       "state",
+			"portable_state": "/api/artifacts/" + urlParamID(r, "artifactID") + "/portable-state",
+		})
+		return
+	}
 	var resource string
 	if errors.Is(err, store.ErrSourceChanged) {
 		resource = "source"
@@ -469,6 +484,10 @@ func (ro *Router) createArtifact(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:        now,
 		UpdatedAt:        now,
 		SourceText:       store.ExtractSearchText(req.Body),
+		// The protocol level is a property of the code, so it is decided where
+		// the code arrives: ingest. A document that declares no portable marker
+		// is legacy and keeps today's state routes and that is all.
+		PortableProtocol: store.DetectPortableProtocol(req.Body),
 	}
 	// An agent that creates an artifact is the author of its first version; an
 	// ordinary ingest leaves the default ("initial").

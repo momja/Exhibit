@@ -26,15 +26,7 @@ func stateViewer(r *http.Request) store.ViewerID {
 func (ro *Router) getState(w http.ResponseWriter, r *http.Request) {
 	artifactID := urlParamID(r, "artifactID")
 	w.Header().Set("Cache-Control", "no-store")
-	if channel := r.Header.Get("X-Exhibit-State-Channel"); channel != "" && !ro.artifactChannelMatches(r, artifactID, channel) {
-		writeError(w, http.StatusForbidden, "Reload the artifact to sync saved data as the signed-in viewer")
-		return
-	}
-
-	if !ro.artifactExists(w, r, artifactID, "get state") {
-		return
-	}
-	if !ro.stateFramePolicy(w, r, artifactID) {
+	if !ro.stateReadGuard(w, r, artifactID) {
 		return
 	}
 
@@ -43,12 +35,36 @@ func (ro *Router) getState(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "get state", err)
 		return
 	}
+	// Re-checked after the read: the policy is checked before and after so a
+	// change that lands mid-read cannot be bypassed by the snapshot it raced.
+	if !ro.stateFramePolicy(w, r, artifactID) {
+		return
+	}
 	if !ro.stateFramePolicy(w, r, artifactID) {
 		return
 	}
 	slog.DebugContext(r.Context(), "state read",
 		slog.String("artifact_id", artifactID), slog.Int("keys", len(state)))
 	writeJSON(w, http.StatusOK, state)
+}
+
+// stateReadGuard is the authorization both state reads share: reachability, the
+// channel a frame bridge presents, and the frame's policy token.
+//
+// The channel check is what stops a document that outlived a policy change from
+// resyncing saved data: detail.js sends the channel the frame was rendered
+// under, and a channel the server no longer recognizes means this page is old.
+// Requests that present no channel (the editor's inspector, a test) are ordinary
+// API reads, not a frame bridge, and are unaffected.
+func (ro *Router) stateReadGuard(w http.ResponseWriter, r *http.Request, artifactID string) bool {
+	if channel := r.Header.Get("X-Exhibit-State-Channel"); channel != "" && !ro.artifactChannelMatches(r, artifactID, channel) {
+		writeError(w, http.StatusForbidden, "Reload the artifact to sync saved data as the signed-in viewer")
+		return false
+	}
+	if !ro.artifactExists(w, r, artifactID, "get state") {
+		return false
+	}
+	return ro.stateFramePolicy(w, r, artifactID)
 }
 
 // App-owned frame resyncs carry their policy token. A source or grant change
@@ -122,6 +138,7 @@ func (ro *Router) setState(w http.ResponseWriter, r *http.Request) {
 		writeArtifactError(w, r, "set state", err)
 		return
 	}
+	ro.publishStateChange(r, artifactID)
 
 	slog.DebugContext(r.Context(), "state written",
 		slog.String("artifact_id", artifactID),
@@ -186,6 +203,7 @@ func (ro *Router) deleteState(w http.ResponseWriter, r *http.Request) {
 			writeArtifactError(w, r, "clear state", err)
 			return
 		}
+		ro.publishStateChange(r, artifactID)
 		slog.InfoContext(r.Context(), "state cleared", slog.String("artifact_id", artifactID))
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -196,6 +214,7 @@ func (ro *Router) deleteState(w http.ResponseWriter, r *http.Request) {
 		writeArtifactError(w, r, "delete state", err)
 		return
 	}
+	ro.publishStateChange(r, artifactID)
 
 	slog.InfoContext(r.Context(), "state key deleted",
 		slog.String("artifact_id", artifactID), slog.String("key", key))

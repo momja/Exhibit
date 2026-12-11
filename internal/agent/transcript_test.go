@@ -92,6 +92,7 @@ func TestToolLabelsMatchTheLiveChat(t *testing.T) {
 		"get_artifact":   "Reading artifact source",
 		"write_artifact": "Writing artifact",
 		"get_state":      "Reading saved data",
+		"list_actions":   "Reading the artifact's actions",
 		"get_selection":  "Reading selected elements",
 		"codemode":       "Computing",
 		"set_widget":     "Saving widget",
@@ -101,6 +102,7 @@ func TestToolLabelsMatchTheLiveChat(t *testing.T) {
 	}
 	assert.Equal(t, `Creating "Weather"`, toolLabel("create_artifact", map[string]any{"title": "Weather"}))
 	assert.Equal(t, `Creating "artifact"`, toolLabel("create_artifact", nil))
+	assert.Equal(t, `Running action "log_run"`, toolLabel("call_action", map[string]any{"name": "log_run"}))
 	assert.Equal(t, `Setting saved data key "count"`, toolLabel("set_state", map[string]any{"key": "count"}))
 	assert.Equal(t, `Deleting saved data key "count"`, toolLabel("delete_state", map[string]any{"key": "count"}))
 	assert.Equal(t, "Erasing saved data", toolLabel("delete_state", map[string]any{}))

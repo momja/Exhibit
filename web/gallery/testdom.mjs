@@ -83,6 +83,52 @@ function makeElement(id, onFocus = () => {}) {
   return el;
 }
 
+// A MessagePort pair small enough to read. Production uses the browser's own;
+// this exists so a test can hold the end a frame received and answer on it.
+// Delivery is asynchronous (a timeout) and respects close(), because both are
+// observable parts of the contract: a bridge that posts before installing a
+// handler drops the message in a browser too.
+class TestMessagePort {
+  constructor() {
+    this._peer = null;
+    this._handlers = [];
+    this._closed = false;
+  }
+
+  postMessage(data) {
+    const peer = this._peer;
+    if (this._closed || !peer || peer._closed) return;
+    setTimeout(() => {
+      if (peer._closed) return;
+      const event = { data, ports: [], source: null };
+      peer._handlers.slice().forEach((fn) => fn(event));
+      if (typeof peer.onmessage === 'function') peer.onmessage(event);
+    }, 0);
+  }
+
+  addEventListener(type, fn) {
+    if (type === 'message') this._handlers.push(fn);
+  }
+
+  removeEventListener(type, fn) {
+    if (type !== 'message') return;
+    this._handlers = this._handlers.filter((candidate) => candidate !== fn);
+  }
+
+  start() {}
+
+  close() { this._closed = true; }
+}
+
+class TestMessageChannel {
+  constructor() {
+    this.port1 = new TestMessagePort();
+    this.port2 = new TestMessagePort();
+    this.port1._peer = this.port2;
+    this.port2._peer = this.port1;
+  }
+}
+
 // Builds a window/document pair plus the artifact frame, and returns the
 // handles a test needs to act as either side of the postMessage boundary.
 // initial gives an element the state its template renders it with — chiefly
@@ -106,8 +152,17 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
   const frame = byId("live-artifact-frame");
   // The frame's window is the identity every bridge in detail.js checks
   // (`e.source === frame.contentWindow`), since a sandboxed frame's origin is
-  // the string "null" and proves nothing.
-  frame.contentWindow = { posted: [], postMessage(msg) { this.posted.push(msg); } };
+  // the string "null" and proves nothing. `transfers` is parallel to `posted`:
+  // a bridge that hands the frame a MessagePort records it there, and a test
+  // plays the document that received it.
+  frame.contentWindow = {
+    posted: [],
+    transfers: [],
+    postMessage(msg, _targetOrigin, transfer) {
+      this.posted.push(msg);
+      this.transfers.push(Array.isArray(transfer) ? transfer : []);
+    }
+  };
 
   const documentListeners = {};
   const windowListeners = {};
@@ -154,11 +209,19 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
   // (`apiFetch(...)` beside `window.matchMedia(...)`), so a supplied global has
   // to exist on both or the harness fails for a reason the page never would.
   Object.assign(window, globals);
+  Object.assign(window, { MessageChannel: TestMessageChannel, MessagePort: TestMessagePort });
 
   const context = vm.createContext({
     window,
     document,
     location: window.location,
+    // Ports are the portable bridge's per-document channel (format §5.6). The
+    // shipped scripts open a MessageChannel and speak over the port; a test
+    // needs the other end to answer. The pair below delivers asynchronously,
+    // like a browser, so a test cannot pass by observing a message its handler
+    // was not yet installed for.
+    MessageChannel: TestMessageChannel,
+    MessagePort: TestMessagePort,
     URL,
     URLSearchParams,
     Response,
@@ -203,6 +266,12 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
       return modules.get(filename);
     };
     const entry = readModule(resolve(modulePath));
+    // A module every test file loads once per page, but a page can import one
+    // module graph and then ask for one of its dependencies by name (a test
+    // driving the transport wants the queue module too). Linking a second time
+    // is an error, and the module's own evaluation is what the caller wants, so
+    // an evaluated module is returned as it is.
+    if (!inspectBindings.length && entry.status === 'evaluated') return entry.namespace;
     await entry.link((specifier, referencing) => {
       if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
         throw new Error('Page modules must use relative imports: ' + specifier);

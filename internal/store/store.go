@@ -128,6 +128,21 @@ type Artifact struct {
 	// widget has no identity of its own: it reads this artifact's state and
 	// renders under this artifact's CSP allowlist.
 	WidgetBlobID string `json:"widget_blob_id"`
+	// PortableProtocol is the portable action protocol level this artifact's
+	// *current source* declares (mct-ioe4): 0 for a legacy artifact, 2 or more
+	// once its source carries a `<script data-exhibit-protocol="2">` manifest.
+	// Above 0 the artifact accepts revision-controlled portable commits
+	// (CommitPortableState) and, at 0, it accepts none at all — a legacy
+	// client can still overwrite its state unconditionally, so an agent write
+	// there would have no revision to lose against.
+	//
+	// It is set where the code arrives — the API detects it with
+	// DetectPortableProtocol from the body it already holds — and read back with
+	// the artifact, so a page can decide what to offer. It sits here, and on the
+	// version row it came from, because the head is a version: a restore puts
+	// back the level of the code it restores rather than the level the code
+	// being replaced declared.
+	PortableProtocol int `json:"portable_protocol"`
 	// ShareStateMode says whose state rows a viewer reads and writes on this
 	// artifact (av-lrae, given meaning by av-v991): ShareStateOwn, the
 	// default, gives each viewer their own; ShareStateShared puts every viewer
@@ -419,8 +434,13 @@ type ArtifactSnapshot struct {
 	ExpectedSourceRevision *string
 	SourceBlobID           string
 	SourceText             string
-	GenerationID           string
-	Assets                 []ArtifactAsset
+	// PortableProtocol is the level the replacement body declares
+	// (DetectPortableProtocol on the same bytes SourceText describes). Nil leaves
+	// the head's level alone, which is right for a refetch that collected no new
+	// body: the code did not move, so its protocol did not either.
+	PortableProtocol *int
+	GenerationID     string
+	Assets           []ArtifactAsset
 }
 
 // Store is the seam between handlers and persistence (architecture §3.3).
@@ -762,10 +782,55 @@ type StateStore interface {
 	// idempotent through it: rows the caller cannot reach are not rows they
 	// asked to have removed, so an unreachable artifact is a silent no-op
 	// rather than an error.
+	//
+	// All four write methods above (and the three below) refuse with
+	// ErrPortableCommitRequired on a portable artifact: they cannot name a
+	// revision, so they would overwrite whatever action committed last. The
+	// refusal is raised inside the write's own transaction, against the
+	// protocol the row holds at that moment. Empty-expected-revision commits
+	// are the other half of the same rule (CommitPortableState refuses them).
 	GetStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID string) (map[string]string, error)
 	SetStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID, key, value string, version ...int) error
 	DeleteStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID, key string, version ...int) error
 	ClearStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID string, version ...int) error
+
+	// Portable state (mct-ioe4): the revision-controlled half of the same
+	// rows. Everything above is unchanged and stays last-write-wins — a
+	// legacy artifact has no revision to honour, and its browser client still
+	// writes unconditionally. These two are what a *portable* (v2) artifact
+	// uses instead, and they exist because "last write wins" cannot tell a
+	// stale tab from a fresh one, so an agent's write and a browser's write
+	// silently overwrite each other.
+	//
+	// The shape of the answer is one opaque revision per (artifact, state
+	// principal) and one atomic commit against an expected revision. The
+	// principal is the same one the methods above resolve: the viewer, or the
+	// owner on a shared-state artifact. Authorization is the same viewer
+	// predicate, so neither method can address somebody else's rows — and an
+	// artifact the viewer cannot read is ErrNotFound, as everywhere here.
+	//
+	// ReadPortableState returns the rows, their revision and the source
+	// revision they were read at from one read transaction, so the triple is
+	// consistent. CommitPortableState compares both pins, applies every key
+	// change and records the operation's receipt (with the caller's result) in
+	// one transaction, so a commit either lands whole at a new revision or
+	// changes nothing. The receipt is the retry answer: same operation id, action
+	// and arguments replays the recorded revision and result; anything else
+	// under that id is refused. Committing is refused outright
+	// (ErrPortableProtocolInactive) on an artifact whose source declares no
+	// portable protocol: agent writes stay off wherever a legacy client can
+	// still write unconditionally.
+	//
+	// docs/designs/portable-store-contract.md is the full contract — revision
+	// semantics, dedup and receipt retirement, limits, error values, the 428
+	// mapping and what the callers own.
+	ReadPortableState(ctx context.Context, viewerID ViewerID, artifactID string) (*PortableState, error)
+	// ReadPortableOperation answers what one operation id already committed, or nil
+	// when it has not: the receipt the pair above is paired with, readable before
+	// a caller runs anything, so a retry is answered from where its command landed
+	// rather than by executing it again (mct-ioe4).
+	ReadPortableOperation(ctx context.Context, viewerID ViewerID, artifactID, operationID string) (*PortableOperation, error)
+	CommitPortableState(ctx context.Context, viewerID ViewerID, artifactID string, commit PortableStateCommit) (*PortableCommitResult, error)
 }
 
 // AgentStore manages agent credentials, transcripts and usage with owner-scoped operations where applicable.

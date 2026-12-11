@@ -19,6 +19,12 @@ var ErrImportStateTooLarge = fmt.Errorf("state import exceeds the maximum of %d 
 
 // ImportState replaces only the owner's localStorage map, leaving recipients'
 // private state and every other part of the artifact alone.
+//
+// Like a restore, this is a maintenance write and stays allowed on a portable
+// artifact: the owner is deliberately replacing state, not replaying a stale
+// snapshot. It invalidates writers the only way that matters — the migration 059
+// triggers advance the revision for every row it deletes and inserts, so an
+// outstanding portable commit conflicts instead of overwriting the import.
 func (s *SQLiteStore) ImportState(ctx context.Context, ownerID int64, artifactID string, state map[string]string, replace bool) error {
 	if len(state) > MaxImportedStateKeys {
 		return ErrImportStateTooLarge

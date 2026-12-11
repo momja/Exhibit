@@ -124,6 +124,11 @@ var appOriginGETRoutePaths = []pageRoute{
 	{route: "/api/artifacts/", path: "/api/artifacts"},
 	{route: "/api/artifacts/{artifactID}/", path: "/api/artifacts/{id}"},
 	{route: "/api/artifacts/{artifactID}/state", path: "/api/artifacts/{id}/state"},
+	{route: "/api/artifacts/{artifactID}/portable-state", path: "/api/artifacts/{id}/portable-state"},
+	{route: "/api/artifacts/{artifactID}/actions", path: "/api/artifacts/{id}/actions"},
+	// An SSE subscription, walked at an id that does not resolve so the walk
+	// gets its refusal rather than parking on an open stream.
+	{route: "/api/artifacts/{artifactID}/state/events", path: "/api/artifacts/not-this-instance/state/events"},
 	{route: "/api/artifacts/{artifactID}/connections", path: "/api/artifacts/{id}/connections"},
 	{route: "/api/artifacts/{artifactID}/agent-connections", path: "/api/artifacts/{id}/agent-connections"},
 	{route: "/api/artifacts/{artifactID}/relay-bundle", path: "/api/artifacts/{id}/relay-bundle"},

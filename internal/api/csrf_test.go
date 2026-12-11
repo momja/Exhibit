@@ -165,6 +165,15 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/api/artifacts/"},
 	{route: "/api/artifacts/{artifactID}/"},
 	{route: "/api/artifacts/{artifactID}/state"},
+	// The revisioned snapshot a host page forwards to its frame, and the
+	// revision-only stream that tells it to refetch (mct-ioe4). Neither
+	// changes anything: the stream is an SSE subscription.
+	{route: "/api/artifacts/{artifactID}/portable-state"},
+	{route: "/api/artifacts/{artifactID}/state/events"},
+	// What the artifact's own code accepts as a change to its data. Discovery
+	// reads the manifest and executes nothing; the call that does run a handler
+	// is a POST, which Lax withholds the cookie from.
+	{route: "/api/artifacts/{artifactID}/actions"},
 	{route: "/api/artifacts/{artifactID}/connections"},
 	{route: "/api/artifacts/{artifactID}/agent-connections"},
 	{route: "/api/artifacts/{artifactID}/relay-bundle"},

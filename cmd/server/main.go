@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/momja/Exhibit/internal/actionproc"
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/agentscope"
 	"github.com/momja/Exhibit/internal/api"
@@ -576,9 +577,31 @@ func runSubcommand(args []string) {
 		userCommand(args[1:])
 	case "storage":
 		storageCommand(args[1:])
+	case actionproc.WorkerSubcommand:
+		actionWorkerCommand()
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		fatal("unknown argument", fmt.Errorf("%q", args[0]))
+	}
+}
+
+// actionWorkerCommand serves the portable action worker protocol on stdin and
+// stdout. The server starts itself this way (see internal/actionproc), so the
+// action executor is a separate process with no inherited environment without
+// any second binary to build, ship or keep in step with the server.
+//
+// It is not in usage, because it is not an operator command: it speaks a
+// private protocol on the server's own pipes and does nothing useful in a
+// terminal. Everything about it — the framing, the deadlines, the pool — is
+// internal/actionproc's.
+func actionWorkerCommand() {
+	// Nothing may log here: the server's logger writes to stdout, which is the
+	// protocol. This path runs before logging.Configure for that reason, and a
+	// failure goes to stderr, where the parent quotes it in the error it
+	// reports.
+	if err := actionproc.Serve(os.Stdin, os.Stdout, actionproc.ServeConfig{}); err != nil {
+		fmt.Fprintf(os.Stderr, "action worker: %v\n", err)
+		os.Exit(1)
 	}
 }
 

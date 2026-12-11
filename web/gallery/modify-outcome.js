@@ -17,7 +17,13 @@ import { apiFetch } from './api-module.js';
  * The shell (package A) owns the markup and calls:
  *
  *   connectModifyOutcome({root, frame, artifactId, marks, openConversation})
- *     -> {beforeSend, setRun, showResult, refreshExternalChange, dispose}
+ *     -> {beforeSend, setRun, showResult, refreshExternalChange,
+ *         applyLiveChange, dispose}
+ *
+ * `applyLiveChange({kind})` is the path a save takes while its turn is still
+ * running (mct-ioe4, design §4 "Live feedback"): a committed source save loads
+ * into the frame automatically where the person is marking, and a committed
+ * data change asks for the resync handshake, before anything settles.
  *
  * Hooks this module drives. Each may be absent while the shell is integrated;
  * anything missing is tolerated rather than thrown over, because the notice is
@@ -95,6 +101,22 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   let refreshing = false;
   let restoring = false;
   let disposed = false;
+  // One source reload at a time, shared by every caller: a save can arrive
+  // while a turn is still running (a live save, mct-ioe4) and an outcome can
+  // ask while that reload is in flight. A save that lands mid-reload earns one
+  // more reload, so the frame ends on the newest body rather than on whichever
+  // request happened to finish last.
+  let sourceReload = null;
+  let sourceReloadAgain = false;
+  // Saved data that arrived while a reload was replacing the frame. The new
+  // document renders the latest committed state itself, so this is applied
+  // once it is mounted — never before, where the resync would target the
+  // document being replaced.
+  let stateQueuedForReload = false;
+  // What this turn has already put in the frame. A live save applies during
+  // the turn; the settle that follows must not reload or resync for it again.
+  let sourceLoadedForTurn = false;
+  let stateAppliedForTurn = false;
   // The frame is behind a body the server has saved. Set whenever a save could
   // not be loaded into it, and only a real source reload clears it: until then
   // every outcome keeps offering the one action that can catch the frame up.
@@ -202,7 +224,40 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
       () => 'ignored');
   }
 
-  async function loadUpdatedArtifact() {
+  // The one source reload every caller shares. A second request while one is
+  // running joins it and asks for one follow-up, which is how overlapping live
+  // saves serialize instead of racing for the frame's final body.
+  function loadUpdatedArtifact() {
+    if (sourceReload) {
+      sourceReloadAgain = true;
+      return sourceReload;
+    }
+    sourceReload = runSourceReloads().finally(function () {
+      sourceReload = null;
+    });
+    return sourceReload;
+  }
+
+  async function runSourceReloads() {
+    let answer = 'ignored';
+    do {
+      sourceReloadAgain = false;
+      answer = await reloadFrameOnce();
+      if (answer === 'requested') sourceLoadedForTurn = true;
+      // No adapter to navigate, or a frame on another host: the reload could
+      // not happen, and the caller offers the action that still can.
+    } while (sourceReloadAgain && !disposed);
+    // Saved data waits for the last new document, so the resync describes the
+    // frame the person is looking at rather than one already replaced.
+    if (stateQueuedForReload) {
+      stateQueuedForReload = false;
+      stateAppliedForTurn = true;
+      await requestPreview('state');
+    }
+    return answer;
+  }
+
+  async function reloadFrameOnce() {
     refreshing = true;
     try {
       const answer = noteReload(await requestPreview('source'));
@@ -211,6 +266,31 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     } finally {
       refreshing = false;
     }
+  }
+
+  // A save the session reported while its turn is still running (mct-ioe4,
+  // design §4 "Live feedback"): the committed change reaches the open frame
+  // before the agent finishes composing. Source is loaded automatically only
+  // where the person is changing the artifact — marking, or the conversation
+  // open. In Use the frame may hold unsaved work, so the settle keeps the
+  // deliberate Load update it always offered.
+  function applyLiveChange(change) {
+    if (disposed || !change) return undefined;
+    if (change.kind === 'state') {
+      if (sourceReload) {
+        stateQueuedForReload = true;
+        return sourceReload;
+      }
+      stateAppliedForTurn = true;
+      return requestPreview('state');
+    }
+    if (change.kind !== 'source' || !marksTheArtifact()) return undefined;
+    return loadUpdatedArtifact().then(function (answer) {
+      // The frame could not be replaced here: leave the person the action that
+      // reaches it, exactly as a settled save would.
+      if (answer !== 'requested') offerLoadUpdate();
+      return answer;
+    });
   }
 
   // A fresh app-origin detail page is the only place a new relay or connection
@@ -345,8 +425,15 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // --- run state -----------------------------------------------------------
 
   function setRun(next) {
+    const wasWorking = run.phase === 'sending' || run.phase === 'working' || run.phase === 'asking';
     run = next || { phase: 'idle' };
     const working = run.phase === 'sending' || run.phase === 'working' || run.phase === 'asking';
+    if (working && !wasWorking) {
+      // A new turn starts with nothing of the previous one in the frame.
+      sourceLoadedForTurn = false;
+      stateAppliedForTurn = false;
+      stateQueuedForReload = false;
+    }
     if (working) {
       // A new turn makes the previous turn's Undo unsafe, whatever the history
       // says: the head is about to move again.
@@ -438,16 +525,22 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
       movedOn = head !== null && head > baselineSeq;
     }
 
-    if (lastResult.artifactSaved === true) {
+    // A live save already put this turn's source in the frame. Reloading for
+    // the same body again would replace a document the person is looking at
+    // for nothing — but an incomplete stream may have missed a later save, so
+    // only a complete turn can claim the frame is current.
+    const caughtUpLive = sourceLoadedForTurn && complete;
+    if (lastResult.artifactSaved === true && !caughtUpLive) {
       await catchUpWithSavedChange();
-    } else if (movedOn) {
+    } else if (movedOn && !caughtUpLive) {
       offerLoadUpdate();
     }
 
     // Saved data is inlined into the document at render time, so the frame is
     // stale without needing a new body. The resync handshake refreshes it in
-    // place where the artifact listens.
-    if (lastResult.stateChanged === true) requestPreview('state');
+    // place where the artifact listens — already asked for during the turn
+    // when the change was live.
+    if (lastResult.stateChanged === true && !stateAppliedForTurn) requestPreview('state');
 
     if (anySaved(lastResult) && complete && !movedOn) {
       undoOffer = await findUndoOffer(lastResult, baselineSeq);
@@ -603,5 +696,5 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     if (undoDialog?.open) undoModal?.close();
   }
 
-  return { beforeSend, setRun, showResult, refreshExternalChange, dispose };
+  return { beforeSend, setRun, showResult, refreshExternalChange, applyLiveChange, dispose };
 }
