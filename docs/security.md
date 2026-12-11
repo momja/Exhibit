@@ -1641,8 +1641,11 @@ user opened. What that costs, and what it does not:
 - Code execution does not widen that scope (`Exh-9sy8`). The sandbox the agent
   can run JavaScript in has no filesystem, network, or timers, and the only
   tools a script can call are the same scoped ones. Injected content can
-  therefore steer a script, but only toward computing a value or writing the
-  artifact the session already owns. A script cannot spend either: Exhibit
+  therefore steer a script, but only toward computing a value, writing the
+  artifact the session already owns, or — where Connections are enabled —
+  asking the person to approve one. That approval is the person's decision in
+  the same private card, and a script can ask without being able to grant. A
+  script cannot spend either: Exhibit
   registers the tool through Pi's factory with `models: false`, so the classifier and
   image-model bridge that `builtin:codemode` would expose does not exist inside
   a script, and a script cannot pick or invoke a model at all. That matters

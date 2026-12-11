@@ -49,3 +49,7 @@ Round 4 (Codex, head 12d799a0): nested ask_user RESOLVED (model-only verified on
 **2026-12-11T09:14:57Z**
 
 Correction to the previous note: the round-4 doc repair is commit 09ed38e6 on this branch, not 449b1f3f (a placeholder that was never created). Everything else in that note stands.
+
+**2026-12-11T09:39:16Z**
+
+Round 5 (Codex, head c9fa7b4f): the docs finding is RESOLVED and the reviewer marked autonomous-merge eligibility ELIGIBLE in scope. One new blocking finding: with Connections enabled a script can still call propose_api_connector and request_connection, so the prompt's 'cannot ask the person' was too broad and the security text limited a script to computing or writing. Fixed by naming ask_user specifically (model-only) and documenting the connector path: a script can ask the person to approve a connection or queue a setup request, and the answer is the person's own in the same private card — a script can ask, it cannot grant. agent.md, security.md §5.3 and the role prompt state it; goldens regenerated; ./internal/agent (27s) and the codemode/question API tests pass with the pinned runtime.
