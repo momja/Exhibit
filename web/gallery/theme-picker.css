@@ -20,17 +20,8 @@
   padding:.3rem .5rem;border-radius:4px;border:1px solid var(--color-border);
   background:var(--sample-paper);color:var(--sample-ink)
 }
-.theme-preview-document{
-  --sample-paper:var(--ex-surface);
-  --sample-ink:var(--ex-ink);
-  --sample-accent:var(--ex-accent);
-  --sample-secondary:var(--ex-muted);
-  --sample-type:var(--ex-font-display);
-  border-inline-start:3px solid var(--sample-accent)
-}
 .theme-preview strong{font:600 1.05rem/1.1 var(--sample-type)}
 .specimen-colors{display:block;width:.95rem;height:.32rem;background:var(--sample-accent);box-shadow:1.03rem 0 var(--sample-secondary),2.06rem 0 var(--sample-ink)}
-.theme-preview-document .specimen-colors{height:2px;width:1.7rem;background:var(--sample-secondary);box-shadow:none}
 .appearance-choice i{display:none;position:absolute;right:3px;bottom:3px;font-size:.69rem;line-height:1;padding:2px;border-radius:50%;background:var(--color-ink);color:var(--color-panel)}
 .appearance-choice input:checked ~ i{display:block}
 .appearance-choice input:checked + .theme-preview{outline:2px solid var(--color-ink);outline-offset:-1px}

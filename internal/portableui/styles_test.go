@@ -83,51 +83,6 @@ func TestStylesContract(t *testing.T) {
 	}
 }
 
-// PreviewStyles carries the actual per-look palettes under the thumbnail
-// scope, without the vocabulary and without the opt-in class.
-func TestPreviewStylesContract(t *testing.T) {
-	css := PreviewStyles()
-	if len(css) == 0 {
-		t.Fatal("PreviewStyles must not be empty")
-	}
-	if len(css) > 16*1024 {
-		t.Errorf("PreviewStyles is %d bytes, over the 16 KB thumbnail budget", len(css))
-	}
-	if strings.Contains(css, "exhibit-ui-v1") {
-		t.Error("PreviewStyles must not carry the opt-in class")
-	}
-	// No vocabulary selectors: thumbnails paint tokens only.
-	for _, sel := range []string{".ex-doc", ".ex-widget", ".ex-table-wrap", ".ex-controls", ".ex-btn"} {
-		if strings.Contains(css, sel) {
-			t.Errorf("PreviewStyles must exclude vocabulary layout (found %q)", sel)
-		}
-	}
-	if !strings.Contains(css, "prefers-color-scheme:dark") {
-		t.Error("PreviewStyles must retain the OS dark preference")
-	}
-	for _, look := range Looks() {
-		scope := `.theme-preview-document[data-gallery-theme="` + look + `"]`
-		if n := strings.Count(css, scope); n != 2 {
-			t.Errorf("PreviewStyles must scope %s in both schemes (found %d)", look, n)
-		}
-		palette := lookTokens(look)
-		for _, tok := range []string{"--ex-surface:", "--ex-accent:", "--ex-font-display:"} {
-			i := strings.Index(palette, tok)
-			if i < 0 {
-				t.Fatalf("%s: palette missing %s", look, tok)
-			}
-			val := palette[i+len(tok):]
-			if end := strings.IndexAny(val, ";}"); end >= 0 {
-				val = val[:end]
-			}
-			if !strings.Contains(css, tok+val) {
-				t.Errorf("PreviewStyles must carry the actual %s value for %s (%q)", tok, look, val)
-			}
-		}
-	}
-}
-
-// Authoring examples exercise the same injection boundary as new documents.
 func TestExamplesUseRuntimeLook(t *testing.T) {
 	for _, file := range []string{"reading.html", "data.html", "widget.html"} {
 		raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "examples", "portable-ui", file))

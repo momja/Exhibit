@@ -19,7 +19,6 @@
 <link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 {{/* Miniature previews for the six-look pickers below; after themes.css. */}}
 <link rel="stylesheet" href="{{asset "gallery/theme-picker.css"}}">
-<style>{{artifactPreviewStyles}}</style>
 {{/* htmx drives every server-rendered partial swap on this page (av-6m3e):
      agent grants, AI permissions, and the library-look choices below. Always
      loaded — the library control is always present even when the other two
@@ -271,7 +270,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 {{define "galleryThemePanel"}}<section class="theme-setting" id="appearance" aria-labelledby="appearance-heading" data-controller="gallery-theme">
   <div class="theme-setting-caption">
     <h4 id="appearance-heading">Gallery</h4>
-    <p>How your gallery looks in this browser.</p>
+    <p>What you see.</p>
   </div>
   <form method="post" action="/api/gallery-theme">
   <div class="appearance-strip">
@@ -279,11 +278,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
     {{range themeChoices}}
     <label class="appearance-choice">
       <input type="radio" aria-label="{{.Name}}" name="theme" value="{{.ID}}"{{if eq (printf "%s" $.GalleryTheme) .ID}} checked{{end}} data-gallery-theme-target="option" data-action="change->gallery-theme#change">
-      <span class="theme-preview" data-gallery-theme="{{.ID}}" aria-hidden="true">
-        <strong>{{.Name}}</strong>
-        <span class="specimen-colors"></span>
-      </span>
-      <i class="ph ph-check" aria-hidden="true"></i>
+      {{template "themeSwatch" .}}
     </label>
     {{end}}
   </div>
@@ -305,7 +300,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 {{define "libraryLookPanel"}}<section class="theme-setting" id="library-look" aria-labelledby="library-look-heading" data-controller="library-look">
   <div class="theme-setting-caption">
     <h4 id="library-look-heading">Artifact default</h4>
-    <p>How your artifacts look to you and the people you share them with.</p>
+    <p>What viewers see.</p>
   </div>
   <div class="appearance-strip">
   <fieldset id="library-look-body" aria-labelledby="library-look-heading" data-library-look-target="choices"
@@ -324,12 +319,16 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
   {{range themeChoices}}
   <label class="appearance-choice">
       <input type="radio" aria-label="{{.Name}}" name="library-look" value="{{.ID}}"{{if eq (printf "%s" $) .ID}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change">
-      <span class="theme-preview theme-preview-document" data-gallery-theme="{{.ID}}" aria-hidden="true">
-        <strong>{{.Name}}</strong>
-        <span class="specimen-colors"></span>
-      </span>
-      <i class="ph ph-check" aria-hidden="true"></i>
+      {{template "themeSwatch" .}}
     </label>
   {{end}}
 </div>
+{{end}}
+
+{{define "themeSwatch"}}
+<span class="theme-preview" data-gallery-theme="{{.ID}}" aria-hidden="true">
+  <strong>{{.Name}}</strong>
+  <span class="specimen-colors"></span>
+</span>
+<i class="ph ph-check" aria-hidden="true"></i>
 {{end}}

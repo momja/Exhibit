@@ -45,17 +45,14 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 
 	// Read every miniature before its look is active on the surrounding page.
 	b.run(chromedp.Navigate(app.URL + "/settings"))
-	type sample struct{ gallery, artifact string }
-	previews := map[string]map[string]sample{}
+	previews := map[string]map[string]string{}
 	for _, scheme := range []string{"light", "dark"} {
 		setScheme(scheme)
-		previews[scheme] = map[string]sample{}
+		previews[scheme] = map[string]string{}
 		for _, look := range store.Looks() {
 			preview := fmt.Sprintf(".theme-preview[data-gallery-theme=%q]", look)
-			previews[scheme][look] = sample{
-				gallery:  background("#appearance " + preview),
-				artifact: background("#library-look " + preview),
-			}
+			previews[scheme][look] = background("#appearance " + preview)
+			require.Equal(t, previews[scheme][look], background("#library-look "+preview), "%s/%s pickers must match", look, scheme)
 		}
 	}
 
@@ -68,7 +65,7 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 		for _, scheme := range []string{"light", "dark"} {
 			setScheme(scheme)
 			ground := background("body")
-			require.Equal(t, ground, previews[scheme][look].gallery, "%s/%s gallery preview", look, scheme)
+			require.Equal(t, ground, previews[scheme][look], "%s/%s gallery preview", look, scheme)
 			if scheme == "light" {
 				lightGround = ground
 			} else {
@@ -90,10 +87,10 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 		file := url.URL{Scheme: "file", Path: path}
 		b.run(chromedp.Navigate(file.String()))
 		dark := background(".exhibit-ui-v1")
-		require.Equal(t, dark, previews["dark"][look].artifact, "%s dark document preview", look)
+
 		setScheme("light")
 		light := background(".exhibit-ui-v1")
-		require.Equal(t, light, previews["light"][look].artifact, "%s light document preview", look)
+
 		require.NotEqual(t, dark, light, "%s export must repaint without a reload", look)
 	}
 }
