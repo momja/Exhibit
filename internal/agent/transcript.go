@@ -240,6 +240,8 @@ func toolLabel(name string, args map[string]any) string {
 		return "Erasing saved data"
 	case "get_selection":
 		return "Reading selected elements"
+	case "codemode":
+		return "Computing"
 	case "ask_user":
 		return "Asking you"
 	}

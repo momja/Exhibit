@@ -93,6 +93,7 @@ func TestToolLabelsMatchTheLiveChat(t *testing.T) {
 		"write_artifact": "Writing artifact",
 		"get_state":      "Reading saved data",
 		"get_selection":  "Reading selected elements",
+		"codemode":       "Computing",
 		"set_widget":     "Saving widget",
 		"unheard_of":     "unheard_of",
 	} {

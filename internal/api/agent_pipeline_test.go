@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -43,8 +44,12 @@ type piHarness struct {
 type transcriptRecorder struct {
 	inner http.Handler
 
-	mu    sync.Mutex
-	turns [][]recordedMessage
+	mu sync.Mutex
+	// declared holds, per recorded turn, the tool names Pi advertised to the
+	// model. It is what the model was actually offered, which no server-side
+	// list can show.
+	declared [][]string
+	turns    [][]recordedMessage
 }
 
 type recordedMessage struct {
@@ -63,15 +68,35 @@ func (rec *transcriptRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	if err == nil {
 		var req struct {
 			Messages []recordedMessage `json:"messages"`
+			Tools    []struct {
+				Function struct {
+					Name string `json:"name"`
+				} `json:"function"`
+			} `json:"tools"`
 		}
 		if json.Unmarshal(raw, &req) == nil && len(req.Messages) > 0 {
+			var names []string
+			for _, t := range req.Tools {
+				names = append(names, t.Function.Name)
+			}
 			rec.mu.Lock()
 			rec.turns = append(rec.turns, req.Messages)
+			rec.declared = append(rec.declared, names)
 			rec.mu.Unlock()
 		}
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	rec.inner.ServeHTTP(w, r)
+}
+
+// declaredToolSets returns, per recorded request, the tool names Pi advertised
+// to the model. Every request is returned rather than a union: a tool that is
+// offered once and gone the next turn is precisely what a single widened
+// inventory would hide.
+func (rec *transcriptRecorder) declaredToolSets() [][]string {
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	return append([][]string(nil), rec.declared...)
 }
 
 // systemPrompts returns the system message of every recorded turn.
@@ -406,6 +431,83 @@ func TestAgentSessionReadsTheArtifactItself(t *testing.T) {
 		assert.Equal(c, []string{"get_artifact", "write_artifact"}, h.llm.toolCallNames())
 	}, 5*time.Second, 10*time.Millisecond)
 	assert.Contains(t, strings.Join(h.llm.messagesInRole("tool"), "\n"), "UNIQUE-MARKER")
+}
+
+// Computation (Exh-9sy8): every session is offered Pi's codemode sandbox
+// beside the extension's tools, so the agent can convert, hash, sum and parse
+// exactly instead of in its head. No built-in tool comes with it — the sandbox
+// has no filesystem or network, and a script reaches the artifact only through
+// the same tools, under the same scoped credential.
+func TestAgentSessionOffersCodemodeAndNoBuiltinTool(t *testing.T) {
+	h := newPiHarness(t)
+
+	id := createArtifact(t, h.router, map[string]any{"title": "Counter", "body": counterBody})
+	conversation(t, h, id, "make the button purple")
+
+	sets := h.llm.declaredToolSets()
+	require.NotEmpty(t, sets)
+	for i, tools := range sets {
+		assert.Contains(t, tools, "codemode", "request %d", i)
+		assert.Contains(t, tools, "edit_artifact", "request %d", i)
+		for _, builtin := range []string{"read", "bash", "edit", "write", "grep", "find", "ls", "tool_search"} {
+			assert.NotContains(t, tools, builtin, "request %d", i)
+		}
+	}
+}
+
+// The sandbox computes and cannot call a model (Exh-9sy8). Pi's own
+// `builtin:codemode` exposes a `models` bridge that makes provider requests with
+// the session key and cannot be narrowed to particular models, so Exhibit
+// registers the same tool through Pi's factory with `models: false`. A script
+// that asks for the global gets `undefined`, which is what the assertion below
+// reads out of the tool result.
+func TestCodemodeSandboxCannotReachModels(t *testing.T) {
+	h := newPiHarness(t)
+	id := createArtifact(t, h.router, map[string]any{"title": "Counter", "body": counterBody})
+	conversation(t, h, id, "mock-codemode-models")
+
+	results := strings.Join(h.llm.messagesInRole("tool"), "\n")
+	assert.Contains(t, results, `{"models":"undefined"}`, "the sandbox has no model catalog")
+}
+
+// A question stays a top-level turn (Exh-9sy8). ask_user is registered
+// `model-only`, so a script cannot call it: Pi records a nested call only inside
+// the codemode result, which would leave the transcript with no question row
+// and no answer, and it would let a script put a reply in front of the guardrail
+// screen on its own initiative. The script fails instead.
+func TestCodemodeScriptCannotAskTheUser(t *testing.T) {
+	h := newPiHarness(t)
+	id := createArtifact(t, h.router, map[string]any{"title": "Counter", "body": counterBody})
+	conversation(t, h, id, "mock-codemode-askuser")
+
+	results := strings.Join(h.llm.messagesInRole("tool"), "\n")
+	assert.Contains(t, results, "Script failed", "a nested ask_user does not run")
+	assert.Contains(t, results, "ask_user", "and the failure names it")
+	assert.NotContains(t, results, "Which?", "no question reached the person")
+}
+
+// What the sandbox spills is the session's (Exh-9sy8). Pi writes an oversized
+// script output to os.tmpdir() and names the path in the tool result; the
+// sidecar's TMPDIR is inside the scratch directory, so the file leaves with the
+// conversation instead of sitting in the server's shared temp directory.
+func TestCodemodeSpillStaysInsideTheSessionScratch(t *testing.T) {
+	h := newPiHarness(t)
+	id := createArtifact(t, h.router, map[string]any{"title": "Counter", "body": counterBody})
+	session := conversation(t, h, id, "mock-codemode-spill")
+
+	results := strings.Join(h.llm.messagesInRole("tool"), "\n")
+	match := regexp.MustCompile(`\[Full output: (\S+) \(read with offset/limit\)\]`).FindStringSubmatch(results)
+	require.NotNil(t, match, "the sandbox spilled its output: %s", results)
+	spill := match[1]
+	assert.Contains(t, spill, h.workRoot, "the spill is inside the session's scratch directory")
+	require.FileExists(t, spill)
+
+	closeAndWait(t, h.router, session)
+	// The scratch directory goes on its own goroutine once the process has
+	// exited and the last turn is stored, so wait for the file to go with it.
+	assert.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.NoFileExists(c, spill, "and it leaves with the scratch directory")
+	}, 5*time.Second, 20*time.Millisecond)
 }
 
 // Elements the user selected in the preview are untrusted too — an element's

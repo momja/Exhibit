@@ -814,8 +814,21 @@ Full flow: `agent.md`.
   `write_artifact`, `edit_artifact`, `get_artifact`, `get_state`, `set_state`,
   `delete_state`, `set_widget`, `edit_widget`, `get_widget`, `get_selection`) call
   the HTTP API or read selected elements. `ask_user` uses Pi's interactive RPC
-  channel for chat questions (`agent.md`). Output is scanned like any ingest,
-  never auto-approved.
+  channel for chat questions (`agent.md`) and is registered `model-only`, so a
+  sandbox script cannot call `ask_user` (Exh-9sy8). Output is scanned like any
+  ingest, never auto-approved.
+- **Computation** (Exh-9sy8): Pi's `codemode` sandbox is the only tool that
+  runs code — JavaScript with no filesystem, network, or timers, returning only
+  what the script prints. It computes values the model would otherwise guess,
+  and a script that needs source calls the tools above with `await
+  tools.get_artifact({})`, under the same scope, so the write path is
+  unchanged. It is registered by `internal/agent/ext/codemode.ts` through Pi's
+  factory with `models: false`, not loaded as `builtin:codemode`, which would
+  add a bridge that runs classifiers and image models with the session's key
+  and cannot be limited to particular models. A script therefore cannot choose
+  or invoke a model: the only model a turn uses is the one the person
+  configured, plus the operator's guardrail screen of a reply when that is
+  configured. `agent.md` has the detail and the temp-file behaviour.
 - **Scoped credential** (av-e0yj): `internal/agentscope` mints a token resolving to
   (owner, artifact). `authMiddleware` allows only `POST /api/artifacts` while
   unbound, then `GET`/`PATCH` on the bound artifact plus `agentSubResources`

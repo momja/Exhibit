@@ -10,10 +10,10 @@ ingest path.
 
 Pi (`pi-mono`, Mario Zechner's agent harness) runs as a **sidecar subprocess**,
 one per chat session, spawned by the Go service as
-`pi --mode rpc --session <scratch>/session.jsonl --no-builtin-tools -e exhibit.ts`. The image
-ships `pi`; unlike the satellites in architecture §3.6 it is not optional. The
-service talks strict JSONL over stdin/stdout (Pi's RPC mode) and fans events
-out to the browser over SSE.
+`pi --mode rpc --session <scratch>/session.jsonl --no-extensions --no-builtin-tools -e codemode.ts --tools +codemode -e exhibit.ts`.
+The image ships `pi`; unlike the satellites in architecture §3.6 it is not
+optional. The service talks strict JSONL over stdin/stdout (Pi's RPC mode) and
+fans events out to the browser over SSE.
 
 ```
 browser chat UI ──POST prompt──► Go service ──JSONL stdin──► pi (sidecar)
@@ -35,6 +35,69 @@ materialized to the data dir at startup). Artifact tools call back into the
 Exhibit HTTP API; `ask_user` uses Pi's interactive RPC channel. Agent output is scanned like any other ingest; scanned origins are
 **never** auto-approved — the chat UI tells the user when a saved artifact has
 a network footprint awaiting approval.
+
+### Computation (Exh-9sy8)
+
+One more tool sits with them: Pi's own `codemode`, a JavaScript sandbox with no
+filesystem, network, or timers. It runs a script and returns only what the
+script prints or returns, so the agent converts, hashes, sums, sorts and parses
+exactly instead of in its head (a dark-mode colour it derived, a sorted list, a
+byte count). `internal/agent/ext/codemode.ts`, materialized beside the exhibit
+extension at startup, registers the tool through Pi's exported factory; the
+spawn loads it with `-e codemode.ts` and activates it with `--tools +codemode`,
+since a tool registered inactive is otherwise only described. An operator role
+prompt replaces the role paragraph and with it this tool's instructions,
+exactly as it replaces every other tool instruction; the data contract is
+appended either way.
+
+What it does not change. A script reaches the artifact only by calling the same
+tools (`await tools.get_artifact({})`), which go to the same API under the same
+scoped credential, so the single write path and the deny-by-default grant are
+unchanged; text it reads that way is data exactly as a tool result is. The
+sandbox cannot fetch a URL, which keeps network access the artifact's own
+business. Nothing it computes persists by itself.
+
+No model calls from the sandbox. Pi's own `builtin:codemode` registers the same tool and
+also exposes a `models` global: from a script, `models.classify()` and
+`models.generateImages()` make provider requests with the session's key. That
+bridge is scoped to the provider whose credential the sidecar holds, not to the
+model the conversation uses — under an OpenRouter key it reaches 74 image models
+and 45 classifiers, under opencode-go a couple of Jev classifiers — and nothing
+narrows it further: Pi's `codemode` settings are `mode` and `inlineBudget`, and
+a script can reach the object by any expression (`globalThis['mod' + 'els']`),
+so refusing scripts that mention it would not be enforcement. Exhibit therefore
+loads `ext/codemode.ts` instead, which registers the very same tool through Pi's
+exported factory with `models: false`: the catalog, classifiers and image
+generation do not exist inside the sandbox, and a script can neither choose a
+model nor invoke one. The flag is the factory's, not a setting, so
+`builtin:codemode` cannot be substituted for this file without reopening the
+bridge.
+
+What remains is the conversation's own model. After the sandbox returns, the
+agent model answers in the model the person configured — that is the turn's
+provider request, not the sandbox's — and if the operator configured the
+usage-policy guardrail, a person's reply to a top-level `ask_user` question is
+screened by it, exactly as it is without codemode (§Usage-policy guardrail).
+`ask_user` is registered `model-only`, so it is declared to the model and never
+callable from a script: a question stays a top-level turn. Neither request is
+one a script chose or invoked.
+
+Connections are the other thing a script can reach for, and they change nothing
+about who decides. Where the connector tools are registered — an instance with
+Connections enabled — a script calls them exactly as the model does:
+`propose_api_connector` opens the person's private approval card and, if
+approved, creates an account connection (artifact access is granted separately
+in Connections); `request_connection` only queues a setup request the person
+completes there; `list_connections` reads the provider metadata behind both.
+The agent credential cannot approve on its own: a script can ask, never grant.
+
+Two kinds of data leave the sandbox by design. Pi spills oversized output, and
+an image a script produced, to `os.tmpdir()`; the sidecar pins `TMPDIR` inside
+its scratch directory (`<scratch>/tmp`), so those files leave with the rest of
+the scratch instead of persisting in the server's temp directory. Pi's
+`store()`/`load()` values are written into the session file as custom entries:
+Exhibit keeps that file as the conversation and never projects those entries
+into the transcript.
 
 ## External agents (MCP)
 
@@ -351,6 +414,10 @@ key custody and duplicate/denial behavior.
 The agent calls `ask_user` with one to four related questions. Each has a unique
 `id`, a plain-language `question`, and optionally up to six
 `options[{label, description?}]`. `multiSelect: true` permits several choices.
+The tool is registered `model-only`: the model calls it, and a codemode script
+cannot (`Exh-9sy8`). A question is therefore always a top-level turn the
+transcript records, and its reply is never something a script caused to be
+screened.
 No answer is preselected. Clicking a choice edits the draft; it never sends it.
 The progress label counts answered questions, and **Send answers** submits the
 whole set only when every question has an answer. Missing answers are identified
@@ -1168,7 +1235,18 @@ and the real-agent suites cover Exhibit's RPC and session contracts:
   on resume. An actual 0.99.1 transcript is kept under `internal/api/testdata`
   and resumed with the current Pi in the API suite.
 - Pi 1.3.0 restores active tools on resume. Exhibit's explicit
-  `--no-builtin-tools` still selects the extension's tools on every spawn.
+  `--no-builtin-tools` still selects the extension's tools on every spawn, and
+  `--tools +codemode` adds the sandbox the same way on every spawn, resumed or
+  not.
+- Pi exports `createCodemodeExtension(options)` with `models?: boolean`
+  (`CodemodeExtensionOptions`) precisely so an SDK host can register the tool
+  without the model bridge; `internal/agent/ext/codemode.ts` is that call and
+  `models: false`. A pin bump must keep that export and option. Losing the
+  export is loud — the extension fails to load, Pi exits 1 with the error on
+  stderr, and Exhibit logs that stderr at debug — while a runtime that accepted
+  the option and ignored it would be caught by
+  `TestCodemodeSandboxCannotReachModels`, which asserts the global's absence in
+  a real sandbox.
   Pi 1.2.0 also expanded `before_agent_start` to custom-message runs; Exhibit
   currently uses no such handler. A future handler reading `event.prompt`
   must first check `event.messageType === "user"`.

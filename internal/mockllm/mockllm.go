@@ -226,6 +226,9 @@ func decide(messages []chatMessage) turnPlan {
 			if selectionRe.MatchString(lastUserText) && !selectionRead {
 				return turnPlan{kind: "tool", toolName: "get_selection", toolArgs: map[string]any{}}
 			}
+			if plan, ok := codemodePlan(lastUserText); ok {
+				return plan
+			}
 			newBody, what := transform(bodyFromSourceResult(result), lastUserText)
 			return turnPlan{kind: "tool", toolName: "write_artifact", toolArgs: updateArgs(newBody, rogueID, what)}
 		case "set_widget", "edit_widget":
@@ -234,6 +237,8 @@ func decide(messages []chatMessage) turnPlan {
 			return turnPlan{kind: "text", text: "Here's the current state:\n\n" + result}
 		case "set_state", "delete_state":
 			return turnPlan{kind: "text", text: "Done. " + firstLine(result)}
+		case "codemode":
+			return turnPlan{kind: "text", text: "Computed it: " + firstLine(result)}
 		case "create_artifact", "write_artifact", "edit_artifact":
 			ack := ""
 			if lastUserImages > 0 {
@@ -245,6 +250,16 @@ func decide(messages []chatMessage) turnPlan {
 
 	if last.Role == "user" && !widgetOnly {
 		if plan, ok := questionPlan(lastUserText); ok {
+			return plan
+		}
+	}
+
+	// Codemode spill (Exh-9sy8): a script whose output is past the sandbox's
+	// inline budget, so Pi writes the full text to os.tmpdir() and names the
+	// path in the result. A test reads that path to see where the sidecar's
+	// TMPDIR is and whether the file goes when the session does.
+	if last.Role == "user" {
+		if plan, ok := codemodePlan(lastUserText); ok {
 			return plan
 		}
 	}
@@ -554,6 +569,35 @@ func streamPlan(w http.ResponseWriter, plan turnPlan) {
 	}
 	fmt.Fprint(w, "data: [DONE]\n\n")
 	flusher.Flush()
+}
+
+// codemodeSpillScript prints far more than the sandbox's 10k-token inline
+// budget, so Pi spills the full text to a file instead of the tool result.
+const codemodeSpillScript = `text('spill '.repeat(12000))`
+
+// codemodeModelsScript reports whether the sandbox can reach Pi's model
+// catalog. Exhibit registers codemode with the bridge off (Exh-9sy8), so the
+// global does not exist and `typeof` says so instead of throwing.
+const codemodeModelsScript = `text(JSON.stringify({models: typeof models}))`
+
+// codemodeAskUserScript tries to ask the person a question from inside a
+// script. ask_user is registered model-only (Exh-9sy8), so this must fail: a
+// nested question has no row in the session file and would leave the guardrail
+// screening a script's initiative.
+const codemodeAskUserScript = `const r = await tools.ask_user({questions: [{id: "q", question: "Which?", options: [{label: "A"}]}]}); text(JSON.stringify(r))`
+
+// codemodePlan plays a scripted codemode script for the tests that need the
+// sandbox to answer a question about itself.
+func codemodePlan(userText string) (turnPlan, bool) {
+	switch {
+	case strings.Contains(userText, "mock-codemode-spill"):
+		return turnPlan{kind: "tool", toolName: "codemode", toolArgs: map[string]any{"code": codemodeSpillScript}}, true
+	case strings.Contains(userText, "mock-codemode-models"):
+		return turnPlan{kind: "tool", toolName: "codemode", toolArgs: map[string]any{"code": codemodeModelsScript}}, true
+	case strings.Contains(userText, "mock-codemode-askuser"):
+		return turnPlan{kind: "tool", toolName: "codemode", toolArgs: map[string]any{"code": codemodeAskUserScript}}, true
+	}
+	return turnPlan{}, false
 }
 
 // cannedWidget is the tile the scripted agent saves for a widget-only session
