@@ -275,32 +275,16 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
   <h3 class="settings-h3" id="appearance-heading"><i class="ph ph-palette" aria-hidden="true"></i> Appearance</h3>
   <p class="settings-copy">Choose how the gallery looks in this browser.</p>
   <form method="post" action="/api/gallery-theme">
+  <div class="appearance-strip">
   <div class="appearance-choices" role="radiogroup" aria-label="Gallery appearance">
     {{range themeChoices}}
     <label class="appearance-choice">
       <span class="theme-preview" data-gallery-theme="{{.ID}}" aria-hidden="true">
-        <span class="tp-head">
-          <span class="tp-logo"></span>
-          <span class="tp-site"></span>
-          <span class="tp-pill"></span>
-        </span>
         <span class="tp-galtitle">Gallery</span>
         <span class="tp-row">
-          <span class="tp-tile">
-            <span class="tp-art"></span>
-            <span class="tp-cap"></span>
-            <span class="tp-cap tp-w60"></span>
-          </span>
-          <span class="tp-tile">
-            <span class="tp-art"></span>
-            <span class="tp-cap"></span>
-            <span class="tp-cap tp-w60"></span>
-          </span>
-          <span class="tp-tile">
-            <span class="tp-art"></span>
-            <span class="tp-cap"></span>
-            <span class="tp-cap tp-w60"></span>
-          </span>
+          <span class="tp-tile"><span class="tp-art"></span></span>
+          <span class="tp-tile"><span class="tp-art"></span></span>
+          <span class="tp-tile"><span class="tp-art"></span></span>
         </span>
       </span>
       <span class="appearance-name">
@@ -309,6 +293,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
       </span>
     </label>
     {{end}}
+  </div>
   </div>
   <noscript>{{if .Token}}<p class="settings-copy">Enable JavaScript to save appearance on this instance.</p>{{else}}<button type="submit" class="btn btn-sec">Save appearance</button>{{end}}</noscript>
   </form>
@@ -327,9 +312,11 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 {{define "libraryLookPanel"}}<section class="card" id="library-look" aria-labelledby="library-look-heading" data-controller="library-look">
   <h3 class="settings-h3" id="library-look-heading"><i class="ph ph-books" aria-hidden="true"></i> Library look</h3>
   <p class="settings-copy">Choose the default look for your artifacts, including when you share them. You can override it on each artifact.</p>
+  <div class="appearance-strip">
   <fieldset id="library-look-body" aria-labelledby="library-look-heading" data-library-look-target="choices"
     data-action="htmx:before:swap->library-look#checkRefresh htmx:error->library-look#refreshFailed htmx:finally:request->library-look#restoreFocus"
     hx-disable="this" hx-get="/partials/library-look" hx-trigger="exhibit:library-look-changed from:body" hx-swap="innerHTML">{{template "libraryLookBody" .}}</fieldset>
+  </div>
   <p class="settings-status" id="library-look-status" data-library-look-target="status" role="status" hidden></p>
 </section>{{end}}
 
@@ -342,12 +329,10 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
   {{range themeChoices}}
   <label class="appearance-choice">
     <span class="theme-preview theme-preview-document" data-gallery-theme="{{.ID}}" aria-hidden="true">
-      <span class="tp-eyebrow">Exhibit</span>
       <span class="tp-doctitle">Field notes</span>
       <span class="tp-line"></span>
       <span class="tp-line"></span>
       <span class="tp-figure"></span>
-      <span class="tp-line"></span>
     </span>
     <span class="appearance-name">
       <input type="radio" name="library-look" value="{{.ID}}"{{if eq (printf "%s" $) .ID}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change">

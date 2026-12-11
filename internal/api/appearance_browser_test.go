@@ -45,6 +45,16 @@ func TestIndependentAppearanceSettingsBrowser(t *testing.T) {
 	// Each choice has one native radio, a matching thumbnail and its visible name.
 	for _, panel := range []string{"appearance", "library-look"} {
 		b.check(fmt.Sprintf(`document.querySelectorAll('#%s input[type=radio]').length === 6`, panel))
+		b.check(fmt.Sprintf(`(() => {
+			const strip = document.querySelector('#%s .appearance-strip');
+			const cards = [...strip.querySelectorAll('label')];
+			strip.scrollLeft = strip.scrollWidth;
+			const last = cards.at(-1).getBoundingClientRect();
+			const reachable = strip.scrollLeft > 0 && last.right <= strip.getBoundingClientRect().right;
+			strip.scrollLeft = 0;
+			return reachable && cards.every(card => card.getBoundingClientRect().top === last.top)
+				&& document.documentElement.scrollWidth <= innerWidth;
+		})()`, panel))
 		for _, choice := range themeChoices() {
 			b.check(fmt.Sprintf(`(() => {
 				const label = document.querySelector('#%s input[value=%q]')?.closest('label');
