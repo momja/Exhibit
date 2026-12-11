@@ -1,3 +1,4 @@
+import { applyPageTheme } from './page-theme.js';
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch } from './api-module.js';
 
@@ -49,7 +50,7 @@ export default class extends Controller {
         throw new Error(data.error || response.statusText);
       }
       if (!this.element.isConnected) return;
-      document.documentElement.dataset.galleryTheme = look;
+      applyPageTheme(look, event.target.dataset);
       for (const option of this.optionTargets) option.defaultChecked = option.value === look;
       this.report('Theme saved.');
     } catch (error) {

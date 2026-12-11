@@ -22,6 +22,7 @@ import (
 
 	"github.com/momja/Exhibit/internal/artifacticon"
 	"github.com/momja/Exhibit/internal/color"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/scanner"
 	"github.com/momja/Exhibit/internal/store"
@@ -239,12 +240,12 @@ func (ro *Router) serveGalleryPage(w http.ResponseWriter, r *http.Request, galle
 	if gallery.ReadOnly {
 		creds.ReadOnly = true
 	}
-	look, err := ro.cfg.Store.GetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())))
+	look, err := ro.libraryTheme(r)
 	if err != nil {
 		serverError(w, r, "gallery library look", err)
 		return
 	}
-	page, err := renderGalleryRegion(galleryTemplate(r), grid, newGallerySpaces(gallery.PagePath, sharedWith, sharedBy), creds, ro.adminRequest(r), store.ResolveLook("", look))
+	page, err := renderGalleryRegion(galleryTemplate(r), grid, newGallerySpaces(gallery.PagePath, sharedWith, sharedBy), creds, ro.adminRequest(r), look)
 	if err != nil {
 		serverError(w, r, "gallery index render", err)
 		return
@@ -258,15 +259,19 @@ func (ro *Router) serveGalleryPage(w http.ResponseWriter, r *http.Request, galle
 	fmt.Fprint(w, page)
 }
 
-// galleryNew serves the add-artifact page (av-qo0j). It reads nothing from the
-// store: ingest is entirely a client-side conversation with POST
-// /api/artifacts, so the page needs only the API token its script posts with.
+// galleryNew serves the add-artifact form in the viewer’s library theme.
 func (ro *Router) galleryNew(w http.ResponseWriter, r *http.Request) {
-	page, err := renderNewPage(ro.pageCredentials(r), ro.cfg.Agent == nil)
+	theme, err := ro.libraryTheme(r)
+	if err != nil {
+		serverError(w, r, "add artifact theme", err)
+		return
+	}
+	page, err := renderNewPage(ro.pageCredentials(r), ro.cfg.Agent == nil, theme)
 	if err != nil {
 		serverError(w, r, "gallery new render", err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprint(w, page)
 }
@@ -377,6 +382,7 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
 		Connection:    start,
+		Theme:         portableui.OwnerLook(r.Context(), ro.cfg.Store, a),
 		LiveSession:   liveSession,
 		ReloadSession: reloadSession && liveSession != "",
 		HistoryOnly:   historyOnly,
@@ -385,6 +391,7 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "gallery detail render", err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if ro.cfg.Relay.Enabled || ro.connectionPolicy() != nil {
 		w.Header().Set("Content-Security-Policy", ro.renderURLs(r).framePolicy(a.ID))
@@ -451,6 +458,7 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "gallery edit render", err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprint(w, page)
 }
@@ -783,11 +791,21 @@ func (ro *Router) notFound(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	page, err := renderNotFoundPage(r.URL.Path)
+	// Use the viewer's theme even when the requested artifact belongs to someone else.
+	theme := store.LookFolio
+	if principalResolved(r.Context()) {
+		if look, err := ro.libraryTheme(r); err == nil {
+			theme = look
+		} else {
+			slog.WarnContext(r.Context(), "reading viewer theme for not found page", "error", err)
+		}
+	}
+	page, err := renderNotFoundPage(r.URL.Path, theme)
 	if err != nil {
 		serverError(w, r, "not found render", err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusNotFound)
 	fmt.Fprint(w, page)
@@ -800,14 +818,16 @@ func (ro *Router) notFound(w http.ResponseWriter, r *http.Request) {
 // inlines the flat mark in its header and draws the hero from this data URI,
 // so the two artworks never share a document (logo.go).
 type notFoundPageData struct {
+	GalleryTheme  string
 	Header        appHeaderView
 	Favicon       template.URL
 	LogoImage     template.URL
 	RequestedPath string
 }
 
-func renderNotFoundPage(requestedPath string) (string, error) {
+func renderNotFoundPage(requestedPath, theme string) (string, error) {
 	return renderPage("notfound", notFoundPageData{
+		GalleryTheme:  theme,
 		Header:        notFoundHeader(),
 		Favicon:       template.URL(exhibitLogoDataURI),
 		LogoImage:     template.URL(exhibitHangingLogoDataURI),
@@ -1190,13 +1210,11 @@ func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpac
 	})
 }
 
-// newPageData feeds the add-artifact page. It is deliberately thin: the page
-// creates artifacts through the API like any other client, so the only
-// per-request values it needs are the credential its script posts with and
-// whether it is allowed to post at all.
+// newPageData feeds the add-artifact form, which creates artifacts through the API.
 type newPageData struct {
-	Header  appHeaderView
-	Favicon template.URL
+	GalleryTheme string
+	Header       appHeaderView
+	Favicon      template.URL
 	pageCredentials
 	// AgentUnavailable is whether this instance has no agent at all, in which
 	// case "Build with agent" cannot run and says so rather than leading to a
@@ -1206,8 +1224,9 @@ type newPageData struct {
 	AgentUnavailable bool
 }
 
-func renderNewPage(creds pageCredentials, agentUnavailable bool) (string, error) {
+func renderNewPage(creds pageCredentials, agentUnavailable bool, theme string) (string, error) {
 	return renderPage("new", newPageData{
+		GalleryTheme:     theme,
 		Header:           subpageHeader("Add artifact"),
 		Favicon:          template.URL(exhibitLogoDataURI),
 		AgentUnavailable: agentUnavailable,
@@ -1228,6 +1247,7 @@ type detailPageData struct {
 	Favicon template.URL
 	ID      string
 	Title   string
+	Theme   string
 	// VersionSeq is the artifact's head sequence at render time, which the
 	// Modify shell writes to #modify-mode as data-version-seq (Exh-64uv): the
 	// baseline a mark or a request is admitted against before any send re-reads
@@ -1303,11 +1323,10 @@ type detailNetworkPolicy struct {
 	Modify bool
 }
 
-// detailEntry is what a Modify or conversation deep link adds to a detail
-// render (Exh-xj41): a live session the server has already confirmed, and the
-// flag that asks for the read-only history shell on an instance with no agent.
+// detailEntry carries the artifact theme and any owner-only conversation to open.
 type detailEntry struct {
 	Connection    *connectionChatStart
+	Theme         string
 	LiveSession   string
 	ReloadSession bool
 	HistoryOnly   bool
@@ -1346,6 +1365,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 		PublicNavigation:    (urls.anonymous || urls.navigationWithoutCredential) && !policy.Protected,
 		ID:                  a.ID,
 		Title:               a.Title,
+		Theme:               entry.Theme,
 		VersionSeq:          a.VersionSeq,
 		Modify:              modify,
 		ModifyLiveSession:   entry.LiveSession,

@@ -46,14 +46,6 @@
 	--color-on-accent-edge:rgba(255,255,255,.5);
 	--color-tag-ring:rgba(20,31,46,.16);
 
-	--shadow-header:0 1px 0 rgba(15,23,42,.12);
-	--shadow-card:0 1px 0 rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.06);
-	--shadow-card-hover:0 3px 10px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.08);
-	--shadow-panel:0 8px 24px rgba(15,23,42,.12),0 1px 3px rgba(15,23,42,.10);
-	--shadow-modal:0 4px 24px rgba(15,23,42,.22);
-	--shadow-raised:0 1px 2px rgba(15,23,42,.12);
-	--shadow-sheet:0 -4px 24px rgba(15,23,42,.22);
-	--overlay:rgba(20,31,46,.45);
 
 	/* The typographic difference: Studio titles are the text face, not the
 	 * display serif. --font-display is the one token the headline class
@@ -105,14 +97,6 @@
 	--color-on-accent-edge:rgba(244,248,236,.5);
 	--color-tag-ring:rgba(34,48,31,.14);
 
-	--shadow-header:0 1px 0 rgba(30,45,25,.12);
-	--shadow-card:0 1px 0 rgba(30,45,25,.10),0 0 0 1px rgba(30,45,25,.07);
-	--shadow-card-hover:0 3px 10px rgba(30,45,25,.14),0 0 0 1px rgba(30,45,25,.09);
-	--shadow-panel:0 8px 24px rgba(30,45,25,.14),0 1px 3px rgba(30,45,25,.10);
-	--shadow-modal:0 4px 24px rgba(20,30,15,.25);
-	--shadow-raised:0 1px 2px rgba(20,30,15,.14);
-	--shadow-sheet:0 -4px 24px rgba(20,30,15,.25);
-	--overlay:rgba(34,48,31,.45);
 
 	/* Humanist serif display, shared with the artifact Grove look. */
 	--font-display:"Palatino Linotype",Palatino,"Iowan Old Style",Georgia,serif;
@@ -161,14 +145,6 @@
 	--color-on-accent-edge:rgba(242,251,251,.5);
 	--color-tag-ring:rgba(18,48,56,.14);
 
-	--shadow-header:0 1px 0 rgba(15,45,55,.12);
-	--shadow-card:0 1px 0 rgba(15,45,55,.10),0 0 0 1px rgba(15,45,55,.07);
-	--shadow-card-hover:0 3px 10px rgba(15,45,55,.14),0 0 0 1px rgba(15,45,55,.09);
-	--shadow-panel:0 8px 24px rgba(15,45,55,.14),0 1px 3px rgba(15,45,55,.10);
-	--shadow-modal:0 4px 24px rgba(10,30,38,.25);
-	--shadow-raised:0 1px 2px rgba(10,30,38,.14);
-	--shadow-sheet:0 -4px 24px rgba(10,30,38,.25);
-	--overlay:rgba(18,48,56,.45);
 
 	--font-display:"Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 }
@@ -216,14 +192,6 @@
 	--color-on-accent-edge:rgba(255,246,236,.5);
 	--color-tag-ring:rgba(53,33,21,.14);
 
-	--shadow-header:0 1px 0 rgba(70,35,10,.12);
-	--shadow-card:0 1px 0 rgba(70,35,10,.10),0 0 0 1px rgba(70,35,10,.07);
-	--shadow-card-hover:0 3px 10px rgba(70,35,10,.14),0 0 0 1px rgba(70,35,10,.09);
-	--shadow-panel:0 8px 24px rgba(70,35,10,.14),0 1px 3px rgba(70,35,10,.10);
-	--shadow-modal:0 4px 24px rgba(45,20,5,.25);
-	--shadow-raised:0 1px 2px rgba(45,20,5,.14);
-	--shadow-sheet:0 -4px 24px rgba(45,20,5,.25);
-	--overlay:rgba(53,33,21,.45);
 
 	/* Editorial serif display, shared with the artifact Kiln look. */
 	--font-display:Didot,"Bodoni MT",Baskerville,Georgia,serif;
@@ -271,6 +239,64 @@
 	--color-on-accent-edge:rgba(247,243,255,.5);
 	--color-tag-ring:rgba(36,26,61,.14);
 
+
+	/* Monospaced display, shared with the artifact Iris look. */
+	--font-display:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+
+/* Tinted shadows are for light surfaces. All dark palettes inherit the
+ * common dark elevation and overlay tokens from tokens.css. */
+@media (prefers-color-scheme:light){
+:root[data-gallery-theme="studio"],
+.theme-preview[data-gallery-theme="studio"]{
+	--shadow-header:0 1px 0 rgba(15,23,42,.12);
+	--shadow-card:0 1px 0 rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.06);
+	--shadow-card-hover:0 3px 10px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.08);
+	--shadow-panel:0 8px 24px rgba(15,23,42,.12),0 1px 3px rgba(15,23,42,.10);
+	--shadow-modal:0 4px 24px rgba(15,23,42,.22);
+	--shadow-raised:0 1px 2px rgba(15,23,42,.12);
+	--shadow-sheet:0 -4px 24px rgba(15,23,42,.22);
+	--overlay:rgba(20,31,46,.45);
+}
+
+:root[data-gallery-theme="grove"],
+.theme-preview[data-gallery-theme="grove"]{
+	--shadow-header:0 1px 0 rgba(30,45,25,.12);
+	--shadow-card:0 1px 0 rgba(30,45,25,.10),0 0 0 1px rgba(30,45,25,.07);
+	--shadow-card-hover:0 3px 10px rgba(30,45,25,.14),0 0 0 1px rgba(30,45,25,.09);
+	--shadow-panel:0 8px 24px rgba(30,45,25,.14),0 1px 3px rgba(30,45,25,.10);
+	--shadow-modal:0 4px 24px rgba(20,30,15,.25);
+	--shadow-raised:0 1px 2px rgba(20,30,15,.14);
+	--shadow-sheet:0 -4px 24px rgba(20,30,15,.25);
+	--overlay:rgba(34,48,31,.45);
+}
+
+:root[data-gallery-theme="tide"],
+.theme-preview[data-gallery-theme="tide"]{
+	--shadow-header:0 1px 0 rgba(15,45,55,.12);
+	--shadow-card:0 1px 0 rgba(15,45,55,.10),0 0 0 1px rgba(15,45,55,.07);
+	--shadow-card-hover:0 3px 10px rgba(15,45,55,.14),0 0 0 1px rgba(15,45,55,.09);
+	--shadow-panel:0 8px 24px rgba(15,45,55,.14),0 1px 3px rgba(15,45,55,.10);
+	--shadow-modal:0 4px 24px rgba(10,30,38,.25);
+	--shadow-raised:0 1px 2px rgba(10,30,38,.14);
+	--shadow-sheet:0 -4px 24px rgba(10,30,38,.25);
+	--overlay:rgba(18,48,56,.45);
+}
+
+:root[data-gallery-theme="kiln"],
+.theme-preview[data-gallery-theme="kiln"]{
+	--shadow-header:0 1px 0 rgba(70,35,10,.12);
+	--shadow-card:0 1px 0 rgba(70,35,10,.10),0 0 0 1px rgba(70,35,10,.07);
+	--shadow-card-hover:0 3px 10px rgba(70,35,10,.14),0 0 0 1px rgba(70,35,10,.09);
+	--shadow-panel:0 8px 24px rgba(70,35,10,.14),0 1px 3px rgba(70,35,10,.10);
+	--shadow-modal:0 4px 24px rgba(45,20,5,.25);
+	--shadow-raised:0 1px 2px rgba(45,20,5,.14);
+	--shadow-sheet:0 -4px 24px rgba(45,20,5,.25);
+	--overlay:rgba(53,33,21,.45);
+}
+
+:root[data-gallery-theme="iris"],
+.theme-preview[data-gallery-theme="iris"]{
 	--shadow-header:0 1px 0 rgba(40,25,80,.12);
 	--shadow-card:0 1px 0 rgba(40,25,80,.10),0 0 0 1px rgba(40,25,80,.07);
 	--shadow-card-hover:0 3px 10px rgba(40,25,80,.14),0 0 0 1px rgba(40,25,80,.09);
@@ -279,9 +305,7 @@
 	--shadow-raised:0 1px 2px rgba(25,15,55,.14);
 	--shadow-sheet:0 -4px 24px rgba(25,15,55,.25);
 	--overlay:rgba(36,26,61,.45);
-
-	/* Monospaced display, shared with the artifact Iris look. */
-	--font-display:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
 }
 
 @media (prefers-color-scheme:dark){
@@ -495,6 +519,8 @@
 	--color-on-accent-edge:rgba(28,16,56,.35);
 	--color-tag-ring:rgba(234,228,249,.28);
 }
+
+
 }
 
 /* Theme polish and type hierarchy, both schemes. Specificity stays at one

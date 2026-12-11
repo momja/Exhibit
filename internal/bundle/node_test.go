@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/momja/Exhibit/internal/portableui"
 )
 
 func runNode(t *testing.T, app *Bundle, hook string, reuseDirectory ...string) string {
@@ -293,4 +295,27 @@ https.request=(url,options,callback)=>{const fixture=new URL(%q);fixture.pathnam
 
 func TestNodeLocalConnectionResponseReuseAndQuotaSafety(t *testing.T) {
 	exerciseLocalConnectionSafety(t, "node")
+}
+
+// The Node runner themes its own toolbar and Connections form from the look's
+// canonical CSS baked into serve.mjs at export, so the standalone page wears
+// the bundle's look with no request off the local runner.
+func TestNodeRunnerServesTheBakedLook(t *testing.T) {
+	app := themedBundle(portableui.LookKiln)
+	base := runNode(t, app, "")
+	authority := strings.TrimPrefix(base, "http://")
+	client := &http.Client{Timeout: 10 * time.Second}
+	for _, path := range []string{"/", "/__exhibit/connect"} {
+		response := localRequest(t, client, base, authority, "GET", path, "", "", "")
+		body := bodyText(t, response)
+		if !strings.Contains(body, `<html class="exhibit-ui-v1">`) {
+			t.Errorf("%s: Node runner root is missing the canonical class", path)
+		}
+		if !strings.Contains(body, portableui.LookTokens(portableui.LookKiln)) {
+			t.Errorf("%s: Node runner chrome is missing the baked look's tokens", path)
+		}
+		if strings.Contains(body, themeCSSMarker) {
+			t.Errorf("%s: Node runner served its build-time placeholder", path)
+		}
+	}
 }

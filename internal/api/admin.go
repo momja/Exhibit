@@ -559,11 +559,12 @@ func (ro *Router) updateAdminUser(w http.ResponseWriter, r *http.Request) {
 // marking which row is "you", so an admin about to disable themselves can see
 // that is what they are doing.
 type adminPageData struct {
-	Header  appHeaderView
-	Favicon template.URL
-	LogoSVG template.HTML
-	Users   []adminUserView
-	SelfID  int64
+	GalleryTheme string
+	Header       appHeaderView
+	Favicon      template.URL
+	LogoSVG      template.HTML
+	Users        []adminUserView
+	SelfID       int64
 	// Entitlements is the instance's own configuration (av-2p8z), so the page
 	// can say which of the two states it is in. The controls render either
 	// way — an entitlement is data whether or not anything reads it yet — but
@@ -617,7 +618,13 @@ func (ro *Router) adminUsersPage(w http.ResponseWriter, r *http.Request) {
 	for _, u := range custom {
 		customViews = append(customViews, ro.adminUserView(u))
 	}
+	theme, err := ro.libraryTheme(r)
+	if err != nil {
+		serverError(w, r, "admin page theme", err)
+		return
+	}
 	page, err := renderPage("admin", adminPageData{
+		GalleryTheme:        theme,
 		Header:              subpageHeader("Accounts"),
 		Favicon:             template.URL(exhibitLogoDataURI),
 		LogoSVG:             template.HTML(exhibitLogoSVG),

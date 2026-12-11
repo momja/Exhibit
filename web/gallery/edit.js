@@ -26,6 +26,7 @@
  *   networkUnrestricted - the "any site" switch: allowlist off (mutable, Exh-rxbp)
  */
 
+import { applyPageTheme } from './page-theme.js';
 import { connectInferenceHost } from './inference-host.js';
 import { apiFetch, apiEventSource } from './api-module.js';
 import { registerEditorSection, editorChanged, saveEditorChanges } from './editor-session.js';
@@ -395,7 +396,11 @@ async function save() {
   if (networkUnrestricted === submitted.networkUnrestricted) networkUnrestrictedDirty = false;
   if (artifactLook === submitted.artifactLook) lookDirty = false;
   renderPresentationPanel();
-  if ('look' in payload) document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
+  if ('look' in payload) {
+    const savedOption = lookSelect.querySelector(`option[value="${submitted.artifactLook}"]`);
+    applyPageTheme(submitted.artifactLook || libraryLook, savedOption.dataset);
+    document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
+  }
   document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));
   if (data.footprint_changed) pendingSourceFootprint = data.network_footprint || [];
   pendingSourceWarnings = data.network_warnings || [];

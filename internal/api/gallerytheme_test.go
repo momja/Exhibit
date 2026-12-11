@@ -5,9 +5,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/momja/Exhibit/internal/portableui"
+	"github.com/momja/Exhibit/internal/store"
 	"github.com/momja/Exhibit/internal/tile"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,7 +25,7 @@ func TestSharedThemeOnGalleryPages(t *testing.T) {
 	in.ro.ServeHTTP(w, req)
 	require.Equal(t, http.StatusSeeOther, w.Code)
 	cookieOne := sessionCookieFor(t, in.ro.cfg.Store, in.ownerOne, "theme-owner-one")
-	for _, path := range []string{"/", "/search", "/activity", "/shared", "/settings"} {
+	for _, path := range []string{"/", "/search", "/activity", "/shared", "/settings", "/new", "/connections"} {
 		for _, tc := range []struct {
 			session *http.Cookie
 			theme   string
@@ -33,8 +36,39 @@ func TestSharedThemeOnGalleryPages(t *testing.T) {
 			w := httptest.NewRecorder()
 			in.ro.ServeHTTP(w, req)
 			require.Equal(t, http.StatusOK, w.Code)
-			assert.Contains(t, w.Body.String(), `<html lang="en" data-gallery-theme="`+tc.theme+`">`, path)
+			assertThemedPage(t, w.Body.String(), tc.theme, path)
 		}
+	}
+}
+
+// A recipient uses their own theme in the gallery and the owner's theme
+// inside the artifact. The owner gets the same palette when editing it.
+func TestArtifactChromeResolvesOwnerTheme(t *testing.T) {
+	in := newGrantedInstance(t)
+	st := in.ro.cfg.Store
+	require.NoError(t, st.SetLibraryLook(t.Context(), store.OwnerID(in.ownerOne), "grove"))
+	require.NoError(t, st.SetLibraryLook(t.Context(), store.OwnerID(in.ownerTwo), "tide"))
+	path := "/artifacts/" + in.granted
+	for _, tc := range []struct{ override, effective string }{{"", "grove"}, {"iris", "iris"}, {"", "grove"}} {
+		require.NoError(t, st.UpdateArtifact(t.Context(), in.ownerOne, in.granted, map[string]any{"look": tc.override}))
+		for _, page := range []struct {
+			path   string
+			cookie *http.Cookie
+		}{{path, in.cookieOne}, {path, in.cookieTwo}, {path + "/edit", in.cookieOne}} {
+			w := in.get(t, page.path, page.cookie)
+			require.Equal(t, http.StatusOK, w.Code)
+			assertThemedPage(t, w.Body.String(), tc.effective, page.path)
+		}
+	}
+}
+
+func TestNotFoundUsesViewerTheme(t *testing.T) {
+	in := newTwoOwnerInstance(t)
+	require.NoError(t, in.ro.cfg.Store.SetLibraryLook(t.Context(), store.OwnerID(in.ownerTwo), "tide"))
+	for _, path := range []string{"/no-such-page", "/artifacts/" + in.artifactOne} {
+		w := in.get(t, path, in.cookieTwo)
+		require.Equal(t, http.StatusNotFound, w.Code)
+		assertThemedPage(t, w.Body.String(), "tide", path)
 	}
 }
 
@@ -49,7 +83,8 @@ func galleryPalette(t *testing.T, css, look string) (map[string]string, map[stri
 	selector := regexp.QuoteMeta(`:root[data-gallery-theme="` + look + `"]`)
 	rule := regexp.MustCompile(selector + `[^{}]*\{([^{}]*)\}`)
 	blocks := rule.FindAllStringSubmatch(css, -1)
-	require.Len(t, blocks, 2, "light and dark palettes for %s", look)
+	blocks = slices.DeleteFunc(blocks, func(block []string) bool { return !strings.Contains(block[1], "--color-ground:") })
+	require.Len(t, blocks, 2, "light and dark color palettes for %s", look)
 	for _, decl := range tokenDecl.FindAllStringSubmatch(blocks[0][1], -1) {
 		light[decl[1]] = strings.TrimSpace(decl[2])
 		dark[decl[1]] = light[decl[1]]
@@ -66,6 +101,9 @@ func TestGalleryThemeContrast(t *testing.T) {
 	css := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(raw), "")
 	for _, choice := range themeChoices() {
 		light, dark := galleryPalette(t, css, choice.ID)
+		chrome := portableui.Chrome(choice.ID)
+		assert.Equal(t, light["--color-ground"], chrome.Light)
+		assert.Equal(t, dark["--color-ground"], chrome.Dark)
 		for mode, tokens := range map[string]map[string]string{"light": light, "dark": dark} {
 			t.Run(choice.ID+"/"+mode, func(t *testing.T) {
 				for _, pair := range paletteTextPairs {
