@@ -312,6 +312,9 @@ func Read(filename string) (*Bundle, error) {
 	if err = json.Unmarshal(raw, &b.Manifest); err != nil {
 		return nil, fmt.Errorf("exhibit.json: %w", err)
 	}
+	// A newer exporter can add a look without changing the bundle format.
+	// This runner uses its local fallback for any palette it doesn't ship.
+	b.Manifest.Look = portableui.NormalizeLook(b.Manifest.Look)
 	if err = b.validate(); err != nil {
 		return nil, err
 	}

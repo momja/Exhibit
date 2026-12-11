@@ -6,6 +6,7 @@ package bundle
 // standalone UI follows one look, both system appearances, and no network.
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/momja/Exhibit/internal/portableui"
+	"github.com/stretchr/testify/require"
 )
 
 // runnerPage fetches one page from the Go runner, through the normal server
@@ -111,4 +113,19 @@ func TestBundleRejectsALookThatIsNotAnID(t *testing.T) {
 			t.Errorf("accepted %q as a look", look)
 		}
 	}
+}
+
+func TestReadBundleWithUnknownLook(t *testing.T) {
+	app := themedBundle(portableui.LookIris)
+	dir := unpack(t, app)
+	app.Manifest.Look = "newer-look"
+	data, err := json.Marshal(app.Manifest)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "exhibit.json"), data, 0600))
+
+	got, err := Read(dir)
+	require.NoError(t, err)
+	require.Empty(t, got.Manifest.Look)
+	require.Equal(t, app.Page, got.Page)
+	require.Contains(t, runnerPage(t, got, "/"), portableui.LookTokens(portableui.LookFolio))
 }
