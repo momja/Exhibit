@@ -163,7 +163,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	// /new has no library data to scope. It still sits in the page group —
 	// membership is cheap and keeps "page route" and "has an owner" the same
 	// set — but there is nothing here to assert.
-	{route: "/new", why: "renders no library data; ingest is a client-side conversation with the API"},
+	{route: "/new", why: "loads the viewer’s theme only, without listing artifacts; covered by TestSharedThemeOnGalleryPages"},
 
 	// Authority-scoped rather than owner-scoped, and the distinction is what
 	// av-utap is about. These read the instance's *account directory* — the

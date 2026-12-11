@@ -124,7 +124,7 @@ func (rd *Renderer) serveShareNotFound(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNotFound)
-	_, _ = w.Write([]byte("<!doctype html>\n<html><head><meta charset=\"utf-8\">\n<title>Exhibit</title>\n" +
+	_, _ = w.Write([]byte("<!doctype html>\n<html><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light dark\">\n<title>Exhibit</title>\n" +
 		rd.genericTags() +
 		"</head><body><p>This link is unavailable. Ask the sender for a new link.</p></body></html>\n"))
 }

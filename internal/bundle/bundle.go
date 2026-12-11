@@ -19,7 +19,15 @@ import (
 
 	"github.com/momja/Exhibit/internal/inference/standin"
 	"github.com/momja/Exhibit/internal/origin"
+	"github.com/momja/Exhibit/internal/portableui"
 )
+
+// themeCSSMarker is the one build-time placeholder in files/serve.mjs. Write
+// replaces it with the bundle look's canonical CSS, quoted as a single JS
+// string, so the Node runner themes its own chrome from files it already has.
+// A runner file copied without an export keeps the placeholder, which CSS
+// parsing drops at the end of the stylesheet: the neutral default remains.
+const themeCSSMarker = "__EXHIBIT_THEME_CSS__"
 
 //go:embed files/serve.mjs
 var serveMJS []byte
@@ -67,6 +75,12 @@ type Manifest struct {
 	Files            Files                   `json:"files"`
 	NetworkAllowlist []string                `json:"network_allowlist"`
 	Connections      []ConnectionRequirement `json:"connections"`
+	// Look names the look the export resolved for this app, so a runner's
+	// own toolbar and Connections form can wear it too. It is a canonical
+	// ID, never style text: each runner resolves the CSS from the styles it
+	// already ships. Empty in bundles exported before looks were recorded,
+	// and those runners show the default look.
+	Look string `json:"look,omitempty"`
 }
 type Bundle struct {
 	Manifest Manifest
@@ -122,6 +136,11 @@ func (b *Bundle) validate() error {
 			return errors.New("invalid connection request or response reuse limit")
 		}
 	}
+	// A look is a key into the canonical stylesheet list, so anything the
+	// normalization would rewrite is not an ID this runner can resolve.
+	if b.Manifest.Look != portableui.NormalizeLook(b.Manifest.Look) {
+		return errors.New("unsupported bundle look")
+	}
 	if b.State == nil {
 		b.State = map[string]string{}
 	}
@@ -143,6 +162,9 @@ func (b *Bundle) Write(w io.Writer, dirName string) error {
 	if err != nil {
 		return err
 	}
+	// The placeholder is the quoted empty string in serve.mjs, so a copy of the
+	// runner keeps a valid string constant and the neutral default.
+	serve := strings.Replace(string(serveMJS), jsonString(themeCSSMarker), jsonString(portableui.LookTokens(b.Manifest.Look)), 1)
 	zw := zip.NewWriter(w)
 	for _, entry := range []struct {
 		name string
@@ -150,7 +172,7 @@ func (b *Bundle) Write(w io.Writer, dirName string) error {
 		mode os.FileMode
 	}{
 		{"exhibit.json", manifest, 0644}, {"index.html", []byte(b.Page), 0644}, {"state.json", state, 0600},
-		{"serve.mjs", serveMJS, 0755}, {"shim.js", []byte(shimJS), 0644}, {"host.js", []byte(hostJS), 0644}, {"connect.js", []byte(connectJS), 0644}, {"README.md", []byte(b.readme()), 0644},
+		{"serve.mjs", []byte(serve), 0755}, {"shim.js", []byte(shimJS), 0644}, {"host.js", []byte(hostJS), 0644}, {"connect.js", []byte(connectJS), 0644}, {"README.md", []byte(b.readme()), 0644},
 	} {
 		header := &zip.FileHeader{Name: dirName + "/" + entry.name, Method: zip.Deflate, Modified: b.Manifest.ExportedAt}
 		header.SetMode(entry.mode)

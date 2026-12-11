@@ -1,18 +1,19 @@
 {{/* Artifact edit page. Data: editPageData (gallery.go). */}}
 {{define "edit"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-gallery-theme="{{.EffectiveLook}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Edit: {{.Title}} — Exhibit</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
-{{template "pwaHead"}}
+{{template "pwaHead" .EffectiveLook}}
 {{template "fontsHead"}}
 {{template "clerkScripts" .Clerk}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/edit.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 {{/* htmx drives the widget panel's preview swap (av-fafu); self-hosted from
      the app origin like every other asset, never a CDN. */}}
 <script src="{{asset "htmx/htmx.min.js"}}"></script>
@@ -194,8 +195,8 @@
         <span class="spacer field-label">Artifact look</span>
         <span class="feature-select">
           <select id="look-select" data-library-look="{{.LibraryLook}}" class="select" aria-describedby="look-select-hint">
-            <option value=""{{if eq .Look ""}} selected{{end}}>Use library default ({{themeName .LibraryLook}})</option>
-            {{range themeChoices}}<option value="{{.ID}}"{{if eq $.Look .ID}} selected{{end}}>{{.Name}}</option>{{end}}
+            {{$inherited := themeChrome .LibraryLook}}<option value="" data-chrome-light="{{$inherited.Light}}" data-chrome-dark="{{$inherited.Dark}}"{{if eq .Look ""}} selected{{end}}>Use library default ({{themeName .LibraryLook}})</option>
+            {{range themeChoices}}<option value="{{.ID}}" data-chrome-light="{{.Chrome.Light}}" data-chrome-dark="{{.Chrome.Dark}}"{{if eq $.Look .ID}} selected{{end}}>{{.Name}}</option>{{end}}
           </select>
           <i class="ph ph-caret-down" aria-hidden="true"></i>
         </span>

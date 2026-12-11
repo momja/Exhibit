@@ -35,6 +35,7 @@ type connectionRequestView struct {
 	URL    string
 }
 type connectionPageView struct {
+	GalleryTheme     string
 	Header           appHeaderView
 	Advanced         bool
 	CustomEnabled    bool
@@ -263,6 +264,12 @@ func (ro *Router) connectionsPage(w http.ResponseWriter, r *http.Request) {
 		writeArtifactError(w, r, "connections page", err)
 		return
 	}
+	theme, err := ro.libraryTheme(r)
+	if err != nil {
+		serverError(w, r, "connections page theme", err)
+		return
+	}
+	v.GalleryTheme = theme
 	page, err := renderPage("connections", v)
 	if err != nil {
 		serverError(w, r, "connections render", err)
@@ -371,9 +378,13 @@ func (ro *Router) exportRelayBundle(w http.ResponseWriter, r *http.Request) {
 	// carries no inference route, and its page gets the unavailable stand-in.
 	// The portable design system rides along in the page itself (mct-4egj):
 	// the bundle server serves it byte-for-byte, so the runner shows the
-	// presentation the owner exported.
-	page = portableui.Materialize(r.Context(), ro.cfg.Store, a, page)
+	// presentation the owner exported. The resolved look is also recorded on
+	// the manifest, so the runner's own toolbar and Connections form wear the
+	// same look from the styles each runner already ships.
+	look := portableui.OwnerLook(r.Context(), ro.cfg.Store, a)
+	page = portableui.MaterializeLook(page, look)
 	app := bundle.New(a.Title, export.DisableAI(page), state, allowed, requirements)
+	app.Manifest.Look = look
 	data, err := app.Bytes(strings.TrimSuffix(exportFilename(a.Title), ".html"))
 	if err != nil {
 		serverError(w, r, "bundle export", err)

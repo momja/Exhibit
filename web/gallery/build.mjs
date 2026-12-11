@@ -30,7 +30,7 @@ const files = [
   "scroll-chrome.js", "scroll-chrome-controller.js",
   "relay-host-controller.js", "relay-request.js", "connections-controller.js", "connections.css",
   "index.css", "index.js", "gallery.js", "gallery-return.js", "gallery-widgets.js", "duplicate.js",
-  "themes.css",
+  "themes.css", "page-theme.js",
   "theme-picker.css",
   "new.css", "new.js",
   "detail.css", "detail.js", "direct-open.js", "pip.js", "pip-placement.js",

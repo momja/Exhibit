@@ -43,6 +43,13 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 		return value
 	}
 
+	elevation := func() []string {
+		t.Helper()
+		values, err := chromedp.Run(b.ctx, chromedp.Evaluate[[]string](`['shadow-header','shadow-card','shadow-card-hover','shadow-panel','shadow-modal','shadow-raised','shadow-sheet','overlay'].map(name => getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim())`))
+		require.NoError(t, err)
+		return values
+	}
+
 	// Read every miniature before its look is active on the surrounding page.
 	b.run(chromedp.Navigate(app.URL + "/settings"))
 	previews := map[string]map[string]string{}
@@ -55,11 +62,16 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 		}
 	}
 
+	// The preview loop leaves the default Folio page in dark mode.
+	folioDarkElevation := elevation()
 	for _, look := range store.Looks() {
 		b.run(chromedp.Navigate(app.URL + "/settings"))
 		selector := fmt.Sprintf("#appearance input[value=%q]", look)
 		b.run(chromedp.Click(chromedp.CSS(selector)))
 		b.wait(fmt.Sprintf("document.documentElement.dataset.galleryTheme === %q", look))
+		chrome := portableui.Chrome(look)
+		b.check(fmt.Sprintf(`document.querySelector('meta[name="theme-color"][media*="light"]').content === %q`, chrome.Light))
+		b.check(fmt.Sprintf(`document.querySelector('meta[name="theme-color"][media*="dark"]').content === %q`, chrome.Dark))
 		var lightGround string
 		for _, scheme := range []string{"light", "dark"} {
 			setScheme(scheme)
@@ -69,6 +81,7 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 				lightGround = ground
 			} else {
 				require.NotEqual(t, lightGround, ground, "%s gallery must follow OS appearance", look)
+				require.Equal(t, folioDarkElevation, elevation(), "%s dark elevation", look)
 			}
 			b.check("document.documentElement.scrollWidth <= innerWidth")
 			failures, err := chromedp.Run(b.ctx, chromedp.Evaluate[[]string](readabilityContrastChecks))
@@ -89,6 +102,44 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 		light := background(".exhibit-ui-v1")
 
 		require.NotEqual(t, dark, light, "%s export must repaint without a reload", look)
+	}
+}
+
+// Exercise the phone toolbar separately from the document in its iframe.
+func TestArtifactToolbarAppearanceBrowser(t *testing.T) {
+	ro := newTestRouter(t)
+	id := postMarkedArtifact(t, ro)
+	require.NoError(t, ro.cfg.Store.SetLibraryLook(t.Context(), 1, "grove"))
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(t.Context(), 1, id, map[string]any{"look": "iris"}))
+	app := httptest.NewServer(ro)
+	defer app.Close()
+	ro.cfg.AppOrigin = app.URL
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+	b.check(`document.documentElement.dataset.galleryTheme === 'iris'`)
+	for _, tc := range []struct{ mode, ground, panel string }{
+		{"light", "rgb(231, 228, 241)", "rgb(251, 250, 254)"},
+		{"dark", "rgb(19, 16, 34)", "rgb(28, 24, 48)"},
+	} {
+		_, err := chromedp.Call(b.ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{
+			Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: tc.mode}},
+		})
+		require.NoError(t, err)
+		b.wait(fmt.Sprintf("getComputedStyle(document.body).backgroundColor === %q", tc.ground))
+		b.check(fmt.Sprintf("getComputedStyle(document.querySelector('.pip-popup')).backgroundColor === %q", tc.panel))
+		// Compare the bar's RGB to the panel color, independent of
+		// whether it is expanded, compact or showing the solid overlay style.
+		b.wait(fmt.Sprintf(`(() => {
+			const paint = document.createElement('canvas').getContext('2d');
+			paint.fillStyle = getComputedStyle(document.querySelector('.pip')).backgroundColor;
+			paint.fillRect(0, 0, 1, 1);
+			const bar = paint.getImageData(0, 0, 1, 1).data;
+			paint.fillStyle = %q;
+			paint.fillRect(0, 0, 1, 1);
+			const panel = paint.getImageData(0, 0, 1, 1).data;
+			return bar[3] > 0 && [0, 1, 2].every(i => Math.abs(bar[i] - panel[i]) <= 1);
+		})()`, tc.panel))
+		b.check(`getComputedStyle(document.querySelector('.pip-title')).color === getComputedStyle(document.body).color`)
 	}
 }
 

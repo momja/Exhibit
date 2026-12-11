@@ -77,10 +77,13 @@ func NormalizeLook(look string) string {
 	return ""
 }
 
-// lookTokens returns the raw scoped token palette for the chosen look: that
-// look's values after the same normalization stored settings go through.
-// Empty or unknown resolves to DefaultLook.
-func lookTokens(look string) string {
+// LookTokens returns the chosen look's token values alone, without the
+// structural vocabulary. It is for Exhibit's own chrome that sits beside an
+// artifact and should wear the same palette — the public share shell's
+// attribution bar — where the artifact layout rules have no business and the
+// source is a Go string rather than an artifact document. Empty or unknown
+// resolves to DefaultLook through the same normalization as Styles.
+func LookTokens(look string) string {
 	switch NormalizeLook(look) {
 	case LookStudio:
 		return studio
@@ -102,5 +105,5 @@ func lookTokens(look string) string {
 // stored settings go through. Empty or unknown resolves to DefaultLook, so
 // the transform never has to pre-validate owner or artifact settings.
 func Styles(look string) string {
-	return vocabulary + lookTokens(look)
+	return vocabulary + LookTokens(look)
 }

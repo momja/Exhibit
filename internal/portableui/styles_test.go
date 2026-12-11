@@ -83,6 +83,27 @@ func TestStylesContract(t *testing.T) {
 	}
 }
 
+func TestLookTokensCarryOnlyThePalette(t *testing.T) {
+	for _, look := range Looks() {
+		tokens := LookTokens(look)
+		if !strings.Contains(tokens, Class) {
+			t.Fatalf("%s: tokens must stay scoped to the look class", look)
+		}
+		if !strings.Contains(tokens, "--ex-surface:") {
+			t.Fatalf("%s: tokens are missing the visual API", look)
+		}
+		if strings.Contains(tokens, "--ex-space-1") {
+			t.Fatalf("%s: LookTokens must not include the structural vocabulary", look)
+		}
+		if !strings.HasSuffix(Styles(look), tokens) {
+			t.Fatalf("%s: Styles must be the vocabulary followed by LookTokens", look)
+		}
+	}
+	if LookTokens("") != LookTokens(LookFolio) || LookTokens("noir") != LookTokens(LookFolio) {
+		t.Error("empty and unknown looks must resolve to Folio")
+	}
+}
+
 func TestExamplesUseRuntimeLook(t *testing.T) {
 	for _, file := range []string{"reading.html", "data.html", "widget.html"} {
 		raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "examples", "portable-ui", file))

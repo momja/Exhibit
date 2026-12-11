@@ -15,19 +15,20 @@
      to that artifact's own page, in Modify. The brief itself crosses in
      tab-local storage, never in this HTML and never in the URL. */}}
 {{define "new"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-gallery-theme="{{.GalleryTheme}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Add artifact — Exhibit</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
-{{template "pwaHead"}}
+{{template "pwaHead" .GalleryTheme}}
 {{template "fontsHead"}}
 {{template "clerkScripts" .Clerk}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/new.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 <script src="{{asset "htmx/htmx.min.js"}}"></script>
 </head>
 <body>

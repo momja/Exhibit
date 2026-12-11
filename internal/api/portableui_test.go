@@ -8,10 +8,12 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/momja/Exhibit/internal/bundle"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -123,4 +125,26 @@ func TestPortableBundleLeavesUnmarkedBodiesAlone(t *testing.T) {
 
 	files := zipFiles(t, doJSON(t, r, http.MethodGet, "/api/artifacts/"+id+"/relay-bundle", nil))
 	assert.NotContains(t, files["index.html"], "data-exhibit-ui")
+}
+
+// The bundle records the resolved look so the local runner's own toolbar and
+// Connections form can wear it. The manifest carries the ID, never style text.
+func TestPortableBundleRecordsTheResolvedLook(t *testing.T) {
+	r := newTestRouter(t)
+	r.cfg.Relay.Enabled = true
+	id := postMarkedArtifact(t, r)
+	ctx := context.Background()
+	require.NoError(t, r.cfg.Store.SetLibraryLook(ctx, store.OwnerID(1), store.LookStudio))
+
+	bundleLook := func() string {
+		t.Helper()
+		files := zipFiles(t, doJSON(t, r, http.MethodGet, "/api/artifacts/"+id+"/relay-bundle", nil))
+		var manifest bundle.Manifest
+		require.NoError(t, json.Unmarshal([]byte(files["exhibit.json"]), &manifest))
+		assert.Contains(t, files["index.html"], `data-look="`+manifest.Look+`"`, "the page and the runner agree on the look")
+		return manifest.Look
+	}
+	assert.Equal(t, store.LookStudio, bundleLook(), "the library default reaches the runner")
+	require.NoError(t, r.cfg.Store.UpdateArtifact(ctx, 1, id, map[string]any{"look": store.LookKiln}))
+	assert.Equal(t, store.LookKiln, bundleLook(), "the artifact override wins")
 }

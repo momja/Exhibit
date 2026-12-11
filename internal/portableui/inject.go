@@ -34,6 +34,14 @@ func Materialize(ctx context.Context, library libraryLooks, a *store.Artifact, b
 	})
 }
 
+// MaterializeLook embeds the stylesheet for an already resolved look. Use it
+// when the caller also needs to name that look elsewhere — the relay bundle
+// records it for its runner's chrome — so one resolution serves both.
+func MaterializeLook(body, look string) string {
+	look = store.ResolveLook(look, "")
+	return rewrite(body, func() string { return styleElement(look, Styles(look)) })
+}
+
 func styleElement(look, css string) string {
 	return "<style data-exhibit-ui=\"v1\" data-look=\"" + look + "\">\n" + css + "\n</style>"
 }

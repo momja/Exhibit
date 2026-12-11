@@ -349,7 +349,7 @@ snapshotted artifact stays network-inert until you approve its residual origins.
 
 Opt in to the shared stylesheet with the HTML class `exhibit-ui-v1` on a document root or section. The artifact owner can set `look` to `"folio"`, `"studio"`, `"grove"`, `"tide"`, `"kiln"`, `"iris"`, or `""` (inherit) with `PATCH /api/artifacts/:id`. Omitting the field preserves the current setting. `GET /api/library/look` returns the owner default as `{"look":"studio"}`, for example. `PUT /api/library/look` accepts the same shape. Empty selects the built-in Folio default. These are owner presentation settings outside source history.
 
-Shared artifacts resolve the owner's look. HTML downloads embed the selected CSS at export time. The same owner default sets the theme for the gallery and Settings across browsers. Gallery pages, previews and exported artifacts follow the system light or dark preference.
+Shared artifacts resolve the owner's look. HTML downloads embed the selected CSS at export time. The viewer’s library theme applies across browsers to the gallery and account pages. The artifact toolbar, editor and version viewer use the artifact’s resolved theme, including when a grant recipient opens it. The app, previews and exported artifacts follow the system light or dark preference.
 
 ## Personal artifact preferences
 

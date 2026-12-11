@@ -8,14 +8,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Settings — Exhibit</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
-{{template "pwaHead"}}
+{{template "pwaHead" .LibraryLook}}
 {{template "fontsHead"}}
 {{template "clerkScripts" .Clerk}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/settings.css"}}">
-{{/* Studio theme pilot (mct-4egj): after every sheet it overrides, Settings only. */}}
 <link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 {{/* Miniature previews for the six-look pickers below; after themes.css. */}}
 <link rel="stylesheet" href="{{asset "gallery/theme-picker.css"}}">
@@ -277,7 +276,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 <div class="appearance-choices" role="radiogroup" aria-label="Theme">
   {{range themeChoices}}
   <label class="appearance-choice">
-      <input type="radio" aria-label="{{.Name}}" name="library-look" value="{{.ID}}"{{if eq (printf "%s" $) .ID}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change">
+      <input type="radio" aria-label="{{.Name}}" name="library-look" value="{{.ID}}"{{if eq (printf "%s" $) .ID}} checked{{end}} data-chrome-light="{{.Chrome.Light}}" data-chrome-dark="{{.Chrome.Dark}}" data-library-look-target="option" data-action="change->library-look#change">
       {{template "themeSwatch" .}}
     </label>
   {{end}}
