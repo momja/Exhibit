@@ -742,11 +742,7 @@ func (ro *Router) setupRoutes() {
 		// agent grants by scope and by the handler's explicit refusal.
 		r.Get("/api/library/look", ro.getLibraryLook)
 		r.Put("/api/library/look", ro.setLibraryLook)
-		// Browser gallery appearance (mct-4egj pilot): the viewer's own
-		// gallery theme choice, kept in a host-only cookie. Writes no store
-		// row and confers no authority; the sibling look routes above are
-		// the owner's presentation, this one is the viewer's preference.
-		r.Post("/api/gallery-theme", ro.setGalleryTheme)
+		r.Post("/api/library/look", ro.setLibraryLook)
 		r.Route("/api/agent", func(r chi.Router) {
 			r.Get("/credential", ro.agentCredential)
 			// The per-owner key, and only when the owner is the one who

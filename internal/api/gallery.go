@@ -234,7 +234,12 @@ func (ro *Router) serveGalleryPage(w http.ResponseWriter, r *http.Request, galle
 	if gallery.ReadOnly {
 		creds.ReadOnly = true
 	}
-	page, err := renderGalleryRegion(galleryTemplate(r), grid, newGallerySpaces(gallery.PagePath, sharedWith, sharedBy), creds, ro.adminRequest(r), parseGalleryTheme(r))
+	look, err := ro.cfg.Store.GetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())))
+	if err != nil {
+		serverError(w, r, "gallery library look", err)
+		return
+	}
+	page, err := renderGalleryRegion(galleryTemplate(r), grid, newGallerySpaces(gallery.PagePath, sharedWith, sharedBy), creds, ro.adminRequest(r), store.ResolveLook("", look))
 	if err != nil {
 		serverError(w, r, "gallery index render", err)
 		return
@@ -244,9 +249,6 @@ func (ro *Router) serveGalleryPage(w http.ResponseWriter, r *http.Request, galle
 	w.Header().Add("Vary", "HX-Request")
 	w.Header().Add("Vary", "HX-Target")
 	w.Header().Add("Vary", "HX-History-Restore-Request")
-	// The themed markup varies on the viewer's cookie, like the htmx headers
-	// above: a shared cache must not serve one browser's Studio to another's
-	// Folio. (Cache-Control is already no-store; Vary names the reason.)
 	w.Header().Add("Vary", "Cookie")
 	fmt.Fprint(w, page)
 }
@@ -1121,18 +1123,14 @@ type galleryPageData struct {
 	Header appHeaderView
 	// Favicon is a data: URI (base64 SVG); typed template.URL because
 	// html/template rejects the data: scheme in URL contexts by default.
-	Favicon template.URL
-	Grid    galleryGridData
-	Spaces  []gallerySpace
-	// GalleryTheme is the viewer's browser appearance (mct-4egj pilot):
-	// a canonical look read from the host-only cookie and rendered onto
-	// <html> for a first paint with no flash. Kept separate from color
-	// scheme, which still follows the OS.
-	GalleryTheme galleryTheme
+	Favicon      template.URL
+	Grid         galleryGridData
+	Spaces       []gallerySpace
+	GalleryTheme string
 	pageCredentials
 }
 
-func renderGalleryPage(grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool, theme galleryTheme) (string, error) {
+func renderGalleryPage(grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool, theme string) (string, error) {
 	return renderGalleryRegion("gallery", grid, spaces, creds, isAdmin, theme)
 }
 
@@ -1146,7 +1144,7 @@ func galleryTemplate(r *http.Request) string {
 	return "gallery"
 }
 
-func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool, theme galleryTheme) (string, error) {
+func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool, theme string) (string, error) {
 	return renderPage(name, galleryPageData{
 		Favicon:         template.URL(exhibitLogoDataURI),
 		Header:          galleryHeader(grid, isAdmin, creds.Clerk),

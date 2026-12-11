@@ -38,7 +38,17 @@ func (ro *Router) setLibraryLook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req libraryLookRequest
-	if !decodeJSON(w, r, &req) {
+	form := r.Method == http.MethodPost
+	if form {
+		if err := r.ParseForm(); err != nil {
+			writeError(w, bodyReadStatus(err), "invalid form")
+			return
+		}
+		if r.PostForm.Has("library-look") {
+			look := r.PostForm.Get("library-look")
+			req.Look = &look
+		}
+	} else if !decodeJSON(w, r, &req) {
 		return
 	}
 	if req.Look == nil || !store.ValidLook(*req.Look) {
@@ -47,6 +57,10 @@ func (ro *Router) setLibraryLook(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := ro.cfg.Store.SetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())), *req.Look); err != nil {
 		serverError(w, r, "set library look", err)
+		return
+	}
+	if form {
+		http.Redirect(w, r, "/settings#appearance", http.StatusSeeOther)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"look": *req.Look})
