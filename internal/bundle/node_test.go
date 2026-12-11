@@ -317,5 +317,8 @@ func TestNodeRunnerServesTheBakedLook(t *testing.T) {
 		if strings.Contains(body, themeCSSMarker) {
 			t.Errorf("%s: Node runner served its build-time placeholder", path)
 		}
+		if path == "/" && !strings.Contains(body, "iframe{border:0;width:100%;flex:1;background:white}") {
+			t.Error("the artifact frame lost the neutral backing the Go runner also keeps")
+		}
 	}
 }

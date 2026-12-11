@@ -239,6 +239,8 @@ const json = value => JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/
 // legible; themeCSS is the one build-time placeholder, replaced at ZIP creation
 // with that look's canonical CSS as a single JSON string. It comes last because
 // the placeholder is only dropped by CSS parsing when it trails the stylesheet.
+// The artifact frame keeps a plain white backing: a document that predates the
+// design system was authored against a light ground, so the frame is not themed.
 const neutralTokens = "@layer exhibit-ui{:where(.exhibit-ui-v1){--ex-surface:#f6f7f8;--ex-surface-2:#ffffff;--ex-ink:#172126;--ex-muted:#5c676c;--ex-accent:#146350;--ex-on-accent:#ffffff;--ex-border:#dce0e1;--ex-focus:#146350}}";
 const themeCSS = "__EXHIBIT_THEME_CSS__";
 const hostStyle = neutralTokens + ":where(.exhibit-ui-v1){color-scheme:light dark}html,body{height:100%;margin:0;font:15px system-ui;background:var(--ex-surface);color:var(--ex-ink)}body{display:flex;flex-direction:column}header{display:flex;align-items:center;gap:20px;padding:12px 20px;border-bottom:1px solid var(--ex-border)}header strong{flex:1}a{color:var(--ex-accent)}a:focus-visible{outline:2px solid var(--ex-focus);outline-offset:2px}iframe{border:0;width:100%;flex:1;background:white}.label{font-size:12px;color:var(--ex-muted)}" + themeCSS;
