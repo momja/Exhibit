@@ -45,3 +45,7 @@ Round 3 (Codex gpt-6.2-sol, head 3497badf) confirmed the models bridge is gone a
 **2026-12-11T09:14:51Z**
 
 Round 4 (Codex, head 12d799a0): nested ask_user RESOLVED (model-only verified on the pinned runtime: the tool stays declared, tools.ask_user fails with 'does not exist', no question event or nested result; removing the exposure line fails the regression test), pin note and ticket criterion RESOLVED. Documentation still overstated in three places, now fixed at 449b1f3f: the Computation section is titled 'No model calls from the sandbox' and says what remains is the conversation's own configured model plus, when the operator configured it, the guardrail screen of a reply to a top-level question, with neither request script-chosen; architecture §3.7 no longer says 'no provider request at all' and now says a script cannot choose or invoke a model, naming the configured chat model and the optional guardrail screen; security §5.3 says 'A script cannot spend either' and marks the screen as operator-configured and unchanged. The role prompt now says a script may call the artifact tools but cannot ask the person (ask_user stays the model's), with the eight goldens regenerated.
+
+**2026-12-11T09:14:57Z**
+
+Correction to the previous note: the round-4 doc repair is commit 09ed38e6 on this branch, not 449b1f3f (a placeholder that was never created). Everything else in that note stands.
