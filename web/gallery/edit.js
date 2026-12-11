@@ -398,7 +398,7 @@ async function save() {
   renderPresentationPanel();
   if ('look' in payload) {
     const savedOption = lookSelect.querySelector(`option[value="${submitted.artifactLook}"]`);
-    applyPageTheme(submitted.artifactLook || libraryLook, savedOption.dataset);
+    if (savedOption) applyPageTheme(submitted.artifactLook || libraryLook, savedOption.dataset);
     document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
   }
   document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));
