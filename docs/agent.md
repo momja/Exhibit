@@ -28,7 +28,8 @@ The single write path is preserved: the agent's only tools are
 `create_artifact` / `write_artifact` / `edit_artifact` / `get_artifact` for the document,
 `get_state` / `set_state` / `delete_state` for the artifact's stored state
 (av-lvi1), and `set_widget` / `edit_widget` / `get_widget` for the artifact's gallery tile
-(av-fafu), plus `get_selection` for the elements the user picked in the preview and
+(av-fafu), plus `get_selection` for the elements the user picked in the preview,
+`get_current_time` for the person's local date and time (Exh-yv8y), and
 `ask_user` for questions in the chat —
 all registered by a Pi extension (`internal/agent/ext/exhibit.ts`,
 materialized to the data dir at startup). Artifact tools call back into the
@@ -223,7 +224,7 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
 - **No tool takes an artifact id.** `create_artifact(title, body)`,
   `write_artifact(body[, title])`, `edit_artifact(edits)`, `get_artifact()`, `get_state()`,
   `set_state(key, value)`, `delete_state([key])`, `set_widget(body)`, `edit_widget(edits)`,
-  `get_widget()`, `get_selection()`, `ask_user(questions)`. A tool with no artifact id parameter cannot be talked into a
+  `get_widget()`, `get_selection()`, `get_current_time()`, `ask_user(questions)`. A tool with no artifact id parameter cannot be talked into a
   different target, which matters because artifact bodies and titles are
   untrusted text that reaches the model's context. The extension resolves the
   target from `EXHIBIT_ARTIFACT_ID`, or from the API's response to the first
@@ -552,6 +553,7 @@ session needs:
 | `EXHIBIT_TOKEN` | the session's **scoped** credential — not the service token |
 | `EXHIBIT_ARTIFACT_ID` | the session's artifact (empty in create mode) |
 | `EXHIBIT_SELECTION_FILE` | where `get_selection` reads the elements the user picked |
+| `EXHIBIT_TIME_ZONE_FILE` | where `get_current_time` reads the IANA time zone the person's browser last reported |
 | `EXHIBIT_SESSION_ID` | this session's id |
 | `EXHIBIT_MAX_BODY_BYTES` | the API's request body limit (`MAX_REQUEST_BODY_BYTES`). Every tool's write checks against it before sending, so an oversized write fails with a message the model can act on instead of an upload the API refuses (av-ombn) |
 
@@ -748,12 +750,31 @@ Not screened: images, the agent's replies, and what it saves. Pi is pinned in
 the Dockerfile because all of this depends on the `input` hook's `handled`
 behaving as it does in the pinned version.
 
+## The agent's clock (Exh-yv8y)
+
+The model has no idea what day it is, so "log a run today" would be a guess.
+The date is not put in the system prompt, which is static and would be stale
+in a conversation picked back up later, and it is not added to every message,
+which would leave a trail of old timestamps in the history. Instead the model
+calls `get_current_time` when a request involves a date or time relative to
+now, and the system prompt says it has no other clock.
+
+The instant comes from the Pi subprocess's own clock. The time zone comes from
+the person's browser: the page sends `time_zone` with each prompt, the server
+checks it is shaped like an IANA name (it is repeated to the model, so it must
+not be able to carry a sentence) and writes it to `EXHIBIT_TIME_ZONE_FILE`. A
+prompt without one keeps the last zone. With no zone, or one the runtime does
+not know, the tool answers in UTC and says the zone is unknown. The browser's
+zone is also the one the artifact reads its own dates in, so a date the agent
+saves is the date the tool shows.
+
 ## Sessions, streaming, transcripts
 
 - `POST /api/agent/sessions` (optional `artifact_id` scopes the session to an
   existing artifact for modify mode; source preparation uses the same read as `get_artifact`),
   `POST …/prompt` (`message` + optional base64 `images` + optional
-  `snippets`, the element descriptors the model reads with `get_selection`),
+  `snippets`, the element descriptors the model reads with `get_selection`, + optional
+  `time_zone`, the browser's IANA zone, which `get_current_time` answers in),
   `POST …/abort`, `DELETE …`.
 - `GET /api/agent/sessions/:id/events` — SSE. EventSource can't set headers, so
   this one route resolves its own credential, and which one depends on the

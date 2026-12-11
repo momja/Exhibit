@@ -812,11 +812,13 @@ Full flow: `agent.md`.
 - **Single write path**: built-in tools disabled; one extension
   (`internal/agent/ext/exhibit.ts`) whose tools (`create_artifact`,
   `write_artifact`, `edit_artifact`, `get_artifact`, `get_state`, `set_state`,
-  `delete_state`, `set_widget`, `edit_widget`, `get_widget`, `get_selection`) call
-  the HTTP API or read selected elements. `ask_user` uses Pi's interactive RPC
-  channel for chat questions (`agent.md`) and is registered `model-only`, so a
-  sandbox script cannot call `ask_user` (Exh-9sy8). Output is scanned like any
-  ingest, never auto-approved.
+  `delete_state`, `set_widget`, `edit_widget`, `get_widget`, `get_selection`,
+  `get_current_time`) call the HTTP API, read selected elements or read the
+  clock. The clock's time zone is the browser's, sent with each prompt; the
+  system prompt stays free of dates (Exh-yv8y, `agent.md`). `ask_user` uses Pi's
+  interactive RPC channel for chat questions (`agent.md`) and is registered
+  `model-only`, so a sandbox script cannot call `ask_user` (Exh-9sy8). Output is
+  scanned like any ingest, never auto-approved.
 - **Computation** (Exh-9sy8): Pi's `codemode` sandbox is the only tool that
   runs code — JavaScript with no filesystem, network, or timers, returning only
   what the script prints. It computes values the model would otherwise guess,

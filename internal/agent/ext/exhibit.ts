@@ -44,6 +44,7 @@ import { applyEdits } from "./edit.ts";
 import { installSourceContext, type ArtifactSourceSnapshot } from "./source-context.ts";
 import { registerAPIConnectors } from "./api-connectors.ts";
 import { registerQuestions } from "./questions.ts";
+import { registerClock } from "./clock.ts";
 
 const API = process.env.EXHIBIT_API_URL || "http://127.0.0.1:8080";
 const TOKEN = process.env.EXHIBIT_TOKEN || "";
@@ -250,6 +251,7 @@ export default function (pi: ExtensionAPI) {
 	}
 	// The one-shot widget action has no chat surface to answer a dialog.
 	if (process.env.EXHIBIT_WIDGET_ONLY !== "1") registerQuestions(pi);
+	registerClock(pi);
 	pi.on("agent_settled", (_event, ctx) => {
 		// Pi has appended the settled messages and will emit its RPC
 		// agent_settled next. Capture the file length here because a
