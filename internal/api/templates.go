@@ -4,10 +4,8 @@ import (
 	"embed"
 	"html/template"
 	"strings"
-	"sync"
 
 	"github.com/momja/Exhibit/internal/color"
-	"github.com/momja/Exhibit/internal/portableui"
 )
 
 // templatesFS carries the gallery page templates in the binary. Unlike the
@@ -26,15 +24,13 @@ var templatesFS embed.FS
 // Templates name embedded files with {{asset "gallery/index.js"}}, which
 // yields the cacheable, build-versioned URL (assets.go).
 var pageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
-	"asset":        assetURL,
-	"themeChoices": themeChoices,
-	"themeName":    themeName,
-	// Only static, embedded palette CSS reaches the Settings head.
-	"artifactPreviewStyles": sync.OnceValue(func() template.CSS { return template.CSS(portableui.PreviewStyles()) }),
-	"inlineSVG":             inlineSVG,
-	"agentMarkdown":         agentMarkdown,
-	"tagColorName":          color.PresetName,
-	"tagColors":             newTagColorPickerView,
+	"asset":         assetURL,
+	"themeChoices":  themeChoices,
+	"themeName":     themeName,
+	"inlineSVG":     inlineSVG,
+	"agentMarkdown": agentMarkdown,
+	"tagColorName":  color.PresetName,
+	"tagColors":     newTagColorPickerView,
 }).ParseFS(templatesFS, "templates/*.tmpl"))
 
 // renderPage executes one of the named page templates to a string.

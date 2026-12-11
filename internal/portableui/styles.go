@@ -38,13 +38,6 @@ const (
 	// DefaultLook is the built-in fallback when neither the artifact nor
 	// its owner's library names a look.
 	DefaultLook = store.LookFolio
-
-	// previewClass is the Settings thumbnail scope. PreviewStyles scopes
-	// each look's tokens under
-	// .theme-preview-document[data-gallery-theme="<look>"], so a thumbnail
-	// paints the artifact palette without the opt-in class and without the
-	// vocabulary's layout.
-	previewClass = "theme-preview-document"
 )
 
 //go:embed vocabulary.css
@@ -110,21 +103,4 @@ func lookTokens(look string) string {
 // the transform never has to pre-validate owner or artifact settings.
 func Styles(look string) string {
 	return vocabulary + lookTokens(look)
-}
-
-// PreviewStyles emits the per-look token palettes for the Settings library
-// thumbnails: each look's actual palette with the opt-in selector replaced by
-// .theme-preview-document[data-gallery-theme="<look>"], light scheme first
-// and the OS dark preference retained. The vocabulary (layout, rhythm) is
-// excluded, so the sheet carries color and type only and never restyles the
-// page around a thumbnail. The result is trusted CSS the caller embeds with
-// template.CSS: no inline per-card styles and no extra fetch per thumbnail.
-func PreviewStyles() string {
-	var out strings.Builder
-	for _, look := range Looks() {
-		selector := "." + previewClass + `[data-gallery-theme="` + look + `"]`
-		out.WriteString(strings.ReplaceAll(lookTokens(look), ":where(.exhibit-ui-v1)", selector))
-		out.WriteByte('\n')
-	}
-	return out.String()
 }
