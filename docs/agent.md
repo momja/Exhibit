@@ -57,7 +57,7 @@ unchanged; text it reads that way is data exactly as a tool result is. The
 sandbox cannot fetch a URL, which keeps network access the artifact's own
 business. Nothing it computes persists by itself.
 
-No model calls, at all. Pi's own `builtin:codemode` registers the same tool and
+No model calls from the sandbox. Pi's own `builtin:codemode` registers the same tool and
 also exposes a `models` global: from a script, `models.classify()` and
 `models.generateImages()` make provider requests with the session's key. That
 bridge is scoped to the provider whose credential the sidecar holds, not to the
@@ -73,12 +73,14 @@ model nor invoke one. The flag is the factory's, not a setting, so
 `builtin:codemode` cannot be substituted for this file without reopening the
 bridge.
 
-One model request can still follow a sandbox turn, and not on the script's
-initiative: `ask_user` is registered `model-only`, so it is declared to the
-model and never callable from a script — a question stays a top-level turn.
-When the operator configured the usage-policy guardrail, the person's reply to
-that question is screened by it, exactly as it is without codemode (§Usage-policy
-guardrail). That is a screen of human input, not a model the agent reached.
+What remains is the conversation's own model. After the sandbox returns, the
+agent model answers in the model the person configured — that is the turn's
+provider request, not the sandbox's — and if the operator configured the
+usage-policy guardrail, a person's reply to a top-level `ask_user` question is
+screened by it, exactly as it is without codemode (§Usage-policy guardrail).
+`ask_user` is registered `model-only`, so it is declared to the model and never
+callable from a script: a question stays a top-level turn. Neither request is
+one a script chose or invoked.
 
 Two kinds of data leave the sandbox by design. Pi spills oversized output, and
 an image a script produced, to `os.tmpdir()`; the sidecar pins `TMPDIR` inside

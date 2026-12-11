@@ -825,9 +825,10 @@ Full flow: `agent.md`.
   unchanged. It is registered by `internal/agent/ext/codemode.ts` through Pi's
   factory with `models: false`, not loaded as `builtin:codemode`, which would
   add a bridge that runs classifiers and image models with the session's key
-  and cannot be limited to particular models. A sandbox here therefore makes no
-  provider request at all; `agent.md` has the detail and the temp-file
-  behaviour.
+  and cannot be limited to particular models. A script therefore cannot choose
+  or invoke a model: the only model a turn uses is the one the person
+  configured, plus the operator's guardrail screen of a reply when that is
+  configured. `agent.md` has the detail and the temp-file behaviour.
 - **Scoped credential** (av-e0yj): `internal/agentscope` mints a token resolving to
   (owner, artifact). `authMiddleware` allows only `POST /api/artifacts` while
   unbound, then `GET`/`PATCH` on the bound artifact plus `agentSubResources`
