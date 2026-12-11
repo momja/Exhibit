@@ -580,6 +580,12 @@ const codemodeSpillScript = `text('spill '.repeat(12000))`
 // global does not exist and `typeof` says so instead of throwing.
 const codemodeModelsScript = `text(JSON.stringify({models: typeof models}))`
 
+// codemodeAskUserScript tries to ask the person a question from inside a
+// script. ask_user is registered model-only (Exh-9sy8), so this must fail: a
+// nested question has no row in the session file and would leave the guardrail
+// screening a script's initiative.
+const codemodeAskUserScript = `const r = await tools.ask_user({questions: [{id: "q", question: "Which?", options: [{label: "A"}]}]}); text(JSON.stringify(r))`
+
 // codemodePlan plays a scripted codemode script for the tests that need the
 // sandbox to answer a question about itself.
 func codemodePlan(userText string) (turnPlan, bool) {
@@ -588,6 +594,8 @@ func codemodePlan(userText string) (turnPlan, bool) {
 		return turnPlan{kind: "tool", toolName: "codemode", toolArgs: map[string]any{"code": codemodeSpillScript}}, true
 	case strings.Contains(userText, "mock-codemode-models"):
 		return turnPlan{kind: "tool", toolName: "codemode", toolArgs: map[string]any{"code": codemodeModelsScript}}, true
+	case strings.Contains(userText, "mock-codemode-askuser"):
+		return turnPlan{kind: "tool", toolName: "codemode", toolArgs: map[string]any{"code": codemodeAskUserScript}}, true
 	}
 	return turnPlan{}, false
 }

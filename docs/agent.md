@@ -68,10 +68,17 @@ a script can reach the object by any expression (`globalThis['mod' + 'els']`),
 so refusing scripts that mention it would not be enforcement. Exhibit therefore
 loads `ext/codemode.ts` instead, which registers the very same tool through Pi's
 exported factory with `models: false`: the catalog, classifiers and image
-generation do not exist inside the sandbox, and no code execution the agent can
-perform spends money or sends artifact text to a second provider. The flag is
-the factory's, not a setting, so `builtin:codemode` cannot be substituted for
-this file without reopening the bridge.
+generation do not exist inside the sandbox, and a script can neither choose a
+model nor invoke one. The flag is the factory's, not a setting, so
+`builtin:codemode` cannot be substituted for this file without reopening the
+bridge.
+
+One model request can still follow a sandbox turn, and not on the script's
+initiative: `ask_user` is registered `model-only`, so it is declared to the
+model and never callable from a script — a question stays a top-level turn.
+When the operator configured the usage-policy guardrail, the person's reply to
+that question is screened by it, exactly as it is without codemode (§Usage-policy
+guardrail). That is a screen of human input, not a model the agent reached.
 
 Two kinds of data leave the sandbox by design. Pi spills oversized output, and
 an image a script produced, to `os.tmpdir()`; the sidecar pins `TMPDIR` inside
@@ -396,6 +403,10 @@ key custody and duplicate/denial behavior.
 The agent calls `ask_user` with one to four related questions. Each has a unique
 `id`, a plain-language `question`, and optionally up to six
 `options[{label, description?}]`. `multiSelect: true` permits several choices.
+The tool is registered `model-only`: the model calls it, and a codemode script
+cannot (`Exh-9sy8`). A question is therefore always a top-level turn the
+transcript records, and its reply is never something a script caused to be
+screened.
 No answer is preselected. Clicking a choice edits the draft; it never sends it.
 The progress label counts answered questions, and **Send answers** submits the
 whole set only when every question has an answer. Missing answers are identified
@@ -1219,8 +1230,12 @@ and the real-agent suites cover Exhibit's RPC and session contracts:
 - Pi exports `createCodemodeExtension(options)` with `models?: boolean`
   (`CodemodeExtensionOptions`) precisely so an SDK host can register the tool
   without the model bridge; `internal/agent/ext/codemode.ts` is that call and
-  `models: false`. A pin bump must keep that export and option, or sessions
-  would start with a codemode that can reach providers again.
+  `models: false`. A pin bump must keep that export and option. Losing the
+  export is loud — the extension fails to load, Pi exits 1 with the error on
+  stderr, and Exhibit logs that stderr at debug — while a runtime that accepted
+  the option and ignored it would be caught by
+  `TestCodemodeSandboxCannotReachModels`, which asserts the global's absence in
+  a real sandbox.
   Pi 1.2.0 also expanded `before_agent_start` to custom-message runs; Exhibit
   currently uses no such handler. A future handler reading `event.prompt`
   must first check `event.messageType === "user"`.

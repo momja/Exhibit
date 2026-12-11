@@ -470,6 +470,22 @@ func TestCodemodeSandboxCannotReachModels(t *testing.T) {
 	assert.Contains(t, results, `{"models":"undefined"}`, "the sandbox has no model catalog")
 }
 
+// A question stays a top-level turn (Exh-9sy8). ask_user is registered
+// `model-only`, so a script cannot call it: Pi records a nested call only inside
+// the codemode result, which would leave the transcript with no question row
+// and no answer, and it would let a script put a reply in front of the guardrail
+// screen on its own initiative. The script fails instead.
+func TestCodemodeScriptCannotAskTheUser(t *testing.T) {
+	h := newPiHarness(t)
+	id := createArtifact(t, h.router, map[string]any{"title": "Counter", "body": counterBody})
+	conversation(t, h, id, "mock-codemode-askuser")
+
+	results := strings.Join(h.llm.messagesInRole("tool"), "\n")
+	assert.Contains(t, results, "Script failed", "a nested ask_user does not run")
+	assert.Contains(t, results, "ask_user", "and the failure names it")
+	assert.NotContains(t, results, "Which?", "no question reached the person")
+}
+
 // What the sandbox spills is the session's (Exh-9sy8). Pi writes an oversized
 // script output to os.tmpdir() and names the path in the tool result; the
 // sidecar's TMPDIR is inside the scratch directory, so the file leaves with the

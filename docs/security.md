@@ -1645,9 +1645,12 @@ user opened. What that costs, and what it does not:
   artifact the session already owns. It cannot spend either: Exhibit registers
   the tool through Pi's factory with `models: false`, so the classifier and
   image-model bridge that `builtin:codemode` would expose does not exist inside
-  a script. That matters because the bridge is credential-scoped rather than
-  model-scoped — one session key reaches every classifier and image model of
-  its provider — and no setting or hook narrows it.
+  a script, and a script cannot pick or invoke a model at all. That matters
+  because the bridge is credential-scoped rather than model-scoped — one session
+  key reaches every classifier and image model of its provider — and no setting
+  or hook narrows it. `ask_user` is `model-only`, so a script cannot ask a
+  question either; the one model request that follows a person's answer is the
+  operator's usage-policy screen, unchanged by this and never script-chosen.
 - It is *wrong*, not *exfiltrating* in a way this scoping alone prevents: an
   agent-written body keeps the artifact's approved network origins, by design —
   approval attaches to the artifact, not to a version of its body (`av-hrtv`).

@@ -14,6 +14,12 @@ export function registerQuestions(pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "ask_user",
 		label: "Ask the user",
+		// Declared to the model, never callable from another tool (Exh-9sy8).
+		// A codemode script that could ask would leave no question row in the
+		// session file — Pi records a nested call only inside the script's own
+		// result — and its reply would reach the guardrail screen on the
+		// script's initiative. Model-only keeps the question a top-level turn.
+		exposure: "model-only",
 		description: "Ask the user one to four related questions and wait for their answers. " +
 			"Use everyday, non-technical language. Be eager to clarify vague details and confirm your interpretation of what the person wants before making consequential choices. " +
 			"Offer useful suggestions as options when that makes answering easier; omit options for an open question. " +
