@@ -815,8 +815,8 @@ Full flow: `agent.md`.
   `delete_state`, `set_widget`, `edit_widget`, `get_widget`, `get_selection`) call
   the HTTP API or read selected elements. `ask_user` uses Pi's interactive RPC
   channel for chat questions (`agent.md`) and is registered `model-only`, so a
-  sandbox script cannot ask (Exh-9sy8). Output is scanned like any ingest,
-  never auto-approved.
+  sandbox script cannot call `ask_user` (Exh-9sy8). Output is scanned like any
+  ingest, never auto-approved.
 - **Computation** (Exh-9sy8): Pi's `codemode` sandbox is the only tool that
   runs code — JavaScript with no filesystem, network, or timers, returning only
   what the script prints. It computes values the model would otherwise guess,

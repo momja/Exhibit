@@ -1643,8 +1643,12 @@ user opened. What that costs, and what it does not:
   tools a script can call are the same scoped ones. Injected content can
   therefore steer a script, but only toward computing a value, writing the
   artifact the session already owns, or — where Connections are enabled —
-  asking the person to approve one. That approval is the person's decision in
-  the same private card, and a script can ask without being able to grant. A
+  asking the person for a connection. `propose_api_connector` opens the private
+  approval card, and approving it creates an account connection whose artifact
+  access is granted separately; `request_connection` only queues setup the
+  person completes in Connections; `list_connections` reads provider metadata.
+  Each ends in the person's decision or an already-scoped read, and the agent
+  credential cannot approve on its own — a script can ask, never grant. A
   script cannot spend either: Exhibit
   registers the tool through Pi's factory with `models: false`, so the classifier and
   image-model bridge that `builtin:codemode` would expose does not exist inside
