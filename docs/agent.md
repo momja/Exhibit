@@ -10,10 +10,10 @@ ingest path.
 
 Pi (`pi-mono`, Mario Zechner's agent harness) runs as a **sidecar subprocess**,
 one per chat session, spawned by the Go service as
-`pi --mode rpc --session <scratch>/session.jsonl --no-builtin-tools -e builtin:codemode --tools +codemode -e exhibit.ts`. The image
-ships `pi`; unlike the satellites in architecture §3.6 it is not optional. The
-service talks strict JSONL over stdin/stdout (Pi's RPC mode) and fans events
-out to the browser over SSE.
+`pi --mode rpc --session <scratch>/session.jsonl --no-extensions --no-builtin-tools -e builtin:codemode --tools +codemode -e exhibit.ts`.
+The image ships `pi`; unlike the satellites in architecture §3.6 it is not
+optional. The service talks strict JSONL over stdin/stdout (Pi's RPC mode) and
+fans events out to the browser over SSE.
 
 ```
 browser chat UI ──POST prompt──► Go service ──JSONL stdin──► pi (sidecar)
@@ -38,24 +38,47 @@ a network footprint awaiting approval.
 
 ### Computation (Exh-9sy8)
 
-One more tool sits beside them: Pi's own `codemode`, a JavaScript sandbox with
-no filesystem, network, or timers. It runs a script and returns only what the
+One more tool sits with them: Pi's own `codemode`, a JavaScript sandbox with no
+filesystem, network, or timers. It runs a script and returns only what the
 script prints or returns, so the agent converts, hashes, sums, sorts and parses
 exactly instead of in its head (a dark-mode colour it derived, a sorted list, a
 byte count). It is a built-in Pi extension, which `--no-extensions` disables,
 so the spawn names `builtin:codemode` explicitly and adds it to the selection
-with `--tools +codemode` — loading it alone would leave it inactive.
+with `--tools +codemode` — loading it alone would leave it inactive. An
+operator role prompt replaces the role paragraph and with it this tool's
+instructions, exactly as it replaces every other tool instruction; the data
+contract is appended either way.
 
-It does not widen what a session may touch. A script reaches the artifact only
-by calling the same tools (`await tools.get_artifact({})`), which go to the same
-API under the same scoped credential, so the single write path and the
-deny-by-default grant are unchanged; text it reads that way is data exactly as
-a tool result is. The sandbox also cannot fetch a URL, which keeps network
-access the artifact's own business, and its `models` global — Pi's non-chat
-models, billed to the same key — is metered like every other request (see Token
-metering). Nothing in a script persists except through an artifact tool: Pi's
-`store()` kernel state rides along in the session file, which Exhibit keeps but
-never projects into the conversation.
+What it does not change. A script reaches the artifact only by calling the same
+tools (`await tools.get_artifact({})`), which go to the same API under the same
+scoped credential, so the single write path and the deny-by-default grant are
+unchanged; text it reads that way is data exactly as a tool result is. The
+sandbox cannot fetch a URL, which keeps network access the artifact's own
+business. Nothing it computes persists by itself.
+
+What it does add: **Pi's `models` bridge.** From a script, `models.classify()`
+and `models.generateImages()` make real provider requests with the session's
+key, so on a BYOK instance they spend the user's own quota, and in platform
+mode they spend the instance's. Exhibit does not screen those requests: the
+usage-policy guardrail judges user messages, and the save scan sees artifact
+output, while a nested call is neither. They are metered — Pi rolls a tool's
+nested usage into that tool result, and the settle-time reconciliation against
+`get_session_stats` counts anything the events miss (Token metering) — and by
+design a run finishes what it started: the owner and session budgets are
+checked before the next prompt, and only the instance ceiling, or the per-turn
+wall clock, can stop work already under way. So one run can carry a nested call
+past a budget before the next prompt is refused. The system prompt says to use
+the sandbox for computation and to leave `models` alone unless the person asked
+for it; that is guidance, not enforcement. Pi exposes no setting that removes
+the bridge, so the exposure is stated here rather than narrowed.
+
+Two kinds of data leave the sandbox by design. Pi spills oversized output, and
+an image a script produced, to `os.tmpdir()`; the sidecar pins `TMPDIR` inside
+its scratch directory (`<scratch>/tmp`), so those files leave with the rest of
+the scratch instead of persisting in the server's temp directory. Pi's
+`store()`/`load()` values are written into the session file as custom entries:
+Exhibit keeps that file as the conversation and never projects those entries
+into the transcript.
 
 ## External agents (MCP)
 

@@ -226,6 +226,9 @@ func decide(messages []chatMessage) turnPlan {
 			if selectionRe.MatchString(lastUserText) && !selectionRead {
 				return turnPlan{kind: "tool", toolName: "get_selection", toolArgs: map[string]any{}}
 			}
+			if strings.Contains(lastUserText, "mock-codemode-spill") {
+				return turnPlan{kind: "tool", toolName: "codemode", toolArgs: map[string]any{"code": codemodeSpillScript}}
+			}
 			newBody, what := transform(bodyFromSourceResult(result), lastUserText)
 			return turnPlan{kind: "tool", toolName: "write_artifact", toolArgs: updateArgs(newBody, rogueID, what)}
 		case "set_widget", "edit_widget":
@@ -234,6 +237,8 @@ func decide(messages []chatMessage) turnPlan {
 			return turnPlan{kind: "text", text: "Here's the current state:\n\n" + result}
 		case "set_state", "delete_state":
 			return turnPlan{kind: "text", text: "Done. " + firstLine(result)}
+		case "codemode":
+			return turnPlan{kind: "text", text: "Computed it: " + firstLine(result)}
 		case "create_artifact", "write_artifact", "edit_artifact":
 			ack := ""
 			if lastUserImages > 0 {
@@ -247,6 +252,14 @@ func decide(messages []chatMessage) turnPlan {
 		if plan, ok := questionPlan(lastUserText); ok {
 			return plan
 		}
+	}
+
+	// Codemode spill (Exh-9sy8): a script whose output is past the sandbox's
+	// inline budget, so Pi writes the full text to os.tmpdir() and names the
+	// path in the result. A test reads that path to see where the sidecar's
+	// TMPDIR is and whether the file goes when the session does.
+	if last.Role == "user" && strings.Contains(lastUserText, "mock-codemode-spill") {
+		return turnPlan{kind: "tool", toolName: "codemode", toolArgs: map[string]any{"code": codemodeSpillScript}}
 	}
 
 	// A widget-only session writes a tile and nothing else, and needs no read:
@@ -555,6 +568,10 @@ func streamPlan(w http.ResponseWriter, plan turnPlan) {
 	fmt.Fprint(w, "data: [DONE]\n\n")
 	flusher.Flush()
 }
+
+// codemodeSpillScript prints far more than the sandbox's 10k-token inline
+// budget, so Pi spills the full text to a file instead of the tool result.
+const codemodeSpillScript = `text('spill '.repeat(12000))`
 
 // cannedWidget is the tile the scripted agent saves for a widget-only session
 // (av-fafu). It reads the counter the canned tool writes, so the mock's two

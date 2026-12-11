@@ -816,11 +816,14 @@ Full flow: `agent.md`.
   the HTTP API or read selected elements. `ask_user` uses Pi's interactive RPC
   channel for chat questions (`agent.md`). Output is scanned like any ingest,
   never auto-approved.
-- **Computation** (Exh-9sy8): Pi's `codemode` sandbox is the one non-artifact
-  tool — JavaScript with no filesystem, network, or timers, returning only what
-  the script prints. It computes values the model would otherwise guess, and a
-  script that needs source calls the tools above with `await
-  tools.get_artifact({})`, under the same scope. `agent.md` has the details.
+- **Computation** (Exh-9sy8): Pi's `codemode` sandbox is the only tool that
+  runs code — JavaScript with no filesystem, network, or timers, returning only
+  what the script prints. It computes values the model would otherwise guess,
+  and a script that needs source calls the tools above with `await
+  tools.get_artifact({})`, under the same scope, so the write path is
+  unchanged. Its `models` bridge does reach the provider with the session key,
+  which is a spend path the guardrail does not screen; the scope, the metering
+  timing and the temp-file behaviour are in `agent.md`.
 - **Scoped credential** (av-e0yj): `internal/agentscope` mints a token resolving to
   (owner, artifact). `authMiddleware` allows only `POST /api/artifacts` while
   unbound, then `GET`/`PATCH` on the bound artifact plus `agentSubResources`

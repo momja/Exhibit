@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -88,18 +89,14 @@ func (rec *transcriptRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	rec.inner.ServeHTTP(w, r)
 }
 
-// declaredTools returns the tool names the model was offered, from the widest
-// recorded request (an earlier turn may have had fewer tools declared).
-func (rec *transcriptRecorder) declaredTools() []string {
+// declaredToolSets returns, per recorded request, the tool names Pi advertised
+// to the model. Every request is returned rather than a union: a tool that is
+// offered once and gone the next turn is precisely what a single widened
+// inventory would hide.
+func (rec *transcriptRecorder) declaredToolSets() [][]string {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
-	var widest []string
-	for _, names := range rec.declared {
-		if len(names) > len(widest) {
-			widest = names
-		}
-	}
-	return widest
+	return append([][]string(nil), rec.declared...)
 }
 
 // systemPrompts returns the system message of every recorded turn.
@@ -447,12 +444,39 @@ func TestAgentSessionOffersCodemodeAndNoBuiltinTool(t *testing.T) {
 	id := createArtifact(t, h.router, map[string]any{"title": "Counter", "body": counterBody})
 	conversation(t, h, id, "make the button purple")
 
-	tools := h.llm.declaredTools()
-	require.Contains(t, tools, "codemode")
-	require.Contains(t, tools, "edit_artifact", "the extension's own tools are still declared")
-	for _, builtin := range []string{"read", "bash", "edit", "write", "grep", "find", "ls", "tool_search"} {
-		assert.NotContains(t, tools, builtin)
+	sets := h.llm.declaredToolSets()
+	require.NotEmpty(t, sets)
+	for i, tools := range sets {
+		assert.Contains(t, tools, "codemode", "request %d", i)
+		assert.Contains(t, tools, "edit_artifact", "request %d", i)
+		for _, builtin := range []string{"read", "bash", "edit", "write", "grep", "find", "ls", "tool_search"} {
+			assert.NotContains(t, tools, builtin, "request %d", i)
+		}
 	}
+}
+
+// What the sandbox spills is the session's (Exh-9sy8). Pi writes an oversized
+// script output to os.tmpdir() and names the path in the tool result; the
+// sidecar's TMPDIR is inside the scratch directory, so the file leaves with the
+// conversation instead of sitting in the server's shared temp directory.
+func TestCodemodeSpillStaysInsideTheSessionScratch(t *testing.T) {
+	h := newPiHarness(t)
+	id := createArtifact(t, h.router, map[string]any{"title": "Counter", "body": counterBody})
+	session := conversation(t, h, id, "mock-codemode-spill")
+
+	results := strings.Join(h.llm.messagesInRole("tool"), "\n")
+	match := regexp.MustCompile(`\[Full output: (\S+) \(read with offset/limit\)\]`).FindStringSubmatch(results)
+	require.NotNil(t, match, "the sandbox spilled its output: %s", results)
+	spill := match[1]
+	assert.Contains(t, spill, h.workRoot, "the spill is inside the session's scratch directory")
+	require.FileExists(t, spill)
+
+	closeAndWait(t, h.router, session)
+	// The scratch directory goes on its own goroutine once the process has
+	// exited and the last turn is stored, so wait for the file to go with it.
+	assert.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.NoFileExists(c, spill, "and it leaves with the scratch directory")
+	}, 5*time.Second, 20*time.Millisecond)
 }
 
 // Elements the user selected in the preview are untrusted too — an element's

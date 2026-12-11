@@ -339,6 +339,15 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create session dir: %w", err)
 	}
+	// Temp files belong to the session too (Exh-9sy8). Pi writes what does not fit
+	// on the wire to os.tmpdir(): a codemode script's oversized output, and an
+	// image a script produced. Those are conversation material, so they land in
+	// the scratch directory and go when it goes, instead of surviving the account
+	// that owned them in the server's shared temp directory.
+	tmpDir := filepath.Join(workDir, tmpDirName)
+	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+		return nil, fmt.Errorf("create session temp dir: %w", err)
+	}
 
 	// The credential is what actually confines this session: it resolves to
 	// (owner, artifact) and the API refuses everything else. The subprocess
@@ -420,7 +429,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + workDir,
 		"LANG=" + os.Getenv("LANG"),
-		"TMPDIR=" + os.TempDir(),
+		"TMPDIR=" + tmpDir,
 		"EXHIBIT_API_URL=" + m.cfg.APIBaseURL,
 		// Scoped to this session's artifact, not the service token.
 		"EXHIBIT_TOKEN=" + grant.Token(),
@@ -996,6 +1005,10 @@ const selectionFile = "selection.json"
 
 // sessionFileName is Pi's session file in the work directory.
 const sessionFileName = "session.jsonl"
+
+// tmpDirName is the sidecar's TMPDIR, inside the work directory: whatever Pi
+// spills there is the session's, and leaves with the rest of the scratch.
+const tmpDirName = "tmp"
 
 // sessionCwd is the working directory of every session's subprocess.
 const sessionCwd = "/"

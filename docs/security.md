@@ -1638,11 +1638,20 @@ user opened. What that costs, and what it does not:
   re-renders on every save.
 - It cannot reach another artifact, the library listing, the provider key, or a
   share link: none of those is in the credential's scope.
-- Code execution does not widen that scope (`Exh-9sy8`). The sandbox the agent
-  can run JavaScript in has no filesystem, network, or timers, and the only
-  tools a script can call are the same scoped ones. Injected content can
+- Code execution does not widen that *data* scope (`Exh-9sy8`). The sandbox the
+  agent can run JavaScript in has no filesystem, network, or timers, and the
+  only tools a script can call are the same scoped ones. Injected content can
   therefore steer a script, but only toward computing a value or writing the
-  artifact the session already owns.
+  artifact the session already owns. It does add a spend path: a script can call
+  Pi's `models` bridge, which makes provider requests with the session's key —
+  the owner's own quota under BYOK, the instance's in platform mode. Those calls
+  are metered with the enclosing tool result and reconciled at settle, but the
+  guardrail screens user messages and the save scan reads artifact output, so
+  neither sees a nested request. A run also finishes what it started: the owner
+  and session budgets are checked before the next prompt, and only the instance
+  ceiling or the per-turn wall clock stops work already under way. `agent.md`
+  states the exposure; an operator who needs it gone cannot remove it by
+  configuration, because Pi exposes no setting for the bridge.
 - It is *wrong*, not *exfiltrating* in a way this scoping alone prevents: an
   agent-written body keeps the artifact's approved network origins, by design —
   approval attaches to the artifact, not to a version of its body (`av-hrtv`).
