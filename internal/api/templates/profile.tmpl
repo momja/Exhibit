@@ -81,14 +81,11 @@
 </section>
 {{end}}
 
-{{template "galleryThemePanel" .}}
-
-{{/* Owner library default (mct-4egj, owner slice): the presentation
-     artifacts without an override inherit. Stored per owner, served to
-     anonymous and granted readers as the owner's settings. Independent of
-     the viewer's Appearance choice above — that changes this browser,
-     this changes what other people see. Data: .LibraryLook. */}}
-{{template "libraryLookPanel" .LibraryLook}}
+<section class="card theme-settings" aria-labelledby="theme-settings-heading">
+  <h3 class="settings-h3" id="theme-settings-heading"><i class="ph ph-palette" aria-hidden="true"></i> Appearance</h3>
+  {{template "galleryThemePanel" .}}
+  {{template "libraryLookPanel" .LibraryLook}}
+</section>
 
 {{with .AI}}{{template "aiSettingsPanel" .}}{{end}}
 {{with .Agent}}{{template "agentSettingsPanel" .}}{{end}}
@@ -271,26 +268,22 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 
 {{/* Gallery appearance is browser-local. Sessions can submit a plain form;
      static-token instances use the controller to add their bearer header. */}}
-{{define "galleryThemePanel"}}<section class="card" id="appearance" aria-labelledby="appearance-heading" data-controller="gallery-theme">
-  <h3 class="settings-h3" id="appearance-heading"><i class="ph ph-palette" aria-hidden="true"></i> Appearance</h3>
-  <p class="settings-copy">Choose how the gallery looks in this browser.</p>
+{{define "galleryThemePanel"}}<section class="theme-setting" id="appearance" aria-labelledby="appearance-heading" data-controller="gallery-theme">
+  <div class="theme-setting-caption">
+    <h4 id="appearance-heading">Gallery</h4>
+    <p>This browser only</p>
+  </div>
   <form method="post" action="/api/gallery-theme">
   <div class="appearance-strip">
   <div class="appearance-choices" role="radiogroup" aria-label="Gallery appearance">
     {{range themeChoices}}
     <label class="appearance-choice">
+      <input type="radio" aria-label="{{.Name}}" name="theme" value="{{.ID}}"{{if eq (printf "%s" $.GalleryTheme) .ID}} checked{{end}} data-gallery-theme-target="option" data-action="change->gallery-theme#change">
       <span class="theme-preview" data-gallery-theme="{{.ID}}" aria-hidden="true">
-        <span class="tp-galtitle">Gallery</span>
-        <span class="tp-row">
-          <span class="tp-tile"><span class="tp-art"></span></span>
-          <span class="tp-tile"><span class="tp-art"></span></span>
-          <span class="tp-tile"><span class="tp-art"></span></span>
-        </span>
-      </span>
-      <span class="appearance-name">
-        <input type="radio" name="theme" value="{{.ID}}"{{if eq (printf "%s" $.GalleryTheme) .ID}} checked{{end}} data-gallery-theme-target="option" data-action="change->gallery-theme#change">
         <strong>{{.Name}}</strong>
+        <span class="specimen-colors"></span>
       </span>
+      <i class="ph ph-check" aria-hidden="true"></i>
     </label>
     {{end}}
   </div>
@@ -309,9 +302,11 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
      exhibit:library-look-changed, so the radios always show the persisted
      default; the status line stays outside the swap so the confirmation
      survives it. Data: the LibraryLook string. */}}
-{{define "libraryLookPanel"}}<section class="card" id="library-look" aria-labelledby="library-look-heading" data-controller="library-look">
-  <h3 class="settings-h3" id="library-look-heading"><i class="ph ph-books" aria-hidden="true"></i> Library look</h3>
-  <p class="settings-copy">Choose the default look for your artifacts, including when you share them. You can override it on each artifact.</p>
+{{define "libraryLookPanel"}}<section class="theme-setting" id="library-look" aria-labelledby="library-look-heading" data-controller="library-look">
+  <div class="theme-setting-caption">
+    <h4 id="library-look-heading">Artifact default</h4>
+    <p>Also used when sharing</p>
+  </div>
   <div class="appearance-strip">
   <fieldset id="library-look-body" aria-labelledby="library-look-heading" data-library-look-target="choices"
     data-action="htmx:before:swap->library-look#checkRefresh htmx:error->library-look#refreshFailed htmx:finally:request->library-look#restoreFocus"
@@ -328,17 +323,13 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 <div class="appearance-choices" role="radiogroup" aria-label="Library default look">
   {{range themeChoices}}
   <label class="appearance-choice">
-    <span class="theme-preview theme-preview-document" data-gallery-theme="{{.ID}}" aria-hidden="true">
-      <span class="tp-doctitle">Field notes</span>
-      <span class="tp-line"></span>
-      <span class="tp-line"></span>
-      <span class="tp-figure"></span>
-    </span>
-    <span class="appearance-name">
-      <input type="radio" name="library-look" value="{{.ID}}"{{if eq (printf "%s" $) .ID}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change">
-      <strong>{{.Name}}</strong>
-    </span>
-  </label>
+      <input type="radio" aria-label="{{.Name}}" name="library-look" value="{{.ID}}"{{if eq (printf "%s" $) .ID}} checked{{end}} data-library-look-target="option" data-action="change->library-look#change">
+      <span class="theme-preview theme-preview-document" data-gallery-theme="{{.ID}}" aria-hidden="true">
+        <strong>{{.Name}}</strong>
+        <span class="specimen-colors"></span>
+      </span>
+      <i class="ph ph-check" aria-hidden="true"></i>
+    </label>
   {{end}}
 </div>
 {{end}}
