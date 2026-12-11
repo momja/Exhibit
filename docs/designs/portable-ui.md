@@ -2,7 +2,7 @@
 
 ## Goal and scope
 
-Make a library feel related while supporting a reading page, a dense interactive table and a compact widget. Pilot the same visual directions in the gallery's library grid, search, filters and action menu. Keep viewer preferences independent from the owner's presentation of an artifact.
+Make a library feel related while supporting a reading page, a dense interactive table and a compact widget. Pilot the same visual directions in the gallery's library grid, search, filters and action menu. Use one owner theme for the gallery and its artifacts, with an optional per-artifact override.
 
 ## UI guidelines
 
@@ -15,8 +15,8 @@ The default, Folio, uses warm paper, ink and restrained editorial typography. St
 1. Provide a small versioned HTML/CSS vocabulary. Mark its root or section with a versioned class. Keep structural and visual tokens independent. Ship all looks locally with one contract. Provide working reading, data and widget examples.
 2. Store an optional artifact look and an owner library default outside authored source. Resolve compatible choices in order of artifact override, owner default and built-in Folio. Use the artifact owner's settings for shared views. Unmarked documents keep existing rendering. Give owners accessible controls for both settings.
 3. Use the same transformation for live artifact, widget and standalone export at their existing document boundaries. Leave source untouched. Embed the selected stylesheet in the downloaded document. Interactions in the examples use native controls and document-local script. Source history follows current owner styling, while a previously downloaded file keeps its selected stylesheet.
-4. Pilot gallery theming using the existing gallery stylesheet variables and server-rendered controls. Persist the viewer's choice for the browser, independent of owner storage. Reuse gallery behavior for filters and menus. Keep theme identity separate from light/dark mode.
-5. Verify the normal edit, view, share and export paths, existing artifact compatibility, independent preferences and each visual direction. Exercise an exported file offline, including keyboard interaction. Inspect real gallery and artifact compositions in desktop and mobile light/dark, capture review evidence, and run independent standards and spec reviews. Compare against the earlier experiment only after implementation.
+4. Pilot gallery theming using the existing gallery stylesheet variables and server-rendered controls. Read the gallery theme from the owner's library default. Reuse gallery behavior for filters and menus. Keep theme identity separate from light/dark mode.
+5. Verify the normal edit, view, share and export paths, existing artifact compatibility, theme inheritance and overrides and each visual direction. Exercise an exported file offline, including keyboard interaction. Inspect real gallery and artifact compositions in desktop and mobile light/dark, capture review evidence, and run independent standards and spec reviews. Compare against the earlier experiment only after implementation.
 
 ## Decisions after plan review
 
@@ -24,4 +24,4 @@ The default, Folio, uses warm paper, ink and restrained editorial typography. St
 - The visual API includes --ex-surface, --ex-surface-2, --ex-ink, --ex-muted, --ex-accent, --ex-on-accent, --ex-border, --ex-focus, --ex-space-1 through -6, --ex-font-body, --ex-font-display, --ex-font-mono and --ex-measure. Use one structural stylesheet, with theme differences expressed in variables. Aim for under 8 KB per document.
 - Store canonical lowercase theme IDs. Empty inherits. Copy the override on duplication, keep owner preferences valid in no-login mode, and include them in account deletion. Keep look changes under owner authority.
 - Cover the share widget and share snapshot, historical view, HTML export and portable bundle. Preserve first-script guarantees, CSP, and source bytes. Test owner resolution on anonymous or recipient reads.
-- Server-render browser gallery preferences using a host-only cookie and a Settings control. Theme the complete gallery page including navigation. Scope the pilot to gallery pages and Settings. Keep login, Clerk, manifest and other app surfaces on existing defaults. Validate every theme in both color schemes.
+- Server-render the gallery with the theme selected in Settings. Theme the complete gallery page including navigation. Scope the pilot to gallery pages and Settings. Keep login, Clerk, manifest and other app surfaces on existing defaults. Validate every theme in both color schemes.

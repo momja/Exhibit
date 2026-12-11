@@ -52,7 +52,6 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 		for _, look := range store.Looks() {
 			preview := fmt.Sprintf(".theme-preview[data-gallery-theme=%q]", look)
 			previews[scheme][look] = background("#appearance " + preview)
-			require.Equal(t, previews[scheme][look], background("#library-look "+preview), "%s/%s pickers must match", look, scheme)
 		}
 	}
 
@@ -77,8 +76,6 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 			require.Empty(t, failures, "%s gallery in %s mode", look, scheme)
 		}
 
-		w := doJSON(t, ro, http.MethodPatch, "/api/artifacts/"+artifactID, map[string]any{"look": look})
-		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		export := exportGet(t, ro, artifactID)
 		require.Equal(t, http.StatusOK, export.Code)
 		require.Contains(t, export.Body.String(), `data-look="`+look+`"`)

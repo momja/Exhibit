@@ -11,7 +11,7 @@ export default class extends Controller {
   }
 
   refreshFailed() {
-    this.report('Library default saved. Reload to refresh the choices.', true);
+    this.report('Theme saved. Reload to refresh the choices.', true);
   }
 
   checkRefresh(event) {
@@ -38,7 +38,7 @@ export default class extends Controller {
     this.hadFocus = document.activeElement === event.target;
     choices.disabled = true;
     const look = event.target.value;
-    this.report('Saving library look…');
+    this.report('Saving theme…');
     try {
       const response = await apiFetch('/api/library/look', {
         method: 'PUT',
@@ -49,8 +49,9 @@ export default class extends Controller {
         throw new Error(data.error || response.statusText);
       }
       if (!this.element.isConnected) return;
+      document.documentElement.dataset.galleryTheme = look;
       for (const option of this.optionTargets) option.defaultChecked = option.value === look;
-      this.report('Library default saved.');
+      this.report('Theme saved.');
     } catch (error) {
       if (!this.element.isConnected) return;
       // Read the latest server-rendered defaults, including any htmx swap.

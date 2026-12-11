@@ -110,8 +110,6 @@ type profilePageData struct {
 	Agent       *agentSettingsView
 	Connections profileConnectionAllowance
 	IsAdmin     bool
-	// GalleryTheme comes from this viewer's browser cookie.
-	GalleryTheme galleryTheme
 	// LibraryLook is the effective owner default shown on Settings.
 	LibraryLook string
 	pageCredentials
@@ -216,7 +214,6 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		Agent:           ro.agentSettings(),
 		Connections:     connectionAllowance,
 		IsAdmin:         ro.adminRequest(r),
-		GalleryTheme:    parseGalleryTheme(r),
 		LibraryLook:     store.ResolveLook("", libraryLook),
 		pageCredentials: creds,
 	})
