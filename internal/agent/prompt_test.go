@@ -267,7 +267,7 @@ func TestSystemPromptAsksForLightAndDark(t *testing.T) {
 	assert.Contains(t, prompt, "color-scheme: light dark")
 	assert.Contains(t, prompt, "@media (prefers-color-scheme: dark)")
 	assert.Contains(t, prompt, "leave the background transparent so the card shows through")
-	assert.Contains(t, prompt, "Never hardcode a text color that only reads on one of them.")
+	assert.Contains(t, prompt, "colors that read on the card in both light and dark mode")
 	assert.NotContains(t, prompt, "Style for a light card")
 	assert.NotContains(t, prompt, "paint your own background", "a widget that paints its own surface does not follow the card")
 }

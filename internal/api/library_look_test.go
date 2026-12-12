@@ -110,6 +110,7 @@ func TestLibraryLookPartialRendersPersistedDefault(t *testing.T) {
 func TestLibraryLookSettingsPageWiresScopedRefresh(t *testing.T) {
 	ro := newTestRouter(t)
 	page := getPage(t, ro, "/settings")
+	assert.Contains(t, page, "Applies to your gallery and compatible artifacts.")
 	assert.Contains(t, page, `id="library-look-body"`)
 	assert.Contains(t, page, `hx-get="/partials/library-look"`)
 	assert.Contains(t, page, `hx-trigger="exhibit:library-look-changed from:body"`)
