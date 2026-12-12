@@ -70,6 +70,9 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
     // The change stream (Exh-1axc) is only wired when a test supplies one, so
     // the tests above keep counting exactly the requests they always did.
     ...(stream ? { apiStateStream: stream.request, AbortController, TextDecoder } : {}),
+    // The stream's keep-alive deadline and reconnect backoff are real timers
+    // here; unref'd so a test's never-ending stream does not keep node running.
+    setTimeout: (fn, ms) => { const t = setTimeout(fn, ms); if (ms >= 1000) t.unref?.(); return t; },
     ...globals
   }, HIDDEN);
   const netDialog = permissionDialog(page, 'net-modal');
@@ -344,15 +347,17 @@ function deferred() {
   return { promise, resolve };
 }
 
-// slowTimers collects the page's long timers (the failed-read retry) so a test
-// runs them when it says, and leaves the zero-delay ones the harness relies on.
+// slowTimers collects the failed-read retry (5s) so a test runs it when it
+// says. Every other timer, the stream's own included, runs as usual.
 function slowTimers() {
   const pending = [];
   return {
     pending,
     setTimeout(fn, ms) {
-      if (ms >= 1000) { pending.push(fn); return 1000 + pending.length; }
-      return setTimeout(fn, ms);
+      if (ms === 5000) { pending.push(fn); return 1000 + pending.length; }
+      const t = setTimeout(fn, ms);
+      if (ms >= 1000) t.unref?.();
+      return t;
     },
     async run() {
       const due = pending.splice(0);
@@ -365,24 +370,31 @@ function slowTimers() {
 test("a read that fails while the stream is live is retried", async () => {
   const stream = changeStream();
   const timers = slowTimers();
-  const { api, port, pendingSync } = await loadDetail({
-    stream,
+  const { api, port, pendingSync, tickIntervals } = await loadDetail({
+    stream, shared: true,
     globals: { setTimeout: timers.setTimeout },
-    responses: [{ ok: false, status: 503, json: async () => ({}) }, stateResponse({ runs: "[5]" })]
+    responses: [stateResponse({}), { ok: false, status: 503, json: async () => ({}) }, stateResponse({ runs: "[5]" })]
   });
   await settle();
+  stream.send("ready");
+  await settle();
+  await pendingSync();
+  assert.equal(stateReads(api), 1, "the catch-up read on ready");
+
   stream.send("state");
   await settle();
   await pendingSync();
-  assert.equal(stateReads(api), 1);
-  assert.deepEqual(port.replies, []);
+  assert.equal(stateReads(api), 2);
+  assert.deepEqual(port.replies, [{}]);
+  await tickIntervals();
+  assert.equal(stateReads(api), 2, "the stream is live, so the shared board's poll stays down");
   assert.equal(timers.pending.length, 1,
-    "with the stream connected no poll runs, so nothing else would ask again until the next change");
+    "so nothing else would ask again until the next change: the failure schedules its own retry");
 
   await timers.run();
   await pendingSync();
-  assert.equal(stateReads(api), 2);
-  assert.deepEqual(port.replies, [{ runs: "[5]" }]);
+  assert.equal(stateReads(api), 3);
+  assert.deepEqual(port.replies.at(-1), { runs: "[5]" });
 });
 
 test("a refused read is not retried", async () => {
