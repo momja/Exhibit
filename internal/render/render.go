@@ -1273,6 +1273,7 @@ const shimTemplate = `<script>
   // correct on the first *synchronous* read. Fetching it asynchronously would
   // race the artifact's own startup reads (which run before a fetch resolves).
   var cache = %s;
+  var localWriteGeneration = 0;
 
   // Writes go to the trusted host frame (same-origin with the API and
   // authenticated) via postMessage. The sandbox gives this iframe an opaque
@@ -1291,6 +1292,7 @@ const shimTemplate = `<script>
       return;
     }
     if (window.parent === window) return; // top-level: no host to persist through
+    localWriteGeneration++;
     var msg = { __avState: true, artifactId: ARTIFACT_ID, version: VERSION_SEQ, op: op };
     if (key !== undefined) msg.key = key;
     if (value !== undefined) msg.value = value;
@@ -1475,9 +1477,18 @@ const shimTemplate = `<script>
       if (e.origin !== API_ORIGIN || e.source !== window.parent) return;
       var d = e.data;
       if (!d || d.__avStateSyncRequest !== true || d.artifactId !== ARTIFACT_ID || typeof ARTIFACT_CHANNEL !== 'string' || !ARTIFACT_CHANNEL) return;
+      var writeGeneration = localWriteGeneration;
       var response = new MessageChannel();
       response.port1.onmessage = function(event) {
         response.port1.close();
+        // A local edit can cross the host's reply in transit. Keep the
+        // edit and ask the host to catch up once its writes have settled.
+        if (writeGeneration !== localWriteGeneration) {
+          window.parent.postMessage({
+            __avStateSynced: true, artifactId: ARTIFACT_ID, changed: 0, superseded: true
+          }, API_ORIGIN);
+          return;
+        }
         var changed = applyStateSync(event.data);
         window.parent.postMessage({
           __avStateSynced: true, artifactId: ARTIFACT_ID,

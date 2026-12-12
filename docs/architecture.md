@@ -203,6 +203,8 @@ it safe behind the no-auth share path (§7).
   network permission reporter. Taxonomy: `security.md` §4.
   - **Shim resync** (av-v991): the host posts the current state map in; the shim
     diffs it into the cache in place and fires one `storage` event per changed key.
+    If a local write overtakes a reply on the message port, the shim discards
+    that snapshot and asks the host to catch up after pending saves finish.
     `postMessage` both ways: the document gets no API endpoint, no `connect-src`
     source and no write credential. It checks both halves of the sender's identity. `clear()` deletes keys rather
     than rebinding; `StorageEvent` is built without `storageArea` (it throws on a
@@ -1270,21 +1272,25 @@ ingest-time transform, degrades to a report, and never seeds the allowlist.
   the frame.
 - **Resync is the same bridge reversed** (av-v991): the host refetches state when
   the server pushes a change notice, on `visibilitychange`, and every few seconds
-  for a `shared` artifact while no notice stream is open (shim side: §3.2). If no
-  `storage` listener ran, the host offers a reload
-  in app chrome, never automatically.
+  for a `shared` artifact while no notice stream is open (shim side: §3.2).
+  The first notice starts a 150 ms window. Further notices in that window
+  share one read without moving the deadline. Only one read runs at a time.
+  Changes during that read trigger one follow-up. If no `storage` listener
+  ran, the host offers a reload in app chrome, never automatically.
 - **Change notices** (Exh-1axc): every committed `artifact_state` write reports
   (artifact, principal) from the store (`state_notify.go`), so the state routes,
   Pi's `set_state`, relay schedules, import, restore and connection-data erase
   all notify without each remembering to. `internal/statefeed` fans that out
   in-process to `GET …/state/events`, which follows exactly the rows the viewer
-  reads (`StatePrincipalAsViewer`, rechecked every 20s so revocation ends the
-  stream and a data-mode switch re-targets it). A notice carries no data; the
-  page answers with the ordinary resync. The page reads it with a streamed
-  `fetch` (`state-feed.js`), so the credential travels in a header and needs no
-  ticket, and holds it only while visible, since HTTP/1.1 allows six connections
-  per host. The render origin is untouched. Anonymous frames never resync. Merge is not
-  solved at this layer, and the UI must not imply collaborative editing.
+  reads (`StatePrincipalAsViewer`). Each 20-second heartbeat rechecks recipients'
+  access and data mode. Owners always read their own rows, so only every third
+  heartbeat checks for deletion. The server closes each stream after five
+  minutes so the next connection authenticates again. A notice carries no
+  saved data. The page reads notices through a streamed `fetch` (`state-feed.js`)
+  with the credential in a header. It needs no ticket and holds the connection
+  only while visible, since HTTP/1.1 allows six connections per host. The render
+  origin is untouched. Anonymous frames never resync. This layer cannot merge
+  conflicting writes, and the UI must not imply collaborative editing.
 - **Downloads, clipboard and external links** ride host-frame bridges with
   per-artifact first-use approval (`downloads_approved`, `clipboard_approved`,
   `links_approved`). Each bridge is UX: the sandbox independently blocks direct

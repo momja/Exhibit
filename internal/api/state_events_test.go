@@ -172,6 +172,54 @@ func TestStateEventsArriveForAWriteThroughTheRoute(t *testing.T) {
 	t.Fatal("the PUT the host frame makes did not notify the stream")
 }
 
+// Delete as soon as ready is flushed, before any heartbeat. The number of pings
+// before gone then tells us exactly how many database lookups were skipped.
+type deleteOnReady struct {
+	*httptest.ResponseRecorder
+	remove func()
+}
+
+func (w *deleteOnReady) Flush() {
+	w.ResponseRecorder.Flush()
+	if w.remove != nil {
+		w.remove()
+		w.remove = nil
+	}
+}
+
+func TestStateEventsSkipIdleLookupsOnlyForTheOwner(t *testing.T) {
+	old := stateEventsRecheck
+	stateEventsRecheck = time.Millisecond
+	t.Cleanup(func() { stateEventsRecheck = old })
+
+	for _, tc := range []struct {
+		name      string
+		owner     bool
+		wantPings int
+	}{
+		{"owner", true, 2},
+		{"own-data recipient", false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := newGrantedInstance(t)
+			req := httptest.NewRequest(http.MethodGet, "/api/artifacts/"+in.granted+"/state/events", nil)
+			if tc.owner {
+				req.AddCookie(in.cookieOne)
+			} else {
+				req.AddCookie(in.cookieTwo)
+			}
+			w := &deleteOnReady{httptest.NewRecorder(), func() {
+				_, err := in.ro.cfg.Store.DeleteArtifact(t.Context(), in.ownerOne, in.granted)
+				require.NoError(t, err)
+			}}
+			in.ro.ServeHTTP(w, req)
+			require.Equal(t, http.StatusOK, w.Code)
+			pings := strings.Repeat(": ping\n\n", tc.wantPings)
+			assert.Equal(t, "event: ready\ndata: {}\n\n"+pings+"event: gone\ndata: {}\n\n", w.Body.String())
+		})
+	}
+}
+
 func TestStateEventsEndWhenAccessIsRevoked(t *testing.T) {
 	old := stateEventsRecheck
 	stateEventsRecheck = 20 * time.Millisecond

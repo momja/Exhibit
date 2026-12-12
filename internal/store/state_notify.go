@@ -36,15 +36,12 @@ func (s *SQLiteStore) noteStateChanged(artifactID string, principal int64) {
 	}
 }
 
-// StatePrincipalAsViewer answers whose rows viewerID reads and writes on
-// artifactID — the same resolution the four …AsViewer methods make — and
-// ErrNotFound when the viewer cannot reach the artifact at all. An open
-// page's change stream uses it to decide which notifications are its own, and
-// re-asks it periodically so a revoked grant or a switched data mode takes
-// effect on a stream that is already open.
-func (s *SQLiteStore) StatePrincipalAsViewer(ctx context.Context, viewerID ViewerID, artifactID string) (ViewerID, error) {
-	_, principal, err := s.stateTarget(ctx, viewerID, artifactID)
-	return principal, err
+// StatePrincipalAsViewer resolves both the rows to follow and ownership in
+// one query. A recipient in own-data mode follows their own rows too, so
+// principal == viewerID alone cannot tell the stream whose grant to recheck.
+func (s *SQLiteStore) StatePrincipalAsViewer(ctx context.Context, viewerID ViewerID, artifactID string) (principal ViewerID, isOwner bool, err error) {
+	owner, principal, err := s.stateTarget(ctx, viewerID, artifactID)
+	return principal, err == nil && ViewerID(owner) == viewerID, err
 }
 
 // noteRowsChanged reports a delete only when it removed something. Deleting a

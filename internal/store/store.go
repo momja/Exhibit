@@ -767,9 +767,10 @@ type StateStore interface {
 	DeleteStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID, key string, version ...int) error
 	ClearStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID string, version ...int) error
 	// StatePrincipalAsViewer is the resolution the four above make, exposed
-	// for an open page's change stream (Exh-1axc): whose rows this viewer is
-	// on, or ErrNotFound when they cannot reach the artifact.
-	StatePrincipalAsViewer(ctx context.Context, viewerID ViewerID, artifactID string) (ViewerID, error)
+	// for an open page's change stream (Exh-1axc). It returns whose rows this
+	// viewer sees and whether they own the artifact, or ErrNotFound if they
+	// cannot reach it.
+	StatePrincipalAsViewer(ctx context.Context, viewerID ViewerID, artifactID string) (principal ViewerID, isOwner bool, err error)
 }
 
 // AgentStore manages agent credentials, transcripts and usage with owner-scoped operations where applicable.

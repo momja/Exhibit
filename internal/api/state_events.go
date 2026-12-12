@@ -9,11 +9,13 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
-// stateEventsRecheck is how often an open change stream re-resolves its viewer.
-// It bounds how long a revoked grant keeps a stream open and how long a page
-// follows the wrong rows after the owner switches the data mode. It also
-// doubles as the keep-alive a proxy needs to leave an idle stream alone.
+// Each heartbeat keeps idle proxies connected and rechecks recipients' grants
+// and data mode. Keep its cadence independent of the owner lookup interval.
 var stateEventsRecheck = 20 * time.Second
+
+// Ownership is immutable and both data modes select the owner's own rows.
+// Owners only need a periodic check for deletion, once a minute (Exh-3rtp).
+const ownerRecheckHeartbeats = 3
 
 // stateEventsLifetime is how long one stream stays open before the server ends
 // it and the page reconnects, catching up on the new stream's `ready`. The
@@ -30,7 +32,7 @@ var stateEventsLifetime = 5 * time.Minute
 // page answers it with the ordinary GET of the state route through the
 // existing frame resync. Keeping the data off this stream means it needs no
 // authorization of its own beyond "may this viewer read this state at all",
-// which is asked again every stateEventsRecheck.
+// checked on subscription and periodically thereafter.
 //
 // The stream is on the app origin and authenticated like any API read. The
 // render origin is untouched: the artifact document still has no network path
@@ -42,7 +44,7 @@ var stateEventsLifetime = 5 * time.Minute
 func (ro *Router) stateEvents(w http.ResponseWriter, r *http.Request) {
 	artifactID := urlParamID(r, "artifactID")
 	viewer := stateViewer(r)
-	principal, err := ro.stateStore.StatePrincipalAsViewer(r.Context(), viewer, artifactID)
+	principal, isOwner, err := ro.stateStore.StatePrincipalAsViewer(r.Context(), viewer, artifactID)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "artifact not found")
 		return
@@ -70,16 +72,22 @@ func (ro *Router) stateEvents(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, "event: ready\ndata: {}\n\n")
 	flusher.Flush()
 
-	recheck := time.NewTicker(stateEventsRecheck)
-	defer recheck.Stop()
+	heartbeat := time.NewTicker(stateEventsRecheck)
+	defer heartbeat.Stop()
+	var ticks int
 	lifetime := time.NewTimer(stateEventsLifetime)
 	defer lifetime.Stop()
 	for {
 		select {
 		case <-sub.C:
 			fmt.Fprint(w, "event: state\ndata: {}\n\n")
-		case <-recheck.C:
-			current, err := ro.stateStore.StatePrincipalAsViewer(r.Context(), viewer, artifactID)
+		case <-heartbeat.C:
+			ticks++
+			if isOwner && ticks%ownerRecheckHeartbeats != 0 {
+				fmt.Fprint(w, ": ping\n\n")
+				break
+			}
+			current, _, err := ro.stateStore.StatePrincipalAsViewer(r.Context(), viewer, artifactID)
 			if errors.Is(err, store.ErrNotFound) {
 				// Access was revoked or the artifact deleted. Say so, so the
 				// page stops reconnecting to a stream that will only 404.

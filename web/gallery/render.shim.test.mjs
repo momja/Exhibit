@@ -218,6 +218,34 @@ test("clear() reports itself to the host, as it always did", () => {
 
 // --- what the frame reports back -----------------------------------------
 
+for (const [name, write, expected] of [
+  ["setItem", (s) => s.setItem("note", "mine"), "mine"],
+  ["removeItem", (s) => s.removeItem("note"), null],
+  ["clear", (s) => s.clear(), null]
+]) {
+  test(`a local ${name} overtakes a snapshot in transit to the frame`, async () => {
+    const { storage, posted, targets, dispatched, fromHost, flat } = loadShim({ cache: { note: "old" } });
+
+    // fromHost requests a port synchronously, then yields before delivering the reply.
+    const reply = fromHost(sync({ note: "old", extra: "stale" }));
+    assert.equal(posted[0].__avStateSyncPort, true);
+    write(storage);
+    await reply;
+
+    assert.equal(storage.getItem("note"), expected);
+    assert.equal(storage.getItem("extra"), null, "discard the whole snapshot");
+    assert.deepEqual(dispatched, []);
+    assert.equal(posted[1].__avState, true, "the write precedes the catch-up request");
+    assert.deepEqual(flat(posted[2]), {
+      __avStateSynced: true, artifactId: ARTIFACT_ID, changed: 0, superseded: true
+    });
+    assert.equal(targets[2], API_ORIGIN);
+
+    await fromHost(sync({ extra: "fresh" }));
+    assert.equal(storage.getItem("extra"), "fresh", "the next refresh still applies");
+  });
+}
+
 test("the frame reports how much changed and whether anything is listening", async () => {
   const { window, posted, fromHost, flat } = loadShim({ cache: {} });
 

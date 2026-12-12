@@ -329,10 +329,11 @@ separately:
    cache, applies adds, changes and deletes in place, and dispatches one `storage` event
    per changed key. That is the platform's own "another tab wrote this" contract, so an
    artifact written against the standard updates itself with no new API and no
-   cooperation from its author. It asks the moment the server says a write committed
-   to the rows this viewer reads (Exh-1axc) — the built-in agent's change while you
-   watch, another device, another person on a shared board — and again when the tab
-   becomes visible, since a hidden tab holds no connection. A shared-state artifact
+   cooperation from its author. The host groups nearby notices about the rows
+   this viewer reads into a single refresh (Exh-1axc, Exh-i6jd). Changes can
+   come from the built-in agent, another device or another person on a shared
+   board. The host also checks when the tab becomes visible, since a hidden
+   tab holds no connection. A shared-state artifact
    (§7) falls back to asking every few seconds while that notice is unavailable.
    Artifacts the agent writes are told to redraw on `storage`, using only standard
    APIs, so the exported file behaves the same between two of its own tabs. An artifact that
