@@ -494,9 +494,13 @@ These routes back `localStorage` only. The storage shim intercepts it in the ifr
 when the rows it reads changed, whoever changed them. It sends `ready` once
 subscribed, `state` after each committed change (coalesced, no data: re-read with
 `GET …/state`), and `gone` before closing when you can no longer read the
-artifact. Comments keep the connection alive, and the server ends each stream
-after five minutes; reconnect, and treat the new `ready` as a change. It follows the same rows `GET`
-returns, so in own-data mode you are never told about another viewer's writes.
+artifact. Every 20 seconds, a heartbeat keeps the connection alive and the
+server rechecks each recipient's grant and data mode. Owners always read their
+own rows, so their streams check for deletion only once a minute. This saves
+two out of three periodic database lookups for owners without delaying change
+notices. The server ends each stream after five minutes to reauthenticate.
+Reconnect and treat the new `ready` as a change. The stream follows the same
+rows `GET` returns, so in own-data mode you are never told about another viewer's writes.
 An unreachable artifact is 404. Authenticate it like any API call; it needs no
 SSE ticket because the page reads it with `fetch`.
 
