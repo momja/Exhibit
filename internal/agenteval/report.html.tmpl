@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Suite}} — agent eval</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f4ef; --panel: #ffffff; --ink: #1f2a1c; --muted: #5d665a; --line: #dcd7cb;
+    --accent: #2f6fc4; --bad: #b3261e; --na: #ece9e2; --heat-l: 82%;
+    --radius: 8px; --gap: 16px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14182e; --panel: #1d2240; --ink: #ece6d6; --muted: #a8a596; --line: #343a5e;
+      --accent: #8fb6ee; --bad: #f2a29b; --na: #262b4b; --heat-l: 30%; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, sans-serif; }
+  main { max-width: 1400px; margin: 0 auto; padding: 24px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 32px 0 12px; }
+  h3 { font-size: 16px; margin: 0; }
+  .meta, .muted { color: var(--muted); }
+  section.panel, .case { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--gap); }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-weight: 600; color: var(--muted); font-size: 12px; }
+  td.heat { text-align: center; font-variant-numeric: tabular-nums; }
+  .scroll { overflow-x: auto; }
+  .case { margin-bottom: var(--gap); }
+  .case header { display: flex; gap: var(--gap); align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--gap); }
+  .cell { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; min-width: 0; }
+  .cell h4 { margin: 0 0 8px; font-size: 14px; }
+  .run + .run { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+  .shots { display: grid; grid-template-columns: 1fr 1fr 0.42fr; gap: 6px; margin: 8px 0; align-items: start; }
+  .shots img, .widgets img { width: 100%; border: 1px solid var(--line); border-radius: 4px; display: block; background: var(--na); }
+  .widgets { display: grid; grid-template-columns: repeat(2, minmax(0, 132px)); gap: 6px; margin-bottom: 8px; }
+  td.heat { min-width: 72px; }
+  table.matrix { width: auto; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .error { color: var(--bad); }
+  ul.failed { margin: 4px 0; padding-left: 18px; color: var(--bad); font-size: 13px; }
+  details { margin-top: 6px; }
+  summary { cursor: pointer; color: var(--accent); }
+  pre { white-space: pre-wrap; background: var(--na); padding: 10px; border-radius: 4px; font-size: 12px; max-height: 420px; overflow: auto; }
+  a { color: var(--accent); }
+  .links { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+  .met { color: inherit; } .unmet { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+<h1>{{.Suite}}</h1>
+<p class="meta">{{.StartedAt.Format "2006-01-02 15:04 MST"}} · {{len .Runs}} run(s) · {{printf "%.0f" .Duration}}s{{if .GitCommit}} · commit {{.GitCommit}}{{end}}{{if .Judge}} · judge {{.Judge.Provider}}/{{.Judge.Model}}{{end}}{{if not .HasBrowser}} · no browser pass{{end}}</p>
+
+<h2>Variants</h2>
+<section class="panel scroll">
+<table>
+<tr><th>variant</th><th>model</th><th>completed</th><th>checks</th><th>consistency</th><th>judge</th><th>requirements</th><th>cost / run</th><th>tokens / run</th><th>time / run</th><th>tool calls</th><th>tool errors</th><th>questions</th><th>rereads</th></tr>
+{{range .Rows}}
+<tr><td><strong>{{.Name}}</strong></td><td>{{.Provider}}/{{.Model}}{{if .Thinking}} · {{.Thinking}}{{end}}</td>
+<td>{{.Completed}}/{{.Runs}}</td>
+<td class="heat" style="{{heat .CheckRate}}">{{pct .CheckRate}}</td>
+<td class="heat" style="{{heat .Consistency}}">{{num .Consistency}}</td>
+<td class="heat" style="{{heat .JudgeOverall}}">{{num .JudgeOverall}}</td>
+<td class="heat" style="{{heat .Requirements}}">{{pct .Requirements}}</td>
+<td>{{usd .CostUSD}}</td><td>{{printf "%.0f" .Tokens}}</td><td>{{printf "%.0f" .Seconds}}s</td>
+<td>{{printf "%.1f" .ToolCalls}}</td><td>{{printf "%.1f" .ToolErrors}}</td><td>{{.Questions}}</td><td>{{printf "%.1f" .Rereads}}</td></tr>
+{{end}}
+</table>
+<p class="muted">Checks: share of applicable deterministic checks passed. Consistency: styling-discipline heuristic, 0–1. Judge: mean of the four judge dimensions mapped to 0–1. Rereads: get_artifact/get_widget straight after saving the same thing.</p>
+</section>
+
+{{if .HasJudge}}
+<h2>Judge dimensions (1–5)</h2>
+<section class="panel scroll">
+<table class="matrix">
+<tr><th>variant</th>{{range .Dimensions}}<th>{{.}}</th>{{end}}</tr>
+{{range $row := .Rows}}<tr><td><strong>{{$row.Name}}</strong></td>{{range $.Dimensions}}{{$v := dim $row .}}<td class="heat" style="{{heat (fivePoint $v)}}">{{num $v}}</td>{{end}}</tr>{{end}}
+</table>
+</section>
+{{end}}
+
+<h2>Checks (pass rate)</h2>
+<section class="panel scroll">
+<table class="matrix">
+<tr><th>check</th>{{range .Rows}}<th>{{.Name}}</th>{{end}}</tr>
+{{range $name := .CheckNames}}<tr><td>{{$name}}</td>{{range $.Rows}}{{$v := checkRate . $name}}<td class="heat" style="{{heat $v}}">{{pct $v}}</td>{{end}}</tr>{{end}}
+</table>
+</section>
+
+<h2>Cases</h2>
+{{range .CaseRows}}
+<article class="case" id="case-{{.Case.ID}}">
+  <header><h3>{{.Case.ID}}</h3><span class="muted">bar: {{.Case.Expect.Bar}}{{if .Case.Tags}} · {{join .Case.Tags ", "}}{{end}}</span></header>
+  <details><summary>Prompt and requirements</summary>
+    <pre>{{.Case.Prompt}}{{range $i, $f := .Case.Followups}}
+
+— follow-up {{$i}} —
+{{$f}}{{end}}</pre>
+    {{if .Case.Requirements}}<ul>{{range .Case.Requirements}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  </details>
+  <div class="grid">
+  {{range .Cells}}
+    <div class="cell">
+      <h4>{{.Variant}} <span class="muted">· judge {{num .Judge}} · checks {{pct .CheckRate}}</span></h4>
+      {{range .Runs}}
+      <div class="run">
+        {{if and .Error (eq .SourceSize 0)}}<p class="error">#{{.Repetition}} failed: {{.Error}}</p>{{else}}
+        <div class="muted">#{{.Repetition}} · {{.Title}}</div>
+        {{$desk := shot . "desktop-light"}}{{$phone := shot . "phone-light"}}{{$dark := shot . "desktop-dark"}}{{$wl := shot . "widget-light"}}{{$wd := shot . "widget-dark"}}
+        {{if or $desk $phone}}
+        <div class="shots">
+          <a href="{{$desk}}"><img src="{{$desk}}" alt="desktop, light" loading="lazy"></a>
+          <a href="{{$dark}}"><img src="{{$dark}}" alt="desktop, dark" loading="lazy"></a>
+          <a href="{{$phone}}"><img src="{{$phone}}" alt="phone, light" loading="lazy"></a>
+        </div>
+        {{end}}
+        {{if or $wl $wd}}<div class="widgets">{{if $wl}}<a href="{{$wl}}"><img src="{{$wl}}" alt="widget, light" loading="lazy"></a>{{end}}{{if $wd}}<a href="{{$wd}}"><img src="{{$wd}}" alt="widget, dark" loading="lazy"></a>{{end}}</div>{{end}}
+        <div class="chips">
+          <span class="chip">checks {{pct .CheckRate}}</span>
+          {{if .Consistency}}<span class="chip">consistency {{num .Consistency.Score}}</span>{{end}}
+          {{if .Judgement}}{{if .Judgement.Error}}<span class="chip error">judge failed</span>{{else}}<span class="chip">judge {{num .Judgement.Overall}}</span><span class="chip">reqs {{pct .Judgement.RequirementsMet}}</span>{{end}}{{end}}
+          <span class="chip">{{usd .Process.CostUSD}}</span>
+          <span class="chip">{{printf "%.0f" .Duration}}s</span>
+          <span class="chip">{{.Process.TotalToolCalls}} tools</span>
+          {{if .Process.Questions}}<span class="chip">{{.Process.Questions}} question(s)</span>{{end}}
+        </div>
+        {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+        {{with failed .}}<ul class="failed">{{range .}}<li><strong>{{.Name}}</strong>{{if .Detail}}: {{.Detail}}{{end}}</li>{{end}}</ul>{{end}}
+        {{if .Judgement}}{{if .Judgement.Error}}<details><summary>Judge error</summary><pre>{{.Judgement.Error}}
+{{.Judgement.Raw}}</pre></details>{{else}}
+        <p>{{.Judgement.Summary}}</p>
+        <details><summary>Judge detail</summary>
+          <ul>{{range .Judgement.Dimensions}}<li><strong>{{.Name}} {{.Score}}/5</strong> — {{.Reason}}</li>{{end}}</ul>
+          {{if .Judgement.Requirements}}<ul>{{range .Judgement.Requirements}}<li class="{{if .Met}}met{{else}}unmet{{end}}">{{if .Met}}✓{{else}}✗{{end}} {{.Requirement}} — {{.Reason}}</li>{{end}}</ul>{{end}}
+        </details>{{end}}{{end}}
+        {{if .Reply}}<details><summary>Agent reply</summary><pre>{{.Reply}}</pre></details>{{end}}
+        <div class="links"><a href="{{.Dir}}/export.html">open</a><a href="{{.Dir}}/artifact.html">source</a>{{if .HasWidget}}<a href="{{.Dir}}/widget.html">widget</a>{{end}}<a href="{{.Dir}}/events.jsonl">events</a><a href="{{.Dir}}/run.json">run.json</a></div>
+        {{end}}
+      </div>
+      {{end}}
+    </div>
+  {{end}}
+  </div>
+</article>
+{{end}}
+
+<h2>Variant configuration</h2>
+{{range .Variants}}
+<section class="panel" style="margin-bottom: var(--gap)">
+  <h3>{{.Name}}</h3>
+  <p class="muted">{{.Provider}}/{{.Model}}{{if .Thinking}} · thinking {{.Thinking}}{{end}}{{if .SystemPromptFile}} · role prompt {{.SystemPromptFile}}{{end}}{{if .ExcludeTools}} · without {{join .ExcludeTools ", "}}{{end}}{{if .Extensions}} · extensions {{join .Extensions ", "}}{{end}}</p>
+  <details><summary>System prompt</summary><pre>{{.SystemPrompt}}</pre></details>
+</section>
+{{end}}
+</main>
+</body>
+</html>

@@ -1,0 +1,37 @@
+# A free, deterministic smoke suite: Exhibit's mock LLM (internal/mockllm)
+# answers instead of a real model, so this exercises the whole harness — the
+# instance, Pi, the tools extension, checks, browser pass and report — at no
+# cost. Its scores say nothing about prompt quality.
+#
+#   go run ./cmd/exhibit-eval run -o /tmp/eval-smoke evals/smoke/suite.yaml
+name: smoke
+description: Mock-LLM run that proves the eval harness works end to end.
+
+defaults:
+  timeout: 2m
+
+variants:
+  - name: mock
+    provider: exhibit-mock
+    model: exhibit-mock-1
+  - name: mock-no-widget-tools
+    extends: mock
+    exclude_tools: [set_widget, edit_widget]
+
+cases:
+  - id: counter
+    prompt: Build a counter
+    requirements:
+      - Shows a count with a button to increase it
+  - id: counter-recolor
+    prompt: Build a counter
+    followups:
+      - make the button purple
+    expect:
+      tools_used: [write_artifact]   # the mock rewrites; a real model should edit
+  # The mock asks before it builds; the harness answers with question_reply.
+  - id: meal-plan-question
+    prompt: Help me plan meals for my family.
+    question_reply: A simple list is fine.
+    followups:
+      - Build a meal planner

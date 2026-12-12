@@ -1138,6 +1138,15 @@ instead. Rolling back the image restores the previous runtime; this change adds
 no database migration. The existing 0.99.1 transcript fixture and current-session
 resume tests cover reading prior conversations with the new runtime.
 
+## Evaluating prompt, model and tool changes (Exh-56m0)
+
+`exhibit-eval` runs a suite of artifact requests against agent variants (model,
+system prompt, excluded or extra tools) on isolated in-process instances that
+use this harness unchanged, and reports deterministic guidance checks, UI
+consistency, a headless-Chromium render and an optional model judge side by
+side. Before changing `prompts/role.tmpl`, the shared guidance or a tool, run
+it on the old and new text. See [agent-evals.md](agent-evals.md).
+
 ## Extraction plan (epic `Exh-i0ll`)
 
 The agent is a PoC guest in this repository, not a permanent resident. The

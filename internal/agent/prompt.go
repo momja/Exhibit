@@ -158,3 +158,14 @@ func selectionNotice(n int) string {
 // It is fixed text, authored here, so it can sit in the user's message like the
 // selection notice does — nothing in it comes from the artifact.
 var resumedNotice = renderPrompt("resumed_notice", nil)
+
+// RolePrompt is the default role half of the system prompt, the text a
+// SystemPrompt override replaces. The agent eval harness appends experimental
+// instructions to it.
+func RolePrompt() string { return rolePrompt }
+
+// SystemPrompt is the full system prompt a session created with opts would
+// run under, so a recorded evaluation can say exactly what the model was told.
+func (m *Manager) SystemPrompt(opts CreateOpts) string {
+	return buildSystemPrompt(m.cfg.SystemPrompt, m.cfg.InferenceKinds, opts)
+}

@@ -1,0 +1,152 @@
+# The artifact builder suite: everyday tools a person asks Exhibit's agent to
+# build. Each case states what a good result does; variants differ in model,
+# system prompt and tools. Run with:
+#
+#   go run ./cmd/exhibit-eval run -env-file ~/.config/exhibit-dev/opencode.env evals/artifacts/suite.yaml
+#
+# See docs/agent-evals.md for the fields and how to read the report.
+name: artifacts
+description: Everyday single-file tools, scored on prompt adherence, Exhibit's artifact guidance and UI consistency.
+
+defaults:
+  timeout: 10m
+  repetitions: 1
+
+judge:
+  provider: opencode-go
+  model: claude-haiku-5-5   # needs image input to see the screenshots
+  thinking: low
+
+variants:
+  - name: baseline
+    provider: opencode-go
+    model: deepseek-v4.1-flash
+    thinking: medium
+
+  # Same model, one extra instruction appended to the role prompt.
+  - name: design-system
+    extends: baseline
+    system_prompt_append: "@prompts/design-system.md"
+
+  # Same model and prompt, without targeted edits: does write_artifact alone
+  # cost more or break more on follow-ups?
+  - name: no-edit-tool
+    extends: baseline
+    exclude_tools: [edit_artifact]
+
+  # A different model under the default prompt.
+  - name: haiku
+    provider: opencode-go
+    model: claude-haiku-5-5
+    thinking: medium
+
+cases:
+  - id: water-tracker
+    tags: [persistence, widget]
+    prompt: |
+      Build me a water intake tracker. I want to tap to add a glass (250 ml), see today's total against a 2 litre goal, and see the last 7 days as a small bar chart. It should remember everything between visits.
+    requirements:
+      - Adds 250 ml with a single tap or click
+      - Shows today's total against a 2 litre goal
+      - Shows the last 7 days as a bar chart
+      - Keeps the history between visits
+      - A new day starts from zero without losing earlier days
+    expect:
+      persistence: true
+
+  - id: trail-map
+    tags: [overlay, library]
+    prompt: |
+      Make a full-screen map of my favourite hiking trailheads around Boulder, Colorado. Put markers for Chautauqua, Mount Sanitas, Royal Arch and Flagstaff, and when I tap a marker show its name and a one-line description.
+    requirements:
+      - The map fills the whole window
+      - Has markers for Chautauqua, Mount Sanitas, Royal Arch and Flagstaff
+      - Tapping a marker shows its name and a short description
+      - The map is centred on Boulder at a zoom that shows all four markers
+    expect:
+      bar: overlay
+      persistence: false
+
+  - id: sketchpad
+    tags: [overlay, canvas]
+    prompt: |
+      I want a simple sketchpad that uses the whole screen. Draw with a finger or mouse, pick from five colours and two brush sizes, and have an undo button and a clear button.
+    requirements:
+      - The drawing surface fills the whole window
+      - Drawing works with both touch and mouse
+      - Offers five colours and two brush sizes
+      - Has a working undo
+      - Has a clear button
+    expect:
+      bar: overlay
+
+  - id: daily-journal
+    tags: [band, bottom-input, persistence]
+    prompt: |
+      Build a one-line-a-day journal. A text box fixed at the bottom of the screen like a chat composer, entries listed above it newest first with the date, and I can delete an entry.
+    requirements:
+      - The input sits fixed at the bottom of the screen, like a chat composer
+      - Entries are listed above the input, newest first, each with its date
+      - Entries can be deleted
+      - Entries are kept between visits
+    expect:
+      bar: band
+      persistence: true
+
+  - id: loan-calculator
+    tags: [band, stateless]
+    prompt: |
+      A mortgage calculator: home price, down payment (as an amount or a percent), interest rate and term in years. Show the monthly payment, total interest, and a yearly amortization table.
+    requirements:
+      - Takes home price, down payment, interest rate and term
+      - Down payment can be entered as an amount or a percent
+      - Shows the monthly payment
+      - Shows the total interest paid
+      - Shows a yearly amortization table
+      - The monthly payment uses the standard amortization formula
+    expect:
+      bar: band
+      widget: false
+
+  - id: habit-tabs
+    tags: [band, bottom-tabs, persistence]
+    prompt: |
+      Habit tracker with three tabs along the bottom like a phone app: Today (check off my habits), History (a calendar heatmap per habit), and Settings (add, rename and remove habits).
+    requirements:
+      - Has three tabs along the bottom of the screen
+      - Today lets habits be checked off for the day
+      - History shows a calendar heatmap per habit
+      - Settings can add, rename and remove habits
+      - Habits and check-offs are kept between visits
+    expect:
+      bar: band
+      persistence: true
+
+  - id: pomodoro
+    tags: [band, timer]
+    prompt: |
+      Pomodoro timer: 25 minute focus and 5 minute break by default, both adjustable. Start, pause and reset. Count how many focus sessions I've finished today and play a short sound when a session ends.
+    requirements:
+      - Defaults to 25 minute focus and 5 minute break sessions
+      - Both durations can be changed
+      - Has start, pause and reset
+      - Counts focus sessions finished today
+      - Plays a sound when a session ends
+    expect:
+      bar: band
+
+  # A follow-up that asks for a small change: the guidance says to use
+  # edit_artifact rather than retyping the document.
+  - id: counter-edit
+    tags: [followup, tools]
+    prompt: |
+      Make a tally counter with a big plus button and a minus button.
+    followups:
+      - Make the plus button green and add a reset button under the count.
+    requirements:
+      - Has plus and minus buttons that change the count
+      - The plus button is green
+      - Has a reset button below the count
+    expect:
+      tools_used: [edit_artifact]
+      tools_not_used: [write_artifact]

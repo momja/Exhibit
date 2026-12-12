@@ -1,0 +1,203 @@
+# Agent evals
+
+`exhibit-eval` measures how well the built-in artifact agent builds artifacts,
+so a change to the system prompt, the model or the tool set can be compared on
+the same work before it ships ([Exh-56m0](../.tickets/Exh-56m0.md)). It is a
+development tool. Nothing in it is reachable from the production server.
+
+```sh
+# Free: the mock LLM exercises the harness end to end.
+go run ./cmd/exhibit-eval run -o /tmp/eval-smoke evals/smoke/suite.yaml
+
+# Real models: keys come from a KEY=VALUE file, never the command line.
+go run ./cmd/exhibit-eval run -env-file ~/.config/exhibit-dev/opencode.env \
+  -variants baseline,design-system -cases water-tracker,trail-map \
+  evals/artifacts/suite.yaml
+```
+
+Each run writes a directory (default `evals/results/<suite>-<time>/`, ignored
+by git) holding `report.html`, `summary.md`, `results.json`, `server.log` and
+one folder per conversation.
+
+## How a run works
+
+For every variant the runner boots an isolated Exhibit **in process**: its own
+SQLite file and blob directory, the real API router, and a real
+`agent.Manager` whose Pi sidecars load the production tools extension. The
+agent therefore saves through the same HTTP API it uses in production, under
+the same scoped credential, so the eval measures what a user would get rather
+than a re-implementation of it.
+
+Each case then runs as one conversation: a session in create mode, the prompt,
+and each follow-up after the previous turn settles. When the agent calls
+`ask_user`, the harness answers with the case's `question_reply` (there is
+nobody at the keyboard) and counts the question. Afterwards it reads the
+artifact, widget and self-contained export back through the API and scores
+them three ways:
+
+1. **Deterministic checks** (`internal/agenteval/checks.go`), free and identical
+   across variants.
+2. **A browser pass** in headless Chromium (`browser.go`), when one is found.
+3. **A model judge** (`judge.go`), when the suite configures one.
+
+Use the pinned Pi (`PI_BIN` or `-pi`), the one the `Dockerfile` installs. A
+different Pi version can behave differently and make variants incomparable.
+
+## Writing a suite
+
+```yaml
+name: artifacts
+defaults:
+  timeout: 10m            # per conversation, follow-ups included
+  repetitions: 1          # model output varies; raise this to reduce noise
+  question_reply: "..."   # answer to ask_user; has a sensible default
+
+judge:                    # optional
+  provider: opencode-go
+  model: claude-haiku-5-5 # must accept images to see the screenshots
+  thinking: low
+  # rubric_file: my-rubric.md   replaces prompts/judge_rubric.md
+  # screenshots: false          for a text-only judge model
+
+variants:
+  - name: baseline
+    provider: opencode-go       # any provider agent.ProviderKeyEnv knows
+    model: deepseek-v4.1-flash
+    thinking: medium
+    # api_key_env: MY_KEY       default: the provider's usual variable
+  - name: design-system
+    extends: baseline           # inherit, then override
+    system_prompt_append: "@prompts/design-system.md"
+  - name: terse-role
+    extends: baseline
+    system_prompt_file: prompts/terse-role.md
+  - name: no-edit-tool
+    extends: baseline
+    exclude_tools: [edit_artifact]
+  - name: with-new-tool
+    extends: baseline
+    extensions: [tools/screenshot.ts]
+
+cases:
+  - id: water-tracker
+    prompt: |
+      Build me a water intake tracker ...
+    followups: []               # later messages in the same conversation
+    requirements:               # the judge marks each one met or not
+      - Adds 250 ml with a single tap or click
+    expect:                     # deterministic, see below
+      bar: band                 # band (default) | overlay | any
+      widget: true              # default true
+      persistence: true         # must (true) or must not (false) save data
+      must_match: ['localStorage']
+      must_not_match: ['alert\(']
+      tools_used: [edit_artifact]
+      tools_not_used: [write_artifact]
+```
+
+Relative paths resolve against the suite file. An unknown key is an error, so a
+misspelled field cannot silently fall back to a default.
+
+### What each variant knob changes
+
+- `system_prompt_file` replaces the **role** half of the system prompt
+  (`internal/agent/prompts/role.tmpl`), exactly as `SYSTEM_PROMPT` does in
+  production. The capability, mode, question and data-contract paragraphs are
+  still appended. The report records each variant's full system prompt.
+- `system_prompt_append` adds text after the role prompt, default or replaced.
+  It is the cheapest way to test one instruction. `@path` reads a file.
+- `exclude_tools` is Pi's `--exclude-tools`; `extensions` loads extra Pi
+  extension files after the exhibit tools, for trying a new tool. Both reach
+  Pi through `agent.Config.ExcludeTools` / `ExtraExtensions`, which production
+  leaves unset.
+- `provider`, `model` and `thinking` select the model as the instance's own
+  key does (platform mode, with model identity not redacted).
+
+## What is measured
+
+### Deterministic checks
+
+Each check is pass, fail or skip (does not apply). They read source text, so an
+artifact that does the right thing in an unusual way can fool one. Their value
+is that they are free and repeatable.
+
+| check | passes when |
+|---|---|
+| `document_basics` | doctype, `<title>` and viewport meta are present |
+| `dark_mode` | declares `color-scheme: light dark` and has a `prefers-color-scheme: dark` block |
+| `colors_in_custom_properties` | custom properties exist and at most 3 color literals sit outside them |
+| `artifact_bar` | follows the bar advice for the case: an `overlay` case opts in with `<meta name="exhibit-bar" content="overlay">` and uses `var(--exhibit-bar)`; a `band` case does not opt in (the detail names its own fixed bottom controls when it wrongly does) |
+| `storage_contract` | an artifact that writes localStorage listens for `storage` and never reads `event.storageArea`; skipped without saved data |
+| `pinned_dependencies` | every external script, stylesheet and module import has an exact `x.y.z` version; Google Fonts exempt; skipped with none |
+| `widget` | a widget was saved, or not, as `expect.widget` says |
+| `persistence`, `matches:`, `avoids:`, `uses:` | the case's own `expect` fields |
+| `runtime_errors` | no uncaught exception or console error in any screenshot pass (browser) |
+| `renders_content` | the page drew text, a canvas, SVG or image (browser) |
+| `phone_layout` | no sideways overflow at 390px (browser) |
+| `dark_mode_renders` | background or text color actually changes under dark mode (browser) |
+
+### UI consistency
+
+`consistency.go` counts what a consistent design keeps small: stray color
+literals, distinct font sizes, families, radii, shadows and spacing values,
+`style=""` attributes and style writes from script. Each count maps to 0..1
+between a "good" and a "bad" threshold (`consistencyBands`), and the score is
+their mean. It is a heuristic about the source. The judge's `ui_consistency`
+dimension covers what it cannot see, using the screenshots. Changing the
+thresholds makes old reports incomparable.
+
+### Process
+
+Tool calls by name, tool errors, turns, `ask_user` questions, tokens, cost,
+duration, and **rereads**: `get_artifact`/`get_widget` straight after a
+successful save of the same thing, which the role prompt asks the agent not to
+do.
+
+### Browser pass
+
+The exported artifact is served over loopback and loaded at desktop size in
+light and dark mode and at phone size, plus the widget at tile size. The
+browser is found from `-chromium`, `CHROMIUM_BIN`, `CHROMIUM_TEST_BINARY`, a
+Playwright headless shell, or `chromium` on `PATH`; `-chromium off` skips it.
+The artifact may reach the network, as it would once its owner approved its
+origins.
+
+### Judge
+
+The judge runs Pi once in JSON mode with no tools, so any provider Pi supports
+can judge. It receives the prompt, follow-ups, requirements, the source as an
+attached file, the screenshots, and the agent's final reply, and returns 1–5
+scores for `prompt_adherence`, `functionality`, `ui_consistency` and
+`visual_quality` plus a verdict per requirement. The rubric is
+`internal/agenteval/prompts/judge_rubric.md`. `judge` in the report is the mean
+of the four scores mapped to 0..1. `requirements` is the share met, counted
+against the case's own list, so a judge that invents requirements cannot raise
+it.
+
+A model judge is noisy. Compare variants on several cases and repetitions, read
+its reasons, and prefer the deterministic checks where one exists.
+
+## Reading and comparing reports
+
+`report.html` opens with a table per variant (completion, check pass rate,
+consistency, judge, requirements, cost, tokens, time, tool use), then a
+heat-mapped judge-dimension table, a check-by-variant matrix, and for every
+case the variants side by side: screenshots, failed checks with their detail,
+the judge's summary and reasons, the agent's reply, and links to the source,
+the export and the raw event log.
+
+To compare runs made at different times, merge them:
+
+```sh
+go run ./cmd/exhibit-eval report -o /tmp/compare evals/results/artifacts-A evals/results/artifacts-B
+```
+
+A variant name present in both is suffixed with `@<directory>`.
+
+## Cost and keys
+
+Every case is at least one full agent conversation plus a judge call. Start
+with `-variants` and `-cases` to run a slice, then widen. `-parallel` sets how
+many conversations run at once (default 2). Keys are read from the
+environment or `-env-file`, handed only to the Pi process that needs them, and
+never written to results.

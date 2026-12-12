@@ -46,3 +46,6 @@ node_modules/
 # Clerk CLI writes local API keys here. Never commit credentials.
 .env
 .env.*
+
+# Agent eval output (exhibit-eval run)
+/evals/results/

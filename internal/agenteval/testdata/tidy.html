@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Water</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root { color-scheme: light dark; --bg: #ffffff; --ink: #1f2a1c; --accent: #2f6fc4; --radius: 8px; --space: 12px; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14182e; --ink: #ece6d6; --accent: #8fb6ee; } }
+  body { background: var(--bg); color: var(--ink); font-family: system-ui, sans-serif; font-size: 16px; }
+  button { background: var(--accent); color: var(--bg); border-radius: var(--radius); padding: var(--space); }
+  h1 { font-size: 24px; margin: 0 0 var(--space); }
+</style>
+</head>
+<body>
+<h1>Water</h1>
+<button id="add">+ 250 ml</button>
+<p id="total"></p>
+<script>
+  function draw() { document.getElementById('total').textContent = localStorage.getItem('total') || '0'; }
+  document.getElementById('add').addEventListener('click', () => {
+    const now = Number(localStorage.getItem('total') || 0);
+    localStorage.setItem('total', String(now + 250));
+    draw();
+  });
+  window.addEventListener('storage', (e) => { if (e.key === null || e.key === 'total') draw(); });
+  draw();
+</script>
+</body>
+</html>

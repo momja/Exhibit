@@ -33,6 +33,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -84,6 +85,15 @@ type Config struct {
 	// about AI. Any other value is a programming error and panics at session
 	// creation.
 	InferenceKinds []string
+	// ExcludeTools names tools Pi must not offer the model, passed as
+	// --exclude-tools. Empty excludes nothing. The production server leaves it
+	// unset; the agent eval harness (internal/agenteval) uses it to measure how
+	// the model does without a tool.
+	ExcludeTools []string
+	// ExtraExtensions are additional Pi extension files loaded after the
+	// exhibit tools extension, for experimenting with new tools. Same caveat:
+	// the production server leaves it unset.
+	ExtraExtensions []string
 }
 
 // providerEnv maps a provider name to the env var pi reads its key from.
@@ -95,6 +105,10 @@ var providerEnv = map[string]string{
 	"opencode-go":  "OPENCODE_API_KEY",
 	"exhibit-mock": "EXHIBIT_MOCK_API_KEY",
 }
+
+// ProviderKeyEnv names the environment variable a provider's key is handed to
+// Pi in.
+func ProviderKeyEnv(p string) (string, bool) { env, ok := providerEnv[p]; return env, ok }
 
 // KnownProvider reports whether the manager can route a key to provider.
 func KnownProvider(p string) bool { _, ok := providerEnv[p]; return ok }
@@ -377,6 +391,12 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	args = append(args, "--thinking", thinkingLevel)
 	if m.cfg.Guardrail != nil {
 		args = append(args, "-e", m.guardPath)
+	}
+	for _, ext := range m.cfg.ExtraExtensions {
+		args = append(args, "-e", ext)
+	}
+	if len(m.cfg.ExcludeTools) > 0 {
+		args = append(args, "--exclude-tools", strings.Join(m.cfg.ExcludeTools, ","))
 	}
 
 	cmd := exec.Command(m.cfg.PiBin, args...) //nolint:gosec // args are server-constructed

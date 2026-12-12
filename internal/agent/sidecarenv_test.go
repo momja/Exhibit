@@ -63,3 +63,51 @@ func TestAnUnsetLimitIsNotPassedToTheSidecar(t *testing.T) {
 		assert.False(t, strings.HasPrefix(kv, "EXHIBIT_MAX_BODY_BYTES="), kv)
 	}
 }
+
+// sidecarArgs starts one session against a fake pi that records its argv.
+func sidecarArgs(t *testing.T, cfg Config) []string {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "fakepi.sh")
+	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/args.txt\"\nexec sleep 60\n"), 0o755))
+
+	db, err := store.OpenSQLite(filepath.Join(t.TempDir(), "test.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Close() })
+
+	cfg.PiBin = script
+	cfg.WorkRoot = t.TempDir()
+	cfg.APIBaseURL = "http://app.test"
+	cfg.Credentials = agentscope.NewRegistry()
+	m, err := New(cfg, db)
+	require.NoError(t, err)
+
+	s, err := m.Create(context.Background(), CreateOpts{OwnerID: 1, Provider: "anthropic", APIKey: "k"})
+	require.NoError(t, err)
+	t.Cleanup(s.kill)
+
+	var args []byte
+	require.Eventually(t, func() bool {
+		matches, _ := filepath.Glob(filepath.Join(cfg.WorkRoot, "*", "args.txt"))
+		if len(matches) == 0 {
+			return false
+		}
+		args, err = os.ReadFile(matches[0])
+		return err == nil && len(args) > 0
+	}, 5*time.Second, 20*time.Millisecond, "the fake pi never wrote its arguments")
+	return strings.Split(strings.TrimSpace(string(args)), "\n")
+}
+
+// The eval harness varies a session's tool set through these two settings;
+// the production server leaves both unset and Pi sees neither flag.
+func TestToolVariationsReachPi(t *testing.T) {
+	args := sidecarArgs(t, Config{
+		ExcludeTools:    []string{"edit_artifact", "ask_user"},
+		ExtraExtensions: []string{"/tmp/extra-tools.ts"},
+	})
+	assert.Contains(t, strings.Join(args, " "), "--exclude-tools edit_artifact,ask_user")
+	assert.Contains(t, strings.Join(args, " "), "-e /tmp/extra-tools.ts")
+
+	plain := strings.Join(sidecarArgs(t, Config{}), " ")
+	assert.NotContains(t, plain, "--exclude-tools")
+	assert.NotContains(t, plain, "extra-tools")
+}
