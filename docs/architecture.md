@@ -1072,8 +1072,8 @@ the hosted Clerk page) is the brand's front door. `loginScene` renders a fixed
 and below; AVIF before WebP; explicit dimensions) from `/assets/hero-art/`, and
 the shared `.grain` layer over it. Only the active mode and one width download.
 The sky/clouds/hill layers belong to the descent (below), so the form
-(`.login-content`, a sibling of the stage) is never restructured or moved. The headline and
-tagline sit directly on the sky: a feathered shade (`--painting-shade`, a
+(`.login-content`) is never restructured or moved; hosted pages wrap it in
+`.login-content-clip`, a sibling of the stage. The headline and tagline sit directly on the sky: a feathered shade (`--painting-shade`, a
 radial gradient in the scene's `::after`, no visible edge) keeps cream text
 above 3:1 over any part of the sky, so contrast does not depend on which
 pixels, or later which animated layer, are behind it. The headline is large
@@ -1084,7 +1084,11 @@ card is flattened inside it (`clerkAuthAppearance`, plus `.cl-*` rules). On
 phones the painting owns a band at the bottom of the page. Local sign-in
 reserves that band below the form. Hosted sign-in keeps the page within the
 viewport, tightens card spacing on short screens, and fits the content if a
-Clerk step still needs more room. The OAuth consent page keeps the plain card
+Clerk step still needs more room. On narrow iOS-family WebKit, hosted content
+is clipped in its own box. The 100dvh body remains distinct from the scrollable
+scene, which extends below the viewport by an estimated toolbar bleed; the
+painting band’s bottom moves with that bleed. Painting behind the floating
+toolbar remains pending device verification. The OAuth consent page keeps the plain card
 (`.login-painted` scopes the art).
 
 The last word of the headline rotates in a fixed CSS slot. The first change
