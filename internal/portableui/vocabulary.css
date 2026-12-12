@@ -1,0 +1,97 @@
+@layer exhibit-ui{
+/* Structural half of the portable vocabulary: layout and rhythm only.
+   Every color, font and radius resolves through --ex-* tokens, whose values
+   live in the selected look file shipped alongside this one.
+   Selectors use :where() so the whole layer stays at zero specificity and
+   authors can override any decision without fighting it. */
+:where(html.exhibit-ui-v1,body.exhibit-ui-v1){color-scheme:light dark}
+:where(.exhibit-ui-v1){
+--ex-space-1:.25rem;--ex-space-2:.5rem;--ex-space-3:.75rem;
+--ex-space-4:1rem;--ex-space-5:1.5rem;--ex-space-6:2.5rem;
+--ex-measure:68ch;
+background:var(--ex-surface);color:var(--ex-ink);
+font-family:var(--ex-font-body);font-size:1rem;line-height:1.6;
+-webkit-text-size-adjust:100%}
+/* A document whose top-level content is the widget stays transparent so the
+   gallery card shows through; only .ex-doc / table regions paint surface. */
+:where(.exhibit-ui-v1:has(>.ex-widget)){background:transparent}
+/* Reading page: comfortable measure, calm vertical rhythm. */
+:where(.exhibit-ui-v1.ex-doc,.exhibit-ui-v1 .ex-doc){
+max-width:var(--ex-measure);margin-inline:auto;
+padding:var(--ex-space-6) var(--ex-space-4)}
+:where(.exhibit-ui-v1) :where(.ex-doc>*+*){margin-block-start:var(--ex-space-4)}
+:where(.exhibit-ui-v1) :where(h1,h2,h3){line-height:1.2;text-wrap:balance;margin-block:var(--ex-space-5) var(--ex-space-3)}
+:where(.exhibit-ui-v1) :where(h1){font-family:var(--ex-font-display);font-size:2rem;letter-spacing:-.01em}
+:where(.exhibit-ui-v1) :where(h2){font-family:var(--ex-font-display);font-size:1.375rem}
+:where(.exhibit-ui-v1) :where(h3){font-size:1.0625rem}
+:where(.exhibit-ui-v1) :where(.ex-lede){font-size:1.125rem;color:var(--ex-muted)}
+:where(.exhibit-ui-v1) :where(ul,ol){padding-inline-start:var(--ex-space-5)}
+:where(.exhibit-ui-v1) :where(li+li){margin-block-start:var(--ex-space-2)}
+:where(.exhibit-ui-v1) :where(blockquote){
+margin-inline:0;padding-inline-start:var(--ex-space-4);
+border-inline-start:3px solid var(--ex-border);color:var(--ex-muted)}
+:where(.exhibit-ui-v1) :where(a){color:var(--ex-accent);text-underline-offset:.15em}
+:where(.exhibit-ui-v1) :where(code){
+font-family:var(--ex-font-mono);font-size:.875em;
+background:var(--ex-surface-2);border:1px solid var(--ex-border);
+border-radius:.375rem;padding:.1em .35em}
+:where(.exhibit-ui-v1) :where(pre){
+background:var(--ex-surface-2);border:1px solid var(--ex-border);
+border-radius:.5rem;padding:var(--ex-space-4);overflow-x:auto}
+:where(.exhibit-ui-v1) :where(pre code){background:none;border:0;padding:0}
+:where(.exhibit-ui-v1) :where(hr){border:0;border-block-start:1px solid var(--ex-border);margin-block:var(--ex-space-5)}
+:where(.exhibit-ui-v1) :where(img,svg,video){max-width:100%;height:auto}
+:where(.exhibit-ui-v1) :where(small,.ex-quiet){color:var(--ex-muted);font-size:.875rem}
+/* Data table: compact rows, hairline rules, tabular right-aligned numbers. */
+:where(.exhibit-ui-v1) :where(.ex-table-wrap){overflow-x:auto;margin-block:var(--ex-space-4)}
+:where(.exhibit-ui-v1) :where(table.ex-data){
+width:100%;border-collapse:collapse;font-size:.9375rem;line-height:1.45}
+:where(.exhibit-ui-v1) :where(table.ex-data caption){
+text-align:start;color:var(--ex-muted);font-size:.875rem;padding-block-end:var(--ex-space-2)}
+:where(.exhibit-ui-v1) :where(table.ex-data th){
+text-align:start;font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;
+color:var(--ex-muted);font-weight:600;padding:var(--ex-space-2) var(--ex-space-3);
+border-block-end:2px solid var(--ex-border);white-space:nowrap}
+:where(.exhibit-ui-v1) :where(table.ex-data td){
+padding:var(--ex-space-2) var(--ex-space-3);
+border-block-end:1px solid var(--ex-border);vertical-align:baseline}
+:where(.exhibit-ui-v1) :where(table.ex-data tfoot td){border-block-end:0;font-weight:700}
+:where(.exhibit-ui-v1) :where(table.ex-data .ex-num){
+text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* Native filter/export controls: labeled rows that wrap on narrow screens. */
+:where(.exhibit-ui-v1) :where(.ex-controls){
+display:flex;flex-wrap:wrap;gap:var(--ex-space-3);align-items:end;
+margin-block:var(--ex-space-4)}
+:where(.exhibit-ui-v1) :where(.ex-field){display:grid;gap:var(--ex-space-1);font-size:.875rem}
+:where(.exhibit-ui-v1) :where(.ex-field>span){color:var(--ex-muted);font-weight:600}
+:where(.exhibit-ui-v1) :where(input,select){
+font:inherit;color:var(--ex-ink);background:var(--ex-surface-2);
+border:1px solid var(--ex-border);border-radius:.5rem;padding:var(--ex-space-2) var(--ex-space-3)}
+:where(.exhibit-ui-v1) :where(.ex-btn){
+font:inherit;font-weight:600;cursor:pointer;
+color:var(--ex-on-accent);background:var(--ex-accent);
+border:1px solid transparent;border-radius:.5rem;padding:var(--ex-space-2) var(--ex-space-4)}
+:where(.exhibit-ui-v1) :where(.ex-btn-ghost){
+color:var(--ex-accent);background:transparent;border-color:var(--ex-border)}
+/* Widget: one glanceable figure, a label, and a quiet secondary line.
+   Transparent so the gallery card shows through; never interactive. */
+:where(.exhibit-ui-v1.ex-widget,.exhibit-ui-v1 .ex-widget){
+box-sizing:border-box;background:transparent;display:flex;flex-direction:column;justify-content:center;
+gap:var(--ex-space-1);inline-size:100%;block-size:100%;min-block-size:0;
+padding:var(--ex-space-3) var(--ex-space-4);overflow:hidden}
+:where(.exhibit-ui-v1) :where(.ex-widget-figure){
+font-family:var(--ex-font-display);font-size:2rem;line-height:1.1;
+font-variant-numeric:tabular-nums}
+:where(.exhibit-ui-v1) :where(.ex-widget-label){font-weight:600;font-size:.9375rem}
+:where(.exhibit-ui-v1) :where(.ex-widget-sub){color:var(--ex-muted);font-size:.8125rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Visible keyboard focus everywhere, including inside examples. */
+:where(.exhibit-ui-v1 :is(a,button,input,select,[tabindex]):focus-visible){
+outline:2px solid var(--ex-focus);outline-offset:2px;border-radius:.25rem}
+/* Narrow viewports: keep 320px usable without sideways scrolling. */
+@media (max-width:30rem){
+:where(.exhibit-ui-v1.ex-doc,.exhibit-ui-v1 .ex-doc){padding:var(--ex-space-4) var(--ex-space-3)}
+:where(.exhibit-ui-v1) :where(h1){font-size:1.625rem}
+:where(.exhibit-ui-v1) :where(table.ex-data){font-size:.875rem}}
+@media (prefers-reduced-motion:reduce){
+:where(.exhibit-ui-v1) :where(*,::before,::after){animation:none;transition:none;scroll-behavior:auto}}
+}

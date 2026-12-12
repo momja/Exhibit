@@ -12,19 +12,20 @@
      template values, where html/template's contextual escaping keeps them
      text. */}}
 {{define "admin"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-gallery-theme="{{.GalleryTheme}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Accounts — Exhibit</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
-{{template "pwaHead"}}
+{{template "pwaHead" .GalleryTheme}}
 {{template "fontsHead"}}
 {{template "clerkScripts" .Clerk}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/settings.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 </head>
 <body>
 {{template "appHeader" .Header}}

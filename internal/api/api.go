@@ -584,6 +584,11 @@ func (ro *Router) setupRoutes() {
 		r.Get("/partials/share-panel", ro.sharePanelPartial)
 		r.Get("/partials/agent-grants", ro.agentGrantsPanelPartial)
 		r.Get("/partials/ai-permissions", ro.aiPermissionsPartial)
+		// The Settings library-look choices (mct-4egj, owner slice),
+		// re-rendered after a successful PUT so the radios always show the
+		// persisted default. Scoped to exhibit:library-look-changed so
+		// unrelated saves never trigger a refresh.
+		r.Get("/partials/library-look", ro.libraryLookPartial)
 		// The capability badge + popover (av-isb3, av-41se), re-rendered
 		// after a runtime origin approval (av-mf1x). Same reason as the
 		// share panel: the frame reloads transparently under the widened
@@ -750,6 +755,12 @@ func (ro *Router) setupRoutes() {
 		r.Get("/api/agent-grants", ro.listAgentGrants)
 		r.Post("/api/agent-grants", ro.createAgentGrant)
 		r.Delete("/api/agent-grants/{grantID}", ro.deleteAgentGrant)
+		// Owner library default look (mct-4egj): distinct routes so the
+		// per-artifact PATCH shape stays unchanged. Owner-only; denied to
+		// agent grants by scope and by the handler's explicit refusal.
+		r.Get("/api/library/look", ro.getLibraryLook)
+		r.Put("/api/library/look", ro.setLibraryLook)
+		r.Post("/api/library/look", ro.setLibraryLook)
 		r.Route("/api/agent", func(r chi.Router) {
 			r.Get("/credential", ro.agentCredential)
 			// The per-owner key, and only when the owner is the one who

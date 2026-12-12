@@ -2,20 +2,27 @@
      profile and security; this page owns storage, connected agents and library deletion. All
      data is resolved from the session owner, never an account ID in the URL. */}}
 {{define "profile"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-gallery-theme="{{.LibraryLook}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Settings — Exhibit</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
-{{template "pwaHead"}}
+{{template "pwaHead" .LibraryLook}}
 {{template "fontsHead"}}
 {{template "clerkScripts" .Clerk}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/settings.css"}}">
-{{if or .AgentGrants .AI}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
+<link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
+{{/* Miniature previews for the six-look pickers below; after themes.css. */}}
+<link rel="stylesheet" href="{{asset "gallery/theme-picker.css"}}">
+{{/* htmx drives every server-rendered partial swap on this page (av-6m3e):
+     agent grants, AI permissions, and the library-look choices below. Always
+     loaded — the library control is always present even when the other two
+     sections are absent. */}}
+<script src="{{asset "htmx/htmx.min.js"}}"></script>
 </head>
 <body>
 {{template "appHeader" .Header}}
@@ -71,6 +78,20 @@
   <p class="muted text-sm settings-note">Includes artifact files, widgets, versions, and assets.</p>
 </section>
 {{end}}
+
+<section class="card theme-settings" id="appearance" aria-labelledby="theme-settings-heading" data-controller="library-look">
+  <h3 class="settings-h3" id="theme-settings-heading"><i class="ph ph-palette" aria-hidden="true"></i> Appearance</h3>
+  <p class="theme-description">Applies to your gallery and compatible artifacts.</p>
+  <form method="post" action="/api/library/look">
+    <div class="appearance-strip">
+      <fieldset id="library-look-body" aria-labelledby="theme-settings-heading" data-library-look-target="choices"
+        data-action="htmx:before:swap->library-look#checkRefresh htmx:error->library-look#refreshFailed htmx:finally:request->library-look#restoreFocus"
+        hx-disable="this" hx-get="/partials/library-look" hx-trigger="exhibit:library-look-changed from:body" hx-swap="innerHTML">{{template "libraryLookBody" .LibraryLook}}</fieldset>
+    </div>
+    <noscript>{{if .Token}}<p class="settings-copy">Enable JavaScript to save appearance on this instance.</p>{{else}}<button type="submit" class="btn btn-sec">Save appearance</button>{{end}}</noscript>
+  </form>
+  <p class="settings-status" id="library-look-status" data-library-look-target="status" role="status" hidden></p>
+</section>
 
 {{with .AI}}{{template "aiSettingsPanel" .}}{{end}}
 {{with .Agent}}{{template "agentSettingsPanel" .}}{{end}}
@@ -250,3 +271,22 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
   </table>
 </div>
 {{else}}<p class="muted text-sm">No agents connected yet.</p>{{end}}{{end}}
+
+{{define "libraryLookBody"}}
+<div class="appearance-choices" role="radiogroup" aria-label="Theme">
+  {{range themeChoices}}
+  <label class="appearance-choice">
+      <input type="radio" aria-label="{{.Name}}" name="library-look" value="{{.ID}}"{{if eq (printf "%s" $) .ID}} checked{{end}} data-chrome-light="{{.Chrome.Light}}" data-chrome-dark="{{.Chrome.Dark}}" data-library-look-target="option" data-action="change->library-look#change">
+      {{template "themeSwatch" .}}
+    </label>
+  {{end}}
+</div>
+{{end}}
+
+{{define "themeSwatch"}}
+<span class="theme-preview" data-gallery-theme="{{.ID}}" aria-hidden="true">
+  <strong>{{.Name}}</strong>
+  <span class="specimen-colors"></span>
+</span>
+<i class="ph ph-check" aria-hidden="true"></i>
+{{end}}

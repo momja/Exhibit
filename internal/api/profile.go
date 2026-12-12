@@ -110,6 +110,8 @@ type profilePageData struct {
 	Agent       *agentSettingsView
 	Connections profileConnectionAllowance
 	IsAdmin     bool
+	// LibraryLook is the effective owner default shown on Settings.
+	LibraryLook string
 	pageCredentials
 }
 
@@ -198,6 +200,11 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		}
 		connectionAllowance = profileConnectionAllowance{Enabled: true, CustomEnabled: ro.cfg.Connections != nil && ro.cfg.Connections.CustomEnabled(), Native: connectionLimitDescription(allowance.Connections.Native, "connection"), OAuth: connectionLimitDescription(allowance.Connections.OAuth, "connection"), Vendor: connectionLimitDescription(allowance.Connections.Vendor, "connection"), Schedules: connectionLimitDescription(allowance.Schedules, "schedule")}
 	}
+	libraryLook, err := ro.libraryTheme(r)
+	if err != nil {
+		serverError(w, r, "profile library look", err)
+		return
+	}
 	page, err := renderPage("profile", profilePageData{
 		Header:          profileHeader(creds.Clerk),
 		Favicon:         template.URL(exhibitLogoDataURI),
@@ -207,6 +214,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		Agent:           ro.agentSettings(),
 		Connections:     connectionAllowance,
 		IsAdmin:         ro.adminRequest(r),
+		LibraryLook:     libraryLook,
 		pageCredentials: creds,
 	})
 	if err != nil {

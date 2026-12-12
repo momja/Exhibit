@@ -1,18 +1,19 @@
 {{/* Gallery index (library) page. Data: galleryPageData (gallery.go). */}}
 {{define "gallery"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-gallery-theme="{{.GalleryTheme}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1{{if .Spaces}},viewport-fit=cover{{end}}">
 <title>{{if .Grid.Title}}{{.Grid.Title}} · {{end}}Exhibit</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
-{{template "pwaHead"}}
+{{template "pwaHead" .GalleryTheme}}
 {{template "fontsHead"}}
 {{template "clerkScripts" .Clerk}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/index.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 </head>
 <body>
 <div id="gallery-shell" data-gallery data-controller="gallery filter-sheet scroll-chrome">

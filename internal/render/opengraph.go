@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/ogsnap"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/store"
 	"golang.org/x/sync/singleflight"
 )
@@ -123,7 +124,7 @@ func (rd *Renderer) serveShareNotFound(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNotFound)
-	_, _ = w.Write([]byte("<!doctype html>\n<html><head><meta charset=\"utf-8\">\n<title>Exhibit</title>\n" +
+	_, _ = w.Write([]byte("<!doctype html>\n<html><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light dark\">\n<title>Exhibit</title>\n" +
 		rd.genericTags() +
 		"</head><body><p>This link is unavailable. Ask the sender for a new link.</p></body></html>\n"))
 }
@@ -139,10 +140,17 @@ func (rd *Renderer) serveShareNotFound(w http.ResponseWriter) {
 // app already unfurled is out of anybody's reach.
 func (rd *Renderer) ServeSharePreviewImage(w http.ResponseWriter, r *http.Request) {
 	shareID := chi.URLParam(r, "shareID")
-	if _, ok := rd.resolveShare(w, r, shareID); !ok {
+	a, ok := rd.resolveShare(w, r, shareID)
+	if !ok {
 		return
 	}
-	png := rd.previews.get(r.Context(), shareID, rd.cfg.RenderOrigin+"/s/"+shareID+"/widget")
+	// The snapshot is of the widget document, which carries the owner's
+	// resolved look: key the cache by it so a look change re-renders
+	// instead of serving the previous look until the TTL lapses.
+	look := portableui.OwnerLook(r.Context(), rd.cfg.Store, a)
+	png := rd.previews.get(r.Context(),
+		sharePreviewKey(shareID, look),
+		rd.cfg.RenderOrigin+"/s/"+shareID+"/widget")
 	if png == nil {
 		png = rd.cfg.PreviewImagePNG
 	}
@@ -265,4 +273,8 @@ func (c *previewCache) store(key string, png []byte) {
 		delete(c.entries, k)
 	}
 	c.entries[key] = previewEntry{png: png, at: now}
+}
+
+func sharePreviewKey(shareID, look string) string {
+	return shareID + "\x00" + store.ResolveLook(look, "")
 }

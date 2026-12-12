@@ -7,14 +7,13 @@
 
 {{/* pwaHead is the PWA installability markup shared by every app-origin
      page head (av-fdcx): the manifest link plus the apple-* home-screen tags
-     iOS Safari reads instead of manifest.json's display mode. It is static
-     — no per-page data — so every template includes it the same way:
-     {{template "pwaHead"}}. Never add this to the render surface's artifact
+     iOS Safari reads instead of manifest.json's display mode. The optional theme
+     ID supplies browser chrome colors. Never add this to the render surface's artifact
      document (internal/render) — artifacts are visitor-authored files and
      own their own <head> (architecture.md §1). */}}
-{{define "pwaHead"}}<link rel="manifest" href="/manifest.json">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f1e9d6">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#14182e">
+{{define "pwaHead"}}{{$chrome := themeChrome (or . "")}}<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="{{$chrome.Light}}">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="{{$chrome.Dark}}">
 <link rel="apple-touch-icon" href="{{asset "icons/apple-touch-icon-180.png"}}">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">

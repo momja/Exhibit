@@ -242,3 +242,28 @@ test('Save and leave joins a pending save and refuses to leave with later edits'
  assert.equal(p.context.artifactDirty(),true);
  assert.equal(p.byId('body').value,'<p>typed after Save</p>');
 });
+
+test('changing presentation preserves the original source and widget bytes', async () => {
+ const page = await load([sourceSaved]);
+ const select = page.byId('look-select');
+ select.querySelector = () => ({dataset: {chromeLight: '#f5e8d4', chromeDark: '#190f0a'}});
+ page.document.documentElement = {dataset: {galleryTheme: 'folio'}};
+ const lightMeta = {};
+ const darkMeta = {};
+ const querySelector = page.document.querySelector;
+ page.document.querySelector = selector => {
+  if (selector.includes('prefers-color-scheme: light')) return lightMeta;
+  if (selector.includes('prefers-color-scheme: dark')) return darkMeta;
+  return querySelector(selector);
+ };
+ select.value = 'kiln';
+ await select.dispatchEvent({type: 'change', target: select});
+ await page.context.save();
+ assert.deepEqual(page.api.calls.map(call => call.method), ['PATCH']);
+ const patch = JSON.parse(page.api.calls[0].body);
+ assert.deepEqual(patch, {look: 'kiln'});
+ assert.equal(page.document.documentElement.dataset.galleryTheme, 'kiln');
+ assert.equal(lightMeta.content, '#f5e8d4');
+ assert.equal(darkMeta.content, '#190f0a');
+ assert.equal(page.byId('body').dataset.revision, 'source-v1');
+});

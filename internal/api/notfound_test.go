@@ -61,7 +61,7 @@ func TestHTMLRoutesRenderStyled404(t *testing.T) {
 // The header inlines the flat mark and the hero draws the hanging variant from
 // its own data URI: a distinct artwork kept as an image, not a second inline copy.
 func TestNotFoundHeroUsesHangingVariantAsImage(t *testing.T) {
-	page, err := renderNotFoundPage("/nowhere")
+	page, err := renderNotFoundPage("/nowhere", "folio")
 	require.NoError(t, err)
 
 	assert.Equal(t, 1, strings.Count(page, `<svg `), "only the header's flat mark is inline")

@@ -440,6 +440,8 @@ silently carries an Exhibit grant.
 Unpack and run `node serve.mjs`, or build `go build ./cmd/exhibit-run` and run
 `exhibit-run app.zip`. The Go runner also accepts a directory. Node is covered
 by the parity tests; Bun and Deno may use their Node compatibility support.
+The export records the resolved theme ID in `exhibit.json` and embeds its palette in `serve.mjs`. The Go runner reads the ID and loads its built-in palette. Both runners’ toolbars and Connections pages follow the system light or dark preference offline.
+
 Saved data persists locally. ZIP-based Go runs write a `.state.json` file beside
 the ZIP. Use the local app's **Connections** page to re-enter API keys, bearer
 tokens, Basic credentials or a pasted Basic credential URL. Local secrets live

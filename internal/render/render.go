@@ -21,6 +21,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/artifacticon"
 	"github.com/momja/Exhibit/internal/blob"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/momja/Exhibit/internal/tile"
@@ -572,7 +573,7 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusForbidden)
-		_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><title>Open through Exhibit</title></head><body><h1>Open this artifact in Exhibit</h1><p>Connected accounts and private saved data are available in the Exhibit preview.</p><p><a href="%s/artifacts/%s">Open in Exhibit</a></p></body></html>`, stdhtml.EscapeString(strings.TrimSuffix(rd.cfg.AppOrigin, "/")), stdhtml.EscapeString(url.PathEscape(a.ID)))
+		_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>Open through Exhibit</title></head><body><h1>Open this artifact in Exhibit</h1><p>Connected accounts and private saved data are available in the Exhibit preview.</p><p><a href="%s/artifacts/%s">Open in Exhibit</a></p></body></html>`, stdhtml.EscapeString(strings.TrimSuffix(rd.cfg.AppOrigin, "/")), stdhtml.EscapeString(url.PathEscape(a.ID)))
 		return
 	}
 	rc, err := rd.cfg.Blob.Get(r.Context(), doc.blobID)
@@ -730,6 +731,19 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	if !widget {
 		body = injectFavicon(body, artifacticon.DataURI(a.Tags))
 	}
+	// The portable design system (mct-4egj): one opt-in stylesheet for
+	// documents carrying the exhibit-ui-v1 class, resolved from the
+	// artifact's override and its owner's library default. Unmarked
+	// documents pass through byte-identical. It goes in ahead of the
+	// preamble so the shim keeps its first-script guarantee, and author
+	// styles later in <head> still win ties under the stylesheet's layer.
+	var attributionLook string
+	if doc.attribution {
+		attributionLook = portableui.OwnerLook(r.Context(), rd.cfg.Store, a)
+		body = portableui.MaterializeLook(body, attributionLook)
+	} else {
+		body = portableui.Materialize(r.Context(), rd.cfg.Store, a, body)
+	}
 	artifactChannel := ""
 	if !viewer.Anonymous && viewer.ViewerID > 0 {
 		artifactChannel = rd.cfg.Tokens.ArtifactChannel(a.ID, viewer.ViewerID)
@@ -756,7 +770,7 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 			_, privateData, policyErr := rd.cfg.DocumentPolicy(r.Context(), a.OwnerID, a.ID)
 			navigationAllowed = policyErr == nil && !privateData
 		}
-		out = rd.attributedShare(out, a, doc.headMeta, navigationAllowed)
+		out = rd.attributedShare(out, a, doc.headMeta, attributionLook, navigationAllowed)
 	}
 	slog.DebugContext(r.Context(), "rendered artifact",
 		slog.String("artifact_id", a.ID),

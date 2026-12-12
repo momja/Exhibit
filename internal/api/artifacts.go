@@ -589,6 +589,19 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 			"share_state_mode is set by the artifact's owner, not by an agent session")
 		return
 	}
+	// Portable-UI look (mct-4egj): the owner's presentation decision, never an
+	// agent's. Presence is the refusal, as with share_state_mode.
+	if v, ok := updates["look"]; ok {
+		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
+			writeError(w, http.StatusBadRequest, "look is set by the artifact's owner, not by an agent")
+			return
+		}
+		mode, isString := v.(string)
+		if !isString || !store.ValidLook(mode) {
+			writeError(w, http.StatusBadRequest, "look must be a supported theme or empty to inherit")
+			return
+		}
+	}
 
 	// The capability-bridge approval flags are strict booleans; reject anything
 	// else up front so a bad PATCH is a 400, not a stored value that later

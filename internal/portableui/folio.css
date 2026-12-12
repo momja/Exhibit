@@ -1,0 +1,19 @@
+@layer exhibit-ui{
+/* Folio: warm paper, ink, restrained editorial type (serif display).
+   The default look; also the fallback for an empty or unknown choice. */
+:where(.exhibit-ui-v1){
+--ex-surface:#faf5e9;--ex-surface-2:#fffdf6;
+--ex-ink:#2b2417;--ex-muted:#6d6250;
+--ex-accent:#7a4d0d;--ex-on-accent:#fff8ea;
+--ex-border:#e0d3b4;--ex-focus:#2f6fed;
+--ex-font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+--ex-font-display:"Iowan Old Style",Charter,Georgia,"Times New Roman",serif;
+--ex-font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+@media (prefers-color-scheme:dark){
+:where(.exhibit-ui-v1){
+--ex-surface:#201a12;--ex-surface-2:#2a2318;
+--ex-ink:#ece2cb;--ex-muted:#ac9f85;
+--ex-accent:#e6b34c;--ex-on-accent:#241a08;
+--ex-border:#443a27;--ex-focus:#9db9ff}
+}
+}

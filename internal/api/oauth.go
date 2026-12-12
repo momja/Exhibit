@@ -385,6 +385,7 @@ func (ro *Router) answerAuthzError(w http.ResponseWriter, r *http.Request, e *au
 // registered the client, so the page presents it as a claim, beside the
 // redirect host the browser will actually be sent to.
 type oauthConsentData struct {
+	GalleryTheme string
 	Clerk        *clerkView
 	Header       appHeaderView
 	Error        string
@@ -396,6 +397,12 @@ type oauthConsentData struct {
 func (ro *Router) renderConsent(w http.ResponseWriter, r *http.Request, status int, data oauthConsentData) {
 	data.Header = authPageHeader("Connect an agent")
 	data.Clerk = ro.clerkView(r)
+	theme, err := ro.libraryTheme(r)
+	if err != nil {
+		serverError(w, r, "agent consent theme", err)
+		return
+	}
+	data.GalleryTheme = theme
 	page, err := renderPage("oauthConsent", data)
 	if err != nil {
 		serverError(w, r, "render oauth consent", err)

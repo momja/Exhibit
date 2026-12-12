@@ -136,7 +136,7 @@ func scanArtifact(rows interface{ Scan(...any) error }, extra ...any) (*Artifact
 	var a Artifact
 	// Scan timestamps as any — the modernc sqlite driver may return them as time.Time or string
 	var createdAt, updatedAt any
-	columns := []any{&a.ID, &a.OwnerID, &a.Title, &a.SourceBlobID, &a.SourceURL, &a.Tier, &createdAt, &updatedAt, &a.DownloadsApproved, &a.ClipboardApproved, &a.LinksApproved, &a.CameraApproved, &a.MicrophoneApproved, &a.GeolocationApproved, &a.InferenceApproved, &a.NetworkUnrestricted, &a.WidgetBlobID, &a.ShareStateMode, &a.ShareAttribution, &a.ShareGrantCount, &a.SharePublicLink, &a.VersionSeq}
+	columns := []any{&a.ID, &a.OwnerID, &a.Title, &a.SourceBlobID, &a.SourceURL, &a.Tier, &createdAt, &updatedAt, &a.DownloadsApproved, &a.ClipboardApproved, &a.LinksApproved, &a.CameraApproved, &a.MicrophoneApproved, &a.GeolocationApproved, &a.InferenceApproved, &a.NetworkUnrestricted, &a.WidgetBlobID, &a.ShareStateMode, &a.ShareAttribution, &a.Look, &a.ShareGrantCount, &a.SharePublicLink, &a.VersionSeq}
 	err := rows.Scan(append(columns, extra...)...)
 	if err != nil {
 		return nil, err
@@ -158,10 +158,13 @@ func scanArtifact(rows interface{ Scan(...any) error }, extra ...any) (*Artifact
 //
 // Sharing indicators are derived from indexed tables on every read (Exh-grj9),
 // so badges follow link/grant writes and cascades without rollup triggers.
-const artifactCols = "id, owner_id, title, source_blob_id, source_url, tier, created_at, updated_at, downloads_approved, clipboard_approved, links_approved, camera_approved, microphone_approved, geolocation_approved, inference_approved, network_unrestricted, widget_blob_id, share_state_mode, share_attribution, (SELECT COUNT(*) FROM share_grants g WHERE g.artifact_id = artifacts.id), EXISTS (SELECT 1 FROM share_links l WHERE l.artifact_id = artifacts.id), (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = artifacts.id)"
-const artifactColsA = "a.id, a.owner_id, a.title, a.source_blob_id, a.source_url, a.tier, a.created_at, a.updated_at, a.downloads_approved, a.clipboard_approved, a.links_approved, a.camera_approved, a.microphone_approved, a.geolocation_approved, a.inference_approved, a.network_unrestricted, a.widget_blob_id, a.share_state_mode, a.share_attribution, (SELECT COUNT(*) FROM share_grants g WHERE g.artifact_id = a.id), EXISTS (SELECT 1 FROM share_links l WHERE l.artifact_id = a.id), (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = a.id)"
+const artifactCols = "id, owner_id, title, source_blob_id, source_url, tier, created_at, updated_at, downloads_approved, clipboard_approved, links_approved, camera_approved, microphone_approved, geolocation_approved, inference_approved, network_unrestricted, widget_blob_id, share_state_mode, share_attribution, look, (SELECT COUNT(*) FROM share_grants g WHERE g.artifact_id = artifacts.id), EXISTS (SELECT 1 FROM share_links l WHERE l.artifact_id = artifacts.id), (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = artifacts.id)"
+const artifactColsA = "a.id, a.owner_id, a.title, a.source_blob_id, a.source_url, a.tier, a.created_at, a.updated_at, a.downloads_approved, a.clipboard_approved, a.links_approved, a.camera_approved, a.microphone_approved, a.geolocation_approved, a.inference_approved, a.network_unrestricted, a.widget_blob_id, a.share_state_mode, a.share_attribution, a.look, (SELECT COUNT(*) FROM share_grants g WHERE g.artifact_id = a.id), EXISTS (SELECT 1 FROM share_links l WHERE l.artifact_id = a.id), (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = a.id)"
 
 func (s *SQLiteStore) PutArtifact(ctx context.Context, a *Artifact) error {
+	if !ValidLook(a.Look) {
+		return ErrInvalidLook
+	}
 	now := a.CreatedAt
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -179,6 +182,11 @@ func (s *SQLiteStore) PutArtifact(ctx context.Context, a *Artifact) error {
 	)
 	if err != nil {
 		return err
+	}
+	if a.Look != "" {
+		if _, err := tx.ExecContext(ctx, "UPDATE artifacts SET look = ? WHERE id = ?", a.Look, a.ID); err != nil {
+			return err
+		}
 	}
 	// Version 1 already exists: the artifacts_initial_version trigger wrote it
 	// from the row just inserted. An ingest that was not an ordinary one says so
@@ -496,6 +504,11 @@ var updatableArtifactColumns = map[string]bool{
 	// wrote.
 	"share_state_mode":  true,
 	"share_attribution": true,
+	// Portable-UI override (mct-4egj): a canonical look ID or empty
+	// to inherit. Validated below like share_state_mode, because the render
+	// path reads it as an enum and an unrecognized value is a branch nobody
+	// wrote.
+	"look": true,
 }
 
 func (s *SQLiteStore) UpdateArtifact(ctx context.Context, ownerID int64, id string, updates map[string]any) error {
@@ -576,6 +589,15 @@ func updateArtifactTx(ctx context.Context, tx *sql.Tx, ownerID int64, id string,
 			mode, ok := v.(string)
 			if !ok || !ValidShareStateMode(mode) {
 				return fmt.Errorf("share_state_mode must be %q or %q", ShareStateOwn, ShareStateShared)
+			}
+		}
+		if k == "look" {
+			// Same double-check as share_state_mode: the handler answers
+			// 400 and this refuses the write, so no future caller can store
+			// a value the render resolution does not recognize.
+			mode, ok := v.(string)
+			if !ok || !ValidLook(mode) {
+				return ErrInvalidLook
 			}
 		}
 		setClauses = append(setClauses, k+"=?")

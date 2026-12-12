@@ -365,7 +365,7 @@ pigment blocks and the cream cell still define the edge. The hanging wire and na
 sit on the bare page, so they keep their lighter dark-mode paint. The manifest's
 `theme_color` and `background_color` and the PWA/OG canvases take paper
 (`#f1e9d6`), the ground the app opens on, because a manifest cannot follow the
-colour scheme; the old logo blue is no longer an app surface colour (artifact fixtures and samples may still use it, being artifact content). The `theme-color` metas in `pwaHead` give the browser chrome paper in light and dusk in dark; a test pins them, the manifest and `web/pwa-icons` to `--color-ground`.
+colour scheme; the old logo blue is no longer an app surface colour (artifact fixtures and samples may still use it, being artifact content). The `theme-color` tags in `pwaHead` use the page theme’s light and dark ground colors. Tests check these against each gallery palette. The install manifest and icons use the built-in Folio palette.
 
 Artifact viewer tabs and direct render documents share a generated SVG favicon
 from `internal/artifacticon`: an asymmetric Mondrian grid inspired by the logo,
@@ -544,10 +544,10 @@ conversation deep links and an explicit placeholder for missing data audit event
 See `architecture.md` §3.5 for persistence and lifecycle details.
 
 **Home-screen app shell (av-fdcx).** Every app-origin page head includes the shared
-`pwaHead` partial: the `manifest.json` link plus the `apple-*` tags iOS reads instead
-of the manifest's display mode. It is markup only — no script, and nothing that
-touches the viewport meta. None of it reaches the render origin: an artifact is a
-visitor-authored file and sets its own viewport, or doesn't.
+`pwaHead` partial. It emits the manifest link, Apple home-screen tags and two
+theme-color tags for the page’s resolved theme. Settings and the editor also
+update those colors after a successful theme save. Public share attribution
+sets its own theme colors. Authored documents control their own viewport.
 
 **Form fields are 16px on touch (av-3qmf).** iOS Safari zooms the page in whenever it
 focuses a field whose text is under 16px, and does not zoom back out on blur — the

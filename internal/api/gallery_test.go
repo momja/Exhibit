@@ -641,3 +641,8 @@ func TestEditPageShowsLinksCapabilitySelect(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(editJS), "links_approved")
 }
+
+// Render a fixture without an owner preference or an active conversation.
+func renderDetailPage(a *store.Artifact, urls renderURLs, creds pageCredentials, share *sharePanelView, policies ...detailNetworkPolicy) (string, error) {
+	return renderDetailPageEntry(a, urls, creds, share, detailEntry{Theme: store.ResolveLook(a.Look, "")}, policies...)
+}

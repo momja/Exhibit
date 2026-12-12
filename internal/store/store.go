@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -144,6 +145,14 @@ type Artifact struct {
 	// value *means* at render time is av-v991's.
 	ShareStateMode   string `json:"share_state_mode"`
 	ShareAttribution string `json:"share_attribution"`
+	// Look is the artifact's portable-UI override (mct-4egj): a canonical
+	// look ID, or empty to inherit. Stored outside authored
+	// source so unmarked documents keep existing rendering; resolved as
+	// artifact override, then the owner's library default
+	// (GetLibraryLook), then built-in Folio. Copied on duplication, never
+	// written by an agent credential, and readable unscoped by the render
+	// surface through the Artifact itself.
+	Look string `json:"look"`
 	// ShareGrantCount and SharePublicLink are the artifact's sharing state as
 	// the gallery card reads it (av-6xjd) — how many accounts hold a grant,
 	// and whether its one anonymous link exists.
@@ -216,6 +225,57 @@ func (a *Artifact) StatePrincipal(viewer ViewerID) ViewerID {
 // ApprovalColumns makes for the capability flags.
 func ValidShareStateMode(v string) bool {
 	return v == ShareStateOwn || v == ShareStateShared
+}
+
+// Canonical portable-UI looks (mct-4egj; grove/tide/kiln/iris added later).
+// Stored values are the Looks entries; empty means inherit. The constants
+// exist so the schema CHECK, the store validation, the API validation and
+// the render resolution agree on spelling in one place.
+const (
+	LookFolio  = "folio"
+	LookStudio = "studio"
+	LookGrove  = "grove"
+	LookTide   = "tide"
+	LookKiln   = "kiln"
+	LookIris   = "iris"
+)
+
+// Looks lists the canonical portable-UI looks in preference order: the two
+// originals first, then grove, tide, kiln and iris. Portable rendering
+// (internal/portableui) serves exactly this list; keep the two in agreement
+// by aliasing the constants, never by retyping the literals.
+func Looks() []string {
+	return []string{LookFolio, LookStudio, LookGrove, LookTide, LookKiln, LookIris}
+}
+
+// ErrInvalidLook is the single validation error every storage writer
+// returns for a look that is neither empty (inherit) nor canonical:
+// PutArtifact, UpdateArtifact and SetLibraryLook all refuse the write with
+// it, so the six names appear in exactly one message.
+var ErrInvalidLook = errors.New(`look must be empty or a canonical look ("folio", "studio", "grove", "tide", "kiln", "iris")`)
+
+// ValidLook reports whether v may be stored as an artifact override or an
+// owner library default: empty (inherit) or a canonical look. Both the API
+// handler (400) and UpdateArtifact/SetLibraryLook (refuse the write) ask it.
+// The canonical list lives in Looks, so the six names appear exactly once.
+func ValidLook(v string) bool {
+	return v == "" || slices.Contains(Looks(), v)
+}
+
+// ResolveLook answers which look an artifact renders with: its own override,
+// then its owner's library default, then built-in Folio. Unknown values
+// resolve towards Folio rather than towards an unrecognized stylesheet, and
+// empty inputs inherit. The render surface calls this with the artifact's
+// Look and GetLibraryLook's answer for the artifact's owner (the owner's
+// settings for shared views, per the portable-ui design).
+func ResolveLook(artifactLook, libraryLook string) string {
+	if ValidLook(artifactLook) && artifactLook != "" {
+		return artifactLook
+	}
+	if ValidLook(libraryLook) && libraryLook != "" {
+		return libraryLook
+	}
+	return LookFolio
 }
 
 // DefaultTagColor is applied to a tag when no color is supplied.
@@ -500,6 +560,11 @@ type RenderStore interface {
 	GetVersionView(ctx context.Context, ownerID int64, artifactID string, seq int) (*VersionView, error)
 	GetState(ctx context.Context, ownerID OwnerID, artifactID string, viewerID ViewerID) (map[string]string, error)
 	ListOriginDecisions(ctx context.Context, ownerID int64, artifactID string) ([]OriginDecision, error)
+	// GetLibraryLook is the owner's library-default look (mct-4egj). It
+	// lives on the render surface explicitly so a look read is a normal
+	// store read, not an optional capability probe: absence is inherit,
+	// failure degrades to inherit, and a look never fails a document.
+	GetLibraryLook(ctx context.Context, ownerID OwnerID) (string, error)
 }
 
 // ArtifactStore manages artifacts with owner-scoped writes and viewer-resolved reads.
@@ -554,6 +619,18 @@ type ArtifactStore interface {
 	SharedWithOwners(ctx context.Context, viewer ViewerID) ([]SharedOwner, error)
 	SpaceCounts(ctx context.Context, viewer ViewerID) (sharedWith, sharedBy int, err error)
 	UpdateArtifact(ctx context.Context, ownerID int64, id string, updates map[string]any) error
+	// GetLibraryLook resolves an owner's library-default look (mct-4egj):
+	// a canonical look ID, or empty to inherit (built-in Folio). No
+	// row — including a no-login instance whose owner 1 has no users row —
+	// reads as empty, never as an error. The render surface calls this with
+	// the artifact's owner for shared views, so an anonymous or granted
+	// reader sees the owner's presentation rather than their own.
+	// OwnerID is the store's distinct owner principal type, not a plain
+	// int64, so passing a viewer where an owner belongs does not compile.
+	GetLibraryLook(ctx context.Context, ownerID OwnerID) (string, error)
+	// SetLibraryLook upserts an owner's library-default look. Empty clears
+	// it back to inherit. Rejects anything ValidLook rejects.
+	SetLibraryLook(ctx context.Context, ownerID OwnerID, look string) error
 	// ReplaceArtifactSnapshot atomically switches the body, asset generation,
 	// search text and timestamp, and queues superseded blobs for deletion.
 	// All new blobs must already be stored. An empty SourceBlobID keeps the

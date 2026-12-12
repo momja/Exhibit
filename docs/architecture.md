@@ -414,6 +414,16 @@ and writes state.
   fresher length. `BackfillBlobSizes` runs at startup.
   Nothing here refuses; limits are §3.8d.
 - **Condemned blob ids**: `pending_blob_deletions` (§3.3a).
+- **Portable-UI looks** (mct-4egj, migrations 059–060): `artifacts.look` (a supported
+  theme ID, empty inherits) plus `owner_library_look(owner_id, look)`
+  for the shared gallery and artifact default. Both are stored outside authored source; artifact resolution is
+  artifact override, then owner default, then built-in Folio
+  (`store.ResolveLook`). `ValidLook` gates every writer (PUT/PATCH and the
+  store), duplication copies the override, account deletion removes the
+  owner's row explicitly (no users FK, so no-login owners keep a preference),
+  and no agent credential may write either. Shared views resolve through the
+  artifact's owner, so anonymous/recipient readers see the owner's
+  presentation. Unmarked documents pass through byte-identical.
 
 ### 3.3b Version history
 
