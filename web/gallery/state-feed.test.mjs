@@ -157,3 +157,32 @@ test("gone and a 404 stop for good; a 401 stops without claiming access was lost
   assert.equal(h.gone(), 0);
   assert.deepEqual(h.timers.delays(), [], "an expired session is the reload's to fix, not a retry loop's");
 });
+
+test("a stream that goes silent past the keep-alive deadline is dropped and reopened", async () => {
+  const first = serverStream();
+  const second = serverStream();
+  const h = harness([first.response, second.response]);
+  await tick();
+  first.send("event: ready\n\n");
+  await tick();
+  assert.equal(h.feed.connected(), true);
+  assert.deepEqual(h.timers.delays(), [45000], "armed while the stream is open");
+
+  first.send(": ping\n\n");
+  await tick();
+  assert.deepEqual(h.timers.delays(), [45000], "a keep-alive resets it rather than adding another");
+
+  // Half-open: nothing more arrives, and nothing ends or errors.
+  h.timers.fire();
+  await tick(); await tick();
+  assert.equal(h.requests[0].signal.aborted, true);
+  assert.equal(h.feed.connected(), false, "so the page's fallback poll runs again");
+  assert.deepEqual(h.timers.delays(), [1000]);
+
+  h.timers.fire();
+  await tick();
+  second.send("event: ready\n\n");
+  await tick();
+  assert.equal(h.feed.connected(), true);
+  assert.equal(h.changes(), 2, "reconnecting catches up");
+});

@@ -19,6 +19,11 @@
 
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30000;
+// The server writes a keep-alive comment every 20s. A stream that has said
+// nothing for longer than two of those is half-open — no bytes, no end, no
+// error — and would otherwise stay "connected" forever while the page's
+// fallback poll stands down. Abort it and reconnect.
+const IDLE_DEADLINE_MS = 45000;
 
 // parseEvents splits SSE text into complete events, returning their names and
 // the unconsumed tail. Data lines are ignored: every event this stream sends
@@ -87,7 +92,22 @@ export function watchStateChanges({ url, request, onChange, onGone = () => {}, d
     if (stopped || controller || !visible()) return;
     const mine = new AbortController();
     controller = mine;
+    let idleTimer = null;
+    let reader = null;
+    function armIdleDeadline() {
+      if (idleTimer !== null) timers.clearTimeout(idleTimer);
+      idleTimer = timers.setTimeout(function () { mine.abort(); }, IDLE_DEADLINE_MS);
+    }
+    // However the stream is abandoned (the deadline, the tab hiding, stop),
+    // its deadline goes with it, and cancelling the reader ends a read the
+    // aborted fetch might otherwise leave pending.
+    mine.signal.addEventListener('abort', function () {
+      if (idleTimer !== null) timers.clearTimeout(idleTimer);
+      idleTimer = null;
+      reader?.cancel().catch(function () {});
+    });
     try {
+      armIdleDeadline();
       const resp = await request(url, { signal: mine.signal });
       if (resp.status === 404 || resp.status === 401 || resp.status === 403) {
         // Not this viewer's to read, or the session ended. Retrying would
@@ -96,12 +116,13 @@ export function watchStateChanges({ url, request, onChange, onGone = () => {}, d
         return;
       }
       if (!resp.ok || !resp.body) throw new Error('state stream unavailable');
-      const reader = resp.body.getReader();
+      reader = resp.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
+        armIdleDeadline();
         buffer += decoder.decode(value, { stream: true });
         const parsed = parseEvents(buffer);
         buffer = parsed.rest;
@@ -120,6 +141,8 @@ export function watchStateChanges({ url, request, onChange, onGone = () => {}, d
       }
     } catch {
       // A network drop, a proxy timeout or our own abort. Fall through.
+    } finally {
+      if (idleTimer !== null) timers.clearTimeout(idleTimer);
     }
     if (controller === mine) {
       controller = null;
