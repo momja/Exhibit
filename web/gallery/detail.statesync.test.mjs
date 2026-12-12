@@ -321,6 +321,25 @@ test("a change notice that lands during a local write is held, then honored", as
   assert.equal(stateReads(api), 1, "but the other writer's change is not dropped: it is read once the write settles");
 });
 
+test("a snapshot rejected by the live shim is requested again after the write settles", async () => {
+  const put = deferred();
+  const { api, postFromFrame, byId, port } = await loadDetail({
+    responses: [put.promise, stateResponse({ runs: "[5,3]" })]
+  });
+  const rejected = { ...synced(0, false), superseded: true };
+  await postFromFrame(rejected, {});
+  await postFromFrame({ ...rejected, artifactId: "other" });
+  assert.equal(stateReads(api), 0, "only this artifact and this frame can ask");
+  await postFromFrame(stateWrite("runs", "[5,3]"));
+  await postFromFrame(rejected);
+  assert.equal(stateReads(api), 0, "the frame reported that its edit crossed our reply");
+  put.resolve({ ok: true, status: 204 });
+  await settle();
+  assert.equal(stateReads(api), 1);
+  assert.deepEqual(port.replies, [{ runs: "[5,3]" }]);
+  assert.equal(byId("state-changed-banner").hidden, true);
+});
+
 test("no stream for a visitor with no rows of their own", async () => {
   const stream = changeStream();
   await loadDetail({ stream, readOnly: true, stateWritable: false });

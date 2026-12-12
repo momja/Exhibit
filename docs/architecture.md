@@ -203,6 +203,8 @@ it safe behind the no-auth share path (§7).
   network permission reporter. Taxonomy: `security.md` §4.
   - **Shim resync** (av-v991): the host posts the current state map in; the shim
     diffs it into the cache in place and fires one `storage` event per changed key.
+    If a local write overtakes a reply on the message port, the shim discards
+    that snapshot and asks the host to catch up after pending saves finish.
     `postMessage` both ways: the document gets no API endpoint, no `connect-src`
     source and no write credential. It checks both halves of the sender's identity. `clear()` deletes keys rather
     than rebinding; `StorageEvent` is built without `storageArea` (it throws on a

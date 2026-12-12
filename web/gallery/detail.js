@@ -306,6 +306,11 @@ window.addEventListener('message', function (e) {
   if (!d || d.__avStateSynced !== true || d.artifactId !== ID) return;
   const frame = liveArtifactFrame();
   if (!frame || e.source !== frame.contentWindow) return;
+  // The shim saw a local edit while the reply was crossing the message port.
+  if (d.superseded === true) {
+    resyncState();
+    return;
+  }
   const banner = document.getElementById('state-changed-banner');
   if (!banner) return;
   // An artifact that listens updated itself, so saying "this tool's data
