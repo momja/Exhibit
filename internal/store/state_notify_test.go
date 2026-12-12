@@ -113,17 +113,24 @@ func TestStatePrincipalAsViewerFollowsModeAndAccess(t *testing.T) {
 	ctx := context.Background()
 	f := newSharedFixture(t, ShareStateOwn)
 
-	p, err := f.s.StatePrincipalAsViewer(ctx, ViewerID(bob), f.artifactID)
+	p, isOwner, err := f.s.StatePrincipalAsViewer(ctx, ViewerID(alice), f.artifactID)
+	require.NoError(t, err)
+	assert.Equal(t, ViewerID(alice), p)
+	assert.True(t, isOwner)
+
+	p, isOwner, err = f.s.StatePrincipalAsViewer(ctx, ViewerID(bob), f.artifactID)
 	require.NoError(t, err)
 	assert.Equal(t, ViewerID(bob), p)
+	assert.False(t, isOwner)
 
 	_, err = f.s.db.ExecContext(ctx, "UPDATE artifacts SET share_state_mode = ? WHERE id = ?", ShareStateShared, f.artifactID)
 	require.NoError(t, err)
-	p, err = f.s.StatePrincipalAsViewer(ctx, ViewerID(bob), f.artifactID)
+	p, isOwner, err = f.s.StatePrincipalAsViewer(ctx, ViewerID(bob), f.artifactID)
 	require.NoError(t, err)
 	assert.Equal(t, ViewerID(alice), p)
+	assert.False(t, isOwner)
 
-	_, err = f.s.StatePrincipalAsViewer(ctx, ViewerID(stranger), f.artifactID)
+	_, _, err = f.s.StatePrincipalAsViewer(ctx, ViewerID(stranger), f.artifactID)
 	assert.ErrorIs(t, err, ErrNotFound, "a stranger gets the same answer as a missing artifact")
 }
 

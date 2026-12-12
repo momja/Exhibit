@@ -36,6 +36,9 @@ import (
 // The artifact and version goldens moved again when the bar script learned to
 // drop scroll movement its own resize caused (Exh-zhq4). The widget and share
 // documents carry no bar script, so they stayed put.
+//
+// All five include the storage shim and changed when it began discarding
+// snapshots overtaken by local writes (Exh-0179).
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -51,11 +54,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "357329942f1c27c3b4d70ed525a25f1401d93cc27856a58324486d293ef265fd",
-		"widget":                   "677c972ac710039eeb45678f9774cebf04269747dd758028d82e07396cdea518",
-		"share-widget":             "ecc1a8111194a9f0810efc476d43fd7b6101e4ada1319e143db121cba63d436f",
-		"share":                    "f4a6b5dd639702cf80d188b2a90efaea3c3c46fe4f20b14c7e8df883c06d9dcc",
-		"version":                  "bd15645fbeb9b3667d0d707567aa8eaa88b824f27981a79965515fc798537a8a",
+		"artifact-and-direct-open": "093e65a0fa6ade57521a912313e5c665132da4bfd627f1a8134c6796a9022696",
+		"widget":                   "ffaad7050a00f71015f0fcda4bbcd8c45af65f81f6bdb97675cef2e479127553",
+		"share-widget":             "5a07ba88d2228fb77ab49df42eb569fb7e72987f23fc77ab897934e106cb6017",
+		"share":                    "96ce4615fd1cf7acf11e17fc9a8edfcefaed11e7598fc7d1ccf34c2e49a65359",
+		"version":                  "dafc9b52dc3e7d4060f1a426b63d78fc270cdbc616471d906da3890e4e009b5f",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)

@@ -40,6 +40,8 @@ function liveArtifactFrame() {
 let previewGeneration = 0;
 liveArtifactFrame()?.addEventListener('load', () => {
   previewGeneration++;
+  stateRead?.abort();
+  pendingStateResyncRequest = 0;
   document.dispatchEvent(new CustomEvent('exhibit:preview-reloaded'));
   // A write can commit after the document was rendered and before its shim was
   // listening, and a change notice for it would have gone unanswered. One
@@ -100,11 +102,7 @@ function needsHostReload() {
 // wins settles it a moment later either way, but the flicker is visible and
 // avoidable.
 let pendingStateWrites = 0;
-// resyncAfterWrites remembers a change notice that arrived while a write was
-// in flight. The resync is held back for the reason above, but the change it
-// announced is real, so it runs the moment the last write settles instead of
-// waiting for the next notice that may never come.
-let resyncAfterWrites = false;
+let stateWriteGeneration = 0;
 
 function sendStateWrite(path, opts, version) {
   pendingStateWrites++;
@@ -119,10 +117,7 @@ function sendStateWrite(path, opts, version) {
     .catch(function () {})
     .then(function () {
       pendingStateWrites--;
-      if (pendingStateWrites === 0 && resyncAfterWrites) {
-        resyncAfterWrites = false;
-        resyncState();
-      }
+      if (pendingStateWrites === 0 && stateResyncQueued) resyncState();
     });
 }
 
@@ -166,23 +161,32 @@ const STATE_RESYNC_INTERVAL_MS = 5000;
 let stateResyncTimer = null;
 let nextStateResyncRequest = 0;
 let pendingStateResyncRequest = 0;
-// A read whose answer arrives after a newer read or any write has started is
-// superseded: the newer read carries fresher rows, or the write may have
-// committed after this read was served. Applying it would put older values
-// back into the frame.
-let stateReadGeneration = 0;
-let stateWriteGeneration = 0;
+// All triggers share one GET. The first notice in a burst sets a fixed
+// deadline so a steady stream of edits can't postpone refresh indefinitely.
+// Any number of refreshes held up by a read or write need just one catch-up.
+const STATE_BATCH_MS = 150;
+const STATE_READ_TIMEOUT_MS = 15000;
+let stateBatchTimer = null;
+let stateRead = null;
+let stateResyncQueued = false;
 // A failed read is retried on its own: with the stream connected, nothing else
 // would ask again until the next change, and the frame would sit stale.
 const STATE_RESYNC_FAILURE_RETRY_MS = 5000;
 let stateResyncRetryTimer = null;
 
+function batchStateChanges() {
+  if (stateBatchTimer !== null || stateResyncQueued) return;
+  stateBatchTimer = setTimeout(function () {
+    stateBatchTimer = null;
+    resyncState();
+  }, STATE_BATCH_MS);
+}
+
 function retryStateResyncLater() {
   if (stateResyncRetryTimer !== null) return;
   stateResyncRetryTimer = setTimeout(function () {
     stateResyncRetryTimer = null;
-    // Hidden: visibilitychange resyncs when the tab is looked at again.
-    if (document.visibilityState !== 'hidden') resyncState();
+    resyncState();
   }, STATE_RESYNC_FAILURE_RETRY_MS);
 }
 
@@ -193,17 +197,51 @@ function stateSyncEnabled() {
 }
 
 function resyncState() {
-  if (!stateSyncEnabled()) return;
-  if (pendingStateWrites > 0) {
-    resyncAfterWrites = true;
-    return;
-  }
+  if (!stateSyncEnabled() || document.visibilityState === 'hidden') return;
+  stateResyncQueued = pendingStateWrites > 0 || stateRead !== null;
+  if (stateResyncQueued) return;
   const frame = liveArtifactFrame();
   if (!frame?.dataset.artifactChannel) return;
   // A WindowProxy survives navigation. Only send the request number over
   // the window and wait for the authorized document to transfer a reply port.
-  pendingStateResyncRequest = ++nextStateResyncRequest;
+  // Repeat an unanswered request with the same number. A busy frame can then
+  // answer the first one even as notices continue. Navigation resets it.
+  pendingStateResyncRequest ||= ++nextStateResyncRequest;
   frame.contentWindow?.postMessage({ __avStateSyncRequest: true, artifactId: ID, request: pendingStateResyncRequest }, '*');
+}
+
+async function readState(port, channel) {
+  // A read started for any reason covers all earlier notices and retries.
+  clearTimeout(stateBatchTimer);
+  stateBatchTimer = null;
+  clearTimeout(stateResyncRetryTimer);
+  stateResyncRetryTimer = null;
+  const controller = new AbortController();
+  stateRead = controller;
+  const timeout = setTimeout(() => controller.abort(), STATE_READ_TIMEOUT_MS);
+  const writeGeneration = stateWriteGeneration;
+  const headers = { 'X-Exhibit-State-Channel': channel };
+  if (typeof NAVIGATION_POLICY === 'string') headers['X-Exhibit-Relay-Policy'] = NAVIGATION_POLICY;
+  try {
+    const resp = await apiFetch(window.ExhibitState.url(ID), { headers, signal: controller.signal });
+    // A refusal (signed out, access revoked) will not change by asking again.
+    if (resp && !resp.ok && resp.status < 500) return;
+    if (!resp?.ok) throw new Error('state read failed');
+    const state = await resp.json();
+    controller.signal.throwIfAborted();
+    if (writeGeneration !== stateWriteGeneration) {
+      // Even a write that already settled may be newer than this snapshot.
+      stateResyncQueued = true;
+    } else if (state && typeof state === 'object') {
+      port.postMessage(state);
+    }
+  } catch {
+    if (!stateResyncQueued) retryStateResyncLater();
+  } finally {
+    clearTimeout(timeout);
+    stateRead = null;
+    if (stateResyncQueued) resyncState();
+  }
 }
 
 window.addEventListener('message', async function (e) {
@@ -215,39 +253,11 @@ window.addEventListener('message', async function (e) {
     const channel = frame?.dataset.artifactChannel;
     if (!channel || d.channel !== channel || e.source !== frame.contentWindow || d.artifactId !== ID ||
         !pendingStateResyncRequest || d.request !== pendingStateResyncRequest || !stateSyncEnabled()) return;
-    if (pendingStateWrites > 0) {
-      // A write went out after this resync was asked for; its answer would
-      // be stale. Ask again once the write settles.
-      resyncAfterWrites = true;
-      return;
-    }
     pendingStateResyncRequest = 0;
-    const generation = ++stateReadGeneration;
-    const writeGeneration = stateWriteGeneration;
-    const headers = { 'X-Exhibit-State-Channel': channel };
-    if (typeof NAVIGATION_POLICY === 'string') headers['X-Exhibit-Relay-Policy'] = NAVIGATION_POLICY;
-    let state;
-    try {
-      const resp = await apiFetch(window.ExhibitState.url(ID), { headers });
-      // A refusal (signed out, access revoked) will not change by asking again.
-      if (resp && !resp.ok && resp.status < 500) return;
-      if (!resp?.ok) throw new Error('state read failed');
-      state = await resp.json();
-    } catch {
-      // The frame keeps its current snapshot until the retry lands.
-      if (generation === stateReadGeneration) retryStateResyncLater();
-      return;
-    }
-    // A newer read delivers on its own.
-    if (generation !== stateReadGeneration) return;
-    if (writeGeneration !== stateWriteGeneration) {
-      // Read again; resyncState holds the request until the writes settle.
-      resyncState();
-      return;
-    }
-    if (state && typeof state === 'object') port.postMessage(state);
-  } catch {
-    // A failed sync leaves the current snapshot available.
+    // Only reserve the read once the authorized document answers. A frame
+    // still loading may never return a port for an earlier request.
+    if (pendingStateWrites > 0) stateResyncQueued = true;
+    else if (document.visibilityState !== 'hidden') await readState(port, channel);
   } finally {
     port.close();
   }
@@ -274,7 +284,7 @@ document.addEventListener('visibilitychange', function () {
 
 const openStateStream = apiStateStream();
 const stateFeed = stateSyncEnabled() && openStateStream
-  ? watchStateChanges({ url: window.ExhibitState.url(ID) + '/events', request: openStateStream, onChange: resyncState })
+  ? watchStateChanges({ url: window.ExhibitState.url(ID) + '/events', request: openStateStream, onChange: batchStateChanges })
   : null;
 
 function startStateResync() {
@@ -306,6 +316,11 @@ window.addEventListener('message', function (e) {
   if (!d || d.__avStateSynced !== true || d.artifactId !== ID) return;
   const frame = liveArtifactFrame();
   if (!frame || e.source !== frame.contentWindow) return;
+  // The shim saw a local edit while the reply was crossing the message port.
+  if (d.superseded === true) {
+    resyncState();
+    return;
+  }
   const banner = document.getElementById('state-changed-banner');
   if (!banner) return;
   // An artifact that listens updated itself, so saying "this tool's data
@@ -342,8 +357,6 @@ if (stateReloadBtn) {
 //                     its draft stay exactly as they are
 //   ignored           nothing here can do it
 const PREVIEW_RELOAD_TIMEOUT_MS = 4000;
-const STATE_RESYNC_RETRY_MS = 250;
-const STATE_RESYNC_RETRY_LIMIT = 8;
 
 // Reuses the /open route for the same reason the banner above does: the frame's
 // current src carries a render token minted when this page rendered. Settles on
@@ -367,24 +380,14 @@ function reloadPreviewFrame() {
   });
 }
 
-// A write in flight would be pushed back into the frame by the answer to this
-// request (see pendingStateWrites), so wait for it to drain rather than start a
-// resync whose result has to be thrown away.
-function requestStateResync(retries) {
-  if (pendingStateWrites > 0 && retries > 0) {
-    setTimeout(function () { requestStateResync(retries - 1); }, STATE_RESYNC_RETRY_MS);
-    return Promise.resolve('requested');
-  }
-  if (pendingStateWrites > 0) return Promise.resolve('ignored');
-  resyncState();
-  return Promise.resolve('requested');
-}
-
 document.addEventListener('exhibit:modify-preview-request', function (event) {
   const detail = event.detail;
   if (!detail || (detail.artifactId && detail.artifactId !== ID)) return;
   if (detail.kind === 'source') detail.response = reloadPreviewFrame();
-  else if (detail.kind === 'state') detail.response = requestStateResync(STATE_RESYNC_RETRY_LIMIT);
+  else if (detail.kind === 'state') {
+    resyncState();
+    detail.response = Promise.resolve('requested');
+  }
 });
 
 // Unsupported-capability warning (av-yvtb): some browser capabilities can't work
