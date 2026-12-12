@@ -148,6 +148,14 @@
     return send(path, opts);
   };
 
+  // apiStateStream opens an artifact's saved-data change stream (Exh-1axc).
+  // It is a plain authenticated GET, kept as its own entry point because it
+  // is long-lived: a streamed fetch carries this visitor's credential in a
+  // header, which is why it needs no ticket where apiEventSource does.
+  window.apiStateStream = function(path, opts) {
+    return send(path, Object.assign({}, opts, { method: 'GET' }));
+  };
+
   // This POST validates an existing viewer capability and grants nothing.
   // Recipients may use it without acquiring any owner editing authority.
   window.apiNavigationCheck = function(artifactId, destination, policy) {

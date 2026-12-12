@@ -678,7 +678,11 @@
   /* ============================================================================
    * Mutations
    * ========================================================================== */
+  // Each mutation starts from what is saved now, not from the copy in `runs`:
+  // another device, a shared player or an agent may have written since this
+  // page last drew, and saving the old copy would erase what they added.
   function addRun(km, date, note) {
+    runs = load();
     runs.push({ id: uid(), date: date, km: km, note: note });
     runs.sort(newestFirst);
     save();
@@ -686,7 +690,7 @@
   }
 
   function removeRun(id) {
-    runs = runs.filter(function (r) { return r.id !== id; });
+    runs = load().filter(function (r) { return r.id !== id; });
     save();
     renderAll();
   }
@@ -732,6 +736,17 @@
       resizeTimer = setTimeout(renderChart, 80);
     });
   }
+
+  // Saved runs can change while the log is open — an agent logging a run, the
+  // same log on a phone, a friend on a shared log. Exhibit delivers that as
+  // the standard storage event (as a browser does between two tabs of the
+  // exported file), so redraw from what is saved. The form is left alone: a
+  // half-typed run keeps its text and focus.
+  window.addEventListener('storage', function (e) {
+    if (e.key !== null && e.key !== KEY) return;
+    runs = load();
+    renderAll();
+  });
 
   renderAll();
 })();

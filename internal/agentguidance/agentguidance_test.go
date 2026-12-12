@@ -68,3 +68,23 @@ func TestArtifactFormatTeachesTheBarOptIn(t *testing.T) {
 		}
 	}
 }
+
+// Exh-1axc: Exhibit pushes saved-data changes into an open artifact as storage
+// events, which only matters if the artifact the agent writes redraws on them.
+func TestArtifactFormatTeachesLiveRedraw(t *testing.T) {
+	tmpl := template.Must(template.ParseFS(FS, "artifact_format.tmpl"))
+	var out strings.Builder
+	if err := tmpl.Execute(&out, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, phrase := range []string{
+		"window.addEventListener('storage'",
+		"never clear a field the user is typing in",
+		"read the current value from localStorage right before writing it back",
+		"exported and opened on its own",
+	} {
+		if !strings.Contains(out.String(), phrase) {
+			t.Errorf("artifact_format.tmpl is missing %q", phrase)
+		}
+	}
+}

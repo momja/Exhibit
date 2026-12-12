@@ -329,9 +329,13 @@ separately:
    cache, applies adds, changes and deletes in place, and dispatches one `storage` event
    per changed key. That is the platform's own "another tab wrote this" contract, so an
    artifact written against the standard updates itself with no new API and no
-   cooperation from its author. It asks when the tab becomes visible again — the
-   cross-device case, and the moment somebody actually cares — and, for a shared-state
-   artifact (§7), every few seconds while it is being watched. An artifact that
+   cooperation from its author. It asks the moment the server says a write committed
+   to the rows this viewer reads (Exh-1axc) — the built-in agent's change while you
+   watch, another device, another person on a shared board — and again when the tab
+   becomes visible, since a hidden tab holds no connection. A shared-state artifact
+   (§7) falls back to asking every few seconds while that notice is unavailable.
+   Artifacts the agent writes are told to redraw on `storage`, using only standard
+   APIs, so the exported file behaves the same between two of its own tabs. An artifact that
    ignores `storage` cannot be re-rendered by the shim, so it is offered a reload in the
    app's own chrome; never in the artifact's DOM, which the artifact could forge, and
    never silently, because a reload discards `sessionStorage` and everything the
@@ -346,7 +350,9 @@ no cooperation from the artifact's author.
 this layer: a list kept as one JSON blob under one key loses an item whenever two people
 add at once, however fast the channel — CRDTs are the real answer and are far outside this
 product. What resync buys is that the window shrinks from "until somebody reloads" to
-seconds, which is enough for two people taking coarse turns. Nothing in the UI may imply
+about a second while the change stream is connected. Without it, a shared board polls
+every five seconds and a private artifact catches up when the stream reconnects, retrying
+at most 30 seconds apart, or when the tab is shown again. Either is enough for two people taking coarse turns. Nothing in the UI may imply
 collaborative editing.
 
 ### 5.4 Boundary

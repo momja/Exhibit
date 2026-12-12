@@ -1,5 +1,6 @@
 import { modalFor } from './modal.js';
-import { apiFetch, apiStateFetch } from './api-module.js';
+import { apiFetch, apiStateFetch, apiStateStream } from './api-module.js';
+import { watchStateChanges } from './state-feed.js';
 import { networkPrompt } from './network-prompt.js';
 import { connectInferenceHost } from './inference-host.js';
 /* Artifact detail (viewer) page script. Served from the app origin at
@@ -40,6 +41,10 @@ let previewGeneration = 0;
 liveArtifactFrame()?.addEventListener('load', () => {
   previewGeneration++;
   document.dispatchEvent(new CustomEvent('exhibit:preview-reloaded'));
+  // A write can commit after the document was rendered and before its shim was
+  // listening, and a change notice for it would have gone unanswered. One
+  // resync once the shim is listening closes that window.
+  resyncState();
 });
 function currentPreviewRequest(request) {
   return request?.frame === liveArtifactFrame() && request.generation === previewGeneration;
@@ -95,9 +100,15 @@ function needsHostReload() {
 // wins settles it a moment later either way, but the flicker is visible and
 // avoidable.
 let pendingStateWrites = 0;
+// resyncAfterWrites remembers a change notice that arrived while a write was
+// in flight. The resync is held back for the reason above, but the change it
+// announced is real, so it runs the moment the last write settles instead of
+// waiting for the next notice that may never come.
+let resyncAfterWrites = false;
 
 function sendStateWrite(path, opts, version) {
   pendingStateWrites++;
+  stateWriteGeneration++;
   return window.ExhibitState.write(apiStateFetch, path, opts, version)
     .then(function (res) {
       if (res && res.status === 409) {
@@ -106,7 +117,13 @@ function sendStateWrite(path, opts, version) {
       }
     })
     .catch(function () {})
-    .then(function () { pendingStateWrites--; });
+    .then(function () {
+      pendingStateWrites--;
+      if (pendingStateWrites === 0 && resyncAfterWrites) {
+        resyncAfterWrites = false;
+        resyncState();
+      }
+    });
 }
 
 window.addEventListener('message', function(e) {
@@ -149,6 +166,25 @@ const STATE_RESYNC_INTERVAL_MS = 5000;
 let stateResyncTimer = null;
 let nextStateResyncRequest = 0;
 let pendingStateResyncRequest = 0;
+// A read whose answer arrives after a newer read or any write has started is
+// superseded: the newer read carries fresher rows, or the write may have
+// committed after this read was served. Applying it would put older values
+// back into the frame.
+let stateReadGeneration = 0;
+let stateWriteGeneration = 0;
+// A failed read is retried on its own: with the stream connected, nothing else
+// would ask again until the next change, and the frame would sit stale.
+const STATE_RESYNC_FAILURE_RETRY_MS = 5000;
+let stateResyncRetryTimer = null;
+
+function retryStateResyncLater() {
+  if (stateResyncRetryTimer !== null) return;
+  stateResyncRetryTimer = setTimeout(function () {
+    stateResyncRetryTimer = null;
+    // Hidden: visibilitychange resyncs when the tab is looked at again.
+    if (document.visibilityState !== 'hidden') resyncState();
+  }, STATE_RESYNC_FAILURE_RETRY_MS);
+}
 
 function stateSyncEnabled() {
   // A visitor with no principal has no rows to keep in step, and their frame
@@ -157,7 +193,11 @@ function stateSyncEnabled() {
 }
 
 function resyncState() {
-  if (!stateSyncEnabled() || pendingStateWrites > 0) return;
+  if (!stateSyncEnabled()) return;
+  if (pendingStateWrites > 0) {
+    resyncAfterWrites = true;
+    return;
+  }
   const frame = liveArtifactFrame();
   if (!frame?.dataset.artifactChannel) return;
   // A WindowProxy survives navigation. Only send the request number over
@@ -174,13 +214,37 @@ window.addEventListener('message', async function (e) {
     const frame = liveArtifactFrame();
     const channel = frame?.dataset.artifactChannel;
     if (!channel || d.channel !== channel || e.source !== frame.contentWindow || d.artifactId !== ID ||
-        !pendingStateResyncRequest || d.request !== pendingStateResyncRequest || !stateSyncEnabled() || pendingStateWrites > 0) return;
+        !pendingStateResyncRequest || d.request !== pendingStateResyncRequest || !stateSyncEnabled()) return;
+    if (pendingStateWrites > 0) {
+      // A write went out after this resync was asked for; its answer would
+      // be stale. Ask again once the write settles.
+      resyncAfterWrites = true;
+      return;
+    }
     pendingStateResyncRequest = 0;
+    const generation = ++stateReadGeneration;
+    const writeGeneration = stateWriteGeneration;
     const headers = { 'X-Exhibit-State-Channel': channel };
     if (typeof NAVIGATION_POLICY === 'string') headers['X-Exhibit-Relay-Policy'] = NAVIGATION_POLICY;
-    const resp = await apiFetch(window.ExhibitState.url(ID), { headers });
-    if (!resp?.ok) return;
-    const state = await resp.json();
+    let state;
+    try {
+      const resp = await apiFetch(window.ExhibitState.url(ID), { headers });
+      // A refusal (signed out, access revoked) will not change by asking again.
+      if (resp && !resp.ok && resp.status < 500) return;
+      if (!resp?.ok) throw new Error('state read failed');
+      state = await resp.json();
+    } catch {
+      // The frame keeps its current snapshot until the retry lands.
+      if (generation === stateReadGeneration) retryStateResyncLater();
+      return;
+    }
+    // A newer read delivers on its own.
+    if (generation !== stateReadGeneration) return;
+    if (writeGeneration !== stateWriteGeneration) {
+      // Read again; resyncState holds the request until the writes settle.
+      resyncState();
+      return;
+    }
     if (state && typeof state === 'object') port.postMessage(state);
   } catch {
     // A failed sync leaves the current snapshot available.
@@ -189,26 +253,37 @@ window.addEventListener('message', async function (e) {
   }
 });
 
-// Two triggers, and they answer different questions.
+// Three triggers, and they answer different questions.
 //
-// visibilitychange is the important one and applies to every artifact: a tab
-// left open for an hour has no idea whether anything changed, and asking once
-// when the person comes back is both cheap and exactly when they care. It is
-// also the cross-device case — the phone wrote, the laptop was asleep.
+// The change stream (Exh-1axc) is the main one and applies to every artifact:
+// the server says the moment a write commits to the rows this viewer reads —
+// the Modify agent's set_state, another tab or device, another person on a
+// shared board — and the resync carries it into the frame. An artifact that
+// redraws on the `storage` event therefore updates live, and one that does
+// not gets the reload offer right away instead of on the next poll.
 //
-// The interval only runs for a SHARED_STATE artifact, because only there is
-// somebody else writing your rows while you watch. Polling every artifact view
-// would spend a request every few seconds to discover nothing, forever.
+// visibilitychange still resyncs for every artifact: the stream is closed
+// while the tab is hidden, and coming back is exactly when somebody cares.
+//
+// The interval is the fallback for a SHARED_STATE artifact while the stream
+// is down — an old proxy that buffers it, a network blip — because only there
+// is somebody else writing your rows while you watch.
 document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'visible') resyncState();
 });
+
+const openStateStream = apiStateStream();
+const stateFeed = stateSyncEnabled() && openStateStream
+  ? watchStateChanges({ url: window.ExhibitState.url(ID) + '/events', request: openStateStream, onChange: resyncState })
+  : null;
 
 function startStateResync() {
   if (!stateSyncEnabled() || !SHARED_STATE || stateResyncTimer) return;
   stateResyncTimer = setInterval(function () {
     // A hidden tab is nobody watching; the visibilitychange handler catches it
-    // up the moment it is looked at again.
-    if (document.visibilityState !== 'hidden') resyncState();
+    // up the moment it is looked at again. A live stream already said
+    // everything this poll could learn.
+    if (document.visibilityState !== 'hidden' && !stateFeed?.connected()) resyncState();
   }, STATE_RESYNC_INTERVAL_MS);
 }
 startStateResync();

@@ -46,7 +46,11 @@ func (s *SQLiteStore) ImportState(ctx context.Context, ownerID int64, artifactID
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.noteStateChanged(artifactID, ownerID)
+	return nil
 }
 
 func checkImport(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID string, replace bool, countQuery string, args ...any) error {

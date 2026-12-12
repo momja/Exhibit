@@ -49,7 +49,7 @@ const HIDDEN = {
 // changing between two polls.
 const stateResponse = (state) => ({ ok: true, status: 200, json: async () => state });
 
-async function loadDetail({ readOnly = false, stateWritable = true, shared = false, responses = [], connectionProtected = false, frameChannel = "authorized" } = {}) {
+async function loadDetail({ readOnly = false, stateWritable = true, shared = false, responses = [], connectionProtected = false, frameChannel = "authorized", stream = null, globals = {} } = {}) {
   const api = recordingApi(responses);
   const page = loadPageScript(DETAIL_JS, {
     TOKEN: "",
@@ -66,7 +66,14 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
     cameraApproved: false,
     microphoneApproved: false,
     apiFetch: api.apiFetch,
-    apiStateFetch: api.apiStateFetch
+    apiStateFetch: api.apiStateFetch,
+    // The change stream (Exh-1axc) is only wired when a test supplies one, so
+    // the tests above keep counting exactly the requests they always did.
+    ...(stream ? { apiStateStream: stream.request, AbortController, TextDecoder } : {}),
+    // The stream's keep-alive deadline and reconnect backoff are real timers
+    // here; unref'd so a test's never-ending stream does not keep node running.
+    setTimeout: (fn, ms) => { const t = setTimeout(fn, ms); if (ms >= 1000) t.unref?.(); return t; },
+    ...globals
   }, HIDDEN);
   const netDialog = permissionDialog(page, 'net-modal');
   permissionDialog(page, 'dl-modal');
@@ -248,4 +255,196 @@ test("a sync report from anywhere but our own frame is ignored", async () => {
 
   assert.equal(byId("state-changed-banner").hidden, true,
     "the frame's origin is opaque, so identity is the source window and nothing else");
+});
+
+// --- the change stream (Exh-1axc) ------------------------------------------
+
+// changeStream is the server end of GET /state/events: the page opens it, and
+// the test writes SSE into it.
+function changeStream() {
+  let controller;
+  const encoder = new TextEncoder();
+  const requests = [];
+  return {
+    requests,
+    request(url) {
+      requests.push(url);
+      const body = new ReadableStream({ start(c) { controller = c; } });
+      return Promise.resolve({ ok: true, status: 200, body });
+    },
+    send(name) { controller.enqueue(encoder.encode("event: " + name + "\ndata: {}\n\n")); },
+  };
+}
+const settle = () => new Promise((r) => setTimeout(r, 0));
+const stateReads = (api) => api.calls.filter((c) => c.method === "GET" && c.path === STATE_URL).length;
+
+test("the change stream opens for a viewer with rows, and every notice resyncs", async () => {
+  const stream = changeStream();
+  const { api, pendingSync } = await loadDetail({
+    stream, responses: [stateResponse({}), stateResponse({ runs: "[5]" })]
+  });
+  await settle();
+  assert.deepEqual(stream.requests, [STATE_URL + "/events"]);
+
+  stream.send("ready");
+  await settle();
+  await pendingSync();
+  assert.equal(stateReads(api), 1, "subscribing catches up with anything written since the page rendered");
+
+  stream.send("state");
+  await settle();
+  await pendingSync();
+  assert.equal(stateReads(api), 2,
+    "an agent's set_state, another device or another player: one notice, one re-read, " +
+    "and the shim turns the difference into storage events");
+});
+
+test("a change notice that lands during a local write is held, then honored", async () => {
+  const stream = changeStream();
+  let finishPut;
+  const { api, postFromFrame, pendingSync } = await loadDetail({
+    stream,
+    responses: [new Promise((r) => { finishPut = r; }), stateResponse({ runs: "[5,3]" })]
+  });
+  await settle();
+  stream.send("ready");
+  postFromFrame(stateWrite("runs", "[5]"));
+  await settle();
+  stream.send("state");
+  await settle();
+  assert.equal(stateReads(api), 0,
+    "re-reading now would push the pre-write copy back over what the user just did");
+
+  finishPut({ ok: true, status: 204 });
+  await settle(); await settle();
+  await pendingSync();
+  assert.equal(stateReads(api), 1, "but the other writer's change is not dropped: it is read once the write settles");
+});
+
+test("no stream for a visitor with no rows of their own", async () => {
+  const stream = changeStream();
+  await loadDetail({ stream, readOnly: true, stateWritable: false });
+  await settle();
+  assert.deepEqual(stream.requests, []);
+});
+
+test("while the stream is live a shared artifact stops polling", async () => {
+  const stream = changeStream();
+  const { api, tickIntervals } = await loadDetail({ stream, shared: true, responses: [stateResponse({})] });
+  await settle();
+  stream.send("ready");
+  await settle();
+  const before = stateReads(api);
+  await tickIntervals();
+  assert.equal(stateReads(api), before, "push already says everything the poll would learn");
+});
+
+// deferred is a response the test resolves when it chooses, so a read can be
+// held open while something else happens.
+function deferred() {
+  let resolve;
+  const promise = new Promise((r) => { resolve = r; });
+  return { promise, resolve };
+}
+
+// slowTimers collects the failed-read retry (5s) so a test runs it when it
+// says. Every other timer, the stream's own included, runs as usual.
+function slowTimers() {
+  const pending = [];
+  return {
+    pending,
+    setTimeout(fn, ms) {
+      if (ms === 5000) { pending.push(fn); return 1000 + pending.length; }
+      const t = setTimeout(fn, ms);
+      if (ms >= 1000) t.unref?.();
+      return t;
+    },
+    async run() {
+      const due = pending.splice(0);
+      due.forEach((fn) => fn());
+      await settle();
+    },
+  };
+}
+
+test("a read that fails while the stream is live is retried", async () => {
+  const stream = changeStream();
+  const timers = slowTimers();
+  const { api, port, pendingSync, tickIntervals } = await loadDetail({
+    stream, shared: true,
+    globals: { setTimeout: timers.setTimeout },
+    responses: [stateResponse({}), { ok: false, status: 503, json: async () => ({}) }, stateResponse({ runs: "[5]" })]
+  });
+  await settle();
+  stream.send("ready");
+  await settle();
+  await pendingSync();
+  assert.equal(stateReads(api), 1, "the catch-up read on ready");
+
+  stream.send("state");
+  await settle();
+  await pendingSync();
+  assert.equal(stateReads(api), 2);
+  assert.deepEqual(port.replies, [{}]);
+  await tickIntervals();
+  assert.equal(stateReads(api), 2, "the stream is live, so the shared board's poll stays down");
+  assert.equal(timers.pending.length, 1,
+    "so nothing else would ask again until the next change: the failure schedules its own retry");
+
+  await timers.run();
+  await pendingSync();
+  assert.equal(stateReads(api), 3);
+  assert.deepEqual(port.replies.at(-1), { runs: "[5]" });
+});
+
+test("a refused read is not retried", async () => {
+  const stream = changeStream();
+  const timers = slowTimers();
+  const { api, pendingSync } = await loadDetail({
+    stream,
+    globals: { setTimeout: timers.setTimeout },
+    responses: [{ ok: false, status: 401, json: async () => ({}) }]
+  });
+  await settle();
+  stream.send("state");
+  await settle();
+  await pendingSync();
+  assert.equal(stateReads(api), 1);
+  assert.equal(timers.pending.length, 0, "asking again will not sign anybody back in");
+});
+
+test("the frame resyncs once its document has loaded", async () => {
+  const { api, frame, pendingSync } = await loadDetail({ responses: [stateResponse({ runs: "[5]" })] });
+  await frame.dispatchEvent({ type: "load" });
+  await settle();
+  await pendingSync();
+  assert.equal(stateReads(api), 1,
+    "a write that committed between render and the shim listening would otherwise go unseen");
+});
+
+test("a read overtaken by a local write is dropped and read again", async () => {
+  const stream = changeStream();
+  const slowRead = deferred();
+  const { api, port, postFromFrame, pendingSync } = await loadDetail({
+    stream,
+    responses: [slowRead.promise, { ok: true, status: 204 }, stateResponse({ runs: "[5,3]" })]
+  });
+  await settle();
+  stream.send("state");
+  await settle();
+  const firstRead = pendingSync();
+  await settle();
+  assert.equal(stateReads(api), 1);
+
+  await postFromFrame(stateWrite("runs", "[5,3]"));
+  await settle();
+  slowRead.resolve(stateResponse({ runs: "[5]" }));
+  await firstRead;
+  await settle();
+  await pendingSync();
+
+  assert.ok(!port.replies.some((r) => r.runs === "[5]"),
+    "the answer was served before the write committed; applying it would undo the write in the frame");
+  assert.equal(stateReads(api), 2);
+  assert.deepEqual(port.replies.at(-1), { runs: "[5,3]" });
 });
