@@ -41,6 +41,10 @@ let previewGeneration = 0;
 liveArtifactFrame()?.addEventListener('load', () => {
   previewGeneration++;
   document.dispatchEvent(new CustomEvent('exhibit:preview-reloaded'));
+  // A write can commit after the document was rendered and before its shim was
+  // listening, and a change notice for it would have gone unanswered. One
+  // resync once the shim is listening closes that window.
+  resyncState();
 });
 function currentPreviewRequest(request) {
   return request?.frame === liveArtifactFrame() && request.generation === previewGeneration;
@@ -104,6 +108,7 @@ let resyncAfterWrites = false;
 
 function sendStateWrite(path, opts, version) {
   pendingStateWrites++;
+  stateWriteGeneration++;
   return window.ExhibitState.write(apiStateFetch, path, opts, version)
     .then(function (res) {
       if (res && res.status === 409) {
@@ -161,6 +166,25 @@ const STATE_RESYNC_INTERVAL_MS = 5000;
 let stateResyncTimer = null;
 let nextStateResyncRequest = 0;
 let pendingStateResyncRequest = 0;
+// A read whose answer arrives after a newer read or any write has started is
+// superseded: the newer read carries fresher rows, or the write may have
+// committed after this read was served. Applying it would put older values
+// back into the frame.
+let stateReadGeneration = 0;
+let stateWriteGeneration = 0;
+// A failed read is retried on its own: with the stream connected, nothing else
+// would ask again until the next change, and the frame would sit stale.
+const STATE_RESYNC_FAILURE_RETRY_MS = 5000;
+let stateResyncRetryTimer = null;
+
+function retryStateResyncLater() {
+  if (stateResyncRetryTimer !== null) return;
+  stateResyncRetryTimer = setTimeout(function () {
+    stateResyncRetryTimer = null;
+    // Hidden: visibilitychange resyncs when the tab is looked at again.
+    if (document.visibilityState !== 'hidden') resyncState();
+  }, STATE_RESYNC_FAILURE_RETRY_MS);
+}
 
 function stateSyncEnabled() {
   // A visitor with no principal has no rows to keep in step, and their frame
@@ -198,11 +222,29 @@ window.addEventListener('message', async function (e) {
       return;
     }
     pendingStateResyncRequest = 0;
+    const generation = ++stateReadGeneration;
+    const writeGeneration = stateWriteGeneration;
     const headers = { 'X-Exhibit-State-Channel': channel };
     if (typeof NAVIGATION_POLICY === 'string') headers['X-Exhibit-Relay-Policy'] = NAVIGATION_POLICY;
-    const resp = await apiFetch(window.ExhibitState.url(ID), { headers });
-    if (!resp?.ok) return;
-    const state = await resp.json();
+    let state;
+    try {
+      const resp = await apiFetch(window.ExhibitState.url(ID), { headers });
+      // A refusal (signed out, access revoked) will not change by asking again.
+      if (resp && !resp.ok && resp.status < 500) return;
+      if (!resp?.ok) throw new Error('state read failed');
+      state = await resp.json();
+    } catch {
+      // The frame keeps its current snapshot until the retry lands.
+      if (generation === stateReadGeneration) retryStateResyncLater();
+      return;
+    }
+    // A newer read delivers on its own.
+    if (generation !== stateReadGeneration) return;
+    if (writeGeneration !== stateWriteGeneration) {
+      // Read again; resyncState holds the request until the writes settle.
+      resyncState();
+      return;
+    }
     if (state && typeof state === 'object') port.postMessage(state);
   } catch {
     // A failed sync leaves the current snapshot available.
