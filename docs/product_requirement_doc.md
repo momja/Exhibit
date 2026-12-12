@@ -351,8 +351,8 @@ this layer: a list kept as one JSON blob under one key loses an item whenever tw
 add at once, however fast the channel — CRDTs are the real answer and are far outside this
 product. What resync buys is that the window shrinks from "until somebody reloads" to
 about a second while the change stream is connected. Without it, a shared board polls
-every five seconds and a private artifact catches up when the stream reconnects (up to
-30 seconds) or the tab is shown again. Either is enough for two people taking coarse turns. Nothing in the UI may imply
+every five seconds and a private artifact catches up when the stream reconnects, retrying
+at most 30 seconds apart, or when the tab is shown again. Either is enough for two people taking coarse turns. Nothing in the UI may imply
 collaborative editing.
 
 ### 5.4 Boundary
