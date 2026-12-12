@@ -49,8 +49,32 @@ const HIDDEN = {
 // changing between two polls.
 const stateResponse = (state) => ({ ok: true, status: 200, json: async () => state });
 
+// Only the page runs on this clock. Let stream and fetch promises settle on
+// both sides of a tick so a test can control the order of notices and reads.
+function pageClock() {
+  const timers = new Map();
+  let now = 0;
+  return {
+    setTimeout(fn, ms) {
+      const id = Symbol();
+      timers.set(id, { fn, due: now + ms });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    async advance(ms) {
+      await settle();
+      now += ms;
+      for (const [id, timer] of [...timers]) {
+        if (timer.due <= now && timers.delete(id)) timer.fn();
+      }
+      await settle();
+    }
+  };
+}
+
 async function loadDetail({ readOnly = false, stateWritable = true, shared = false, responses = [], connectionProtected = false, frameChannel = "authorized", stream = null, globals = {} } = {}) {
   const api = recordingApi(responses);
+  const clock = pageClock();
   const page = loadPageScript(DETAIL_JS, {
     TOKEN: "",
     READ_ONLY: readOnly,
@@ -69,10 +93,10 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
     apiStateFetch: api.apiStateFetch,
     // The change stream (Exh-1axc) is only wired when a test supplies one, so
     // the tests above keep counting exactly the requests they always did.
-    ...(stream ? { apiStateStream: stream.request, AbortController, TextDecoder } : {}),
-    // The stream's keep-alive deadline and reconnect backoff are real timers
-    // here; unref'd so a test's never-ending stream does not keep node running.
-    setTimeout: (fn, ms) => { const t = setTimeout(fn, ms); if (ms >= 1000) t.unref?.(); return t; },
+    ...(stream ? { apiStateStream: stream.request, TextDecoder } : {}),
+    AbortController,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
     ...globals
   }, HIDDEN);
   const netDialog = permissionDialog(page, 'net-modal');
@@ -93,7 +117,7 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
     }
   };
   await page.loadModule(path.join(ASSETS, 'detail.js'));
-  return { ...page, api, port, pendingSync: () => syncRequest };
+  return { ...page, api, port, advance: clock.advance, pendingSync: () => syncRequest };
 }
 
 const stateWrite = (key, value) => ({ __avState: true, artifactId: ID, op: "set", key, value });
@@ -278,31 +302,68 @@ function changeStream() {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const stateReads = (api) => api.calls.filter((c) => c.method === "GET" && c.path === STATE_URL).length;
 
-test("the change stream opens for a viewer with rows, and every notice resyncs", async () => {
+test("the first notice starts a fixed window, even when notices keep arriving", async () => {
   const stream = changeStream();
-  const { api, pendingSync } = await loadDetail({
+  const { api, advance, port } = await loadDetail({
     stream, responses: [stateResponse({}), stateResponse({ runs: "[5]" })]
   });
   await settle();
   assert.deepEqual(stream.requests, [STATE_URL + "/events"]);
 
   stream.send("ready");
-  await settle();
-  await pendingSync();
-  assert.equal(stateReads(api), 1, "subscribing catches up with anything written since the page rendered");
-
+  await advance(100);
   stream.send("state");
-  await settle();
-  await pendingSync();
-  assert.equal(stateReads(api), 2,
-    "an agent's set_state, another device or another player: one notice, one re-read, " +
-    "and the shim turns the difference into storage events");
+  await advance(49);
+  assert.equal(stateReads(api), 0, "hold nearby notices for one read");
+  stream.send("state");
+  await advance(1);
+  assert.equal(stateReads(api), 1, "more notices did not push back the initial catch-up");
+
+  for (let i = 0; i < 5; i++) {
+    stream.send("state");
+    await advance(30);
+  }
+  assert.equal(stateReads(api), 2, "the next burst got exactly one more read");
+  assert.deepEqual(port.replies, [{}, { runs: "[5]" }]);
+});
+
+test("changes during a slow read share one follow-up across triggers", async () => {
+  const stream = changeStream();
+  const body = deferred();
+  const { api, advance, port, document } = await loadDetail({
+    stream, responses: [{ ok: true, json: () => body.promise }, stateResponse({ latest: "yes" })]
+  });
+  stream.send("ready");
+  await advance(150);
+  for (let i = 0; i < 3; i++) {
+    stream.send("state");
+    await advance(150);
+  }
+  await document.dispatchEvent({ type: "exhibit:modify-preview-request", detail: { kind: "state" } });
+  assert.equal(stateReads(api), 1, "a pending response body still owns the only read");
+  body.resolve({ first: "yes" });
+  await advance(5000);
+  assert.equal(stateReads(api), 2);
+  assert.deepEqual(port.replies.at(-1), { latest: "yes" });
+});
+
+test("a queued burst sleeps while hidden and catches up when shown", async () => {
+  const stream = changeStream();
+  const { api, advance, setVisibility } = await loadDetail({ stream });
+  stream.send("state");
+  await advance(100);
+  await setVisibility("hidden");
+  await advance(200);
+  assert.equal(stateReads(api), 0);
+  await setVisibility("visible");
+  await advance(200);
+  assert.equal(stateReads(api), 1);
 });
 
 test("a change notice that lands during a local write is held, then honored", async () => {
   const stream = changeStream();
   let finishPut;
-  const { api, postFromFrame, pendingSync } = await loadDetail({
+  const { api, advance, postFromFrame, pendingSync } = await loadDetail({
     stream,
     responses: [new Promise((r) => { finishPut = r; }), stateResponse({ runs: "[5,3]" })]
   });
@@ -311,7 +372,7 @@ test("a change notice that lands during a local write is held, then honored", as
   postFromFrame(stateWrite("runs", "[5]"));
   await settle();
   stream.send("state");
-  await settle();
+  await advance(150);
   assert.equal(stateReads(api), 0,
     "re-reading now would push the pre-write copy back over what the user just did");
 
@@ -349,11 +410,12 @@ test("no stream for a visitor with no rows of their own", async () => {
 
 test("while the stream is live a shared artifact stops polling", async () => {
   const stream = changeStream();
-  const { api, tickIntervals } = await loadDetail({ stream, shared: true, responses: [stateResponse({})] });
+  const { api, advance, tickIntervals } = await loadDetail({ stream, shared: true, responses: [stateResponse({})] });
   await settle();
   stream.send("ready");
-  await settle();
+  await advance(150);
   const before = stateReads(api);
+  assert.equal(before, 1);
   await tickIntervals();
   assert.equal(stateReads(api), before, "push already says everything the poll would learn");
 });
@@ -366,70 +428,42 @@ function deferred() {
   return { promise, resolve };
 }
 
-// slowTimers collects the failed-read retry (5s) so a test runs it when it
-// says. Every other timer, the stream's own included, runs as usual.
-function slowTimers() {
-  const pending = [];
-  return {
-    pending,
-    setTimeout(fn, ms) {
-      if (ms === 5000) { pending.push(fn); return 1000 + pending.length; }
-      const t = setTimeout(fn, ms);
-      if (ms >= 1000) t.unref?.();
-      return t;
-    },
-    async run() {
-      const due = pending.splice(0);
-      due.forEach((fn) => fn());
-      await settle();
-    },
-  };
-}
-
 test("a read that fails while the stream is live is retried", async () => {
   const stream = changeStream();
-  const timers = slowTimers();
-  const { api, port, pendingSync, tickIntervals } = await loadDetail({
+  const { api, advance, port, tickIntervals } = await loadDetail({
     stream, shared: true,
-    globals: { setTimeout: timers.setTimeout },
     responses: [stateResponse({}), { ok: false, status: 503, json: async () => ({}) }, stateResponse({ runs: "[5]" })]
   });
-  await settle();
   stream.send("ready");
-  await settle();
-  await pendingSync();
+  await advance(150);
   assert.equal(stateReads(api), 1, "the catch-up read on ready");
 
   stream.send("state");
-  await settle();
-  await pendingSync();
+  await advance(150);
   assert.equal(stateReads(api), 2);
   assert.deepEqual(port.replies, [{}]);
   await tickIntervals();
   assert.equal(stateReads(api), 2, "the stream is live, so the shared board's poll stays down");
-  assert.equal(timers.pending.length, 1,
-    "so nothing else would ask again until the next change: the failure schedules its own retry");
 
-  await timers.run();
-  await pendingSync();
+  await advance(4999);
+  assert.equal(stateReads(api), 2);
+  await advance(1);
   assert.equal(stateReads(api), 3);
   assert.deepEqual(port.replies.at(-1), { runs: "[5]" });
 });
 
 test("a refused read is not retried", async () => {
   const stream = changeStream();
-  const timers = slowTimers();
-  const { api, pendingSync } = await loadDetail({
+  const { api, advance } = await loadDetail({
     stream,
-    globals: { setTimeout: timers.setTimeout },
     responses: [{ ok: false, status: 401, json: async () => ({}) }]
   });
   await settle();
   stream.send("state");
-  await settle();
-  await pendingSync();
+  await advance(150);
   assert.equal(stateReads(api), 1);
-  assert.equal(timers.pending.length, 0, "asking again will not sign anybody back in");
+  await advance(5000);
+  assert.equal(stateReads(api), 1, "asking again will not sign anybody back in");
 });
 
 test("the frame resyncs once its document has loaded", async () => {
@@ -441,16 +475,80 @@ test("the frame resyncs once its document has loaded", async () => {
     "a write that committed between render and the shim listening would otherwise go unseen");
 });
 
+test("an unanswered handshake cannot block the next document", async () => {
+  const { api, frame, setVisibility } = await loadDetail({});
+  const reply = frame.contentWindow.postMessage;
+  frame.contentWindow.postMessage = () => {};
+  await setVisibility("visible");
+  assert.equal(stateReads(api), 0);
+  frame.contentWindow.postMessage = reply;
+  await frame.dispatchEvent({ type: "load" });
+  await settle();
+  assert.equal(stateReads(api), 1);
+});
+
+test("continuous notices do not invalidate a slow handshake with the same document", async () => {
+  const stream = changeStream();
+  const { frame, postFromFrame, advance, api, port } = await loadDetail({ stream });
+  const requests = [];
+  frame.contentWindow.postMessage = ({ request }) => requests.push(request);
+  stream.send("ready");
+  await advance(150);
+  stream.send("state");
+  await advance(150);
+  assert.equal(requests.length, 2);
+  for (const request of requests) {
+    await postFromFrame({ __avStateSyncPort: true, artifactId: ID, request, channel: "authorized" },
+      frame.contentWindow, [port]);
+    assert.equal(stateReads(api), 1, "the first valid reply starts the read and consumes the request");
+  }
+});
+
+test("navigation drops an old document's slow reply and catches up the new document", async () => {
+  const slowRead = deferred();
+  const { api, frame, setVisibility, port } = await loadDetail({
+    responses: [slowRead.promise, stateResponse({ current: "yes" })]
+  });
+  await setVisibility("visible");
+  await frame.dispatchEvent({ type: "load" });
+  assert.equal(stateReads(api), 1);
+  slowRead.resolve(stateResponse({ stale: "yes" }));
+  await settle();
+  assert.equal(stateReads(api), 2);
+  assert.deepEqual(port.replies, [{ current: "yes" }]);
+});
+
+test("a stalled read times out and releases the next refresh", async () => {
+  let calls = 0;
+  let firstSignal;
+  const { advance, port, setVisibility } = await loadDetail({
+    globals: { apiFetch: async (_path, { signal }) => {
+      if (++calls === 1) {
+        firstSignal = signal;
+        return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+      }
+      return stateResponse({ recovered: "yes" });
+    } }
+  });
+  await setVisibility("visible");
+  await advance(15000);
+  assert.equal(firstSignal.aborted, true);
+  assert.equal(calls, 1);
+  await advance(5000);
+  assert.equal(calls, 2, "the timeout follows the usual failed-read retry path");
+  assert.deepEqual(port.replies, [{ recovered: "yes" }]);
+});
+
 test("a read overtaken by a local write is dropped and read again", async () => {
   const stream = changeStream();
   const slowRead = deferred();
-  const { api, port, postFromFrame, pendingSync } = await loadDetail({
+  const { api, advance, port, postFromFrame, pendingSync } = await loadDetail({
     stream,
     responses: [slowRead.promise, { ok: true, status: 204 }, stateResponse({ runs: "[5,3]" })]
   });
   await settle();
   stream.send("state");
-  await settle();
+  await advance(150);
   const firstRead = pendingSync();
   await settle();
   assert.equal(stateReads(api), 1);

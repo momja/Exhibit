@@ -1272,9 +1272,11 @@ ingest-time transform, degrades to a report, and never seeds the allowlist.
   the frame.
 - **Resync is the same bridge reversed** (av-v991): the host refetches state when
   the server pushes a change notice, on `visibilitychange`, and every few seconds
-  for a `shared` artifact while no notice stream is open (shim side: §3.2). If no
-  `storage` listener ran, the host offers a reload
-  in app chrome, never automatically.
+  for a `shared` artifact while no notice stream is open (shim side: §3.2).
+  The first notice starts a 150 ms window. Further notices in that window
+  share one read without moving the deadline. Only one read runs at a time.
+  Changes during that read trigger one follow-up. If no `storage` listener
+  ran, the host offers a reload in app chrome, never automatically.
 - **Change notices** (Exh-1axc): every committed `artifact_state` write reports
   (artifact, principal) from the store (`state_notify.go`), so the state routes,
   Pi's `set_state`, relay schedules, import, restore and connection-data erase
