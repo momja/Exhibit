@@ -1280,13 +1280,15 @@ ingest-time transform, degrades to a report, and never seeds the allowlist.
   Pi's `set_state`, relay schedules, import, restore and connection-data erase
   all notify without each remembering to. `internal/statefeed` fans that out
   in-process to `GET …/state/events`, which follows exactly the rows the viewer
-  reads (`StatePrincipalAsViewer`, rechecked every 20s so revocation ends the
-  stream and a data-mode switch re-targets it). A notice carries no data; the
-  page answers with the ordinary resync. The page reads it with a streamed
-  `fetch` (`state-feed.js`), so the credential travels in a header and needs no
-  ticket, and holds it only while visible, since HTTP/1.1 allows six connections
-  per host. The render origin is untouched. Anonymous frames never resync. Merge is not
-  solved at this layer, and the UI must not imply collaborative editing.
+  reads (`StatePrincipalAsViewer`). Each 20-second heartbeat rechecks recipients'
+  access and data mode. Owners always read their own rows, so only every third
+  heartbeat checks for deletion. The server closes each stream after five
+  minutes so the next connection authenticates again. A notice carries no
+  saved data. The page reads notices through a streamed `fetch` (`state-feed.js`)
+  with the credential in a header. It needs no ticket and holds the connection
+  only while visible, since HTTP/1.1 allows six connections per host. The render
+  origin is untouched. Anonymous frames never resync. This layer cannot merge
+  conflicting writes, and the UI must not imply collaborative editing.
 - **Downloads, clipboard and external links** ride host-frame bridges with
   per-artifact first-use approval (`downloads_approved`, `clipboard_approved`,
   `links_approved`). Each bridge is UX: the sandbox independently blocks direct
