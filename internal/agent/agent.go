@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,6 +87,9 @@ type Config struct {
 	// about AI. Any other value is a programming error and panics at session
 	// creation.
 	InferenceKinds []string
+	// The local evaluation adapter varies Pi's tool set. Both are unset in the server.
+	ExcludeTools    []string
+	ExtraExtensions []string
 }
 
 // providerEnv maps a provider name to the env var pi reads its key from.
@@ -97,6 +101,10 @@ var providerEnv = map[string]string{
 	"opencode-go":  "OPENCODE_API_KEY",
 	"exhibit-mock": "EXHIBIT_MOCK_API_KEY",
 }
+
+// ProviderKeyEnvs returns the variable names Pi expects for each provider.
+// The returned map contains no credential values.
+func ProviderKeyEnvs() map[string]string { return maps.Clone(providerEnv) }
 
 // KnownProvider reports whether the manager can route a key to provider.
 func KnownProvider(p string) bool { _, ok := providerEnv[p]; return ok }
@@ -423,6 +431,13 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	args = append(args, "--thinking", thinkingLevel)
 	if m.cfg.Guardrail != nil {
 		args = append(args, "-e", m.guardPath)
+	}
+
+	for _, ext := range m.cfg.ExtraExtensions {
+		args = append(args, "-e", ext)
+	}
+	if len(m.cfg.ExcludeTools) > 0 {
+		args = append(args, "--exclude-tools", strings.Join(m.cfg.ExcludeTools, ","))
 	}
 
 	cmd := exec.Command(m.cfg.PiBin, args...) //nolint:gosec // args are server-constructed
