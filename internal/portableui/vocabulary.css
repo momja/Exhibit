@@ -79,6 +79,9 @@ color:var(--ex-accent);background:transparent;border-color:var(--ex-border)}
 box-sizing:border-box;background:transparent;display:flex;flex-direction:column;justify-content:center;
 gap:var(--ex-space-1);inline-size:100%;block-size:100%;min-block-size:0;
 padding:var(--ex-space-3) var(--ex-space-4);overflow:hidden}
+/* Only the gallery tile needs to fill its frame. In a reading page, keep
+   the summary as tall as its content so controls can follow it. */
+:where(.exhibit-ui-v1.ex-doc,.exhibit-ui-v1 .ex-doc) :where(.ex-widget){block-size:auto}
 :where(.exhibit-ui-v1) :where(.ex-widget-figure){
 font-family:var(--ex-font-display);font-size:2rem;line-height:1.1;
 font-variant-numeric:tabular-nums}

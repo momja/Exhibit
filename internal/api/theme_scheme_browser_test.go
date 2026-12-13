@@ -149,7 +149,12 @@ func TestPortableComponentRootBrowser(t *testing.T) {
 	body := `<!doctype html><meta charset=utf-8>
 <main class="exhibit-ui-v1 ex-doc">Document</main>
 <section class="exhibit-ui-v1 ex-widget">Widget</section>
-<div class="exhibit-ui-v1"><main class="ex-doc">Document</main><section class="ex-widget">Widget</section></div>`
+<div class="exhibit-ui-v1" style="height:120px"><section class="ex-widget" id="standalone">Widget</section></div>
+<div class="exhibit-ui-v1"><main class="ex-doc" style="height:360px">
+  <h1>Reading timer</h1>
+  <section class="ex-widget"><strong class="ex-widget-figure">5</strong> minutes read</section>
+  <button>Add 5 minutes</button>
+</main></div>`
 	path := filepath.Join(t.TempDir(), "components.html")
 	require.NoError(t, os.WriteFile(path, []byte(portableui.Materialize(t.Context(), nil, &store.Artifact{Look: store.LookFolio}, body)), 0600))
 	file := url.URL{Scheme: "file", Path: path}
@@ -158,6 +163,13 @@ func TestPortableComponentRootBrowser(t *testing.T) {
 		const style = getComputedStyle(el);
 		return style.maxWidth !== 'none' && style.paddingInlineStart === '12px';
 	})`)
+	// A gallery widget fills its tile. A summary in a document must leave
+	// room for the surrounding content even in a fixed-height container.
+	b.check(`document.querySelector('#standalone').offsetHeight === 120`)
+	b.check(`(() => {
+		const button = document.querySelector('.ex-doc button');
+		return button.getBoundingClientRect().bottom <= button.closest('main').getBoundingClientRect().bottom;
+	})()`)
 	b.check(`[...document.querySelectorAll('.ex-widget')].every(el => {
 		const style = getComputedStyle(el);
 		return style.display === 'flex' && style.backgroundColor === 'rgba(0, 0, 0, 0)';
