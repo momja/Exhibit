@@ -1299,6 +1299,20 @@ instead. Rolling back the image restores the previous runtime; this change adds
 no database migration. The existing 0.99.1 transcript fixture and current-session
 resume tests cover reading prior conversations with the new runtime.
 
+## Evaluating prompts, models and tools
+
+Use [exhibit-eval](https://github.com/momja/exhibit-eval) to run the same
+artifact requests against several variants. To exercise changes in this
+checkout, build the [local adapter](../cmd/exhibit-eval-adapter/README.md)
+and set `EXHIBIT_EVAL_ADAPTER` to that binary. Each variant gets a fresh
+database and blob store and runs through the existing agent and artifact
+APIs. The production server needs no evaluation routes.
+
+The [prompt evolution guide](https://github.com/momja/exhibit-eval/blob/main/docs/agent-evals.md#evolving-the-role-prompt)
+explains how to reserve cases for validation, resume a search and inspect
+the selected role. Review the exported text and per-case regressions before
+changing [the agent role](../internal/agent/prompts/role.tmpl).
+
 ## Extraction plan (epic `Exh-i0ll`)
 
 The agent is a PoC guest in this repository, not a permanent resident. The
