@@ -1,10 +1,10 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,20 +19,23 @@ import (
 	"github.com/momja/Exhibit/internal/blob"
 )
 
-// createArtifact POSTs a body-based artifact and returns its id.
+// createArtifact POSTs an artifact and returns its id.
 func createArtifact(t *testing.T, r *Router, payload map[string]any) string {
 	t.Helper()
-	b, _ := json.Marshal(payload)
-	req := httptest.NewRequest("POST", "/api/artifacts", bytes.NewReader(b))
+	resp := createArtifactResp(t, r, payload)
+	return resp["artifact"].(map[string]any)["id"].(string)
+}
+
+func getArtifactMetadata(t *testing.T, r *Router, id string) map[string]any {
+	t.Helper()
+	req := httptest.NewRequest("GET", "/api/artifacts/"+id, nil)
 	req.Header.Set("Authorization", authHeader())
-	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-
-	var resp map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
-	return resp["artifact"].(map[string]any)["id"].(string)
+	require.Equal(t, http.StatusOK, w.Code)
+	var art map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&art))
+	return art
 }
 
 // getArtifactBody GETs the stored source body of an artifact through the API.
@@ -85,43 +88,15 @@ func TestCreateArtifactFromURL(t *testing.T) {
 	id := createArtifact(t, r, map[string]any{"url": srv.URL, "network_allowlist": []string{}})
 
 	// Title is extracted from the fetched <title>.
-	req := httptest.NewRequest("GET", "/api/artifacts/"+id, nil)
-	req.Header.Set("Authorization", authHeader())
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-	var art map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&art))
+	art := getArtifactMetadata(t, r, id)
 	assert.Equal(t, "Fetched Tool", art["title"])
+	assert.Equal(t, srv.URL, art["source_url"])
 
 	// Fetched content is stored with only the <base href> fallback injected
 	// (exhibit-lwb.6), so surviving relative references resolve against the
 	// source site instead of the render origin.
 	withBase := `<html><head><base href="` + srv.URL + `"><title>Fetched Tool</title></head><body><h1>hi</h1></body></html>`
 	assert.Equal(t, withBase, getArtifactBody(t, r, id))
-}
-
-func TestCreateArtifactFromURLRecordsSourceURL(t *testing.T) {
-	r := newTestRouter(t)
-
-	const page = `<html><head><title>Fetched Tool</title></head><body><h1>hi</h1></body></html>`
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		io.WriteString(w, page)
-	}))
-	defer srv.Close()
-
-	id := createArtifact(t, r, map[string]any{"url": srv.URL, "network_allowlist": []string{}})
-
-	req := httptest.NewRequest("GET", "/api/artifacts/"+id, nil)
-	req.Header.Set("Authorization", authHeader())
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-	var art map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&art))
-	// The source URL is recorded and returned by the API.
-	assert.Equal(t, srv.URL, art["source_url"])
 }
 
 func TestCreateArtifactFromBodyHasEmptySourceURL(t *testing.T) {
@@ -133,13 +108,7 @@ func TestCreateArtifactFromBodyHasEmptySourceURL(t *testing.T) {
 		"network_allowlist": []string{},
 	})
 
-	req := httptest.NewRequest("GET", "/api/artifacts/"+id, nil)
-	req.Header.Set("Authorization", authHeader())
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-	var art map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&art))
+	art := getArtifactMetadata(t, r, id)
 	// Paste-based creation leaves the source URL empty.
 	assert.Equal(t, "", art["source_url"])
 }
@@ -154,13 +123,7 @@ func TestCreateArtifactFromURLTitleFallback(t *testing.T) {
 
 	id := createArtifact(t, r, map[string]any{"url": srv.URL, "network_allowlist": []string{}})
 
-	req := httptest.NewRequest("GET", "/api/artifacts/"+id, nil)
-	req.Header.Set("Authorization", authHeader())
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-	var art map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&art))
+	art := getArtifactMetadata(t, r, id)
 	// No <title> and no provided title → falls back to the URL itself.
 	assert.Equal(t, srv.URL, art["title"])
 }
@@ -175,25 +138,14 @@ func TestCreateArtifactExplicitTitleBeatsURL(t *testing.T) {
 
 	id := createArtifact(t, r, map[string]any{"url": srv.URL, "title": "Caller Title", "network_allowlist": []string{}})
 
-	req := httptest.NewRequest("GET", "/api/artifacts/"+id, nil)
-	req.Header.Set("Authorization", authHeader())
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-	var art map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&art))
+	art := getArtifactMetadata(t, r, id)
 	assert.Equal(t, "Caller Title", art["title"])
 }
 
 func TestCreateArtifactRequiresBodyOrURL(t *testing.T) {
 	r := newTestRouter(t)
 
-	b, _ := json.Marshal(map[string]any{"title": "Empty"})
-	req := httptest.NewRequest("POST", "/api/artifacts", bytes.NewReader(b))
-	req.Header.Set("Authorization", authHeader())
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	w := doJSON(t, r, "POST", "/api/artifacts", map[string]any{"title": "Empty"})
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Contains(t, w.Body.String(), "body or url is required")
 }
@@ -201,12 +153,7 @@ func TestCreateArtifactRequiresBodyOrURL(t *testing.T) {
 // createArtifactResp POSTs an artifact and returns the decoded create response.
 func createArtifactResp(t *testing.T, r *Router, payload map[string]any) map[string]any {
 	t.Helper()
-	b, _ := json.Marshal(payload)
-	req := httptest.NewRequest("POST", "/api/artifacts", bytes.NewReader(b))
-	req.Header.Set("Authorization", authHeader())
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	w := doJSON(t, r, "POST", "/api/artifacts", payload)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 
 	var resp map[string]any
@@ -265,6 +212,15 @@ func TestCreateArtifactFromURLDoesNotSeedAllowlist(t *testing.T) {
 	assert.Empty(t, art["network_allowlist"])
 }
 
+func patchArtifactResp(t *testing.T, r *Router, id string, patch map[string]any) map[string]any {
+	t.Helper()
+	w := doJSON(t, r, "PATCH", "/api/artifacts/"+id, patch)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var updated map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&updated))
+	return updated
+}
+
 func TestPatchArtifactBodyDoesNotAddScannedOrigins(t *testing.T) {
 	r := newTestRouter(t)
 
@@ -278,16 +234,7 @@ func TestPatchArtifactBodyDoesNotAddScannedOrigins(t *testing.T) {
 	// PATCH a new body that references an external CDN.
 	newBody := `<html><head><script src="https://cdn.jsdelivr.net/npm/chart.js"></script></head><body></body></html>`
 	patch := map[string]any{"body": newBody}
-	pb, _ := json.Marshal(patch)
-	req := httptest.NewRequest("PATCH", "/api/artifacts/"+id, bytes.NewReader(pb))
-	req.Header.Set("Authorization", authHeader())
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-
-	var updated map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&updated))
+	updated := patchArtifactResp(t, r, id, patch)
 	art := updated["artifact"].(map[string]any)
 	// Editing the body must NOT silently grant network access: the newly
 	// scanned origin stays out of the allowlist until the user approves it.
@@ -316,16 +263,7 @@ func TestPatchArtifactBodyKeepsExplicitAllowlist(t *testing.T) {
 	// the explicit list must win over the re-scan.
 	newBody := `<html><head><script src="https://cdn.jsdelivr.net/npm/chart.js"></script></head></html>`
 	patch := map[string]any{"body": newBody, "network_allowlist": []string{"https://example.com"}}
-	pb, _ := json.Marshal(patch)
-	req := httptest.NewRequest("PATCH", "/api/artifacts/"+id, bytes.NewReader(pb))
-	req.Header.Set("Authorization", authHeader())
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-
-	var updated map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&updated))
+	updated := patchArtifactResp(t, r, id, patch)
 	art := updated["artifact"].(map[string]any)
 	assert.Equal(t, []any{"https://example.com"}, art["network_allowlist"])
 }
@@ -342,16 +280,7 @@ func TestPatchArtifactEmptyBodyIgnored(t *testing.T) {
 
 	// An empty body must not wipe the stored blob.
 	patch := map[string]any{"title": "Renamed", "body": ""}
-	pb, _ := json.Marshal(patch)
-	req := httptest.NewRequest("PATCH", "/api/artifacts/"+id, bytes.NewReader(pb))
-	req.Header.Set("Authorization", authHeader())
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-
-	var updated map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&updated))
+	updated := patchArtifactResp(t, r, id, patch)
 	art := updated["artifact"].(map[string]any)
 	assert.Equal(t, "Renamed", art["title"])
 	assert.Equal(t, original, getArtifactBody(t, r, id))
@@ -369,16 +298,7 @@ func TestPatchArtifactUnchangedBodyReportsNoChange(t *testing.T) {
 
 	// PATCH the same body back — no diff, so the scan must not report a change.
 	patch := map[string]any{"body": original}
-	pb, _ := json.Marshal(patch)
-	req := httptest.NewRequest("PATCH", "/api/artifacts/"+id, bytes.NewReader(pb))
-	req.Header.Set("Authorization", authHeader())
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-
-	var updated map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&updated))
+	updated := patchArtifactResp(t, r, id, patch)
 	assert.False(t, updated["footprint_changed"].(bool), "identical body must not report a footprint change")
 	assert.Empty(t, updated["network_footprint"])
 }
@@ -398,16 +318,7 @@ func TestPatchArtifactSameFootprintReportsNoChange(t *testing.T) {
 	})
 
 	patch := map[string]any{"body": second}
-	pb, _ := json.Marshal(patch)
-	req := httptest.NewRequest("PATCH", "/api/artifacts/"+id, bytes.NewReader(pb))
-	req.Header.Set("Authorization", authHeader())
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-
-	var updated map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&updated))
+	updated := patchArtifactResp(t, r, id, patch)
 	assert.False(t, updated["footprint_changed"].(bool), "same origin set must not report a footprint change")
 	assert.Contains(t, updated["network_footprint"], "https://cdn.jsdelivr.net")
 	assert.Equal(t, second, getArtifactBody(t, r, id))
@@ -588,17 +499,6 @@ func TestPatchUnreadableOldBodyWritesNothing(t *testing.T) {
 	assert.Equal(t, `"wu9d"`, artifactField(t, r, id, "title"))
 }
 
-// htmlEsc mirrors the escaping html/template applies to the characters this
-// file's fixtures contain (it does not escape ', which html/template does —
-// keep fixtures apostrophe-free or the expectation diverges).
-func htmlEsc(s string) string {
-	s = strings.ReplaceAll(s, "&", "&amp;")
-	s = strings.ReplaceAll(s, "<", "&lt;")
-	s = strings.ReplaceAll(s, ">", "&gt;")
-	s = strings.ReplaceAll(s, `"`, "&#34;")
-	return s
-}
-
 func TestGalleryEditPage(t *testing.T) {
 	r := newTestRouter(t)
 
@@ -618,7 +518,7 @@ func TestGalleryEditPage(t *testing.T) {
 	page := w.Body.String()
 	// The edit page pre-fills the title and the (HTML-escaped) source body.
 	assert.Contains(t, page, `value="Editable"`)
-	assert.Contains(t, page, htmlEsc(body))
+	assert.Contains(t, page, html.EscapeString(body))
 }
 
 func TestGalleryEditPageNotFound(t *testing.T) {

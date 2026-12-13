@@ -13,6 +13,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// renderDetailPage renders a normal visit without a conversation deep link.
+func renderDetailPage(a *store.Artifact, urls renderURLs, creds pageCredentials, share *sharePanelView, policies ...detailNetworkPolicy) (string, error) {
+	var policy detailNetworkPolicy
+	if len(policies) > 0 {
+		policy = policies[0]
+	}
+	return renderDetailPageEntry(a, urls, creds, share, detailEntry{}, policy)
+}
+
 // galleryAsset fetches one of the static gallery assets (stylesheet or page
 // script) through the same embedded-assets route the pages reference. The
 // gallery's CSS and JS moved out of the rendered pages into these assets

@@ -59,29 +59,18 @@ func TestGalleryPagesLoadPhosphorIconsFromAppOrigin(t *testing.T) {
 
 	stylesheetTag := `<link rel="stylesheet" href="` + assetURL("phosphor/regular.css") + `">`
 
-	for _, path := range []string{"/", "/new", "/artifacts/" + id, "/artifacts/" + id + "/edit"} {
-		req := httptest.NewRequest("GET", path, nil)
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-		require.Equal(t, http.StatusOK, w.Code, path)
-		page := w.Body.String()
-		// The stylesheet is same-origin (a root-relative path), never a
-		// third-party CDN URL.
-		assert.Contains(t, page, stylesheetTag, path)
+	for _, path := range []string{"/", "/new", "/artifacts/" + id} {
+		assert.Contains(t, getPage(t, r, path), stylesheetTag, path)
 	}
 
-	// The documented markup pattern — <i class="ph ph-<name>" aria-hidden="true"></i> — renders
-	// somewhere in the gallery, using the icon set this ticket introduces.
-	req := httptest.NewRequest("GET", "/artifacts/"+id+"/edit", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	page := w.Body.String()
+	page := getPage(t, r, "/artifacts/"+id+"/edit")
+	assert.Contains(t, page, stylesheetTag)
 	assert.Contains(t, page, `<i class="ph ph-floppy-disk" aria-hidden="true"></i>`)
 	assert.Contains(t, page, `<i class="ph ph-x"></i>`)
 	assert.Contains(t, page, `<i class="ph ph-trash"></i>`)
 }
 
-func TestGalleryEditPageMountsEditor(t *testing.T) {
+func TestGalleryEditPageAssets(t *testing.T) {
 	r := newTestRouter(t)
 
 	id := createArtifact(t, r, map[string]any{
@@ -90,12 +79,7 @@ func TestGalleryEditPageMountsEditor(t *testing.T) {
 		"network_allowlist": []string{},
 	})
 
-	req := httptest.NewRequest("GET", "/artifacts/"+id+"/edit", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-
-	page := w.Body.String()
+	page := getPage(t, r, "/artifacts/"+id+"/edit")
 	// The edit page loads the CodeMirror island and the static page script
 	// that mounts it on the body textarea, which stays present as the form's
 	// source of truth.
@@ -104,6 +88,7 @@ func TestGalleryEditPageMountsEditor(t *testing.T) {
 	editJS, err := embeddedAssets.ReadFile("assets/gallery/edit.js")
 	require.NoError(t, err)
 	assert.Contains(t, string(editJS), "ArtifactEditor.mount")
+	assert.Contains(t, string(editJS), "Its versions, saved data, and share links will be deleted. This cannot be undone.")
 	assert.Contains(t, page, `<textarea id="body" aria-label="Artifact source" data-revision="`)
 }
 
@@ -113,12 +98,7 @@ func TestGalleryEditPageMountsEditor(t *testing.T) {
 func TestNewPageMountsEditor(t *testing.T) {
 	r := newTestRouter(t)
 
-	req := httptest.NewRequest("GET", "/new", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-
-	page := w.Body.String()
+	page := getPage(t, r, "/new")
 	assert.Contains(t, page, `<script src="`+assetURL("editor.js")+`"></script>`)
 	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/new.js")+`"></script>`)
 	newJS, err := embeddedAssets.ReadFile("assets/gallery/new.js")
@@ -135,12 +115,7 @@ func TestNewPageMountsEditor(t *testing.T) {
 func TestGalleryLibraryPageHasNoEditor(t *testing.T) {
 	r := newTestRouter(t)
 
-	req := httptest.NewRequest("GET", "/", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-
-	page := w.Body.String()
+	page := getPage(t, r, "/")
 	assert.NotContains(t, page, "editor.js")
 	assert.NotContains(t, page, `<textarea`)
 }

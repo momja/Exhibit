@@ -144,7 +144,7 @@ func TestGalleryEmptyPresentationBrowser(t *testing.T) {
 			require.NoError(t, err)
 			for _, state := range []struct{ path, heading, action string }{
 				{"/", "No starred artifacts yet", "/search"},
-				{"/shared", "Nothing shared yet", ""},
+				{"/shared", "Nothing shared yet", "/search"},
 				{"/search", "Welcome to Exhibit", "/new"},
 				{"/search?q=missing", "No artifacts match your search.", "/search"},
 				{"/search?tag=Empty", "No artifacts match your filters.", "/search"},

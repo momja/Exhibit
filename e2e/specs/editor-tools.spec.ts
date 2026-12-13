@@ -36,15 +36,17 @@ test('expanded editor tools keep descriptions with actions and consistent operab
           return {
             heading: style(panel.querySelector('h3')!),
             sharedHeading: style(document.querySelector('.tag-create h3')!),
-            labels: [...panel.querySelectorAll('label.row > .field-label')].map(style),
+            labels: [...panel.querySelectorAll('label.row > .field-label')].map(label => ({ name: label.textContent, style: style(label) })),
             sharedLabel: style(document.querySelector('label[for=title]')!),
             add: buttonPaint(panel.querySelector('#al-add-btn')!),
             sharedAdd: buttonPaint(document.querySelector('.tag-add-row button')!),
           };
         });
         expect(permissionRoles.heading, `${width}px ${colorScheme} permission heading`).toEqual(permissionRoles.sharedHeading);
-        expect(permissionRoles.labels).toHaveLength(6);
-        for (const label of permissionRoles.labels) expect(label).toEqual(permissionRoles.sharedLabel);
+        expect(permissionRoles.labels.map(label => label.name)).toEqual([
+          'Network access', 'Downloads', 'Clipboard', 'External links', 'Camera', 'Microphone', 'Location',
+        ]);
+        for (const label of permissionRoles.labels) expect(label.style).toEqual(permissionRoles.sharedLabel);
         expect(permissionRoles.add).toEqual(permissionRoles.sharedAdd);
         await expect(page.locator('#allowlist-rows')).toContainText('No sites allowed yet.');
         const toggleTargets = await page.locator('.state-toggle').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));

@@ -118,7 +118,6 @@ func (v VendorConfig) engineConfigured(engine string) bool {
 	}
 	return false
 }
-func (v VendorConfig) base() string { return v.engineBase("nango") }
 func (v VendorConfig) engineBase(engine string) string {
 	switch engine {
 	case "nango":

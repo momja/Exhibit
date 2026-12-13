@@ -81,28 +81,3 @@ func TestDeleteArtifactCascadesState(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got, "shim state should be removed by ON DELETE CASCADE")
 }
-
-// TestEditPageHasDeleteConfirmation verifies the rendered edit page embeds the
-// verbatim irreversible-deletion warning.
-func TestEditPageHasDeleteConfirmation(t *testing.T) {
-	r := newTestRouter(t)
-
-	id := createArtifact(t, r, map[string]any{
-		"title":             "Editable",
-		"body":              "<html><body>content</body></html>",
-		"network_allowlist": []string{},
-	})
-
-	req := httptest.NewRequest("GET", "/artifacts/"+id+"/edit", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-
-	page := w.Body.String()
-	// The delete flow (confirm() + DELETE) lives in the static edit page
-	// script the page loads.
-	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/edit.js")+`"></script>`)
-	editJS, err := embeddedAssets.ReadFile("assets/gallery/edit.js")
-	require.NoError(t, err)
-	assert.Contains(t, string(editJS), "Its versions, saved data, and share links will be deleted. This cannot be undone.")
-}

@@ -324,7 +324,7 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	// Modify needs an agent: without one there is no conversation to open, and
 	// the bar keeps the source editor's pencil (Exh-64uv). Ownership is decided
-	// again, with every other owner-only control, inside renderDetailPage.
+	// again, with every other owner-only control, inside renderDetailPageEntry.
 	modify := ro.cfg.Agent != nil
 	// A live link names a running session, and the shell may only observe one
 	// the server has already checked: same owner (Manager.Get is owner-scoped)
@@ -1133,10 +1133,6 @@ type galleryPageData struct {
 	pageCredentials
 }
 
-func renderGalleryPage(grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool) (string, error) {
-	return renderGalleryRegion("gallery", grid, spaces, creds, isAdmin)
-}
-
 // A history restore requests the same content region as a space link. Other
 // htmx callers selecting from a full page still receive the complete document.
 func galleryTemplate(r *http.Request) string {
@@ -1265,30 +1261,20 @@ func (data detailPageData) ModifyChrome() bool { return data.Modify || data.Modi
 type detailNetworkPolicy struct {
 	Token     string
 	Protected bool
-	// Modify is whether the instance this page was rendered by can run an agent
-	// (Exh-64uv): without one there is no conversation, so the owner keeps the
-	// source editor's pencil. It is not a network fact, and it lives in this
-	// option struct for one reason: this struct is the only per-render
-	// information renderDetailPage takes, and adding a field leaves every
-	// existing caller compiling where a new parameter would not. Ownership is
-	// deliberately NOT part of it — renderDetailPage narrows by
-	// creds.ReadOnly, the one flag every owner-only control here hangs off.
+	// Modify enables the agent for owners. Read-only viewers never get it.
 	Modify bool
 }
 
 // detailEntry is what a Modify or conversation deep link adds to a detail
 // render (Exh-xj41): a live session the server has already confirmed, and the
 // flag that asks for the read-only history shell on an instance with no agent.
-// A struct rather than more fields on detailNetworkPolicy, which stays about
-// network facts; renderDetailPage keeps its signature and passes the zero
-// entry, so every existing caller is unaffected.
 type detailEntry struct {
 	LiveSession   string
 	ReloadSession bool
 	HistoryOnly   bool
 }
 
-// renderDetailPage builds the viewer page for whoever this request is.
+// renderDetailPageEntry builds the viewer page for whoever this request is.
 //
 // creds.ReadOnly is the single switch between the owner's page and a
 // recipient's (av-awr4). Everything the template withholds — the edit link, the
@@ -1298,17 +1284,7 @@ type detailEntry struct {
 // stays: it reports what this tool may reach, which is a fact about the
 // artifact running in the recipient's browser and exactly what the CSP-block
 // explanation refers back to. What goes is the link to change it.
-func renderDetailPage(a *store.Artifact, urls renderURLs, creds pageCredentials, share *sharePanelView, policies ...detailNetworkPolicy) (string, error) {
-	return renderDetailPageEntry(a, urls, creds, share, detailEntry{}, policies...)
-}
-
-// renderDetailPageEntry is renderDetailPage for a request that arrived through
-// a Modify or conversation link.
-func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredentials, share *sharePanelView, entry detailEntry, policies ...detailNetworkPolicy) (string, error) {
-	policy := detailNetworkPolicy{}
-	if len(policies) > 0 {
-		policy = policies[0]
-	}
+func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredentials, share *sharePanelView, entry detailEntry, policy detailNetworkPolicy) (string, error) {
 	viewerPreference := strconv.FormatInt(urls.viewerID, 10)
 	if urls.anonymous {
 		viewerPreference = "anonymous"

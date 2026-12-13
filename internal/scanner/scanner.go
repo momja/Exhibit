@@ -16,32 +16,16 @@ import (
 	"github.com/momja/Exhibit/internal/origin"
 )
 
-// Scan parses an HTML document and returns a deduplicated list of origins
-// referenced by src, href, action attributes and inline fetch/import calls.
-// Relative references are dropped, even when the document has a <base>. Use
-// ScanDoc to resolve them.
-func Scan(body string) []string {
-	return scan(body, false)
-}
-
-// ScanDoc behaves like Scan but resolves relative references against the
-// document's own <base href> when that is an absolute http(s) URL. Without
-// one, relatives resolve against the render origin, so they are dropped. The
-// <base> element itself is never reported.
+// ScanDoc returns the unique origins referenced by HTML attributes and
+// inline fetch/import calls. Relative references resolve through the first
+// <base href> if usable, and otherwise stay local. The base itself is never a contact.
 func ScanDoc(body string) []string {
-	return scan(body, true)
-}
-
-// scan is the shared implementation behind Scan and ScanDoc. followDocBase
-// decides whether relatives resolve through the document's own base or are
-// dropped.
-func scan(body string, followDocBase bool) []string {
 	doc, err := html.Parse(strings.NewReader(body))
 	if err != nil {
 		doc = nil
 	}
 	var base *url.URL
-	if followDocBase && doc != nil {
+	if doc != nil {
 		base = docBase(doc)
 	}
 
