@@ -57,7 +57,6 @@ type mockProvider struct {
 	sessions []string
 	bodies   []string
 	leaks    atomic.Int32
-	blocker  chan struct{}
 }
 
 func newMockProvider(t *testing.T) *mockProvider {

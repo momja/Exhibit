@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestScan(t *testing.T) {
+func TestScanDocWithoutUsableBase(t *testing.T) {
 	tests := []struct {
 		name     string
 		html     string
@@ -44,18 +44,40 @@ func TestScan(t *testing.T) {
 			expected: []string{"https://esm.sh"},
 		},
 		{
-			name:     "base tag is not a contact and does not resolve relatives",
-			html:     `<html><head><base href="https://source.example.com/"></head><body><img src="a.png"></body></html>`,
+			name:     "relative script and fetch stay local",
+			html:     `<html><body><script src="js/app.js"></script>fetch("/api/x")</body></html>`,
 			expected: []string{},
 		},
+		{
+			name:     "relative import stays local",
+			html:     `<html><body><script type="module">import x from "./util.js"</script></body></html>`,
+			expected: []string{},
+		},
+		{
+			name:     "protocol-relative image uses https",
+			html:     `<html><body><img src="//proto.example.com/x.png"></body></html>`,
+			expected: []string{"https://proto.example.com"},
+		},
+		{
+			name:     "empty, malformed and non-HTTP references do not hide a valid contact",
+			html:     `<img src=" "><img src="https://%zz"><img src="ftp://files.example/x"><form action="https://api.example/save"></form>`,
+			expected: []string{"https://api.example"},
+		},
 	}
-
+	prefixes := []string{
+		``,
+		`<base href="">`,
+		`<base href="not-an-absolute-url">`,
+		`<base href="ftp://files.example.com/x">`,
+		`<base target="_blank">`,
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			origins := Scan(tt.html)
-			sort.Strings(origins)
-			sort.Strings(tt.expected)
-			assert.Equal(t, tt.expected, origins)
+			for _, prefix := range prefixes {
+				origins := ScanDoc(prefix + tt.html)
+				sort.Strings(origins)
+				assert.Equal(t, tt.expected, origins, "prefix %q", prefix)
+			}
 		})
 	}
 }
@@ -111,19 +133,19 @@ func TestScanDocResolvesThroughDocBase(t *testing.T) {
 			expected: []string{"https://cdn.other.com", "https://source.example.com"},
 		},
 		{
-			name:     "empty base drops relatives (equals Scan)",
+			name:     "empty base drops relatives",
 			html:     `<html><body><script src="js/app.js"></script><script src="https://cdn.other.com/lib.js"></script></body></html>`,
 			base:     "",
 			expected: []string{"https://cdn.other.com"},
 		},
 		{
-			name:     "relative base drops relatives (equals Scan)",
+			name:     "relative base drops relatives",
 			html:     `<html><body><script src="js/app.js"></script><script src="https://cdn.other.com/lib.js"></script></body></html>`,
 			base:     "not-an-absolute-url",
 			expected: []string{"https://cdn.other.com"},
 		},
 		{
-			name:     "non-http base scheme drops relatives (equals Scan)",
+			name:     "non-http base scheme drops relatives",
 			html:     `<html><body><script src="js/app.js"></script></body></html>`,
 			base:     "ftp://files.example.com/x",
 			expected: []string{},
@@ -164,34 +186,6 @@ func TestScanDocResolvesThroughDocBase(t *testing.T) {
 	}
 }
 
-// With no usable base, ScanDoc returns exactly what Scan does.
-func TestScanDocWithoutUsableBaseMatchesScan(t *testing.T) {
-	samples := []string{
-		`<html><body></body></html>`,
-		`<html><head><script src="https://cdn.example.com/lib.js"></script></head></html>`,
-		`<html><body><script src="js/app.js"></script>fetch("/api/x")</body></html>`,
-		`<html><body><script type="module">import x from "./util.js"</script></body></html>`,
-		`<html><body><img src="//proto.example.com/x.png"></body></html>`,
-	}
-	prefixes := []string{
-		``,
-		`<base href="">`,
-		`<base href="not-an-absolute-url">`,
-		`<base href="ftp://files.example.com/x">`,
-		`<base target="_blank">`,
-	}
-	for _, s := range samples {
-		want := Scan(s)
-		sort.Strings(want)
-
-		for _, prefix := range prefixes {
-			got := ScanDoc(prefix + s)
-			sort.Strings(got)
-			assert.Equal(t, want, got, "ScanDoc with prefix %q should equal Scan", prefix)
-		}
-	}
-}
-
 // The document's own <base> governs relatives but is never reported itself.
 func TestScanDoc(t *testing.T) {
 	tests := []struct {
@@ -199,6 +193,11 @@ func TestScanDoc(t *testing.T) {
 		html     string
 		expected []string
 	}{
+		{
+			name:     "path-relative image resolves through the document base",
+			html:     `<html><head><base href="https://source.example.com/"></head><body><img src="a.png"></body></html>`,
+			expected: []string{"https://source.example.com"},
+		},
 		{
 			name:     "base tag itself is never reported",
 			html:     `<html><head><base href="https://source.example.com/blog/post"></head><body><h1>hi</h1></body></html>`,
