@@ -25,16 +25,6 @@ import (
 // connection land in the list. Both destinations are checked at desktop and
 // phone widths because this is the screen where a person decides.
 func TestConnectionDestinationWarningBrowser(t *testing.T) {
-	in := newProfileInstance(t, "origin-warning", "origin@example.test")
-	in.ro.cfg.Relay.Enabled = true
-	in.ro.cfg.Connections = connectors.New(connectors.Config{CustomEnabled: true, Store: in.ro.cfg.Store.(*store.SQLiteStore), Box: in.ro.cfg.Secrets})
-	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.AddCookie(in.cookie)
-		in.ro.ServeHTTP(w, r)
-	}))
-	defer app.Close()
-	in.ro.cfg.AppOrigin = app.URL
-
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())
@@ -96,6 +86,18 @@ func TestConnectionDestinationWarningBrowser(t *testing.T) {
 
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			// A destination can only be saved once per owner. Each viewport
+			// exercises a first connection and must see its own saved account.
+			in := newProfileInstance(t, "origin-warning", "origin@example.test")
+			in.ro.cfg.Relay.Enabled = true
+			in.ro.cfg.Connections = connectors.New(connectors.Config{CustomEnabled: true, Store: in.ro.cfg.Store.(*store.SQLiteStore), Box: in.ro.cfg.Secrets})
+			app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				r.AddCookie(in.cookie)
+				in.ro.ServeHTTP(w, r)
+			}))
+			defer app.Close()
+			in.ro.cfg.AppOrigin = app.URL
+
 			_, err := chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: width, Height: 900, DeviceScaleFactor: 1})
 			require.NoError(t, err)
 			run(t, chromedp.Navigate(app.URL+"/connections?advanced=1"),
