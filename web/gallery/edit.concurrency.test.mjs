@@ -245,8 +245,8 @@ test('Save and leave joins a pending save and refuses to leave with later edits'
 
 test('changing presentation preserves the original source and widget bytes', async () => {
  const page = await load([sourceSaved]);
- const select = page.byId('look-select');
- select.querySelector = () => ({dataset: {chromeLight: '#f5e8d4', chromeDark: '#190f0a'}});
+ const choices = page.byId('artifact-themes');
+ choices.querySelector = () => ({dataset: {chromeLight: '#f5e8d4', chromeDark: '#190f0a'}});
  page.document.documentElement = {dataset: {galleryTheme: 'folio'}};
  const lightMeta = {};
  const darkMeta = {};
@@ -256,8 +256,7 @@ test('changing presentation preserves the original source and widget bytes', asy
   if (selector.includes('prefers-color-scheme: dark')) return darkMeta;
   return querySelector(selector);
  };
- select.value = 'kiln';
- await select.dispatchEvent({type: 'change', target: select});
+ await choices.dispatchEvent({type: 'change', target: {value: 'kiln'}});
  await page.context.save();
  assert.deepEqual(page.api.calls.map(call => call.method), ['PATCH']);
  const patch = JSON.parse(page.api.calls[0].body);

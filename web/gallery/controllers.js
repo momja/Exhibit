@@ -72,5 +72,8 @@ if (document.querySelector('[data-controller~="modify-shell"]')) {
   });
 }
 
+import ThemeStripController from './theme-strip-controller.js';
+application.register('theme-strip', ThemeStripController);
+
 import ThemeUpdateController from './theme-update-controller.js';
 application.register('theme-update', ThemeUpdateController);

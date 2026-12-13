@@ -827,7 +827,17 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		footprint = []string{}
 	}
 
+	// The library default may have changed on another device while this
+	// editor was open. Return it with the owner's saved override.
+	var libraryLook string
+	if _, changed := updates["look"]; changed {
+		libraryLook, err = ro.libraryTheme(r)
+		if err != nil {
+			slog.WarnContext(r.Context(), "refresh library theme after save", "error", err)
+		}
+	}
 	writeJSON(w, http.StatusOK, updateArtifactResponse{
+		LibraryLook:      libraryLook,
 		Artifact:         a,
 		NetworkFootprint: footprint,
 		NetworkWarnings:  scanner.Warnings(newBody, a.SourceURL),
@@ -842,6 +852,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 // mirroring the two-step ingest scan→approval gate (spec §6.2) without ever
 // seeding the allowlist from a scan.
 type updateArtifactResponse struct {
+	LibraryLook      string            `json:"library_look,omitempty"`
 	Artifact         *store.Artifact   `json:"artifact"`
 	NetworkFootprint []string          `json:"network_footprint"`
 	NetworkWarnings  []scanner.Warning `json:"network_warnings"`

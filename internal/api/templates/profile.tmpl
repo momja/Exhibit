@@ -83,7 +83,7 @@
   <h3 class="settings-h3" id="theme-settings-heading"><i class="ph ph-palette" aria-hidden="true"></i> Appearance</h3>
   <p class="theme-description">Applies to your gallery and compatible artifacts.</p>
   <form method="post" action="/api/library/look">
-    <div class="appearance-strip">
+    <div class="appearance-strip" data-controller="theme-strip" data-action="change->theme-strip#reveal htmx:after:swap->theme-strip#reveal">
       <fieldset id="library-look-body" aria-labelledby="theme-settings-heading" data-library-look-target="choices"
         data-action="htmx:before:swap->library-look#checkRefresh htmx:error->library-look#refreshFailed htmx:finally:request->library-look#restoreFocus"
         hx-disable="this" hx-get="/partials/library-look" hx-trigger="exhibit:library-look-changed from:body" hx-swap="innerHTML">{{template "libraryLookBody" .LibraryLook}}</fieldset>

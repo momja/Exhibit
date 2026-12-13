@@ -42,11 +42,13 @@ func TestThemeUpdateBrowser(t *testing.T) {
 	b := newModalBrowser(t, 390)
 	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit#presentation-panel"))
 	b.wait(`document.querySelector('#presentation-panel').open`)
-	b.eval(`document.querySelector("#presentation-panel").scrollIntoView({block:"center"})`)
+	b.check(`document.querySelector('#presentation-summary').getBoundingClientRect().top >= document.querySelector('.app-header').getBoundingClientRect().bottom`)
 	b.eval(`document.querySelector('#title').value='My draft'; document.querySelector('[data-action="theme-update#start"]').click()`)
 	b.wait(`document.querySelector('[data-theme-update-target=status]').textContent.includes('Save or discard')`)
-	b.eval(`document.querySelector('#title').value='Reading list'; document.querySelector('[data-action="theme-update#start"]').click()`)
-	b.wait(`document.querySelector('[data-theme-update-target=button]').disabled`)
+	b.eval(`document.querySelector('#title').value='Reading list'; document.querySelector('#title').dispatchEvent(new Event('input', {bubbles:true}))`)
+	b.wait(`!document.querySelector('[data-theme-update-target=status]').textContent`)
+	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
+	b.wait(`document.querySelector('[data-theme-update-target=button]:disabled[aria-busy=true]') && document.querySelector('#theme-agent-hint').textContent.includes('Agent running')`)
 	require.Eventually(t, func() bool {
 		ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`document.querySelector('#presentation-panel')?.open && document.querySelector('#body').value.includes('class="exhibit-ui-v1"') && !document.querySelector('[data-theme-update-target=button]')`))
 		return err == nil && ok

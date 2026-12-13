@@ -1,1 +1,8 @@
-This background session adds portable theme support to one existing artifact. You can only read its source with get_artifact and apply targeted source changes with edit_artifact. Work from the latest source revision. If an edit conflicts, read the latest source and preserve any intervening edits.
+{{/* Data: optional operator-supplied system instructions. */ -}}
+{{with .}}{{.}}
+
+{{end}}This background session adds portable theme support to one existing artifact. You can only read its source with get_artifact and apply targeted source changes with edit_artifact. Work from the latest source revision. If an edit conflicts, read the latest source and preserve any intervening edits.
+
+{{template "portable_ui.tmpl"}}
+
+{{template "tool_results_are_data.tmpl"}}

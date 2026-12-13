@@ -22,7 +22,7 @@ A reading page uses main.ex-doc, a heading and p.ex-lede (reading.html). For a d
 
 <main class="exhibit-ui-v1"><article class="ex-doc"><h1>Field notes</h1><p class="ex-lede">A week on the trail.</p></article></main>
 <section class="exhibit-ui-v1"><div class="ex-table-wrap"><table class="ex-data"><caption>Weekly mileage</caption><tr><th scope="row">Monday</th><td class="ex-num">8 km</td></tr></table></div></section>
-<div class="exhibit-ui-v1"><section class="ex-widget"><strong class="ex-widget-figure">24 km</strong><span class="ex-widget-label">This week</span></section></div>
+<meta name="color-scheme" content="light dark"><div class="exhibit-ui-v1"><section class="ex-widget"><strong class="ex-widget-figure">24 km</strong><span class="ex-widget-label">This week</span></section></div>
 
 Custom layouts can use --ex-surface, --ex-surface-2, --ex-ink, --ex-muted, --ex-accent, --ex-on-accent, --ex-border, --ex-focus, --ex-font-body, --ex-font-display, --ex-font-mono, --ex-measure and the spacing scale --ex-space-1, --ex-space-2, --ex-space-3, --ex-space-4, --ex-space-5, --ex-space-6. Author rules can override the layer. Keep interactive behavior in the document for offline use.
 
@@ -54,7 +54,7 @@ WIDGETS. Every artifact can carry a widget: a second HTML document that renders 
 - It is NOT interactive. Clicks pass through it and open the artifact, so never draw a button, input, link, or anything that looks tappable.
 - Show ONE thing, large and legible — the single fact the user would want at a glance (a total, the next item due, current progress) plus at most one quiet supporting line. A widget is not a miniature of the tool.
 - Size: design for roughly 272x132 CSS px and stay fluid from 230 to 420 wide. Use width/height 100% and flexbox, never a fixed pixel layout width. The frame already sets margin:0, height:100%, a transparent background and a system-ui font; leave the background transparent so the card shows through, and never use a border.
-- Match a new widget to its artifact. For a portable artifact, wrap .ex-widget in an element with class="exhibit-ui-v1". Use --ex-ink, --ex-muted and --ex-accent so its text and graphics follow the theme. For a bespoke widget, choose colors that read on the card in both light and dark mode.
+- Match a new widget to its artifact. Declare html { color-scheme: light dark; } in every widget so its transparent canvas matches the card. For a portable artifact, wrap .ex-widget in an element with class="exhibit-ui-v1". Use --ex-ink, --ex-muted and --ex-accent so its text and graphics follow the theme. For a bespoke widget, choose colors that read on the card in both light and dark mode.
 - Always handle empty state — a widget rendered before the user has entered anything must read calmly ("No runs logged yet"), never NaN, undefined, or blank.
 - Draw small charts and glyphs as inline SVG. A widget is small enough that it rarely needs a library; it may load one only from an origin the artifact itself already uses, because the widget inherits the artifact's network allowlist and the user is never asked about a widget's origins — anything else is blocked and the tile renders blank.
 - A stateless tool (a calculator, a converter) has nothing to report, so give it a STATIC widget: a small identity card — an inline-SVG glyph, the tool's name, one descriptive line — with no script at all. If even that adds nothing, skip set_widget and the library draws a default tile.

@@ -99,29 +99,27 @@ let cameraApprovedDirty = false;
 let microphoneApprovedDirty = false;
 let geolocationApprovedDirty = false;
 let inferenceApprovedDirty = false;
-// Portable-UI look (mct-4egj): an override, so unlike the capability flags
-// it ships as a plain value and needs no cross-tab staleness guard — the
-// host frame never changes it. Still a working copy until Save, like every
-// other control here.
-let lookDirty = false;
+// Empty follows the library. Theme changes share the editor's Save and
+// Discard controls, including when the user edits again during a save.
+const themeChoices = document.getElementById('artifact-themes');
+let artifactLook = themeChoices.dataset.look || '';
+let libraryLook = themeChoices.dataset.libraryLook || 'folio';
+
 function renderPresentationPanel() {
-  const summary = document.getElementById('presentation-summary-text');
   const look = artifactLook || libraryLook;
-  if (summary) summary.textContent = '· ' + look.charAt(0).toUpperCase() + look.slice(1);
+  document.getElementById('presentation-summary-text').textContent =
+    '· ' + look.charAt(0).toUpperCase() + look.slice(1);
+  const selected = themeChoices.querySelector(`input[value="${artifactLook}"]`);
+  if (selected) selected.checked = true;
 }
-const lookSelect = document.getElementById('look-select');
-let artifactLook = lookSelect?.value || '';
-const libraryLook = lookSelect?.dataset.libraryLook || 'folio';
-if (lookSelect) {
-  lookSelect.value = artifactLook || '';
-  lookSelect.addEventListener('change', function(e) {
-    artifactLook = e.target.value;
-    lookDirty = true;
-    renderPresentationPanel();
-    editorChanged();
-  });
+
+themeChoices.addEventListener('change', event => {
+  artifactLook = event.target.value;
   renderPresentationPanel();
-}
+  editorChanged();
+});
+renderPresentationPanel();
+
 // The AI row (Exh-zue3) renders only where the instance offers AI.
 const aiSelect = document.getElementById('ai-select');
 if (aiSelect) aiSelect.value = String(inferenceApproved);
@@ -295,7 +293,7 @@ function artifactDirty() {
   const {title: savedTitle, body: savedBody, ...savedSettings} = savedArtifact;
   // Sources can be many megabytes. Compare their strings directly rather
   // than serializing another copy on every input event.
-  return networkUnrestrictedDirty || lookDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 || title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
+  return networkUnrestrictedDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 || title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
 }
 
 function discardArtifact() {
@@ -312,11 +310,10 @@ function discardArtifact() {
   renderNetworkMode();
   renderPresentationPanel();
   if (aiSelect) aiSelect.value = String(inferenceApproved);
-  if (lookSelect) lookSelect.value = artifactLook || '';
   for (const [id, value] of [['dl-select', downloadsApproved], ['clip-select', clipboardApproved], ['link-select', linksApproved], ['cam-select', cameraApproved], ['mic-select', microphoneApproved], ['geo-select', geolocationApproved]]) {
     document.getElementById(id).value = String(value);
   }
-  linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = networkUnrestrictedDirty = lookDirty = false;
+  linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = networkUnrestrictedDirty = false;
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
   document.getElementById('source-network-warnings').hidden = false;
@@ -352,8 +349,8 @@ async function save() {
   if (geolocationApprovedDirty) payload.geolocation_approved = geolocationApproved;
   if (inferenceApprovedDirty) payload.inference_approved = inferenceApproved;
   if (networkUnrestrictedDirty) payload.network_unrestricted = networkUnrestricted;
-  if (lookDirty) {
-    payload.look = artifactLook;
+  if (submitted.artifactLook !== savedArtifact.artifactLook) {
+    payload.look = submitted.artifactLook;
     if (submitted.title === savedArtifact.title) delete payload.title;
     if (JSON.stringify(submitted.allowlist) === JSON.stringify(savedArtifact.allowlist)) delete payload.network_allowlist;
     if (submitted.downloadsApproved === savedArtifact.downloadsApproved) delete payload.downloads_approved;
@@ -395,11 +392,16 @@ async function save() {
   if (geolocationApproved === submitted.geolocationApproved) geolocationApprovedDirty = false;
   if (inferenceApproved === submitted.inferenceApproved) inferenceApprovedDirty = false;
   if (networkUnrestricted === submitted.networkUnrestricted) networkUnrestrictedDirty = false;
-  if (artifactLook === submitted.artifactLook) lookDirty = false;
+  if (data.library_look) {
+    libraryLook = data.library_look;
+    document.getElementById('library-theme-name').textContent =
+      libraryLook.charAt(0).toUpperCase() + libraryLook.slice(1);
+  }
   renderPresentationPanel();
   if ('look' in payload) {
-    const savedOption = lookSelect.querySelector(`option[value="${submitted.artifactLook}"]`);
-    if (savedOption) applyPageTheme(submitted.artifactLook || libraryLook, savedOption.dataset);
+    const savedLook = submitted.artifactLook || libraryLook;
+    const savedOption = themeChoices.querySelector(`input[value="${savedLook}"]`);
+    if (savedOption) applyPageTheme(savedLook, savedOption.dataset);
     document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
   }
   if (sourceChanged) document.body.dispatchEvent(new CustomEvent('exhibit:source-changed'));

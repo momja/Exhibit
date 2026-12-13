@@ -3,11 +3,14 @@ import { apiFetch, apiEventSource } from './api-module.js';
 import { hasEditorChanges } from './editor-session.js';
 
 export default class extends Controller {
-  static targets = ['button', 'status', 'result'];
+  static targets = ['button', 'hint', 'status', 'result'];
   static values = { url: String };
 
   buttonTargetConnected(button) {
-    if (this.running) button.disabled = true;
+    if (this.running) {
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+    }
   }
 
   disconnect() {
@@ -15,23 +18,36 @@ export default class extends Controller {
     clearTimeout(this.timer);
   }
 
+  editorChanged() {
+    if (this.waitingForSave && !hasEditorChanges()) {
+      this.waitingForSave = false;
+      this.statusTarget.textContent = '';
+    }
+  }
+
   async start() {
     if (this.running || this.buttonTarget.disabled) return;
     if (hasEditorChanges()) {
+      this.waitingForSave = true;
       this.statusTarget.textContent = 'Save or discard your edits before running the agent.';
       return;
     }
+    this.waitingForSave = false;
     this.running = true;
     this.buttonTarget.disabled = true;
-    this.statusTarget.textContent = 'The agent is updating this artifact…';
+    this.buttonTarget.setAttribute('aria-busy', 'true');
+    this.statusTarget.textContent = '';
+    this.idleHint = this.hintTarget.textContent;
+    this.hintTarget.textContent = 'Agent running…';
     try {
       const response = await apiFetch(this.urlValue + '/themes/update', { method: 'POST' });
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
       if (!response.ok) {
         if (response.status === 409) this.refreshControls();
         throw new Error(result.error || response.statusText);
       }
       if (!this.element.isConnected) return;
+      if (!result.session_id) throw new Error('The agent could not start. Try again.');
       const session = '/api/agent/sessions/' + encodeURIComponent(result.session_id);
       this.events = apiEventSource(session + '/events', result.sse_ticket);
       this.events.onmessage = ({ data }) => {
@@ -94,7 +110,10 @@ export default class extends Controller {
   stopWatching(message) {
     this.events?.close();
     clearTimeout(this.timer);
-    if (this.element.isConnected) this.statusTarget.textContent = message;
+    if (!this.element.isConnected) return;
+    if (this.hasButtonTarget) this.buttonTarget.removeAttribute('aria-busy');
+    if (this.hasHintTarget) this.hintTarget.textContent = this.idleHint;
+    this.statusTarget.textContent = message;
   }
 
   finish(message) {
