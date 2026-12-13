@@ -70,13 +70,14 @@ type judgeInput struct {
 
 // piJudge grades by running Pi once in JSON mode with no tools, so any
 // provider Pi supports can judge, with the same key handling as the agent.
-type piJudge struct {
-	piBin   string
-	cfg     Judging
-	apiKey  string
-	keyEnv  string
-	rubric  string
-	timeout time.Duration
+type piJudge struct{ piCall }
+
+type piCall struct {
+	piBin  string
+	cfg    Judging
+	apiKey string
+	keyEnv string
+	system string
 }
 
 func newPiJudge(piBin string, s *Suite, env func(string) string) (*piJudge, error) {
@@ -101,56 +102,15 @@ func newPiJudge(piBin string, s *Suite, env func(string) string) (*piJudge, erro
 			return nil, fmt.Errorf("judge rubric: %w", err)
 		}
 	}
-	return &piJudge{piBin: piBin, cfg: cfg, apiKey: key, keyEnv: keyEnv, rubric: string(rubric), timeout: 5 * time.Minute}, nil
+	return &piJudge{piCall{piBin: piBin, cfg: cfg, apiKey: key, keyEnv: keyEnv, system: string(rubric)}}, nil
 }
 
 func (j *piJudge) Judge(ctx context.Context, in judgeInput) *Judgement {
 	out := &Judgement{Model: j.cfg.Provider + "/" + j.cfg.Model}
-	home, err := os.MkdirTemp("", "exhibit-eval-judge-*")
-	if err != nil {
-		out.Error = err.Error()
-		return out
-	}
-	defer os.RemoveAll(home)
-
-	ctx, cancel := context.WithTimeout(ctx, j.timeout)
-	defer cancel()
-	args := []string{
-		"--mode", "json", "--no-session", "--no-tools", "--no-extensions", "--no-skills",
-		"--no-prompt-templates", "--no-themes", "--no-context-files", "--no-mcp",
-		"--provider", j.cfg.Provider, "--model", j.cfg.Model,
-		"--system-prompt", j.rubric,
-	}
-	if j.cfg.Thinking != "" {
-		args = append(args, "--thinking", j.cfg.Thinking)
-	}
-	// Files go by path rather than in argv, so a large artifact is not
-	// limited by the kernel's per-argument size.
-	args = append(args, "@"+in.SourceFile)
-	for _, shot := range in.Screenshots {
-		args = append(args, "@"+shot)
-	}
-	args = append(args, "--", judgeMessage(in))
-	cmd := exec.CommandContext(ctx, j.piBin, args...) //nolint:gosec // arguments are built here
-	cmd.Dir = home
-	// The judge gets only its own key, as the agent does: nothing else from
-	// this process's environment reaches the model provider.
-	cmd.Env = []string{
-		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "LANG=" + os.Getenv("LANG"), "TMPDIR=" + os.TempDir(),
-		j.keyEnv + "=" + j.apiKey,
-	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
-
-	text, cost, providerErr := lastAssistantText(stdout.Bytes())
+	text, cost, err := j.text(ctx, judgeMessage(in), append([]string{in.SourceFile}, in.Screenshots...))
 	out.CostUSD = cost
-	switch {
-	case providerErr != "":
-		out.Error = "judge provider error: " + providerErr
-		return out
-	case runErr != nil && text == "":
-		out.Error = fmt.Sprintf("judge failed: %v: %s", runErr, firstLine(stderr.String()))
+	if err != nil {
+		out.Error = "judge failed: " + err.Error()
 		return out
 	}
 	if err := parseJudgement(text, in.Case.Requirements, out); err != nil {
@@ -158,6 +118,54 @@ func (j *piJudge) Judge(ctx context.Context, in judgeInput) *Judgement {
 		out.Raw = text
 	}
 	return out
+}
+
+// text runs a single isolated, tool-free model call for grading or mutation.
+func (p piCall) text(ctx context.Context, message string, files []string) (string, float64, error) {
+	cfg := p.cfg
+	home, err := os.MkdirTemp("", "exhibit-eval-pi-*")
+	if err != nil {
+		return "", 0, err
+	}
+	defer os.RemoveAll(home)
+
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	args := []string{
+		"--mode", "json", "--no-session", "--no-tools", "--no-extensions", "--no-skills",
+		"--no-prompt-templates", "--no-themes", "--no-context-files", "--no-mcp",
+		"--provider", cfg.Provider, "--model", cfg.Model,
+		"--system-prompt", p.system,
+	}
+	if cfg.Thinking != "" {
+		args = append(args, "--thinking", cfg.Thinking)
+	}
+	// Files go by path rather than in argv, so a large artifact is not
+	// limited by the kernel's per-argument size.
+	for _, file := range files {
+		args = append(args, "@"+file)
+	}
+	args = append(args, "--", message)
+	cmd := exec.CommandContext(ctx, p.piBin, args...) //nolint:gosec // arguments are built here
+	cmd.Dir = home
+	// Pi gets only its own key, as the agent does: nothing else from
+	// this process's environment reaches the model provider.
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "LANG=" + os.Getenv("LANG"), "TMPDIR=" + os.TempDir(),
+		p.keyEnv + "=" + p.apiKey,
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	runErr := cmd.Run()
+
+	text, cost, providerErr := lastAssistantText(stdout.Bytes())
+	if providerErr != "" {
+		return "", cost, fmt.Errorf("provider error: %s", providerErr)
+	}
+	if runErr != nil && text == "" {
+		return "", cost, fmt.Errorf("%w: %s", runErr, firstLine(stderr.String()))
+	}
+	return text, cost, nil
 }
 
 func judgeMessage(in judgeInput) string {

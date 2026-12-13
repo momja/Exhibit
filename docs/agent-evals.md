@@ -19,6 +19,108 @@ Each run writes a directory (default `evals/results/<suite>-<time>/`, ignored
 by git) holding `report.html`, `summary.md`, `results.json`, `server.log` and
 one folder per conversation.
 
+## Evolving the role prompt
+
+`exhibit-eval evolve` searches for short additions to one variant's role.
+It only writes evaluation files. The production prompt stays unchanged.
+Build the assets once with `make assets` and use the pinned Pi as above.
+
+Try a free run first. The mock returns scripted artifacts, so the control
+should win on ties. This exercises the search loop and reports, but cannot
+demonstrate a quality gain.
+
+```sh
+go run ./cmd/exhibit-eval evolve -base mock -chromium off \
+  -holdout meal-plan-question -o evals/results/evolve-smoke evals/smoke/suite.yaml
+```
+
+For a real experiment, choose the holdout **before** looking at the scores.
+Reserve different kinds of requests and keep near-duplicates together.
+The following example trains on two cases and reserves one. It makes 22
+agent conversations, up to 22 judge calls and one model mutation call.
+
+```sh
+go run ./cmd/exhibit-eval evolve -env-file ~/.config/exhibit-dev/opencode.env \
+  -base baseline -cases water-tracker,trail-map,habit-tabs -holdout habit-tabs \
+  -generations 2 -population 5 -seed 1 -model-mutation \
+  -o evals/results/first-search evals/artifacts/suite.yaml
+```
+
+`-cases` selects the whole experiment, including the required `-holdout`
+subset. Omit `-cases` to use the whole suite. Both partitions need at least
+one case. The conversation count is
+`repetitions × (generations × population × training cases + 2 × held-out cases)`.
+Each conversation may have several turns. Start small and increase `-reps`
+for noisy models. `-parallel`, `-no-judge`, `-chromium`, `-keep-work` and key
+handling work as for `run`.
+
+### How the search works
+
+- Every generation runs the unchanged control and its challengers on the
+  same cases and repetitions, with the same model, thinking level and tools.
+  The resolved base role includes any file override and appended guidance.
+  Each challenger adds at most four paragraphs. Exhibit still adds its
+  normal session and data-handling instructions.
+- Generation one samples individual paragraphs from
+  [the starting pool](../internal/agenteval/prompts/genes.md). Later generations
+  keep the strongest challenger, combine guidance from the top two when
+  possible, and add, replace or remove paragraphs in their descendants.
+  A prompt appears at most once per generation. The population includes
+  the control and ranges from 4 to 11 with the built-in pool. To try your own
+  guidance, use `-pool path/to/guidance.md` with one distinct instruction per
+  paragraph, separated by blank lines. Include at least `population - 1`
+  paragraphs. The defaults are 5 prompts and 2
+  generations. The seed controls local breeding given the same rankings.
+- Optional `-model-mutation` gives one slot per subsequent generation to
+  a new addendum proposed by the base model through a tool-free Pi call.
+  It sees the role, the best challenger's guidance and aggregate training
+  scores and failure counts. Case text, artifacts, judge prose and held-out
+  results stay out of that call. A malformed or duplicate elite proposal
+  stops the round. Model calls are stochastic even with a fixed seed.
+- Fitness averages scores over all scheduled conversations. Each score is
+  the weighted mean of applicable check pass rate (weight 2), consistency
+  (1), judge overall (2) and fraction of requirements met (2). Omit judge
+  terms when disabled and requirements when absent. A failed conversation
+  scores zero even if it saved an artifact. A missing trial, missing enabled
+  grader or entirely failed control stops the round. Shorter additions win
+  ties.
+- The strongest challenger from the last generation faces the control on
+  the held-out cases. For a recommendation it must strictly beat the control
+  on fitness and match or improve mean check pass rate in **both** the last
+  training round and validation. Both prompts must complete every conversation
+  in those rounds. Otherwise the control remains selected.
+
+### Continuing a search
+
+Use `-train-only` to run a bounded batch without opening the holdout.
+Repeat with `-resume` and a higher **total** generation target. Omit
+`-train-only` when ready for the final comparison.
+
+```sh
+go run ./cmd/exhibit-eval evolve -base mock -chromium off -holdout meal-plan-question \
+  -o evals/results/batches -train-only -generations 1 evals/smoke/suite.yaml
+go run ./cmd/exhibit-eval evolve -base mock -chromium off -holdout meal-plan-question \
+  -o evals/results/batches -resume -generations 3 evals/smoke/suite.yaml
+```
+
+Use an empty directory for a new search and a single writer per directory.
+Keep the suite, split, prompt, seed, population, grading and mutation settings
+and binary paths fixed. Keep the same binary versions too, since paths alone
+cannot detect upgrades. A canceled or failed round leaves its files for
+diagnosis. Resume starts that round in a fresh directory and can incur the
+cost again. Once validation starts, the training population is frozen even
+if validation is interrupted. For another experiment use a fresh holdout.
+
+Open `evolution.md` for rankings, parents, costs reported for completed
+rounds, links to the exact role files and each harness report. The atomic
+`evolution.json` checkpoint records the lineage and scores. After validation,
+`challenger.md` and `selected.md` are complete role overrides suitable for
+`system_prompt_file`. Clear any inherited `system_prompt_append` when reusing
+them. Compare the additions to the control, inspect per-case regressions,
+review model-generated instructions for conflicts, and confirm promising
+results on fresh cases before proposing a production edit. A small gain on
+one split can be noise.
+
 ## How a run works
 
 For every variant the runner boots an isolated Exhibit **in process**: its own

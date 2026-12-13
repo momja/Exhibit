@@ -29,8 +29,10 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "evolve":
+		err = run(os.Args[2:], true)
 	case "run":
-		err = run(os.Args[2:])
+		err = run(os.Args[2:], false)
 	case "report":
 		err = report(os.Args[2:])
 	case "list":
@@ -52,17 +54,36 @@ func usage() {
 	fmt.Fprint(os.Stderr, `exhibit-eval — compare artifact-agent prompts, models and tools
 
   exhibit-eval run [flags] <suite.yaml>     run a suite and write a report
+  exhibit-eval evolve [flags] <suite.yaml>  breed and compare role prompts
   exhibit-eval report -o <dir> <results>... merge result directories into one report
   exhibit-eval list <suite.yaml>            show a suite's variants and cases
 
-Run "exhibit-eval run -h" for run flags. Guide: docs/agent-evals.md
+Use "run -h" or "evolve -h" for flags. Guide: docs/agent-evals.md
 `)
 }
 
-func run(args []string) error {
-	fs := flag.NewFlagSet("run", flag.ExitOnError)
+func run(args []string, evolve bool) error {
+	name := "run"
+	if evolve {
+		name = "evolve"
+	}
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
+	var search agenteval.Evolution
+	var holdout, variants string
+	if evolve {
+		fs.StringVar(&variants, "base", "baseline", "one suite variant to evolve")
+		fs.StringVar(&holdout, "holdout", "", "required comma-separated case IDs reserved for final comparison")
+		fs.IntVar(&search.Generations, "generations", 2, "total training generations, including completed generations")
+		fs.IntVar(&search.Population, "population", 5, "prompts per generation including control (4-11 with the default pool)")
+		fs.StringVar(&search.PoolFile, "pool", "", "Markdown file of guidance paragraphs separated by blank lines")
+		fs.Uint64Var(&search.Seed, "seed", 1, "random seed for local breeding")
+		fs.BoolVar(&search.ModelMutation, "model-mutation", false, "ask the base model for one new prompt per generation after the first")
+		fs.BoolVar(&search.Resume, "resume", false, "continue a checkpoint in -o")
+		fs.BoolVar(&search.TrainOnly, "train-only", false, "defer held-out comparison and allow more generations")
+	} else {
+		fs.StringVar(&variants, "variants", "", "comma-separated variants to run (default all)")
+	}
 	out := fs.String("o", "", "results directory (default evals/results/<suite>-<timestamp>)")
-	variants := fs.String("variants", "", "comma-separated variants to run (default all)")
 	cases := fs.String("cases", "", "comma-separated cases to run (default all)")
 	reps := fs.Int("reps", 0, "repetitions per variant and case (default from the suite)")
 	parallel := fs.Int("parallel", 2, "conversations to run at once")
@@ -73,13 +94,13 @@ func run(args []string) error {
 	keepWork := fs.Bool("keep-work", false, "keep each variant's database and blobs under <results>/.work")
 	_ = fs.Parse(args)
 	if fs.NArg() != 1 {
-		return fmt.Errorf("run takes one suite file")
+		return fmt.Errorf("%s takes one suite file", name)
 	}
 	suite, err := agenteval.LoadSuite(fs.Arg(0))
 	if err != nil {
 		return err
 	}
-	if err := suite.Filter(splitList(*variants), splitList(*cases)); err != nil {
+	if err := suite.Filter(splitList(variants), splitList(*cases)); err != nil {
 		return err
 	}
 	env := os.Getenv
@@ -95,16 +116,27 @@ func run(args []string) error {
 			return os.Getenv(k)
 		}
 	}
+	if *out == "" && search.Resume {
+		return fmt.Errorf("-resume requires -o")
+	}
 	if *out == "" {
 		*out = filepath.Join("evals", "results", suite.Name+"-"+time.Now().Format("20060102-150405"))
+		if evolve {
+			*out += "-evolve"
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	res, err := agenteval.RunSuite(ctx, suite, agenteval.Options{
+	opt := agenteval.Options{
 		OutDir: *out, PiBin: *piBin, Parallel: *parallel, Repetitions: *reps,
 		Chromium: *chromium, NoJudge: *noJudge, KeepWork: *keepWork, Env: env, Log: os.Stderr,
-	})
+	}
+	if evolve {
+		search.Holdout = splitList(holdout)
+		return agenteval.Evolve(ctx, suite, opt, search)
+	}
+	res, err := agenteval.RunSuite(ctx, suite, opt)
 	if err != nil {
 		return err
 	}
