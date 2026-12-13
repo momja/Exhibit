@@ -1,9 +1,14 @@
-# Ticketing Procedure for Agents
-## Adding new tickets
-- If you are asked to add a ticket, commit it directly to main. It _must_ be committed to main, to ensure it is not lost.
+# Tickets and pull requests
 
-## Working on a ticket
-1. Before creating a feature/bug/chore branch, update the ticket status to "In Progress" in the ticketing system on the main branch.
-2. Commit the ticket update to main branch. This is the _only_ commit that should be made to the main branch and it ensures other agents don't pick up the work.
-3. Create a new branch for the feature/bug/chore and continue development.
-4. A ticket should be 'closed' on the feature branch before a PR is created, otherwise merging the PR will not have a correct state on `main`
+Use `tk help` for commands. Start every commit subject, including ticket commits,
+with the actual ticket ID followed by a colon and space, as in
+`Exh-aft12: Add commit message convention`.
+
+1. Commit new tickets directly to local `main`. Before branching, run
+   `tk start <id>` on `main` and commit the status so others see the claim.
+2. Develop in a separate worktree on `feature/{id}/{description}` or
+   `bug/{id}/{description}`. Combine dependent branches on a separate merge branch.
+3. Run `tk close <id>` and commit the closed ticket on the work branch before
+   opening the PR. You may push non-release work branches.
+4. Open the PR for human review. If the user explicitly authorizes merging
+   this PR, follow the [autonomous merge checklist](docs/autonomous-merge.md).
