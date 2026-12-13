@@ -194,6 +194,16 @@ func decide(messages []chatMessage) turnPlan {
 	}
 
 	last := messages[len(messages)-1]
+	// Exercise the background theme action with the same targeted edit tool as a real model.
+	if strings.Contains(systemText, "This background session adds portable theme support") {
+		if last.Role != "tool" {
+			return turnPlan{kind: "tool", toolName: "get_artifact", toolArgs: map[string]any{}}
+		}
+		if toolNameFor(messages, last.ToolCallID) == "get_artifact" && strings.Contains(bodyFromSourceResult(currentSource), "<body>") {
+			return turnPlan{kind: "tool", toolName: "edit_artifact", toolArgs: map[string]any{"edits": []map[string]string{{"oldText": "<body>", "newText": `<body class="exhibit-ui-v1">`}}}}
+		}
+		return turnPlan{kind: "text", text: "Finished checking theme support."}
+	}
 	if last.Role == "tool" {
 		name := toolNameFor(messages, last.ToolCallID)
 		result, _ := textOf(last.Content)

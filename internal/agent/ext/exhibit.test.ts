@@ -297,6 +297,16 @@ const WIDGET_PUT_OK = {
 };
 
 describe("edit_artifact tool", () => {
+	it("limits a theme update to reading and editing the artifact source", () => {
+		process.env.EXHIBIT_THEME_UPDATE = "1";
+		try {
+			const pi = makePi();
+			exhibitMod.default(pi);
+			assert.deepEqual([...pi.tools.keys()].sort(), ["edit_artifact", "get_artifact"]);
+		} finally {
+			delete process.env.EXHIBIT_THEME_UPDATE;
+		}
+	});
 	it("limits background widget jobs to reading the app and saving the tile", async () => {
 		const interactive = makePi();
 		exhibitMod.default(interactive);

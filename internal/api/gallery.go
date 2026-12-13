@@ -411,13 +411,25 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		ro.notFound(w, r)
 		return
 	}
-	rc, err := ro.cfg.Blob.Get(r.Context(), a.SourceBlobID)
+	src, err := ro.readBlobString(r.Context(), a.SourceBlobID)
 	if err != nil {
 		serverError(w, r, "gallery edit blob", err)
 		return
 	}
-	defer rc.Close()
-	src, _ := io.ReadAll(rc)
+	canGenerate, generateHint := ro.artifactAgentAvailability(r)
+	w.Header().Add("Vary", "HX-Target")
+	target := r.Header.Get("HX-Target")
+	if target == "div#theme-update-controls" || target == "theme-update-controls" {
+		fragment, err := renderPage("themeUpdateControls", newThemeControls(src, canGenerate, generateHint))
+		if err != nil {
+			fragmentServerError(w, r, "render theme update controls", err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprint(w, fragment)
+		return
+	}
 
 	decisions, err := ro.cfg.Store.ListOriginDecisions(r.Context(), ownerID, id)
 	if err != nil {
@@ -437,18 +449,17 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	actionView, err := ro.settingsForActions(r, a, bytes.NewReader(src))
+	actionView, err := ro.settingsForActions(r, a, strings.NewReader(src))
 	if err != nil {
 		serverError(w, r, "load action settings", err)
 		return
 	}
-	canGenerate, generateHint := ro.widgetGenerateAvailability(r)
 	libraryLook, err := ro.cfg.Store.GetLibraryLook(r.Context(), store.OwnerID(ownerID))
 	if err != nil {
 		serverError(w, r, "gallery edit library look", err)
 		return
 	}
-	page, err := renderEditPage(a, decisions, library, string(src), ro.widgetSource(r, a), ro.pageCredentials(r), ro.renderURLs(r), canGenerate, generateHint, versions, editorReturn(r, a), editPageInstance{
+	page, err := renderEditPage(a, decisions, library, src, ro.widgetSource(r, a), ro.pageCredentials(r), ro.renderURLs(r), canGenerate, generateHint, versions, editorReturn(r, a), editPageInstance{
 		InferenceEnabled: ro.cfg.Inference.Enabled(),
 		HostedActions:    ro.cfg.Actions != nil,
 		ActionSettings:   actionView,
@@ -1442,13 +1453,9 @@ type editPageData struct {
 	// tile view the library renders for the live preview beside it. WidgetSrc
 	// is "" when the artifact has no widget, which is also when Widget renders
 	// the default tile — so the two always agree without a third flag.
-	WidgetSrc string
-	Widget    widgetView
-	// Whether the "Generate widget" button can run an agent, and the reason it
-	// can't. Disabled-with-a-reason rather than hidden: a missing affordance is
-	// harder to diagnose than one that says what it needs.
-	CanGenerateWidget bool
-	GenerateHint      string
+	WidgetSrc     string
+	Widget        widgetView
+	ThemeControls themeControls
 	// TagPanel feeds the Tags panel; Presets feeds the edit-tag modal.
 	TagPanel tagPanelView
 	Presets  []string
@@ -1512,6 +1519,16 @@ type editPageInstance struct {
 	LibraryLook string
 }
 
+type themeControls struct {
+	SupportsThemes bool
+	CanRunAgent    bool
+	GenerateHint   string
+}
+
+func newThemeControls(src string, available bool, hint string) themeControls {
+	return themeControls{SupportsThemes: portableui.SupportsThemes(src), CanRunAgent: available, GenerateHint: hint}
+}
+
 func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library []*store.Tag, src, widgetSrc string, creds pageCredentials, urls renderURLs, canGenerate bool, generateHint string, versions []store.Version, navigation editNavigation, instance ...editPageInstance) (string, error) {
 	var inst editPageInstance
 	if len(instance) > 0 {
@@ -1541,8 +1558,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		NetworkFootprint:    footprint,
 		WidgetSrc:           widgetSrc,
 		Widget:              newWidgetView(a, urls),
-		CanGenerateWidget:   canGenerate,
-		GenerateHint:        generateHint,
+		ThemeControls:       newThemeControls(src, canGenerate, generateHint),
 		TagPanel:            newTagPanelView(a, library),
 		Versions:            newVersionViews(versions),
 		Presets:             color.Presets,

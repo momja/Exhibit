@@ -111,6 +111,7 @@ var writeRoutes = []struct {
 	{"PUT", "/api/artifacts/{artifactID}/widget", true},
 	{"DELETE", "/api/artifacts/{artifactID}/widget", false},
 	{"POST", "/api/artifacts/{artifactID}/widget/generate", false},
+	{"POST", "/api/artifacts/{artifactID}/themes/update", false},
 	{"POST", "/api/artifacts/{artifactID}/collections/{collectionID}", false},
 	{"DELETE", "/api/artifacts/{artifactID}/collections/{collectionID}", false},
 	{"POST", "/api/artifacts/{artifactID}/tags/{tagID}", false},

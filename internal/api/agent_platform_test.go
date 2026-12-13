@@ -134,18 +134,17 @@ func TestPlatformModeEnablesWidgetGeneration(t *testing.T) {
 	req := httptest.NewRequest("GET", "/", nil)
 
 	// With no agent manager, either mode offers manual widget editing.
-	ok, why := r.widgetGenerateAvailability(req)
+	ok, why := r.artifactAgentAvailability(req)
 	require.False(t, ok)
 	assert.Contains(t, why, "The agent is unavailable.")
-	assert.Contains(t, why, "Widget HTML manually")
 
 	r.cfg.Agent = &agent.Manager{}
-	ok, why = r.widgetGenerateAvailability(req)
+	ok, why = r.artifactAgentAvailability(req)
 	require.False(t, ok, "BYOK with no stored key is unchanged")
 	assert.Contains(t, why, "agent API key")
 
 	enablePlatformMode(r)
-	ok, why = r.widgetGenerateAvailability(req)
+	ok, why = r.artifactAgentAvailability(req)
 	assert.True(t, ok)
 	assert.Empty(t, why)
 }

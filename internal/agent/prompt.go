@@ -42,6 +42,8 @@ func renderPrompt(name string, data any) string {
 // prompt (CreateOpts.WidgetOnly), not here.
 var GenerateWidgetPrompt = renderPrompt("generate_widget", nil)
 
+var UpdateThemesPrompt = renderPrompt("update_themes", nil)
+
 // This file assembles a session's context: what Exhibit says (the system
 // prompt), and how it tells the model to treat everything Exhibit did *not*
 // author. That material — an artifact's source, its title, its stored state, an
@@ -140,6 +142,9 @@ func buildSystemPrompt(override string, aiKinds []string, opts CreateOpts) strin
 		} else if opts.HostedActions {
 			role = renderPrompt("role", true)
 		}
+	}
+	if opts.ThemeUpdate {
+		return role + "\n\n" + renderPrompt("mode_theme_update", nil) + "\n\n" + renderPrompt("tool_results_are_data", nil)
 	}
 	guidance := ""
 	if !opts.WidgetOnly {

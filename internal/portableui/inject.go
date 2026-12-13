@@ -42,6 +42,12 @@ func MaterializeLook(body, look string) string {
 	return rewrite(body, func() string { return styleElement(look, Styles(look)) })
 }
 
+// SupportsThemes reports whether the renderer would apply a portable theme.
+func SupportsThemes(body string) bool {
+	_, _, marked := scanDocument(body)
+	return marked
+}
+
 func styleElement(look, css string) string {
 	return "<style data-exhibit-ui=\"v1\" data-look=\"" + look + "\">\n" + css + "\n</style>"
 }

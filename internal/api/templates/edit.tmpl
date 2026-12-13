@@ -189,7 +189,7 @@
        until then — and the save refreshes the widget preview beside the
        source through the shared exhibit:artifact-saved event. */}}
   <details class="details-panel" id="presentation-panel">
-    <summary id="presentation-summary">{{template "panelCaret"}} <span>Presentation <span class="security-summary-note" id="presentation-summary-text">· {{themeName .EffectiveLook}}</span></span></summary>
+    <summary id="presentation-summary">{{template "panelCaret"}} <span>Appearance <span class="security-summary-note" id="presentation-summary-text">· {{themeName .EffectiveLook}}</span></span></summary>
     <div class="panel-body">
       <label class="row">
         <span class="spacer field-label">Artifact look</span>
@@ -201,7 +201,11 @@
           <i class="ph ph-caret-down" aria-hidden="true"></i>
         </span>
       </label>
-      <p class="form-help" id="look-select-hint">This look applies when people open or download this artifact.</p>
+      <div data-controller="theme-update" data-theme-update-url-value="/api/artifacts/{{.ID}}">
+        <div id="theme-update-controls" hx-get="/artifacts/{{.ID}}/edit" hx-trigger="exhibit:source-changed from:body" hx-swap="innerHTML" hx-sync="this:replace"
+             data-action="htmx:before:swap->theme-update#checkRefresh htmx:error->theme-update#refreshFailed">{{template "themeUpdateControls" .ThemeControls}}</div>
+        <p class="form-help" data-theme-update-target="status" role="status"></p>
+      </div>
     </div>
   </details>
 
@@ -340,7 +344,7 @@
              here for a caller to put into the model's context. Disabled with
              its reason in the title when the agent can't run. */}}
         <div class="btn-row">
-          <button type="button" class="btn btn-sm" id="widget-generate"{{if not .CanGenerateWidget}} disabled title="{{.GenerateHint}}"{{end}}><i class="ph ph-sparkle"></i> <span id="widget-generate-label">{{if .WidgetSrc}}Regenerate{{else}}Generate widget{{end}}</span></button>
+          <button type="button" class="btn btn-sm" id="widget-generate"{{if not .ThemeControls.CanRunAgent}} disabled title="{{.ThemeControls.GenerateHint}} You can still enter Widget HTML manually."{{end}}><i class="ph ph-sparkle"></i> <span id="widget-generate-label">{{if .WidgetSrc}}Regenerate{{else}}Generate widget{{end}}</span></button>
           <button type="button" class="btn btn-sm btn-sec" id="widget-remove"><i class="ph ph-trash"></i> Remove</button>
           <span id="widget-status" class="text-sm muted"></span>
         </div>
@@ -446,3 +450,12 @@ let networkUnrestricted = {{if .NetworkUnrestricted}}true{{else}}false{{end}};
 <div class="ai-notices">{{template "inferenceBanner"}}</div>
 </body>
 </html>{{end}}
+
+{{define "themeUpdateControls"}}<div data-theme-update-target="result" data-supported="{{.SupportsThemes}}">
+  {{if .SupportsThemes}}<p class="form-help" id="look-select-hint">This look applies when people open or download this artifact.</p>
+  {{else}}<p class="form-help" id="look-select-hint">This artifact does not support themes. You can automatically update it.</p>
+  <div class="theme-update-action">
+    <button type="button" class="btn btn-sm btn-sec" data-action="theme-update#start" data-theme-update-target="button" aria-describedby="theme-agent-hint"{{if not .CanRunAgent}} disabled{{end}}><i class="ph ph-sparkle" aria-hidden="true"></i> Update Artifact</button>
+    <span class="form-help" id="theme-agent-hint">{{if .CanRunAgent}}Runs an agent{{else}}{{.GenerateHint}}{{end}}</span>
+  </div>{{end}}
+</div>{{end}}

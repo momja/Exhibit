@@ -742,6 +742,7 @@ func (ro *Router) setupRoutes() {
 				// SSE stream for the result rather than holding this request
 				// open for a whole agent turn.
 				r.Post("/widget/generate", ro.generateWidget)
+				r.Post("/themes/update", ro.updateArtifactThemes)
 				// Artifact-centric collection membership routes
 				r.Post("/collections/{collectionID}", ro.addArtifactToCollection)
 				r.Delete("/collections/{collectionID}", ro.removeArtifactFromCollection)

@@ -245,6 +245,10 @@ input.state-input{max-width:340px}
 
 .version-current{padding:4px 9px;border-radius:var(--radius-pill);background:var(--color-accent-tint);color:var(--color-accent);font-size:.8125rem;font-weight:600;line-height:1.5}
 
+.theme-update-action{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px}
+.theme-update-action .form-help{margin:0}
+[data-theme-update-target=status]:empty{margin:0}
+
 #actions-panel{scroll-margin-top:76px}
 #actions-panel:empty{display:none}
 #actions-panel .panel-body{display:grid;gap:var(--space-3);overflow-wrap:anywhere}

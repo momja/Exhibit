@@ -383,6 +383,7 @@ async function save() {
   const savedBlocks = savedArtifact.blocked.filter(origin => !savedAllowlist.includes(origin));
   if (JSON.stringify(allowlist) === JSON.stringify(submitted.allowlist)) allowlist = [...savedAllowlist];
   if (data.footprint_changed) sourceFootprint = data.network_footprint || [];
+  const sourceChanged = 'body' in payload && submitted.body !== savedArtifact.body;
   const savedTitle = data.artifact?.title ?? payload.title ?? submitted.title;
   savedArtifact = {...submitted, title: savedTitle, allowlist: [...savedAllowlist], forgotten: [], ...originGroups(savedAllowlist, savedBlocks)};
   if (document.getElementById('title').value === submitted.title) document.getElementById('title').value = savedTitle;
@@ -401,6 +402,7 @@ async function save() {
     if (savedOption) applyPageTheme(submitted.artifactLook || libraryLook, savedOption.dataset);
     document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
   }
+  if (sourceChanged) document.body.dispatchEvent(new CustomEvent('exhibit:source-changed'));
   document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));
   if (data.footprint_changed) pendingSourceFootprint = data.network_footprint || [];
   pendingSourceWarnings = data.network_warnings || [];

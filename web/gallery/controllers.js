@@ -71,3 +71,6 @@ if (document.querySelector('[data-controller~="modify-shell"]')) {
     application.register('modify-shell', ModifyShellController);
   });
 }
+
+import ThemeUpdateController from './theme-update-controller.js';
+application.register('theme-update', ThemeUpdateController);

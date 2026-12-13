@@ -268,6 +268,8 @@ type CreateOpts struct {
 	// write_artifact, which is exactly the wrong thing here: the artifact's
 	// own source must not change.
 	WidgetOnly bool
+	// ThemeUpdate runs a background source edit without interactive tools.
+	ThemeUpdate bool
 	// PlatformPaid marks a session running on the instance's own credential
 	// (av-siqf) rather than a BYO key: it is who the provider bills, and so
 	// the one question av-99f4's enforcement keys off (a BYO-key session
@@ -470,7 +472,10 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	} else if opts.HostedActions {
 		cmd.Env = append(cmd.Env, "EXHIBIT_HOSTED_ACTIONS=1")
 	}
-	if opts.ConnectionsEnabled && opts.NetworkRelayEnabled && !opts.WidgetOnly {
+	if opts.ThemeUpdate {
+		cmd.Env = append(cmd.Env, "EXHIBIT_THEME_UPDATE=1")
+	}
+	if opts.ConnectionsEnabled && opts.NetworkRelayEnabled && !opts.WidgetOnly && !opts.ThemeUpdate {
 		cmd.Env = append(cmd.Env, "EXHIBIT_CONNECTIONS_ENABLED=1")
 	}
 	if m.cfg.MaxRequestBodyBytes > 0 {

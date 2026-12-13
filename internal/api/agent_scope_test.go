@@ -152,6 +152,7 @@ func TestAgentCredentialReachesNothingButItsArtifact(t *testing.T) {
 		{"GET", "/api/artifacts/" + id + "/transcripts"},      // other sessions' conversations
 		{"POST", "/api/artifacts/" + id + "/tags/1"},          // library organisation
 		{"POST", "/api/artifacts/" + id + "/widget/generate"}, // an agent spawning an agent
+		{"POST", "/api/artifacts/" + id + "/themes/update"},   // an agent spawning an agent
 		// The sub-resources this session's own tools use are its business on
 		// its OWN artifact only — never on a neighbour's.
 		{"GET", "/api/artifacts/" + other + "/state"},
@@ -315,6 +316,7 @@ func TestAgentScopeAllowsRejectsPathTricks(t *testing.T) {
 		{"DELETE", "/api/artifacts/abc/assets/xyz"},
 		{"GET", "/api/artifacts/abc/transcripts"},
 		{"POST", "/api/artifacts/abc/widget/generate"},
+		{"POST", "/api/artifacts/abc/themes/update"},
 		{"POST", "/api/artifacts/abc/tags/1"},
 		{"GET", "/api/artifacts/abc%2F..%2Fxyz"},
 		{"GET", "/api/artifacts/%61%62%64"}, // "abd", escaped
