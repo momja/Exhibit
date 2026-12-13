@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1{{if .Spaces}},viewport-fit=cover{{end}}">
-<title>{{if .Grid.Title}}{{.Grid.Title}} · {{end}}Exhibit</title>
+<title>{{if .Grid.Title}}{{msg "templates.gallery.spaceTitle" "space" .Grid.Title}}{{else}}Exhibit{{end}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
 {{template "pwaHead" .GalleryTheme}}
 {{template "fontsHead"}}
@@ -76,7 +76,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 </div>
 </div>{{end}}
 
-{{define "gallerySpaceUpdate"}}<title>{{if .Grid.Title}}{{.Grid.Title}} · {{end}}Exhibit</title>
+{{define "gallerySpaceUpdate"}}<title>{{if .Grid.Title}}{{msg "templates.gallery.spaceTitle" "space" .Grid.Title}}{{else}}Exhibit{{end}}</title>
 {{template "gallerySpaceContent" .}}
 <div hx-swap-oob="outerHTML:#gallery-search-region" id="gallery-search-region">{{template "gallerySearchControls" .Grid}}</div>
 {{end}}

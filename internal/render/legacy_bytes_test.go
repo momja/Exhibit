@@ -42,6 +42,10 @@ import (
 // original-value check added for simultaneous widget and web edits (Exh-y6or).
 //
 // Only the live artifact gained a preview version acknowledgement (Exh-tj3z).
+//
+// All five moved when the message catalogs replaced the embedded JavaScript
+// string literals with their JSON-encoded forms (mct-r71q), and the
+// geolocation callback error became one whole message. Nothing else changed.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {

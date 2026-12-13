@@ -131,6 +131,8 @@ func TestCatalogEntriesDescribeThemselves(t *testing.T) {
 	for key, e := range english {
 		if strings.TrimSpace(e.description) == "" {
 			t.Errorf("%q has no description for its translator", key)
+		} else if e.description != strings.TrimSpace(e.description) {
+			t.Errorf("%q: its description starts or ends with a space", key)
 		}
 	}
 }

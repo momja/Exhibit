@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -46,7 +47,7 @@ func (ro *Router) stateEvents(w http.ResponseWriter, r *http.Request) {
 	viewer := stateViewer(r)
 	principal, isOwner, err := ro.stateStore.StatePrincipalAsViewer(r.Context(), viewer, artifactID)
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "artifact not found")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		return
 	}
 	if err != nil {

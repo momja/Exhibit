@@ -60,6 +60,14 @@
     "message": "Reading selected elements",
     "description": "Status line while the agent reads the page elements the person selected in the preview."
   },
+  "server.agent.tool.computing": {
+    "message": "Computing",
+    "description": "Status line in a saved conversation while the agent runs a calculation in its code sandbox."
+  },
+  "server.agent.tool.checkingTime": {
+    "message": "Checking the time",
+    "description": "Status line in a saved conversation while the agent reads the current date and time."
+  },
   "server.agent.tool.readingState": {
     "message": "Reading saved data",
     "description": "Status line while the agent reads the tool's saved data."
@@ -695,9 +703,9 @@
     "message": "Connected data is available in the isolated Exhibit preview.",
     "description": "Error when a tool using connected data is opened outside Exhibit's preview."
   },
-  "server.api.gallery.copyPublicLink": {
-    "message": "Copy public link",
-    "description": "Button in the share panel that copies the tool's public link."
+  "server.api.gallery.copyLink": {
+    "message": "Copy link",
+    "description": "Button in the share panel that copies the artifact link."
   },
   "server.api.gallery.copyWidgetEmbed": {
     "message": "Copy widget embed code",
@@ -715,9 +723,9 @@
     "message": "internal server error",
     "description": "Plain-text error page (HTTP 500)."
   },
-  "server.api.gallery.publicLink": {
-    "message": "Public link",
-    "description": "Label of the field showing the tool's public link in the share panel."
+  "server.api.gallery.artifactLink": {
+    "message": "Artifact link",
+    "description": "Label of the field in the share panel that shows the link to hand out: the artifact page, or its public view when that is on."
   },
   "server.api.gallery.shareGrantsOwnData": {
     "one": "{count} person can open this artifact. Each keeps their own data.",
@@ -1264,6 +1272,10 @@
   "server.api.searchgallery.welcomeHint": {
     "message": "Build with an agent, paste HTML, or start from a URL.",
     "description": "Hint in an empty library listing the three ways to add a tool."
+  },
+  "server.api.sharelink.openSharedArtifact": {
+    "message": "Open shared artifact",
+    "description": "Page name in the header of the page shown when someone whose sign-in lapsed opens a public link."
   },
   "server.api.sharedgallery.empty": {
     "message": "Nothing shared yet",

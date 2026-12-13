@@ -306,17 +306,17 @@
 {{define "sharePanel"}}<dialog id="share-panel" class="modal-dialog modal-sheet share-modal" aria-labelledby="share-title"
   data-controller="modal copy-field">
     <div class="modal-header">
-      <h2 id="share-title">Share artifact</h2>
+      <h2 id="share-title">{{msg "templates.partials.shareArtifact"}}</h2>
       <div class="share-header-actions">
-        <button type="button" id="share-artifact-url-share" class="btn" aria-label="Share artifact link"
+        <button type="button" id="share-artifact-url-share" class="btn" aria-label="{{msg "templates.partials.shareArtifactLink"}}"
                 data-action="copy-field#share" data-copy-field-target="shareButton" data-share-title="{{.Share.ArtifactTitle}}" hidden>
-          <i class="ph ph-share-network" aria-hidden="true"></i> Share
+          <i class="ph ph-share-network" aria-hidden="true"></i> {{msg "templates.partials.shareButton"}}
         </button>
         {{template "modalClose"}}
       </div>
     </div>
     <div class="modal-body">
-      <fieldset id="share-body" class="modal-fields" aria-label="Sharing controls"
+      <fieldset id="share-body" class="modal-fields" aria-label="{{msg "templates.partials.sharingControls"}}"
         hx-get="/partials/share-panel?artifact={{.ID}}"
         hx-trigger="exhibit:shares-changed from:body"
         hx-swap="innerHTML">{{template "sharePanelBody" .Share}}</fieldset>
@@ -345,11 +345,11 @@
   <div class="copy-field share-artifact-link">
     {{template "copyFieldContent" .LinkField}}
   </div>
-  <p class="form-help" id="share-artifact-access">{{if .Shares.Link}}Anyone with this link can open the public view.{{if .LoginEnabled}} People you add open the artifact itself when they’re signed in.{{end}}{{else if .LoginEnabled}}People you add can open this link after signing in. Nobody else can.{{else}}Anyone who can reach this Exhibit can open this link.{{end}}</p>
+  <p class="form-help" id="share-artifact-access">{{if .Shares.Link}}{{if .LoginEnabled}}{{msg "templates.partials.accessPublicAndPeople"}}{{else}}{{msg "templates.partials.accessPublic"}}{{end}}{{else if .LoginEnabled}}{{msg "templates.partials.accessPeople"}}{{else}}{{msg "templates.partials.accessInstance"}}{{end}}</p>
   </div>
-  <p class="share-data-note" role="note"><i class="ph ph-info" aria-hidden="true"></i><span>Sharing can expose saved results from connected accounts, but never grants account access.</span></p>
+  <p class="share-data-note" role="note"><i class="ph ph-info" aria-hidden="true"></i><span>{{msg "templates.partials.shareSavedNote"}}</span></p>
   <section class="share-col">
-    <h3>People</h3>
+    <h3>{{msg "templates.partials.people"}}</h3>
     {{/* One field taking several names and one submit: "gave friends access,
          dropped the link in the group chat" is one gesture, not three. The
          field confirms existence deliberately — answering "added" for a name
@@ -378,7 +378,7 @@
   </section>
 
   <section class="share-col">
-    <h3>Public view</h3>
+    <h3>{{msg "templates.partials.publicView"}}</h3>
     {{/* A toggle, not a create button, because an artifact has exactly one
          anonymous link (a partial unique index, av-lrae): on mints the row and
          enables public viewing, off deletes the row. Nothing accumulates a
@@ -389,32 +389,32 @@
          to know about it. */}}
     <label class="modal-check">
       <input type="checkbox" id="share-link-toggle" aria-describedby="share-link-permissions"{{if .Shares.Link}} checked data-share-id="{{.Shares.Link.ID}}"{{end}}>
-      <span class="spacer">Anyone with the link can open a public view<small id="share-link-permissions">Turning this on gives you a new link to share; turning it off stops that link working. Public visitors can view your saved data without signing in and cannot change it.</small></span>
+      <span class="spacer">{{msg "templates.partials.anyoneLink"}}<small id="share-link-permissions">{{msg "templates.partials.linkPermissions"}}</small></span>
     </label>
-    <label for="share-attribution">Exhibit attribution</label>
+    <label for="share-attribution">{{msg "templates.partials.attribution"}}</label>
     <select id="share-attribution" class="field" aria-describedby="share-attribution-help">
-      <option value="inherit"{{if or (eq .Attribution "inherit") (eq .Attribution "")}} selected{{end}}>Instance default ({{if .AttributionDefault}}shown{{else}}hidden{{end}})</option>
-      <option value="show"{{if eq .Attribution "show"}} selected{{end}}>Show</option>
-      <option value="hide"{{if eq .Attribution "hide"}} selected{{end}}>Hide</option>
+      <option value="inherit"{{if or (eq .Attribution "inherit") (eq .Attribution "")}} selected{{end}}>{{if .AttributionDefault}}{{msg "templates.partials.instanceDefaultShown"}}{{else}}{{msg "templates.partials.instanceDefaultHidden"}}{{end}}</option>
+      <option value="show"{{if eq .Attribution "show"}} selected{{end}}>{{msg "templates.partials.show"}}</option>
+      <option value="hide"{{if eq .Attribution "hide"}} selected{{end}}>{{msg "templates.partials.hide"}}</option>
     </select>
-    <p class="form-help" id="share-attribution-help">Only affects the public view. Embedded shares show plain attribution text instead of a link. Your choice overrides the instance default.</p>
+    <p class="form-help" id="share-attribution-help">{{msg "templates.partials.attributionHelp"}}</p>
     {{if .Shares.Link}}
     {{/* Rotation earns its own control: a leaked link wants replacing, and
          toggling off then on gets there while leaving the user unsure it
          worked. One step, and it says outright what it costs. The share ID
          is the whole credential, so this really does cut the old URL off. */}}
     <div class="btn-row share-replace-row">
-      <button type="button" class="btn btn-sm btn-sec" id="share-link-replace"><i class="ph ph-arrows-clockwise" aria-hidden="true"></i> Replace link</button>
-      <span class="form-help">The current link and embeds stop working, for everyone. People you add keep access through the artifact link.</span>
+      <button type="button" class="btn btn-sm btn-sec" id="share-link-replace"><i class="ph ph-arrows-clockwise" aria-hidden="true"></i> {{msg "templates.partials.replaceLink"}}</button>
+      <span class="form-help">{{msg "templates.partials.linkStops"}}</span>
     </div>
     {{/* The shared tile (av-ei5h): an iframe snippet for the link's widget,
          or its default tile when it has none (av-cp7j). The URL inside is
          live exactly while this link is — replacing the link replaces it. */}}
     {{if .WidgetEmbed}}
     <details class="state-how-it-works" id="share-widget-details">
-      <summary><i class="ph ph-caret-right state-how-closed" aria-hidden="true"></i><i class="ph ph-caret-down state-how-open" aria-hidden="true"></i> Embed widget</summary>
+      <summary><i class="ph ph-caret-right state-how-closed" aria-hidden="true"></i><i class="ph ph-caret-down state-how-open" aria-hidden="true"></i> {{msg "templates.partials.embedWidget"}}</summary>
     {{template "copyField" .WidgetEmbedField}}
-    <p class="form-help">A read-only card widget showing this artifact’s saved data.</p>
+    <p class="form-help">{{msg "templates.partials.embedHelp"}}</p>
     </details>
     {{end}}
     {{end}}

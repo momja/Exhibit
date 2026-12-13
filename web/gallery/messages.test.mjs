@@ -233,6 +233,8 @@ test('catalog keys are dotted lowerCamel', () => {
 test('every entry describes itself for its translator', () => {
   const undescribed = Object.keys(english).filter(key => !String(english[key].description ?? '').trim());
   assert.deepEqual(undescribed, []);
+  const padded = Object.keys(english).filter(key => english[key].description !== english[key].description.trim());
+  assert.deepEqual(padded, []);
 });
 
 // A duplicated key is silently overwritten by the second definition, which

@@ -1066,7 +1066,7 @@ func (view sharePanelView) LinkField() copyFieldView {
 	if view.Shares.Link != nil {
 		value = view.Shares.Link.URL
 	}
-	return copyFieldView{ID: "share-artifact-url", Label: "Artifact link", Value: value, CopyLabel: "Copy link"}
+	return copyFieldView{ID: "share-artifact-url", Label: messages.Text(messages.EnglishUS, "server.api.gallery.artifactLink"), Value: value, CopyLabel: messages.Text(messages.EnglishUS, "server.api.gallery.copyLink")}
 }
 
 func (view sharePanelView) WidgetEmbedField() copyFieldView {

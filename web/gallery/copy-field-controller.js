@@ -81,7 +81,7 @@ export default class extends Controller {
       });
     } catch (error) {
       if (this.connection === connection && error.name !== 'AbortError') {
-        this.announce('Could not share. Use Copy link.', true);
+        this.announce(msg('copyField.shareFailed'), true);
       }
     } finally {
       if (this.connection === connection) this.sharing = false;

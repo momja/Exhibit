@@ -25,11 +25,11 @@
   },
   "payload.lastUser": {
     "message": "The last message must be from the user.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. "
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
   },
   "payload.emptyText": {
     "message": "A message's content must be non-empty text.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. "
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
   },
   "payload.contentShape": {
     "message": "A message's content must be text, or a list of { type: 'text', text } and { type: 'image', mimeType, data } parts.",
@@ -45,7 +45,7 @@
   },
   "payload.imageRole": {
     "message": "Only user messages may carry images.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. "
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
   },
   "payload.imagePart": {
     "message": "An image part is { type: 'image', mimeType, data } with base64 data.",
@@ -81,11 +81,11 @@
   },
   "payload.imageBase64": {
     "message": "An image's data must be non-empty base64.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. "
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
   },
   "payload.imageAnimated": {
     "message": "Animated images are not supported. Send a still image.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. "
+    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
   },
   "payload.imageMislabel": {
     "message": "An image's data is not the {mimeType} its mimeType says.",
@@ -125,7 +125,7 @@
   },
   "edit.couldnTUpdateAllowedSites": {
     "message": "Couldn’t update allowed sites.",
-    "description": "On a tool's edit page, status text beside the buttons. "
+    "description": "On a tool's edit page, status text beside the buttons."
   },
   "edit.deleteConfirm": {
     "message": "Delete “{title}”? Its versions, saved data, and share links will be deleted. This cannot be undone.",
@@ -141,7 +141,7 @@
   },
   "edit.deleting": {
     "message": "Deleting…",
-    "description": "On a tool's edit page, status text beside the buttons. "
+    "description": "On a tool's edit page, status text beside the buttons."
   },
   "edit.generateWidget": {
     "message": "Generate widget",
@@ -149,7 +149,7 @@
   },
   "edit.generatingWidget": {
     "message": "Generating widget…",
-    "description": "On a tool's edit page, status text beside the buttons. "
+    "description": "On a tool's edit page, status text beside the buttons."
   },
   "edit.lostTheConnectionToTheAgent": {
     "message": "✗ Lost the connection to the agent.",
@@ -179,7 +179,7 @@
   },
   "edit.removing": {
     "message": "Removing…",
-    "description": "On a tool's edit page, status text beside the buttons. "
+    "description": "On a tool's edit page, status text beside the buttons."
   },
   "edit.resetBlockFailed": {
     "message": "Saved, but couldn’t reset the block on {origin}.",
@@ -191,7 +191,7 @@
   },
   "edit.saved": {
     "message": "Saved",
-    "description": "On a tool's edit page, status text beside the buttons. "
+    "description": "On a tool's edit page, status text beside the buttons."
   },
   "edit.savedReviewNetworkAccessBeforeLeaving": {
     "message": "Saved. Review network access before leaving.",
@@ -199,7 +199,7 @@
   },
   "edit.saving": {
     "message": "Saving…",
-    "description": "On a tool's edit page, status text beside the buttons. "
+    "description": "On a tool's edit page, status text beside the buttons."
   },
   "edit.sourceChangedElsewhereYourEditsAre": {
     "message": "✗ Source changed elsewhere. Your edits are still here. Copy them before reloading, then compare and retry.",
@@ -227,7 +227,7 @@
   },
   "edit.widgetGenerated": {
     "message": "Widget generated",
-    "description": "On a tool's edit page, status text beside the buttons. "
+    "description": "On a tool's edit page, status text beside the buttons."
   },
   "edit.widgetGeneratedBlocked": {
     "message": "Widget generated. Network access to {origins} is blocked. Allow these sites under Permissions.",
@@ -493,7 +493,7 @@
   },
   "modify.conversation.creatingArtifact": {
     "message": "Creating artifact",
-    "description": "Status line in the agent conversation while the agent uses a tool. "
+    "description": "Status line in the agent conversation while the agent uses a tool."
   },
   "modify.conversation.deletingKey": {
     "message": "Deleting “{key}”",
@@ -501,7 +501,7 @@
   },
   "modify.conversation.editingArtifact": {
     "message": "Editing artifact",
-    "description": "Status line in the agent conversation while the agent uses a tool. "
+    "description": "Status line in the agent conversation while the agent uses a tool."
   },
   "modify.conversation.editingCardWidget": {
     "message": "Editing card widget",
@@ -509,7 +509,7 @@
   },
   "modify.conversation.erasingSavedData": {
     "message": "Erasing saved data",
-    "description": "Status line in the agent conversation while the agent uses a tool. "
+    "description": "Status line in the agent conversation while the agent uses a tool."
   },
   "modify.conversation.providerRetry": {
     "message": "The AI provider didn’t respond. Retrying ({attempt}/{maxAttempts})…",
@@ -517,19 +517,27 @@
   },
   "modify.conversation.readingArtifactSource": {
     "message": "Reading artifact source",
-    "description": "Status line in the agent conversation while the agent uses a tool. "
+    "description": "Status line in the agent conversation while the agent uses a tool."
   },
   "modify.conversation.readingCardWidget": {
     "message": "Reading card widget",
-    "description": "Status line in the agent conversation while the agent uses a tool. "
+    "description": "Status line in the agent conversation while the agent uses a tool."
   },
   "modify.conversation.readingSavedData": {
     "message": "Reading saved data",
-    "description": "Status line in the agent conversation while the agent uses a tool. "
+    "description": "Status line in the agent conversation while the agent uses a tool."
   },
   "modify.conversation.readingSelection": {
     "message": "Reading selection",
     "description": "Status line in the agent conversation while the agent uses a tool. The selection is the page elements the person picked."
+  },
+  "modify.conversation.computing": {
+    "message": "Computing",
+    "description": "Status line in the agent conversation while the agent runs a calculation in its code sandbox."
+  },
+  "modify.conversation.checkingTime": {
+    "message": "Checking the time",
+    "description": "Status line in the agent conversation while the agent reads the current date and time."
   },
   "modify.conversation.savedAChangeToTheArtifact": {
     "message": "Saved a change to the artifact.",
@@ -541,11 +549,11 @@
   },
   "modify.conversation.savingCardWidget": {
     "message": "Saving card widget",
-    "description": "Status line in the agent conversation while the agent uses a tool. "
+    "description": "Status line in the agent conversation while the agent uses a tool."
   },
   "modify.conversation.savingData": {
     "message": "Saving data",
-    "description": "Status line in the agent conversation while the agent uses a tool. "
+    "description": "Status line in the agent conversation while the agent uses a tool."
   },
   "modify.conversation.savingKey": {
     "message": "Saving “{key}”",
@@ -561,7 +569,7 @@
   },
   "modify.conversation.writingArtifact": {
     "message": "Writing artifact",
-    "description": "Status line in the agent conversation while the agent uses a tool. "
+    "description": "Status line in the agent conversation while the agent uses a tool."
   },
   "modify.history.couldNotLoadThatConversation": {
     "message": "Could not load that conversation.",
@@ -685,7 +693,7 @@
   },
   "modify.session.anotherRequestReachedThisConversationThis": {
     "message": "Another request reached this conversation. This change will not be sent automatically.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.answerOrSkipExhibitSQuestion": {
     "message": "Answer or skip Exhibit’s question before continuing another conversation.",
@@ -693,23 +701,23 @@
   },
   "modify.session.changeAlreadyQueued": {
     "message": "A change is already waiting to be sent.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.checkLatestFailed": {
     "message": "Couldn’t check the artifact’s latest version. Try again.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.couldNotCheckTheArtifactS": {
     "message": "Could not check the artifact’s current version. Try again.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.couldNotContinueThatConversation": {
     "message": "Could not continue that conversation.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.couldNotOpenThatConversation": {
     "message": "Could not open that conversation.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.couldNotReachTheAgentTo": {
     "message": "Could not reach the agent to stop it. It may still be working.",
@@ -717,15 +725,15 @@
   },
   "modify.session.couldNotSendYourAnswerTry": {
     "message": "Could not send your answer. Try again.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.couldNotStartAnAgentSession": {
     "message": "Could not start an agent session.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.couldNotTellWhetherThatConversation": {
     "message": "Could not tell whether that conversation started. Check before trying again.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.exhibitIsWaitingForYourAnswer": {
     "message": "Exhibit is waiting for your answer. Reply to the question first, then send this change.",
@@ -737,7 +745,7 @@
   },
   "modify.session.finishOrStopTheChangeIn": {
     "message": "Finish or stop the change in flight before continuing another conversation.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.heldAfterDisconnect": {
     "message": "Held: the connection to the agent dropped.",
@@ -745,7 +753,7 @@
   },
   "modify.session.lostTheConnectionToTheAgent": {
     "message": "Lost the connection to the agent. Reconnecting…",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.lostTheConnectionToThisConversation": {
     "message": "Lost the connection to this conversation.",
@@ -761,15 +769,15 @@
   },
   "modify.session.oneChangeIsAlreadyWaitingRemove": {
     "message": "One change is already waiting. Remove it before queueing another.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.reconnectedToYourConversation": {
     "message": "Reconnected to your conversation.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.removeOrRestoreTheWaitingChange": {
     "message": "Remove or restore the waiting change before continuing another conversation.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.respondToExhibitSRequestIn": {
     "message": "Respond to Exhibit’s request in the conversation first.",
@@ -797,35 +805,35 @@
   },
   "modify.session.switchInProgress": {
     "message": "A conversation switch is already in progress.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.thatConversationCouldNotBeFound": {
     "message": "That conversation could not be found.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.thatConversationIsStillRunningIn": {
     "message": "That conversation is still running in another tab. Stop it there, or continue its current version.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.theAgentCouldNotAcceptThis": {
     "message": "The agent could not accept this change.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.theArtifactChangedSinceYouChose": {
     "message": "The artifact changed since you chose that version. Choose again.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.theArtifactChangedSinceYouMarked": {
     "message": "The artifact changed since you marked it. Load the update and mark again, or send the note without marks.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.theConversationChangedTryAgain": {
     "message": "The conversation changed. Try again.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.theConversationSwitchWasCancelled": {
     "message": "The conversation switch was cancelled.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.thePreviousChangeCouldNotBe": {
     "message": "The previous change could not be confirmed.",
@@ -841,23 +849,23 @@
   },
   "modify.session.theQuestionIsStillLoadingTry": {
     "message": "The question is still loading. Try again in a moment.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.theRequestMayNotHaveReached": {
     "message": "The request may not have reached the agent. Check the conversation before sending it again.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.theRestoreMayNotHaveFinished": {
     "message": "The restore may not have finished. Check the artifact’s version before trying again.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.theVersionWasRestoredButThe": {
     "message": "The version was restored, but the conversation is no longer available to continue.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.thisAgentSessionEndedYourNext": {
     "message": "This agent session ended. Your next message starts a new one.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.thisConversationEndedWhatWasKept": {
     "message": "This conversation ended. What was kept of it is still here.",
@@ -865,19 +873,19 @@
   },
   "modify.session.thisConversationIsBeingRunSomewhere": {
     "message": "This conversation is being run somewhere else. Watch it, or continue it once it settles.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.thisIsANewConversationThe": {
     "message": "This is a new conversation. The earlier messages are in your previous conversation.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.thisPageIsAlreadyInA": {
     "message": "This page is already in a conversation. Finish it before attaching to another.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.thisPageIsClosing": {
     "message": "This page is closing.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.typeWhatShouldChange": {
     "message": "Type what should change.",
@@ -897,7 +905,7 @@
   },
   "modify.session.youStoppedThisChange": {
     "message": "You stopped this change.",
-    "description": "Modify mode, a notice or refusal in the conversation. "
+    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.shell.answerNeeded": {
     "message": "Answer needed",
@@ -926,7 +934,7 @@
   },
   "modify.shell.stillSendingTheLastChangeTry": {
     "message": "Still sending the last change. Try again in a moment.",
-    "description": "Modify mode (the agent conversation on a tool's page). "
+    "description": "Modify mode (the agent conversation on a tool's page)."
   },
   "modify.shell.typeYourAnswer": {
     "message": "Type your answer…",
@@ -938,11 +946,11 @@
   },
   "modify.voice.microphoneBlockedTypeInstead": {
     "message": "Microphone blocked — type instead.",
-    "description": "Modify mode, voice input notice. "
+    "description": "Modify mode, voice input notice."
   },
   "modify.voice.noMicrophoneWasFoundTypeInstead": {
     "message": "No microphone was found — type instead.",
-    "description": "Modify mode, voice input notice. "
+    "description": "Modify mode, voice input notice."
   },
   "modify.voice.scratchedOnlyWhatYouTypedIs": {
     "message": "Scratched. Only what you typed is left.",
@@ -950,19 +958,19 @@
   },
   "modify.voice.speechRecognitionIsNotAllowedHere": {
     "message": "Speech recognition is not allowed here — type instead.",
-    "description": "Modify mode, voice input notice. "
+    "description": "Modify mode, voice input notice."
   },
   "modify.voice.speechRecognitionNeedsAConnectionType": {
     "message": "Speech recognition needs a connection — type instead.",
-    "description": "Modify mode, voice input notice. "
+    "description": "Modify mode, voice input notice."
   },
   "modify.voice.thisBrowserCannotTranscribeSpeechType": {
     "message": "This browser cannot transcribe speech — type instead.",
-    "description": "Modify mode, voice input notice. "
+    "description": "Modify mode, voice input notice."
   },
   "modify.voice.voiceDidNotStartTypeInstead": {
     "message": "Voice did not start — type instead.",
-    "description": "Modify mode, voice input notice. "
+    "description": "Modify mode, voice input notice."
   },
   "modify.voice.voiceNeedsHttpsOpenTheHttps": {
     "message": "Voice needs HTTPS — open the https:// address, or type instead.",
@@ -970,7 +978,7 @@
   },
   "modify.voice.voiceStoppedTypeInstead": {
     "message": "Voice stopped — type instead.",
-    "description": "Modify mode, voice input notice. "
+    "description": "Modify mode, voice input notice."
   },
   "modify.working": {
     "message": "Working…",
@@ -1099,6 +1107,10 @@
   "copyField.failed": {
     "message": "Could not copy. Select and copy.",
     "description": "Screen reader announcement when copying failed."
+  },
+  "copyField.shareFailed": {
+    "message": "Could not share. Use Copy link.",
+    "description": "Shown when the device's share sheet could not open. 'Copy link' is the name of the copy button beside the link."
   },
   "editorSession.unsavedAttention": {
     "message": "Some changes need your attention. Review the messages in the editor before leaving.",
@@ -1400,6 +1412,10 @@
     "message": "Could not revoke access. This person still appears in the list; try again.",
     "description": "In the share panel. Error."
   },
+  "share.revokedLinkStillOpen": {
+    "message": "Access removed. They can still open the public link until you replace it or turn it off.",
+    "description": "In the share panel. Status after removing a person's access while the public view is on, so they can still open the public link."
+  },
   "share.replaceFailed": {
     "message": "Could not replace the link. Try again.",
     "description": "In the share panel. Error."
@@ -1414,7 +1430,7 @@
   },
   "tags.refreshed": {
     "message": "Tags refreshed.",
-    "description": "In the tag dialog, status text. "
+    "description": "In the tag dialog, status text."
   },
   "tags.nameRequired": {
     "message": "Name is required.",
@@ -1422,7 +1438,7 @@
   },
   "tags.removing": {
     "message": "Removing tag…",
-    "description": "In the tag dialog, status text. "
+    "description": "In the tag dialog, status text."
   },
   "tags.removeFailed": {
     "message": "Could not remove the tag. Try again.",
@@ -1430,7 +1446,7 @@
   },
   "tags.removed": {
     "message": "Tag removed from this artifact.",
-    "description": "In the tag dialog, status text. "
+    "description": "In the tag dialog, status text."
   },
   "tags.chooseExisting": {
     "message": "Choose an existing tag to add.",
@@ -1438,7 +1454,7 @@
   },
   "tags.adding": {
     "message": "Adding tag…",
-    "description": "In the tag dialog, status text. "
+    "description": "In the tag dialog, status text."
   },
   "tags.addFailed": {
     "message": "Could not add the tag. Try again.",
@@ -1446,11 +1462,11 @@
   },
   "tags.added": {
     "message": "Tag added.",
-    "description": "In the tag dialog, status text. "
+    "description": "In the tag dialog, status text."
   },
   "tags.creating": {
     "message": "Creating tag…",
-    "description": "In the tag dialog, status text. "
+    "description": "In the tag dialog, status text."
   },
   "tags.creatingLabel": {
     "message": "Creating…",
@@ -1474,11 +1490,11 @@
   },
   "tags.createdChoose": {
     "message": "Tag created. Choose it above to add it.",
-    "description": "In the tag dialog, status text. "
+    "description": "In the tag dialog, status text."
   },
   "tags.createdAdded": {
     "message": "Tag created and added.",
-    "description": "In the tag dialog, status text. "
+    "description": "In the tag dialog, status text."
   },
   "tags.createAndAdd": {
     "message": "Create and add tag",
@@ -1502,11 +1518,11 @@
   },
   "tags.deleting": {
     "message": "Deleting tag…",
-    "description": "In the tag dialog, status text. "
+    "description": "In the tag dialog, status text."
   },
   "tags.saving": {
     "message": "Saving tag…",
-    "description": "In the tag dialog, status text. "
+    "description": "In the tag dialog, status text."
   },
   "tags.deleteFailed": {
     "message": "Could not delete the tag. Try again.",
@@ -1630,19 +1646,19 @@
   },
   "detail.capability.cameraDetail": {
     "message": "The preview can’t use your camera. Open this artifact in a new tab, where your browser can ask for permission.",
-    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. "
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide."
   },
   "detail.capability.microphoneDetail": {
     "message": "The preview can’t use your microphone. Open this artifact in a new tab, where your browser can ask for permission.",
-    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. "
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide."
   },
   "detail.capability.cameraMicrophoneDetail": {
     "message": "The preview can’t use your camera or microphone. Open this artifact in a new tab, where your browser can ask for permission.",
-    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. "
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide."
   },
   "detail.capability.geolocationDetail": {
     "message": "The preview does not share your location. Open this artifact in a new tab, where your browser can ask for permission.",
-    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. "
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide."
   },
   "detail.capability.redirectedHeadline": {
     "message": "A request was redirected to a site that is not allowed.",
@@ -1658,7 +1674,7 @@
   },
   "detail.capability.moduleWorkerDetail": {
     "message": "The preview can’t run this artifact’s background worker. Open it in a new tab to run it.",
-    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. "
+    "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide."
   },
   "detail.capability.fallbackDetail": {
     "message": "The preview can’t provide this browser feature. Try opening this artifact in a new tab.",
@@ -1861,7 +1877,7 @@
   },
   "settings.settingPassword": {
     "message": "Setting the password…",
-    "description": "On the admin accounts page, status while a change is saved. "
+    "description": "On the admin accounts page, status while a change is saved."
   },
   "settings.promoting": {
     "message": "Promoting {name}…",
@@ -1905,7 +1921,7 @@
   },
   "settings.creatingAccount": {
     "message": "Creating the account…",
-    "description": "On the admin accounts page, status text. "
+    "description": "On the admin accounts page, status text."
   },
   "storageImport.importing": {
     "message": "Importing…",
@@ -2158,26 +2174,26 @@
   },
   "relay.declined": {
     "message": "Relay access was declined.",
-    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer. "
+    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer."
   },
   "relay.refused": {
     "message": "The relay request was refused.",
-    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer. "
+    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer."
   },
   "relay.failed": {
     "message": "Relay request failed.",
-    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer. "
+    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer."
   },
   "relay.connectionRefused": {
     "message": "Connection access was refused.",
-    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer. "
+    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer."
   },
   "relay.readPermissionsFailed": {
     "message": "Could not read relay permissions.",
-    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer. "
+    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer."
   },
   "relay.savePermissionFailed": {
     "message": "Could not save relay permission.",
-    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer. "
+    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer."
   }
 }

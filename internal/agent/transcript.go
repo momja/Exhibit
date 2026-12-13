@@ -249,11 +249,11 @@ func toolLabel(name string, args map[string]any) string {
 		}
 		return messages.Text(loc, "server.agent.tool.erasingState")
 	case "get_selection":
-		return "Reading selected elements"
+		return messages.Text(loc, "server.agent.tool.readingSelection")
 	case "codemode":
-		return "Computing"
+		return messages.Text(loc, "server.agent.tool.computing")
 	case "get_current_time":
-		return "Checking the time"
+		return messages.Text(loc, "server.agent.tool.checkingTime")
 	case "ask_user":
 		return messages.Text(loc, "server.agent.tool.askingYou")
 	}

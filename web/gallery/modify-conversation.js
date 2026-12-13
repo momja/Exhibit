@@ -28,23 +28,23 @@ const SHELL_TEMPLATE_IDS = {
 // doing, in the person's words for the artifact, and never quotes model prose
 // or artifact text into the transcript.
 const TOOL_LABELS = {
-  codemode: 'Computing',
+  codemode: msg('modify.conversation.computing'),
   list_connections: 'Checking connections',
   request_connection: 'Suggesting a connection',
-  get_selection: 'Reading selection',
-  get_current_time: 'Checking the time',
-  get_artifact: 'Reading artifact source',
-  write_artifact: 'Writing artifact',
-  edit_artifact: 'Editing artifact',
-  create_artifact: 'Creating artifact',
-  get_widget: 'Reading card widget',
-  set_widget: 'Saving card widget',
+  get_selection: msg('modify.conversation.readingSelection'),
+  get_current_time: msg('modify.conversation.checkingTime'),
+  get_artifact: msg('modify.conversation.readingArtifactSource'),
+  write_artifact: msg('modify.conversation.writingArtifact'),
+  edit_artifact: msg('modify.conversation.editingArtifact'),
+  create_artifact: msg('modify.conversation.creatingArtifact'),
+  get_widget: msg('modify.conversation.readingCardWidget'),
+  set_widget: msg('modify.conversation.savingCardWidget'),
   get_home_widget: 'Reading Home Screen widget',
   set_home_widget: 'Saving Home Screen widget',
-  edit_widget: 'Editing card widget',
-  get_state: 'Reading saved data',
-  set_state: args => args.key ? 'Saving “' + args.key + '”' : 'Saving data',
-  delete_state: args => args.key ? 'Deleting “' + args.key + '”' : 'Erasing saved data'
+  edit_widget: msg('modify.conversation.editingCardWidget'),
+  get_state: msg('modify.conversation.readingSavedData'),
+  set_state: args => args.key ? msg('modify.conversation.savingKey', { key: args.key }) : msg('modify.conversation.savingData'),
+  delete_state: args => args.key ? msg('modify.conversation.deletingKey', { key: args.key }) : msg('modify.conversation.erasingSavedData')
 };
 
 // The one tool whose progress the transcript must not draw: ask_user opens the

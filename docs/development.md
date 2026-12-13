@@ -10,6 +10,14 @@ controllers and browser tests. Verify changes with screenshots and attach useful
 images to the PR. Keep review images outside the checkout (e.g. `/tmp/exhibit-review/`).
 Never commit them. Existing screenshots are historical evidence and need no refresh.
 
+## Product copy
+
+Every word a person reads comes from a [message catalog](messages.md), with a
+description for its translator. Write whole sentences with named
+`{placeholders}`, never text joined from pieces, and pass a locale:
+`requestLocale(r)` in handlers, `messages.EnglishUS` elsewhere. Model-facing
+text (agent prompts, tool descriptions, MCP results) stays uncatalogued.
+
 ## Reference by task
 
 Read only the sections relevant to the change. Follow section links for details.

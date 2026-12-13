@@ -608,6 +608,10 @@
     "message": "Try again",
     "description": "Button that retries loading the hosted sign-in panel."
   },
+  "templates.clerk.pageTitle": {
+    "message": "{page} — Exhibit",
+    "description": "Browser tab title of a hosted sign-in or account page. {page} is that page's name, such as 'Sign in'; 'Exhibit' is the product name."
+  },
   "templates.common.aboutArtifact": {
     "message": "About this artifact",
     "description": "Tooltip of the tool's title in the bar at the bottom of the tool's page; opens details about the tool."
@@ -1896,6 +1900,10 @@
     "message": "Couldn’t open that page. Try again.",
     "description": "Error in the library when switching tabs failed."
   },
+  "templates.gallery.spaceTitle": {
+    "message": "{space} · Exhibit",
+    "description": "Browser tab title of a gallery page. {space} is the page's name, such as 'Starred' or 'Shared'; 'Exhibit' is the product name."
+  },
   "templates.galleryGrid.activeFilters": {
     "message": "Active filters",
     "description": "In the library (gallery). Accessible label of the row of active filter chips."
@@ -2154,6 +2162,22 @@
   "templates.login.failureTitle": {
     "message": "Sign-in failed — Exhibit",
     "description": "Browser tab title of the sign-in error page."
+  },
+  "templates.login.shareSignInTitle": {
+    "message": "Open shared artifact — Exhibit",
+    "description": "Browser tab title of the page shown when someone whose sign-in lapsed opens a public link."
+  },
+  "templates.login.shareSignedOut": {
+    "message": "You’re signed out of Exhibit",
+    "description": "Heading of the page shown when someone whose sign-in lapsed opens a public link."
+  },
+  "templates.login.shareSignInHint": {
+    "message": "If this artifact was shared with you, sign in to open it with your own access and saved data.",
+    "description": "Text under that heading, above the Sign in button."
+  },
+  "templates.login.continuePublic": {
+    "message": "Continue to public view",
+    "description": "Button on that page that opens the read-only public copy without signing in."
   },
   "templates.login.headline": {
     "message": "A space for<br> {ending}",
@@ -2656,8 +2680,8 @@
     "description": "Button in that dialog that blocks the site and stops asking."
   },
   "templates.partials.anyoneLink": {
-    "message": "Anyone with the link can open this artifact",
-    "description": "In the share panel. Label of the public link switch."
+    "message": "Anyone with the link can open a public view",
+    "description": "In the share panel. Label of the switch that turns on the public view."
   },
   "templates.partials.assetsCount": {
     "one": "{count} asset · {bytes} bytes",
@@ -2669,8 +2693,8 @@
     "description": "In the share panel. Label of the menu for the 'made with Exhibit' badge on the public link."
   },
   "templates.partials.attributionHelp": {
-    "message": "Only affects the public /s/ link. Embedded shares show plain attribution text instead of a link. Your choice overrides the instance default.",
-    "description": "In the share panel. Help under that menu. Keep '/s/' as is; it is part of the link's address."
+    "message": "Only affects the public view. Embedded shares show plain attribution text instead of a link. Your choice overrides the instance default.",
+    "description": "In the share panel. Help under the attribution menu."
   },
   "templates.partials.backCurrent": {
     "message": "Back to current",
@@ -2817,11 +2841,11 @@
     "description": "In the tag dialog. Button that cancels deleting a tag."
   },
   "templates.partials.linkPermissions": {
-    "message": "Visitors can view your saved data but cannot change it, in either data mode.",
-    "description": "In the share panel. Note under the public link switch. 'Data mode' refers to Shared data / Separate data."
+    "message": "Turning this on gives you a new link to share; turning it off stops that link working. Public visitors can view your saved data without signing in and cannot change it.",
+    "description": "In the share panel. Note under the public view switch."
   },
   "templates.partials.linkStops": {
-    "message": "The current link stops working.",
+    "message": "The current link and embeds stop working, for everyone. People you add keep access through the artifact link.",
     "description": "In the share panel. Warning beside 'Replace link'."
   },
   "templates.partials.linksAllowed": {
@@ -2918,9 +2942,9 @@
     "message": "A preview — nothing you do here is saved.",
     "description": "Banner in the earlier version preview."
   },
-  "templates.partials.publicLink": {
-    "message": "Public link",
-    "description": "In the share panel. Heading of the public link section."
+  "templates.partials.publicView": {
+    "message": "Public view",
+    "description": "In the share panel. Heading of the section that turns on the public view: a copy anyone with the link can open without signing in."
   },
   "templates.partials.recipientPlaceholder": {
     "message": "Username or email",
@@ -2986,6 +3010,14 @@
     "message": "Share artifact",
     "description": "In the share panel. Heading of the share panel."
   },
+  "templates.partials.shareArtifactLink": {
+    "message": "Share artifact link",
+    "description": "In the share panel. Accessible label of the button that opens the device's share sheet with the artifact's link."
+  },
+  "templates.partials.shareButton": {
+    "message": "Share",
+    "description": "In the share panel. Button that opens the device's share sheet with the artifact's link."
+  },
   "templates.partials.shareSavedNote": {
     "message": "Sharing can expose saved results from connected accounts, but never grants account access.",
     "description": "In the share panel. Note about connected account results."
@@ -3005,6 +3037,22 @@
   "templates.partials.sharingControls": {
     "message": "Sharing controls",
     "description": "In the share panel. Accessible label of the panel's controls."
+  },
+  "templates.partials.accessPublicAndPeople": {
+    "message": "Anyone with this link can open the public view. People you add open the artifact itself when they’re signed in.",
+    "description": "In the share panel, under the artifact link, when the public view is on and the instance has sign-in."
+  },
+  "templates.partials.accessPublic": {
+    "message": "Anyone with this link can open the public view.",
+    "description": "In the share panel, under the artifact link, when the public view is on and the instance has no sign-in."
+  },
+  "templates.partials.accessPeople": {
+    "message": "People you add can open this link after signing in. Nobody else can.",
+    "description": "In the share panel, under the artifact link, when the public view is off and the instance has sign-in."
+  },
+  "templates.partials.accessInstance": {
+    "message": "Anyone who can reach this Exhibit can open this link.",
+    "description": "In the share panel, under the artifact link, when the public view is off and the instance has no sign-in, so anyone who reaches it can open the artifact."
   },
   "templates.partials.show": {
     "message": "Show",
