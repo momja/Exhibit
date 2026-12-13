@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Plywood Cut Optimizer</title>
+<style>
+  :root {
+    --bg: #1a1a2e;
+    --surface: #16213e;
+    --surface2: #0f3460;
+    --accent: #e94560;
+    --accent2: #533483;
+    --text: #eee;
+    --text-dim: #aab;
+    --success: #4ecca3;
+    --warn: #f0c040;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    line-height: 1.5;
+  }
+  header {
+    background: linear-gradient(135deg, var(--surface), var(--surface2));
+    padding: 20px 24px;
+    border-bottom: 2px solid var(--accent);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  header svg { flex-shrink: 0; }
+  header h1 { font-size: 1.5rem; font-weight: 700; }
+  header p { font-size: .85rem; color: var(--text-dim); }
+  .container {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 20px;
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    gap: 20px;
+  }
+  @media (max-width: 900px) {
+    .container { grid-template-columns: 1fr; }
+  }
+  .panel {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 18px;
+    border: 1px solid #ffffff10;
+  }
+  .panel h2 {
+    font-size: 1rem;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--accent);
+  }
+  label {
+    display: block;
+    font-size: .8rem;
+    color: var(--text-dim);
+    margin-bottom: 4px;
+  }
+  input[type="number"], input[type="text"], select {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid #ffffff20;
+    background: var(--bg);
+    color: var(--text);
+    font-size: .9rem;
+    outline: none;
+    transition: border .2s;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+  .piece-form { margin-bottom: 14px; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border: none;
+    border-radius: 6px;
+    font-size: .85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all .2s;
+  }
+  .btn-accent { background: var(--accent); color: #fff; }
+  .btn-accent:hover { background: #d63a54; transform: translateY(-1px); }
+  .btn-success { background: var(--success); color: #111; }
+  .btn-success:hover { background: #3dbb94; }
+  .btn-sm { padding: 5px 10px; font-size: .78rem; }
+  .btn-ghost {
+    background: transparent;
+    color: var(--text-dim);
+    border: 1px solid #ffffff20;
+  }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-danger { background: #c0392b; color: #fff; }
+  .btn-danger:hover { background: #a93226; }
+  .piece-list { max-height: 260px; overflow-y: auto; margin: 10px 0; }
+  .piece-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    background: var(--bg);
+    border-radius: 6px;
+    margin-bottom: 6px;
+    font-size: .82rem;
+    border-left: 4px solid var(--accent2);
+  }
+  .piece-item .info { flex: 1; }
+  .piece-item .info strong { color: var(--text); }
+  .piece-item .dim { color: var(--text-dim); font-size: .78rem; }
+  .piece-item .qty {
+    background: var(--surface2);
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: .75rem;
+    margin: 0 8px;
+  }
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .stat-card {
+    background: var(--bg);
+    padding: 12px;
+    border-radius: var(--radius);
+    text-align: center;
+  }
+  .stat-card .val {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--success);
+  }
+  .stat-card .label {
+    font-size: .72rem;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: .5px;
+  }
+  .stat-card.warn .val { color: var(--warn); }
+  .sheets-container { display: flex; flex-direction: column; gap: 20px; }
+  .sheet-wrapper {
+    background: var(--bg);
+    border-radius: var(--radius);
+    padding: 14px;
+    border: 1px solid #ffffff10;
+  }
+  .sheet-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .sheet-header h3 { font-size: .9rem; color: var(--text); }
+  .sheet-header .sheet-stat {
+    font-size: .78rem;
+    color: var(--text-dim);
+  }
+  .sheet-canvas-wrap {
+    position: relative;
+    overflow: auto;
+    border-radius: 4px;
+    background: #d2b48c;
+  }
+  .sheet-canvas-wrap svg { display: block; }
+  .empty-state {
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--text-dim);
+  }
+  .empty-state svg { margin-bottom: 14px; opacity: .4; }
+  .empty-state p { font-size: .9rem; }
+  .tab-bar {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid #ffffff15;
+    padding-bottom: 8px;
+  }
+  .tab {
+    padding: 6px 14px;
+    border-radius: 6px 6px 0 0;
+    font-size: .8rem;
+    cursor: pointer;
+    color: var(--text-dim);
+    border: none;
+    background: transparent;
+    transition: all .2s;
+  }
+  .tab.active { background: var(--surface2); color: var(--text); }
+  .tab:hover:not(.active) { color: var(--text); }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: .72rem;
+    color: var(--text-dim);
+  }
+  .legend-swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    border: 1px solid #ffffff30;
+  }
+  .settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .unit-toggle {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 14px;
+  }
+  .unit-toggle button {
+    flex: 1;
+    padding: 6px;
+    border: 1px solid #ffffff20;
+    background: transparent;
+    color: var(--text-dim);
+    border-radius: 4px;
+    font-size: .78rem;
+    cursor: pointer;
+    transition: all .2s;
+  }
+  .unit-toggle button.active {
+    background: var(--accent2);
+    color: #fff;
+    border-color: var(--accent2);
+  }
+  .opt-info {
+    font-size: .78rem;
+    color: var(--text-dim);
+    padding: 8px;
+    background: var(--bg);
+    border-radius: 6px;
+    margin-top: 10px;
+  }
+  .opt-info strong { color: var(--warn); }
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--surface2); border-radius: 3px; }
+  @media print {
+    body { background: #fff; color: #000; }
+    .panel, .sheet-wrapper { border: 1px solid #ccc; }
+    .sheet-canvas-wrap { background: #f5e6d0; }
+    header { background: #eee; border-bottom: 2px solid #333; }
+    .no-print { display: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+    <rect x="2" y="6" width="32" height="24" rx="2" stroke="#e94560" stroke-width="2" fill="#0f3460"/>
+    <line x1="12" y1="6" x2="12" y2="30" stroke="#e94560" stroke-width="1.5" stroke-dasharray="3 2"/>
+    <line x1="24" y1="6" x2="24" y2="30" stroke="#e94560" stroke-width="1.5" stroke-dasharray="3 2"/>
+    <line x1="2" y1="18" x2="34" y2="18" stroke="#e94560" stroke-width="1.5" stroke-dasharray="3 2"/>
+  </svg>
+  <div>
+    <h1>Plywood Cut Optimizer</h1>
+    <p>Minimize waste with smart 2D bin-packing layouts</p>
+  </div>
+</header>
+
+<div class="container">
+  <!-- Left Panel -->
+  <div class="no-print">
+    <!-- Settings -->
+    <div class="panel" style="margin-bottom:16px">
+      <h2>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 10.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/><path fill-rule="evenodd" d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0zM6.5 8a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0z"/></svg>
+        Sheet Settings
+      </h2>
+      <div class="unit-toggle">
+        <button id="unitIn" onclick="setUnit('in')">Inches</button>
+        <button id="unitFt" onclick="setUnit('ft')">Feet</button>
+      </div>
+      <div class="settings-grid">
+        <div>
+          <label>Sheet Width</label>
+          <input type="number" id="sheetW" value="48" min="1" step="0.125">
+        </div>
+        <div>
+          <label>Sheet Height</label>
+          <input type="number" id="sheetH" value="96" min="1" step="0.125">
+        </div>
+        <div>
+          <label>Kerf (blade width)</label>
+          <input type="number" id="kerf" value="0.125" min="0" step="0.01">
+        </div>
+        <div>
+          <label>Edge Trim (each side)</label>
+          <input type="number" id="trim" value="0" min="0" step="0.125">
+        </div>
+      </div>
+      <div class="opt-info">
+        <strong>Presets:</strong>
+        <button class="btn btn-ghost btn-sm" onclick="applyPreset(48,96,0.125)" style="margin:2px">4×8 ft (in)</button>
+        <button class="btn btn-ghost btn-sm" onclick="applyPreset(4,8,0.01)" style="margin:2px">4×8 ft (ft)</button>
+      </div>
+    </div>
+
+    <!-- Add Pieces -->
+    <div class="panel" style="margin-bottom:16px">
+      <h2>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 2a.5.5 0 0 1 .5.5v5h5a.5.5 0 0 1 0 1h-5v5a.5.5 0 0 1-1 0v-5h-5a.5.5 0 0 1 0-1h5v-5A.5.5 0 0 1 8 2z"/></svg>
+        Add Pieces
+      </h2>
+      <div class="piece-form">
+        <div style="margin-bottom:8px">
+          <label>Label</label>
+          <input type="text" id="pieceLabel" placeholder="e.g. Cabinet side, Shelf...">
+        </div>
+        <div class="row" style="margin-bottom:8px">
+          <div><label>Width</label><input type="number" id="pieceW" min="1" step="1" placeholder="W"></div>
+          <div><label>Height</label><input type="number" id="pieceH" min="1" step="1" placeholder="H"></div>
+          <div><label>Qty</label><input type="number" id="pieceQ" min="1" value="1" step="1"></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+          <label style="display:flex;align-items:center;gap:4px;margin:0;cursor:pointer;font-size:.8rem">
+            <input type="checkbox" id="pieceRot" checked> Allow rotation
+          </label>
+        </div>
+        <button class="btn btn-accent" onclick="addPiece()" style="width:100%">Add Piece</button>
+      </div>
+
+      <!-- Piece List -->
+      <div class="piece-list" id="pieceList"></div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn btn-success" onclick="optimize()" style="flex:1">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M15.964.686a.5.5 0 0 0-.65-.65L.767 5.855H.766l-.452.18a.5.5 0 0 0-.082.887l.41.26.001.002 4.995 3.178 3.178 4.995.002.002.26.41a.5.5 0 0 0 .886-.083l6-15z"/></svg>
+          Optimize Cuts
+        </button>
+        <button class="btn btn-ghost btn-sm" onclick="clearAll()">Clear</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Panel - Results -->
+  <div>
+    <div class="panel">
+      <div class="tab-bar no-print">
+        <button class="tab active" id="tabLayout" onclick="showTab('layout')">Layout</button>
+        <button class="tab" id="tabCutList" onclick="showTab('cutlist')">Cut List</button>
+      </div>
+
+      <div id="viewLayout">
+        <div class="stats-grid" id="statsGrid"></div>
+        <div id="sheetsArea">
+          <div class="empty-state" id="emptyState">
+            <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
+              <rect x="8" y="12" width="48" height="40" rx="3" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/>
+              <line x1="24" y1="12" x2="24" y2="52" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/>
+              <line x1="40" y1="12" x2="40" y2="52" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/>
+              <line x1="8" y1="32" x2="56" y2="32" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/>
+            </svg>
+            <p>Add pieces and click <strong>Optimize</strong> to generate cutting layouts</p>
+          </div>
+          <div class="sheets-container" id="sheetsContainer"></div>
+        </div>
+      </div>
+
+      <div id="viewCutlist" style="display:none">
+        <div id="cutListTable"></div>
+      </div>
+
+      <div class="legend" id="legend"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// State
+let unit = 'in';
+let pieces = [];
+let results = null;
+let colors = [
+  '#e94560','#533483','#4ecca3','#f0c040','#3498db','#e67e22',
+  '#9b59b6','#1abc9c','#e74c3c','#2ecc71','#f39c12','#3498db',
+  '#8e44ad','#16a085','#d35400','#c0392b','#2980b9','#27ae60'
+];
+
+function setUnit(u) {
+  unit = u;
+  document.querySelectorAll('.unit-toggle button').forEach(b => b.classList.remove('active'));
+  document.getElementById('unit' + u.charAt(0).toUpperCase() + u.slice(1)).classList.add('active');
+  if (u === 'in') { document.getElementById('sheetW').value = 48; document.getElementById('sheetH').value = 96; document.getElementById('kerf').value = 0.125; document.getElementById('trim').value = 0; }
+  else { document.getElementById('sheetW').value = 4; document.getElementById('sheetH').value = 8; document.getElementById('kerf').value = 0.01; document.getElementById('trim').value = 0; }
+}
+setUnit('in');
+
+function applyPreset(w, h, k) {
+  document.getElementById('sheetW').value = w;
+  document.getElementById('sheetH').value = h;
+  document.getElementById('kerf').value = k;
+  document.getElementById('trim').value = 0;
+}
+
+function addPiece() {
+  const label = document.getElementById('pieceLabel').value.trim() || 'Piece ' + (pieces.length + 1);
+  const w = parseFloat(document.getElementById('pieceW').value);
+  const h = parseFloat(document.getElementById('pieceH').value);
+  const q = parseInt(document.getElementById('pieceQ').value) || 1;
+  const rot = document.getElementById('pieceRot').checked;
+  if (!w || !h || w <= 0 || h <= 0) { alert('Enter valid dimensions'); return; }
+  const color = colors[pieces.length % colors.length];
+  pieces.push({ label, w, h, qty: q, rot, color, id: Date.now() + Math.random() });
+  document.getElementById('pieceLabel').value = '';
+  document.getElementById('pieceW').value = '';
+  document.getElementById('pieceH').value = '';
+  document.getElementById('pieceQ').value = '1';
+  renderPieceList();
+}
+
+function removePiece(id) {
+  pieces = pieces.filter(p => p.id !== id);
+  renderPieceList();
+}
+
+function renderPieceList() {
+  const el = document.getElementById('pieceList');
+  if (!pieces.length) { el.innerHTML = '<p style="font-size:.8rem;color:var(--text-dim);text-align:center;padding:10px">No pieces added yet</p>'; return; }
+  el.innerHTML = pieces.map(p => `
+    <div class="piece-item" style="border-left-color:${p.color}">
+      <div class="info">
+        <strong>${esc(p.label)}</strong><br>
+        <span class="dim">${fmt(p.w)} × ${fmt(p.h)} ${unit}</span>
+      </div>
+      <span class="qty">×${p.qty}</span>
+      ${p.rot ? '<span class="dim" title="Can rotate">↻</span>' : ''}
+      <button class="btn btn-ghost btn-sm" onclick="removePiece(${p.id})" title="Remove">✕</button>
+    </div>
+  `).join('');
+}
+
+function fmt(v) { return unit === 'ft' ? v.toFixed(2) : v.toFixed(2); }
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+function clearAll() {
+  pieces = [];
+  results = null;
+  renderPieceList();
+  document.getElementById('sheetsContainer').innerHTML = '';
+  document.getElementById('statsGrid').innerHTML = '';
+  document.getElementById('legend').innerHTML = '';
+  document.getElementById('cutListTable').innerHTML = '';
+}
+
+// ---- BIN PACKING (MaxRects) ----
+function packPieces(sheetW, sheetH, kerf, trim, piecesList) {
+  // Expand individual pieces by quantity
+  let items = [];
+  piecesList.forEach(p => {
+    for (let i = 0; i < p.qty; i++) {
+      items.push({ w: p.w, h: p.h, label: p.label, color: p.color, rot: p.rot, pieceId: p.id, idx: i });
+    }
+  });
+
+  // Sort by area descending
+  items.sort((a, b) => (b.w * b.h) - (a.w * a.h));
+
+  const usableW = sheetW - trim * 2;
+  const usableH = sheetH - trim * 2;
+  if (usableW <= 0 || usableH <= 0) return { sheets: [], error: 'Sheet too small for trim' };
+
+  let sheets = [];
+
+  for (const item of items) {
+    let placed = false;
+
+    for (const sheet of sheets) {
+      const rect = findBestPos(sheet, item, kerf, usableW, usableH);
+      if (rect) {
+        rect.label = item.label;
+        rect.color = item.color;
+        rect.pieceId = item.pieceId;
+        sheet.placed.push(rect);
+        // Remove free rect and split
+        removeRect(sheet, rect);
+        splitFree(sheet, rect, kerf);
+        placed = true;
+        break;
+      }
+    }
+
+    if (!placed) {
+      const sheet = { freeRects: [{ x: trim, y: trim, w: usableW, h: usableH }], placed: [], w: sheetW, h: sheetH, trim };
+      const rect = findBestPos(sheet, item, kerf, usableW, usableH);
+      if (rect) {
+        rect.label = item.label;
+        rect.color = item.color;
+        rect.pieceId = item.pieceId;
+        sheet.placed.push(rect);
+        removeRect(sheet, rect);
+        splitFree(sheet, rect, kerf);
+        sheets.push(sheet);
+        placed = true;
+      }
+    }
+  }
+
+  return { sheets };
+}
+
+function findBestPos(sheet, item, kerf, usableW, usableH) {
+  let best = null;
+  let bestShort = Infinity;
+  let bestLong = Infinity;
+  let bestRotated = false;
+
+  for (const free of sheet.freeRects) {
+    // Try normal orientation
+    if (item.w <= free.w + 0.001 && item.h <= free.h + 0.001) {
+      const sf = free.w - item.w;
+      const lf = free.h - item.h;
+      const ss = Math.min(sf, lf);
+      const ls = Math.max(sf, lf);
+      if (ss < bestShort || (ss === bestShort && ls < bestLong)) {
+        bestShort = ss; bestLong = ls;
+        best = { x: free.x, y: free.y, w: item.w, h: item.h };
+        bestRotated = false;
+      }
+    }
+    // Try rotated
+    if (item.rot && item.h <= free.w + 0.001 && item.w <= free.h + 0.001) {
+      const sf = free.w - item.h;
+      const lf = free.h - item.w;
+      const ss = Math.min(sf, lf);
+      const ls = Math.max(sf, lf);
+      if (ss < bestShort || (ss === bestShort && ls < bestLong)) {
+        bestShort = ss; bestLong = ls;
+        best = { x: free.x, y: free.y, w: item.h, h: item.w };
+        bestRotated = true;
+      }
+    }
+  }
+
+  if (best) best.rotated = bestRotated;
+  return best;
+}
+
+function removeRect(sheet, rect) {
+  sheet.freeRects = sheet.freeRects.filter(f =>
+    !(rect.x >= f.x && rect.y >= f.y && rect.x + rect.w <= f.x + f.w + 0.001 && rect.y + rect.h <= f.y + f.h + 0.001)
+  );
+}
+
+function splitFree(sheet, rect, kerf) {
+  const k = kerf;
+  let newRects = [];
+
+  for (const free of sheet.freeRects) {
+    // Only process if overlapping with rect
+    if (rect.x + rect.w <= free.x || rect.x >= free.x + free.w || rect.y + rect.h <= free.y || rect.y >= free.y + free.h) {
+      newRects.push(free);
+      continue;
+    }
+
+    // Split into up to 4 rects around the placed rect
+    // Left
+    if (rect.x > free.x) {
+      newRects.push({ x: free.x, y: free.y, w: rect.x - free.x, h: free.h });
+    }
+    // Right
+    if (rect.x + rect.w < free.x + free.w - 0.001) {
+      newRects.push({ x: rect.x + rect.w + k, y: free.y, w: free.x + free.w - rect.x - rect.w - k, h: free.h });
+    }
+    // Top
+    if (rect.y > free.y) {
+      newRects.push({ x: free.x, y: free.y, w: free.w, h: rect.y - free.y });
+    }
+    // Bottom
+    if (rect.y + rect.h < free.y + free.h - 0.001) {
+      newRects.push({ x: free.x, y: rect.y + rect.h + k, w: free.w, h: free.y + free.h - rect.y - rect.h - k });
+    }
+  }
+
+  // Prune contained rects
+  sheet.freeRects = [];
+  for (const r of newRects) {
+    if (r.w > 0.5 && r.h > 0.5) {
+      let contained = false;
+      for (const other of newRects) {
+        if (r === other) continue;
+        if (r.x >= other.x && r.y >= other.y && r.x + r.w <= other.x + other.w + 0.001 && r.y + r.h <= other.y + other.h + 0.001) {
+          contained = true; break;
+        }
+      }
+      if (!contained) sheet.freeRects.push(r);
+    }
+  }
+}
+
+// ---- Optimize ----
+function optimize() {
+  if (!pieces.length) { alert('Add some pieces first!'); return; }
+  const sheetW = parseFloat(document.getElementById('sheetW').value);
+  const sheetH = parseFloat(document.getElementById('sheetH').value);
+  const kerf = parseFloat(document.getElementById('kerf').value) || 0;
+  const trim = parseFloat(document.getElementById('trim').value) || 0;
+
+  if (!sheetW || !sheetH) { alert('Enter sheet dimensions'); return; }
+
+  results = packPieces(sheetW, sheetH, kerf, trim, pieces);
+
+  if (results.error) { alert(results.error); return; }
+  renderResults();
+}
+
+function renderResults() {
+  if (!results || !results.sheets.length) return;
+
+  const totalArea = results.sheets.length * results.sheets[0].w * results.sheets[0].h;
+  let usedArea = 0;
+  let totalPieces = 0;
+  results.sheets.forEach(s => {
+    s.placed.forEach(p => { usedArea += p.w * p.h; totalPieces++; });
+  });
+
+  const sheetArea = results.sheets[0].w * results.sheets[0].h;
+  const waste = ((totalArea - usedArea) / totalArea * 100).toFixed(1);
+
+  document.getElementById('statsGrid').innerHTML = `
+    <div class="stat-card"><div class="val">${results.sheets.length}</div><div class="label">Sheets Needed</div></div>
+    <div class="stat-card"><div class="val">${totalPieces}</div><div class="label">Pieces Cut</div></div>
+    <div class="stat-card ${parseFloat(waste) > 30 ? 'warn' : ''}"><div class="val">${waste}%</div><div class="label">Waste</div></div>
+    <div class="stat-card"><div class="val">${(100 - parseFloat(waste)).toFixed(1)}%</div><div class="label">Efficiency</div></div>
+  `;
+
+  // Render sheets
+  const container = document.getElementById('sheetsContainer');
+  container.innerHTML = '';
+  document.getElementById('emptyState').style.display = 'none';
+
+  results.sheets.forEach((sheet, si) => {
+    let sheetUsed = 0;
+    sheet.placed.forEach(p => sheetUsed += p.w * p.h);
+    const sw = (sheetUsed / sheetArea * 100).toFixed(1);
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'sheet-wrapper';
+
+    const maxDim = Math.max(sheet.w, sheet.h);
+    const svgW = 500;
+    const scale = svgW / maxDim;
+    const svgH = sheet.h * scale;
+    const svgW2 = sheet.w * scale;
+
+    let svgParts = [];
+    svgParts.push(`<svg width="${svgW2}" height="${svgH}" viewBox="0 0 ${sheet.w * scale} ${sheet.h * scale}" xmlns="http://www.w3.org/2000/svg" style="width:100%;max-width:${svgW2}px">`);
+
+    // Sheet background
+    svgParts.push(`<rect x="0" y="0" width="${sheet.w * scale}" height="${sheet.h * scale}" fill="#d2b48c" stroke="#a08060" stroke-width="1"/>`);
+
+    // Trim area
+    if (sheet.trim > 0) {
+      svgParts.push(`<rect x="${sheet.trim * scale}" y="${sheet.trim * scale}" width="${(sheet.w - sheet.trim * 2) * scale}" height="${(sheet.h - sheet.trim * 2) * scale}" fill="none" stroke="#888" stroke-width="0.5" stroke-dasharray="4 2"/>`);
+    }
+
+    // Placed pieces
+    sheet.placed.forEach((p, pi) => {
+      const x = p.x * scale;
+      const y = p.y * scale;
+      const w = p.w * scale;
+      const h = p.h * scale;
+      svgParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${p.color}" fill-opacity="0.85" stroke="#fff" stroke-width="1.5" rx="2"/>`);
+      if (w > 20 && h > 16) {
+        svgParts.push(`<text x="${x + w / 2}" y="${y + h / 2 - 3}" text-anchor="middle" font-size="${Math.min(h * 0.3, 11)}" fill="#fff" font-weight="600" font-family="sans-serif">${esc(p.label)}</text>`);
+        if (h > 30) {
+          const dimText = p.rotated ? `${fmt(p.h)}×${fmt(p.w)}` : `${fmt(p.w)}×${fmt(p.h)}`;
+          svgParts.push(`<text x="${x + w / 2}" y="${y + h / 2 + 10}" text-anchor="middle" font-size="${Math.min(h * 0.2, 8)}" fill="#fff" font-family="sans-serif" opacity="0.8">${dimText}${unit}</text>`);
+        }
+      }
+    });
+
+    svgParts.push('</svg>');
+
+    wrapper.innerHTML = `
+      <div class="sheet-header">
+        <h3>Sheet ${si + 1}</h3>
+        <span class="sheet-stat">${sw}% used · ${sheet.placed.length} pieces</span>
+      </div>
+      <div class="sheet-canvas-wrap">${svgParts.join('')}</div>
+    `;
+    container.appendChild(wrapper);
+  });
+
+  // Legend
+  const usedColors = [...new Set(pieces.map(p => p.color))];
+  document.getElementById('legend').innerHTML = usedColors.map(c => {
+    const p = pieces.find(pp => pp.color === c);
+    return `<div class="legend-item"><div class="legend-swatch" style="background:${c}"></div>${esc(p ? p.label : '')}</div>`;
+  }).join('');
+
+  // Cut list
+  renderCutList();
+}
+
+function renderCutList() {
+  if (!results) return;
+  const cuts = [];
+  results.sheets.forEach((sheet, si) => {
+    sheet.placed.forEach(p => {
+      cuts.push({ sheet: si + 1, label: p.label, w: p.w, h: p.h, x: p.x, y: p.y, rotated: p.rotated });
+    });
+  });
+
+  let html = '<table style="width:100%;border-collapse:collapse;font-size:.82rem">';
+  html += '<tr style="border-bottom:1px solid #ffffff20"><th style="text-align:left;padding:8px;color:var(--text-dim)">Sheet</th><th style="text-align:left;padding:8px;color:var(--text-dim)">Label</th><th style="text-align:right;padding:8px;color:var(--text-dim)">Width</th><th style="text-align:right;padding:8px;color:var(--text-dim)">Height</th><th style="text-align:center;padding:8px;color:var(--text-dim)">Pos X</th><th style="text-align:center;padding:8px;color:var(--text-dim)">Pos Y</th><th style="text-align:center;padding:8px;color:var(--text-dim)">Rotate</th></tr>';
+  cuts.forEach(c => {
+    html += `<tr style="border-bottom:1px solid #ffffff08">
+      <td style="padding:6px 8px">${c.sheet}</td>
+      <td style="padding:6px 8px">${esc(c.label)}</td>
+      <td style="padding:6px 8px;text-align:right">${fmt(c.w)}</td>
+      <td style="padding:6px 8px;text-align:right">${fmt(c.h)}</td>
+      <td style="padding:6px 8px;text-align:center">${fmt(c.x)}</td>
+      <td style="padding:6px 8px;text-align:center">${fmt(c.y)}</td>
+      <td style="padding:6px 8px;text-align:center">${c.rotated ? '↻' : ''}</td>
+    </tr>`;
+  });
+  html += '</table>';
+  document.getElementById('cutListTable').innerHTML = html;
+}
+
+function showTab(tab) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  if (tab === 'layout') {
+    document.getElementById('tabLayout').classList.add('active');
+    document.getElementById('viewLayout').style.display = '';
+    document.getElementById('viewCutlist').style.display = 'none';
+  } else {
+    document.getElementById('tabCutList').classList.add('active');
+    document.getElementById('viewLayout').style.display = 'none';
+    document.getElementById('viewCutlist').style.display = '';
+  }
+}
+
+// Enter key support
+document.querySelectorAll('.piece-form input').forEach(input => {
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') addPiece(); });
+});
+</script>
+</body>
+</html>

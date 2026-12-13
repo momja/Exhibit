@@ -1,0 +1,11 @@
+{
+  "pinboard-scene-v1": {
+    "elements": [
+      {"id": "note-kitchen", "type": "text", "x": 120, "y": 80, "width": 220, "height": 25, "angle": 0, "strokeColor": "#1e1e1e", "backgroundColor": "transparent", "fillStyle": "solid", "strokeWidth": 1, "strokeStyle": "solid", "roughness": 1, "opacity": 100, "groupIds": [], "frameId": null, "roundness": null, "seed": 11, "version": 1, "versionNonce": 101, "isDeleted": false, "boundElements": null, "updated": 1733000000000, "link": null, "locked": false, "text": "Kitchen ideas", "fontSize": 20, "fontFamily": 5, "textAlign": "left", "verticalAlign": "top", "containerId": null, "originalText": "Kitchen ideas", "autoResize": true, "lineHeight": 1.25},
+      {"id": "box-tiles", "type": "rectangle", "x": 120, "y": 130, "width": 260, "height": 180, "angle": 0, "strokeColor": "#1e1e1e", "backgroundColor": "#ffec99", "fillStyle": "solid", "strokeWidth": 2, "strokeStyle": "solid", "roughness": 1, "opacity": 100, "groupIds": [], "frameId": null, "roundness": {"type": 3}, "seed": 12, "version": 1, "versionNonce": 102, "isDeleted": false, "boundElements": null, "updated": 1733000000000, "link": "https://example.com/tiles", "locked": false},
+      {"id": "box-lamp", "type": "rectangle", "x": 420, "y": 130, "width": 200, "height": 240, "angle": 0, "strokeColor": "#1e1e1e", "backgroundColor": "#a5d8ff", "fillStyle": "solid", "strokeWidth": 2, "strokeStyle": "solid", "roughness": 1, "opacity": 100, "groupIds": [], "frameId": null, "roundness": {"type": 3}, "seed": 13, "version": 1, "versionNonce": 103, "isDeleted": false, "boundElements": null, "updated": 1733000000000, "link": "https://example.com/lamp", "locked": false}
+    ],
+    "appState": {"viewBackgroundColor": "transparent", "gridSize": 20, "gridStep": 5, "gridModeEnabled": false},
+    "files": {}
+  }
+}

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root{
+    color-scheme: light dark;
+    --text:#111;
+    --muted:#888;
+    --accent:#23559e;
+    --hair:#e0e0e0;
+    --ana:#2E7F86;
+    --ben:#3E9B57;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --text:#e8eaed;
+      --muted:#9aa0a9;
+      --accent:#7eaaf0;
+      --hair:#2f333a;
+      --ana:#4FB7BC;
+      --ben:#6FD08C;
+    }
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;height:100%;width:100%;
+    background:transparent;color:var(--text);
+    font-family:system-ui,-apple-system,sans-serif;
+    display:flex;flex-direction:column;justify-content:center;gap:4px;
+    padding:12px 16px;overflow:hidden;
+  }
+  .head{display:flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  .head svg{width:11px;height:14px;flex:none}
+  .big{display:flex;align-items:baseline;gap:7px;line-height:1}
+  .num{font-size:clamp(38px,26vw,52px);font-weight:800;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+  .unit{font-size:14px;font-weight:600;color:var(--muted)}
+  .split{display:flex;align-items:center;justify-content:space-between;gap:14px;font-size:13px;color:var(--muted);font-weight:600}
+  .lead{display:flex;align-items:center;gap:6px;white-space:nowrap;font-weight:700}
+  .lead.tied{color:var(--muted)}
+  .split span{display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .split b{color:var(--text);font-weight:700;font-variant-numeric:tabular-nums}
+  .dot{width:8px;height:11px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;transform:rotate(45deg);flex:none}
+  .empty{font-size:15px;color:var(--muted);font-weight:600}
+</style>
+</head>
+<body>
+  <div class="head">
+    <svg viewBox="0 0 20 24" aria-hidden="true"><path d="M10,2 C10,2 17.5,10.6 17.5,14.4 C17.5,18.6 14.2,22 10,22 C5.8,22 2.5,18.6 2.5,14.4 C2.5,10.6 10,2 10,2 Z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    Water
+  </div>
+
+  <div class="big" id="big">
+    <div class="num" id="num">0</div>
+    <div class="unit">cups today</div>
+  </div>
+  <div class="empty" id="empty" hidden>No cups yet</div>
+
+  <div class="split" id="split">
+    <span><i class="dot" style="background:var(--ana)"></i>Ana <b id="wa">0</b></span>
+    <span><i class="dot" style="background:var(--ben)"></i>Ben <b id="wb">0</b></span>
+    <span class="lead tied" id="lead">Tied</span>
+  </div>
+
+<script>
+(function(){
+  var total = 0, a = 0, b = 0;
+  try{
+    var d = new Date();
+    var k = d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+    var raw = localStorage.getItem("water.tracker.v1");
+    if(raw){
+      var all = JSON.parse(raw) || {};
+      var r = all[k];
+      if(r && typeof r === "object"){
+        a = +r.ana || 0;
+        b = +r.ben || 0;
+      }
+    }
+  }catch(err){}
+  total = a + b;
+  document.getElementById("num").textContent = total;
+  document.getElementById("wa").textContent = a;
+  document.getElementById("wb").textContent = b;
+  if(total === 0){
+    document.getElementById("big").hidden = true;
+    document.getElementById("split").hidden = true;
+    document.getElementById("empty").hidden = false;
+  } else {
+    var lead = document.getElementById("lead");
+    if(a === b){
+      lead.textContent = "Tied";
+      lead.classList.add("tied");
+    } else {
+      var who = a > b ? "Ana" : "Ben";
+      lead.innerHTML = '<i class="dot" style="background:var(--' + (a > b ? "ana" : "ben") + ')"></i>' + who + " leads";
+      lead.style.color = "var(--" + (a > b ? "ana" : "ben") + ")";
+    }
+  }
+})();
+</script>
+</body>
+</html>

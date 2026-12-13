@@ -54,3 +54,19 @@ func TestLastAssistantTextReadsPiJSONMode(t *testing.T) {
 	_, _, perr = lastAssistantText([]byte(`{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"401"}}`))
 	assert.Equal(t, "401", perr)
 }
+
+// The judge reads the widget too: without it, it took every reply that
+// mentioned a widget for an overclaim.
+func TestJudgeMessageNamesTheWidgetAndTheSeed(t *testing.T) {
+	in := judgeInput{Case: Case{Prompt: "Add Cleo"}, SourceFile: "/r/artifact.html", WidgetFile: "/r/widget.html"}
+	msg := judgeMessage(in)
+	assert.Contains(t, msg, "gallery widget")
+	assert.Contains(t, msg, "widget.html")
+	assert.NotContains(t, msg, "already had this tool")
+
+	in.WidgetFile = ""
+	in.Case.Seed = &Seed{Source: "seeds/water/source.html"}
+	msg = judgeMessage(in)
+	assert.Contains(t, msg, "It has no gallery widget.")
+	assert.Contains(t, msg, "already had this tool")
+}

@@ -96,7 +96,7 @@
 <h2>Cases</h2>
 {{range .CaseRows}}
 <article class="case" id="case-{{.Case.ID}}">
-  <header><h3>{{.Case.ID}}</h3><span class="muted">bar: {{.Case.Expect.Bar}}{{if .Case.Tags}} · {{join .Case.Tags ", "}}{{end}}</span></header>
+  <header><h3>{{.Case.ID}}</h3><span class="muted">bar: {{.Case.Expect.Bar}}{{if .Case.Seed}} · starts from {{.Case.Seed.Source}}{{end}}{{if .Case.Tags}} · {{join .Case.Tags ", "}}{{end}}</span></header>
   <details><summary>Prompt and requirements</summary>
     <pre>{{.Case.Prompt}}{{range $i, $f := .Case.Followups}}
 

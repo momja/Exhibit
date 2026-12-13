@@ -65,6 +65,7 @@ type judgeInput struct {
 	Case        Case
 	Reply       string
 	SourceFile  string
+	WidgetFile  string // empty when the artifact has no widget
 	Screenshots []string
 }
 
@@ -127,6 +128,9 @@ func (j *piJudge) Judge(ctx context.Context, in judgeInput) *Judgement {
 	// Files go by path rather than in argv, so a large artifact is not
 	// limited by the kernel's per-argument size.
 	args = append(args, "@"+in.SourceFile)
+	if in.WidgetFile != "" {
+		args = append(args, "@"+in.WidgetFile)
+	}
 	for _, shot := range in.Screenshots {
 		args = append(args, "@"+shot)
 	}
@@ -162,6 +166,11 @@ func (j *piJudge) Judge(ctx context.Context, in judgeInput) *Judgement {
 
 func judgeMessage(in judgeInput) string {
 	var b strings.Builder
+	if in.Case.Seed != nil {
+		b.WriteString("The person already had this tool and asked the agent to change it. Judge whether the change " +
+			"they asked for was made well and whether everything the tool did before still works; do not mark it " +
+			"down for design choices it already had and nobody asked to change.\n\n")
+	}
 	b.WriteString("What the person asked for:\n\n")
 	b.WriteString(strings.TrimSpace(in.Case.Prompt))
 	for i, f := range in.Case.Followups {
@@ -175,6 +184,11 @@ func judgeMessage(in judgeInput) string {
 		b.WriteString("- " + r + "\n")
 	}
 	fmt.Fprintf(&b, "\nThe tool's source is the attached file %s.", filepath.Base(in.SourceFile))
+	if in.WidgetFile != "" {
+		fmt.Fprintf(&b, " Its gallery widget, a separate document shown on the tool's card in the library, is the attached file %s.", filepath.Base(in.WidgetFile))
+	} else {
+		b.WriteString(" It has no gallery widget.")
+	}
 	if len(in.Screenshots) > 0 {
 		names := make([]string, len(in.Screenshots))
 		for i, s := range in.Screenshots {

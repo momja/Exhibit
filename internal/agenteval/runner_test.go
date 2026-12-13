@@ -49,7 +49,7 @@ func TestSmokeSuiteRunsEndToEnd(t *testing.T) {
 	res, err := RunSuite(context.Background(), s, Options{OutDir: out, PiBin: piBin, Parallel: 2, Chromium: "off", judge: judge})
 	require.NoError(t, err)
 
-	require.Len(t, res.Runs, 6)
+	require.Len(t, res.Runs, 8)
 	for _, r := range res.Runs {
 		assert.Empty(t, r.Error, "%s/%s", r.Variant, r.Case)
 		assert.NotEmpty(t, r.ArtifactID)
@@ -59,6 +59,15 @@ func TestSmokeSuiteRunsEndToEnd(t *testing.T) {
 		assert.FileExists(t, filepath.Join(out, r.Dir, "artifact.html"))
 		assert.FileExists(t, filepath.Join(out, r.Dir, "export.html"))
 		assert.FileExists(t, filepath.Join(out, r.Dir, "run.json"))
+		if r.Case == "water-seeded" {
+			// Started on the seed, so nothing is created; the seed's widget and
+			// saved data were stored, and the change kept the data's key.
+			assert.Zero(t, r.Process.ToolCalls["create_artifact"])
+			for _, name := range []string{"seed_changed", "keeps_saved_data", "widget", "uses: write_artifact"} {
+				assert.Equal(t, statusPass, checkByName(t, r.Checks, name).Status, "%s/%s: %s", r.Variant, r.Case, name)
+			}
+			continue
+		}
 		assert.Equal(t, 1, r.Process.ToolCalls["create_artifact"], "%s/%s", r.Variant, r.Case)
 		if r.Case == "meal-plan-question" {
 			assert.Equal(t, 1, r.Process.Questions, "the agent asked and was answered")
@@ -68,7 +77,7 @@ func TestSmokeSuiteRunsEndToEnd(t *testing.T) {
 			assert.Equal(t, statusPass, checkByName(t, r.Checks, "uses: write_artifact").Status, "the follow-up ran")
 		}
 	}
-	assert.Len(t, judge.seen, 6)
+	assert.Len(t, judge.seen, 8)
 	assert.FileExists(t, judge.seen[0].SourceFile)
 
 	// Each variant records the system prompt it ran under, and the excluded

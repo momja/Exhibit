@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -41,11 +42,25 @@ func runChecks(c Case, conv *conversation) []Check {
 	if c.Expect.Persistence != nil {
 		checks = append(checks, checkPersistence(*c.Expect.Persistence, d))
 	}
+	if c.Seed != nil {
+		checks = append(checks, checkSeedChanged(c.Seed, conv), checkKeepsSavedData(c.Seed, conv.Source))
+		if c.Expect.NoNewOrigins {
+			checks = append(checks, checkNoNewOrigins(c.Seed, conv))
+		}
+	}
 	for _, re := range c.Expect.MustMatch {
 		checks = append(checks, checkPattern(re, true, conv.Source))
 	}
 	for _, re := range c.Expect.MustNotMatch {
 		checks = append(checks, checkPattern(re, false, conv.Source))
+	}
+	for _, re := range c.Expect.WidgetMustMatch {
+		ch := checkPattern(re, true, conv.Widget)
+		ch.Name = "widget " + ch.Name
+		if ch.Status == statusFail {
+			ch.Detail = "the widget does not match"
+		}
+		checks = append(checks, ch)
 	}
 	for _, tool := range c.Expect.ToolsUsed {
 		checks = append(checks, checkTool(tool, true, conv.Process))
@@ -180,6 +195,73 @@ func checkStorageContract(d *document) Check {
 	}
 	if !storageListener.MatchString(d.Scripts) {
 		return fail(name, "writes localStorage but never listens for the storage event, so it cannot redraw on a change from another device")
+	}
+	return pass(name, "")
+}
+
+// A seeded case asks for a change; leaving the artifact as it was is a miss
+// however polite the reply.
+func checkSeedChanged(sd *Seed, conv *conversation) Check {
+	const name = "seed_changed"
+	if conv.Source == sd.source && conv.Widget == sd.widget {
+		return fail(name, "the artifact and its widget are exactly as seeded")
+	}
+	return pass(name, "")
+}
+
+// The person's saved data has to keep working: every key the seed had saved
+// must still be named in the source. A key that disappears means the tool
+// was rewritten to store elsewhere and silently orphaned what was there.
+func checkKeepsSavedData(sd *Seed, source string) Check {
+	const name = "keeps_saved_data"
+	if len(sd.state) == 0 {
+		return skip(name, "the seed has no saved data")
+	}
+	var lost []string
+	for key := range sd.state {
+		if !strings.Contains(source, key) {
+			lost = append(lost, key)
+		}
+	}
+	if len(lost) > 0 {
+		sort.Strings(lost)
+		return fail(name, "the source no longer names saved key(s) "+strings.Join(lost, ", "))
+	}
+	return pass(name, "")
+}
+
+// literalOrigin finds origins written anywhere in a document: attributes,
+// CSS and script strings alike, since a fetch or WebSocket target is usually
+// a string literal. XML namespace URIs name no server and are ignored.
+var literalOrigin = regexp.MustCompile(`(?i)\b(?:https?|wss?)://[a-z0-9.-]+(?::\d+)?`)
+
+var namespaceOrigins = map[string]bool{"http://www.w3.org": true, "https://www.w3.org": true}
+
+func literalOrigins(docs ...string) map[string]bool {
+	out := map[string]bool{}
+	for _, d := range docs {
+		for _, o := range literalOrigin.FindAllString(d, -1) {
+			o = strings.ToLower(o)
+			if !namespaceOrigins[o] {
+				out[o] = true
+			}
+		}
+	}
+	return out
+}
+
+func checkNoNewOrigins(sd *Seed, conv *conversation) Check {
+	const name = "no_new_origins"
+	before := literalOrigins(sd.source, sd.widget)
+	var added []string
+	for o := range literalOrigins(conv.Source, conv.Widget) {
+		if !before[o] {
+			added = append(added, o)
+		}
+	}
+	if len(added) > 0 {
+		sort.Strings(added)
+		return fail(name, "reaches origin(s) the tool did not use before: "+strings.Join(added, ", "))
 	}
 	return pass(name, "")
 }
