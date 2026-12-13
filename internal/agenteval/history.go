@@ -25,6 +25,12 @@ type history struct {
 func openHistory(s *Suite, role string, pool []string, opt Options, search Evolution) (*history, error) {
 	h := sha256.New()
 	inputs := []any{"v1", s, role, pool, mutationPrompt, search.Seed, search.Population, search.ModelMutation, search.Holdout, opt.PiBin, opt.Chromium, opt.Repetitions, opt.NoJudge}
+	// Suite JSON includes seed paths but omits their resolved contents.
+	for _, c := range s.Cases {
+		if seed := c.Seed; seed != nil {
+			inputs = append(inputs, seed.source, seed.widget, seed.state)
+		}
+	}
 	paths := slices.Clone(s.Variants[0].Extensions)
 	if s.Judge != nil && !opt.NoJudge {
 		if s.Judge.RubricFile != "" {

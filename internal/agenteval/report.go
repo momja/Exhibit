@@ -274,7 +274,7 @@ func meanOf(runs []*Run, f func(*Run) float64) float64 {
 // (matches:, uses:, …) follow alphabetically.
 var standardChecks = []string{
 	"document_basics", "dark_mode", "colors_in_custom_properties", "artifact_bar", "storage_contract",
-	"pinned_dependencies", "widget", "persistence", "runtime_errors", "renders_content", "phone_layout", "dark_mode_renders",
+	"pinned_dependencies", "widget", "persistence", "seed_changed", "keeps_saved_data", "no_new_origins", "runtime_errors", "renders_content", "phone_layout", "dark_mode_renders",
 }
 
 func orderedChecks(present map[string]bool) []string {

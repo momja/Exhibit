@@ -210,17 +210,25 @@ type conversation struct {
 	Events     [][]byte
 }
 
-// converse runs one case: a session in create mode, the prompt, each
-// follow-up after the previous turn settles, then the saved artifact read
-// back through the API.
+// converse runs one case: a session in create mode (or on the seeded
+// artifact), the prompt, each follow-up after the previous turn settles, then
+// the saved artifact read back through the API.
 func (h *harness) converse(ctx context.Context, c Case) (*conversation, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout.Duration)
 	defer cancel()
 
+	sessionReq := map[string]any{}
+	if c.Seed != nil {
+		id, err := h.seedArtifact(ctx, c.Seed)
+		if err != nil {
+			return nil, fmt.Errorf("seed artifact: %w", err)
+		}
+		sessionReq["artifact_id"] = id
+	}
 	var created struct {
 		ID string `json:"id"`
 	}
-	if err := h.call(ctx, "POST", "/api/agent/sessions", map[string]any{}, &created); err != nil {
+	if err := h.call(ctx, "POST", "/api/agent/sessions", sessionReq, &created); err != nil {
 		return nil, fmt.Errorf("create session: %w", err)
 	}
 	session := h.mgr.Get(ownerID, created.ID)
@@ -263,6 +271,35 @@ func (h *harness) converse(ctx context.Context, c Case) (*conversation, error) {
 		convErr = err
 	}
 	return conv, convErr
+}
+
+// seedArtifact stores a case's starting artifact through the same API a
+// person's upload, widget save and storage writes go through, and returns its
+// id. Each run gets a fresh copy, so one run's edits never reach another's.
+func (h *harness) seedArtifact(ctx context.Context, sd *Seed) (string, error) {
+	var created struct {
+		Artifact struct {
+			ID string `json:"id"`
+		} `json:"artifact"`
+	}
+	if err := h.call(ctx, "POST", "/api/artifacts", map[string]any{"body": sd.source}, &created); err != nil {
+		return "", fmt.Errorf("create: %w", err)
+	}
+	id := created.Artifact.ID
+	if id == "" {
+		return "", errors.New("create returned no id")
+	}
+	if sd.widget != "" {
+		if err := h.call(ctx, "PUT", "/api/artifacts/"+id+"/widget", map[string]any{"body": sd.widget}, nil); err != nil {
+			return "", fmt.Errorf("widget: %w", err)
+		}
+	}
+	for key, value := range sd.state {
+		if err := h.call(ctx, "PUT", "/api/artifacts/"+id+"/state", map[string]any{"key": key, "value": value}, nil); err != nil {
+			return "", fmt.Errorf("state %q: %w", key, err)
+		}
+	}
+	return id, nil
 }
 
 // awaitSettle consumes events until the turn settles, answering any questions

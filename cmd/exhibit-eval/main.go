@@ -198,7 +198,11 @@ func list(args []string) error {
 	}
 	fmt.Println("\ncases:")
 	for _, c := range s.Cases {
-		fmt.Printf("  %-24s bar=%s followups=%d requirements=%d\n", c.ID, c.Expect.Bar, len(c.Followups), len(c.Requirements))
+		seed := ""
+		if c.Seed != nil {
+			seed = " seed=" + c.Seed.Source
+		}
+		fmt.Printf("  %-24s bar=%s followups=%d requirements=%d%s\n", c.ID, c.Expect.Bar, len(c.Followups), len(c.Requirements), seed)
 	}
 	if s.Judge != nil {
 		fmt.Printf("\njudge: %s/%s\n", s.Judge.Provider, s.Judge.Model)

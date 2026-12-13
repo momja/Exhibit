@@ -230,7 +230,11 @@ func runOne(ctx context.Context, h *harness, c Case, rep int, outDir string, br 
 		if judging != nil && judging.Screenshots != nil && !*judging.Screenshots {
 			shots = nil
 		}
-		r.Judgement = j.Judge(ctx, judgeInput{Case: c, Reply: conv.Reply, SourceFile: filepath.Join(dir, "artifact.html"), Screenshots: shots})
+		in := judgeInput{Case: c, Reply: conv.Reply, SourceFile: filepath.Join(dir, "artifact.html"), Screenshots: shots}
+		if r.HasWidget {
+			in.WidgetFile = filepath.Join(dir, "widget.html")
+		}
+		r.Judgement = j.Judge(ctx, in)
 	}
 	return r
 }

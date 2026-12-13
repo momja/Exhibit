@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Water</title>
+<style>
+  :root{
+    color-scheme: light dark;
+    --bh: min(58vh, 420px, 47vw);
+    --bg:#f6f4ef;
+    --card:#ffffff;
+    --ink:#14181c;
+    --muted:#7d8288;
+    --hair:#e4e0d7;
+    --ana:#2E7F86;
+    --ben:#3E9B57;
+    --accent:#2E7F86;
+    --btn-bg:#ffffff;
+    --btn-bd:#e4e0d7;
+    --shadow:rgba(20,24,28,.10);
+  }
+  @media (prefers-color-scheme: dark){
+    #paper{opacity:.07}
+    :root{
+      --bg:#0e1316;
+      --card:#171d21;
+      --ink:#e8ecee;
+      --muted:#8b9299;
+      --hair:#262e33;
+      --ana:#4FB7BC;
+      --ben:#6FD08C;
+      --accent:#4FB7BC;
+      --btn-bg:#171d21;
+      --btn-bd:#2b343a;
+      --shadow:rgba(0,0,0,.5);
+    }
+  }
+
+  @media (max-height:620px){
+    :root{--bh: min(52vh, 300px, 47vw)}
+  }
+
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    -webkit-tap-highlight-color:transparent;
+    overflow:hidden;
+    -webkit-user-select:none;user-select:none;
+    transition:background .4s ease,color .4s ease;
+  }
+  #paper{
+    position:fixed;inset:0;z-index:0;
+    opacity:.14;pointer-events:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='340' height='340'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.6' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='340' height='340' filter='url(%23n)' opacity='.35'/%3E%3C/svg%3E");
+  }
+
+  .app{position:relative;z-index:1;height:100vh;height:100dvh;display:flex;flex-direction:column;max-width:1240px;margin:0 auto;padding:0 clamp(12px,2vw,28px)}
+
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:clamp(12px,2vh,22px) 0 0}
+  .title{font-size:clamp(24px,3.4vh,40px);font-weight:800;letter-spacing:-.03em}
+  .date{font-size:clamp(12px,1.6vh,15px);color:var(--muted);font-weight:500;letter-spacing:.02em;text-transform:uppercase}
+
+  .ibtn{
+    width:44px;height:44px;flex:none;border-radius:14px;
+    background:var(--btn-bg);border:1px solid var(--btn-bd);
+    color:var(--ink);display:grid;place-items:center;cursor:pointer;
+    transition:transform .15s ease,border-color .2s ease;
+  }
+  .ibtn:hover{transform:translateY(-1px);border-color:var(--muted)}
+  .ibtn:active{transform:scale(.95)}
+  .ibtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+
+  main{flex:1;min-height:0;position:relative}
+  .view{position:absolute;inset:0;display:flex;flex-direction:column;opacity:0;visibility:hidden;transform:translateY(10px);transition:opacity .4s ease,transform .4s ease,visibility .4s}
+  .view.on{opacity:1;visibility:visible;transform:none}
+
+  /* ---------- day view ---------- */
+  .stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;gap:clamp(10px,5vw,90px);padding:1vh 0}
+  .p{display:flex;flex-direction:column;align-items:center;gap:clamp(6px,1.4vh,16px);cursor:pointer;touch-action:manipulation;-webkit-touch-callout:none}
+  .bottle{
+    height:var(--bh);width:auto;overflow:visible;
+    transition:transform .18s ease;transform-origin:center bottom;
+  }
+  .p:hover .bottle{transform:translateY(-4px)}
+  .p:active .bottle{transform:scale(.97)}
+  .plabel{display:flex;flex-direction:column;align-items:center;gap:2px}
+  .pname{font-size:clamp(15px,2.2vh,21px);font-weight:700;letter-spacing:-.01em}
+  .pcount{font-size:clamp(13px,1.9vh,18px);font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+  .pcount b{font-weight:800}
+
+  .hint{height:20px;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--muted);transition:opacity .5s ease;letter-spacing:.01em}
+
+  .chip{width:9px;height:12px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;transform:rotate(45deg)}
+
+  .drop{position:absolute;left:0;top:0;width:26px;height:34px;pointer-events:none;z-index:5;will-change:transform,opacity}
+
+  /* ---------- lead particles ---------- */
+  #fx{position:absolute;inset:0;z-index:6;pointer-events:none}
+  .leadtoast{
+    position:absolute;left:50%;top:clamp(54px,9vh,104px);
+    transform:translateX(-50%);
+    z-index:7;pointer-events:none;white-space:nowrap;
+    display:flex;align-items:center;gap:9px;
+    padding:9px 18px;border-radius:999px;border:1.5px solid var(--hair);
+    background:var(--card);box-shadow:0 12px 34px var(--shadow);
+    font-size:clamp(14px,2.2vh,19px);font-weight:800;letter-spacing:-.01em;
+  }
+  .leadtoast .chip{flex:none}
+  @media (prefers-reduced-motion: reduce){
+    #fx{display:none}
+  }
+
+  /* ---------- calendar view ---------- */
+  .calbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:1vh 0 1.6vh}
+  .calbar .grow{flex:1}
+  .month{font-size:clamp(17px,2.6vh,24px);font-weight:800;letter-spacing:-.02em;text-align:center}
+  .nav{width:38px;height:38px;border-radius:12px}
+  .nav svg{width:17px;height:17px}
+  .calwrap{flex:1;min-height:0;display:flex;flex-direction:column;gap:clamp(6px,1vh,12px);width:min(760px,100%);margin:0 auto}
+  .dow{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);text-align:center;font-weight:700}
+  .grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(7,1fr);grid-auto-rows:1fr;gap:6px}
+  .cell{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;overflow:hidden;
+    border:1px solid var(--hair);border-radius:14px;background:var(--card);
+    cursor:pointer;position:relative;min-height:0;padding:3px;
+    transition:transform .15s ease,border-color .2s ease,box-shadow .2s ease;
+  }
+  .cell:hover{transform:translateY(-2px);box-shadow:0 6px 18px var(--shadow)}
+  .cell.out{opacity:.32;background:transparent;box-shadow:none}
+  .cell.zero{background:transparent}
+  .cell.today{border-color:var(--muted);border-width:2px}
+  .cell.sel{border-color:var(--accent);border-width:2px;box-shadow:0 6px 18px var(--shadow)}
+  .cnum{font-size:clamp(11px,1.5vh,14px);font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums;line-height:1}
+  .cell.sel .cnum,.cell.today .cnum{color:var(--ink)}
+  .bars{display:flex;align-items:flex-end;justify-content:center;gap:4px;height:clamp(24px,4.6vh,42px)}
+  .bar{position:relative;width:7px;height:100%;border-radius:5px;background:var(--hair);overflow:hidden}
+  .bar i{position:absolute;left:0;right:0;bottom:0;border-radius:5px;display:block}
+
+  .detail{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border:1px solid var(--hair);border-radius:16px;background:var(--card);flex:none}
+  .detail .d1{font-size:clamp(13px,1.8vh,15px);font-weight:800;letter-spacing:-.01em}
+  .dbars{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 14px;align-items:center;font-size:13px;color:var(--muted);font-weight:700}
+  .dbars span{display:flex;align-items:center;gap:6px}
+  .dbars b{color:var(--ink);font-weight:800;font-variant-numeric:tabular-nums;min-width:1.3em;text-align:center}
+  .adjust{width:32px;height:32px;display:grid;place-items:center;padding:0;border:1px solid var(--btn-bd);border-radius:10px;background:var(--btn-bg);color:var(--ink);font-family:inherit;font-size:19px;font-weight:700;line-height:1;cursor:pointer}
+  .adjust:disabled{opacity:.35;cursor:default}
+  .adjust:not(:disabled):hover{border-color:var(--muted)}
+  .dtotal{font-size:clamp(14px,2vh,17px);font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+
+  .bottle .wdrop{transition:opacity .35s ease}
+
+  @keyframes sway{from{transform:translateX(0)}to{transform:translateX(-24px)}}
+  .sway{animation:sway 3.6s linear infinite}
+  #p-ben .sway{animation-duration:4.6s}
+  @media (prefers-reduced-motion: reduce){
+    .sway{animation:none}
+  }
+
+  @media (max-width:560px){
+    .stage{gap:clamp(6px,4vw,24px)}
+    .detail{flex-wrap:wrap;justify-content:center;gap:8px}
+  }
+  @media (max-height:560px){
+    .title{font-size:22px}
+    .hint{display:none}
+  }
+</style>
+</head>
+<body>
+<div id="paper"></div>
+<div class="app">
+  <header>
+    <div class="title">Water</div>
+    <div class="date" id="dateLabel"></div>
+    <button class="ibtn" id="calBtn" aria-label="Open calendar" title="Calendar">
+      <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+    </button>
+  </header>
+
+  <main>
+    <!-- DAY -->
+    <section class="view on" id="dayView">
+      <div class="stage" id="stage">
+        <div class="p" id="p-ana" role="button" tabindex="0" aria-label="Add a cup for Ana">
+          <div class="bwrap"></div>
+          <div class="plabel"><div class="pname">Ana</div><div class="pcount" id="c-ana"><b>0</b> cups</div></div>
+        </div>
+        <div class="p" id="p-ben" role="button" tabindex="0" aria-label="Add a cup for Ben">
+          <div class="bwrap"></div>
+          <div class="plabel"><div class="pname">Ben</div><div class="pcount" id="c-ben"><b>0</b> cups</div></div>
+        </div>
+      </div>
+      <div class="hint" id="hint">tap to add · hold to remove</div>
+    </section>
+
+    <!-- CALENDAR -->
+    <section class="view" id="calView">
+      <div class="calbar">
+        <div class="grow"></div>
+        <div class="month" id="monthLabel"></div>
+        <div class="grow" style="display:flex;gap:8px;justify-content:flex-end">
+          <button class="ibtn nav" id="prevM" aria-label="Previous month" title="Previous month"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <button class="ibtn nav" id="nextM" aria-label="Next month" title="Next month"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button class="ibtn nav" id="closeCal" aria-label="Close calendar" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <div class="calwrap">
+        <div class="dow"><div>M</div><div>T</div><div>W</div><div>T</div><div>F</div><div>S</div><div>S</div></div>
+        <div class="grid" id="grid"></div>
+        <div class="detail" id="detail"></div>
+      </div>
+    </section>
+  </main>
+  <canvas id="fx" aria-hidden="true"></canvas>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var KEY = "water.tracker.v1";
+  var MAXV = 16;          // cups until the bottle is full
+  var DROPS = 18;         // droplets drawn inside the bottle
+  var GOAL = 8;           // calendar columns are full at 8 cups
+
+  /* ---------- storage ---------- */
+  var store = {};
+  function load(){
+    try{ var raw = localStorage.getItem(KEY); if(raw) store = JSON.parse(raw) || {}; }
+    catch(e){ store = {}; }
+    if(typeof store !== "object" || store === null) store = {};
+  }
+  function save(){ try{ localStorage.setItem(KEY, JSON.stringify(store)); }catch(e){} }
+  function rec(k){ if(!store[k]) store[k] = {ana:0, ben:0}; return store[k]; }
+
+  function key(d){
+    return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  }
+  var now = new Date();
+  var TODAY = key(now);
+  load(); rec(TODAY); save();
+
+  /* ---------- bottle svg ---------- */
+  var BODY = "M40,6 L40,14 C40,23 28,26 28,40 L28,162 C28,170 34,176 42,176 L158,176 C166,176 172,170 172,162 L172,40 C172,26 160,23 160,14 L160,6 Z";
+  var DROP = "M10,2 C10,2 17.5,10.6 17.5,14.4 C17.5,18.6 14.2,22 10,22 C5.8,22 2.5,18.6 2.5,14.4 C2.5,10.6 10,2 10,2 Z";
+
+  // surface shape: wavy top edge, closed well past the bottle on every side,
+  // built in a loop so it always spans the sway animation
+  var SURFACE = (function(){
+    var d = "M-48,0 q6,-5 12,0";
+    for(var i=0;i<39;i++) d += " t12,0";
+    return d + " L432,300 L-48,300 Z";
+  })();
+
+  var COLS = [44,66,88,110,132,154];
+  var ROWS = [52,74,96,118,140,162];
+
+  function bottleMarkup(person){
+    var uid = "b-"+person, cid = "c-"+uid;
+    var drop = "";
+    for(var r=0;r<ROWS.length;r++){
+      for(var c=0;c<COLS.length;c++){
+        drop += '<g class="wdrop" data-i="'+(r*COLS.length+c)+'" transform="translate('+(COLS[c]-10)+','+(ROWS[r]-12)+')" style="opacity:0">'+
+          '<path d="'+DROP+'" transform="translate(.9,1)" style="fill:var(--'+person+');fill-opacity:.24"/>'+
+          '<path d="'+DROP+'" style="fill:var(--'+person+');fill-opacity:.78;stroke:var(--'+person+');stroke-width:1.4"/>'+
+        '</g>';
+      }
+    }
+    return '<svg class="bottle" viewBox="0 0 200 220" aria-hidden="true">'+
+      '<defs>'+
+        '<clipPath id="'+cid+'"><path d="'+BODY+'"/></clipPath>'+
+      '</defs>'+
+      '<g clip-path="url(#'+cid+')">'+
+        '<rect x="0" y="0" width="200" height="180" style="fill:var(--card);fill-opacity:.55"/>'+
+        '<g class="wfill" transform="translate(0,176)"><path class="sway" d="'+SURFACE+'" style="fill:var(--'+person+');fill-opacity:.30"/></g>'+
+        '<g class="wline" transform="translate(0,176)"><path class="sway" d="'+SURFACE+'" style="fill:none;stroke:var(--'+person+');stroke-width:2.4;stroke-opacity:.85"/></g>'+
+        drop +
+        '<g class="over" style="opacity:0"><rect x="58" y="86" width="84" height="34" rx="17" style="fill:var(--card);fill-opacity:.9"/><text class="ovt" x="100" y="109" text-anchor="middle" font-size="21" font-weight="800" font-family="inherit" style="fill:var(--'+person+')">+0</text></g>'+
+      '</g>'+
+      '<path d="'+BODY+'" stroke-linejoin="round" opacity=".88" style="fill:none;stroke:var(--ink);stroke-width:3"/>'+
+      '<rect x="38" y="0" width="124" height="12" rx="5" opacity=".88" style="fill:none;stroke:var(--ink);stroke-width:3"/>'+
+      '<path d="M28,132 L172,132" stroke-dasharray="3 9" opacity=".22" style="fill:none;stroke:var(--ink);stroke-width:2"/>'+
+    '</svg>';
+  }
+
+  ["ana","ben"].forEach(function(p){
+    document.querySelector("#p-"+p+" .bwrap").innerHTML = bottleMarkup(p);
+  });
+
+  /* ---------- day view ---------- */
+  function renderDay(){
+    var r = rec(TODAY);
+    ["ana","ben"].forEach(function(p){
+      var n = r[p] || 0;
+      var card = document.getElementById("p-"+p);
+      var svg = card.querySelector("svg");
+      var shown = Math.min(n, DROPS);
+      svg.querySelectorAll(".wdrop").forEach(function(g){
+        g.style.opacity = (+g.dataset.i < shown) ? "1" : "0";
+      });
+      var h = Math.min(n, MAXV) / MAXV;
+      var y = (176 - 150 * h).toFixed(1);
+      svg.querySelector(".wline").setAttribute("transform", "translate(0,"+y+")");
+      svg.querySelector(".wfill").setAttribute("transform", "translate(0,"+y+")");
+      var over = svg.querySelector(".over");
+      over.style.opacity = n > DROPS ? "1" : "0";
+      over.querySelector(".ovt").textContent = "+" + (n - DROPS);
+      document.getElementById("c-"+p).innerHTML = "<b>"+n+"</b> "+(n===1?"cup":"cups");
+      card.setAttribute("aria-label", "Add a cup for " + p.charAt(0).toUpperCase()+p.slice(1) + ". " + n + " cups today.");
+    });
+  }
+
+  function ripple(x, y, person, dir){
+    var stage = document.getElementById("stage");
+    var s = document.createElementNS("http://www.w3.org/2000/svg","svg");
+    s.setAttribute("viewBox","0 0 20 24"); s.setAttribute("class","drop");
+    s.innerHTML = '<path d="'+DROP+'" style="fill:var(--'+person+');fill-opacity:.8;stroke:var(--'+person+');stroke-width:1.4"/>';
+    s.style.left = x + "px"; s.style.top = y + "px";
+    s.style.transform = "translate(-50%,-50%)";
+    stage.appendChild(s);
+    var frames = dir === "up" ? [
+      {transform:"translate(-50%,-50%) scale(.6)", opacity:0},
+      {transform:"translate(-50%,-50%) scale(1)", opacity:.95, offset:.3},
+      {transform:"translate(-50%,-90px) scale(.5)", opacity:0}
+    ] : [
+      {transform:"translate(-50%,-50%) scale(.5)", opacity:0},
+      {transform:"translate(-50%,-50%) scale(1)", opacity:1, offset:.3},
+      {transform:"translate(-50%,60px) scale(.85)", opacity:0}
+    ];
+    s.animate(frames, {duration:640, easing:"cubic-bezier(.4,0,.7,1)"}).onfinish = function(){ s.remove(); };
+  }
+
+  /* ---------- lead particle burst ---------- */
+  var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var cv = document.getElementById("fx");
+  var ctx = cv.getContext("2d");
+  var P = [], R = [], raf = 0;
+  var DPR = Math.min(2, window.devicePixelRatio || 1);
+
+  function fitFx(){
+    var r = document.querySelector(".app").getBoundingClientRect();
+    var w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+    if(cv.width !== Math.round(w * DPR) || cv.height !== Math.round(h * DPR)){
+      cv.width = Math.round(w * DPR); cv.height = Math.round(h * DPR);
+      cv.style.width = w + "px"; cv.style.height = h + "px";
+    }
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener("resize", fitFx);
+
+  function rnd(a, b){ return a + Math.random() * (b - a); }
+  function colorOf(p){
+    var v = getComputedStyle(document.documentElement).getPropertyValue("--" + p);
+    return (v && v.trim()) || "#2E7F86";
+  }
+  function nameOf(p){ return p.charAt(0).toUpperCase() + p.slice(1); }
+
+  function leadToast(person){
+    var col = colorOf(person);
+    var stale = document.querySelectorAll(".leadtoast");
+    for(var s=0; s<stale.length; s++) stale[s].remove();
+    var t = document.createElement("div");
+    t.className = "leadtoast";
+    t.innerHTML = '<i class="chip" style="background:' + col + '"></i>' + nameOf(person) + ' takes the lead';
+    t.style.color = col;
+    t.style.borderColor = col;
+    document.querySelector(".app").appendChild(t);
+    if(reduce){
+      setTimeout(function(){ t.remove(); }, 2600);
+    } else if(t.animate){
+      var anim = t.animate([
+        {opacity:0, transform:"translate(-50%,18px) scale(.92)"},
+        {opacity:1, transform:"translate(-50%,0) scale(1)", offset:.16},
+        {opacity:1, transform:"translate(-50%,-4px)", offset:.74},
+        {opacity:0, transform:"translate(-50%,-32px) scale(.98)"}
+      ], {duration:2200, easing:"cubic-bezier(.2,.85,.3,1)"});
+      anim.onfinish = function(){ t.remove(); };
+    } else {
+      setTimeout(function(){ t.remove(); }, 2200);
+    }
+  }
+
+  function kick(){ if(!raf) raf = requestAnimationFrame(tick); }
+
+  function tick(){
+    raf = 0;
+    ctx.clearRect(0, 0, cv.width / DPR, cv.height / DPR);
+    var i;
+    for(i = P.length - 1; i >= 0; i--){
+      var p = P[i];
+      p.life++;
+      p.vy += p.g;
+      p.vx *= p.drag; p.vy *= p.drag;
+      p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+      var t = p.life / p.ttl;
+      if(t >= 1){ P.splice(i, 1); continue; }
+      var al = t < .12 ? t / .12 : 1 - (t - .12) / .88;
+      ctx.globalAlpha = Math.max(0, Math.min(1, al)) * p.a;
+      if(p.kind === 1){
+        ctx.save();
+        ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+        ctx.fillStyle = p.col;
+        ctx.beginPath(); ctx.ellipse(0, 0, p.r * .55, p.r * 1.7, 0, 0, 6.2832); ctx.fill();
+        ctx.restore();
+      } else if(p.kind === 2){
+        ctx.strokeStyle = p.col;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.2832); ctx.stroke();
+      } else {
+        ctx.fillStyle = p.col;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (1 - t * .55), 0, 6.2832); ctx.fill();
+      }
+    }
+    for(var j = R.length - 1; j >= 0; j--){
+      var q = R[j];
+      q.t++;
+      var tt = q.t / q.ttl;
+      if(tt >= 1){ R.splice(j, 1); continue; }
+      if(tt < 0) continue;
+      ctx.globalAlpha = Math.max(0, (1 - tt)) * .5;
+      ctx.strokeStyle = q.col;
+      ctx.lineWidth = 3 * (1 - tt) + .5;
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, Math.max(1, 8 + tt * q.max), 0, 6.2832);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    if(P.length || R.length) raf = requestAnimationFrame(tick);
+  }
+
+  function burst(person){
+    leadToast(person);
+    if(reduce) return;
+    fitFx();
+    var app = document.querySelector(".app").getBoundingClientRect();
+    var b = document.getElementById("p-" + person).querySelector("svg").getBoundingClientRect();
+    if(!b.width || !b.height) return;
+    var cx = b.left + b.width / 2 - app.left;
+    var cy = b.top + b.height * 0.52 - app.top;
+    var col = colorOf(person);
+    for(var i = 0; i < 130; i++){
+      var a = rnd(0, Math.PI * 2);
+      var sp = rnd(1.4, 8);
+      var k = i % 5;
+      P.push({
+        x: cx + rnd(-16, 16),
+        y: cy + rnd(-34, 34),
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - rnd(1.4, 4.2),
+        g: k === 2 ? -0.05 : 0.115,
+        drag: 0.982,
+        r: k === 2 ? rnd(3, 8.5) : rnd(1.8, 4.6),
+        col: col,
+        a: k === 2 ? 0.75 : rnd(0.7, 1),
+        kind: k === 2 ? 2 : (k === 3 ? 1 : 0),
+        rot: rnd(0, 6.2832),
+        vr: rnd(-0.26, 0.26),
+        life: 0,
+        ttl: Math.round(rnd(60, 118))
+      });
+    }
+    R.push({x: cx, y: cy, t: 0, ttl: 46, max: 170, col: col});
+    R.push({x: cx, y: cy, t: -6, ttl: 54, max: 250, col: col});
+    kick();
+  }
+
+  function add(person, ev){
+    var r = rec(TODAY);
+    var other = person === "ana" ? "ben" : "ana";
+    var before = r[person] || 0;
+    var rival = r[other] || 0;
+    r[person] = before + 1;
+    save(); renderDay();
+    if(before <= rival && r[person] > rival) burst(person);
+    if(ev && ev.clientX){
+      var st = document.getElementById("stage").getBoundingClientRect();
+      ripple(ev.clientX - st.left, ev.clientY - st.top, person, "down");
+    } else {
+      var b = document.getElementById("p-"+person).querySelector("svg").getBoundingClientRect();
+      var sr = document.getElementById("stage").getBoundingClientRect();
+      ripple(b.left + b.width/2 - sr.left, b.top + b.height*0.12 - sr.top, person, "down");
+    }
+  }
+
+  function subtract(person){
+    var r = rec(TODAY);
+    if((r[person] || 0) <= 0) return false;
+    r[person]--;
+    save(); renderDay();
+    return true;
+  }
+
+  function centerRipple(person){
+    var b = document.getElementById("p-"+person).querySelector("svg").getBoundingClientRect();
+    var sr = document.getElementById("stage").getBoundingClientRect();
+    ripple(b.left + b.width/2 - sr.left, b.top + b.height*0.5 - sr.top, person, "up");
+  }
+
+  ["ana","ben"].forEach(function(p){
+    var el = document.getElementById("p-"+p);
+    var hold = null, repeat = null, longFired = false, sx = 0, sy = 0;
+
+    function clearHold(){
+      if(hold){ clearTimeout(hold); hold = null; }
+      if(repeat){ clearInterval(repeat); repeat = null; }
+    }
+
+    el.addEventListener("pointerdown", function(ev){
+      longFired = false; sx = ev.clientX; sy = ev.clientY;
+      clearHold();
+      hold = setTimeout(function(){
+        longFired = true;
+        if(subtract(p)) centerRipple(p);
+        repeat = setInterval(function(){ subtract(p); }, 320);
+      }, 460);
+    });
+    el.addEventListener("pointermove", function(ev){
+      if(!hold) return;
+      if(Math.abs(ev.clientX - sx) > 12 || Math.abs(ev.clientY - sy) > 12) clearHold();
+    });
+    ["pointerup","pointercancel","pointerleave"].forEach(function(t){
+      el.addEventListener(t, clearHold);
+    });
+    el.addEventListener("contextmenu", function(ev){ ev.preventDefault(); });
+
+    el.addEventListener("click", function(ev){
+      if(longFired){ longFired = false; return; }
+      add(p, ev);
+    });
+    el.addEventListener("keydown", function(ev){
+      if(ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); add(p, null); }
+    });
+  });
+
+  /* ---------- calendar ---------- */
+  var view = new Date(now.getFullYear(), now.getMonth(), 1);
+  var selKey = TODAY;
+  var MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+
+  function totalOf(k){ var r = store[k]; return r ? (r.ana||0)+(r.ben||0) : 0; }
+  function countsOf(k){ var r = store[k]; return r ? {ana:r.ana||0, ben:r.ben||0} : {ana:0, ben:0}; }
+
+  function barsFor(k){
+    var c = countsOf(k);
+    var ah = Math.min(c.ana, GOAL) / GOAL * 100;
+    var bh = Math.min(c.ben, GOAL) / GOAL * 100;
+    return '<div class="bars" aria-hidden="true">'+
+      '<div class="bar"><i style="height:'+ah.toFixed(1)+'%;background:var(--ana)"></i></div>'+
+      '<div class="bar"><i style="height:'+bh.toFixed(1)+'%;background:var(--ben)"></i></div>'+
+    '</div>';
+  }
+
+  function renderCal(){
+    document.getElementById("monthLabel").textContent = MONTHS[view.getMonth()] + " " + view.getFullYear();
+    var first = new Date(view.getFullYear(), view.getMonth(), 1);
+    var startOffset = (first.getDay() + 6) % 7; // Monday-first
+    var grid = document.getElementById("grid");
+    var html = "";
+    for(var i=0;i<42;i++){
+      var d = new Date(view.getFullYear(), view.getMonth(), 1 - startOffset + i);
+      var k = key(d);
+      var out = d.getMonth() !== view.getMonth();
+      var tot = totalOf(k);
+      var cc = countsOf(k);
+      var cls = "cell" + (out ? " out" : "") + (tot === 0 ? " zero" : "") +
+                (k === TODAY ? " today" : "") + (k === selKey ? " sel" : "");
+      html += '<div class="'+cls+'" data-k="'+k+'" data-out="'+(out?1:0)+'" role="button" tabindex="0" aria-label="'+
+        MONTHS[d.getMonth()]+" "+d.getDate()+', Ana '+cc.ana+', Ben '+cc.ben+' cups">'+
+        '<div class="cnum">'+d.getDate()+'</div>'+ barsFor(k) +'</div>';
+    }
+    grid.innerHTML = html;
+    renderDetail();
+  }
+
+  function renderDetail(){
+    var parts = selKey.split("-");
+    var d = new Date(+parts[0], +parts[1]-1, +parts[2]);
+    var c = countsOf(selKey);
+    var tot = c.ana + c.ben;
+    function personControls(p, name){
+      var n = c[p];
+      var label = name + ' on ' + MONTHS[d.getMonth()] + ' ' + d.getDate();
+      var controls = selKey <= TODAY;
+      return '<span><i class="chip" style="background:var(--'+p+')"></i>'+name+
+        (controls ? '<button class="adjust" data-person="'+p+'" data-change="-1" aria-label="Remove a cup for '+label+'"'+(n <= 0 ? ' disabled' : '')+'>−</button>' : '')+
+        '<b>'+n+'</b>'+
+        (controls ? '<button class="adjust" data-person="'+p+'" data-change="1" aria-label="Add a cup for '+label+'">+</button>' : '')+'</span>';
+    }
+    document.getElementById("detail").innerHTML =
+      '<div class="d1">'+["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d.getDay()]+" "+d.getDate()+" "+MONTHS[d.getMonth()].slice(0,3)+'</div>'+
+      '<div class="dbars">'+personControls("ana", "Ana")+personControls("ben", "Ben")+'</div>'+
+      '<div class="dtotal">'+tot+' '+(tot===1?"cup":"cups")+'</div>';
+  }
+
+  document.getElementById("detail").addEventListener("click", function(ev){
+    var btn = ev.target.closest("button[data-person]");
+    if(!btn || selKey > TODAY) return;
+    var person = btn.dataset.person, change = +btn.dataset.change;
+    if(person !== "ana" && person !== "ben") return;
+    var r = rec(selKey);
+    r[person] = Math.max(0, (r[person] || 0) + change);
+    save(); renderCal();
+    var next = document.querySelector('#detail button[data-person="'+person+'"][data-change="'+change+'"]');
+    if(next && !next.disabled) next.focus();
+    else {
+      var addButton = document.querySelector('#detail button[data-person="'+person+'"][data-change="1"]');
+      if(addButton) addButton.focus();
+    }
+  });
+
+  document.getElementById("grid").addEventListener("click", function(ev){
+    var cell = ev.target.closest(".cell"); if(!cell) return;
+    selKey = cell.dataset.k;
+    if(cell.dataset.out === "1"){
+      var p = selKey.split("-");
+      view = new Date(+p[0], +p[1]-1, 1);
+    }
+    renderCal();
+  });
+  document.getElementById("grid").addEventListener("keydown", function(ev){
+    if(ev.key !== "Enter" && ev.key !== " ") return;
+    var cell = ev.target.closest(".cell"); if(!cell) return;
+    ev.preventDefault(); cell.click();
+  });
+
+  document.getElementById("prevM").addEventListener("click", function(){
+    view = new Date(view.getFullYear(), view.getMonth()-1, 1); renderCal();
+  });
+  document.getElementById("nextM").addEventListener("click", function(){
+    view = new Date(view.getFullYear(), view.getMonth()+1, 1); renderCal();
+  });
+
+  /* ---------- view switching ---------- */
+  function show(cal){
+    document.getElementById("calView").classList.toggle("on", cal);
+    document.getElementById("dayView").classList.toggle("on", !cal);
+    if(cal) renderCal(); else renderDay();
+  }
+  document.getElementById("calBtn").addEventListener("click", function(){
+    view = new Date(now.getFullYear(), now.getMonth(), 1);
+    selKey = TODAY;
+    show(true);
+  });
+  document.getElementById("closeCal").addEventListener("click", function(){ show(false); });
+
+  /* ---------- boot ---------- */
+  var DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+  document.getElementById("dateLabel").textContent =
+    DAYS[now.getDay()] + " " + now.getDate() + " " + MONTHS[now.getMonth()].slice(0,3);
+  renderDay();
+  fitFx();
+})();
+</script>
+</body>
+</html>

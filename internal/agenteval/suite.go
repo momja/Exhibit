@@ -18,6 +18,8 @@
 package agenteval
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -87,8 +89,12 @@ type Variant struct {
 // Case is one request a user might make, and what a good result looks like.
 type Case struct {
 	ID string `yaml:"id" json:"id"`
-	// Prompt is the first user message; the session starts in create mode.
+	// Prompt is the first user message. The session starts in create mode,
+	// or on the seeded artifact when Seed is set.
 	Prompt string `yaml:"prompt" json:"prompt"`
+	// Seed, when set, is an existing artifact the conversation starts on, so
+	// a case can ask for a change to a real tool rather than a new one.
+	Seed *Seed `yaml:"seed" json:"seed,omitempty"`
 	// Followups are later messages in the same conversation, each sent after
 	// the previous turn settles. The final artifact is what gets scored.
 	Followups []string `yaml:"followups" json:"followups,omitempty"`
@@ -100,6 +106,64 @@ type Case struct {
 	Timeout       Duration `yaml:"timeout" json:"timeout,omitempty"`
 	QuestionReply string   `yaml:"question_reply" json:"question_reply,omitempty"`
 	Tags          []string `yaml:"tags" json:"tags,omitempty"`
+}
+
+// Seed is an artifact a case starts from: a source document, optionally a
+// widget and saved data. Paths resolve against the suite file; LoadSuite
+// reads them, so a missing or malformed file fails before anything runs.
+type Seed struct {
+	Source string `yaml:"source" json:"source"`
+	Widget string `yaml:"widget" json:"widget,omitempty"`
+	// State is a JSON object of localStorage keys. A string value is stored
+	// as is; any other value is stored as its JSON text, which is how an
+	// artifact that calls JSON.stringify would have written it.
+	State string `yaml:"state" json:"state,omitempty"`
+
+	source, widget string
+	state          map[string]string
+}
+
+// load reads the seed's files.
+func (sd *Seed) load(s *Suite) error {
+	if sd.Source == "" {
+		return errors.New("seed needs a source")
+	}
+	b, err := os.ReadFile(s.Path(sd.Source))
+	if err != nil {
+		return fmt.Errorf("seed source: %w", err)
+	}
+	sd.source = string(b)
+	if sd.Widget != "" {
+		b, err := os.ReadFile(s.Path(sd.Widget))
+		if err != nil {
+			return fmt.Errorf("seed widget: %w", err)
+		}
+		sd.widget = string(b)
+	}
+	if sd.State != "" {
+		b, err := os.ReadFile(s.Path(sd.State))
+		if err != nil {
+			return fmt.Errorf("seed state: %w", err)
+		}
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(b, &raw); err != nil {
+			return fmt.Errorf("seed state %s must be a JSON object: %w", sd.State, err)
+		}
+		sd.state = make(map[string]string, len(raw))
+		for k, v := range raw {
+			var str string
+			if json.Unmarshal(v, &str) == nil {
+				sd.state[k] = str
+				continue
+			}
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, v); err != nil {
+				return fmt.Errorf("seed state key %q: %w", k, err)
+			}
+			sd.state[k] = compact.String()
+		}
+	}
+	return nil
 }
 
 // Expect states what a correct artifact for a case does, where that can be
@@ -118,6 +182,13 @@ type Expect struct {
 	// MustMatch and MustNotMatch are regular expressions over the source.
 	MustMatch    []string `yaml:"must_match" json:"must_match,omitempty"`
 	MustNotMatch []string `yaml:"must_not_match" json:"must_not_match,omitempty"`
+	// NoNewOrigins, on a seeded case, requires the change to reach no
+	// network origin the seed did not already name: for a fix the platform
+	// already provides, a new origin means the agent built its own.
+	NoNewOrigins bool `yaml:"no_new_origins" json:"no_new_origins,omitempty"`
+	// WidgetMustMatch are regular expressions over the saved widget, for a
+	// change that should reach the gallery tile too.
+	WidgetMustMatch []string `yaml:"widget_must_match" json:"widget_must_match,omitempty"`
 	// Tools the agent must, or must not, have called (e.g. edit_artifact on a
 	// follow-up that asks for a small change).
 	ToolsUsed    []string `yaml:"tools_used" json:"tools_used,omitempty"`
@@ -256,8 +327,17 @@ func (s *Suite) normalize() error {
 		default:
 			return fmt.Errorf("case %q: expect.bar must be band, overlay or any", c.ID)
 		}
-		for _, re := range append(append([]string{}, c.Expect.MustMatch...), c.Expect.MustNotMatch...) {
+		patterns := append(append(append([]string{}, c.Expect.MustMatch...), c.Expect.MustNotMatch...), c.Expect.WidgetMustMatch...)
+		for _, re := range patterns {
 			if _, err := regexp.Compile(re); err != nil {
+				return fmt.Errorf("case %q: %w", c.ID, err)
+			}
+		}
+		if c.Expect.NoNewOrigins && c.Seed == nil {
+			return fmt.Errorf("case %q: expect.no_new_origins needs a seed to compare with", c.ID)
+		}
+		if c.Seed != nil {
+			if err := c.Seed.load(s); err != nil {
 				return fmt.Errorf("case %q: %w", c.ID, err)
 			}
 		}

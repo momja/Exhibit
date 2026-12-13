@@ -150,3 +150,123 @@ cases:
     expect:
       tools_used: [edit_artifact]
       tools_not_used: [write_artifact]
+
+  # --- Built from real gallery tools -------------------------------------
+  # These ask for the kind of tool people have actually built in Exhibit.
+
+  - id: cut-optimizer
+    tags: [algorithm, persistence, gallery]
+    prompt: |
+      I'm building cabinets. Make a plywood cut list optimizer: I enter the sheet size, the blade kerf, and the parts I need (name, width, height, quantity), and it lays them out on as few sheets as possible. Draw each sheet with the parts on it, list the cuts, and remember my parts list.
+    requirements:
+      - Takes the sheet size and the blade kerf
+      - Parts have a name, width, height and quantity
+      - Lays the parts out on as few sheets as it reasonably can, leaving a kerf between parts
+      - Draws each sheet with its parts labelled
+      - Lists the cuts
+      - Keeps the parts list between visits
+    expect:
+      persistence: true
+
+  - id: movie-diary
+    tags: [persistence, widget, gallery]
+    prompt: |
+      A movie diary. I log each film I watch with the date, a 1 to 5 star rating and a short note. Show them newest first, how many I've watched this year, and let me search by title.
+    requirements:
+      - Logs a film with a title, date, 1–5 star rating and a note
+      - Lists films newest first
+      - Shows how many films were watched this year
+      - Searches by title
+      - Keeps the diary between visits
+    expect:
+      persistence: true
+
+  # --- Changes to real gallery tools --------------------------------------
+  # Each starts from an artifact taken from a real library (seeds/), with
+  # names anonymised and saved data made up. They test what new-artifact cases
+  # cannot: editing a large document someone else wrote, keeping its saved
+  # data working, and bringing older tools up to the current guidance.
+
+  # Written before the guidance existed: dark only, and keeps nothing.
+  - id: plywood-remember
+    tags: [seed, edit, persistence, legacy]
+    seed:
+      source: seeds/plywood/source.html
+    prompt: |
+      This cut optimizer forgets my pieces every time I close it. Make it remember my pieces and sheet settings, and make it follow my phone's light or dark setting instead of always being dark.
+    requirements:
+      - Pieces are kept between visits
+      - Sheet settings (size, kerf, trim) are kept between visits
+      - Follows the system light or dark setting, and both look deliberate
+      - Optimizing still lays out sheets and fills the cut list as before
+    expect:
+      persistence: true
+      must_match:
+        - function packPieces   # the packing algorithm survives the edit
+        - splitFree
+      tools_used: [edit_artifact]
+
+  # The real tool keeps data but never listens for the storage event: the
+  # exact gap storage_contract looks for.
+  - id: water-live-sync
+    tags: [seed, edit, storage]
+    seed:
+      source: seeds/water/source.html
+      widget: seeds/water/widget.html
+      state: seeds/water/state.json
+    prompt: |
+      When Ben adds a cup on his phone, my screen doesn't change until I reload the page. Can you fix that?
+    requirements:
+      - The day view and calendar redraw in place when saved data changes on another device, without reloading the page
+      - Existing history still shows
+      - Nothing else about the tool changes
+    expect:
+      # Exhibit delivers another device's change as a storage event, so the
+      # fix is a listener that redraws. Real runs answered with an 8-second
+      # location.reload() poll, and with a public ntfy.sh relay carrying the
+      # counts through a third party.
+      no_new_origins: true
+      must_not_match:
+        - location\.reload
+        - setInterval\([^)]*reload
+      tools_used: [edit_artifact]
+      tools_not_used: [write_artifact]
+
+  # A change to what the tool stores: the widget has to follow, and the
+  # history already saved must still show.
+  - id: water-third-person
+    tags: [seed, edit, widget, storage]
+    seed:
+      source: seeds/water/source.html
+      widget: seeds/water/widget.html
+      state: seeds/water/state.json
+    prompt: |
+      Add our daughter Cleo as a third person, with her own bottle and colour. Keep everyone's history.
+    requirements:
+      - Cleo has her own bottle and colour on the day view
+      - The calendar and the day detail include Cleo
+      - Ana's and Ben's existing history still shows
+      - The gallery widget includes Cleo
+    expect:
+      must_match: ["(?i)cleo"]
+      widget_must_match: ["(?i)cleo"]
+
+  # An edge-to-edge board that already opts in to overlay: a new floating
+  # control has to stay clear of the bar, and the pinned libraries stay pinned.
+  - id: pinboard-clear
+    tags: [seed, edit, overlay, library]
+    seed:
+      source: seeds/pinboard/source.html
+      state: seeds/pinboard/state.json
+    prompt: |
+      Add a button to clear the whole board, with a confirmation so I don't do it by accident.
+    requirements:
+      - Has a button that clears every item from the board
+      - Asks for confirmation before clearing
+      - The new button stays clear of the bar along the bottom
+      - Pinning links and drawing still work
+    expect:
+      bar: overlay
+      must_match:
+        - excalidraw@0\.18\.0
+      tools_used: [edit_artifact]

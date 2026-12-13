@@ -195,10 +195,41 @@ cases:
       must_not_match: ['alert\(']
       tools_used: [edit_artifact]
       tools_not_used: [write_artifact]
+      widget_must_match: ['(?i)cleo']   # patterns over the saved widget
+      no_new_origins: true      # seeded cases: reach no origin the seed did not
+
+  - id: water-live-sync         # starts on an existing artifact
+    seed:
+      source: seeds/water/source.html
+      widget: seeds/water/widget.html   # optional
+      state: seeds/water/state.json     # optional: a JSON object of localStorage keys
+    prompt: |
+      When Ben adds a cup on his phone, my screen doesn't change until I reload.
 ```
 
 Relative paths resolve against the suite file. An unknown key is an error, so a
 misspelled field cannot silently fall back to a default.
+
+### Seeded cases: changing a tool that already exists
+
+Most real agent work is a change to a tool someone already has, which a
+new-artifact prompt never tests. A case with `seed` stores its starting
+artifact through the API before the session starts: the source, the widget if
+there is one, and every saved-data key. A string value in `state` is stored as
+it is; anything else is stored as its JSON text, the way an artifact calling
+`JSON.stringify` would have written it. The session then opens on that
+artifact, as it does when someone presses Edit with agent. Every run gets a
+fresh copy. The judge is told the tool existed already, so it does not mark
+down design choices nobody asked to change. Seeded cases get two extra checks
+(below).
+
+`evals/artifacts/seeds/` holds tools taken from a real library: a plywood cut
+optimizer written before the current guidance (dark only, keeps nothing), a
+two-person water tracker that saves data but has no `storage` listener, and an
+Excalidraw pinboard that opts in to overlay. People's names are anonymised and
+the saved data is made up. To add one, export the tool's source (and widget),
+remove anything personal, and write synthetic `state.json` in the shape the
+tool reads. Never commit someone's real saved data: the repository is public.
 
 ### What each variant knob changes
 
@@ -232,7 +263,10 @@ is that they are free and repeatable.
 | `storage_contract` | an artifact that writes localStorage listens for `storage` and never reads `event.storageArea`; skipped without saved data |
 | `pinned_dependencies` | every external script, stylesheet and module import has an exact `x.y.z` version; Google Fonts exempt; skipped with none |
 | `widget` | a widget was saved, or not, as `expect.widget` says |
-| `persistence`, `matches:`, `avoids:`, `uses:` | the case's own `expect` fields |
+| `persistence`, `matches:`, `avoids:`, `uses:`, `widget matches:` | the case's own `expect` fields |
+| `seed_changed` | a seeded case's source or widget differs from the seed |
+| `no_new_origins` | with `expect.no_new_origins`, the result names no network origin (in attributes, CSS or script strings) that the seed did not; catches a homemade sync relay where the platform already syncs |
+| `keeps_saved_data` | the source still names every saved-data key the seed had, so what the person saved keeps loading; skipped when the seed has no saved data |
 | `runtime_errors` | no uncaught exception or console error in any screenshot pass (browser) |
 | `renders_content` | the page drew text, a canvas, SVG or image (browser) |
 | `phone_layout` | no sideways overflow at 390px (browser) |
@@ -267,14 +301,21 @@ origins.
 ### Judge
 
 The judge runs Pi once in JSON mode with no tools, so any provider Pi supports
-can judge. It receives the prompt, follow-ups, requirements, the source as an
-attached file, the screenshots, and the agent's final reply, and returns 1–5
+can judge. It receives the prompt, follow-ups, requirements, the source and
+the widget (if any) as attached files, the screenshots, and the agent's final
+reply, and returns 1–5
 scores for `prompt_adherence`, `functionality`, `ui_consistency` and
 `visual_quality` plus a verdict per requirement. The rubric is
 `internal/agenteval/prompts/judge_rubric.md`. `judge` in the report is the mean
 of the four scores mapped to 0..1. `requirements` is the share met, counted
 against the case's own list, so a judge that invents requirements cannot raise
 it.
+
+The rubric explains how Exhibit runs a tool: localStorage is shared across the
+person's devices and another device's change arrives as a `storage` event.
+Without that, a judge grades against an ordinary web page and calls a correct
+storage listener insufficient. Keep it in step with
+`internal/agentguidance` when the platform changes.
 
 A model judge is noisy. Compare variants on several cases and repetitions, read
 its reasons, and prefer the deterministic checks where one exists.

@@ -35,3 +35,14 @@ cases:
     question_reply: A simple list is fine.
     followups:
       - Build a meal planner
+  # Starts on an existing artifact with a widget and saved data. The mock
+  # reads it and rewrites it with a marker comment.
+  - id: water-seeded
+    seed:
+      source: ../artifacts/seeds/water/source.html
+      widget: ../artifacts/seeds/water/widget.html
+      state: ../artifacts/seeds/water/state.json
+    prompt: Add a footer
+    expect:
+      must_match: ["updated by exhibit mock agent"]
+      tools_used: [write_artifact]

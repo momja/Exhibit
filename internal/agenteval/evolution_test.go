@@ -98,7 +98,7 @@ func testSearch(t *testing.T) (*Suite, Options, Evolution) {
 	t.Helper()
 	s, err := LoadSuite("../../evals/smoke/suite.yaml")
 	require.NoError(t, err)
-	require.NoError(t, s.Filter([]string{"mock-no-widget-tools"}, nil))
+	require.NoError(t, s.Filter([]string{"mock-no-widget-tools"}, []string{"counter", "meal-plan-question", "water-seeded"}))
 	s.Variants[0].SystemPromptAppend = "Keep this guidance."
 	return s, Options{OutDir: t.TempDir(), Chromium: "off", Repetitions: 2}, Evolution{Population: 5, Generations: 1, Seed: 7, Holdout: []string{"meal-plan-question"}}
 }
@@ -165,6 +165,14 @@ func TestEvolutionResumeAndValidation(t *testing.T) {
 			search.Seed++
 			require.ErrorContains(t, evolve(ctx, s, opt, search, run), "inputs differ")
 			search.Seed--
+			for _, c := range s.Cases {
+				if c.Seed != nil {
+					original := c.Seed.source
+					c.Seed.source += "<!-- changed -->"
+					require.ErrorContains(t, evolve(ctx, s, opt, search, run), "inputs differ")
+					c.Seed.source = original
+				}
+			}
 			search.Generations = 2
 			search.TrainOnly = false
 			require.NoError(t, evolve(ctx, s, opt, search, run))
@@ -211,7 +219,7 @@ func TestEvolutionRejectsIncompleteGeneration(t *testing.T) {
 
 func TestEvolutionRequiresDisjointCases(t *testing.T) {
 	s, opt, search := testSearch(t)
-	for _, ids := range [][]string{nil, {"unknown"}, {"counter", "counter-recolor", "meal-plan-question"}} {
+	for _, ids := range [][]string{nil, {"unknown"}, {"counter", "water-seeded", "meal-plan-question"}} {
 		search.Holdout = ids
 		require.Error(t, Evolve(t.Context(), s, opt, search))
 	}
@@ -253,7 +261,7 @@ func TestEvolutionSmoke(t *testing.T) {
 	if _, err := exec.LookPath(opt.PiBin); err != nil {
 		t.Skip("pi unavailable")
 	}
-	require.NoError(t, s.Filter(nil, []string{"counter", "meal-plan-question"}))
+	require.NoError(t, s.Filter(nil, []string{"water-seeded", "meal-plan-question"}))
 	search.Population = 4
 	opt.Repetitions = 1
 	require.NoError(t, Evolve(t.Context(), s, opt, search))
