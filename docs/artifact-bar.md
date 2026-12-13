@@ -18,8 +18,12 @@ manner of iOS Safari's address bar. Epic [Exh-i8q4](../.tickets/Exh-i8q4.md); pr
    the bar over it. It expands on scroll up, at either end of the scroller,
    when tapped, on keyboard focus, and, with a mouse, on hover.
 3. **A reserved band by default.** The artifact's frame ends above the bar and
-   follows it as it changes size, so the bar never covers the artifact. This
-   is iOS 26 Safari's own default for a page that does not opt in.
+   follows it as it changes size, so Exhibit's bar never covers the artifact.
+   The model is iOS 26 Safari's *expanded* bar, which ends a page that does
+   not opt in at the safe-area boundary. The promise is about Exhibit's bar
+   only, never Safari's chrome: in a Safari tab the *miniaturised* toolbar
+   floats over any page, opted in or not, and can cover the bottom of the
+   detail page (Background below, open question 3).
 4. **Overlay is an explicit opt-in.** An artifact that declares
    `<meta name="exhibit-bar" content="overlay">` gets a full-height frame with
    the bar floating over it, and is told the bar's current height as the CSS
@@ -47,12 +51,43 @@ Researched rather than assumed. Sources at the end.
   the screen and `env(safe-area-inset-bottom)` covers the bar (112px on an
   iPhone 11 Pro, Odland); collapsed, the viewport stops above it and the inset
   is 0. A fixed element clears the bar only if it uses the inset.
-- iOS 26: without `viewport-fit=cover` the page stops at the safe-area
-  boundary, i.e. a reserved band; with it, content runs under the glass.
-  Fixed content is not drawn below the controls.
+- iOS 26, expanded bar: without `viewport-fit=cover` the page stops at the
+  safe-area boundary, i.e. a reserved band; with it, content runs under the
+  glass. Fixed content is not drawn below the controls. A home-screen web app
+  has no Safari toolbar at all, only the home indicator's inset.
+- iOS 26, miniaturised bar: the collapsed pill is an overlay on the page, not
+  a band. No site opt-in controls it, and none can be withheld:
+  `viewport-fit=cover` makes no difference, and
+  `env(safe-area-inset-bottom)` does not reserve space for the pill.
+  Observed on an iPhone in iOS 26 Safari
+  ([Exh-dkye](../.tickets/Exh-dkye.md)): collider.com, whose only viewport
+  meta is `width=device-width, initial-scale=1`, has its text drawn under
+  the collapsed pill and re-broken around it. The detail page declares the
+  same viewport meta (`internal/api/templates/detail.tmpl`), so it is in the
+  same position.
 - While the bar is minimised Safari claims taps in the bottom ~44px (Frain;
   ~72px measured on an iPhone 11) to re-show it. Our compact strip has the
   same property in overlay mode, which is one reason overlay is opt-in.
+
+**What this means for Exhibit.** Band mode promises that *Exhibit's* bar never
+covers the artifact; it never promised anything about Safari's chrome. In a
+Safari tab the miniaturised pill can sit over our bar, and in overlay mode
+over the artifact's last rows too. Exhibit cannot measure the pill or reserve
+for it. `measureReserve()` (`web/gallery/pip.js`) is
+`innerHeight - bar.top + gap`, re-run by a `ResizeObserver` on the bar, on
+`window` `resize`, and for 400ms after a state change; nothing reads
+`visualViewport`. If the pill appears without changing `innerHeight`, the
+band stays as measured and our bar ends up under Safari's. No signal for the
+pill has been shown. The only candidate would be `visualViewport` height or
+offset moving while `innerHeight` does not, and until a device shows that,
+`measureReserve()` as written would return the same number, so no code
+reserves for the pill (open question 3).
+
+The agent guidance paragraph (`internal/agentguidance/artifact_format.tmpl`:
+"nothing is covered and you need do nothing") stays correct as written,
+because it too is a promise about Exhibit's bar. It must not ask artifacts to
+pad for Safari: an artifact cannot see the pill, which is outside its frame,
+and `env()` is always 0 inside the frame by design.
 
 ## 2. Bar geometry
 
@@ -364,12 +399,30 @@ against the prototype in WebKit; the rest are design requirements.
    end settles and the artifact stays put.
 3. **Stacking with Safari's own bar.** In a browser tab on iPhone our bar sits
    above Safari's: two bars at the bottom. In a home-screen web app there is
-   only ours. *Decided: leave it.* Safari's toolbar likely never minimises
-   here either, because the page itself does not scroll (only the frame
-   does), so both bars stay. That is accepted: home-screen use is the
-   expected phone path, and the alternatives (resting compact, a thinner
-   strip, or a top bar in `display-mode: browser`) each cost the single
-   behaviour across contexts. Revisit if device QA shows it matters.
+   only ours. *Decided, with limits: leave it.* This once rested on Safari's
+   toolbar likely never minimising here, because the outer page does not
+   scroll (only the frame does). That is unmeasured, and the premise behind
+   it was wrong: when the toolbar does minimise, a plain page with no opt-in
+   is covered by the pill (§1 Background), and nothing a page declares
+   prevents it. While minimised, Safari also claims taps in the bottom ~44px
+   to re-show its bar (Frain), which is where our compact strip sits. The
+   stacking is still accepted: home-screen use is the expected phone path,
+   Exhibit's bar never covers the artifact in band mode, and the
+   alternatives (resting compact, a thinner strip, or a top bar in
+   `display-mode: browser`) each cost the single behaviour across contexts.
+   Not reserving for the pill is a limit rather than a choice: Exhibit has
+   no measurement of it (§1, "What this means for Exhibit"). A device pass on
+   iOS 26 Safari still has to measure:
+   - in a tab and as a home-screen web app, separately, whether the pill
+     appears over the detail page at all, given that its outer document
+     does not scroll, and what it then covers;
+   - whether it appears without an `innerHeight` change, and whether
+     `visualViewport.height` or `offsetTop` moves when it does, the only
+     signal that would make reserving for it possible;
+   - whether a tap on our compact strip reaches it or re-shows Safari's
+     bar instead.
+
+   Revisit if any of these shows the stacking matters.
 4. **Agent compliance.** Run the built-in agent with real inference (the
    dev-instance skill) on prompts that should opt in (a full-screen map) and
    ones that should not (a calculator, a chat, a tabbed app). Pass: the tag
