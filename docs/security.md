@@ -140,143 +140,35 @@ to per-device storage in the frame either — like the others, it throws.
 
 ### 1.3 The render origin is sessionless: signed render tokens
 
-`RENDER_ORIGIN` holds **no session and sets no cookie** — asserted by a test
-over every route it answers, because this is the failure mode that would break
-silently rather than loudly.
+Keep `RENDER_ORIGIN` free of app sessions and cookies. A top-level
+artifact runs outside the iframe sandbox and can read its own URL.
+Set `Referrer-Policy: no-referrer` on every render response, including
+errors, to avoid sending credentials with subresource requests.
 
-The reason is that a top-level `GET RENDER_ORIGIN/a/:id` is not sandboxed. It is
-a real-origin document with the artifact's own script inlined into it, so
-anything scoped to that origin is readable by the artifact — which can post it
-to any origin on its allowlist. A session cookie there would be handed to
-untrusted code on every render. So the render origin cannot learn who it is
-serving the way the app origin does; and it does need to know, because `/a/:id`
-and `/w/:id` were previously unauthenticated, leaving an unguessable id as the
-only thing between one owner's artifact — and the state inlined into it — and
-anyone who learned that id.
+[Render tokens](../internal/rendertoken/rendertoken.go) in query parameter
+`t` last ten minutes and bind to one owner and artifact. Version previews
+use a separate scope for each sequence (§1.9). Mint frame tokens while
+rendering the app page. Link to app-origin `/artifacts/:id/open` so the
+redirect mints a fresh token on click.
 
-**The credential is a signed URL token instead** (`internal/rendertoken`,
-av-c5aq):
+- Verify HMAC-SHA256 over the format version, document scope and encoded
+  claims before parsing. Derive a dedicated key from the server secret,
+  separate from provider-key encryption. An ephemeral fallback invalidates
+  tokens on restart. Missing signer, invalid or expired tokens and owner
+  mismatches all return 404.
+- Require owner `o` and expiry `e`. Reject unknown, duplicate or malformed
+  claims. Reserve `s` for share IDs. The signed anonymous flag `a` forbids
+  viewer `p` and disables state reads and persistence for public-library
+  visitors.
+- Otherwise `p` identifies the viewer, defaulting to the owner. Recipients
+  retain their own viewer ID in both [sharing modes](architecture.md#7-sharing).
+  Resolve the current mode through `Artifact.StatePrincipal` at render time,
+  just like the [state API](api.md#state-cross-device-sync).
 
-- **Scope: one document, one owner, ten minutes** — the document being an
-  artifact's live render or, for a version view, one version of it (§1.9). Nothing
-  wider is ever minted — no owner-wide token, no collection token, no long-lived
-  one. The narrow
-  scope is what makes a URL-borne credential acceptable: the artifact *can* read
-  its own token out of `location.href`, and that gains it only the access it
-  already has, to itself, for a few more minutes.
-- **Shape: HMAC-SHA256 over `(version, artifact id, claims)`**, with the claims
-  written as `name=value` pairs joined by `.` and the tag last —
-  `o=1.e=1785948001.<tag>` in a `t` query parameter. Not a JWT: one issuer, one
-  verifier, one algorithm, so an algorithm-negotiation surface would be pure
-  cost. The artifact id is *mixed into the MAC* rather than carried as a field,
-  so a token minted for artifact A does not verify on artifact B's route — the
-  scoping is the signature itself, not a comparison a verifier could omit. The
-  tag is the last field and everything before it is the signed message, so a
-  claim can be added without changing what is authenticated — and claims are
-  parsed only *after* the MAC verifies.
-- **The claim set is closed and the parser is strict** (av-6axy): `o` (the
-  owner, required, and what authorizes the read), `e` (expiry, required), `p`
-  (the principal whose state is inlined, absent meaning the owner), `a`
-  (anonymous), `s` (the share this render happens under). A duplicate key, an
-  unknown key, a value carrying `.` or `=`, and a token bearing both `a` and `p`
-  are each rejected rather than resolved: a message this version cannot fully
-  read is one it must not act on half of, and `o=1.o=2` must not mean whatever a
-  last-wins reader would make of it. The version stays *inside* the MAC and off
-  the wire — what a wire version buys, two verifiers side by side through a
-  format rollout, the ten-minute TTL already buys.
-- **The optional `a` claim renders for nobody** (av-wmp6): a public instance
-  mints it for a visitor with no credential, and the document it authorizes
-  inlines no state and persists none. It lives *inside* the MAC because it
-  subtracts authority — as a query parameter, the viewer could delete it and be
-  handed the owner's data. It is its own key rather than `p=0` for the same
-  reason: a falsy principal is one careless "zero means unset" branch away from
-  silently promoting a nobody to the owner.
-- **Key: derived from the existing server secret** (`EXHIBIT_SECRET`, or the
-  generated `secret.key`), domain-separated from the AES-GCM key that seals
-  agent provider keys. One secret for an operator to manage, not two. With no
-  secret configured at all the process signs with an ephemeral random key, so
-  tokens work but do not survive a restart — the strict answer, since the
-  permissive one is an open render origin.
-- **Verification is stateless** — no table, no round trip — and **fails
-  closed**: no signer, no token, a bad signature, an expired token, or an
-  artifact belonging to another owner all answer `404`, identically, so the
-  surface is not an existence oracle for other tenants' libraries.
-
-Where a token is minted matters for both cost and staleness:
-
-- **Frames** — gallery card tiles, the detail page's viewer, the edit page's
-  widget panel, and the `/partials/*` fragments — get their token minted
-  **during the page render**, in memory, with the key already
-  loaded. A gallery of forty cards costs forty HMACs and no extra I/O.
-- **Links** ("Open in new tab") carry **no token at all**. They point at the app
-  origin's `/artifacts/:id/open`, which mints and redirects at click time. A
-  link sits in an open tab indefinitely, so a token baked into the markup would
-  be expired by the time anyone used it — and "copy link address" would spread a
-  credential.
-
-The token also names the render surface's **state principal**: the answer to
-"whose state should be inlined into this document", which is a different
-question from "who may read this artifact" and since av-6axy has a claim of its
-own. `o` authorizes the read; `p` selects the rows, and defaults to `o` when
-absent — which is every owner frame, since MintViewer omits a principal equal
-to the owner. A recipient's frame carries their own `p`. That answer is
-load-bearing — `artifact_state` is keyed by `(artifact_id, user_id, key)`
-(av-q0ub), and the token's principal *is* that `user_id`. A principal with rows
-of their own gets exactly those; a principal with none gets an empty cache,
-never somebody else's. An **anonymous** token has no principal at all, so the
-state read is skipped entirely and the shim's write-through is short-circuited
-in the same preamble — "no principal means no state, in or out" is one fact in
-one file rather than two halves that have to keep agreeing.
-
-`/s/:shareID` is **unaffected and takes no token**: the share row *is* the
-authorization (`architecture.md` §7), which is what lets a shared link work for
-someone with no account. A share render inlines the artifact owner's state,
-because publishing an artifact is publishing it as its owner sees it.
-
-**The share ID is the only public credential; the artifact ID never is**
-(mct-r8if). Every document an artifact serves prints its artifact ID, and that
-ID cannot be rotated, so nothing may become reachable by holding it:
-`/artifacts/:id` opens for the owner and grantees in every state, and never falls
-back to a public view. The link the sharing panel hands out while Public view is
-on is the share link. On an instance with a login that is the app-origin
-`/s/:shareID` (`internal/api/sharelink.go`), a resolver that sits outside
-`sessionGate`, only redirects or renders a choice, writes nothing beyond what
-resolving a session already does on every page (and dropping a dead session
-cookie), and answers
-`no-store` because its answer varies by cookie. A session whose viewer owns or
-holds a grant on the linked artifact (`ArtifactIDForShareLinkReadableBy`, the
-viewer predicate joined through the *live* link) is sent to `/artifacts/:id`;
-anyone else learns nothing about the artifact there and is sent to the render
-origin, which alone decides whether the link is live. A browser whose sign-in
-lapsed gets the Clerk handshake first, then a page offering sign-in or the
-public view; that page clears a stale local session cookie so the question is
-asked once. Replacing or deleting the link therefore cuts off every holder of
-the old URL, grantees included: they keep their grant and reach it through
-`/artifacts/:id`. Without a login the panel hands out the render-origin URL.
-
-**A credential in the URL means every render response withholds its `Referer`**
-(av-nr0p). `Referrer-Policy: no-referrer` is set by middleware on the render mux,
-so it is on all three routes and on their failures alike — a rejected token still
-travelled in the URL that produced the `404`. The case it closes has no attacker
-in it: an honest artifact loads a font from an allowlisted CDN, and without the
-header the render URL — token included — lands in that CDN's access logs. A
-malicious artifact is answered by the token's scope and TTL instead, since it can
-read `location.href` regardless.
-
-Two reasons this is stated rather than inherited. The document is untrusted and
-writes its own `<head>`, so it can ask for `<meta name="referrer"
-content="unsafe-url">`; a response header outranks the meta, which is what makes
-the policy not the artifact's to choose. And the browser default
-(`strict-origin-when-cross-origin`) would cover most of this today, but it is a
-default — it has changed before and is not uniform across engines — while every
-other property of this surface (CSP, sandbox, `no-store`) is explicit.
-
-The app origin's `/artifacts/:id/open` redirect deliberately does **not** carry
-the header. Its own URL holds no credential — the token is minted into the
-`Location`, not the request — so a `Referer` computed from it leaks nothing, and
-the credential-bearing URL is the render URL, which is governed by the response
-that actually becomes the document. Setting it on the redirect would imply the
-redirect is the risky half.
+[Public links](api.md#shares) need no token. Only a live share ID authorizes
+the read-only view with owner state. Artifact IDs are visible in documents
+and grant no public access. Replacing a link invalidates its URL even for
+named recipients, whose separate grants remain valid.
 
 ### 1.4 The app origin's session: `SameSite=Lax` is the CSRF control
 
