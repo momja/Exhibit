@@ -471,67 +471,37 @@ expose no approval field. See **Agent grants and MCP** above for that boundary.
 
 ## State (cross-device sync)
 
-```
-GET    /api/artifacts/:id/state       Get all state key-value pairs
-PUT    /api/artifacts/:id/state         Set one key {"key":"...","value":"..."}
-DELETE /api/artifacts/:id/state?key=K   Remove one key's row
-DELETE /api/artifacts/:id/state         Erase every state row you hold on the artifact
-GET    /api/artifacts/:id/state/events  Event stream: notice that your state changed
-```
+Missing or inaccessible artifacts return 404. After the server checks
+ownership or a named grant,
+[`Artifact.StatePrincipal`](architecture.md#7-sharing) selects the viewer's
+rows by default or the owner's in `shared` mode. Switching modes preserves
+both sets. All devices for one account see the same rows.
 
-State rows are keyed by `(artifact, viewer, key)` (av-q0ub), and every route
-here addresses **your own** rows: a `GET` returns your state, not the union of
-every viewer's, and the second `DELETE` erases yours, not the artifact's.
-"Viewer" is the authenticated session — one person across any number of devices,
-which is what makes the sync below work; there is nothing device-shaped in the
-request.
+- `GET /api/artifacts/:id/state` returns the selected key/value map.
+  The host uses it to [refresh localStorage](architecture.md#6-render--state-data-flow).
+  Frame refreshes send `X-Exhibit-State-Channel`. A viewer mismatch returns
+  403 and requires a reload. Framed `sessionStorage` stays in memory.
+- `PUT /api/artifacts/:id/state` takes `{"key":"...","value":"..."}`.
+  The string key is required but may be empty.
+- `DELETE /api/artifacts/:id/state?key=K` removes one key idempotently.
+  Percent-encode query values. Putting keys like `..` in the path would
+  change the target of the delete during URL normalization. `?key=`
+  removes the empty key. **Omit the parameter to clear all selected rows,
+  including the owner's data in shared mode.** Permissions and
+  source stay intact.
 
-These routes back `localStorage` only. The storage shim intercepts it in the iframe: reads are served from state **inlined into the shim at render time** (so `getItem` is correct synchronously); writes are **`postMessage`-ed to the host frame**, which performs the authenticated `PUT` above (the sandboxed iframe has an opaque origin and can't call the API itself). No artifact changes needed — any tool that uses `localStorage` gets cross-device sync automatically.
+Successful writes return 204. Frame writes send `X-Exhibit-Version: N`.
+The store checks the sequence atomically and returns 409
+(`version_changed`) for stale frames. Explicit API and inspector edits
+can omit it.
 
-`sessionStorage` is intercepted too, but into a separate in-memory namespace that never touches these routes — it is frame-local by design and produces no state rows (`security.md` §1.2).
-
-`GET …/state/events` (Exh-1axc) is a `text/event-stream` that tells an open page
-when the rows it reads changed, whoever changed them. It sends `ready` once
-subscribed, `state` after each committed change (coalesced, no data: re-read with
-`GET …/state`), and `gone` before closing when you can no longer read the
-artifact. Every 20 seconds, a heartbeat keeps the connection alive and the
-server rechecks each recipient's grant and data mode. Owners always read their
-own rows, so their streams check for deletion only once a minute. This saves
-two out of three periodic database lookups for owners without delaying change
-notices. The server ends each stream after five minutes to reauthenticate.
-Reconnect and treat the new `ready` as a change. The stream follows the same
-rows `GET` returns, so in own-data mode you are never told about another viewer's writes.
-An unreachable artifact is 404. Authenticate it like any API call; it needs no
-SSE ticket because the page reads it with `fetch`.
-
-One `DELETE` route serves both operations, discriminated by whether a `key`
-parameter is **present** — not by its value, since `""` is a legitimate Web
-Storage key that must stay deletable on its own. `?key=` (present, empty)
-removes the empty-string key; no `key` at all erases everything.
-
-The key is a **query value rather than a path segment**, deliberately. As a
-segment it was subject to URL normalization in the browser *before the request
-was sent*: a key of `..` turned `DELETE /api/artifacts/:id/state/..` into
-`DELETE /api/artifacts/:id/`, letting an artifact destroy itself through the
-host frame's token by calling `localStorage.removeItem('..')` (av-hh1o). A
-query value has no segment structure to resolve. It also means the empty-string
-key is representable at all, and that a long key can't overflow the request line
-on delete when the `PUT` body would have carried it fine. Clients still
-percent-encode the value (`encodeURIComponent`).
-
-Both deletes answer `204` and are **idempotent**: a key that was never stored is
-already absent, which is all the caller asked for. They 404 only on an unknown
-artifact. Erasing all state touches state alone: the artifact's body, origin
-decisions, and capability approvals are untouched.
-
-Deleting is a genuine row removal. The shim's `removeItem` drives this route, so
-a removed key is absent on the next render rather than reading back as `""` —
-early builds wrote an empty-string tombstone instead (av-ms3r), and rows written
-by that code may still exist; they are indistinguishable from an intentional
-`""` and are left for the user to clear by hand. The edit page's state inspector
-(`/artifacts/:id/edit`) is the user-facing consumer of these routes: it renders
-each stored value through a control inferred from its shape and never offers
-raw-text editing of a value.
+`GET /api/artifacts/:id/state/events` streams notices for the same rows
+using authenticated `fetch` without an SSE ticket. Refetch on `ready`
+(including reconnect) and `state`. Notices can coalesce and contain no
+saved data. Each 20-second heartbeat rechecks recipient access and mode.
+A mode change switches rows and sends `state`. Owner streams check for
+deletion once a minute. Stop on `gone` (access lost). Otherwise reconnect
+when the server ends the stream after five minutes to reauthenticate.
 
 ## Gallery widget
 
@@ -656,7 +626,7 @@ its `get_selection` tool rather than as part of `message`. See `docs/security.md
 workspace's address, `GET /agent`, is a 302 onto it. `prompt` also accepts
 `images: [{data, mime_type}]` (PNG/JPEG/GIF/WebP; at most 8, 5 MiB each and
 16 MiB decoded in total), which is how a mark's bounded raster travels — there
-is no general file upload. See [docs/agent.md](./docs/agent.md).
+is no general file upload. See [Selection and images](agent.md#selection-and-images).
 
 ## Artifact AI (experimental, Exh-zue3)
 
@@ -675,28 +645,30 @@ inference and consent endpoints also require the channel.
 
 ## Shares
 
-```
-POST   /api/shares                 Create anonymous link {"artifact_id":"..."}
-POST   /api/shares                 Grant access {"artifact_id":"...","recipients":["alice"]}
-GET    /api/artifacts/:id/shares    List the owner's anonymous link and grants
-DELETE /api/shares/:id             Revoke an anonymous link (owner only)
-DELETE /api/artifacts/:id/grants?recipient=:userID  Revoke a grant (owner only)
-GET    /s/:shareID                 View anonymously shared artifact (render origin); on the app origin, resolve it per viewer (below)
-```
+Only owners manage shares. `POST /api/shares` requires `artifact_id`.
+Shares last until revoked. Supplying `public` or `expires_at`, even as
+`null`, returns 400.
 
-An anonymous link is a capability URL: anyone holding it can view the artifact without an account. It resolves on the render origin under the artifact's own CSP. Each artifact has at most one anonymous link; creating another returns `409`. Send `{"artifact_id":"...","replace":true}` to rotate it atomically, invalidating the old URL. A successful link create or replacement returns `201` with `share` (`id`, `artifact_id`) and `share_url`. Migration 039 preserves existing link ids and their URLs (Exh-grj9).
+- **Public link.** Omit `recipients` or send an empty list. Expect 201
+  with `share` (`id`, `artifact_id`) and render-origin `share_url`. A second
+  link returns 409. Send `"replace":true` to rotate it atomically.
+- **Named grants.** Send `"recipients":["alice"]` with login names or
+  email addresses. `"replace":true` returns 400. Expect 200 and one entry
+  per name in `results` (`granted`, `already_shared`, `unknown`, `ambiguous`
+  or `self`). Recipients sign in. Grants have no public ID.
+- `GET /api/artifacts/:id/shares` returns `link` (null or `id`, `url`) and
+  `grants` (`recipient_id`, `name`, `disabled`).
+- `DELETE /api/shares/:shareID` revokes only the link.
+  `DELETE /api/artifacts/:id/grants?recipient=:userID` revokes one grant.
+  Supply exactly one positive recipient ID or receive 400. Both return
+  204 on success and 404 for missing or foreign shares.
 
-On the app origin, `/s/:shareID` is the link the sharing panel hands out when the instance has a login (mct-r8if). It never authenticates anything itself and answers `no-store`: a signed-in owner or grantee of the linked artifact gets `302` to `/artifacts/:id`; a visitor whose sign-in has lapsed gets a `200` page offering sign-in (returning to the same link) or the public view; everyone else gets `302` to the render-origin `/s/:shareID`, which answers a dead link with `404`. `/artifacts/:id` itself never falls back to a public view. The `share_url` in share API responses is always the render-origin URL; the panel shows the app-origin form on instances with a login.
-
-For restricted access, supply `recipients` with account login names or email addresses. This creates directed grants: recipients sign in and open the ordinary `/artifacts/:id` page. Grants have no ID; only `share_links.id` resolves at `/s/:shareID` (Exh-grj9). The response is `200` with a `results` entry per name (`granted`, `already_shared`, `unknown`, `ambiguous`, or `self`). `replace` is refused on grant requests. The store uses separate `CreateGrant` and `CreateAnonymousLink` paths; a grant requires a positive recipient ID, so a missing recipient cannot publish a link.
-
-`public` is no longer a share field. Any create request carrying it, including `public: false`, `public: true`, or `public: null`, returns `400` before creating or replacing any link or grant. Omit it and use `recipients` when access should require a named account. Link responses omit `public` and `recipient_id`; grants are addressed by artifact and recipient.
-
-`GET /api/artifacts/:id/shares` returns `link` (`id`, `url`) and `grants` (`recipient_id`, `name`, `disabled`). Grants expose no row ID. Revoke by artifact and recipient query parameter; a missing or invalid recipient is `400`. A successful revoke returns `204`; a missing grant, unknown artifact or non-owner returns `404`, matching link deletes.
-
-`DELETE /api/shares/:id` removes only the anonymous link and leaves every grant intact. A grant's row ID returns `404`, just like an ID never issued; revoke grants only through the artifact and recipient route.
-
-A share has no lifetime of its own: it is live from the moment it is minted until the row is deleted, using the applicable revoke route above. There is no expiry, and a create request carrying `expires_at` is refused with `400` rather than quietly given a link that never expires.
+With login enabled, the panel offers app-origin `GET /s/:shareID`
+(`no-store`). A signed-in owner or grantee following a live link gets
+302 to `/artifacts/:id`. A lapsed session can renew or get a 200 choice
+of sign-in or public view. Everyone else gets 302 to the render-origin
+[public view](#render-surface). The artifact page never falls back to it.
+Without login the panel uses the render URL directly.
 
 ## Your own account
 
@@ -714,29 +686,23 @@ For hosted Clerk accounts, deletion also removes the Clerk user through the back
 
 ## Render surface
 
-```
-GET  /a/:artifactID    Serve artifact (render origin only)
-GET  /w/:artifactID    Serve the artifact's gallery widget (render origin only)
-GET  /a/:artifactID/versions/:seq   Serve one earlier version, to look at (render origin only)
-GET  /s/:shareID       Serve shared artifact (render origin only)
-GET  /s/:shareID/widget  Serve a shared artifact's widget (render origin only)
-GET  /s/:shareID/og.png  Link-preview image of a share: its widget, or the logo card
-GET  /og.png           The generic link-preview card (Exhibit's logo)
-```
+Render-origin GETs serve documents with `Cache-Control: no-store`, an
+inlined state map and per-artifact CSP. The app embeds them with
+`sandbox="allow-scripts"`. See [render credentials](security.md#13-the-render-origin-is-sessionless-signed-render-tokens).
 
-A share document carries OpenGraph tags (`og:title`, `og:description`, `og:image`, `og:type`, `og:url`, `og:site_name`, `og:image:*`, `twitter:card`) naming the artifact and pointing `og:image` at `/s/:shareID/og.png`, a 1056x528 PNG of the share's widget. That route is `no-store`, and it serves the logo card when the instance runs no headless browser (`CHROMIUM_CDP_URL`) or the snapshot fails. Any id that is not a live anonymous link (a legacy grant id, a revoked link, or one never issued) gets the same `404` page, which carries only Exhibit's generic tags. See `security.md` §1.10.
-
-The render surface sets `Content-Security-Policy` from the artifact's approved origins (its `decision='allow'` rows in `artifact_network_origins`), injects the storage shim with the artifact's state inlined, and serves the document `Cache-Control: no-store`. The iframe has `sandbox="allow-scripts"` without `allow-same-origin`, giving it an opaque origin.
-
-`/a/:artifactID/versions/:seq` serves an earlier version's body beside the data that version left behind (what `POST …/versions/:seq/restore` would put back), so it can be looked at before it is restored. It takes its own token — scoped to that version and the owner, minted by the app origin's `/partials/version-viewer` fragment — so the artifact's own token does not open history and a version's does not open the live document. It writes nothing and nothing done in it persists — and when the tool in it tries to save, the document tells the host with an empty `__avVersionUnsaved` message (once per load; no op, key or value) so the page can say that nothing is saved until the version is the active one; the current version and anything not yours are `404`. See `security.md` §1.9.
-
-`/w/:artifactID` is the same read path with the same CSP and the same inlined state — it differs only in which blob it serves and in getting the **narrowed preamble**: state writes stop at the in-memory cache and the capability bridges are not injected at all. It 404s for an artifact with no widget (`widgets.md`).
-
-Frame state writes carry `X-Exhibit-Version: N`, the version sequence rendered
-with their code. `PUT` and `DELETE` state routes check it atomically with the
-mutation and return 409 (`code: "version_changed"`) for a superseded frame. This
-prevents delayed writes from overwriting restored state. Explicit API edits and
-the state inspector may omit the header.
+- `/a/:artifactID` serves the live tool. `/w/:artifactID` serves its
+  widget under the same policy, without capability bridges or persistence.
+  A missing widget returns 404.
+- `/a/:artifactID/versions/:seq` requires an owner token for that version
+  from `/partials/version-viewer`. The current version and invalid tokens
+  return 404. Preview uses the [restore snapshot](#versions).
+  Attempts to save persist nothing and signal `__avVersionUnsaved` once
+  per load without sending keys or values.
+- `/s/:shareID` serves a read-only public view with owner data.
+  `/s/:shareID/widget` serves its widget or a default tile.
+  `/s/:shareID/og.png` serves its 1056×528 OpenGraph preview. Missing
+  Chromium or a failed snapshot falls back to the logo card (`/og.png`).
+  Invalid or revoked links return 404 with generic metadata.
 
 ## Conditional source and widget saves (av-n0gl)
 

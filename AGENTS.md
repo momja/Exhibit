@@ -1,8 +1,7 @@
-# Exhibit
+Follow John Ousterhout's advice, and pull complexity downwards. Write clean, readable code.
 
-For Git and PRs, follow the [ticket workflow](TICKETS.md).
-Keep the main worktree clean and on `main`. Only commit tickets there.
-Never push `main` or merge into it locally. Leave PRs for review unless
-the user explicitly authorizes merging.
+Keep the main worktree clean and on `main` for ticket commits only.
+Never push `main` or merge into it locally. Merges require explicit user approval.
 
-For code, UI and project references, follow [Development](docs/development.md).
+Follow [ticket, Git and PR rules](TICKETS.md) and
+[coding and UI rules](docs/development.md).
