@@ -79,7 +79,12 @@ jobs:
         if: steps.changes.outputs.run_tests == 'true'
         run: |
           mkdir -p e2e/artifacts
-          go test -count=1 -json ./... > e2e/artifacts/go-tests.jsonl
+          status=0
+          go test -count=1 -json ./... > e2e/artifacts/go-tests.jsonl || status=$?
+          if [ "$status" -ne 0 ]; then
+            node e2e/report-go-failures.mjs e2e/artifacts/go-tests.jsonl
+            exit "$status"
+          fi
           node e2e/check-browser-tests.mjs
       - name: Run Playwright application journeys
         if: steps.changes.outputs.run_tests == 'true'
