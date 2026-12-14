@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "title": "Water",
+  "bindings": {
+    "count": {
+      "key": "water.v1",
+      "path": [
+        "glasses"
+      ],
+      "type": "integer"
+    },
+    "goal": {
+      "key": "water.v1",
+      "path": [
+        "goal"
+      ],
+      "type": "integer"
+    }
+  },
+  "actions": {
+    "add": {
+      "op": "increment",
+      "target": "count",
+      "by": 1,
+      "min": 0,
+      "max": 100
+    }
+  },
+  "components": {
+    "total": {
+      "kind": "metric",
+      "value": "count",
+      "unit": "glasses"
+    },
+    "ring": {
+      "kind": "progress",
+      "value": "count",
+      "total": "goal"
+    },
+    "plus": {
+      "kind": "button",
+      "label": "+1 glass",
+      "action": "add"
+    }
+  },
+  "layouts": {
+    "small": [
+      "total",
+      "plus"
+    ],
+    "medium": [
+      "ring",
+      "total",
+      "plus"
+    ],
+    "large": [
+      "total",
+      "ring",
+      "plus"
+    ],
+    "extraLarge": [
+      "total",
+      "ring",
+      "plus"
+    ]
+  },
+  "empty": "Set up your water tracker in Exhibit"
+}

@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "title": "Run Log",
+  "bindings": {
+    "distance": {
+      "key": "exhibit.run-tracker.v1",
+      "path": [
+        "runs"
+      ],
+      "date": "date",
+      "field": "km",
+      "type": "number",
+      "aggregate": "sum",
+      "days": 30
+    },
+    "weeks": {
+      "key": "exhibit.run-tracker.v1",
+      "path": [
+        "runs"
+      ],
+      "date": "date",
+      "field": "km",
+      "type": "series",
+      "aggregate": "buckets",
+      "period": "week",
+      "points": 8
+    }
+  },
+  "actions": {},
+  "components": {
+    "total": {
+      "kind": "metric",
+      "value": "distance",
+      "unit": "km",
+      "digits": 1
+    },
+    "bars": {
+      "kind": "chart",
+      "value": "weeks",
+      "style": "bar",
+      "unit": "km"
+    },
+    "period": {
+      "kind": "text",
+      "label": "Last 30 days",
+      "emphasis": "secondary"
+    },
+    "caption": {
+      "kind": "text",
+      "label": "8 rolling weeks",
+      "emphasis": "secondary"
+    }
+  },
+  "layouts": {
+    "small": [
+      "period",
+      "total"
+    ],
+    "medium": [
+      "total",
+      "bars"
+    ],
+    "large": [
+      "period",
+      "total",
+      "caption",
+      "bars"
+    ],
+    "extraLarge": [
+      "period",
+      "total",
+      "caption",
+      "bars"
+    ]
+  },
+  "empty": "Record a run in Exhibit"
+}

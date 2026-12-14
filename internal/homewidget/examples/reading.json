@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "title": "Reading",
+  "bindings": {
+    "title": {
+      "key": "exhibit.reading-list.v1",
+      "type": "string",
+      "path": [
+        "books"
+      ],
+      "select": "only",
+      "where": {
+        "current": true,
+        "status": "reading"
+      },
+      "field": "title"
+    },
+    "read": {
+      "key": "exhibit.reading-list.v1",
+      "type": "integer",
+      "path": [
+        "books"
+      ],
+      "select": "only",
+      "where": {
+        "current": true,
+        "status": "reading"
+      },
+      "field": "read"
+    },
+    "pages": {
+      "key": "exhibit.reading-list.v1",
+      "type": "integer",
+      "path": [
+        "books"
+      ],
+      "select": "only",
+      "where": {
+        "current": true,
+        "status": "reading"
+      },
+      "field": "pages"
+    },
+    "ratio": {
+      "type": "number",
+      "derive": "ratio",
+      "left": "read",
+      "right": "pages",
+      "scale": 100
+    },
+    "percent": {
+      "type": "number",
+      "derive": "round",
+      "left": "ratio",
+      "digits": 0,
+      "cap": 99
+    }
+  },
+  "actions": {
+    "next": {
+      "op": "increment",
+      "target": "read",
+      "by": 1,
+      "min": 0,
+      "max": 1000000,
+      "limitBy": "pages"
+    }
+  },
+  "components": {
+    "book": {
+      "kind": "text",
+      "value": "title"
+    },
+    "progress": {
+      "kind": "progress",
+      "value": "read",
+      "total": "pages",
+      "style": "bar"
+    },
+    "done": {
+      "kind": "metric",
+      "value": "percent",
+      "unit": "%"
+    },
+    "advance": {
+      "kind": "button",
+      "action": "next"
+    }
+  },
+  "layouts": {
+    "small": [
+      "done",
+      "advance"
+    ],
+    "medium": [
+      "book",
+      "progress",
+      "advance"
+    ],
+    "large": [
+      "book",
+      "done",
+      "progress",
+      "advance"
+    ],
+    "extraLarge": [
+      "book",
+      "done",
+      "progress",
+      "advance"
+    ]
+  },
+  "empty": "Choose a current book in Exhibit"
+}
