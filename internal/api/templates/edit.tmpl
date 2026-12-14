@@ -181,7 +181,8 @@
   </details>
 
   {{if or .HostedActions .ActionSettings}}
-    <div id="action-settings" hx-get="/partials/edit-actions?artifact={{.ID}}" hx-trigger="exhibit:action-policy-changed from:body, exhibit:artifact-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "actionSettings" .ActionSettings}}</div>
+    <details id="actions-panel" class="details-panel" data-controller="action-settings"
+      hx-get="/partials/edit-actions?artifact={{.ID}}" hx-trigger="exhibit:action-policy-changed from:body, exhibit:artifact-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "actionSettings" .ActionSettings}}</details>
   {{end}}
 
   {{/* State inspector (av-hg5f). The panel's shell renders server-side; its

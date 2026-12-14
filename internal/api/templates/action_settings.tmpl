@@ -1,7 +1,6 @@
 {{define "actionSettings"}}{{with .}}
-<details class="details-panel" id="actions-panel" data-controller="action-settings"
-  data-artifact="{{.ID}}" data-source="{{.Source}}" data-approval="{{.Approval}}">
-  <summary>{{template "panelCaret"}} Actions <span class="text-sm muted">{{if not .Enabled}}Disabled{{else if .Active}}Approved{{else if .Protected}}Paused{{else}}Review required{{end}}</span></summary>
+  <summary data-action-settings-target="summary"
+    data-artifact="{{.ID}}" data-source="{{.Source}}" data-approval="{{.Approval}}">{{template "panelCaret"}} Actions <span class="text-sm muted">{{if not .Enabled}}Disabled{{else if .Active}}Approved{{else if .Protected}}Paused{{else}}Review required{{end}}</span></summary>
   <div class="panel-body">
     {{if .Protected}}<p id="action-protected" class="form-help">This app protects saved data. You can still import a backup or restore a version.</p>{{end}}
     {{if not .Enabled}}<p>Hosted actions are disabled on this server.</p>
@@ -39,5 +38,4 @@
       </div>
     {{end}}
   </div>
-</details>
 {{end}}{{end}}

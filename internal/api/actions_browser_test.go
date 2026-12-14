@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 
 	"github.com/momja/Exhibit/internal/actionworker"
@@ -74,8 +75,10 @@ func TestHostedActionsBrowser(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("actions-%d.png", width)), shot, 0644))
 		}
 	}
-	require.NoError(t, chromedp.Do(editor, chromedp.Click(chromedp.CSS("#actions-panel button")),
-		chromedp.Poll[chromedp.Void](`!!document.querySelector('#action-protected')`, chromedp.WithPollingTimeout(5*time.Second))))
+	require.NoError(t, chromedp.Do(editor, chromedp.Focus(chromedp.CSS("#actions-panel button")), chromedp.KeyEvent(kb.Enter),
+		chromedp.Poll[chromedp.Void](`!!document.querySelector('#action-protected') && document.querySelector('#actions-panel').open &&
+			document.querySelector('#actions-panel [role=status]').textContent === 'Actions approved.' &&
+			document.activeElement === document.querySelector('#actions-panel summary')`, chromedp.WithPollingTimeout(5*time.Second))))
 	p, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.True(t, p.Modify)
@@ -110,9 +113,9 @@ func TestHostedActionsBrowser(t *testing.T) {
 	poll(`document.querySelector('#note').value===''`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(".r-del"), inFrame)))
 	waitRuns(t, tab, frame, 1, "the app-only removal works from the form")
-	require.NoError(t, chromedp.Do(editor, chromedp.Click(chromedp.CSS("#actions-panel summary")),
-		chromedp.Click(chromedp.CSS("#actions-panel .btn-sec")),
-		chromedp.Poll[chromedp.Void](`document.querySelector('#actions-panel summary').textContent.includes('Paused')`, chromedp.WithPollingTimeout(5*time.Second))))
+	require.NoError(t, chromedp.Do(editor, chromedp.Focus(chromedp.CSS("#actions-panel .btn-sec")), chromedp.KeyEvent(kb.Enter),
+		chromedp.Poll[chromedp.Void](`document.querySelector('#actions-panel summary').textContent.includes('Paused') &&
+			document.querySelector('#actions-panel').open && document.querySelector('#actions-panel [role=status]').textContent === 'Actions paused.'`, chromedp.WithPollingTimeout(5*time.Second))))
 	require.Contains(t, doWithToken(t, r, "GET", path, pi.Token(), nil).Body.String(), "approval_required")
 }
 
@@ -138,9 +141,11 @@ func TestHostedActionRecipientDraftBrowser(t *testing.T) {
 	source := store.ContentRevision(id)
 	require.NoError(t, s.SetActionPolicy(ctx, owner.ID, id, source, store.ActionPolicy{SourceRevision: source}))
 	page := serveInferenceBrowser(t, r, 0).URL + "/artifacts/" + id
-	tab := browserTab(t, browser)
-	openDraft := func(note string) *chromedp.Node {
+	// Use a fresh browsing context for the newly opened shared form. A
+	// navigation to the same URL can briefly expose the previous iframe.
+	openDraft := func(note string) (context.Context, *chromedp.Node) {
 		t.Helper()
+		tab := browserTab(t, browser)
 		require.NoError(t, chromedp.Do(tab, chromedp.Navigate(page)))
 		frame := trackerFrame(t, tab)
 		inFrame := chromedp.FromNode(frame)
@@ -148,10 +153,10 @@ func TestHostedActionRecipientDraftBrowser(t *testing.T) {
 			chromedp.Poll[chromedp.Void](`!!window.exhibit?.actions?.call`, chromedp.WithPollingInFrame(frame)),
 			chromedp.SetValue(chromedp.CSS("#km"), "3", inFrame),
 			chromedp.SetValue(chromedp.CSS("#note"), note, inFrame)))
-		return frame
+		return tab, frame
 	}
 	submit := chromedp.CSS("#runForm button[type=submit]")
-	frame := openDraft("private draft")
+	tab, frame := openDraft("private draft")
 	require.NoError(t, s.UpdateArtifact(ctx, owner.ID, id, map[string]any{"share_state_mode": store.ShareStateShared}))
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(submit, chromedp.FromNode(frame)),
 		chromedp.Poll[chromedp.Void](`document.querySelector('#formErr').textContent || !document.querySelector('#note').value`, chromedp.WithPollingInFrame(frame))))
@@ -160,7 +165,7 @@ func TestHostedActionRecipientDraftBrowser(t *testing.T) {
 	require.Empty(t, log, "the open form cannot move private input into the shared log")
 	require.NoError(t, chromedp.Do(tab, chromedp.Poll[chromedp.Void](
 		`/reload/i.test(document.querySelector('#formErr').textContent) && document.querySelector('#note').value === 'private draft'`, chromedp.WithPollingInFrame(frame))))
-	frame = openDraft("intentionally shared")
+	tab, frame = openDraft("intentionally shared")
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(submit, chromedp.FromNode(frame))))
 	waitRuns(t, tab, frame, 1, "a newly opened form can write the shared log")
 	log, err = s.GetStateAsViewer(ctx, store.ViewerID(owner.ID), id)

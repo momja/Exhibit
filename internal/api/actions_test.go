@@ -299,3 +299,15 @@ func TestActionQueueCancellationReleasesAdmission(t *testing.T) {
 	require.False(t, ok)
 	require.Len(t, q.admitted, 1)
 }
+
+func TestProtectedActionPanelWhenWorkerDisabled(t *testing.T) {
+	r := newTestRouter(t)
+	id := hostedTracker(t, r)
+	approveTracker(t, r, id)
+	r.cfg.Actions = nil
+	w := doJSON(t, r, "GET", "/partials/edit-actions?artifact="+id, nil)
+	require.Equal(t, 200, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `id="action-protected"`)
+	require.Contains(t, w.Body.String(), "Hosted actions are disabled")
+	require.NotContains(t, w.Body.String(), "action-settings#save")
+}

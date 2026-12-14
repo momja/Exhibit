@@ -3,11 +3,18 @@ import { hasEditorChanges } from './editor-session.js';
 import { apiFetch } from './api-module.js';
 
 export default class extends Controller {
-  static targets = ['status'];
+  static targets = ['summary', 'status'];
 
-  connect() {
-    if (this.element.dataset.approval) {
+  // The details element stays open across swaps. Each new summary carries
+  // the source and approval generation for its own set of controls.
+  summaryTargetConnected(summary) {
+    if (summary.dataset.approval) {
       document.body.dispatchEvent(new CustomEvent('exhibit:protected-data'));
+    }
+    if (this.confirmation) {
+      if (this.hasStatusTarget) this.statusTarget.textContent = this.confirmation;
+      if (this.element.open) summary.focus({ preventScroll: true });
+      this.confirmation = '';
     }
   }
 
@@ -25,7 +32,8 @@ export default class extends Controller {
 
   async update(suspend) {
     const panel = this.element;
-    const { artifact, source, approval } = panel.dataset;
+    const summary = this.summaryTarget;
+    const { artifact, source, approval } = summary.dataset;
     const buttons = panel.querySelectorAll('button');
     buttons.forEach(button => { button.disabled = true; });
     this.statusTarget.textContent = 'Saving…';
@@ -38,17 +46,18 @@ export default class extends Controller {
           grants: Array.from(panel.querySelectorAll('input[name=grant]:checked'), input => input.value)
         })
       });
-      if (!panel.isConnected) return;
+      if (!summary.isConnected) return;
       if (!response.ok) {
         const result = await response.json();
-        if (!panel.isConnected) return;
+        if (!summary.isConnected) return;
         this.statusTarget.textContent = result.error || 'Could not save permissions.';
         return;
       }
-      this.statusTarget.textContent = suspend ? 'Actions paused.' : 'Actions approved.';
+      this.confirmation = suspend ? 'Actions paused.' : 'Actions approved.';
+      this.statusTarget.textContent = this.confirmation;
       document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
     } catch {
-      if (!panel.isConnected) return;
+      if (!summary.isConnected) return;
       this.statusTarget.textContent = 'Change unconfirmed. Reload to check permissions.';
     } finally {
       buttons.forEach(button => { button.disabled = false; });

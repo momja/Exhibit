@@ -79,7 +79,7 @@ func (ro *Router) settingsForActions(r *http.Request, a *store.Artifact, source 
 
 func (ro *Router) editActionsPartial(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if ro.cfg.Actions == nil || principalFromCtx(r.Context()).ReadOnly {
+	if principalFromCtx(r.Context()).ReadOnly {
 		fragmentNotFound(w)
 		return
 	}
