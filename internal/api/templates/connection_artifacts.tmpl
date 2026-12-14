@@ -1,8 +1,8 @@
 {{define "connectionArtifactPicker"}}
 <section class="connection-picker" aria-labelledby="connection-picker-title">
-  <a href="/connections"><i class="ph ph-arrow-left" aria-hidden="true"></i> Connections</a>
-  <h2 id="connection-picker-title">Choose an artifact</h2>
-  <p>You’ll review access to <strong>{{.Preview.Connection.Name}}</strong> next.</p>
+  {{template "connectionIcon" .Preview.App.Icon}}
+  <h2 class="font-headline" id="connection-picker-title">Choose an artifact</h2>
+  <p>Choose where to use <strong>{{.Preview.Name}}</strong>. You’ll review access before linking.</p>
   <form role="search" hx-get="/partials/connection-artifacts" hx-trigger="load, input delay:200ms, submit"
         hx-target="#connection-artifacts" hx-swap="innerHTML" hx-sync="#connection-artifacts:replace">
     <input type="hidden" name="connection" value="{{.Preview.Connection.ID}}">

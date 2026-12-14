@@ -9,8 +9,8 @@
 .connect-page [hidden] { display: none; }
 .connect-page .lede h2 { font-size: clamp(1.75rem, 4vw, 2.25rem); letter-spacing: -.025em; text-wrap: balance; }
 .connect-page .lede p { font-size: 1rem; color: var(--color-ink-mid); }
-.connect-page a:not(.btn, .connect-text) { color: var(--color-link); text-underline-offset: .2em; }
-.connect-page a:not(.btn, .connect-text):hover { color: var(--color-link-hover); }
+.connect-page a:not(.btn, .connect-text, .connection-picker a) { color: var(--color-link); text-underline-offset: .2em; }
+.connect-page a:not(.btn, .connect-text, .connection-picker a):hover { color: var(--color-link-hover); }
 .connect-page :is(a, button, summary, input, select):focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 3px;

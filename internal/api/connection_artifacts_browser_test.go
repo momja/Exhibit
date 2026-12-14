@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -26,25 +25,7 @@ func TestConnectionArtifactPickerBrowser(t *testing.T) {
 		createArtifact(t, ro, map[string]any{"title": title, "body": "<h1>Notes</h1>"})
 	}
 
-	// Mount the picker independently. Searches and review use the real router.
-	picker, err := renderPage("connectionArtifactPicker", connectionPageView{Preview: &connectionGrantPreview{Connection: *account}})
-	require.NoError(t, err)
-	header, err := renderPage("appHeader", subpageHeader("Connections"))
-	require.NoError(t, err)
-	mux := http.NewServeMux()
-	mux.Handle("/", ro)
-	mux.HandleFunc("GET /picker", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/assets/fonts/fonts.css">
-<link rel="stylesheet" href="/assets/phosphor/regular.css">
-<link rel="stylesheet" href="/assets/gallery/tokens.css">
-<link rel="stylesheet" href="/assets/gallery/components.css">
-<link rel="stylesheet" href="/assets/gallery/settings.css">
-<link rel="stylesheet" href="/assets/gallery/connections-picker.css">
-<script src="/assets/htmx/htmx.min.js"></script></head><body>`, header, "<main>", picker, "</main></body></html>")
-	})
-	app := httptest.NewServer(mux)
+	app := httptest.NewServer(ro)
 	defer app.Close()
 	ro.cfg.AppOrigin = app.URL
 	browser, err := chromium.New(chromiumtest.Start(t))
@@ -69,7 +50,10 @@ func TestConnectionArtifactPickerBrowser(t *testing.T) {
 		}
 		_, err = chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: theme}}})
 		require.NoError(t, err)
-		run(chromedp.EmulateViewport(width, 900), chromedp.Navigate(app.URL+"/picker"))
+		run(chromedp.EmulateViewport(width, 900), chromedp.Navigate(app.URL+"/connections"))
+		wait(`!!document.querySelector('[aria-label="Link Reading list to an artifact"]')`)
+		_, err = chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS(`[aria-label="Link Reading list to an artifact"]`)))
+		require.NoError(t, err)
 		wait(`document.querySelectorAll('#connection-artifacts a').length === 10 && document.activeElement.type === 'search'`)
 		wait(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.connection-picker :is(a, button, input[type=search])')].every(e => e.offsetHeight >= 44)`)
 		if dir := os.Getenv("EXHIBIT_REVIEW_DIR"); dir != "" {
