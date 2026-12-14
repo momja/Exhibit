@@ -53,6 +53,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	})
 
 	app := httptest.NewServer(ro)
+	ro.cfg.AppOrigin = app.URL
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, closeTab, err := browser.Tab(context.Background())
@@ -66,7 +67,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	wait := func(expression string) {
 		t.Helper()
 		if err := chromedp.Do(ctx, chromedp.Poll[chromedp.Void](expression)); err != nil {
-			state, _ := chromedp.Run(ctx, chromedp.Evaluate[string](`document.querySelector('#modify-mode').innerText`))
+			state, _ := chromedp.Run(ctx, chromedp.Evaluate[string](`document.body.innerText`))
 			t.Fatalf("waiting for %s: %v; tools %v, state %s", expression, err, h.llm.toolCallNames(), state)
 		}
 	}
@@ -88,7 +89,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	require.Equal(t, []string{"list_connections", "request_connection"}, slices.DeleteFunc(h.llm.toolCallNames(), func(name string) bool { return name == "get_artifact" }))
 	modelTurns := len(h.llm.declaredToolSets())
 	wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`)
-	wait(`document.querySelector('.connection-suggestion strong').innerText === 'Connect Google Calendar?'`)
+	wait(`document.querySelector('.connection-suggestion strong').innerText === 'Connect Google Calendar?' && document.querySelector('.connection-suggestion img')?.naturalWidth > 0`)
 	wait(`document.querySelector('.connection-suggestion a').getAttribute('href') === '/connections?artifact=` + id + `&provider=vendor%3Ateam-calendar#connection-setup'`)
 	for _, width := range []int64{390, 1280, 320} {
 		run(chromedp.EmulateViewport(width, 844))
@@ -126,4 +127,28 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, grants)
 	require.Equal(t, modelTurns, len(h.llm.declaredToolSets()), "dismissing must not prompt the agent")
+
+	// A separate request takes the user through review and back to the same
+	// conversation. The agent receives no new message merely for linking.
+	_, err = s.RequestArtifactConnection(ctx, 1, id, "team-calendar", "Show my work meetings")
+	require.NoError(t, err)
+	run(chromedp.Evaluate[chromedp.Void](`document.body.dispatchEvent(new CustomEvent('exhibit:connections-changed'))`))
+	wait(`!!document.querySelector('[aria-label="Review Work"]')`)
+	for _, selector := range []string{`[aria-label="Review Work"]`, ".grant-form button", `[data-connections-target="chat"][href*="saved_session"]`} {
+		wait(`document.getAnimations().length === 0 && !!document.querySelector('` + selector + `')`)
+		clickCtx, cancelClick := context.WithTimeout(ctx, 8*time.Second)
+		_, err = chromedp.RunResponse(clickCtx, chromedp.Click(chromedp.CSS(selector)))
+		cancelClick()
+		if err != nil {
+			state, _ := chromedp.Run(ctx, chromedp.Evaluate[string](`document.body.innerText`))
+			t.Fatalf("clicking %s: %v, state %s", selector, err, state)
+		}
+	}
+	wait(`document.querySelector('#modify-mode')?.dataset.surface === 'conversation' && document.querySelector('#messages').innerText.includes('Add meetings to my weekly planner')`)
+	wait(`!document.querySelector('.connection-suggestion') && new URLSearchParams(location.search).get('saved_session') === '` + session + `'`)
+	grants, err = s.ListConnectionGrants(ctx, 1, id)
+	require.NoError(t, err)
+	require.Len(t, grants, 1)
+	require.Equal(t, "account-work", grants[0].ConnectionID)
+	require.Equal(t, modelTurns, len(h.llm.declaredToolSets()))
 }

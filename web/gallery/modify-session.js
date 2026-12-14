@@ -40,6 +40,7 @@
  * else. That ownership is stated in every `onRun` payload (`observing`), so the
  * shell's chrome and this module cannot disagree about who is driving.
  */
+import { rememberConnectionChat } from './connection-return.js';
 import { apiFetch, apiEventSource } from './api-module.js';
 import { createSessionPreparation } from './session-preparation.js';
 import { createTranscript, messageTextOf } from './modify-conversation.js';
@@ -1628,7 +1629,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     row.scrollIntoView({ block: 'nearest' });
   }
 
-  async function dismissConnection(event) {
+  async function connectionAction(event) {
+    const review = event.target.closest('a');
+    if (review) {
+      const row = review.closest('[data-connection-request]');
+      if (row) rememberConnectionChat(artifact, row.dataset.provider, remembered);
+      return;
+    }
     const button = event.target.closest('[data-dismiss-connection]');
     if (!button || button.disabled) return;
     const row = button.closest('[data-connection-request]');
@@ -1752,7 +1759,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     reportObservationEnded(ended, true);
   }
 
-  listen(ui.connections, 'click', dismissConnection);
+  listen(ui.connections, 'click', connectionAction);
   listen(ui.connections, 'htmx:after:swap', revealConnection);
   listen(ui.stop, 'click', event => { event.preventDefault?.(); return stop(); });
   listen(ui.savedConversation, 'click', onViewSavedConversation);

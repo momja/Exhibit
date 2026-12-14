@@ -499,7 +499,7 @@
 	line-height:var(--line-helper);
 	overflow-wrap:anywhere;
 }
-#modify-conversation .connection-suggestion > i{font-size:1.35rem;color:var(--color-link)}
+#modify-conversation .connection-suggestion > .connection-icon{font-size:1.75rem}
 #modify-conversation .connection-suggestion p{margin:var(--space-1) 0 0;color:var(--color-ink-soft)}
 #modify-conversation .connection-suggestion [role="alert"]{color:var(--color-danger-ink)}
 #modify-conversation .connection-suggestion p:empty{display:none}

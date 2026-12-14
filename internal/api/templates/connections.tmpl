@@ -53,10 +53,16 @@
       <h3>Suggested by the agent</h3>
       {{range .Requests}}
       <div class="connect-request">
-        {{template "connectionIcon" .Provider}}
-        <div><strong>{{.Provider}}</strong><p>{{.Reason}}</p></div>
+        {{template "connectionIcon" .Icon}}
+        <div>
+          <strong>{{.ServiceName}}{{if .Unavailable}} is unavailable{{end}}</strong>
+          <p>{{.Reason}}</p>
+          {{if gt (len .Accounts) 1}}
+            {{range .Accounts}}<a class="connect-text" href="{{.URL}}">{{if .Reconnect}}Reconnect{{else}}Review{{end}} {{.Name}}</a> {{end}}
+          {{end}}
+        </div>
         <div class="connect-actions">
-          <a class="btn" href="{{.URL}}">{{.Action}}</a>
+          {{if and (not .Unavailable) (le (len .Accounts) 1)}}<a class="btn" href="{{.URL}}">{{.Action}}</a>{{end}}
           <button class="connect-text" type="button" data-action="connections#dismissRequest" data-request-id="{{.ID}}">Dismiss</button>
         </div>
       </div>
@@ -201,7 +207,7 @@
       {{else}}
         <div class="connect-actions">
           {{if and .AgentEnabled .IsOwner}}
-            <a class="btn" href="/artifacts/{{.Artifact.ID}}?modify=1&amp;connection={{$c.ID}}"><i class="ph ph-chat-circle" aria-hidden="true"></i> Chat with the agent</a>
+            <a class="btn" data-connections-target="chat" data-provider="{{$c.Provider}}" href="/artifacts/{{.Artifact.ID}}?modify=1&amp;connection={{$c.ID}}"><i class="ph ph-chat-circle" aria-hidden="true"></i> <span>Chat with the agent</span></a>
             <a class="connect-text" href="/artifacts/{{.Artifact.ID}}">Open artifact</a>
           {{else}}
             <a class="btn" href="/artifacts/{{.Artifact.ID}}">Open artifact</a>

@@ -88,7 +88,7 @@ func enableCalendarConnections(ro *Router) {
 	ro.cfg.Connections = connectors.New(connectors.Config{
 		Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets, VendorEnabled: true,
 		Vendor: connectors.VendorConfig{SecretKey: "private-operator-key", Providers: map[string]connectors.VendorProvider{
-			"team-calendar": {Name: "Google Calendar", Origins: []string{"https://calendar.example.test"}},
+			"team-calendar": {Name: "Google Calendar", Toolkit: "googlecalendar", Origins: []string{"https://calendar.example.test"}},
 		}},
 	})
 }

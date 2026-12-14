@@ -33,6 +33,7 @@ type connectionSetupOption struct {
 type connectionRequestView struct {
 	store.ArtifactConnectionRequest
 	ServiceName string
+	Icon        string
 	Accounts    []connectionReview
 	Unavailable bool
 	Linked      bool
@@ -186,7 +187,9 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 				return v, requestErr
 			}
 			for _, request := range requests {
-				v.Requests = append(v.Requests, v.requestView(request))
+				if suggestion := v.requestView(request); !suggestion.Linked {
+					v.Requests = append(v.Requests, suggestion)
+				}
 			}
 		}
 		if v.IsOwner && r.URL.Query().Get("connection") != "" {
@@ -290,7 +293,7 @@ func (v connectionPageView) AppCount() int { return len(v.Connections) + len(v.A
 func (v connectionPageView) requestView(request store.ArtifactConnectionRequest) connectionRequestView {
 	provider := connectionRequestProviders(v.Providers, v.VendorProviders).find(request.Provider)
 	result := connectionRequestView{
-		ArtifactConnectionRequest: request, ServiceName: provider.Name, Unavailable: !provider.Enabled,
+		ArtifactConnectionRequest: request, ServiceName: provider.Name, Icon: provider.icon, Unavailable: !provider.Enabled,
 		Action: "Review connections", URL: v.BaseURL,
 	}
 	if result.Unavailable {

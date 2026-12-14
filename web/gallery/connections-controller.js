@@ -1,13 +1,23 @@
 import { Controller } from '../stimulus/stimulus.js';
+import { takeConnectionChat } from './connection-return.js';
 import { apiFetch, viewerFetch } from './api-module.js';
 
 export default class extends Controller {
   static values = { artifactId: String, returnUrl: String };
-  static targets = ['provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'createWarning', 'createWarningText', 'confirmButton'];
+  static targets = ['provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'createWarning', 'createWarningText', 'confirmButton'];
 
   connect() { this.active = true; }
 
   providerTargetConnected() { this.providerChanged(); }
+
+  chatTargetConnected(link) {
+    const session = takeConnectionChat(this.artifactIdValue, link.dataset.provider);
+    if (!session) return;
+    const url = new URL(link.href);
+    url.search = new URLSearchParams({ saved_session: session });
+    link.href = url.href;
+    link.querySelector('span').textContent = 'Continue conversation';
+  }
 
   filter(event) {
     const query = event.currentTarget.value.trim().toLowerCase();

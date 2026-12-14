@@ -18,8 +18,8 @@
 {{end}}
 
 {{define "agentConnectionRequests"}}{{if .}}<section class="connection-suggestions" aria-label="Suggested connections" aria-live="polite">
-  {{range .}}<div class="connection-suggestion" data-connection-request="{{.ID}}">
-    <i class="ph ph-plugs-connected" aria-hidden="true"></i>
+  {{range .}}<div class="connection-suggestion" data-connection-request="{{.ID}}"{{if not .Unavailable}} data-provider="{{.Provider}}"{{end}}>
+    {{template "connectionIcon" .Icon}}
     <div>
       <strong>{{if .Unavailable}}{{.ServiceName}} is unavailable{{else if and (eq (len .Accounts) 1) (index .Accounts 0).Reconnect}}Reconnect {{.ServiceName}}?{{else}}Connect {{.ServiceName}}?{{end}}</strong>
       <p>{{.Reason}}</p>

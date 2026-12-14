@@ -30,6 +30,7 @@ type agentConnectionProvider struct {
 	Enabled bool     `json:"enabled"`
 	Origins []string `json:"origins,omitempty"`
 	kind    string
+	icon    string
 }
 
 func (ro *Router) connectionRequestStore(w http.ResponseWriter) store.ConnectionRequestStore {
@@ -184,12 +185,12 @@ func connectionRequestProviders(builtins []connectors.Provider, managed []connec
 	providers := make(requestProviders, 0, len(builtins)+len(managed))
 	for _, p := range managed {
 		if p.ID != "vendor" {
-			providers = append(providers, agentConnectionProvider{ID: p.ID, Name: p.Name, Enabled: true, Origins: p.Origins, kind: "vendor"})
+			providers = append(providers, agentConnectionProvider{ID: p.ID, Name: p.Name, Enabled: true, Origins: p.Origins, kind: "vendor", icon: p.Toolkit})
 		}
 	}
 	for _, p := range builtins {
 		if p.Kind != "vendor" && providers.find(p.ID).ID == "" {
-			providers = append(providers, agentConnectionProvider{ID: p.ID, Name: p.Name, Enabled: p.Enabled, kind: p.Kind})
+			providers = append(providers, agentConnectionProvider{ID: p.ID, Name: p.Name, Enabled: p.Enabled, kind: p.Kind, icon: p.ID})
 		}
 	}
 	return providers
