@@ -29,8 +29,13 @@ saved data on the first synchronous read. Install storage support unconditionall
 before scripts run. Keep `sessionStorage` separate and ephemeral.
 Exhibit does not sync the tool's external backend.
 
-The last write to a key wins. Two people editing a list stored under one key
+For ordinary storage the last write to a key wins. Two people editing a list stored under one key
 can overwrite each other. Avoid promising collaborative editing.
+
+[Hosted actions](hosted-actions.md) let an owner protect an app. Require
+approval for the exact code and each agent. Apply one declared record change,
+guard the commit with a revision, and return a conflict to the caller if the
+data changed. Keep the same business rules usable in an exported HTML file.
 
 ## 6. Security model
 
@@ -80,5 +85,5 @@ can overwrite each other. Avoid promising collaborative editing.
   To resume after the tool changes, offer a preview and make **Restore and
   continue** the primary choice. Also allow continuing with the current version.
 - **8.7 Connect an agent.** [MCP](agent.md#external-agents-mcp) can edit owned
-  tools and read saved data. Writing data, deleting tools and sharing stay
-  outside its scope. Revocation stops the next request.
+  tools and read saved data. Only approved actions can change data. Deleting
+  tools and sharing stay outside its scope. Revocation stops the next request.

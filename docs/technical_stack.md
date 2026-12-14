@@ -7,6 +7,10 @@ response compression. Keep the default install self-contained.
 [Architecture](architecture.md) explains ownership and data flow.
 [go.mod](../go.mod) pins Go dependencies.
 
+When [hosted actions](hosted-actions.md) are enabled, the server starts a
+worker subprocess on demand. The pinned QuickJS reactor runs in wazero.
+Only the worker instantiates it. Core validates the single record effect.
+
 ## 2. HTTP
 
 Both [routers](../internal/api/api.go) use chi with `net/http` handlers.

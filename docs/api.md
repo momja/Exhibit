@@ -44,13 +44,12 @@ setting enables the OAuth routes below and the connection UI in **Settings →
 Connected agents**. It never mounts an MCP transport in the core (Exh-uhvu).
 
 A library grant can list/search/create artifacts, get/patch artifacts **owned by
-its owner**, read and write their widgets, read their saved state, and read asset
+its owner**, read and write their widgets, read their saved state, list and
+call [approved actions](hosted-actions.md#synchronous-api), and read asset
 metadata. Incoming shares and other owners' artifacts return 404. The route
-allowlist refuses everything else: state writes and erasure, artifact deletion,
+allowlist also refuses direct state writes and erasure, artifact deletion,
 shares/grants, origin-decision routes, versions/restore, tags/collections,
-duplicate, refetch, imports/exports, account/admin, pages and partials. Saved data
-is read-only because its ordinary mutations do not create restorable versions;
-source and widget changes do (Exh-l2xj).
+duplicate, refetch, imports/exports, account/admin, pages and partials. Only source and widget changes create restorable versions.
 
 Ordinary API validation, quotas and revision preconditions still apply. Agent
 PATCH cannot set `share_state_mode`; it **can** set `network_allowlist` and
@@ -468,6 +467,15 @@ path segment is resolved by the URL parser before the request is sent.
 Pi credentials and library grants cannot reach these origin-decision routes.
 Their artifact PATCH route still accepts `network_allowlist`, however; MCP tools
 expose no approval field. See **Agent grants and MCP** above for that boundary.
+
+## Approved app actions
+
+See the [synchronous contract](hosted-actions.md#synchronous-api) for
+`GET` and `POST /api/artifacts/:id/actions` and the owner-only
+`PUT /api/artifacts/:id/actions/approval`. A stale revision returns HTTP 409
+with `code: "state_conflict"` and `committed: false`. Direct state writes and
+deletes return 409 on protected apps. Enabling hosted actions disables raw
+Modify writes even for legacy apps.
 
 ## State (cross-device sync)
 

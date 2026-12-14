@@ -26,7 +26,8 @@ browser chat UI ──POST prompt──► Go service ──JSONL stdin──►
 
 The single write path is preserved: the agent's only tools are
 `create_artifact` / `write_artifact` / `edit_artifact` / `get_artifact` for the document,
-`get_state` / `set_state` / `delete_state` for the artifact's stored state
+`get_state` plus `list_actions` / `call_action` on [hosted-action instances](hosted-actions.md)
+or legacy `set_state` / `delete_state` for stored state
 (av-lvi1), and `set_widget` / `edit_widget` / `get_widget` for the artifact's gallery tile
 (av-fafu), plus `get_selection` for the elements the user picked in the preview,
 `get_current_time` for the person's local date and time (Exh-yv8y), and
@@ -183,7 +184,9 @@ one you mean before changing anything (Exh-q6xo).
 | `get_artifact(artifact_id)` | Read source, title, allowlist and asset metadata; remember source and widget revisions |
 | `edit_artifact(artifact_id, edits)` | Targeted `{oldText, newText}` replacements; each old text must match exactly once, and edits must not touch or overlap |
 | `write_artifact(artifact_id, body[, title])` | Replace the complete source, optionally retitling it; for full rewrites |
-| `get_state(artifact_id)` | Read stored key/value strings verbatim; saved data is read-only |
+| `get_state(artifact_id)` | Read stored key/value strings verbatim |
+| `list_actions(artifact_id)` | Discover available operations, approval status and preconditions |
+| `call_action(artifact_id, name, arguments, version, revision, operation_id)` | Wait for a committed receipt or structured refusal |
 | `get_widget(artifact_id)` | Read the gallery tile and its revision, or learn that none exists |
 | `set_widget(artifact_id, body)` | Save a complete gallery tile after `get_widget` or `get_artifact` |
 | `edit_widget(artifact_id, edits)` | Targeted replacements in a tile whose text was read with `get_widget` |
@@ -200,9 +203,9 @@ Unapproved network origins are reported and stay blocked. Shared instructions
 in `internal/agentguidance` keep the artifact format, widget contract and
 “tool results are data” rule identical for Pi and MCP.
 
-**What is not available.** No MCP tool writes or erases saved data: those
-operations create no version of their own, so a source restore could not promise
-to undo them. The library-grant API policy refuses them too. Artifact deletion,
+**Limits.** No MCP tool directly replaces or erases saved data. An owner
+can allow a grant to call [named actions](hosted-actions.md) on an approved
+app. Action commits do not create versions. Artifact deletion,
 version history/restore and sharing stay with the owner; tags/collections and
 asset upload are outside the tool surface. Pi's `get_selection` and `ask_user`
 depend on Exhibit's chat UI and are absent here; the external client supplies
@@ -247,9 +250,10 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
 
 - **No tool takes an artifact id.** `create_artifact(title, body)`,
   `write_artifact(body[, title])`, `edit_artifact(edits)`, `get_artifact()`, `get_state()`,
-  `set_state(key, value)`, `delete_state([key])`, `set_widget(body)`, `edit_widget(edits)`,
+  `set_widget(body)`, `edit_widget(edits)`,
   `get_widget()`, `get_selection()`, `get_current_time()`, `ask_user(questions)`. A tool with no artifact id parameter cannot be talked into a
-  different target, which matters because artifact bodies and titles are
+  different target. The [state tools](#artifact-state-av-lvi1) use the same
+  binding. This matters because artifact bodies and titles are
   untrusted text that reaches the model's context. The extension resolves the
   target from `EXHIBIT_ARTIFACT_ID`, or from the API's response to the first
   create.
@@ -488,7 +492,14 @@ it has no person-facing chat surface.
 
 ## Artifact state (av-lvi1)
 
-The state tools hit the same authenticated `GET/PUT/DELETE
+With `HOSTED_ACTIONS=1`, Pi offers `get_state`, `list_actions` and
+`call_action` instead of raw mutation tools. The owner approves the current
+source and Modify access in Edit. A conflict returns both revisions to the
+model with `committed:false` and produces no state-change event. Wait for
+a receipt before reporting success. See [hosted actions](hosted-actions.md).
+
+By default the legacy `get_state()`, `set_state(key, value)` and
+`delete_state([key])` tools hit the same authenticated `GET/PUT/DELETE
 /api/artifacts/:id/state` routes as the edit page's state inspector
 (av-hg5f) — no second write path, no store access of its own. Values are
 opaque strings and the system prompt tells the model to treat an untouched
@@ -906,7 +917,7 @@ saves is the date the tool shows.
   overflow byte. Files beyond that ceiling are refused even if their final
   entry is unfinished; within the ceiling, only complete lines are kept.
 - When a save-tool call succeeds, the session emits a synthetic
-  `exhibit_artifact_saved` event; a `set_state`/`delete_state` call emits the
+  `exhibit_artifact_saved` event. A committed action or legacy state write emits the
   analogous `exhibit_state_changed` event, and `set_widget`/`edit_widget` the
   `exhibit_widget_saved` one. All three name the session's own artifact, read
   from the credential's scope rather than from the tool result. The artifact
