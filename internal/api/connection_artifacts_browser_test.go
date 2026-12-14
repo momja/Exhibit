@@ -52,8 +52,7 @@ func TestConnectionArtifactPickerBrowser(t *testing.T) {
 		require.NoError(t, err)
 		run(chromedp.EmulateViewport(width, 900), chromedp.Navigate(app.URL+"/connections"))
 		wait(`!!document.querySelector('[aria-label="Link Reading list to an artifact"]')`)
-		_, err = chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS(`[aria-label="Link Reading list to an artifact"]`)))
-		require.NoError(t, err)
+		followConnectionStep(t, ctx, `[aria-label="Link Reading list to an artifact"]`)
 		wait(`document.querySelectorAll('#connection-artifacts a').length === 10 && document.activeElement.type === 'search'`)
 		wait(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.connection-picker :is(a, button, input[type=search])')].every(e => e.offsetHeight >= 44)`)
 		if dir := os.Getenv("EXHIBIT_REVIEW_DIR"); dir != "" {

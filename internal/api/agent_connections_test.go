@@ -263,6 +263,11 @@ func TestAgentConnectionSuggestionDistinguishesCustomDestinations(t *testing.T) 
 	require.NoError(t, err)
 	require.Len(t, requests, 1)
 	requestID := requests[0].ID
+	w = doJSON(t, ro, http.MethodGet, "/partials/agent-connection-requests?artifact="+id, nil)
+	require.Contains(t, w.Body.String(), "Use a custom connection?")
+	require.Contains(t, w.Body.String(), "Reading list · books.example")
+	require.Contains(t, w.Body.String(), "Use a different site")
+	require.Contains(t, w.Body.String(), "request="+requestID+"&amp;advanced=1&amp;provider=bearer#connection-setup")
 
 	// Connecting Books independently must leave the Events suggestion alone,
 	// even though both accounts use a bearer token.

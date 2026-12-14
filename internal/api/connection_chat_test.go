@@ -99,11 +99,6 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 		t.Helper()
 		require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](js, chromedp.WithPollingTimeout(8*time.Second))), js)
 	}
-	click := func(selector string) {
-		t.Helper()
-		_, err := chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS(selector)))
-		require.NoError(t, err)
-	}
 	for _, width := range []int64{1280, 390, 320} {
 		scheme := "light"
 		if width == 390 {
@@ -127,13 +122,13 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 		capture("apps")
 		run(chromedp.SendKeys(chromedp.CSS(`.connect-search input`), "slack"))
 		wait(`document.querySelectorAll('.connect-row:not([hidden])').length === 1`)
-		click(`a[aria-label="Connect Slack"]`)
+		followConnectionStep(t, ctx, `a[aria-label="Connect Slack"]`)
 		wait(`document.querySelector('#connection-name')?.value === "Slack"`)
 		capture("signin")
 		run(chromedp.Navigate(app.URL + "/connections?artifact=" + id))
 		wait(`!!document.querySelector('[aria-label="Link Linear to Team planner"]')`)
 		capture("artifact")
-		click(`[aria-label="Link Linear to Team planner"]`)
+		followConnectionStep(t, ctx, `[aria-label="Link Linear to Team planner"]`)
 		wait(`!!document.querySelector('.grant-form')`)
 		capture("review")
 		grants, err := ro.cfg.Connections.Grants(ctx, 1, id)
@@ -142,16 +137,16 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 		if width == 390 {
 			run(chromedp.Click(chromedp.CSS(`[name="approve_origins"]`)))
 		}
-		click(".grant-form button")
+		followConnectionStep(t, ctx, ".grant-form button")
 		if width == 390 {
 			// Linking without site permission must not offer a broken chat handoff.
 			wait(`document.getAnimations().length === 0 && document.querySelector('.grant-form button')?.innerText === "Allow access" && !document.querySelector('a[href*="modify=1"]')`)
 			capture("permission")
-			click(".grant-form button")
+			followConnectionStep(t, ctx, ".grant-form button")
 		}
 		wait(`!!document.querySelector('a[href*="modify=1"]')`)
 		capture("linked")
-		click(`a[href*="modify=1"]`)
+		followConnectionStep(t, ctx, `a[href*="modify=1"]`)
 		wait(`document.querySelector('#modify-mode')?.dataset.surface === 'conversation' && document.activeElement.id === 'modify-reply-text' && document.activeElement.value === 'Use my Linear connection to ' && !location.search`)
 		wait(`document.querySelector('#messages').childElementCount === 0 && document.querySelector('.modify-connection-start').innerText.includes("Show my open tasks")`)
 		capture("chat")
@@ -161,7 +156,7 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 		if width == 320 {
 			run(chromedp.Navigate(app.URL + "/connections?artifact=" + id + "&connection=linear-team"))
 			wait(`document.getAnimations().length === 0 && !!document.querySelector('#connection-access [data-action="connections#ungrant"]')`)
-			click(`[data-action="connections#ungrant"]`)
+			followConnectionStep(t, ctx, `[data-action="connections#ungrant"]`)
 			wait(`!location.search.includes('connection=') && !!document.querySelector('a[href="/artifacts/` + id + `"]')`)
 		} else {
 			run(chromedp.Click(chromedp.CSS(".connection-grant summary")), chromedp.Click(chromedp.CSS(`[data-action="connections#ungrant"]`)))

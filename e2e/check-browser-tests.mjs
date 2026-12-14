@@ -20,6 +20,7 @@ const required = new Set([
   'TestRelayBrowserBindsChannelsToDocumentsAndNeverRendersAPIBytes',
   'TestConnectionArtifactPickerBrowser',
   'TestConnectionManagedSignInBrowser',
+  'TestCustomConnectionSuggestionBrowser',
   'TestConnectionsToChatBrowser',
   'TestPersonalConnectionsBrowser',
   'TestMobileTargetsBrowser',

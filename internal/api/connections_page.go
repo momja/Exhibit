@@ -32,13 +32,14 @@ type connectionSetupOption struct {
 }
 type connectionRequestView struct {
 	store.ArtifactConnectionRequest
-	ServiceName string
-	Icon        string
-	Accounts    []connectionReview
-	Unavailable bool
-	Linked      bool
-	Action      string
-	URL         string
+	ServiceName    string
+	Icon           string
+	Accounts       []connectionReview
+	CustomSetupURL string
+	Unavailable    bool
+	Linked         bool
+	Action         string
+	URL            string
 }
 type connectionPageView struct {
 	Header           appHeaderView
@@ -358,6 +359,10 @@ func (v connectionPageView) requestView(request store.ArtifactConnectionRequest)
 		// Keep the exact suggestion through account selection and setup.
 		v.BaseURL += "&request=" + url.QueryEscape(request.ID)
 		v.AdvancedURL += "&request=" + url.QueryEscape(request.ID)
+		// A matching sign-in method doesn't mean the user has an account
+		// for this site. Always offer setup alongside any saved choices.
+		result.ServiceName = "Custom connection"
+		result.CustomSetupURL = provider.setupURL(request)
 	}
 	if hasActiveNamedConnection(v.Grants, request.Provider) {
 		result.Linked, result.Action, result.URL = true, "Review access", v.BaseURL+"#connection-access"

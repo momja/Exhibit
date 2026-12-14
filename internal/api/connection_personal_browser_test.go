@@ -42,6 +42,84 @@ func newPersonalConnectionsFixture(t *testing.T) (*Router, string, string) {
 	return ro, id, account.ID
 }
 
+// followConnectionStep drives a real pointer click followed by a navigation.
+// During cross-document transitions Chromium can direct events to the old
+// snapshot. Also wait for any scrolling caused by focusing an input to settle.
+func followConnectionStep(t *testing.T, ctx context.Context, selector string) {
+	t.Helper()
+	step, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	button := chromedp.CSS(selector)
+	require.NoError(t, chromedp.Do(step,
+		chromedp.WaitVisible(button),
+		chromedp.Evaluate[chromedp.Void](`document.fonts.ready`, chromedp.EvalAwaitPromise),
+		chromedp.ScrollIntoView(button),
+		chromedp.PollFunction[chromedp.Void](`async selector => {
+			const button = document.querySelector(selector);
+			const before = button.getBoundingClientRect();
+			await new Promise(requestAnimationFrame);
+			await new Promise(requestAnimationFrame);
+			const after = button.getBoundingClientRect();
+			const hit = document.elementFromPoint(after.x + after.width / 2, after.y + after.height / 2);
+			return document.readyState === 'complete' && !document.activeViewTransition &&
+				before.x === after.x && before.y === after.y &&
+				before.width === after.width && before.height === after.height &&
+				!button.disabled && button.contains(hit);
+		}`, chromedp.WithPollingArgs(selector))), selector)
+	if _, err := chromedp.RunResponse(step, chromedp.Click(button)); err != nil {
+		state, _ := chromedp.Run(ctx, chromedp.Evaluate[string](`document.body.innerText`))
+		t.Fatalf("clicking %s: %v, state %s", selector, err, state)
+	}
+}
+
+// A saved account can use the same sign-in method as a completely different
+// service. Check the path from that choice through new account setup and review.
+func TestCustomConnectionSuggestionBrowser(t *testing.T) {
+	ro, _, existing := newPersonalConnectionsFixture(t)
+	id := createArtifact(t, ro, map[string]any{"title": "Events", "body": "<h1>Next up</h1>"})
+	st := ro.cfg.Store.(*store.SQLiteStore)
+	suggestion, err := st.RequestArtifactConnection(t.Context(), 1, id, "bearer", "Show upcoming events.")
+	require.NoError(t, err)
+	app := httptest.NewServer(ro)
+	defer app.Close()
+	ro.cfg.AppOrigin = app.URL
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	tab, closeTab, err := browser.Tab(t.Context())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(tab, 40*time.Second)
+	defer cancel()
+	require.NoError(t, chromedp.Do(ctx, chromedp.EmulateViewport(390, 844),
+		chromedp.Navigate(app.URL+"/connections?artifact="+id),
+		chromedp.Poll[chromedp.Void](`document.querySelector('.connect-request')?.innerText.includes("reading.example.test")`)))
+	followConnectionStep(t, ctx, `.connect-request a[href*="advanced=1"]`)
+	require.NoError(t, chromedp.Do(ctx,
+		chromedp.Poll[chromedp.Void](`document.querySelector('#connection-kind')?.value === 'bearer' && document.querySelector('#connection-setup').innerText.includes('Show upcoming events.')`),
+		chromedp.SendKeys(chromedp.CSS("#connection-name"), "Event listings"),
+		chromedp.SendKeys(chromedp.CSS("#connection-origin"), "https://events.example.test"),
+		chromedp.SendKeys(chromedp.CSS("#connection-secret"), "fixture-only")))
+	followConnectionStep(t, ctx, ".connect-submit")
+	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`document.querySelector('#connection-access')?.innerText.includes('Show upcoming events.') && document.querySelector('.grant-form').innerText.includes('events.example.test')`)))
+	pending, err := st.ListArtifactConnectionRequests(ctx, 1, id)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.Equal(t, suggestion.ID, pending[0].ID)
+	grants, err := ro.cfg.Connections.Grants(ctx, 1, id)
+	require.NoError(t, err)
+	require.Empty(t, grants)
+
+	followConnectionStep(t, ctx, ".grant-form button")
+	pending, err = st.ListArtifactConnectionRequests(ctx, 1, id)
+	require.NoError(t, err)
+	require.Empty(t, pending)
+	grants, err = ro.cfg.Connections.Grants(ctx, 1, id)
+	require.NoError(t, err)
+	require.Len(t, grants, 1)
+	require.NotEqual(t, existing, grants[0].Connection.ID)
+	require.Equal(t, []string{"https://events.example.test"}, grants[0].Connection.Origins)
+}
+
 func TestPersonalConnectionsBrowser(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
@@ -69,8 +147,7 @@ func TestPersonalConnectionsBrowser(t *testing.T) {
 			check(`!document.querySelector('#connection-origin, #connection-secret, #connection-header, [name="share_with_recipients"]') && !!document.querySelector('[aria-label="Connect GitHub"]')`, "ordinary setup contains named services and no custom credential or account-sharing inputs")
 			check(`document.querySelector('.connection-grant').textContent.includes('Linked') && document.body.textContent.includes('Only you can use your accounts') && document.body.textContent.includes('Saved data') && document.documentElement.scrollWidth <= innerWidth`, "personal permission and saved results are distinct, with no horizontal overflow")
 			check(fmt.Sprintf(`(() => { const link = document.querySelector('.connect-request a'); const url = new URL(link.href); return link.textContent === 'Connect account' && url.searchParams.get('artifact') === %q && url.searchParams.get('provider') === 'github'; })()`, id), "agent request offers a concrete setup action tied to the tool")
-			_, err = chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS(`.connect-request a`)))
-			require.NoError(t, err)
+			followConnectionStep(t, ctx, `.connect-request a`)
 			check(fmt.Sprintf(`new URLSearchParams(location.search).get('artifact') === %q && document.querySelector('#connection-setup .lede strong').textContent === 'My reading list' && document.querySelector('.connect-submit').textContent.includes('Continue to GitHub')`, id), "request navigation preserves the originating tool")
 
 			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(base+"&advanced=1&provider=bearer"), chromedp.Poll[chromedp.Void](`document.querySelector('#connection-secret')?.disabled === false`)))
@@ -80,33 +157,14 @@ func TestPersonalConnectionsBrowser(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(base+"&reconnect="+connectionID), chromedp.WaitVisible(chromedp.CSS(`#connection-setup a.btn`))))
 			check(`!document.querySelector('#repair-secret') && document.querySelector('#connection-setup a.btn').textContent === 'Open advanced reconnect'`, "custom repair credentials are confined to advanced setup")
-			_, err = chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS(`#connection-setup a.btn`)))
-			require.NoError(t, err)
+			followConnectionStep(t, ctx, `#connection-setup a.btn`)
 			require.NoError(t, chromedp.Do(ctx,
 				chromedp.WaitVisible(chromedp.CSS(`#repair-secret`)),
 				chromedp.Evaluate[chromedp.Void](fmt.Sprintf(`import(%q).then(({application}) => { window.connectionsApplication = application; })`, assetURL("gallery/controllers.js"))),
 				chromedp.Poll[chromedp.Void](`window.connectionsApplication?.getControllerForElementAndIdentifier(document.querySelector('.connect-page'), 'connections')?.active && document.getAnimations().length === 0`),
 				chromedp.SendKeys(chromedp.CSS(`#repair-secret`), "fixture-replacement")))
 			check(`!document.querySelector('[data-connections-target="createForm"]') && document.querySelector('#repair-secret').value === 'fixture-replacement' && document.documentElement.scrollWidth <= innerWidth`, "reconnect is a repair form and fits the viewport")
-			// Focusing the input can scroll the page. Wait
-			// for the button to settle and be hit-testable before the real mouse
-			// click; an animation check before SendKeys does not cover scrolling.
-			require.NoError(t, chromedp.Do(ctx,
-				chromedp.Evaluate[chromedp.Void](`document.fonts.ready`, chromedp.EvalAwaitPromise),
-				chromedp.ScrollIntoView(chromedp.CSS(`[data-action="submit->connections#repair"] button`)),
-				chromedp.PollFunction[chromedp.Void](`async () => {
-					const button = document.querySelector('[data-action="submit->connections#repair"] button');
-					const before = button.getBoundingClientRect();
-					await new Promise(requestAnimationFrame);
-					await new Promise(requestAnimationFrame);
-					const after = button.getBoundingClientRect();
-					const hit = document.elementFromPoint(after.x + after.width / 2, after.y + after.height / 2);
-					return before.x === after.x && before.y === after.y &&
-						before.width === after.width && before.height === after.height &&
-						!button.disabled && button.contains(hit);
-				}`)))
-			_, err = chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS(`[data-action="submit->connections#repair"] button`)))
-			require.NoError(t, err)
+			followConnectionStep(t, ctx, `[data-action="submit->connections#repair"] button`)
 			require.NoError(t, chromedp.Do(ctx, chromedp.WaitVisible(chromedp.CSS(`.connection-grant`))))
 			check(fmt.Sprintf(`new URLSearchParams(location.search).get('artifact') === %q && new URLSearchParams(location.search).get('connection') === %q && document.querySelectorAll('.connection-grant').length === 1`, id, connectionID), "repair returns to this tool with its original account and grant")
 			after, err := ro.cfg.Store.(*store.SQLiteStore).GetConnection(ctx, 1, connectionID)

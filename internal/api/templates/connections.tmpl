@@ -65,7 +65,10 @@
           <p>{{.Reason}}</p>
           {{if gt (len .Accounts) 1}}
             {{range .Accounts}}<a class="connect-text" href="{{.URL}}">{{if .Reconnect}}Reconnect{{else}}Review{{end}} {{.Name}}</a> {{end}}
+          {{else if .Accounts}}
+            <p>{{(index .Accounts 0).Name}}</p>
           {{end}}
+          {{if and .CustomSetupURL .Accounts}}<a class="connect-text" href="{{.CustomSetupURL}}">Use a different site</a>{{end}}
         </div>
         <div class="connect-actions">
           {{if and (not .Unavailable) (le (len .Accounts) 1)}}<a class="btn" href="{{.URL}}">{{.Action}}</a>{{end}}
@@ -293,7 +296,10 @@
   {{if .CustomEnabled}}
   <section id="connection-setup" class="connect-section">
     <h3>Add a custom connection</h3>
-    {{with .ReviewRequest}}<p><strong>Suggested by the agent</strong><br>{{.Reason}}</p>{{end}}
+    {{with .ReviewRequest}}
+      <p><strong>Suggested by the agent</strong><br>{{.Reason}}</p>
+      <a class="connect-text" data-connections-target="cancel" data-provider="{{.Provider}}" href="{{$.BaseURL}}">Cancel</a>
+    {{end}}
 <form method="post" class="connect-form" data-connections-target="createForm" data-action="submit->connections#create input->connections#formEdited change->connections#formEdited">
 <label for="connection-kind">Connection type</label><select id="connection-kind" name="recipe" data-action="change->connections#providerChanged" data-connections-target="provider">{{range .Providers}}{{if eq .Kind "native"}}<option value="{{.ID}}"{{if eq $.SelectedProvider .ID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}</select>
 <label for="connection-name">Account label</label><input id="connection-name" name="name" placeholder="My account" required maxlength="100" autocomplete="off">

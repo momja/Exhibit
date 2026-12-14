@@ -142,14 +142,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 		if selector == ".grant-form button" {
 			wait(`document.querySelector('[data-connections-target="cancel"][href*="saved_session"]')?.innerText === 'Back to chat'`)
 		}
-		wait(`document.getAnimations().length === 0 && !!document.querySelector('` + selector + `')`)
-		clickCtx, cancelClick := context.WithTimeout(ctx, 8*time.Second)
-		_, err = chromedp.RunResponse(clickCtx, chromedp.Click(chromedp.CSS(selector)))
-		cancelClick()
-		if err != nil {
-			state, _ := chromedp.Run(ctx, chromedp.Evaluate[string](`document.body.innerText`))
-			t.Fatalf("clicking %s: %v, state %s", selector, err, state)
-		}
+		followConnectionStep(t, ctx, selector)
 	}
 	wait(`document.querySelector('#modify-mode')?.dataset.surface === 'conversation' && document.querySelector('#messages').innerText.includes('Add meetings to my weekly planner')`)
 	wait(`document.querySelector('#modify-reply-text').value === 'Keep my draft' && !sessionStorage.getItem('exhibit:connection-return')`)
