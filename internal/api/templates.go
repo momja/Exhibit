@@ -24,11 +24,12 @@ var templatesFS embed.FS
 // Templates name embedded files with {{asset "gallery/index.js"}}, which
 // yields the cacheable, build-versioned URL (assets.go).
 var pageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
-	"asset":         assetURL,
-	"inlineSVG":     inlineSVG,
-	"agentMarkdown": agentMarkdown,
-	"tagColorName":  color.PresetName,
-	"tagColors":     newTagColorPickerView,
+	"asset":               assetURL,
+	"connectionIconAsset": connectionIconAsset,
+	"inlineSVG":           inlineSVG,
+	"agentMarkdown":       agentMarkdown,
+	"tagColorName":        color.PresetName,
+	"tagColors":           newTagColorPickerView,
 }).ParseFS(templatesFS, "templates/*.tmpl"))
 
 // renderPage executes one of the named page templates to a string.

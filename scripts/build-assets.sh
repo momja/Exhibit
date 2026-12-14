@@ -30,3 +30,7 @@ done
 	echo "build-assets: no asset workspaces (web/*/package.json) found" >&2
 	exit 1
 }
+
+# The reviewed app marks are already standalone images.
+mkdir -p "$root/internal/api/assets/connections"
+cp "$root"/web/icons/connections/*.svg "$root/internal/api/assets/connections/"

@@ -11,6 +11,15 @@
 body{font-family:var(--font-sans)}
 :where(button,input,select,textarea){font-family:inherit}
 
+/* Service marks share one square with the unbranded Phosphor fallback.
+ * Set font-size on the wrapper to scale both in compact contexts. */
+.connection-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;font-size:32px;inline-size:1em;block-size:1em;vertical-align:middle;color:var(--color-muted)}
+.connection-icon img{inline-size:1em;block-size:1em;object-fit:contain}
+.connection-icon .ph{font-size:.875em;line-height:1}
+@media (prefers-color-scheme:dark){
+  .connection-icon img:is([src$="/github-icon.svg"],[src$="/instagram-icon.svg"],[src$="/linear-icon.svg"],[src$="/x.svg"],[src$="/zendesk-icon.svg"]){filter:brightness(0) invert(1)}
+}
+
 /* --- buttons ---------------------------------------------------------- */
 .btn{box-sizing:border-box;min-height:var(--control-height);text-decoration:none;line-height:1.35;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);padding:7px 18px;background:var(--brand-blue);color:var(--color-on-accent);border:none;border-radius:var(--radius-md);font-size:0.875rem;cursor:pointer;font-weight:500}
 .btn:hover{background:var(--brand-blue-hover)}
