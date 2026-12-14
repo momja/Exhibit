@@ -75,7 +75,7 @@ func (v *homeView) receipt(ctx context.Context, tx *sql.Tx, r HomeRequest) (Home
 	}
 	var fingerprint []byte
 	err = tx.QueryRowContext(ctx, `SELECT fingerprint,committed_generation FROM home_receipts
-         WHERE binding_id=? AND generation=? AND operation_id=?`, v.binding.ID, v.binding.AccessGeneration, op).
+         WHERE binding_id=? AND generation=? AND operation_id=? AND expires>unixepoch()`, v.binding.ID, v.binding.AccessGeneration, op).
 		Scan(&fingerprint, &receipt.CommittedGeneration)
 	if errors.Is(err, sql.ErrNoRows) {
 		return receipt, r.Command != nil, nil

@@ -112,9 +112,11 @@ func (ro *Router) useHome(w http.ResponseWriter, r *http.Request, request store.
 		writeError(w, 422, "this widget needs repair or a newer server")
 		return
 	}
-	ro.connectionDataMu.Lock()
-	result, err := ro.cfg.Store.UseHome(ctx, request)
-	ro.connectionDataMu.Unlock()
+	result, err := func() (store.HomeResult, error) {
+		ro.connectionDataMu.Lock()
+		defer ro.connectionDataMu.Unlock()
+		return ro.cfg.Store.UseHome(ctx, request)
+	}()
 	if err != nil {
 		homeError(w, r, err)
 		return

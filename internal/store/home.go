@@ -128,7 +128,7 @@ func lookupHome(ctx context.Context, q rowQueryer, target HomeTarget) (homeView,
      JOIN mobile_tokens t ON t.device_id=d.id AND t.access_hash=?
      LEFT JOIN home_bindings b ON b.device_id=d.id AND b.artifact_id=artifacts.id
      WHERE `+readableByViewer+` AND v.home_blob_id!=''
-       AND (artifacts.id=? OR b.id=?)`,
+       AND artifacts.id=coalesce(nullif(?,''),(SELECT artifact_id FROM home_bindings WHERE id=? AND device_id=d.id))`,
 		id.DeviceID, id.OwnerID, id.AccessHash, id.OwnerID, id.OwnerID, target.ArtifactID, target.BindingID).
 		Scan(&b.ArtifactID, &view.owner, &b.Mode, &view.epoch, &view.Seq, &view.source, &view.BlobID, &view.validated,
 			&view.scope, &b.Title, &view.deviceEpoch, &view.expires, &b.ID, &b.AccessGeneration, &b.Active, &view.approved)
@@ -222,7 +222,7 @@ func (v *homeView) review(ctx context.Context, tx *sql.Tx, r HomeRequest, o home
 	review := HomeReview{ArtifactID: b.ArtifactID, Mode: b.Mode, HomeRevision: ContentRevision(v.BlobID),
 		SourceRevision: ContentRevision(v.source), Compatible: v.source == v.validated, Access: r.Definition.Access()}
 	sign := homewidget.Signer{Key: r.Key, Subject: r.Identity.DeviceID}
-	facts := []any{v.owner, r.Identity.OwnerID, b.ArtifactID, b.Mode, v.epoch, v.deviceEpoch, v.Seq, v.BlobID, v.scope, b.ID, b.AccessGeneration}
+	facts := []any{v.owner, r.Identity.OwnerID, b.ArtifactID, b.Mode, v.epoch, v.deviceEpoch, v.Seq, v.BlobID, v.scope, b.ID, b.AccessGeneration, o.Now.Location().String()}
 	p, err := r.Definition.Project(state, o)
 	canApprove := review.Compatible && err == nil
 	if r.ReviewToken == "" {

@@ -84,7 +84,11 @@ func (e *builder) control(name string, record row, checked *bool) *Control {
 			return nil
 		}
 		p.next = !*checked
-		revision := sha256.Sum256([]byte(canonical(record)))
+		var original any = record
+		if record == nil {
+			original = e.documents[e.Bindings[a.Target].Key]
+		}
+		revision := sha256.Sum256([]byte(canonical(original)))
 		context = append(context, revision, *checked, p.next)
 		if *checked {
 			c.Label += " off"

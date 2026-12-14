@@ -101,12 +101,30 @@ func Parse(data []byte) (*Definition, error) {
 	obj := raw.(map[string]any)
 	d.access = Access{Reads: []string{}, Writes: []string{}}
 	for _, name := range slices.Sorted(maps.Keys(d.Bindings)) {
-		d.access.Reads = append(d.access.Reads, name+" = "+canonical(obj["bindings"].(map[string]any)[name]))
+		d.access.Reads = append(d.access.Reads, d.exposure(name)+" "+name+" = "+canonical(obj["bindings"].(map[string]any)[name]))
 	}
 	for _, name := range slices.Sorted(maps.Keys(d.Actions)) {
 		d.access.Writes = append(d.access.Writes, d.Label(name)+" · "+canonical(obj["actions"].(map[string]any)[name]))
 	}
 	return &d, nil
+}
+
+// Moving an intermediate value onto the screen changes exposure even if
+// the selectors and actions happen to be byte-for-byte identical.
+func (d *Definition) exposure(name string) string {
+	exposure := "Compute"
+	for _, c := range d.Components {
+		if c.Value == name || c.Total == name {
+			return "Show"
+		}
+		if c.If == name {
+			exposure = "Condition"
+		}
+		if a, ok := d.Actions[c.Action]; ok && a.Target == name && a.Op == "setBoolean" {
+			return "Show"
+		}
+	}
+	return exposure
 }
 
 // oneOf errors intentionally omit the failing alternative. Locate the bad
