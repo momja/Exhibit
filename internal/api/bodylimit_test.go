@@ -67,6 +67,10 @@ var writeRoutes = []struct {
 	method, route string
 	readsBody     bool
 }{
+	{"POST", "/mobile/authorize", false},
+	{"POST", "/api/mobile/v1/token", false},
+	{"POST", "/api/mobile/v1/logout", false},
+	{"DELETE", "/api/devices/{deviceID}", false},
 	{"POST", "/api/artifacts/", true},
 	{"PATCH", "/api/artifacts/{artifactID}/", true},
 	{"DELETE", "/api/artifacts/{artifactID}/", false},

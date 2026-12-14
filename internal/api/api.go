@@ -48,6 +48,7 @@ type HostedLogin interface {
 // Store is the API persistence composite pending further handler separation.
 type Store interface {
 	store.ArtifactStore
+	store.MobileStore
 	store.VersionStore
 	store.AssetStore
 	store.BlobQueueStore
@@ -87,6 +88,7 @@ type Config struct {
 	// MCPURL enables grant issuance and the OAuth authorization server, and
 	// names the satellite in connection snippets. The core serves no MCP transport.
 	MCPURL string
+	Mobile MobileConfig
 	// Agent chat support (Exh-yvhp). Agent is nil when the pi harness is
 	// unavailable; Secrets seals the BYO provider keys at rest.
 	// AgentCredentials resolves the per-session scoped tokens agent sidecars
@@ -206,6 +208,7 @@ type Router struct {
 	// OAuth client registrations are signed; pending codes are bounded memory.
 	oauthClientKey [32]byte
 	oauthCodes     *oauthCodeStore
+	mobile         mobileAuthorization
 	relayRuntime   *relayRuntime
 	// A reset and a frame state write must not interleave between policy
 	// validation and mutation. Deployment is one binary and one SQLite file.
@@ -431,6 +434,7 @@ func NewRouter(cfg Config) *Router {
 		cfg:          cfg,
 		tokens:       renderSigner(cfg.Secrets),
 		logins:       newLoginLimiter(nil),
+		mobile:       newMobileAuthorization(),
 		sseTickets:   newSSETicketStore(sseTicketTTL),
 		relayRuntime: newRelayRuntime(),
 	}
@@ -470,6 +474,7 @@ func (ro *Router) setupRoutes() {
 	// says so: registered on the root, ahead of every group, a route added
 	// anywhere below inherits it without having to remember it.
 	ro.Use(limitRequestBody(ro.cfg.maxRequestBodyBytes()))
+	ro.Use(mobileBoundary)
 	// Login gate for the server-rendered pages (av-30rj). A pass-through
 	// unless an identity provider is configured, so a single-user instance
 	// is unaffected.
@@ -481,6 +486,7 @@ func (ro *Router) setupRoutes() {
 	// The login flow — registered only when a provider is configured
 	// (internal/api/auth.go).
 	ro.setupAuthRoutes(ro)
+	ro.setupMobileRoutes()
 
 	// Server-rendered pages (av-syug). They carry no Authorization header —
 	// a page's own JS authenticates its API calls separately, see
@@ -756,6 +762,8 @@ func (ro *Router) setupRoutes() {
 			})
 		})
 
+		r.Get("/api/devices", ro.listDevices)
+		r.Delete("/api/devices/{deviceID}", ro.revokeDevice)
 		r.Get("/api/agent-grants", ro.listAgentGrants)
 		r.Post("/api/agent-grants", ro.createAgentGrant)
 		r.Delete("/api/agent-grants/{grantID}", ro.deleteAgentGrant)

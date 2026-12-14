@@ -27,6 +27,15 @@ struct LibraryView: View {
             .scrollContentBackground(.hidden)
             .background(.paper)
             .navigationTitle("Library")
+            .refreshable { await session.refresh() }
+            .safeAreaInset(edge: .top) {
+                if let message = session.message {
+                    HStack {
+                        Text(message).font(.callout)
+                        Button("Retry") { Task { await session.refresh() } }
+                    }.padding().background(.panel)
+                }
+            }
             .searchable(text: $query, prompt: "Search tools")
             .overlay {
                 if session.busy && results.isEmpty {
@@ -92,6 +101,13 @@ struct SettingsView: View {
                     }
                 }
                 Section("Add a widget") { InstallationGuide() }
+                Section {
+                    Button("Sign out", role: .destructive) {
+                        Task { await session.signOut() }
+                    }
+                } footer: {
+                    Text("This clears local data and disconnects this device’s widgets. If you’re offline, also revoke the device in Settings on the web.")
+                }
             }
             .navigationTitle("Settings")
             .toolbar { Button("Done") { dismiss() } }

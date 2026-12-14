@@ -25,6 +25,12 @@ struct ConnectView: View {
                                   prompt: Text("https://exhibit.example.com").foregroundStyle(.mutedInk))
                             .accessibilityLabel("Server address")
                             .accessibilityIdentifier("server")
+                            .disabled(session.busy)
+                            .onChange(of: session.address) { _, _ in
+                                session.needsCode = false
+                                session.pairingCode = ""
+                                session.message = nil
+                            }
                             .keyboardType(.URL)
                             .textContentType(.URL)
                             .textInputAutocapitalization(.never)
@@ -38,6 +44,12 @@ struct ConnectView: View {
                                 RoundedRectangle(cornerRadius: 12)
                                     .stroke(enteringAddress ? .ink : .mutedInk, lineWidth: enteringAddress ? 2 : 1)
                             }
+                        if session.needsCode {
+                            Text("Enter the one-time pairing code from your server operator.")
+                            SecureField("Pairing code", text: $session.pairingCode)
+                                .textContentType(.oneTimeCode).textFieldStyle(.roundedBorder)
+                                .submitLabel(.go).onSubmit(connect)
+                        }
                         if let message = session.message {
                             Label(message, systemImage: "exclamationmark.circle")
                                 .font(.callout).fixedSize(horizontal: false, vertical: true)
