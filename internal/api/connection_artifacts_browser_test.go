@@ -51,8 +51,8 @@ func TestConnectionArtifactPickerBrowser(t *testing.T) {
 		_, err = chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: theme}}})
 		require.NoError(t, err)
 		run(chromedp.EmulateViewport(width, 900), chromedp.Navigate(app.URL+"/connections"))
-		wait(`!!document.querySelector('[aria-label="Link Reading list to an artifact"]')`)
-		followConnectionStep(t, ctx, `[aria-label="Link Reading list to an artifact"]`)
+		wait(`document.querySelector('[aria-label="Link to artifact using Reading list"]')?.innerText.trim() === 'Link to artifact'`)
+		followConnectionStep(t, ctx, `[aria-label="Link to artifact using Reading list"]`)
 		wait(`document.querySelectorAll('#connection-artifacts a').length === 10 && document.activeElement.type === 'search'`)
 		wait(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.connection-picker :is(a, button, input[type=search])')].every(e => e.offsetHeight >= 44)`)
 		if dir := os.Getenv("EXHIBIT_REVIEW_DIR"); dir != "" {

@@ -131,7 +131,8 @@
             <a class="btn btn-sec" href="{{$.BaseURL}}&amp;connection={{.ID}}#connection-access" aria-label="Review {{.Name}}">Review</a>
           {{end}}
         {{else}}
-          <a class="btn" href="{{$.BaseURL}}&amp;connection={{.ID}}{{if $.Artifact}}#connection-access{{end}}" aria-label="Link {{.Name}} to {{if $.Artifact}}{{$.Artifact.Title}}{{else}}an artifact{{end}}">{{if $.Artifact}}Link{{else}}Link to artifact{{end}}</a>
+          <a class="btn" href="{{$.BaseURL}}&amp;connection={{.ID}}{{if $.Artifact}}#connection-access{{end}}"
+             aria-label="{{if $.Artifact}}Link {{.Name}} to {{$.Artifact.Title}}{{else}}Link to artifact using {{.Name}}{{end}}">{{if $.Artifact}}Link{{else}}Link to artifact{{end}}</a>
         {{end}}
       </article>
       {{end}}
