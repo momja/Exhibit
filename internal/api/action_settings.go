@@ -19,8 +19,8 @@ type actionSettings struct {
 }
 
 type actionGrantOption struct {
-	ID, Label string
-	Allowed   bool
+	agentGrantRowView
+	Allowed bool
 }
 
 // Derive the choices and the precondition from the same saved source. Never
@@ -68,7 +68,10 @@ func (ro *Router) settingsForActions(r *http.Request, a *store.Artifact, source 
 			return nil, err
 		}
 		for _, g := range grants {
-			view.Grants = append(view.Grants, actionGrantOption{g.ID, g.Label, view.Active && slices.Contains(policy.Grants, g.ID)})
+			view.Grants = append(view.Grants, actionGrantOption{
+				agentGrantRowView: newAgentGrantRow(g),
+				Allowed:           view.Active && slices.Contains(policy.Grants, g.ID),
+			})
 		}
 	}
 	return view, nil

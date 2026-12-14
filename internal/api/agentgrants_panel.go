@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
+
+	"github.com/momja/Exhibit/internal/store"
 )
 
 // The account panel lists only the current owner's durable connections.
@@ -21,10 +22,29 @@ type agentGrantsPanelView struct {
 
 type agentGrantRowView struct {
 	ID       string
+	ShortID  string
 	Label    string
 	Client   string
 	Created  string
 	LastUsed string
+}
+
+// Use the same public ID and timestamp in Connected agents and the app's
+// approval panel. User-supplied labels and client names can both repeat.
+func newAgentGrantRow(grant store.AgentGrant) agentGrantRowView {
+	const stamp = "2006-01-02 15:04 UTC"
+	row := agentGrantRowView{
+		ID: grant.ID, ShortID: grant.ID[:min(8, len(grant.ID))],
+		Label: grant.Label, Client: grant.Client,
+		Created: grant.CreatedAt.UTC().Format(stamp), LastUsed: "Never used",
+	}
+	if row.Client == "" {
+		row.Client = "Pasted token"
+	}
+	if grant.LastUsedAt != nil {
+		row.LastUsed = grant.LastUsedAt.UTC().Format(stamp)
+	}
+	return row
 }
 
 func (ro *Router) agentGrantsPanel(r *http.Request) (*agentGrantsPanelView, error) {
@@ -57,17 +77,7 @@ func (ro *Router) agentGrantsPanel(r *http.Request) (*agentGrantsPanelView, erro
 	view.MCPURLField = copyFieldView{ID: "agent-mcp-url", Label: "MCP endpoint", CopyLabel: "Copy URL", Value: view.MCPURL}
 	view.CommandField = copyFieldView{ID: "agent-mcp-command", Label: "Claude Code", CopyLabel: "Copy command", Value: view.ClaudeCommand}
 	for _, grant := range grants {
-		row := agentGrantRowView{
-			ID: grant.ID, Label: grant.Label, Client: grant.Client,
-			Created: grant.CreatedAt.UTC().Format(time.DateOnly), LastUsed: "Never used",
-		}
-		if row.Client == "" {
-			row.Client = "Pasted token"
-		}
-		if grant.LastUsedAt != nil {
-			row.LastUsed = grant.LastUsedAt.UTC().Format("2006-01-02 15:04 UTC")
-		}
-		view.Grants = append(view.Grants, row)
+		view.Grants = append(view.Grants, newAgentGrantRow(grant))
 	}
 	return view, nil
 }

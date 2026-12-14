@@ -19,7 +19,14 @@
         {{if .HasAgentActions}}
           <div class="field-label">Agent access</div>
           <label class="row"><input type="checkbox" name="modify" {{if .Modify}}checked{{end}}> Modify</label>
-          {{range .Grants}}<label class="row"><input type="checkbox" name="grant" value="{{.ID}}" {{if .Allowed}}checked{{end}}> {{.Label}}</label>{{end}}
+          {{range .Grants}}
+          <label class="row">
+            <input type="checkbox" name="grant" value="{{.ID}}" {{if .Allowed}}checked{{end}}>
+            <span><bdi>{{.Label}}</bdi> <code class="text-sm muted">{{.ShortID}}</code><br>
+              <span class="text-sm muted"><bdi>{{.Client}}</bdi> · Created {{.Created}}</span>
+            </span>
+          </label>
+          {{end}}
         {{end}}
         {{if not .Protected}}<p class="form-help">Approval permanently turns off direct edits to saved data for this app. Its forms must use actions to save.</p>{{end}}
       {{else}}

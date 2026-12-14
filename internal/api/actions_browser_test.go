@@ -27,6 +27,7 @@ func TestHostedActionsBrowser(t *testing.T) {
 	id := hostedTracker(t, r)
 	r.cfg.MCPURL = "https://agents.example.test/mcp"
 	issued := issueAgentGrant(t, r, "Trail assistant")
+	other := issueAgentGrant(t, r, "Trail assistant")
 	pi, err := reg.Issue(defaultOwnerID, id, "")
 	require.NoError(t, err)
 	worker := r.cfg.Actions
@@ -50,7 +51,16 @@ func TestHostedActionsBrowser(t *testing.T) {
 	require.NoError(t, chromedp.Do(editor, chromedp.Navigate(page+"/edit"),
 		chromedp.Click(chromedp.CSS("#actions-panel summary")),
 		chromedp.Click(chromedp.CSS("#actions-panel input[name=modify]")),
-		chromedp.Click(chromedp.CSS("#actions-panel input[name=grant]"))))
+		chromedp.Click(chromedp.CSS(`#actions-panel input[name=grant][value="`+issued.Grant.ID+`"]`))))
+	for _, grant := range []store.AgentGrant{issued.Grant, other.Grant} {
+		label, err := chromedp.Run(editor, chromedp.Evaluate[string](fmt.Sprintf(
+			`document.querySelector('#actions-panel input[value="%s"]').labels[0].innerText`, grant.ID)))
+		require.NoError(t, err)
+		require.Contains(t, label, "Trail assistant")
+		require.Contains(t, label, "Pasted token")
+		require.Contains(t, label, grant.ID[:8])
+		require.Contains(t, label, grant.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
+	}
 	for _, width := range []int64{390, 1180} {
 		require.NoError(t, chromedp.Do(editor, chromedp.EmulateViewport(width, 980),
 			chromedp.Evaluate[chromedp.Void](`document.querySelector('#actions-panel').scrollIntoView({block:'start'})`)))
@@ -70,6 +80,7 @@ func TestHostedActionsBrowser(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, p.Modify)
 	require.Equal(t, []string{issued.Grant.ID}, p.Grants)
+	checkProtectedStateFeedback(t, editor)
 
 	tab := browserTab(t, browser)
 	require.NoError(t, chromedp.Do(tab, chromedp.Navigate(page)))
@@ -155,4 +166,37 @@ func TestHostedActionRecipientDraftBrowser(t *testing.T) {
 	log, err = s.GetStateAsViewer(ctx, store.ViewerID(owner.ID), id)
 	require.NoError(t, err)
 	require.Contains(t, fmt.Sprint(log), "intentionally shared")
+}
+
+func checkProtectedStateFeedback(t *testing.T, editor context.Context) {
+	t.Helper()
+	// Hold the inspector's first read until we have seen its loading state.
+	require.NoError(t, chromedp.Do(editor, chromedp.Evaluate[chromedp.Void](`(() => {
+		const api = window.apiFetch;
+		window.apiFetch = (path, opts) => {
+			if (!path.endsWith('/state')) return api(path, opts);
+			window.apiFetch = api;
+			return new Promise(resolve => {
+				window.failRead = () => resolve(new Response('', {status: 503, statusText: 'Test outage'}));
+			});
+		};
+	})()`), chromedp.Click(chromedp.CSS("#state-summary")),
+		chromedp.Poll[chromedp.Void](`!!window.failRead`, chromedp.WithPollingTimeout(5*time.Second))))
+	status := func() string {
+		t.Helper()
+		text, err := chromedp.Run(editor, chromedp.Evaluate[string](`(() => {
+			const status = document.querySelector('#state-status');
+			return status.getClientRects().length ? status.innerText : '';
+		})()`))
+		require.NoError(t, err)
+		return text
+	}
+	require.Contains(t, status(), "Loading")
+	require.NoError(t, chromedp.Do(editor, chromedp.Evaluate[chromedp.Void](`window.failRead()`),
+		chromedp.Poll[chromedp.Void](`document.querySelector('#state-status').textContent.includes('Test outage')`, chromedp.WithPollingTimeout(5*time.Second))))
+	require.Contains(t, status(), "Could not load saved data")
+	hidden, err := chromedp.Run(editor, chromedp.Evaluate[bool](`
+		['state-save', 'state-cancel', 'state-add-btn'].every(id => !document.getElementById(id).getClientRects().length)`))
+	require.NoError(t, err)
+	require.True(t, hidden)
 }
