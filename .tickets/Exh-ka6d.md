@@ -1,6 +1,6 @@
 ---
 id: Exh-ka6d
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-13T19:10:00Z
@@ -15,3 +15,10 @@ Browser regression has failed on every code push to main since df6fd2b (#317, No
 ## Acceptance Criteria
 
 When the Go step fails, the job log and step summary name each failing test with its output. The Chromium-backed Go tests and the Playwright journeys pass on main.
+
+
+## Notes
+
+**2026-12-14T01:30:00Z**
+
+Two Chromium tests kept main red. TestGalleryFilterBrowser/phone clicked the Search tab while already on /search and typed before htmx replaced the field; it now waits for the new, focused field. TestCopyFieldBrowser's keyboard End check never passed in CI, because Chromium moves no caret in a read-only field; the copy field controller now maps unmodified Home and End to the scrollport's edges, and the test checks both. The Go step now prints each failing test to the log and step summary, and TestCopyFieldBrowser is required in check-browser-tests.mjs. The full Browser regression workflow passed on the branch (run 49188117353, 53 Playwright journeys) before rebasing onto docs-only main changes.
