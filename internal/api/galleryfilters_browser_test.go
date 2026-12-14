@@ -93,8 +93,11 @@ func TestGalleryFilterBrowser(t *testing.T) {
 				// Filters remain in Library; Search is its own unfiltered destination.
 				require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`.gallery-filter-clear`))))
 				poll(`location.search === '' && !document.querySelector('.gallery-filter-chips') && document.querySelectorAll('.card').length === 2`)
+				// The page is already /search, so wait for the Search tab's swap to
+				// replace the field and focus it; typing sooner lands in the old field.
+				require.NoError(t, chromedp.Do(ctx, chromedp.Evaluate[chromedp.Void](`document.querySelector('[data-gallery-query]').dataset.replaced = 'pending'`)))
 				require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`.gallery-spaces a[href="/search"]`))))
-				poll(`location.pathname === '/search' && document.querySelector('.gallery-page-search')`)
+				poll(`location.pathname === '/search' && document.querySelector('.gallery-page-search') && !document.querySelector('[data-gallery-query]').dataset.replaced && document.activeElement.matches('[data-gallery-query]')`)
 				require.NoError(t, chromedp.Do(ctx, chromedp.SendKeys(chromedp.CSS(`[data-gallery-query]`), "Artifact")))
 				poll(`location.search === '?q=Artifact' && document.querySelectorAll('.card').length === 2`)
 			} else {

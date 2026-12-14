@@ -142,11 +142,15 @@ func TestCopyFieldBrowser(t *testing.T) {
 				check(`copied[3] === document.getElementById('agent-mcp-url').value`)
 				eval(`copied.length=3`)
 
-				// Keyboard reaches the end of the same native scrollport.
+				// Keyboard reaches both ends of the same native scrollport. Wait for
+				// the swipe's momentum to stop so it cannot move the field later.
+				time.Sleep(500 * time.Millisecond)
 				resetScroll()
 				run(chromedp.Focus(chromedp.CSS(`#agent-mcp-url`)), chromedp.KeyEvent(kb.End))
-				run(chromedp.Poll[chromedp.Void](`document.getElementById('agent-mcp-url').scrollLeft > 0`, chromedp.WithPollingTimeout(3*time.Second)))
-				check(`(() => { const field=document.getElementById('agent-mcp-url'); return field.scrollLeft >= field.scrollWidth-field.clientWidth-1; })()`)
+				run(chromedp.Poll[chromedp.Void](`(() => { const field=document.getElementById('agent-mcp-url'); return field.scrollLeft >= field.scrollWidth-field.clientWidth-1; })()`, chromedp.WithPollingTimeout(3*time.Second)))
+				run(chromedp.KeyEvent(kb.Home))
+				run(chromedp.Poll[chromedp.Void](`document.getElementById('agent-mcp-url').scrollLeft === 0`, chromedp.WithPollingTimeout(3*time.Second)))
+				check(`document.activeElement.id === 'agent-mcp-url'`)
 
 			}
 			if dir := os.Getenv("COPY_FIELD_SCREENSHOT_DIR"); dir != "" {
