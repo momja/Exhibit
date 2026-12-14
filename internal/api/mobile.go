@@ -234,7 +234,7 @@ func (ro *Router) mobileToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "native token request required")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	narrowBody(w, r, 4096)
 	var req struct {
 		Grant    string `json:"grant_type"`
 		Client   string `json:"client_id"`

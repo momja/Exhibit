@@ -62,7 +62,7 @@ func (ro *Router) mobileConsent(w http.ResponseWriter, r *http.Request) {
 	owner := ownerIDFromCtx(r.Context())
 	request := r.URL.RawQuery
 	if r.Method == http.MethodPost {
-		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		narrowBody(w, r, 4096)
 		if !ro.sameMobileOrigin(r) || r.ParseForm() != nil {
 			writeError(w, 403, "invalid consent origin")
 			return
