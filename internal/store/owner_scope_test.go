@@ -183,6 +183,13 @@ func ownerCases() []ownerCase {
 			_ = s.AddArtifactTag(ctx, ownerOf(id), id, "tag-"+id)
 			return false, s.RemoveArtifactTag(ctx, o, id, "tag-"+id)
 		}},
+		{"GetActionPolicy", denyErrNotFound, func(ctx context.Context, s *SQLiteStore, o int64, id string) (bool, error) {
+			_, err := s.GetActionPolicy(ctx, o, id)
+			return false, err
+		}},
+		{"SetActionPolicy", denyErrNotFound, func(ctx context.Context, s *SQLiteStore, o int64, id string) (bool, error) {
+			return false, s.SetActionPolicy(ctx, o, id, ContentRevision("blob-"+id), ActionPolicy{SourceRevision: ContentRevision("blob-" + id)})
+		}},
 		{"GetState", denyEmptyRead, func(ctx context.Context, s *SQLiteStore, o int64, id string) (bool, error) {
 			st, err := s.GetState(ctx, OwnerID(o), id, ViewerID(o))
 			return len(st) == 0, err
@@ -515,6 +522,8 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		// passed. What they widen is state, and only state, deliberately: the
 		// owner-scoped four beside them are untouched, and
 		// TestAGrantDoesNotWidenAnyOwnerScopedMethod walks everything else.
+		"ReadAction":             "ActionTarget carries the viewer. Resolve that viewer's access, principal and action permission at admission.",
+		"CommitAction":           "ActionTarget carries the viewer. Recheck access, principal and action permission inside the transaction.",
 		"GetStateAsViewer":       "takes the VIEWER; whose rows is resolved inside, never passed (av-v991)",
 		"SetStateAsViewer":       "takes the VIEWER; a viewer can only write on their own behalf (av-v991)",
 		"DeleteStateAsViewer":    "takes the VIEWER; a viewer can only delete on their own behalf (av-v991)",

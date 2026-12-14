@@ -458,6 +458,13 @@ func versionBlobIDs(ctx context.Context, tx *sql.Tx, artifactID string) ([]strin
 // state restored with a newer content version.
 var ErrVersionChanged = errors.New("the artifact changed; reload it before saving")
 
+func upsertState(ctx context.Context, tx *sql.Tx, artifactID string, viewer ViewerID, key, value string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO artifact_state (artifact_id, user_id, key, value, updated_at)
+		 VALUES (?, ?, ?, ?, datetime('now')) ON CONFLICT(artifact_id, user_id, key)
+		 DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, artifactID, viewer, key, value)
+	return err
+}
+
 // mutateVersionedState checks the frame's generation and mutates its state in
 // one transaction, so even a request queued before a restore cannot undo it.
 func (s *SQLiteStore) mutateVersionedState(ctx context.Context, owner OwnerID, artifactID string, viewer ViewerID, key, value *string, version int) error {
@@ -467,23 +474,33 @@ func (s *SQLiteStore) mutateVersionedState(ctx context.Context, owner OwnerID, a
 	}
 	defer func() { _ = tx.Rollback() }()
 	var current int
-	err = tx.QueryRowContext(ctx, `SELECT MAX(v.seq) FROM artifact_versions v
-		JOIN artifacts a ON a.id = v.artifact_id WHERE a.id = ? AND a.owner_id = ?`, artifactID, owner).Scan(&current)
+	var protected bool
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = a.id),0),
+		EXISTS (SELECT 1 FROM artifact_action_policy WHERE artifact_id = a.id)
+		FROM artifacts a WHERE a.id=? AND a.owner_id=?`, artifactID, owner).Scan(&current, &protected)
+	if errors.Is(err, sql.ErrNoRows) {
+		if value == nil {
+			return nil
+		}
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
-	if current != version {
+	if protected {
+		return ErrActionRequired
+	}
+	if version != 0 && version != current {
 		return ErrVersionChanged
 	}
+	var deleted sql.Result
 	switch {
 	case value != nil:
-		_, err = tx.ExecContext(ctx, `INSERT INTO artifact_state (artifact_id, user_id, key, value, updated_at)
-		 VALUES (?, ?, ?, ?, datetime('now')) ON CONFLICT(artifact_id, user_id, key)
-		 DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, artifactID, viewer, *key, *value)
+		err = upsertState(ctx, tx, artifactID, viewer, *key, *value)
 	case key != nil:
-		_, err = tx.ExecContext(ctx, `DELETE FROM artifact_state WHERE artifact_id = ? AND user_id = ? AND key = ?`, artifactID, viewer, *key)
+		deleted, err = tx.ExecContext(ctx, `DELETE FROM artifact_state WHERE artifact_id = ? AND user_id = ? AND key = ?`, artifactID, viewer, *key)
 	default:
-		_, err = tx.ExecContext(ctx, `DELETE FROM artifact_state WHERE artifact_id = ? AND user_id = ?`, artifactID, viewer)
+		deleted, err = tx.ExecContext(ctx, `DELETE FROM artifact_state WHERE artifact_id = ? AND user_id = ?`, artifactID, viewer)
 	}
 	if err != nil {
 		return err
@@ -491,6 +508,10 @@ func (s *SQLiteStore) mutateVersionedState(ctx context.Context, owner OwnerID, a
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	s.noteStateChanged(artifactID, int64(viewer))
+	if deleted != nil {
+		s.noteRowsChanged(deleted, artifactID, int64(viewer))
+	} else {
+		s.noteStateChanged(artifactID, int64(viewer))
+	}
 	return nil
 }

@@ -59,8 +59,11 @@ const (
 )
 
 var accountTables = map[string]accountTable{
-	"connector_proposals":  {reachCascade, "public API setup proposals and decisions cascade from the owner's artifacts", "SELECT COUNT(*) FROM connector_proposals WHERE artifact_id = '" + deletedArtifact + "' OR owner_id = ?1"},
-	"artifact_preferences": {reachTrigger, "the user-delete trigger erases viewer preferences, including on received files; preferences for a deleted artifact also cascade from artifacts(id)", "SELECT COUNT(*) FROM artifact_preferences WHERE viewer_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
+	"artifact_action_policy":   {reachCascade, "cascades from the owner's artifact", "SELECT COUNT(*) FROM artifact_action_policy WHERE artifact_id = '" + deletedArtifact + "'"},
+	"artifact_action_heads":    {reachTrigger, "user deletion removes private heads and artifact deletion cascades", "SELECT COUNT(*) FROM artifact_action_heads WHERE user_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
+	"artifact_action_receipts": {reachCascade, "receipts cascade from the principal's revision row", "SELECT COUNT(*) FROM artifact_action_receipts WHERE user_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
+	"connector_proposals":      {reachCascade, "public API setup proposals and decisions cascade from the owner's artifacts", "SELECT COUNT(*) FROM connector_proposals WHERE artifact_id = '" + deletedArtifact + "' OR owner_id = ?1"},
+	"artifact_preferences":     {reachTrigger, "the user-delete trigger erases viewer preferences, including on received files; preferences for a deleted artifact also cascade from artifacts(id)", "SELECT COUNT(*) FROM artifact_preferences WHERE viewer_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
 	"pending_vendor_connections": {reachRetained,
 		"durable remote revocation work survives unexpected erasure; API deletion drains it first, and maintenance retries without retaining library payloads", ""},
 	"hosted_account_deletions": {reachRetained,
@@ -304,6 +307,20 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	require.NoError(t, s.RecordRelayActivity(ctx, member.ID, deletedArtifact, RelayActivity{Origin: "https://api.example.test", Method: "GET", Status: 200, Bytes: 10}))
 	require.NoError(t, s.PutRelaySchedule(ctx, RelaySchedule{ID: "member-refresh", ViewerID: member.ID, ArtifactID: deletedArtifact, URL: "https://api.example.test/accounts", StateKey: "accounts", IntervalSeconds: 86400, NextRunAt: time.Now().Unix(), Enabled: true}, 10))
 	require.NoError(t, s.SetState(ctx, OwnerID(member.ID), deletedArtifact, ViewerID(member.ID), "runs", "12"))
+	// Exercise both cascades, including a private row on a surviving artifact.
+	for _, entry := range []struct {
+		id, blob string
+		owner    int64
+	}{
+		{deletedArtifact, "member-body", member.ID}, {"grant-source", "grant-source-body", admin.ID},
+	} {
+		target := ActionTarget{ArtifactID: entry.id, SourceRevision: ContentRevision(entry.blob), Version: 1, Viewer: ViewerID(member.ID), Key: "checked"}
+		require.NoError(t, s.SetActionPolicy(ctx, entry.owner, entry.id, target.SourceRevision, ActionPolicy{SourceRevision: target.SourceRevision}))
+		snap, err := s.ReadAction(ctx, target, "op")
+		require.NoError(t, err)
+		_, err = s.CommitAction(ctx, target, ActionCommit{Version: snap.Version, OperationID: "op", Fingerprint: "hash", RecordID: "test", Value: "[]"})
+		require.NoError(t, err)
+	}
 	require.NoError(t, s.SetAgentKey(ctx, &AgentKey{OwnerID: member.ID, Provider: "anthropic", KeyCiphertext: "sealed"}))
 	require.NoError(t, s.CreateConnection(ctx, &ConnectionRecord{ID: "member-connection", OwnerID: member.ID, Name: "member account", Provider: "bearer", Kind: "native", RecipeJSON: `{"origins":["https://api.example.test"]}`, EncryptedSecret: "sealed"}, -1))
 	require.NoError(t, s.PutConnectionGrant(ctx, ConnectionGrantRecord{ArtifactID: deletedArtifact, ConnectionID: "member-connection", ViewerID: member.ID}))

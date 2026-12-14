@@ -24,7 +24,7 @@ func TestConnectorUpgradeFromShippedMain(t *testing.T) {
 			ctx := t.Context()
 			require.Equal(t, version, currentVersion(t, legacy))
 			require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: "existing", OwnerID: 1, Title: "Saved tool", SourceBlobID: "body", Tier: Tier1}))
-			require.NoError(t, legacy.SetState(ctx, 1, "existing", 1, "saved", "existing result"))
+			seedHistoricalState(t, db, "existing", 1, "saved", "existing result")
 			var grantID string
 			if version == 43 {
 				grant, err := legacy.CreateAgentGrant(ctx, 1, "Existing agent", "test", "existing-digest")
@@ -63,4 +63,12 @@ func TestConnectorUpgradeFromShippedMain(t *testing.T) {
 			assert.Equal(t, "cached-result", cached, "the final cache accounting migration also runs")
 		})
 	}
+}
+
+// Seed pre-action schemas directly. Modern writes must check the current
+// protection policy in the same transaction as the change.
+func seedHistoricalState(t *testing.T, db *sql.DB, id string, user int, key, value string) {
+	t.Helper()
+	_, err := db.Exec("INSERT INTO artifact_state(artifact_id,user_id,key,value) VALUES(?,?,?,?)", id, user, key, value)
+	require.NoError(t, err)
 }
