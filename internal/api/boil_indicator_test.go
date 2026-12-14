@@ -173,6 +173,14 @@ func TestBoilingIndicatorBrowser(t *testing.T) {
 						return Math.abs(horizontal) < 1 && Math.abs(vertical) < 1
 							? 'centered' : JSON.stringify({ horizontal, vertical });
 					})()`), "the brush and working label are centered in the phone toast")
+					assert.Equal(t, "visible below label", evaluate(`(() => {
+						const button = document.getElementById('modify-load-update');
+						button.hidden = false;
+						const action = button.getBoundingClientRect();
+						const label = document.getElementById('modify-status').getBoundingClientRect();
+						button.hidden = true;
+						return action.height > 0 && action.top >= label.bottom ? 'visible below label' : 'action missing or misplaced';
+					})()`), "a working toast keeps the stale preview's Load update action")
 				}
 
 				assert.Equal(t, "[]", evaluate(`(() => {
