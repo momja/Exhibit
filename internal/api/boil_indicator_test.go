@@ -84,7 +84,7 @@ func TestBoilingIndicatorBrowser(t *testing.T) {
 			"gallery/modify-shell.css", "gallery/modify-conversation.css", "gallery/modify-outcome.css"} {
 			fmt.Fprintf(w, `<link rel="stylesheet" href="/assets/%s">`, sheet)
 		}
-		fmt.Fprint(w, `<body><div id="modify-mode" data-surface="conversation" data-run="idle">`, conversation, `</div>`, notice, `</body></html>`)
+		fmt.Fprint(w, `<body><div id="modify-mode" data-surface="conversation" data-run="idle">`, conversation, `</div><div class="pip-notices">`, notice, `</div></body></html>`)
 	})
 	app := httptest.NewServer(mux)
 	defer app.Close()
@@ -110,11 +110,14 @@ func TestBoilingIndicatorBrowser(t *testing.T) {
 			_, err := chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{
 				{Name: "prefers-color-scheme", Value: scheme}, {Name: "prefers-reduced-motion", Value: motion}}})
 			require.NoError(t, err)
-			require.NoError(t, chromedp.Do(ctx, chromedp.EmulateViewport(480, 320), chromedp.Navigate(app.URL+"/")))
+			require.NoError(t, chromedp.Do(ctx, chromedp.EmulateViewport(390, 320), chromedp.Navigate(app.URL+"/")))
 			require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`document.readyState === 'complete'`)))
 			evaluate(`(() => {
 				const root = document.getElementById('modify-mode');
-				document.getElementById('modify-notice').hidden = false;
+				const notice = document.getElementById('modify-notice');
+				notice.hidden = false;
+				notice.dataset.tone = 'working';
+				document.getElementById('modify-dismiss').hidden = true;
 				document.getElementById('modify-status').textContent = 'Working…';
 				document.getElementById('modify-conversation-status').textContent = 'Working';
 				const inView = svg => {
@@ -156,6 +159,21 @@ func TestBoilingIndicatorBrowser(t *testing.T) {
 					if (box.width < 13 || box.width > 17 || box.width !== box.height) return 'size ' + box.width + 'x' + box.height;
 					return 'ok';
 				})()`), "the glyph unless a run works, then the icon-sized boiling brush")
+
+				if place.name == "notice" {
+					assert.Equal(t, "centered", evaluate(`(() => {
+						const { svg } = window.boil;
+						const toast = svg.parentElement.getBoundingClientRect();
+						const brush = svg.getBoundingClientRect();
+						const text = document.createRange();
+						text.selectNodeContents(document.getElementById('modify-status'));
+						const label = text.getBoundingClientRect();
+						const horizontal = (brush.left + label.right - toast.left - toast.right) / 2;
+						const vertical = (label.top + label.bottom - toast.top - toast.bottom) / 2;
+						return Math.abs(horizontal) < 1 && Math.abs(vertical) < 1
+							? 'centered' : JSON.stringify({ horizontal, vertical });
+					})()`), "the brush and working label are centered in the phone toast")
+				}
 
 				assert.Equal(t, "[]", evaluate(`(() => {
 					const { svg, inView } = window.boil;
