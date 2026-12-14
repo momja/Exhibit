@@ -819,6 +819,7 @@ DELETE /api/artifacts/:id/relay-schedules/:id    Remove a refresh
 GET    /api/artifacts/:id/relay-bundle           Download an owner-scoped runnable ZIP
 GET    /api/artifacts/:id/agent-connections     Agent-safe connection metadata
 POST   /api/artifacts/:id/agent-connections     Ask the person to connect a provider
+DELETE /api/artifacts/:id/connection-requests/:requestID   Dismiss a suggestion in the app
 POST   /api/artifacts/:id/agent-api-proposals   Propose public advanced API setup metadata
 ```
 
@@ -936,9 +937,17 @@ connection creation commit together. Only a safe decision returns to the agent;
 artifact access remains separate. See [agent-api-connectors.md](agent-api-connectors.md).
 
 
-Agent connection requests use a provider ID returned by `list_connections`;
-there is no generic `vendor` request destination. Operator-reviewed provider
-settings select Nango (`inject`) or
+`GET /api/artifacts/:id/agent-connections` returns owner-scoped `connections`,
+`providers` and `pending_requests`. The `linked` flag is specific to the current
+artifact. Check it separately from account `status` and site permission.
+The agent tool `list_connections` exposes only the provider IDs of pending
+requests. Use an enabled provider ID with `request_connection`. A generic
+`vendor` destination is unavailable. The POST accepts `provider` and `reason`.
+It returns 202 for a pending request or 200 with `status` set to
+`already_linked` for an existing active named service. It cannot approve
+access. Only the app user can dismiss a suggestion.
+
+Operator-reviewed provider settings select Nango (`inject`) or
 Composio (`forward`). Safe connection metadata includes `engine`,
 `delivery_mode` and `reconnect_recommended`; external vendor references remain
 server-only. The begin/complete API keeps its browser-bound session contract.
