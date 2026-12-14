@@ -133,6 +133,8 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 		ownPath: "/partials/asset-panel?artifact={id}", foreignPath: "/partials/asset-panel?artifact={id}"},
 	{route: "/partials/tag-panel", ownerScoped: true,
 		ownPath: "/partials/tag-panel?artifact={id}", foreignPath: "/partials/tag-panel?artifact={id}"},
+	{route: "/partials/edit-actions", ownerScoped: true,
+		ownPath: "/partials/edit-actions?artifact={id}", foreignPath: "/partials/edit-actions?artifact={id}"},
 	{route: "/partials/edit-versions", ownerScoped: true,
 		ownPath: "/partials/edit-versions?artifact={id}", foreignPath: "/partials/edit-versions?artifact={id}"},
 	{route: "/partials/edit-origins", ownerScoped: true,
@@ -208,6 +210,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	// mux rather than a subset someone has to keep redrawing.
 	{route: "/api/artifacts/", why: "API group: authMiddleware + ownerMiddleware, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/", why: "API group, covered by owner_scope_test.go"},
+	{route: "/api/artifacts/{artifactID}/actions", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/state", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/state/events", why: "API group, covered by owner_scope_test.go (StatePrincipalAsViewer)"},
 	{route: "/api/artifacts/{artifactID}/connections", scopedByHandler: true, coveredBy: "connections_test.go", why: "API group resolves the viewer and connectionArtifact checks artifact read authority; TestConnectionSurfacesFollowTheSessionViewer verifies own and foreign requests"},
@@ -468,11 +471,23 @@ func TestEveryAppOriginGETRouteDeclaresItsOwnerScope(t *testing.T) {
 	}
 }
 
+// Give the conditional actions partial a protected app with an active
+// policy. Its owner must still see the panel if the declaration disappears.
+func seedProtectedPage(t *testing.T, ro *Router, owner int64, id string) {
+	t.Helper()
+	ro.cfg.Actions = testActionRunner(t)
+	a, err := ro.cfg.Store.GetArtifact(t.Context(), owner, id)
+	require.NoError(t, err)
+	require.NoError(t, ro.stateStore.SetActionPolicy(t.Context(), owner, id, a.SourceRevision, store.ActionPolicy{SourceRevision: a.SourceRevision}))
+}
+
 // AC#1 and AC#2, over every owner-scoped route at once: a logged-in owner sees
 // their own library and nothing of anyone else's, and every frame token the
 // page emits names them.
 func TestPageRoutesRenderTheSessionOwnersLibrary(t *testing.T) {
 	in := newTwoOwnerInstance(t)
+	seedProtectedPage(t, in.ro, in.ownerOne, in.artifactOne)
+	seedProtectedPage(t, in.ro, in.ownerTwo, in.artifactTwo)
 	require.NoError(t, in.ro.cfg.Store.SetArtifactStarred(t.Context(), store.ViewerID(in.ownerOne), in.artifactOne, true))
 	require.NoError(t, in.ro.cfg.Store.SetArtifactStarred(t.Context(), store.ViewerID(in.ownerTwo), in.artifactTwo, true))
 
@@ -589,6 +604,7 @@ func TestSingleUserPagesStillRenderOwnerOnesLibrary(t *testing.T) {
 	// request to render. Use the same nonempty fixture as the session walk.
 	account := pickerAccount(t, r, defaultOwnerID)
 	id := seedOwnedArtifact(t, r, defaultOwnerID, "single-user-artifact", "Single User Shelf", "Single user body", "Single user state")
+	seedProtectedPage(t, r, defaultOwnerID, id)
 	require.NoError(t, r.cfg.Store.SetArtifactStarred(t.Context(), store.ViewerID(defaultOwnerID), id, true))
 	paths := strings.NewReplacer("{id}", id, "{connection}", account.ID)
 

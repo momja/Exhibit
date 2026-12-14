@@ -34,7 +34,7 @@
 // stops reading one byte past the limit; the handler's decode then fails,
 // and decodeJSON answers 413 rather than the 400 a malformed body gets.
 // This file owns all direct reads of r.Body, through the JSON decoders and
-// readImportFile; bodylimit_test.go walks the package's AST to keep it that way.
+// readRequestBody; bodylimit_test.go walks the package's AST to keep it that way.
 package api
 
 import (
@@ -155,17 +155,17 @@ func decodeRequestJSON(w http.ResponseWriter, r *http.Request, v any, strict boo
 	return false
 }
 
-// readImportFile shares the global body limit and its 413 semantics with JSON
+// readRequestBody shares the global body limit and its 413 semantics with JSON
 // writes. Imports need complete files: JSON rejects trailing bytes, and ZIP
 // needs random access to its directory before anything is published.
-func readImportFile(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			writeBodyTooLarge(w, tooLarge.Limit)
 		} else {
-			writeError(w, http.StatusBadRequest, "could not read import file")
+			writeError(w, http.StatusBadRequest, "could not read request body")
 		}
 		return nil, false
 	}

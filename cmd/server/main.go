@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/momja/Exhibit/internal/actionworker"
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/agentscope"
 	"github.com/momja/Exhibit/internal/api"
@@ -25,6 +26,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == actionworker.Subcommand {
+		if actionworker.Serve(os.Stdin, os.Stdout) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	// A small subcommand surface, and only for what must not be configuration:
 	// a password, which never becomes an environment variable (av-q30x), and
 	// the accounts an operator provisions before there is a UI to provision
@@ -351,6 +358,11 @@ func main() {
 		routerConfig.ClerkFrontendAPI = hostedLogin.FrontendAPI
 	}
 	routerConfig.Inference = inferenceService
+	if os.Getenv("HOSTED_ACTIONS") == "1" {
+		worker := actionworker.New()
+		defer worker.Close()
+		routerConfig.Actions = worker
+	}
 	router := api.NewRouter(routerConfig)
 	if hostedLogin != nil {
 		go router.RetryHostedAccountDeletions(context.Background())

@@ -3,6 +3,7 @@ import ArtifactStarsController from './artifact-stars-controller.js';
 // One application per document. ES modules run once, including when multiple
 // page scripts import this entry point. Register new shared controllers here.
 import { Application } from '../stimulus/stimulus.js';
+import ActionSettingsController from './action-settings-controller.js';
 import ActionMenuController from './action-menu-controller.js';
 import ModalController from './modal-controller.js';
 import ColorPickerController from './color-picker-controller.js';
@@ -15,6 +16,7 @@ import ClerkController from './clerk-controller.js';
 import AccountDeletionController from './account-deletion-controller.js';
 
 export const application = Application.start();
+application.register('action-settings', ActionSettingsController);
 application.register('action-menu', ActionMenuController);
 application.register('modal', ModalController);
 application.register('color-picker', ColorPickerController);

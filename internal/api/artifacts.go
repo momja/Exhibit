@@ -73,6 +73,10 @@ func writeArtifactError(w http.ResponseWriter, r *http.Request, label string, er
 		quota.respond(w)
 		return
 	}
+	if errors.Is(err, store.ErrActionRequired) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "action_required"})
+		return
+	}
 	if errors.Is(err, store.ErrVersionChanged) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "version_changed"})
 		return

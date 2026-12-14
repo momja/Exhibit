@@ -34,6 +34,7 @@ type Config struct {
 	AppOrigin    string
 	RenderOrigin string
 	RelayEnabled bool
+	UseActions   func(context.Context, int64, string) bool
 	// Resolve the artifact's independent origin approvals for its CSP. A
 	// connector supplies authentication without narrowing these destinations.
 	NetworkOrigins func(context.Context, int64, string, []string) ([]string, error)
@@ -738,7 +739,9 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	// render is authenticated but is not the owner's, so it must not carry a
 	// capture branch that answers questions about its disposable markup.
 	ownerView := !viewer.Anonymous && viewer.ViewerID == viewer.OwnerID
-	out := injectPreambleWithHostMode(body, a.ID, rd.cfg.AppOrigin, state, origins, widget, viewer.Anonymous, versionView, ownerView, manifest, doc.attribution, doc.publicShare, artifactChannel, a.VersionSeq)
+	hostedActions := !widget && !versionView && artifactChannel != "" && !doc.publicShare &&
+		strings.Contains(body, "exhibit-actions") && rd.cfg.UseActions != nil && rd.cfg.UseActions(r.Context(), a.OwnerID, a.ID)
+	out := injectPreambleWithHostMode(body, a.ID, rd.cfg.AppOrigin, state, origins, widget, viewer.Anonymous, versionView, ownerView, manifest, doc.attribution, doc.publicShare, hostedActions, artifactChannel, a.VersionSeq)
 	if rd.cfg.RelayEnabled && !widget && !versionView && !viewer.Anonymous && doc.headMeta == "" {
 		out = injectRelay(out, rd.cfg.AppOrigin, a.ID, allowed)
 	}
@@ -2821,20 +2824,23 @@ const widgetHealthScript = `<script>
 // capture branch; injectPreamble assumes it, because its callers are tests and
 // the preview paths that predate sharing.
 func injectPreamble(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView bool, assetManifest map[string]string, versionSeq ...int) string {
-	return injectPreambleWithHostMode(body, artifactID, appOrigin, state, origins, widget, anonymous, versionView, true, assetManifest, false, false, "", versionSeq...)
+	return injectPreambleWithHostMode(body, artifactID, appOrigin, state, origins, widget, anonymous, versionView, true, assetManifest, false, false, false, "", versionSeq...)
 }
 
 // injectPreambleWithHostMode explicitly distinguishes an attributed public share
 // from an app-hosted frame. Public shares inline the owner's saved state but
 // have no authenticated viewer/host to persist through or answer capabilities.
 // Native unsupported APIs reject under browser policy; no host reply is awaited.
-func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView, ownerView bool, assetManifest map[string]string, noHost, publicShare bool, artifactChannel string, versionSeq ...int) string {
+func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView, ownerView bool, assetManifest map[string]string, noHost, publicShare, hostedActions bool, artifactChannel string, versionSeq ...int) string {
 	bridges := bridgeScript
 	if !noHost && !publicShare && !widget && !anonymous {
 		channel, _ := json.Marshal(artifactChannel)
 		bridges += strings.Replace(aiBridgeScript, "%ARTIFACT_CHANNEL%", string(channel), 1)
 		if !versionView {
 			bridges += previewReadyScript
+		}
+		if hostedActions && !versionView {
+			bridges += actionBridgeScript
 		}
 	}
 	// The artifact bar's half of the protocol (Exh-i8q4): only where Exhibit's

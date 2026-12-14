@@ -77,6 +77,8 @@ var writeRoutes = []struct {
 	{"POST", "/api/artifacts/{artifactID}/versions/{seq}/restore", false},
 	{"POST", "/api/artifacts/{artifactID}/state/import", true},
 	{"POST", "/api/artifacts/{artifactID}/assets/import", true},
+	{"POST", "/api/artifacts/{artifactID}/actions", true},
+	{"PUT", "/api/artifacts/{artifactID}/actions/approval", true},
 	{"PUT", "/api/artifacts/{artifactID}/state", true},
 	{"DELETE", "/api/artifacts/{artifactID}/state", false},
 	{"DELETE", "/api/artifacts/{artifactID}/grants", false},
@@ -154,6 +156,7 @@ func bodyLimitRouter(t *testing.T) *Router {
 	ro := newTestRouter(t)
 	cfg := ro.cfg
 	cfg.MaxRequestBodyBytes = testBodyLimit
+	cfg.Actions = testActionRunner(t)
 	cfg.LocalCredential = newTestCredential(t, "admin", "pw")
 	cfg.MCPURL = "https://agents.example.test/mcp"
 	cfg.Relay.Enabled = true

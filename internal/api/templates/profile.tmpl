@@ -216,7 +216,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
        hx-swap="innerHTML">{{template "agentGrantsPanelBody" .}}</div>
   {{if .MCPURL}}<form id="agent-grant-form" class="settings-form agent-grant-form" aria-describedby="agent-token-scope">
     <h4 class="settings-h4">Use a token instead</h4>
-    <p class="settings-copy" id="agent-token-scope">Anyone with this token can search, create, read, and edit artifacts and widgets throughout your Gallery, and read saved data. They cannot share or delete artifacts, or change saved data. Access lasts until you revoke it.</p>
+    <p class="settings-copy" id="agent-token-scope">Anyone with this token can search, create, read, and edit artifacts and widgets throughout your Gallery, and read saved data. They cannot share or delete artifacts. Changing saved data requires a separate approval for actions in each app. Access lasts until you revoke it.</p>
     <label class="settings-label" for="agent-grant-label">Connection label</label>
     <div class="agent-grant-create">
       <input class="field" id="agent-grant-label" name="label" maxlength="100" placeholder="External agent" autocomplete="off">

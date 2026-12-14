@@ -103,6 +103,7 @@ var appOriginGETRoutePaths = []pageRoute{
 	{route: "/partials/agent-transcript", path: "/partials/agent-transcript?artifact={id}&session=s"},
 	{route: "/partials/card-widget", path: "/partials/card-widget?artifact={id}"},
 	{route: "/partials/tag-panel", path: "/partials/tag-panel?artifact={id}"},
+	{route: "/partials/edit-actions", path: "/partials/edit-actions?artifact={id}"},
 	{route: "/partials/edit-versions", path: "/partials/edit-versions?artifact={id}"},
 	{route: "/partials/edit-origins", path: "/partials/edit-origins?artifact={id}"},
 	{route: "/partials/asset-panel", path: "/partials/asset-panel?artifact={id}"},
@@ -124,6 +125,7 @@ var appOriginGETRoutePaths = []pageRoute{
 	// whole mux rather than a subset someone has to keep re-drawing.
 	{route: "/api/artifacts/", path: "/api/artifacts"},
 	{route: "/api/artifacts/{artifactID}/", path: "/api/artifacts/{id}"},
+	{route: "/api/artifacts/{artifactID}/actions", path: "/api/artifacts/{id}/actions"},
 	{route: "/api/artifacts/{artifactID}/state", path: "/api/artifacts/{id}/state"},
 	{route: "/api/artifacts/{artifactID}/state/events", path: "/api/artifacts/{id}/state/events"},
 	{route: "/api/artifacts/{artifactID}/connections", path: "/api/artifacts/{id}/connections"},
@@ -303,6 +305,7 @@ func TestNoPageHandsASessionVisitorTheServiceToken(t *testing.T) {
 	ro, artifactID := newPageCredentialRouter(t, idp)
 	account := enablePickerAccount(t, ro)
 	paths := strings.NewReplacer("{id}", artifactID, "{connection}", account.ID)
+	ro.cfg.Actions = testActionRunner(t)
 
 	rendered := 0
 	for _, row := range walkAppOriginGETRoutes(t, ro) {

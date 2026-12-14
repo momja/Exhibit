@@ -197,6 +197,45 @@ function retryStateResyncLater() {
   }, STATE_RESYNC_FAILURE_RETRY_MS);
 }
 
+// The iframe can name an action and supply its inputs. Only this host picks
+// the artifact, viewer, policy, operation ID and version used for the write.
+window.addEventListener('message', async function (event) {
+  const d = event.data;
+  if (d?.__avAction !== true || event.ports.length !== 1) return;
+  const port = event.ports[0];
+  try {
+    const frame = liveArtifactFrame();
+    const channel = frame?.dataset.artifactChannel;
+    if (!channel || channel !== d.channel || event.source !== frame.contentWindow ||
+        d.artifactId !== ID || !stateSyncEnabled() || !Number.isSafeInteger(d.version)) return;
+    const request = { frame, generation: previewGeneration };
+    const path = '/api/artifacts/' + encodeURIComponent(ID) + '/actions';
+    const headers = { 'X-Exhibit-State-Channel': channel, 'X-Exhibit-Version': String(d.version),
+      'X-Exhibit-Relay-Policy': NAVIGATION_POLICY };
+    const list = await apiFetch(path, { headers });
+    const info = await list.json();
+    if (!currentPreviewRequest(request)) return;
+    if (!list.ok) return port.postMessage(info);
+    if (info.status !== 'ready') {
+      port.postMessage({ committed: false, code: info.status, error: info.status === 'approval_required'
+        ? 'The owner needs to approve actions in Edit before changes can be saved.'
+        : 'Saving is unavailable for this app.' });
+      return;
+    }
+    const saved = await apiStateFetch(path, { method: 'POST', headers, body: JSON.stringify({
+      name: d.name, arguments: d.arguments, version: info.version,
+      revision: info.revision, operation_id: info.operation_id
+    }) });
+    const result = await saved.json();
+    if (saved.ok || result.code === 'state_conflict') resyncState();
+    port.postMessage(result);
+  } catch {
+    port.postMessage({ error: 'Save unconfirmed. Check your data before trying again.' });
+  } finally {
+    port.close();
+  }
+});
+
 function stateSyncEnabled() {
   // A visitor with no principal has no rows to keep in step, and their frame
   // was rendered with none inlined — polling would be a 401 every few seconds.

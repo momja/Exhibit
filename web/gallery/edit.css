@@ -244,3 +244,12 @@ input.state-input{max-width:340px}
 }
 
 .version-current{padding:4px 9px;border-radius:var(--radius-pill);background:var(--color-accent-tint);color:var(--color-accent);font-size:.8125rem;font-weight:600;line-height:1.5}
+
+#actions-panel{scroll-margin-top:76px}
+#actions-panel .panel-body{display:grid;gap:var(--space-3);overflow-wrap:anywhere}
+#actions-panel .panel-body>*{min-width:0;margin:0}
+#actions-panel .row,.action-source summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.action-source summary{display:list-item;line-height:44px}
+.action-source pre{max-height:18rem;overflow:auto;background:var(--color-ground);padding:var(--space-3)}
+.action-definition{border-top:1px solid var(--color-hairline);padding-top:var(--space-3)}
+#action-settings:has(#action-protected) ~ #state-panel :is(.state-add,.state-danger-actions,.state-actions){display:none}
