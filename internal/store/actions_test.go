@@ -78,6 +78,15 @@ func TestHostedActionAuthorizationAtCommit(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotFound)
 	target.GrantID = ""
 	require.NoError(t, s.UpdateArtifact(ctx, 1, "a", map[string]any{"share_state_mode": "shared"}))
+	// The owner can switch modes between checking the host policy and
+	// reading the snapshot, even before the form has a version to send.
+	frame := target
+	frame.FramePrincipal = 2
+	_, err = s.ReadAction(ctx, frame, "")
+	require.ErrorIs(t, err, ErrVersionChanged)
+	frame.FramePrincipal = 1
+	_, err = s.ReadAction(ctx, frame, "")
+	require.NoError(t, err)
 	_, err = s.CommitAction(ctx, target, c)
 	require.ErrorIs(t, err, ErrVersionChanged)
 	target.Viewer = 1

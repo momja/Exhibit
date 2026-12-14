@@ -33,7 +33,8 @@ read data. They need a declaration and approval to make changes. With the
 option off, legacy Modify tools behave as before. Library grants can never
 perform raw state writes or approve actions. A named recipient can use app
 forms with the existing private or shared data mode. Their agents get no
-access through an incoming share.
+access through an incoming share. Background widget generation can read the
+app and save its tile. Approving Modify never gives that job access to actions.
 
 ## Author an app
 
@@ -96,6 +97,11 @@ several distinct authorized calls. A receipt does not provide undo.
 In Exhibit, await `window.exhibit.actions.call(name, args)`. Redraw from
 `localStorage` on the standard `storage` event. Keep drafts on failure and
 surface the error. A refusal must never cause a fallback to direct writes.
+If a sharing change redirects a recipient to different saved data, the
+recipient must reload and review the destination before submitting again.
+The bridge stops pending discovery at its 35-second deadline. A write already
+sent can still commit, so check saved data before retrying an unconfirmed save.
+
 An exported file has no bridge. It can invoke the same handler with a locally
 generated ID and apply the effect to its own storage. The run tracker shows
 both paths. Standalone storage has the usual browser concurrency behavior.

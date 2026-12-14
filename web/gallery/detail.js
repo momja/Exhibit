@@ -203,16 +203,29 @@ window.addEventListener('message', async function (event) {
   const d = event.data;
   if (d?.__avAction !== true || event.ports.length !== 1) return;
   const port = event.ports[0];
+  let timer;
   try {
     const frame = liveArtifactFrame();
     const channel = frame?.dataset.artifactChannel;
     if (!channel || channel !== d.channel || event.source !== frame.contentWindow ||
         d.artifactId !== ID || !stateSyncEnabled() || !Number.isSafeInteger(d.version)) return;
+    // The page and frame load separately. The signed page policy also
+    // binds the original state principal on both server requests.
+    if (d.shared !== SHARED_STATE || !Number.isSafeInteger(d.deadline)) {
+      port.postMessage({ committed: false, code: 'version_changed', error: 'Reload the app before saving.' });
+      return;
+    }
+    const remaining = d.deadline - Date.now();
+    if (remaining <= 0) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    port.onmessage = event => { if (event.data?.cancel) controller.abort(); };
+    timer = setTimeout(() => controller.abort(), Math.min(remaining, 35000));
     const request = { frame, generation: previewGeneration };
     const path = '/api/artifacts/' + encodeURIComponent(ID) + '/actions';
     const headers = { 'X-Exhibit-State-Channel': channel, 'X-Exhibit-Version': String(d.version),
       'X-Exhibit-Relay-Policy': NAVIGATION_POLICY };
-    const list = await apiFetch(path, { headers });
+    const list = await apiFetch(path, { headers, signal });
     const info = await list.json();
     if (!currentPreviewRequest(request)) return;
     if (!list.ok) return port.postMessage(info);
@@ -222,16 +235,21 @@ window.addEventListener('message', async function (event) {
         : 'Saving is unavailable for this app.' });
       return;
     }
-    const saved = await apiStateFetch(path, { method: 'POST', headers, body: JSON.stringify({
+    const body = JSON.stringify({
       name: d.name, arguments: d.arguments, version: info.version,
       revision: info.revision, operation_id: info.operation_id
-    }) });
+    });
+    // Background tabs can delay both timer and port callbacks. Check the
+    // original deadline immediately before starting a write.
+    if (signal.aborted || Date.now() >= d.deadline) return;
+    const saved = await apiStateFetch(path, { method: 'POST', headers, body, signal });
     const result = await saved.json();
     if (saved.ok || result.code === 'state_conflict') resyncState();
     port.postMessage(result);
   } catch {
     port.postMessage({ error: 'Save unconfirmed. Check your data before trying again.' });
   } finally {
+    clearTimeout(timer);
     port.close();
   }
 });

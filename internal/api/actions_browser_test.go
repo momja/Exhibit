@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -102,4 +103,56 @@ func TestHostedActionsBrowser(t *testing.T) {
 		chromedp.Click(chromedp.CSS("#actions-panel .btn-sec")),
 		chromedp.Poll[chromedp.Void](`document.querySelector('#actions-panel summary').textContent.includes('Paused')`, chromedp.WithPollingTimeout(5*time.Second))))
 	require.Contains(t, doWithToken(t, r, "GET", path, pi.Token(), nil).Body.String(), "approval_required")
+}
+
+func TestHostedActionRecipientDraftBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	r := newTestRouter(t)
+	r.cfg.Actions = testActionRunner(t)
+	s := r.cfg.Store.(*store.SQLiteStore)
+	ctx := t.Context()
+	// The test server signs the browser in as the first user. The second
+	// user's tracker initially gives the recipient a private log.
+	viewer, err := s.UpsertUser(ctx, "viewer", "viewer@example.test")
+	require.NoError(t, err)
+	require.EqualValues(t, defaultOwnerID, viewer.ID)
+	owner, err := s.UpsertUser(ctx, "owner", "owner@example.test")
+	require.NoError(t, err)
+	const id = "shared-tracker"
+	require.NoError(t, r.cfg.Blob.Put(ctx, id, strings.NewReader(runTrackerSource(t))))
+	require.NoError(t, s.PutArtifact(ctx, &store.Artifact{ID: id, OwnerID: owner.ID, Title: "Shared tracker", SourceBlobID: id, Tier: store.Tier1}))
+	_, err = s.CreateGrant(ctx, owner.ID, id, viewer.ID)
+	require.NoError(t, err)
+	source := store.ContentRevision(id)
+	require.NoError(t, s.SetActionPolicy(ctx, owner.ID, id, source, store.ActionPolicy{SourceRevision: source}))
+	page := serveInferenceBrowser(t, r, 0).URL + "/artifacts/" + id
+	tab := browserTab(t, browser)
+	openDraft := func(note string) *chromedp.Node {
+		t.Helper()
+		require.NoError(t, chromedp.Do(tab, chromedp.Navigate(page)))
+		frame := trackerFrame(t, tab)
+		inFrame := chromedp.FromNode(frame)
+		require.NoError(t, chromedp.Do(tab,
+			chromedp.Poll[chromedp.Void](`!!window.exhibit?.actions?.call`, chromedp.WithPollingInFrame(frame)),
+			chromedp.SetValue(chromedp.CSS("#km"), "3", inFrame),
+			chromedp.SetValue(chromedp.CSS("#note"), note, inFrame)))
+		return frame
+	}
+	submit := chromedp.CSS("#runForm button[type=submit]")
+	frame := openDraft("private draft")
+	require.NoError(t, s.UpdateArtifact(ctx, owner.ID, id, map[string]any{"share_state_mode": store.ShareStateShared}))
+	require.NoError(t, chromedp.Do(tab, chromedp.Click(submit, chromedp.FromNode(frame)),
+		chromedp.Poll[chromedp.Void](`document.querySelector('#formErr').textContent || !document.querySelector('#note').value`, chromedp.WithPollingInFrame(frame))))
+	log, err := s.GetStateAsViewer(ctx, store.ViewerID(owner.ID), id)
+	require.NoError(t, err)
+	require.Empty(t, log, "the open form cannot move private input into the shared log")
+	require.NoError(t, chromedp.Do(tab, chromedp.Poll[chromedp.Void](
+		`/reload/i.test(document.querySelector('#formErr').textContent) && document.querySelector('#note').value === 'private draft'`, chromedp.WithPollingInFrame(frame))))
+	frame = openDraft("intentionally shared")
+	require.NoError(t, chromedp.Do(tab, chromedp.Click(submit, chromedp.FromNode(frame))))
+	waitRuns(t, tab, frame, 1, "a newly opened form can write the shared log")
+	log, err = s.GetStateAsViewer(ctx, store.ViewerID(owner.ID), id)
+	require.NoError(t, err)
+	require.Contains(t, fmt.Sprint(log), "intentionally shared")
 }

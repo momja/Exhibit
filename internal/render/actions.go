@@ -8,10 +8,13 @@ const actionBridgeScript = `
       call: function(name, args) {
         return new Promise(function(resolve, reject) {
           var ports = new MessageChannel();
+          var timeout = 35000;
+          var deadline = Date.now() + timeout;
           var timer = setTimeout(function() {
+            ports.port1.postMessage({ cancel: true });
             ports.port1.close();
             reject(new Error('Save unconfirmed. Check your data before trying again.'));
-          }, 35000);
+          }, timeout);
           ports.port1.onmessage = function(event) {
             clearTimeout(timer);
             ports.port1.close();
@@ -20,7 +23,8 @@ const actionBridgeScript = `
             else reject(Object.assign(new Error(reply.error || 'Save unconfirmed.'), reply));
           };
           window.parent.postMessage({ __avAction: true, artifactId: ARTIFACT_ID,
-            version: VERSION_SEQ, channel: ARTIFACT_CHANNEL, name: name, arguments: args },
+            version: VERSION_SEQ, channel: ARTIFACT_CHANNEL, shared: %SHARED_STATE%,
+            deadline: deadline, name: name, arguments: args },
             API_ORIGIN, [ports.port2]);
         });
       }

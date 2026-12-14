@@ -31,6 +31,7 @@ type ActionPolicy struct {
 type ActionTarget struct {
 	ArtifactID     string
 	Viewer         ViewerID
+	FramePrincipal ViewerID
 	SourceRevision string
 	Version        int
 	Key            string
@@ -165,7 +166,9 @@ func actionSnapshot(ctx context.Context, tx *sql.Tx, t ActionTarget, operationID
 	if err != nil {
 		return state, 0, err
 	}
-	if version != t.Version || ContentRevision(blob) != t.SourceRevision {
+	principal := a.StatePrincipal(t.Viewer)
+	if version != t.Version || ContentRevision(blob) != t.SourceRevision ||
+		(t.FramePrincipal != 0 && t.FramePrincipal != principal) {
 		return state, 0, ErrVersionChanged
 	}
 	p, _, err := readActionPolicy(ctx, tx, a.OwnerID, t.ArtifactID)
@@ -189,7 +192,6 @@ func actionSnapshot(ctx context.Context, tx *sql.Tx, t ActionTarget, operationID
 			return state, 0, err
 		}
 	}
-	principal := a.StatePrincipal(t.Viewer)
 	state.Version = ContentRevision(fmt.Sprintf("%s:%d:%s:%d", p.Approval, version, a.ShareStateMode, principal))
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT revision FROM artifact_action_heads WHERE artifact_id=? AND user_id=?),0)`, t.ArtifactID, principal).Scan(&state.Revision)
 	if err != nil || operationID == "" {

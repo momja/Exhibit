@@ -65,7 +65,7 @@ func TestModifyCaptureGateOwnsPreviewOnly(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := injectPreambleWithHostMode("<head></head>", "abc", "https://app.test", nil, originPolicy{},
-				tc.widget, tc.anon, tc.version, !tc.grantee, nil, tc.noHost, tc.share, false, "", 4)
+				tc.widget, tc.anon, tc.version, !tc.grantee, nil, tc.noHost, tc.share, "", "", 4)
 			for _, name := range modifyMessages {
 				if strings.Contains(doc, name) {
 					t.Fatalf("a %s render must not carry %q", tc.name, name)

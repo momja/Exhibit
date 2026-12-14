@@ -108,6 +108,9 @@ func (ro *Router) actionDocument(w http.ResponseWriter, r *http.Request) (*actio
 		if !ro.requireRelayPolicy(w, r, a) {
 			return nil, t, false
 		}
+		// Keep the principal the open page was authorized for through
+		// discovery, execution and the final transaction.
+		t.FramePrincipal = a.StatePrincipal(t.Viewer)
 	}
 	t.Version = a.VersionSeq
 	t.SourceRevision = a.SourceRevision

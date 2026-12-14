@@ -123,6 +123,53 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
 const stateWrite = (key, value) => ({ __avState: true, artifactId: ID, op: "set", key, value });
 const synced = (changed, live) => ({ __avStateSynced: true, artifactId: ID, changed, live });
 
+const formRequest = {
+  __avAction: true, artifactId: ID, channel: 'authorized', version: 1, shared: false,
+  name: 'log_run', arguments: { note: 'private draft' }, deadline: 35000
+};
+
+test("a form rendered under a different sharing mode must reload before discovery", async () => {
+  const { postFromFrame, port, api } = await loadDetail({
+    readOnly: true, shared: true, globals: { NAVIGATION_POLICY: 'policy', Date: { now: () => 0 } }
+  });
+  await postFromFrame(formRequest, undefined, [port]);
+  assert.equal(api.calls.length, 0);
+  assert.equal(port.replies[0].committed, false);
+  assert.match(port.replies[0].error, /reload/i);
+});
+
+for (const expiry of ['port cancellation', 'host timer', 'delayed timer']) {
+  test('a late action discovery cannot start a write after ' + expiry, async () => {
+    let now = 0, finish, signal;
+    const { postFromFrame, advance, port, api } = await loadDetail({
+      readOnly: true,
+      globals: {
+        NAVIGATION_POLICY: 'policy', Date: { now: () => now },
+        apiFetch(path, opts) {
+          assert.equal(path, '/api/artifacts/' + ID + '/actions');
+          signal = opts.signal;
+          // Resolve even after abort, as when the body has already arrived.
+          return new Promise(resolve => { finish = resolve; });
+        }
+      }
+    });
+    const request = postFromFrame(formRequest, undefined, [port]);
+    await settle();
+    assert.ok(signal && !signal.aborted);
+    if (expiry === 'port cancellation') {
+      port.onmessage({ data: { cancel: true } });
+    } else {
+      now = formRequest.deadline;
+      if (expiry === 'host timer') await advance(now);
+    }
+    if (expiry !== 'delayed timer') assert.equal(signal.aborted, true);
+    finish(stateResponse({ status: 'ready', version: 'v1', revision: 1, operation_id: 'one' }));
+    await request;
+    assert.deepEqual(api.calls, [], 'no POST even if the delayed GET succeeds');
+    assert.ok(port.closed);
+  });
+}
+
 // --- the write half, which is what av-awr4 found missing -----------------
 
 test("a state write goes out through the state path, not the ordinary one", async () => {
