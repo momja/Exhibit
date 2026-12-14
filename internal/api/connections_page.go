@@ -49,6 +49,7 @@ type connectionPageView struct {
 	WorkspaceURL     string
 	SelectedProvider string
 	Setup            *connectionSetupOption
+	SetupName        string
 	AvailableApps    []connectionSetupOption
 	Reconnect        *connectionCard
 	AgentEnabled     bool
@@ -222,37 +223,77 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	return v, nil
 }
 
-// A saved account and a grant to a particular artifact are independent.
-// Derive every action (including a deep link after sign-in) from the viewer's
-// current accounts, grants and configured services, never from the URL alone.
-func (v *connectionPageView) prepareDirectory(q url.Values) {
-	apps := make(map[string]connectionSetupOption)
-	for _, p := range v.Providers {
+// Keep the sign-in directory, the saved account labels and the chat
+// starter on the same service identity. A managed GitHub integration and
+// direct GitHub sign-in can both be configured on the same instance.
+type connectionApps map[string]connectionSetupOption
+
+func namedConnectionApps(providers []connectors.Provider, managed []connectors.VendorProviderInfo) connectionApps {
+	apps := make(connectionApps)
+	for _, p := range providers {
 		if p.Enabled && p.Kind == "oauth" {
 			apps[p.ID] = connectionSetupOption{ID: p.ID, Name: p.Name, Icon: p.ID}
 		}
 	}
-	for _, p := range v.VendorProviders {
+	for _, p := range managed {
 		id := "vendor:" + p.ID
 		apps[id] = connectionSetupOption{ID: id, Name: p.Name, Icon: p.Toolkit, Engine: p.Engine, DeliveryMode: p.DeliveryMode}
+		if direct, ok := apps[p.ID]; ok && direct.Name == p.Name {
+			direct.Name += " (direct)"
+			apps[p.ID] = direct
+		}
 	}
+	return apps
+}
+
+func (apps connectionApps) forAccount(c connectors.Connection) connectionSetupOption {
+	if c.Kind == "native" {
+		return connectionSetupOption{Name: "Custom connection"}
+	}
+	id := c.Provider
+	if c.Kind == "vendor" {
+		id = "vendor:" + id
+	}
+	// Do not label a saved grant as a newly configured service when its
+	// original engine and permissions are still pinned to the old service.
+	if app, ok := apps[id]; ok && (c.Kind != "vendor" || c.Engine == app.Engine) {
+		return app
+	}
+	return connectionSetupOption{Name: c.Provider, Icon: c.Provider}
+}
+
+func missingConnectionOrigins(c connectors.Connection, a *store.Artifact) []string {
+	var missing []string
+	for _, o := range c.Origins {
+		if !slices.Contains(a.NetworkAllowlist, o) {
+			missing = append(missing, o)
+		}
+	}
+	return missing
+}
+
+func (c connectionCard) CanChat() bool {
+	return c.Linked && c.Status == "active" && len(c.Origins) != 0 && len(c.MissingOrigins) == 0 && (c.Kind == "native" || c.App.ID != "")
+}
+
+// A saved account and a grant to a particular artifact are independent.
+// Derive every action (including a deep link after sign-in) from the viewer's
+// current accounts, grants and configured services, never from the URL alone.
+func (v *connectionPageView) prepareDirectory(q url.Values) {
+	apps := namedConnectionApps(v.Providers, v.VendorProviders)
 	if app, ok := apps[v.SelectedProvider]; ok {
 		v.Setup = &app
+		v.SetupName = app.Name
+		for n := 2; slices.ContainsFunc(v.Connections, func(c connectionCard) bool {
+			return strings.EqualFold(c.Name, v.SetupName)
+		}); n++ {
+			v.SetupName = fmt.Sprintf("%s %d", app.Name, n)
+		}
 	}
 	connected := make(map[string]bool)
 	for i, c := range v.Connections {
-		id := c.Provider
-		if c.Kind == "vendor" {
-			id = "vendor:" + id
-		}
-		c.App = apps[id]
-		connected[id] = true
-		if c.App.ID == "" {
-			c.App.Name, c.App.Icon = c.Provider, c.Provider
-			if c.Kind == "native" {
-				c.App.Name = "Custom connection"
-			}
-		}
+		c.App = apps.forAccount(c.Connection)
+		connected[c.App.ID] = true
 		if v.Artifact != nil {
 			for _, grant := range v.Grants {
 				if grant.Connection.ID == c.ID {
@@ -261,11 +302,7 @@ func (v *connectionPageView) prepareDirectory(q url.Values) {
 					c.Conflict = grant.Connection.Name
 				}
 			}
-			for _, o := range c.Origins {
-				if !slices.Contains(v.Artifact.NetworkAllowlist, o) {
-					c.MissingOrigins = append(c.MissingOrigins, o)
-				}
-			}
+			c.MissingOrigins = missingConnectionOrigins(c.Connection, v.Artifact)
 		}
 		v.Connections[i] = c
 		if c.ID == q.Get("reconnect") {
@@ -289,7 +326,10 @@ func (v *connectionPageView) prepareDirectory(q url.Values) {
 		}
 	}
 	slices.SortFunc(v.AvailableApps, func(a, b connectionSetupOption) int {
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		if order := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); order != 0 {
+			return order
+		}
+		return strings.Compare(a.ID, b.ID)
 	})
 }
 

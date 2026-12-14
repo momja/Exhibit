@@ -95,6 +95,7 @@
               <span>
                 {{if ne .App.Name .Name}}{{.App.Name}} · {{end}}
                 {{if ne .Status "active"}}Reconnect needed
+                {{else if and .Linked .MissingOrigins}}Needs permission
                 {{else if .Linked}}<span class="connect-linked"><i class="ph ph-check" aria-hidden="true"></i> Linked</span>
                 {{else if $.Artifact}}Not linked
                 {{else if .Usage}}Linked to {{len .Usage}} artifact{{if ne (len .Usage) 1}}s{{end}}
@@ -119,7 +120,7 @@
         {{if ne .Status "active"}}
           <a class="btn btn-sec" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">Reconnect</a>
         {{else if .Linked}}
-          {{if and $.AgentEnabled $.IsOwner (not .MissingOrigins)}}
+          {{if and $.AgentEnabled $.IsOwner .CanChat}}
             <a class="btn btn-sec" href="/artifacts/{{$.Artifact.ID}}?modify=1&amp;connection={{.ID}}" aria-label="Chat with the agent about {{.Name}}"><i class="ph ph-chat-circle" aria-hidden="true"></i> Chat</a>
           {{else}}
             <a class="btn btn-sec" href="{{$.BaseURL}}&amp;connection={{.ID}}#connection-access" aria-label="Review {{.Name}}">Review</a>
@@ -161,7 +162,7 @@
     {{if $c.Linked}}
       <div class="lede connection-grant">
         <h2 class="font-headline">{{$c.Name}} is linked</h2>
-        <p>{{if $c.MissingOrigins}}<strong>{{.Artifact.Title}}</strong> needs one more permission to use this account.{{else if and .IsOwner .AgentEnabled}}Tell the agent what <strong>{{.Artifact.Title}}</strong> should do with this account.{{else}}Only you can use this account in <strong>{{.Artifact.Title}}</strong>.{{end}}</p>
+        <p>{{if $c.MissingOrigins}}<strong>{{.Artifact.Title}}</strong> needs one more permission to use this account.{{else if and .IsOwner .AgentEnabled $c.CanChat}}Tell the agent what <strong>{{.Artifact.Title}}</strong> should do with this account.{{else}}Only you can use this account in <strong>{{.Artifact.Title}}</strong>.{{end}}</p>
       </div>
     {{else}}
       <div class="lede">
@@ -175,8 +176,8 @@
       <a class="btn btn-sec" href="{{.BaseURL}}">Review linked accounts</a>
     {{else}}
       {{if not $c.Linked}}
-        <p>This artifact can read or change anything your account allows. Only link it if you trust the artifact.</p>
-        <p>Your account stays private. Results saved in the artifact may be shared or exported.</p>
+        <p>Only link an artifact you trust. It can read or change anything your account allows.</p>
+        <p>Only you can use this account. Others may see results saved in the artifact if you share or export it.</p>
         {{template "networkWarnings" .Warnings}}
       {{end}}
       {{if or (not $c.Linked) $c.MissingOrigins}}
@@ -197,22 +198,26 @@
               {{if $c.Linked}}
                 <input type="hidden" name="linked" value="1">
                 <input type="hidden" name="approve_origins" value="on">
-                <p>To use your account, this artifact still needs permission to contact {{range $c.MissingOrigins}}<code>{{.}}</code> {{end}}.</p>
+                <p>Allow {{.Artifact.Title}} to contact {{if $c.App.ID}}{{$c.App.Name}}{{else}}the following site{{if gt (len $c.MissingOrigins) 1}}s{{end}}{{end}}?</p>
+                {{range $c.MissingOrigins}}<code>{{.}}</code>{{end}}
               {{else}}
                 <label class="connect-check"><input type="checkbox" name="approve_origins" checked>
-                  <span>Allow the artifact to contact {{range $c.MissingOrigins}}<code>{{.}}</code> {{end}}<small>Required to use this account. You can also give permission later.</small></span>
+                  <span>Allow {{.Artifact.Title}} to contact {{if $c.App.ID}}{{$c.App.Name}}{{else}}the following site{{if gt (len $c.MissingOrigins) 1}}s{{end}}{{end}}
+                    {{range $c.MissingOrigins}}<code>{{.}}</code>{{end}}
+                    <small>Required to use this account. You can give permission later.</small>
+                  </span>
                 </label>
               {{end}}
             {{end}}
             <div class="connect-actions">
-              <button type="submit" class="btn">{{if $c.Linked}}Allow contact{{else}}Link account{{end}}</button>
+              <button type="submit" class="btn">{{if $c.Linked}}Allow access{{else}}Link account{{end}}</button>
               <a class="connect-text" href="{{.BaseURL}}">Cancel</a>
             </div>
           </form>
         {{end}}
       {{else}}
         <div class="connect-actions">
-          {{if and .AgentEnabled .IsOwner}}
+          {{if and .AgentEnabled .IsOwner $c.CanChat}}
             <a class="btn" data-connections-target="chat" data-provider="{{$c.Provider}}" href="/artifacts/{{.Artifact.ID}}?modify=1&amp;connection={{$c.ID}}"><i class="ph ph-chat-circle" aria-hidden="true"></i> <span>Chat with the agent</span></a>
             <a class="connect-text" href="/artifacts/{{.Artifact.ID}}">Open artifact</a>
           {{else}}
@@ -240,7 +245,7 @@
     <form method="post" class="connect-form" data-connections-target="createForm" data-action="submit->connections#create">
       <input type="hidden" name="recipe" value="{{.Setup.ID}}">
       <label for="connection-name">Account name in Exhibit</label>
-      <input id="connection-name" name="name" value="{{.Setup.Name}}" required maxlength="100" autocomplete="off" aria-describedby="account-name-help">
+      <input id="connection-name" name="name" value="{{.SetupName}}" required maxlength="100" autocomplete="off" aria-describedby="account-name-help">
       <p class="field-help" id="account-name-help">Choose a name you’ll recognize, like “Work” or “Personal”.</p>
       <p class="connect-inline-error" role="alert" data-connections-target="createError"></p>
       <div class="connect-actions">
@@ -321,7 +326,7 @@
 
 {{define "connectionDelivery"}}
   {{if eq .DeliveryMode "forward"}}
-    <p class="connect-provider-note">Requests and responses pass through {{if eq .Engine "composio"}}Composio, which may keep this data for up to a year unless Zero Data Retention applies{{else}}{{.Engine}}{{end}}. Exhibit can’t check redirects by the service or remove credentials it sends back.</p>
+    <p class="connect-provider-note">{{if eq .Engine "composio"}}Composio handles requests and replies. It may keep this data for up to a year unless Zero Data Retention applies.{{else}}Nango handles requests and replies.{{end}} Exhibit can’t check where the service redirects requests or remove sign-in details it sends back.</p>
   {{else if eq .Engine "nango"}}
     <p class="connect-provider-note">Nango manages sign-in. Exhibit sends requests directly to the service.</p>
   {{end}}

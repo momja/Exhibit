@@ -105,7 +105,7 @@
 .connect-check { display: flex; gap: .75rem; align-items: flex-start; min-height: 44px; cursor: pointer; }
 .connect-check input { width: 1.125rem; height: 1.125rem; flex: none; accent-color: var(--color-accent); margin-top: .125rem; }
 .connect-check small { display: block; color: var(--color-ink-mid); font-size: .875rem; font-weight: 400; }
-.connect-check code { font-weight: 400; }
+.connect-check code { display: block; margin-block: .125rem; font-weight: 400; }
 .connect-inline-error, .connect-destination { font-size: .875rem; }
 .connect-field-row { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: end; gap: .875rem; }
 .connect-warning { display: flex; gap: .75rem; padding: 1rem; color: var(--color-warn-ink); background: var(--color-warn-tint); border-radius: var(--radius-md); }

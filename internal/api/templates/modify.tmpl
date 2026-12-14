@@ -161,7 +161,7 @@
       <div class="modify-connection-start" data-connection-draft="{{.Draft}}">
         {{template "connectionIcon" .Icon}}
         <strong>What should this artifact do with {{.Account}}?</strong>
-        <p>Describe the change you want. You can edit the message before sending.</p>
+        <p>{{if .Example}}For example, “{{.Example}}”{{else}}Describe the change you want. You can edit your message before sending.{{end}}</p>
       </div>
       {{end}}
       <div id="interaction-load-error" role="status" hidden>Could not load an agent request. <button type="button" id="interaction-retry">Try again</button></div>

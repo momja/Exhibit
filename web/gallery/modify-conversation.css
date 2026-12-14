@@ -589,12 +589,14 @@
 #modify-conversation #messages:empty + .modify-connection-start { display: block; }
 #modify-conversation .modify-connection-start strong {
 	display: block;
+	text-wrap: balance;
 	margin: var(--space-5) 0 var(--space-2);
 	font-size: 1.25rem;
 	line-height: 1.35;
 }
 #modify-conversation .modify-connection-start p {
-	color: var(--color-muted);
+	color: var(--color-ink-mid);
+	text-wrap: pretty;
 	font-size: var(--text-secondary);
 	line-height: 1.55;
 }

@@ -60,9 +60,14 @@ func TestConnectionChatChecksLinkAndSiteOnEntry(t *testing.T) {
 	}
 	const q = "connection=linear-team"
 	require.NotContains(t, page(q), "data-connection-draft")
+	second := doJSON(t, ro, http.MethodGet, "/connections?provider=vendor%3Awork", nil)
+	require.Contains(t, second.Body.String(), `name="name" value="Linear 2"`)
 	_, err := ro.cfg.Connections.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: "linear-team"})
 	require.NoError(t, err)
 	require.NotContains(t, page(q), "data-connection-draft")
+	directory := doJSON(t, ro, http.MethodGet, "/connections?artifact="+id, nil)
+	require.Contains(t, directory.Body.String(), "Needs permission")
+	require.NotContains(t, directory.Body.String(), "?modify=1")
 	require.NoError(t, st.SetOriginDecision(ctx, 1, id, "https://api.linear.app", store.DecisionAllow, "test"))
 	require.Contains(t, page(q), `data-connection-draft="Use my Linear connection to "`)
 	for _, query := range []string{"connection=evil", q + "&build=1", q + "&conversation=old"} {
@@ -139,7 +144,7 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 		capture("linked")
 		click(`a[href*="modify=1"]`)
 		wait(`document.querySelector('#modify-mode')?.dataset.surface === 'conversation' && document.activeElement.id === 'modify-reply-text' && document.activeElement.value === 'Use my Linear connection to ' && !location.search`)
-		wait(`document.querySelector('#messages').childElementCount === 0`)
+		wait(`document.querySelector('#messages').childElementCount === 0 && document.querySelector('.modify-connection-start').innerText.includes("Show my open tasks")`)
 		capture("chat")
 		run(chromedp.Navigate(app.URL + "/connections?artifact=" + id))
 		wait(`!!document.querySelector('.connection-grant')`)
