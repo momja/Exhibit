@@ -32,6 +32,17 @@ export default class extends Controller {
     this.statusTarget.classList.toggle('sr-only', !visible);
   }
 
+  // The field is read-only, and Chromium moves no caret there, so Home and End
+  // would do nothing. Scroll the native scrollport to the value's start or end
+  // instead, so a keyboard reaches every byte that touch and trackpad can.
+  scrollToEdge(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    const field = this.inputTarget;
+    field.scrollLeft = event.key === 'Home' ? 0 : field.scrollWidth;
+  }
+
   async copy() {
     if (this.sharing || this.buttonTarget.disabled) return;
     const connection = this.connection;

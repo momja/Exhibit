@@ -64,7 +64,9 @@ gallery navigation.
   [consumeOutsidePress](../web/gallery/outside-press.js) to dismiss without
   activating the underlying control.
 - Use [copyField](../internal/api/templates/components.tmpl) for copyable
-  values. Keep its compact, single-line live status. Use `.text-action-row`
+  values. Keep its compact, single-line live status. Its read-only field
+  scrolls by touch and trackpad natively; the controller maps Home and End
+  to its start and end, since Chromium moves no caret in a read-only field. Use `.text-action-row`
   for text followed by actions.
 - Use a labelled native `<dialog class="modal-dialog" data-controller="modal">`
   with `autofocus` and `data-modal-dismiss`. Call
