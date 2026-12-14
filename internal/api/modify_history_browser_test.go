@@ -41,7 +41,7 @@ func TestModifyHistoryLatestIntentBrowser(t *testing.T) {
 		})
 	}
 	list := render("agentHistory", agentHistoryData{ArtifactID: artifact, Items: conversations})
-	panel := render("modifyConversation", struct{ ID string }{artifact})
+	panel := render("modifyConversation", detailPageData{ID: artifact})
 	dialog := render("modifyVersionDialog", nil)
 	mux := http.NewServeMux()
 	mux.Handle("/assets/", assetsHandler())

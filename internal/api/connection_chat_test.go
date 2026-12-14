@@ -158,7 +158,14 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 		run(chromedp.Navigate(app.URL + "/connections?artifact=" + id))
 		wait(`!!document.querySelector('.connection-grant')`)
 		capture("linked-list")
-		run(chromedp.Click(chromedp.CSS(".connection-grant summary")), chromedp.Click(chromedp.CSS(`[data-action="connections#ungrant"]`)))
+		if width == 320 {
+			run(chromedp.Navigate(app.URL + "/connections?artifact=" + id + "&connection=linear-team"))
+			wait(`document.getAnimations().length === 0 && !!document.querySelector('#connection-access [data-action="connections#ungrant"]')`)
+			click(`[data-action="connections#ungrant"]`)
+			wait(`!location.search.includes('connection=') && !!document.querySelector('a[href="/artifacts/` + id + `"]')`)
+		} else {
+			run(chromedp.Click(chromedp.CSS(".connection-grant summary")), chromedp.Click(chromedp.CSS(`[data-action="connections#ungrant"]`)))
+		}
 		wait(`!document.querySelector('.connection-grant') && !!document.querySelector('[aria-label="Link Linear to Team planner"]')`)
 		require.NoError(t, ro.cfg.Store.DeleteOriginDecision(ctx, 1, id, "https://api.linear.app"))
 	}

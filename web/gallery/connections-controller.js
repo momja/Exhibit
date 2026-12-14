@@ -268,7 +268,10 @@ export default class extends Controller {
       const { connectionId } = event.currentTarget.dataset;
       await this.request(this.artifactPath('/connections/' + encodeURIComponent(connectionId)), { method: 'DELETE' });
       if (new URL(window.location.href).searchParams.get('connection') === connectionId) {
-        window.history.replaceState(window.history.state, '', this.returnUrlValue);
+        // Leaving the focused review also restores the directory's header
+        // and its link back to the artifact.
+        window.location.replace(this.returnUrlValue);
+        return;
       }
       this.changed('Account unlinked. Your saved results remain.');
     });
