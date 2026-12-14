@@ -40,7 +40,7 @@
  * else. That ownership is stated in every `onRun` payload (`observing`), so the
  * shell's chrome and this module cannot disagree about who is driving.
  */
-import { rememberConnectionChat } from './connection-return.js';
+import { rememberConnectionChat, takeConnectionDraft } from './connection-return.js';
 import { apiFetch, apiEventSource } from './api-module.js';
 import { createSessionPreparation } from './session-preparation.js';
 import { createTranscript, messageTextOf } from './modify-conversation.js';
@@ -1419,6 +1419,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (!switchIsCurrent(change)) return cancelledSwitch();
       if (attached?.sse_ticket) {
         adoptObserved(target, attached, { reloaded });
+        if (reloaded) restoreConnectionDraft(target);
         return { kind: 'attached' };
       }
       // The caller falls back to what was kept of the conversation.
@@ -1498,6 +1499,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
           publishRun();
         }
         rememberSession(sessionId);
+        restoreConnectionDraft(target);
         return { kind: 'continued' };
       }
 
@@ -1546,6 +1548,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       }
       preparedCandidates.delete(target);
       adoptResumed({ ...candidate, sse_ticket: ticket }, historyMessages);
+      restoreConnectionDraft(target);
       return { kind: 'continued' };
     } finally {
       finishSwitch(change);
@@ -1629,6 +1632,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     row.scrollIntoView({ block: 'nearest' });
   }
 
+  // If the live process expired during sign-in, History can still resume
+  // the saved transcript. Both paths restore text only after attachment.
+  function restoreConnectionDraft(id) {
+    const text = takeConnectionDraft(artifact, id);
+    if (text) onRestoreDraft?.({ text, marks: [] });
+  }
+
   async function connectionAction(event) {
     const review = event.target.closest('a');
     if (review) {
@@ -1637,10 +1647,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // Only plain text can survive leaving this live preview. Never discard
       // a queued change, a mark, or a draft we couldn't save without asking.
       const draft = find('modify-request')?.value || '';
-      const saved = rememberConnectionChat(artifact, row.dataset.provider, remembered, draft);
-      if (slot || find('modify-notes')?.hidden === false || (draft && !saved)) {
-        if (!window.confirm('Your unsent changes or marks may be lost. Leave this conversation to review access?')) event.preventDefault();
+      const unsaved = slot || find('modify-notes')?.hidden === false;
+      if (unsaved && !window.confirm('Leaving will discard queued changes or marks. Continue to review access?')) {
+        event.preventDefault();
+        return;
       }
+      const saved = rememberConnectionChat(artifact, row.dataset.provider, remembered, draft);
+      if (draft && !saved && !window.confirm('Your unsent reply will be lost. Continue to review access?')) event.preventDefault();
       return;
     }
     const button = event.target.closest('[data-dismiss-connection]');

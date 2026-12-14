@@ -1,4 +1,3 @@
-import { takeConnectionDraft } from './connection-return.js';
 import { connectModifyMarks } from './modify-marks.js';
 import { connectModifyComposer } from './modify-composer.js';
 import { connectModifySession } from './modify-session.js';
@@ -145,10 +144,6 @@ export async function enterModifyFromEntry({ root, artifactId, shell, services, 
     const attached = await services.session?.attachExisting?.(entry.sessionId, { reloaded: kind === 'reload' });
     if (attached?.cancelled) return;
     if (attached?.kind === 'attached') {
-      if (kind === 'reload') {
-        const draft = takeConnectionDraft(artifactId, entry.sessionId);
-        if (draft) services.composer.restoreDraft({ text: draft, marks: [] });
-      }
       shell.openConversation({ source: 'live' });
       return;
     }

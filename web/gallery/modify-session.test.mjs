@@ -149,6 +149,7 @@ async function harness(options = {}) {
   let finishedGate = null;
 
   const page = loadPageScript([], {
+    sessionStorage: options.sessionStorage,
     apiFetch: api.apiFetch,
     apiEventSource: streams.apiEventSource,
     AbortController,
@@ -1062,6 +1063,23 @@ test('View saved conversation still reaches the shell after the stream already e
 });
 
 // --- continuing a kept conversation (Exh-xj41) -----------------------------
+
+test('continuing a saved connection conversation returns only that draft, without a prompt', async () => {
+  const saved = { artifact: 'art-1', provider: 'slack', session: 'original', time: Date.now(), draft: 'Include the team' };
+  const sessionStorage = {
+    getItem(key) { if (key === 'exhibit:connection-return') return JSON.stringify(saved); },
+    removeItem(key) { if (key === 'exhibit:connection-return') this.removed = true; },
+  };
+  for (const id of ['other', 'original']) {
+    const h = await harness({ sessionStorage });
+    const result = await h.session.resume({ conversationId: id, historyMessages: historyBox(['Earlier']) });
+    assert.equal(result.kind, 'continued');
+    assert.equal(h.restored[0]?.text, id === 'original' ? saved.draft : undefined);
+    assert.equal(!!sessionStorage.removed, id === 'original');
+    assert.equal(h.api.prompts().length, 0);
+    h.dispose();
+  }
+});
 
 test('continuing creates the resumed session, seeds History’s transcript and sends no prompt', async () => {
   const h = await harness();

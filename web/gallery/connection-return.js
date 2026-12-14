@@ -16,7 +16,7 @@ function readChat(artifact) {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key));
     if (!saved) return null;
-    if (Date.now() - saved.time >= 15 * 60 * 1000) {
+    if (!Number.isFinite(saved.time) || Date.now() - saved.time >= 15 * 60 * 1000) {
       sessionStorage.removeItem(key);
       return null;
     }
@@ -26,7 +26,7 @@ function readChat(artifact) {
 
 export function connectionChatFor(artifact, provider) {
   const saved = readChat(artifact);
-  return saved?.provider === provider ? saved.session : null;
+  return saved && saved.provider === provider ? saved.session : null;
 }
 
 export function takeConnectionDraft(artifact, session) {
