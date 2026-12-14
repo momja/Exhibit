@@ -89,7 +89,11 @@ func TestMobileTargetsBrowser(t *testing.T) {
 			modalBrowser{t, ctx}.capture("Exh-1og2/gallery-large-text", width)
 			// Text-only enlargement, including a long editor return label, must not
 			// squeeze its native anchor below the target size or overlap Save.
-			run(chromedp.Navigate(app.URL+"/artifacts/"+id+"/edit?return_to=/artifacts/"+id), chromedp.Evaluate[chromedp.Void](`document.querySelector('.app-header-back-label').style.fontSize='28px'`))
+			// Navigate can return on a load event from the search page's last
+			// navigation, so wait for the editor's own header before styling it.
+			run(chromedp.Navigate(app.URL+"/artifacts/"+id+"/edit?return_to=/artifacts/"+id),
+				chromedp.Poll[chromedp.Void](fmt.Sprintf(`location.pathname === %q && document.querySelector('.app-header-back-label')`, "/artifacts/"+id+"/edit"), chromedp.WithPollingTimeout(5*time.Second)),
+				chromedp.Evaluate[chromedp.Void](`document.querySelector('.app-header-back-label').style.fontSize='28px'`))
 			check(`(() => {const back=document.querySelector('.app-header-back').getBoundingClientRect(); const actions=document.querySelector('.app-header-actions').getBoundingClientRect(); return back.width>=44 && back.height>=44 && back.right<=actions.left && document.documentElement.scrollWidth<=innerWidth})()`)
 			modalBrowser{t, ctx}.capture("Exh-1og2/editor-large-text", width)
 			topInset := int64(24)
