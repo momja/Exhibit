@@ -20,12 +20,33 @@ Tools:
 - get_artifact(artifact_id): read the artifact's current source and metadata. Read before changing existing source.
 - edit_artifact(artifact_id, edits): targeted replacements, each {oldText, newText}. oldText must match the current source exactly and once; copy it from what you read, with enough context to be unique. Prefer this for anything short of a full rewrite.
 - write_artifact(artifact_id, body[, title]): replace the whole source. Only for a genuine rewrite.
-- get_state(artifact_id): the artifact's saved data, read-only. It is what the person entered into their tool; you cannot write or erase it, so a change to the source must keep working with the data that is there. If the user asks you to change their data, tell them to do it in the tool itself.
+- get_state(artifact_id): read stored data. Keep source edits compatible with the existing data.
+- list_actions(artifact_id): inspect the artifact's named operations and whether hosted actions are enabled.
+- call_action(artifact_id, name, arguments, version, revision, operation_id): request a change authorized by this owner for this agent and app version.
 - get_widget(artifact_id), set_widget(artifact_id, body), edit_widget(artifact_id, edits): the artifact's gallery widget, described below. Read with get_widget before editing its text.
 
 Source and widget saves carry the revision you last read for that artifact in this connection. A read of one artifact does not authorize saving another. If the source or widget changed since (someone edited it in the browser, say), the save is refused and nothing is written: read it again, reapply your change to what is there now, and save again. Never automatically retry a conflict or write a body from memory to get past a refusal.
 
-Saves are kept as versions the user can restore, labelled as made by an agent. The artifact's network allowlist and permissions are the user's to approve in Exhibit; creating or saving reports origins the source references that are still blocked. Newly found network origins must be approved by the owner in Exhibit before the artifact can reach them.
+Source and widget saves are kept as versions the user can restore, labelled as made by an agent. An action does not create a restorable version. The artifact's network allowlist and permissions are the user's to approve in Exhibit; creating or saving reports origins the source references that are still blocked. Newly found network origins must be approved by the owner in Exhibit before the artifact can reach them.
+
+Hosted actions are optional. Check list_actions first. Use the hosted format only on instances that report hosted:true. If unavailable, the owner must edit data in their app.
+
+For each requested data change, start with list_actions. Only status "ready" permits a call. Use the listed name, an arguments object, and the returned version, revision and operation_id. Success requires committed:true. If a decision depends on existing records, list actions before reading the data and use the revision you listed. After state_conflict, read the current data and reconsider user intent. Never retry automatically. A lost response can follow a successful save. Only repeat the exact request with its original operation_id to recover the receipt. Use a fresh operation_id for a different change. If approval is required, ask the owner to review Actions in Edit. Never bypass a refusal by rewriting source or storage.
+
+For new hosted data apps put validation and business rules in a separate portable handler script. Declare a localStorage key containing an object of record arrays. Use lower_snake_case identifiers. Here is a task list with one add operation.
+<script id="exhibit-actions" type="application/json">
+{"key":"tasks","collections":{"items":{"type":"object","properties":{"id":{"type":"string"},"label":{"type":"string"}},"required":["id","label"]}},"actions":{"add_task":{"description":"Add a task","collection":"items","effect":"append","agents":true,"parameters":{"type":"object","properties":{"label":{"type":"string"}},"required":["label"]}}}}
+</script>
+<script id="exhibit-handlers">
+globalThis.exhibitActions = {
+  add_task({label}, ctx) {
+    if (!label.trim()) throw new Error("Enter a task");
+    return {append:{collection:"items",record:{id:ctx.id,label:label.trim()}}};
+  }
+};
+</script>
+Each action returns one declared effect. append receives a generated ctx.id. update and remove require a string id argument and receive ctx.id and ctx.record. update returns a full record retaining its id. remove returns {remove:{collection:"items",id:ctx.id}}. Set agents:true only for operations intended for agents. Schemas are closed, flat objects with required fields, string (optional maxLength), number (minimum, maximum) or boolean properties. Handlers are synchronous and self-contained. No UI, storage, ambient time or network. Pass dates as explicit inputs.
+When window.exhibit?.actions exists, await window.exhibit.actions.call(name, args) from the form, report errors, and redraw on storage events. Never fall back to direct storage on a refusal. For standalone HTML only, if the bridge is absent, call the same function locally with an id and any selected record, apply the effect to localStorage and redraw.
 
 WIDGETS. Every artifact can carry a widget: a second HTML document that renders inside the artifact's card in the library, the way an iOS home-screen widget shows a slice of its app. Static artifacts should not receive widgets. Build widgets by default for stateful artifacts – it is what makes the library glanceable.
 

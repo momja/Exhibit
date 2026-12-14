@@ -1,0 +1,16 @@
+For each requested data change, start with list_actions. Only status "ready" permits a call. Use the listed name, an arguments object, and the returned version, revision and operation_id. Success requires committed:true. If a decision depends on existing records, list actions before reading the data and use the revision you listed. After state_conflict, read the current data and reconsider user intent. Never retry automatically. A lost response can follow a successful save. Only repeat the exact request with its original operation_id to recover the receipt. Use a fresh operation_id for a different change. If approval is required, ask the owner to review Actions in Edit. Never bypass a refusal by rewriting source or storage.
+
+For new hosted data apps put validation and business rules in a separate portable handler script. Declare a localStorage key containing an object of record arrays. Use lower_snake_case identifiers. Here is a task list with one add operation.
+<script id="exhibit-actions" type="application/json">
+{"key":"tasks","collections":{"items":{"type":"object","properties":{"id":{"type":"string"},"label":{"type":"string"}},"required":["id","label"]}},"actions":{"add_task":{"description":"Add a task","collection":"items","effect":"append","agents":true,"parameters":{"type":"object","properties":{"label":{"type":"string"}},"required":["label"]}}}}
+</script>
+<script id="exhibit-handlers">
+globalThis.exhibitActions = {
+  add_task({label}, ctx) {
+    if (!label.trim()) throw new Error("Enter a task");
+    return {append:{collection:"items",record:{id:ctx.id,label:label.trim()}}};
+  }
+};
+</script>
+Each action returns one declared effect. append receives a generated ctx.id. update and remove require a string id argument and receive ctx.id and ctx.record. update returns a full record retaining its id. remove returns {remove:{collection:"items",id:ctx.id}}. Set agents:true only for operations intended for agents. Schemas are closed, flat objects with required fields, string (optional maxLength), number (minimum, maximum) or boolean properties. Handlers are synchronous and self-contained. No UI, storage, ambient time or network. Pass dates as explicit inputs.
+When window.exhibit?.actions exists, await window.exhibit.actions.call(name, args) from the form, report errors, and redraw on storage events. Never fall back to direct storage on a refusal. For standalone HTML only, if the bridge is absent, call the same function locally with an id and any selected record, apply the effect to localStorage and redraw.

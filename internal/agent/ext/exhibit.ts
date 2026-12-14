@@ -2,9 +2,10 @@
  * Exhibit tools extension for Pi (Exh-hvaf, av-lvi1).
  *
  * Loaded by the exhibit service into every agent session it spawns
- * (`pi --mode rpc --no-builtin-tools -e exhibit.ts`). It gives the model twelve
+ * (`pi --mode rpc --no-builtin-tools -e exhibit.ts`). It gives the model these
  * tools — create_artifact / write_artifact / edit_artifact / get_artifact for the document,
- * get_state / set_state / delete_state for the artifact's stored state,
+ * get_state plus list_actions / call_action on hosted-action instances,
+ * or the legacy set_state / delete_state pair,
  * set_widget / edit_widget / get_widget for the artifact's gallery-card widget (av-fafu), and
  * get_selection for the elements the user picked in the preview, and ask_user
  * for interactive questions in the chat. Artifact operations go through the exhibit HTTP API, so agent output enters the
@@ -147,6 +148,13 @@ async function api(method: string, path: string, body?: unknown, signal?: AbortS
 		);
 	}
 	const text = await resp.text();
+	if (!resp.ok && path.endsWith("/actions")) {
+		let data: any;
+		try { data = JSON.parse(text); } catch { /* plain HTTP refusal */ }
+		// Pi forwards the message to the model. Keep both revisions and
+		// committed:false in that message, even without SDK error metadata.
+		if (data?.code) throw Object.assign(new Error(JSON.stringify(data)), { status: resp.status, data });
+	}
 	if (resp.status === 409 || resp.status === 428) {
 		const resource = path.endsWith("/widget") ? "widget" : "artifact";
 		throw new Error(`The ${resource} changed or its read revision is missing. Nothing was saved. Read it again with get_${resource} and retry.`);
@@ -227,6 +235,7 @@ function requireBoundArtifact(): string {
 }
 
 export default function (pi: ExtensionAPI) {
+	const hostedActions = process.env.EXHIBIT_HOSTED_ACTIONS === "1";
 	type Snapshot = { body: string | null; revision: string; missing?: boolean };
 	let sourceSnapshot: Snapshot | null = null;
 	let widgetSnapshot: Snapshot | null = null;
@@ -570,8 +579,9 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "get_state",
 		label: "Read artifact state",
-		description:
-			"Read every state key/value the artifact has stored (what its localStorage writes " +
+		description: hostedActions
+			? "Read saved data verbatim. Use list_actions before proposing a change and call_action for the approved operation."
+			: "Read every state key/value the artifact has stored (what its localStorage writes " +
 			"through to, per artifact_state — sessionStorage is frame-local and never appears " +
 			"here). Values are opaque strings; artifacts usually store JSON in them. Each key's " +
 			"value is shown verbatim, byte for byte — copy it back exactly via set_state except " +
@@ -590,75 +600,108 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
-		name: "set_state",
-		label: "Set state key",
-		description:
-			"Write one state key on an artifact, creating it if absent. This is the same write " +
-			"path the edit page's state inspector uses. Only the given key changes — every other " +
-			"key is left exactly as stored, since this call never touches them. If the value is " +
-			"JSON and you are only changing one field inside it, reproduce every other byte " +
-			"(key order, spacing, number formatting) exactly as read from get_state — do not " +
-			"reformat the whole document.",
-		parameters: Type.Object({
-			key: Type.String({ description: "State key to write" }),
-			value: Type.String({ description: "New value, verbatim (JSON-encode it yourself if it's structured data)" }),
-		}),
-		async execute(_id, params) {
-			const target = requireBoundArtifact();
-			await api("PUT", "/api/artifacts/" + encodeURIComponent(target) + "/state", {
-				key: params.key,
-				value: params.value,
-			});
-			return ok(`Set state key ${JSON.stringify(params.key)}.`, {
-				exhibit: "state_changed",
-				artifactId: target,
-				action: "set",
-				key: params.key,
-			});
-		},
-	});
-
-	pi.registerTool({
-		name: "delete_state",
-		label: "Delete artifact state",
-		description:
-			"Delete artifact state. Pass key to remove just that one key (idempotent — no error " +
-			"if it was already absent). Omit key to erase ALL state for the artifact — this is " +
-			"destructive and irreversible (no version history), so only do it when the user " +
-			"clearly asked to reset/clear everything, not when they asked to fix or remove one " +
-			"field.",
-		parameters: Type.Object({
-			key: Type.Optional(Type.String({ description: "State key to delete; omit to erase all state" })),
-		}),
-		async execute(_id, params) {
-			const target = requireBoundArtifact();
-			// Presence, not truthiness: "" is a legitimate Web Storage key, and
-			// a falsy test would route a request to delete it into erase-all.
-			if (params.key !== undefined) {
-				await api(
-					"DELETE",
-					// The key is a query value, never a path segment — as a
-					// segment, a key of ".." resolves away and hits the artifact
-					// delete route (av-hh1o).
-					"/api/artifacts/" + encodeURIComponent(target) +
-						"/state?key=" + encodeURIComponent(params.key),
-				);
-				return ok(`Deleted state key ${JSON.stringify(params.key)}.`, {
+	if (hostedActions) {
+		pi.registerTool({
+			name: "list_actions",
+			label: "List app actions",
+			description: "Read available operations, inputs, version, revision and a fresh operation_id before each change.",
+			parameters: Type.Object({}),
+			async execute(_id, _params, signal) {
+				const target = requireBoundArtifact();
+				const list = await api("GET", "/api/artifacts/" + encodeURIComponent(target) + "/actions", undefined, signal);
+				return ok(JSON.stringify(list), { exhibit: "actions_read", artifactId: target });
+			},
+		});
+		pi.registerTool({
+			name: "call_action",
+			label: "Run approved app action",
+			description: "Run a listed action. Wait for confirmation. After state_conflict, re-read and reconsider. Never automatically retry.",
+			parameters: Type.Object({
+				name: Type.String(),
+				arguments: Type.Object({}, { additionalProperties: true }),
+				version: Type.String(),
+				revision: Type.Integer({ minimum: 0 }),
+				operation_id: Type.String(),
+			}),
+			async execute(_id, { name, arguments: args, version, revision, operation_id }, signal) {
+				const target = requireBoundArtifact();
+				const result = await api("POST", "/api/artifacts/" + encodeURIComponent(target) + "/actions",
+					{ name, arguments: args, version, revision, operation_id }, signal);
+				if (result?.committed !== true) throw new Error("Save unconfirmed. Check saved data before retrying.");
+				return ok(JSON.stringify(result), { exhibit: "state_changed", artifactId: target, action: name });
+			},
+		});
+	} else {
+		pi.registerTool({
+			name: "set_state",
+			label: "Set state key",
+			description:
+				"Write one state key on an artifact, creating it if absent. This is the same write " +
+				"path the edit page's state inspector uses. Only the given key changes — every other " +
+				"key is left exactly as stored, since this call never touches them. If the value is " +
+				"JSON and you are only changing one field inside it, reproduce every other byte " +
+				"(key order, spacing, number formatting) exactly as read from get_state — do not " +
+				"reformat the whole document.",
+			parameters: Type.Object({
+				key: Type.String({ description: "State key to write" }),
+				value: Type.String({ description: "New value, verbatim (JSON-encode it yourself if it's structured data)" }),
+			}),
+			async execute(_id, params) {
+				const target = requireBoundArtifact();
+				await api("PUT", "/api/artifacts/" + encodeURIComponent(target) + "/state", {
+					key: params.key,
+					value: params.value,
+				});
+				return ok(`Set state key ${JSON.stringify(params.key)}.`, {
 					exhibit: "state_changed",
 					artifactId: target,
-					action: "deleted_key",
+					action: "set",
 					key: params.key,
 				});
-			}
-			await api("DELETE", "/api/artifacts/" + encodeURIComponent(target) + "/state");
-			return ok("Erased all state on this session's artifact.", {
-				exhibit: "state_changed",
-				artifactId: target,
-				action: "cleared_all",
-			});
-		},
-	});
+			},
+		});
+
+		pi.registerTool({
+			name: "delete_state",
+			label: "Delete artifact state",
+			description:
+				"Delete artifact state. Pass key to remove just that one key (idempotent — no error " +
+				"if it was already absent). Omit key to erase ALL state for the artifact — this is " +
+				"destructive and irreversible (no version history), so only do it when the user " +
+				"clearly asked to reset/clear everything, not when they asked to fix or remove one " +
+				"field.",
+			parameters: Type.Object({
+				key: Type.Optional(Type.String({ description: "State key to delete; omit to erase all state" })),
+			}),
+			async execute(_id, params) {
+				const target = requireBoundArtifact();
+				// Presence, not truthiness: "" is a legitimate Web Storage key, and
+				// a falsy test would route a request to delete it into erase-all.
+				if (params.key !== undefined) {
+					await api(
+						"DELETE",
+						// The key is a query value, never a path segment — as a
+						// segment, a key of ".." resolves away and hits the artifact
+						// delete route (av-hh1o).
+						"/api/artifacts/" + encodeURIComponent(target) +
+							"/state?key=" + encodeURIComponent(params.key),
+					);
+					return ok(`Deleted state key ${JSON.stringify(params.key)}.`, {
+						exhibit: "state_changed",
+						artifactId: target,
+						action: "deleted_key",
+						key: params.key,
+					});
+				}
+				await api("DELETE", "/api/artifacts/" + encodeURIComponent(target) + "/state");
+				return ok("Erased all state on this session's artifact.", {
+					exhibit: "state_changed",
+					artifactId: target,
+					action: "cleared_all",
+				});
+			},
+		});
+	}
 
 	/**
 	 * Persist a full widget document through the single write path. Shared

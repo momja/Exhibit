@@ -356,3 +356,12 @@ func TestWriteTimeZoneKeepsTheLastZone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, entries, 1, "no temporary file is left behind")
 }
+
+func TestHostedActionsPrompt(t *testing.T) {
+	sys := buildSystemPrompt("", nil, CreateOpts{ArtifactID: "a", HostedActions: true})
+	for _, want := range []string{"list_actions", "call_action", "state_conflict", "operation_id", "exhibit-handlers"} {
+		assert.Contains(t, sys, want)
+	}
+	assert.NotContains(t, sys, "set_state")
+	assert.NotContains(t, sys, "delete_state")
+}

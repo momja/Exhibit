@@ -172,10 +172,13 @@ func (t *tools) register(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{Name: "write_artifact", Title: "Write artifact",
 		Description: "Replace the artifact source wholesale with a complete HTML document " +
 			"(never a fragment or diff). Use only for a full rewrite; optionally retitle it."}, t.writeArtifact)
+	mcp.AddTool(s, &mcp.Tool{Name: "list_actions", Title: "List app actions",
+		Description: "Discover named operations, inputs, availability and current version, revision and operation_id for one change.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, t.listActions)
+	mcp.AddTool(s, &mcp.Tool{Name: "call_action", Title: "Run approved app action",
+		Description: "Run one owner-approved action and wait for commit or refusal. After a state_conflict, read current data and reconsider. Never automatically retry."}, t.callAction)
 	mcp.AddTool(s, &mcp.Tool{Name: "get_state", Title: "Read artifact state",
-		Description: "Read every key/value the artifact has stored (what its localStorage writes through to), " +
-			"verbatim. Saved data is read-only here: it is what the person entered into their tool, and an " +
-			"agent never writes or erases it. Use it to understand the data the source must keep working with.",
+		Description: "Read saved values verbatim. Direct writes are forbidden. Use list_actions to check for approved operations.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, t.getState)
 	mcp.AddTool(s, &mcp.Tool{Name: "get_widget", Title: "Read widget",
 		Description: "Read the artifact's gallery widget source, or learn that it has none yet.",

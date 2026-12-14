@@ -30,7 +30,11 @@ func TestPerArtifactToolsRejectInvalidIDsBeforeOtherWork(t *testing.T) {
 		for name, call := range map[string]func() (*mcp.CallToolResult, any, error){
 			"get_artifact": func() (*mcp.CallToolResult, any, error) { return tools.getArtifact(ctx, nil, artifactInput{id}) },
 			"get_widget":   func() (*mcp.CallToolResult, any, error) { return tools.getWidget(ctx, nil, artifactInput{id}) },
-			"get_state":    func() (*mcp.CallToolResult, any, error) { return tools.getState(ctx, nil, artifactInput{id}) },
+			"list_actions": func() (*mcp.CallToolResult, any, error) { return tools.listActions(ctx, nil, artifactInput{id}) },
+			"call_action": func() (*mcp.CallToolResult, any, error) {
+				return tools.callAction(ctx, nil, actionInput{artifactInput: artifactInput{id}})
+			},
+			"get_state": func() (*mcp.CallToolResult, any, error) { return tools.getState(ctx, nil, artifactInput{id}) },
 			"write_artifact": func() (*mcp.CallToolResult, any, error) {
 				return tools.writeArtifact(ctx, nil, writeArtifactInput{artifactInput: artifactInput{id}})
 			},
