@@ -39,10 +39,15 @@
   {{end}}
 {{end}}
 
+{{define "connectionOwner"}}
+  {{if and .Artifact (not .IsOwner)}}<p class="connect-owner">{{if .OwnerName}}Shared by {{.OwnerName}}{{else}}Shared with you{{end}}</p>{{end}}
+{{end}}
+
 {{define "connectionDirectory"}}
   <div class="lede">
     <h2 class="font-headline">Connections</h2>
     {{if .Artifact}}
+      {{template "connectionOwner" .}}
       <p>Choose which apps <strong>{{.Artifact.Title}}</strong> can use.{{if and .IsOwner .AgentEnabled}} Then tell the agent what to do with them.{{end}}</p>
     {{else if or .Connections .AvailableApps}}
       <p>{{if .AgentEnabled}}Connect an app, link it to an artifact, then tell the agent what to build.{{else}}Connect an app and choose which artifacts can use it.{{end}}</p>
@@ -164,6 +169,7 @@
         {{if ne $c.App.Name $c.Name}}<p>{{$c.App.Name}}</p>{{end}}
       </div>
     {{end}}
+    {{template "connectionOwner" .}}
     {{if $c.Conflict}}
       <p>This artifact already uses <strong>{{$c.Conflict}}</strong> for the same service. Unlink that account first if you want to switch.</p>
       <a class="btn btn-sec" href="{{.BaseURL}}">Review linked accounts</a>
@@ -229,6 +235,7 @@
       <h2 class="font-headline">Connect {{.Setup.Name}}</h2>
       <p>Sign in to {{.Setup.Name}} and review the permissions. {{if .Artifact}}Then choose whether to link this account to <strong>{{.Artifact.Title}}</strong>.{{else}}You’ll choose which artifacts can use it next.{{end}}</p>
     </div>
+    {{template "connectionOwner" .}}
     {{template "connectionDelivery" .Setup}}
     <form method="post" class="connect-form" data-connections-target="createForm" data-action="submit->connections#create">
       <input type="hidden" name="recipe" value="{{.Setup.ID}}">

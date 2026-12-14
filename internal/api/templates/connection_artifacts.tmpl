@@ -26,7 +26,9 @@
     </a>
   </li>
 {{else}}
-  <li><p>{{if .Offset}}No more artifacts.{{else if .Query}}No matches. Try a different search.{{else}}No artifacts yet. Create one or ask someone to share one with you.{{end}}</p></li>
+  <li><p>{{if .Offset}}No more artifacts.{{else if .Query}}No matches. Try a different search.{{else}}No artifacts yet. Create one or ask someone to share one with you.{{end}}</p>
+    {{if and (not .Offset) (not .Query)}}<a href="/new">Create an artifact <i class="ph ph-arrow-right" aria-hidden="true"></i></a>{{end}}
+  </li>
 {{end}}
 {{if .NextURL}}
   <li><button id="connection-page-{{.NextOffset}}" type="button" hx-get="{{.NextURL}}" hx-target="closest li" hx-swap="outerHTML"

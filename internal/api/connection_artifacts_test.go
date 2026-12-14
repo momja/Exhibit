@@ -44,6 +44,9 @@ func TestConnectionArtifactsViewerScope(t *testing.T) {
 	ctx := t.Context()
 	review := in.get(t, "/connections?artifact="+in.granted+"&connection="+account.ID, in.cookieTwo)
 	require.Equal(t, http.StatusOK, review.Code)
+	require.Contains(t, review.Body.String(), "Shared by one@example.test")
+	require.NotContains(t, review.Body.String(), "approve_origins")
+	require.NotContains(t, review.Body.String(), "modify=1")
 	grants, err := in.ro.cfg.Connections.Grants(ctx, in.ownerTwo, in.granted)
 	require.NoError(t, err)
 	require.Empty(t, grants)
@@ -94,6 +97,7 @@ func TestConnectionArtifactsEmptyAndDisabled(t *testing.T) {
 	w := doJSON(t, ro, http.MethodGet, path, nil)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Contains(t, w.Body.String(), "No artifacts yet")
+	require.Contains(t, w.Body.String(), `href="/new"`)
 	ro.cfg.Relay.Enabled = false
 	require.Equal(t, http.StatusNotFound, doJSON(t, ro, http.MethodGet, path, nil).Code)
 }

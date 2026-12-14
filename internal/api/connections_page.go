@@ -58,6 +58,7 @@ type connectionPageView struct {
 	Enabled          bool
 	Artifact         *store.Artifact
 	IsOwner          bool
+	OwnerName        string
 	Connections      []connectionCard
 	Providers        []connectors.Provider
 	VendorProviders  []connectors.VendorProviderInfo
@@ -67,7 +68,6 @@ type connectionPageView struct {
 	Activity         []store.RelayActivity
 	Schedules        []store.RelaySchedule
 	SchedulesEnabled bool
-	Allowance        Allowance
 	Requests         []connectionRequestView
 	Warnings         []scanner.Warning
 	Preview          *connectionCard
@@ -107,10 +107,6 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	}
 	viewer := ownerIDFromCtx(r.Context())
 	var err error
-	v.Allowance, err = ro.resolveAllowance(r.Context(), viewer)
-	if err != nil {
-		return v, err
-	}
 	if v.Advanced && ro.adminRequest(r) {
 		v.Operator = true
 		if s, ok := ro.cfg.Store.(vendorUsageStore); ok {
@@ -152,6 +148,15 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		}
 		v.Header.Back = &appHeaderBack{URL: "/artifacts/" + v.Artifact.ID, Label: "Return to artifact", CollapseLabel: true}
 		v.IsOwner = v.Artifact.OwnerID == viewer
+		if !v.IsOwner {
+			owner, err := ro.cfg.Store.GetUser(r.Context(), v.Artifact.OwnerID)
+			if err != nil {
+				return v, err
+			}
+			if owner != nil {
+				v.OwnerName, _ = owner.DisplayName()
+			}
+		}
 		v.CanClearData = v.IsOwner || v.Artifact.ShareStateMode != store.ShareStateShared
 		// Optional saved-data cleanup remains available with the engines off.
 		if !v.Enabled {
