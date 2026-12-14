@@ -140,3 +140,33 @@ func TestHostedActionRechecksDisabledOwner(t *testing.T) {
 		require.Equal(t, before, after, "no data, revision or receipt changed")
 	}
 }
+
+func TestHostedActionRechecksSuspendedViewer(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	seedOwnerAccounts(t, s)
+	putVersioned(t, s, "a")
+	_, err := s.CreateGrant(ctx, 1, "a", 2)
+	require.NoError(t, err)
+	target := ActionTarget{ArtifactID: "a", Viewer: 2, Version: 1, SourceRevision: ContentRevision("a-body-1"), Key: "items"}
+	require.NoError(t, s.SetActionPolicy(ctx, 1, "a", target.SourceRevision, ActionPolicy{SourceRevision: target.SourceRevision}))
+	for _, mode := range []string{ShareStateOwn, ShareStateShared} {
+		require.NoError(t, s.UpdateArtifact(ctx, 1, "a", map[string]any{"share_state_mode": mode}))
+		target.FramePrincipal = 2
+		if mode == ShareStateShared {
+			target.FramePrincipal = 1
+		}
+		before, err := s.ReadAction(ctx, target, "op")
+		require.NoError(t, err)
+		// Disabling a recipient leaves the grant and the owner's account intact.
+		require.NoError(t, s.SetUserDisabled(ctx, 2, true))
+		_, err = s.CommitAction(ctx, target, ActionCommit{Version: before.Version, Revision: before.Revision, OperationID: "op", Fingerprint: "f", RecordID: "one", Value: "from suspended recipient"})
+		require.ErrorIs(t, err, ErrNotFound)
+		_, err = s.ReadAction(ctx, target, "")
+		require.ErrorIs(t, err, ErrNotFound)
+		require.NoError(t, s.SetUserDisabled(ctx, 2, false))
+		after, err := s.ReadAction(ctx, target, "op")
+		require.NoError(t, err)
+		require.Equal(t, before, after, "no state, head or receipt changed")
+	}
+}

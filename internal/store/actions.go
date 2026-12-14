@@ -156,15 +156,24 @@ func actionSnapshot(ctx context.Context, tx *sql.Tx, t ActionTarget, operationID
 	var a Artifact
 	var blob string
 	var version int
-	var eligible bool
-	err := tx.QueryRowContext(ctx, `SELECT owner_id,share_state_mode,source_blob_id,`+agentOwnerEligible+`,
+	// Suspension removes sessions but retains share grants. Check the
+	// acting viewer even when a shared app writes to the owner's rows.
+	var disabled bool
+	err := tx.QueryRowContext(ctx, `SELECT owner_id,share_state_mode,source_blob_id,
+ EXISTS (SELECT 1 FROM users WHERE id=? AND disabled_at IS NOT NULL),
  (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id=artifacts.id)
- FROM artifacts WHERE id=? AND `+readableByViewer, t.ArtifactID, t.Viewer, t.Viewer).Scan(&a.OwnerID, &a.ShareStateMode, &blob, &eligible, &version)
+ FROM artifacts WHERE id=? AND `+readableByViewer, t.Viewer, t.ArtifactID, t.Viewer, t.Viewer).Scan(&a.OwnerID, &a.ShareStateMode, &blob, &disabled, &version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, 0, ErrNotFound
 	}
 	if err != nil {
 		return state, 0, err
+	}
+	if disabled {
+		if t.Modify || t.GrantID != "" {
+			return state, 0, ErrActionApproval
+		}
+		return state, 0, ErrNotFound
 	}
 	principal := a.StatePrincipal(t.Viewer)
 	if version != t.Version || ContentRevision(blob) != t.SourceRevision ||
@@ -181,7 +190,7 @@ func actionSnapshot(ctx context.Context, tx *sql.Tx, t ActionTarget, operationID
 	if (t.Modify || t.GrantID != "") && int64(t.Viewer) != a.OwnerID {
 		return state, 0, ErrNotFound
 	}
-	if t.Modify && (!p.Modify || !eligible) {
+	if t.Modify && !p.Modify {
 		return state, 0, ErrActionApproval
 	}
 	if t.GrantID != "" {

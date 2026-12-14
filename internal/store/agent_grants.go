@@ -127,8 +127,7 @@ func (s *SQLiteStore) DeleteAgentGrant(ctx context.Context, ownerID int64, grant
 	return nil
 }
 
-// Both agent_grants and artifacts have an owner_id. Instances without
-// accounts have no corresponding users row and remain eligible.
+// Instances without accounts have no corresponding users row and remain eligible.
 const agentOwnerEligible = `NOT EXISTS (SELECT 1 FROM users u WHERE u.id = owner_id AND u.disabled_at IS NOT NULL)`
 
 // ResolveAgentGrant returns the grant whose token digests to tokenHash, or
