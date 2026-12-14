@@ -32,8 +32,12 @@ type connectionSetupOption struct {
 }
 type connectionRequestView struct {
 	store.ArtifactConnectionRequest
-	Action string
-	URL    string
+	ServiceName string
+	Accounts    []connectionReview
+	Unavailable bool
+	Linked      bool
+	Action      string
+	URL         string
 }
 type connectionPageView struct {
 	Header           appHeaderView
@@ -284,40 +288,59 @@ func (v *connectionPageView) prepareDirectory(q url.Values) {
 func (v connectionPageView) AppCount() int { return len(v.Connections) + len(v.AvailableApps) }
 
 func (v connectionPageView) requestView(request store.ArtifactConnectionRequest) connectionRequestView {
-	result := connectionRequestView{ArtifactConnectionRequest: request, Action: "Review connection options", URL: v.BaseURL + "#connection-setup"}
-	for _, c := range v.Connections {
-		if c.Provider == request.Provider || (request.Provider == "vendor" && c.Kind == "vendor") {
-			if c.Status == "active" {
-				result.Action = "Allow this artifact"
-				result.URL = v.BaseURL + "&connection=" + url.QueryEscape(c.ID) + "#connection-access"
-			} else {
-				result.Action = "Reconnect account"
-				base := v.BaseURL
-				if c.Kind == "native" {
-					base = v.AdvancedURL
-				}
-				result.URL = base + "&reconnect=" + url.QueryEscape(c.ID) + "#connection-setup"
-			}
-			return result
+	provider := connectionRequestProviders(v.Providers, v.VendorProviders).find(request.Provider)
+	result := connectionRequestView{
+		ArtifactConnectionRequest: request, ServiceName: provider.Name, Unavailable: !provider.Enabled,
+		Action: "Review connections", URL: v.BaseURL,
+	}
+	if result.Unavailable {
+		return result
+	}
+	if hasActiveConnection(v.Grants, request.Provider) {
+		result.Linked, result.Action, result.URL = true, "Review access", v.BaseURL+"#connection-access"
+		return result
+	}
+
+	// A broken link still reserves its destination. Repair that account instead
+	// of suggesting a different one that would conflict with the existing grant.
+	for _, grant := range v.Grants {
+		if grant.Connection.Provider == request.Provider {
+			result.Accounts = append(result.Accounts, v.reviewAccount(grant.Connection))
 		}
 	}
-	for _, p := range v.Providers {
-		if p.ID == request.Provider && p.Enabled {
-			result.Action = "Connect account"
-			base := v.BaseURL
-			if p.Kind == "native" {
-				base = v.AdvancedURL
-				result.Action = "Set up custom connection"
+	if len(result.Accounts) == 0 {
+		for _, c := range v.Connections {
+			if c.Provider == request.Provider {
+				result.Accounts = append(result.Accounts, v.reviewAccount(c.Connection))
 			}
-			result.URL = base + "&provider=" + url.QueryEscape(p.ID) + "#connection-setup"
-			return result
 		}
 	}
-	for _, p := range v.VendorProviders {
-		if p.ID == request.Provider {
-			result.Action = "Connect " + p.Name
-			result.URL = v.BaseURL + "&provider=" + url.QueryEscape("vendor:"+p.ID) + "#connection-setup"
-			return result
+	switch len(result.Accounts) {
+	case 0:
+		result.URL, result.Action = provider.setupURL(request.ArtifactID), "Connect account"
+		switch provider.kind {
+		case "native":
+			result.Action = "Set up custom connection"
+		case "vendor":
+			result.Action = "Connect " + provider.Name
+		}
+	case 1:
+		result.URL, result.Action = result.Accounts[0].URL, "Review access"
+		if result.Accounts[0].Reconnect {
+			result.Action = "Reconnect account"
+		}
+	default:
+		result.Action, result.URL = "Choose an account", v.BaseURL+"#connection-access"
+		// Saved names need not be unique. Distinguish repeated names in both
+		// visible text and accessible link labels without exposing account IDs.
+		counts := make(map[string]int)
+		for _, account := range result.Accounts {
+			counts[account.Name]++
+		}
+		for i, account := range result.Accounts {
+			if counts[account.Name] > 1 {
+				result.Accounts[i].Name = fmt.Sprintf("%s (%d)", account.Name, i+1)
+			}
 		}
 	}
 	return result

@@ -313,11 +313,12 @@ function browserTimeZone() {
 }
 
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
-  onRestoreDraft, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange }) {
+  onRestoreDraft, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onConnectionReady }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
   const artifact = String(artifactId || '');
   const transcript = createTranscript({ messages: find('messages') });
   const ui = {
+    connections: find('agent-connection-requests'),
     reply: find('modify-reply'),
     stop: find('modify-stop'),
     workspace: find('modify-workspace'),
@@ -1155,7 +1156,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         if (admitted?.echoMatched && (!ev.artifactId || ev.artifactId === artifact)) admitted.stateChanged = true;
         break;
       case 'exhibit_connection_requested':
-        if (ev.artifactId === artifact) notifyPage('exhibit:connection-requested');
+        if (ev.artifactId === artifact) {
+          if (!historical) revealRequest = ev.requestId;
+          notifyPage('exhibit:connection-requested');
+        }
         break;
       case 'exhibit_spend_cap':
       case 'extension_error':
@@ -1611,6 +1615,41 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     listeners.push(() => target.removeEventListener(type, handler));
   }
 
+  // Keep the listener on the stable slot. Only a new agent suggestion should
+  // scroll into view, never each refresh of the surrounding conversation.
+  let revealRequest = null;
+  function revealConnection() {
+    if (!revealRequest) return;
+    const row = Array.from(ui.connections.querySelectorAll('[data-connection-request]'))
+      .find(item => item.dataset.connectionRequest === revealRequest);
+    revealRequest = null;
+    if (!row) return;
+    onConnectionReady?.();
+    row.scrollIntoView({ block: 'nearest' });
+  }
+
+  async function dismissConnection(event) {
+    const button = event.target.closest('[data-dismiss-connection]');
+    if (!button || button.disabled) return;
+    const row = button.closest('[data-connection-request]');
+    const id = row.dataset.connectionRequest;
+    const feedback = row.querySelector('[role="alert"]');
+    feedback.textContent = '';
+    button.disabled = true;
+    try {
+      const response = await apiFetch('/api/artifacts/' + encodeURIComponent(artifact) +
+        '/connection-requests/' + encodeURIComponent(id), { method: 'DELETE' });
+      if (!response.ok) throw new Error();
+      if (disposed || leaving) return;
+      if (button.isConnected && document.activeElement === document.body) ui.reply?.querySelector('textarea')?.focus();
+      notifyPage('exhibit:connections-changed');
+    } catch {
+      if (disposed || leaving || !button.isConnected) return;
+      button.disabled = false;
+      feedback.textContent = 'Couldn’t dismiss this suggestion. Try again.';
+    }
+  }
+
   function wireReply() {
     const form = ui.reply;
     const input = form?.querySelector?.('textarea');
@@ -1693,7 +1732,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function onPageShow(event) {
     leaving = false;
     suspended = false;
-    if (!event?.persisted || !sessionId) return;
+    if (!event?.persisted) return;
+    notifyPage('exhibit:connections-changed');
+    if (!sessionId) return;
     retryMs = EVENTS_RETRY_MS;
     reconnectEvents({ quiet: true });
   }
@@ -1711,6 +1752,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     reportObservationEnded(ended, true);
   }
 
+  listen(ui.connections, 'click', dismissConnection);
+  listen(ui.connections, 'htmx:after:swap', revealConnection);
   listen(ui.stop, 'click', event => { event.preventDefault?.(); return stop(); });
   listen(ui.savedConversation, 'click', onViewSavedConversation);
   listen(document, 'exhibit:interaction-resolved', onQuestionResolved);

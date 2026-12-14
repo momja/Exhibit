@@ -1001,7 +1001,16 @@ test('an observed save refreshes the notices at once and the frame at the settle
 
   h.emit({ type: 'agent_start' });
   h.emit({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated' });
-  h.emit({ type: 'exhibit_connection_requested', artifactId: 'art-1', provider: 'basic' });
+  h.emit({ type: 'exhibit_connection_requested', artifactId: 'other', requestId: 'foreign' });
+  h.emit({ type: 'exhibit_connection_requested', artifactId: 'art-1', provider: 'basic', requestId: 'mine' });
+  const slot = h.page.byId('agent-connection-requests');
+  const revealed = [];
+  slot.querySelectorAll = () => ['foreign', 'mine'].map(id => ({
+    dataset: { connectionRequest: id }, scrollIntoView: () => revealed.push(id)
+  }));
+  await slot.dispatchEvent({ type: 'htmx:after:swap' });
+  await slot.dispatchEvent({ type: 'htmx:after:swap' });
+  assert.deepEqual(revealed, ['mine'], 'only the newly requested suggestion is brought into view');
 
   // Spread, because these objects were built in the page's realm.
   assert.deepEqual(saved.map(detail => ({ ...detail })), [{ artifactId: 'art-1' }],

@@ -213,20 +213,32 @@ describe("network warnings and native connection tools", () => {
 				calls.push({ url, opts });
 				assert.equal(url, "http://exhibit.test/api/artifacts/artifact-1/agent-connections");
 				const data = opts.method === "GET" ? {
-					connections: [{ name: "Private API", provider: "basic", origins: ["https://api.example"], endpoint: "/", status: "active", encrypted_secret: "NEVER-SHOW", secret: "NEVER-SHOW" }],
-					providers: [{ id: "basic", name: "HTTP Basic", enabled: true, secret: "NEVER-SHOW" }],
-					pending_requests: [{ secret: "NEVER-SHOW" }],
+					connections: [{ name: "Private API", provider: "basic", origins: ["https://api.example"], endpoint: "/", status: "active", linked: true, id: "NEVER-SHOW", encrypted_secret: "NEVER-SHOW", secret: "NEVER-SHOW" },
+						{ name: "Work", provider: "calendar", status: "needs_reconnect", linked: false }],
+					providers: [{ id: "basic", name: "HTTP Basic", enabled: true, secret: "NEVER-SHOW" },
+						{ id: "calendar", name: "Calendar", enabled: true, origins: ["https://calendar.example"], auth_config_id: "NEVER-SHOW" }],
+					pending_requests: [{ provider: "calendar", id: "NEVER-SHOW", reason: "NEVER-SHOW" }],
 				} : { request: { id: "request-1" }, manage_url: "/connections?artifact=artifact-1", secret: "NEVER-SHOW" };
 				return { ok: true, text: async () => JSON.stringify(data) };
 			}, async () => {
 				const listed = await pi.tools.get("list_connections").execute("list", {});
 				assert.match(listed.content[0].text, /HTTP Basic/);
 				assert.match(listed.content[0].text, /https:\/\/api\.example/);
+				assert.match(listed.content[0].text, /"linked":true/);
+				assert.match(listed.content[0].text, /"status":"needs_reconnect","linked":false/);
+				assert.match(listed.content[0].text, /https:\/\/calendar\.example/);
+				assert.match(listed.content[0].text, /"pending":\["calendar"\]/);
 				assert.ok(!JSON.stringify(listed).includes("NEVER-SHOW"));
 				const requested = await pi.tools.get("request_connection").execute("request", { provider: "basic", reason: "Read account balances" });
 				assert.match(requested.content[0].text, /grants no access/);
 				assert.equal(requested.details.requestId, "request-1");
 				assert.ok(!JSON.stringify(requested).includes("NEVER-SHOW"));
+			});
+			await withFetch(async () => ({ ok: true, text: async () => JSON.stringify({ status: "already_linked", secret: "NEVER-SHOW" }) }), async () => {
+				const linked = await pi.tools.get("request_connection").execute("request", { provider: "basic", reason: "Show balances" });
+				assert.match(linked.content[0].text, /already linked/);
+				assert.notEqual(linked.details.exhibit, "connection_requested");
+				assert.ok(!JSON.stringify(linked).includes("NEVER-SHOW"));
 			});
 			assert.equal(calls.length, 2);
 			assert.deepEqual(JSON.parse(calls[1].opts.body), { provider: "basic", reason: "Read account balances" });

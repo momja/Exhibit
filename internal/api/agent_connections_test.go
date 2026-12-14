@@ -73,8 +73,163 @@ func TestAgentConnectionRequestsRequireAnEnabledProviderAndRelay(t *testing.T) {
 		{"provider": "attacker-recipe", "reason": "Not shipped policy"},
 		{"provider": "github", "reason": "Disabled phase"},
 		{"provider": "basic", "reason": ""},
+		{"provider": "vendor", "reason": "Use a generic service"},
+		{"provider": "basic", "reason": "Choose this account", "connection_id": "private-account"},
+		{"provider": "basic", "reason": "Supply a password", "secret": "never-echo-this"},
 	} {
 		w = doJSON(t, ro, http.MethodPost, path, body)
 		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.NotContains(t, w.Body.String(), "never-echo-this")
 	}
+}
+
+func enableCalendarConnections(ro *Router) {
+	ro.cfg.Relay.Enabled = true
+	ro.cfg.Connections = connectors.New(connectors.Config{
+		Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets, VendorEnabled: true,
+		Vendor: connectors.VendorConfig{SecretKey: "private-operator-key", Providers: map[string]connectors.VendorProvider{
+			"team-calendar": {Name: "Google Calendar", Origins: []string{"https://calendar.example.test"}},
+		}},
+	})
+}
+
+func saveCalendarAccount(t *testing.T, ro *Router, id, name string) *store.ConnectionRecord {
+	t.Helper()
+	secret, err := ro.cfg.Secrets.Encrypt(`{"vendor_connection_id":"private-ref-` + id + `"}`)
+	require.NoError(t, err)
+	record := &store.ConnectionRecord{
+		ID: id, OwnerID: 1, Name: name, Provider: "team-calendar", Kind: "vendor", Engine: "nango", ExternalRef: "private-ref-" + id,
+		RecipeJSON:      `{"origins":["https://calendar.example.test"],"vendor_provider":"team-calendar","vendor_spec":{"engine":"nango","origins":["https://calendar.example.test"]}}`,
+		EncryptedSecret: secret,
+	}
+	require.NoError(t, ro.cfg.Store.(*store.SQLiteStore).CreateConnection(context.Background(), record, -1))
+	return record
+}
+
+func TestAgentConnectionSuggestionLifecycle(t *testing.T) {
+	ctx := context.Background()
+	ro, registry := newScopedTestRouter(t)
+	enableCalendarConnections(ro)
+	s := ro.cfg.Store.(*store.SQLiteStore)
+	id := createOwnArtifact(t, ro)
+	other := createOwnArtifact(t, ro)
+	grant, err := registry.Issue(1, id, "")
+	require.NoError(t, err)
+	path := "/api/artifacts/" + id + "/agent-connections"
+	suggest := func(status int) string {
+		t.Helper()
+		w := doWithToken(t, ro, http.MethodPost, path, grant.Token(), map[string]string{"provider": "team-calendar", "reason": "Show my meetings."})
+		require.Equal(t, status, w.Code, w.Body.String())
+		return w.Body.String()
+	}
+	list := func() map[string]agentConnectionMetadata {
+		t.Helper()
+		w := doWithToken(t, ro, http.MethodGet, path, grant.Token(), nil)
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), `"name":"Google Calendar","enabled":true,"origins":["https://calendar.example.test"]`)
+		for _, private := range []string{"private-operator-key", "private-ref", "account-work", "account-home", "vendor_spec", "encrypted_secret"} {
+			assert.NotContains(t, w.Body.String(), private)
+		}
+		var got struct{ Connections []agentConnectionMetadata }
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+		byName := map[string]agentConnectionMetadata{}
+		for _, c := range got.Connections {
+			byName[c.Name] = c
+		}
+		return byName
+	}
+	notice := func() string {
+		t.Helper()
+		w := doJSON(t, ro, http.MethodGet, "/partials/agent-connection-requests?artifact="+id, nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.NotContains(t, w.Body.String(), "private-ref")
+		return w.Body.String()
+	}
+
+	require.Empty(t, list())
+	first := suggest(http.StatusAccepted)
+	assert.JSONEq(t, first, suggest(http.StatusAccepted))
+	assert.Contains(t, notice(), "provider=vendor%3Ateam-calendar#connection-setup")
+	work := saveCalendarAccount(t, ro, "account-work", "Work")
+	home := saveCalendarAccount(t, ro, "account-home", "Home")
+	_, err = ro.cfg.Connections.Grant(ctx, 1, other, connectors.GrantRequest{ConnectionID: work.ID})
+	require.NoError(t, err)
+	accounts := list()
+	require.Len(t, accounts, 2)
+	assert.False(t, accounts["Work"].Linked)
+	assert.False(t, accounts["Home"].Linked)
+	html := notice()
+	for _, c := range []*store.ConnectionRecord{work, home} {
+		assert.Contains(t, html, "connection="+c.ID+"#connection-access")
+		assert.Contains(t, html, `aria-label="Review `+c.Name+`"`)
+	}
+	assert.NotContains(t, html, "provider=vendor")
+	grants, err := s.ListConnectionGrants(ctx, 1, id)
+	require.NoError(t, err)
+	require.Empty(t, grants)
+	relay, err := s.GetRelayGrant(ctx, 1, id)
+	require.NoError(t, err)
+	assert.False(t, relay.Allowed)
+	origins, err := s.ListOriginDecisions(ctx, 1, id)
+	require.NoError(t, err)
+	assert.Empty(t, origins)
+	_, err = ro.cfg.Connections.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: work.ID})
+	require.NoError(t, err)
+	accounts = list()
+	assert.True(t, accounts["Work"].Linked)
+	assert.False(t, accounts["Home"].Linked)
+	assert.JSONEq(t, `{"status":"already_linked"}`, suggest(http.StatusOK))
+	assert.Empty(t, notice())
+	pending, err := s.ListArtifactConnectionRequests(ctx, 1, id)
+	require.NoError(t, err)
+	assert.Empty(t, pending)
+
+	require.NoError(t, s.MarkVendorConnectionReconnect(ctx, 1, work.ID))
+	accounts = list()
+	assert.True(t, accounts["Work"].Linked)
+	assert.Equal(t, "needs_reconnect", accounts["Work"].Status)
+	suggest(http.StatusAccepted)
+	html = notice()
+	assert.Contains(t, html, "Reconnect Google Calendar?")
+	assert.Contains(t, html, "reconnect="+work.ID+"#connection-setup")
+	assert.NotContains(t, html, home.ID)
+	require.NoError(t, s.RepairConnection(ctx, work, work.EncryptedSecret, work.ExternalRef))
+	assert.Empty(t, notice(), "repair restored the existing grant")
+	require.NoError(t, ro.cfg.Connections.Ungrant(ctx, 1, id, work.ID))
+	assert.False(t, list()["Work"].Linked)
+	suggest(http.StatusAccepted)
+	assert.Contains(t, notice(), "connection="+work.ID+"#connection-access")
+	require.NoError(t, s.DeleteConnection(ctx, 1, work.ID))
+	assert.NotContains(t, list(), "Work")
+	assert.NotContains(t, notice(), work.ID)
+	require.NoError(t, s.DeleteConnection(ctx, 1, home.ID))
+	assert.Contains(t, notice(), "provider=vendor%3Ateam-calendar#connection-setup")
+
+	ro.cfg.Connections = connectors.New(connectors.Config{Store: s, Box: ro.cfg.Secrets})
+	suggest(http.StatusBadRequest)
+	html = notice()
+	assert.Contains(t, html, "unavailable")
+	assert.Contains(t, html, "Dismiss")
+	assert.NotContains(t, html, "href=")
+	assert.NotContains(t, html, "team-calendar")
+}
+
+func TestAgentConnectionSuggestionEscapesNamesAndSeparatesAccounts(t *testing.T) {
+	page := connectionPageView{
+		BaseURL:         "/connections?artifact=mine",
+		VendorProviders: []connectors.VendorProviderInfo{{ID: "notes", Name: `Notes <img src=x>`}},
+	}
+	for _, id := range []string{"first", "second"} {
+		page.Connections = append(page.Connections, connectionCard{Connection: connectors.Connection{
+			ID: id, Name: "Personal", Provider: "notes", Status: "active",
+		}})
+	}
+	suggestion := page.requestView(store.ArtifactConnectionRequest{Provider: "notes", ArtifactID: "mine", Reason: "Show my notes."})
+	assert.Equal(t, "/connections?artifact=mine#connection-access", suggestion.URL)
+	html, err := renderPage("agentConnectionRequests", []connectionRequestView{suggestion})
+	require.NoError(t, err)
+	assert.Contains(t, html, "Notes &lt;img")
+	assert.NotContains(t, html, "<img")
+	assert.Contains(t, html, "Review Personal (1)")
+	assert.Contains(t, html, "Review Personal (2)")
 }

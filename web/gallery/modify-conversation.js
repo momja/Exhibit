@@ -27,6 +27,8 @@ const SHELL_TEMPLATE_IDS = {
 // or artifact text into the transcript.
 const TOOL_LABELS = {
   codemode: 'Computing',
+  list_connections: 'Checking connections',
+  request_connection: 'Suggesting a connection',
   get_selection: 'Reading selection',
   get_current_time: 'Checking the time',
   get_artifact: 'Reading artifact source',

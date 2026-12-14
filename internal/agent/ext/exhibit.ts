@@ -265,7 +265,7 @@ export default function (pi: ExtensionAPI) {
 		pi.registerTool({
 			name: "list_connections",
 			label: "List connections",
-			description: "List safe connection names, providers and API origins available to this session's artifact, plus providers the person may connect. Never returns credentials. A listed connection still needs the person's artifact grant before use.",
+			description: "Check this saved artifact before suggesting a connection and again after setup. Lists enabled and disabled providers, pending provider IDs and saved accounts with safe origins and endpoints. Only linked=true with status=active means an active link to this artifact. Never returns credentials.",
 			parameters: Type.Object({}),
 			async execute() {
 				const target = requireBoundArtifact();
@@ -274,29 +274,37 @@ export default function (pi: ExtensionAPI) {
 				// accidentally turn this tool into a credential-reading path.
 				const connections = (response.connections || []).map((connection: any) => ({
 					name: oneLine(connection.name), provider: connection.provider,
-					origins: connection.origins || [], status: connection.status,
+					origins: connection.origins || [], status: connection.status, linked: connection.linked === true,
 					...(typeof connection.endpoint === "string" ? { endpoint: connection.endpoint } : {}),
 				}));
 				const providers = (response.providers || []).map((provider: any) => ({
 					id: provider.id, name: oneLine(provider.name), enabled: provider.enabled === true,
+					...(Array.isArray(provider.origins) ? { origins: provider.origins } : {}),
 				}));
-				return ok(labeled("connection metadata for this session's artifact:", JSON.stringify({ connections, providers })), { exhibit: "connections_listed", artifactId: target });
+				const pending = (response.pending_requests || []).map((request: any) => request.provider)
+					.filter((provider: unknown) => typeof provider === "string");
+				return ok(labeled("connection metadata for this session's artifact:", JSON.stringify({ connections, providers, pending })), { exhibit: "connections_listed", artifactId: target });
 			},
 		});
 		pi.registerTool({
 			name: "request_connection",
 			label: "Request connection",
-			description: "Ask the person to configure a provider in Exhibit's own connection interface. Pass a provider id from list_connections and a short reason describing what the artifact needs. Never include a key, password, setup token or access URL. This queues a UI request and grants no access; agents cannot write recipes or connection grants.",
+			description: "Suggest linking, connecting or repairing an account in Modify. First call list_connections. Use only an enabled provider missing an active link, once, unless already pending. The person chooses the account and reviews access. This grants no access. Never include a key, password, setup token or access URL.",
 			parameters: Type.Object({
 				provider: Type.String({ description: "Provider id from list_connections" }),
-				reason: Type.String({ description: "Brief explanation of why this artifact needs the connection; no credentials" }),
+				reason: Type.String({ minLength: 1, maxLength: 1000, description: "One short sentence for the person about the feature and data needed, e.g. Show your upcoming meetings on the dashboard. No credentials, links or setup instructions." }),
 			}),
 			async execute(_id, params) {
 				const target = requireBoundArtifact();
 				const response = await api("POST", "/api/artifacts/" + encodeURIComponent(target) + "/agent-connections", { provider: params.provider, reason: params.reason });
-				return ok("Connection requested in Exhibit. The person must configure and attach it in the connection interface; this request grants no access. Keep a clear disconnected state until setup is complete.", {
+				if (response.status === "already_linked") {
+					return ok("An active account is already linked for this provider. No suggestion was created. Check list_connections for its origins and use the viewer’s runtime connection list.", {
+						exhibit: "connection_already_linked", artifactId: target,
+					});
+				}
+				return ok("Suggested in Modify. The person can review or dismiss it. This grants no access. Keep the disconnected state until an active link is confirmed. Do not repeat the request.", {
 					exhibit: "connection_requested", artifactId: target, provider: params.provider,
-					requestId: response.request?.id, manageUrl: response.manage_url,
+					requestId: response.request?.id,
 				});
 			},
 		});

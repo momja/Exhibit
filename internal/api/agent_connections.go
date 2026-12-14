@@ -4,9 +4,11 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -18,13 +20,16 @@ type agentConnectionMetadata struct {
 	Provider string   `json:"provider"`
 	Origins  []string `json:"origins"`
 	Status   string   `json:"status"`
+	Linked   bool     `json:"linked"`
 	Endpoint string   `json:"endpoint,omitempty"`
 }
 
 type agentConnectionProvider struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Enabled bool   `json:"enabled"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Enabled bool     `json:"enabled"`
+	Origins []string `json:"origins,omitempty"`
+	kind    string
 }
 
 func (ro *Router) connectionRequestStore(w http.ResponseWriter) store.ConnectionRequestStore {
@@ -36,25 +41,49 @@ func (ro *Router) connectionRequestStore(w http.ResponseWriter) store.Connection
 	return requests
 }
 
-// agentConnections and agentRequestConnection are the only connector routes
-// admitted by an agent grant. Their artifact id still passes the ordinary
-// owner-scoped lookup; listing a connection never attaches it to an artifact.
-func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
-	requests := ro.connectionRequestStore(w)
-	if requests == nil {
-		return
-	}
+// Both tools require ownership, even when an artifact is otherwise readable.
+// A grant can outlive a working credential, so keep linkage separate from status.
+func (ro *Router) agentConnectionGrants(w http.ResponseWriter, r *http.Request) ([]connectors.Grant, bool) {
 	artifactID := urlParamID(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
 	artifact, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, artifactID)
 	if err != nil {
 		serverError(w, r, "load connection request artifact", err)
-		return
+		return nil, false
 	}
 	if artifact == nil {
 		writeError(w, http.StatusNotFound, "artifact not found")
+		return nil, false
+	}
+	grants, err := ro.cfg.Connections.Grants(r.Context(), ownerID, artifactID)
+	if err != nil {
+		serverError(w, r, "load artifact connection grants", err)
+		return nil, false
+	}
+	return grants, true
+}
+
+func hasActiveConnection(grants []connectors.Grant, provider string) bool {
+	return slices.ContainsFunc(grants, func(g connectors.Grant) bool {
+		return g.Connection.Provider == provider && g.Connection.Status == "active"
+	})
+}
+
+func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
+	requests := ro.connectionRequestStore(w)
+	if requests == nil {
 		return
 	}
+	grants, ok := ro.agentConnectionGrants(w, r)
+	if !ok {
+		return
+	}
+	linked := make(map[string]bool, len(grants))
+	for _, grant := range grants {
+		linked[grant.Connection.ID] = true
+	}
+	artifactID := urlParamID(r, "artifactID")
+	ownerID := ownerIDFromCtx(r.Context())
 	connections, err := ro.cfg.Connections.List(r.Context(), ownerID)
 	if err != nil {
 		serverError(w, r, "list agent connection metadata", err)
@@ -64,14 +93,8 @@ func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
 	for _, connection := range connections {
 		metadata = append(metadata, agentConnectionMetadata{
 			Name: connection.Name, Provider: connection.Provider, Origins: connection.Origins,
-			Status:   connection.Status,
+			Status: connection.Status, Linked: linked[connection.ID],
 			Endpoint: connection.Endpoint,
-		})
-	}
-	providers := make([]agentConnectionProvider, 0)
-	for _, provider := range ro.connectionRequestProviders() {
-		providers = append(providers, agentConnectionProvider{
-			ID: provider.ID, Name: provider.Name, Enabled: provider.Enabled,
 		})
 	}
 	pending, err := requests.ListArtifactConnectionRequests(r.Context(), ownerID, artifactID)
@@ -79,8 +102,15 @@ func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "list connection requests", err)
 		return
 	}
+	// Repair can restore a reserved grant without creating a new one.
+	pending = slices.DeleteFunc(pending, func(req store.ArtifactConnectionRequest) bool {
+		return hasActiveConnection(grants, req.Provider)
+	})
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"connections": metadata, "providers": providers, "pending_requests": pending})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"connections": metadata, "pending_requests": pending,
+		"providers": connectionRequestProviders(ro.cfg.Connections.Providers(), ro.cfg.Connections.VendorProviders()),
+	})
 }
 
 func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +122,7 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 		Provider string `json:"provider"`
 		Reason   string `json:"reason"`
 	}
-	if !decodeJSON(w, r, &req) {
+	if !decodeStrictJSON(w, r, &req) {
 		return
 	}
 	req.Provider, req.Reason = strings.TrimSpace(req.Provider), strings.TrimSpace(req.Reason)
@@ -100,15 +130,19 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "a reason of at most 1000 characters is required; never include credentials")
 		return
 	}
-	providerEnabled := false
-	for _, provider := range ro.connectionRequestProviders() {
-		if provider.ID == req.Provider && provider.Enabled {
-			providerEnabled = true
-			break
-		}
-	}
-	if !providerEnabled {
+	providers := connectionRequestProviders(ro.cfg.Connections.Providers(), ro.cfg.Connections.VendorProviders())
+	provider := providers.find(req.Provider)
+	if !provider.Enabled {
 		writeError(w, http.StatusBadRequest, "choose an enabled provider from list_connections")
+		return
+	}
+	grants, ok := ro.agentConnectionGrants(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if hasActiveConnection(grants, req.Provider) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "already_linked"})
 		return
 	}
 	artifactID := urlParamID(r, "artifactID")
@@ -124,9 +158,8 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 		}
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusAccepted, map[string]any{
-		"request": request, "status": "pending", "manage_url": ro.connectionRequestSetupURL(artifactID, req.Provider),
+		"request": request, "status": "pending", "manage_url": provider.setupURL(artifactID),
 	})
 }
 
@@ -143,34 +176,42 @@ func (ro *Router) dismissConnectionRequest(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Agent requests name only configured services; custom mechanisms stay opt-in.
-func (ro *Router) connectionRequestProviders() []agentConnectionProvider {
-	providers := []agentConnectionProvider{}
-	if ro.cfg.Connections == nil {
-		return providers
-	}
-	for _, p := range ro.cfg.Connections.Providers() {
+// Agent requests and their Review links use the same configured directory.
+// A managed app can share a built-in ID (e.g. GitHub). Offer it once.
+type requestProviders []agentConnectionProvider
+
+func connectionRequestProviders(builtins []connectors.Provider, managed []connectors.VendorProviderInfo) requestProviders {
+	providers := make(requestProviders, 0, len(builtins)+len(managed))
+	for _, p := range managed {
 		if p.ID != "vendor" {
-			providers = append(providers, agentConnectionProvider{p.ID, p.Name, p.Enabled})
+			providers = append(providers, agentConnectionProvider{ID: p.ID, Name: p.Name, Enabled: true, Origins: p.Origins, kind: "vendor"})
 		}
 	}
-	for _, p := range ro.cfg.Connections.VendorProviders() {
-		providers = append(providers, agentConnectionProvider{p.ID, p.Name, true})
+	for _, p := range builtins {
+		if p.Kind != "vendor" && providers.find(p.ID).ID == "" {
+			providers = append(providers, agentConnectionProvider{ID: p.ID, Name: p.Name, Enabled: p.Enabled, kind: p.Kind})
+		}
 	}
 	return providers
 }
 
-func (ro *Router) connectionRequestSetupURL(artifactID, provider string) string {
-	q := url.Values{"artifact": {artifactID}, "provider": {provider}}
-	for _, p := range ro.cfg.Connections.Providers() {
-		if p.ID == provider && p.Kind == "native" {
-			q.Set("advanced", "1")
+func (providers requestProviders) find(id string) agentConnectionProvider {
+	for _, p := range providers {
+		if p.ID == id {
+			return p
 		}
 	}
-	for _, p := range ro.cfg.Connections.VendorProviders() {
-		if p.ID == provider {
-			q.Set("provider", "vendor:"+provider)
-		}
+	return agentConnectionProvider{Name: "This app"}
+}
+
+func (p agentConnectionProvider) setupURL(artifactID string) string {
+	base := "/connections?artifact=" + url.QueryEscape(artifactID)
+	id := p.ID
+	switch p.kind {
+	case "native":
+		base += "&advanced=1"
+	case "vendor":
+		id = "vendor:" + id
 	}
-	return "/connections?" + q.Encode() + "#connection-setup"
+	return base + "&provider=" + url.QueryEscape(id) + "#connection-setup"
 }

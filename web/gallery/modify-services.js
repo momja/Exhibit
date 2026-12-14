@@ -61,6 +61,13 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     onRun: run => shell.setRun(run),
     onFinished: result => outcome.showResult(result),
     onRestoreDraft: draft => composer?.restoreDraft(draft),
+    // Bring a new suggestion into view only while the person is modifying
+    // this artifact. Keep History and the person's current reply undisturbed.
+    onConnectionReady() {
+      if (root.dataset.intent === 'modify' && root.dataset.surface === 'artifact') {
+        shell.openConversation({ source: 'connection' });
+      }
+    },
     // A question brings the current conversation forward first, even out of
     // History, so its focus lands on something visible.
     onQuestionReady: ready => {
