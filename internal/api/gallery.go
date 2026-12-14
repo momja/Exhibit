@@ -356,7 +356,16 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 	// Continue stays unavailable there, because there is no process to continue
 	// with.
 	historyOnly := !creds.ReadOnly && !modify && (requestedLive != "" || r.URL.Query().Get("conversation") != "")
+	var start *connectionChatStart
+	if modify && !creds.ReadOnly && viewerID == a.OwnerID && r.URL.Query().Get("modify") == "1" && r.URL.Query().Get("build") != "1" && requestedLive == "" && r.URL.Query().Get("conversation") == "" {
+		start, err = ro.connectionChat(r.Context(), a, r.URL.Query().Get("connection"))
+		if err != nil {
+			serverError(w, r, "check linked account", err)
+			return
+		}
+	}
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
+		Connection:    start,
 		LiveSession:   liveSession,
 		ReloadSession: reloadSession && liveSession != "",
 		HistoryOnly:   historyOnly,
@@ -1212,6 +1221,7 @@ type detailPageData struct {
 	// identifier the shell is willing to observe as live: an id from the URL
 	// alone is just a transcript name. Empty means "not confirmed".
 	ModifyLiveSession string
+	ModifyConnection  *connectionChatStart
 	// ModifyReloadSession says that live session is the one this page's own
 	// address recorded (saved_session, Exh-f6ok): a reload of the owner's own
 	// conversation, which the page takes back once its turn has settled.
@@ -1269,6 +1279,7 @@ type detailNetworkPolicy struct {
 // render (Exh-xj41): a live session the server has already confirmed, and the
 // flag that asks for the read-only history shell on an instance with no agent.
 type detailEntry struct {
+	Connection    *connectionChatStart
 	LiveSession   string
 	ReloadSession bool
 	HistoryOnly   bool
@@ -1310,6 +1321,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 		VersionSeq:          a.VersionSeq,
 		Modify:              modify,
 		ModifyLiveSession:   entry.LiveSession,
+		ModifyConnection:    entry.Connection,
 		ModifyReloadSession: entry.ReloadSession && entry.LiveSession != "",
 		ModifyHistory:       history,
 		FrameURL:            urls.artifact(a.ID),

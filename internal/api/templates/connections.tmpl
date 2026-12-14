@@ -108,7 +108,11 @@
         {{if ne .Status "active"}}
           <a class="btn btn-sec" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">Reconnect</a>
         {{else if .Linked}}
-          <a class="btn btn-sec" href="{{$.BaseURL}}&amp;connection={{.ID}}#connection-access" aria-label="Review {{.Name}}">Review</a>
+          {{if and $.AgentEnabled $.IsOwner (not .MissingOrigins)}}
+            <a class="btn btn-sec" href="/artifacts/{{$.Artifact.ID}}?modify=1&amp;connection={{.ID}}" aria-label="Chat with the agent about {{.Name}}"><i class="ph ph-chat-circle" aria-hidden="true"></i> Chat</a>
+          {{else}}
+            <a class="btn btn-sec" href="{{$.BaseURL}}&amp;connection={{.ID}}#connection-access" aria-label="Review {{.Name}}">Review</a>
+          {{end}}
         {{else}}
           <a class="btn" href="{{$.BaseURL}}&amp;connection={{.ID}}{{if $.Artifact}}#connection-access{{end}}" aria-label="Link {{.Name}} to {{if $.Artifact}}{{$.Artifact.Title}}{{else}}an artifact{{end}}">{{if $.Artifact}}Link{{else}}Link to artifact{{end}}</a>
         {{end}}
@@ -146,7 +150,7 @@
     {{if $c.Linked}}
       <div class="lede connection-grant">
         <h2 class="font-headline">{{$c.Name}} is linked</h2>
-        <p><strong>{{.Artifact.Title}}</strong> can use this account when you open it. Only you can use your account.</p>
+        <p>{{if $c.MissingOrigins}}<strong>{{.Artifact.Title}}</strong> needs one more permission to use this account.{{else if and .IsOwner .AgentEnabled}}Tell the agent what <strong>{{.Artifact.Title}}</strong> should do with this account.{{else}}Only you can use this account in <strong>{{.Artifact.Title}}</strong>.{{end}}</p>
       </div>
     {{else}}
       <div class="lede">
@@ -196,7 +200,12 @@
         {{end}}
       {{else}}
         <div class="connect-actions">
-          <a class="btn" href="/artifacts/{{.Artifact.ID}}">Open artifact</a>
+          {{if and .AgentEnabled .IsOwner}}
+            <a class="btn" href="/artifacts/{{.Artifact.ID}}?modify=1&amp;connection={{$c.ID}}"><i class="ph ph-chat-circle" aria-hidden="true"></i> Chat with the agent</a>
+            <a class="connect-text" href="/artifacts/{{.Artifact.ID}}">Open artifact</a>
+          {{else}}
+            <a class="btn" href="/artifacts/{{.Artifact.ID}}">Open artifact</a>
+          {{end}}
         </div>
       {{end}}
       {{if $c.Linked}}

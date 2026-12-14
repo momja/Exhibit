@@ -155,6 +155,15 @@ export async function enterModifyFromEntry({ root, artifactId, shell, services, 
     await build?.({ root, artifactId, shell, composer: services.composer, build: true });
     return;
   }
+  // The server only renders a starter for a current, personal link. Leave it
+  // in the same editable composer as any other draft. No automatic send.
+  const starter = root?.querySelector?.('[data-connection-draft]');
+  if (starter) {
+    shell.enter({ prepare: false });
+    services.composer.restoreDraft({ text: starter.dataset.connectionDraft, marks: [] });
+    shell.openConversation({ source: 'connection', focusTarget: root.querySelector('#modify-reply-text') });
+    return;
+  }
   // Bare ?modify=1 keeps its one bounded preparation: the person came to write.
   shell.enter();
 }
