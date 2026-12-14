@@ -17,4 +17,3 @@ Use local reviewed application marks keyed by configured service identity, with 
 ## Acceptance Criteria
 
 Common apps including Composio toolkits are distinct, accessible in light and dark themes, render without remote loads, and arbitrary provider text cannot supply markup or paths. Cover mappings and asset packaging.
-

@@ -17,4 +17,3 @@ Let the agent distinguish accounts already linked to the current artifact, ask f
 ## Acceptance Criteria
 
 Agent access stays metadata only. Support existing account, setup, repair and dismissal, safe provider names, explicit grants, and no credential disclosure. Verify prompt, UI and authorization behavior.
-

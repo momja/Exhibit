@@ -1,6 +1,6 @@
 ---
 id: Exh-ybu9
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-14T07:10:42Z
@@ -18,3 +18,8 @@ Make connected and available apps recognizable and easy to act on in global and 
 
 Preserve access, privacy and custom credentials. Validate clear onboarding and successful return from provider consent. Verify real interactions on desktop, mobile, dark mode and with a keyboard.
 
+## Notes
+
+**2026-12-14T08:33:48Z**
+
+Verified the directory, keyboard search, account setup, cancellation, retry, shared-owner labels and access decisions in Chromium at desktop and phone widths. The managed sign-in test uses a local provider fixture.

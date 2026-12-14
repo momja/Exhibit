@@ -1,6 +1,6 @@
 ---
 id: Exh-8v43
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-14T07:10:40Z
@@ -17,3 +17,8 @@ Replace the competing account, setup and grant panels with one app-led experienc
 
 Recognizable app marks, one clear column, artifact selection, informed consent and a contextual chat handoff. Verify desktop, phone, dark mode, agent suggestions, existing and new accounts, and no implicit access.
 
+## Notes
+
+**2026-12-14T08:33:48Z**
+
+Integrated the five child tasks. The app directory, artifact picker and agent conversation share a personal access review. Reviewed desktop, mobile and dark mode screenshots. Independent review confirmed that granting another custom account leaves unrelated suggestions pending.

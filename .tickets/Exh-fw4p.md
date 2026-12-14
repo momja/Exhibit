@@ -17,4 +17,3 @@ Provide a searchable, keyboard-friendly artifact picker from the global Connecti
 ## Acceptance Criteria
 
 Only authorized artifacts appear. Selecting an artifact navigates to explicit review without granting access. Cover search, empty states, long lists, and isolation between accounts.
-
