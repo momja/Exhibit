@@ -442,7 +442,8 @@ func TestSharingAnArtifactUpdatesItsCardCounts(t *testing.T) {
 	recipient := bob
 	var triggers int
 	require.NoError(t, f.s.db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND tbl_name IN ('shares', 'share_links', 'share_grants')").Scan(&triggers))
+		// The revocation trigger only invalidates device access and pending reviews.
+		"SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND tbl_name IN ('shares', 'share_links', 'share_grants') AND name!='home_unshared'").Scan(&triggers))
 	require.Zero(t, triggers, "badge updates need no share triggers")
 	assert.False(t, artifactHasColumn(t, f.s.db, "share_link"))
 	assert.False(t, artifactHasColumn(t, f.s.db, "share_grant_count"))

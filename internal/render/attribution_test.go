@@ -19,7 +19,7 @@ func TestShareAttributionOwnerChoiceAndLegacyBytes(t *testing.T) {
 	// The legacy body hash includes the artifact favicon in the refreshed palette
 	// and the stand-in's images: false (Exh-v81w).
 	baselineBody := strings.ReplaceAll(baseline.Body.String(), link.ID, "public")
-	require.Equal(t, "2951c5307f43e7afa99edf079f30ffe54dc3a381030a1a81f0e9715ac8bc068d", fmt.Sprintf("%x", sha256.Sum256([]byte(baselineBody))), "re-measured when the storage shim began guarding local writes (Exh-0179)")
+	require.Equal(t, "9db2b31309215076d726f4e15d8662462f6b2103eac0a253d96fb9486c53e354", fmt.Sprintf("%x", sha256.Sum256([]byte(baselineBody))), "re-measured with original-value checks in the storage shim (Exh-y6or)")
 	require.Equal(t, "31b51fb4673416e2c321dae18b3e0f5e9a456a4df42f02d0ada2e094dc5198f9", fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(baseline.Header())))))
 	private := serve(t, rd, "attribution")
 	for _, instance := range []bool{false, true} {

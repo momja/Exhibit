@@ -51,26 +51,10 @@ type BlobDeleter interface {
 	Delete(ctx context.Context, id string) error
 }
 
-// blobReferenceCount counts the rows that still name a blob id. It is the
-// refcount the enqueue is conditional on, and the one query to extend when a
-// future table starts referencing blobs: a column left out here is a blob
-// deleted while something still points at it.
-//
-// Three tables name blobs today — an artifact's own body and widget, every
-// version's body and widget (a version names the blobs it was made of, which is
-// what keeps them alive after the head moves on), and the out-of-line assets of
-// av-20fk. Assets are the reason the count cannot be
-// skipped: they are content-addressed per owner, so one library's two
-// artifacts that both load the same ffmpeg.wasm share a single blob, and an
-// unconditional enqueue on deleting either would strip the payload out of the
-// survivor.
-const blobReferenceCount = `
-    SELECT (SELECT COUNT(*) FROM artifacts
-             WHERE source_blob_id = ?1 OR widget_blob_id = ?1)
-         + (SELECT COUNT(*) FROM artifact_versions
-             WHERE body_blob_id = ?1 OR widget_blob_id = ?1 OR home_blob_id = ?1)
-         + (SELECT COUNT(*) FROM artifact_assets WHERE blob_id = ?1)
-         + (SELECT COUNT(*) FROM artifact_version_assets WHERE blob_id = ?1)`
+// Storage accounting and deletion share the schema's reference inventory.
+// Otherwise adding a new document to only one query could either omit its
+// quota charge or let the queue remove bytes still held by history.
+const blobReferenceCount = `SELECT COUNT(*) FROM blob_references WHERE blob_id=?`
 
 // enqueueUnreferencedBlobs records the intent to delete each of ids whose last
 // reference has just gone, and returns the subset it enqueued.

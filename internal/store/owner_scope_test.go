@@ -479,6 +479,11 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 	// Each exemption carries its reason. Adding to this list is the
 	// deliberate act; forgetting the parameter is not.
 	exempt := map[string]string{
+		"HomeBindings":              "requires the device owner's live credential and filters both membership and approvals",
+		"HomePointer":               "HomeTarget carries the authenticated viewer and a device-scoped binding or artifact id",
+		"StopHome":                  "MobileIdentity is checked against a live foreground credential inside the transaction",
+		"UseHome":                   "re-authorizes the viewer, grant and binding in the state mutation transaction",
+		"CompareStateAsViewer":      "takes the viewer and resolves only that viewer's authorized rows inside the transaction",
 		"AuthenticateMobile":        "derives the signed-in viewer from the presented issuer and access token",
 		"EnrollDevice":              "the account accompanies the verified grant in MobileEnrollment.OwnerID",
 		"RefreshMobile":             "rotation scopes to the device and viewer of the one-use refresh digest",

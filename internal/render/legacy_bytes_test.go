@@ -38,7 +38,8 @@ import (
 // documents carry no bar script, so they stayed put.
 //
 // All five include the storage shim and changed when it began discarding
-// snapshots overtaken by local writes (Exh-0179).
+// snapshots overtaken by local writes (Exh-0179). All five also include the
+// original-value check added for simultaneous widget and web edits (Exh-y6or).
 //
 // Only the live artifact gained a preview version acknowledgement (Exh-tj3z).
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
@@ -56,11 +57,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "13d66358ee9a5d761f9ec9b8abbd7b109b8c035b152b55c0beddbe8f40ac0dc9",
-		"widget":                   "ffaad7050a00f71015f0fcda4bbcd8c45af65f81f6bdb97675cef2e479127553",
-		"share-widget":             "5a07ba88d2228fb77ab49df42eb569fb7e72987f23fc77ab897934e106cb6017",
-		"share":                    "96ce4615fd1cf7acf11e17fc9a8edfcefaed11e7598fc7d1ccf34c2e49a65359",
-		"version":                  "dafc9b52dc3e7d4060f1a426b63d78fc270cdbc616471d906da3890e4e009b5f",
+		"artifact-and-direct-open": "05cd9f7388efad3d7c82ee2660807c6e28c74aa4cb13cdcebaa6055c047221a1",
+		"widget":                   "9f0d692319a6ad19e2d94c6cf1cea63721e74ca7130a98ea34ee593048d497bc",
+		"share-widget":             "94b0683d5a6b51dabf24ebf68ea19d44920969df1d98a634be65e94ff8c8008d",
+		"share":                    "78f7bbe2ca32f0e90398d4e466c670472605506b9839838b965cb48b693143ac",
+		"version":                  "f00c65eac9c695ba93d475f4a47f7a142ae5ae49269ab64b2f0f7d5d4ceb16ab",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)

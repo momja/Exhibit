@@ -33,7 +33,48 @@ try {
     await document.fonts.ready;
     await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
   });
-  if (journey === 'revoke') {
+  const api = (path, method = 'GET', payload) => page.evaluate(async ({ path, method, payload }) => {
+    const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' },
+      body: payload === undefined ? undefined : JSON.stringify(payload) });
+    if (!response.ok) throw new Error(method + ' ' + path + ' returned ' + response.status);
+    return response.status === 204 ? null : response.json();
+  }, { path, method, payload });
+
+  if (journey === 'contract' || journey === 'reading-watch') {
+    const tools = await api('/api/artifacts/');
+    const reading = tools.find(tool => tool.title === 'Reading List');
+    expect(reading).toBeDefined();
+    const path = '/api/artifacts/' + reading.id;
+    if (journey === 'contract') {
+      const html = await readFile(new URL('../dev/samples/reading-list/artifact.html', import.meta.url), 'utf8');
+      await api(path, 'PATCH', { body: html, expected_source_revision: reading.source_revision });
+      const document = await api(path + '/home-widget');
+      const body = await readFile(new URL('../internal/homewidget/examples/reading.json', import.meta.url), 'utf8');
+      const preview = await api(path + '/home-widget/preview', 'POST', { body });
+      expect(preview.projection.layouts.small[0].number).toBe(75);
+      expect(JSON.stringify(preview)).not.toContain('action_ref');
+      const saved = await api(path + '/home-widget', 'PUT', { body,
+        expected_home_widget_revision: document.home_widget_revision,
+        expected_source_revision: document.source_revision });
+      expect(saved.body).toBe(body);
+      expect(saved.compatible).toBe(true);
+    }
+    const state = async () => JSON.parse((await api(path + '/state'))['exhibit.reading-list.v1']);
+    const before = await state();
+    expect(before.books[0]).toMatchObject({ id: 'b1', read: 142, pages: 190, status: 'reading' });
+    await page.goto('/artifacts/' + reading.id);
+    const frame = page.frameLocator('#live-artifact-frame');
+    await expect(frame.getByText('142 of 190 pages')).toBeVisible();
+    await page.screenshot({ path: join(evidence, 'reading-before.png') });
+    if (journey === 'reading-watch') {
+      console.log('Waiting for the Home Screen page advance.');
+      await expect(frame.getByText('143 of 190 pages')).toBeVisible({ timeout: 240000 });
+      before.books[0].read++;
+      expect(await state()).toEqual(before);
+      await page.screenshot({ path: join(evidence, 'reading-after.png') });
+      console.log('The open browser received 143 of 190 and only b1.read changed.');
+    }
+  } else if (journey === 'revoke') {
     const panel = page.locator('section[aria-labelledby=mobile-devices-heading]');
     const button = panel.getByRole('button', { name: /Revoke iPhone/ });
     await expect(button).toHaveCount(1);
