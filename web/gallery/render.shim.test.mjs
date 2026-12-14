@@ -147,7 +147,7 @@ function loadShim(opts = {}) {
   // not this file's Object.prototype and a strict deep-equal against a literal
   // fails on that alone. Copying the own properties out is what makes the
   // comparison about the message rather than about which realm made it.
-  const flat = (msg) => ({ ...msg });
+  const flat = (msg) => structuredClone(msg);
 
   return { window, posted, targets, dispatched, fromHost, flat, storage: window.localStorage };
 }
@@ -213,7 +213,7 @@ test("clear() reports itself to the host, as it always did", () => {
   const { storage, posted, flat } = loadShim({ cache: { note: "old" } });
   storage.clear();
   assert.deepEqual(posted.filter((m) => m.__avState).map(flat),
-    [{ __avState: true, artifactId: ARTIFACT_ID, version: 1, op: "clear" }]);
+    [{ __avState: true, artifactId: ARTIFACT_ID, version: 1, op: "clear", expected: { all: { note: "old" } } }]);
 });
 
 // --- what the frame reports back -----------------------------------------
@@ -435,8 +435,24 @@ test("an ordinary render still writes through and still resyncs", async () => {
 
   storage.setItem("score", "11");
   assert.deepEqual(posted.filter((m) => m.__avState).map(flat),
-    [{ __avState: true, artifactId: ARTIFACT_ID, version: 1, op: "set", key: "score", value: "11" }]);
+    [{ __avState: true, artifactId: ARTIFACT_ID, version: 1, op: "set", key: "score", value: "11", expected: { value: "10" } }]);
 
   await fromHost(sync({ score: "99" }));
   assert.equal(storage.getItem("score"), "99");
+});
+
+test("a resync alone cannot silently rebase a form still editing old data", async () => {
+  const { storage, posted, fromHost, flat } = loadShim({ cache: { count: "3" } });
+  assert.equal(storage.getItem("count"), "3");
+  await fromHost(sync({ count: "4" }));
+  storage.setItem("count", "30");
+  assert.deepEqual(flat(posted.at(-1).expected), { value: "3" });
+  storage.removeItem("count");
+  assert.deepEqual(flat(posted.at(-1).expected), { value: "30" });
+  storage.setItem("count", "1");
+  assert.deepEqual(flat(posted.at(-1).expected), { value: null });
+  await fromHost(sync({ count: "7" }));
+  assert.equal(storage.getItem("count"), "7");
+  storage.setItem("count", "8");
+  assert.deepEqual(flat(posted.at(-1).expected), { value: "7" });
 });

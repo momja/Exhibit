@@ -96,6 +96,26 @@ func (ro *Router) duplicateContent(ctx context.Context, ownerID int64, source *s
 	body = rewrite(body)
 	d.SourceText = store.ExtractSearchText(body)
 	blobs := map[string]string{d.BodyBlobID: body}
+	version, err := ro.cfg.Store.GetVersion(ctx, ownerID, source.ID, d.SourceVersion)
+	if err != nil {
+		return nil, err
+	}
+	if version == nil {
+		return nil, store.ErrArtifactChanged
+	}
+	if version.Home.BlobID != "" {
+		raw, err := ro.readBlobString(ctx, version.Home.BlobID)
+		if err != nil {
+			return nil, fmt.Errorf("read Home Screen definition: %w", err)
+		}
+		d.Home = version.Home
+		d.Home.BlobID = uuid.NewString()
+		d.Home.SourceID = ""
+		if version.Home.Compatible(version.BodyBlobID) {
+			d.Home.SourceID = d.BodyBlobID
+		}
+		blobs[d.Home.BlobID] = raw
+	}
 	if source.WidgetBlobID != "" {
 		d.WidgetBlobID = uuid.NewString()
 		blobs[d.WidgetBlobID] = rewrite(widget)

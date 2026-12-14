@@ -67,6 +67,9 @@ var accountTables = map[string]accountTable{
 	"mobile_devices":           {reachTrigger, "mobile_account_delete revokes every device", "SELECT count(*) FROM mobile_devices WHERE owner_id=?1"},
 	"mobile_tokens":            {reachCascade, "each credential belongs to a device", "SELECT count(*) FROM mobile_tokens WHERE device_id='deleted-device' AND ?1>0"},
 	"mobile_pairing":           {reachNone, "operator-only digest for an unclaimed legacy instance, cleared at first account creation", ""},
+	"state_generations":        {reachTrigger, "state_account_deleted removes progress on shared tools as well", "SELECT COUNT(*) FROM state_generations WHERE user_id=?1 OR artifact_id='" + deletedArtifact + "'"},
+	"home_bindings":            {reachCascade, "deleted with either the device or artifact", "SELECT count(*) FROM home_bindings WHERE device_id='deleted-device' AND ?1>0"},
+	"home_receipts":            {reachCascade, "deleted with the device binding", "SELECT count(*) FROM home_receipts WHERE binding_id='gone' AND ?1>0"},
 	"pending_vendor_connections": {reachRetained,
 		"durable remote revocation work survives unexpected erasure; API deletion drains it first, and maintenance retries without retaining library payloads", ""},
 	"hosted_account_deletions": {reachRetained,
@@ -355,7 +358,9 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	_, err = s.CommitVersion(ctx, member.ID, deletedArtifact, VersionChange{})
 	require.NoError(t, err)
 
-	_, err = s.db.ExecContext(ctx, `INSERT INTO mobile_devices VALUES ('deleted-device',?, 'https://test',0,'iPhone',0,0,100);
+	_, err = s.db.ExecContext(ctx, `INSERT INTO mobile_devices VALUES ('deleted-device',?, 'https://test',0,'iPhone',0,0,100,1);
+ INSERT INTO home_bindings VALUES ('gone','deleted-device','member-artifact',1,'scope',1);
+ INSERT INTO home_receipts VALUES ('gone',1,'operation',X'02',1,100);
  INSERT INTO mobile_tokens VALUES (X'01',X'02','deleted-device','app',10,20)`, member.ID)
 	require.NoError(t, err)
 	return accountFixture{s: s, admin: admin, member: member}

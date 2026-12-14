@@ -652,6 +652,15 @@ h2{margin:0;font-size:13px;font-weight:650;text-transform:uppercase;letter-spaci
 		commit();
 	});
 
+	// A remote page advance must not overwrite an in-progress slider edit.
+	// Its pending save compares against the value we actually read.
+	window.addEventListener('storage', function (event) {
+		if (event.key !== KEY || saveTimer !== null) return;
+		books = load();
+		ensureCurrent();
+		render();
+	});
+
 	// Repair the invariant on load (a hand-edited or partially written document
 	// may carry zero or several `current` flags), then draw.
 	ensureCurrent();

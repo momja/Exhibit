@@ -67,6 +67,13 @@ var writeRoutes = []struct {
 	method, route string
 	readsBody     bool
 }{
+	{"PUT", "/api/artifacts/{artifactID}/home-widget", true},
+	{"DELETE", "/api/artifacts/{artifactID}/home-widget", true},
+	{"POST", "/api/artifacts/{artifactID}/home-widget/preview", true},
+	{"POST", "/api/mobile/v1/bindings", false},
+	{"POST", "/api/mobile/v1/bindings/{bindingID}/pause", false},
+	{"DELETE", "/api/mobile/v1/bindings/{bindingID}", false},
+	{"POST", "/api/mobile/v1/bindings/{bindingID}/actions", false},
 	{"POST", "/mobile/authorize", false},
 	{"POST", "/api/mobile/v1/token", false},
 	{"POST", "/api/mobile/v1/logout", false},

@@ -68,7 +68,7 @@ const blobReferenceCount = `
     SELECT (SELECT COUNT(*) FROM artifacts
              WHERE source_blob_id = ?1 OR widget_blob_id = ?1)
          + (SELECT COUNT(*) FROM artifact_versions
-             WHERE body_blob_id = ?1 OR widget_blob_id = ?1)
+             WHERE body_blob_id = ?1 OR widget_blob_id = ?1 OR home_blob_id = ?1)
          + (SELECT COUNT(*) FROM artifact_assets WHERE blob_id = ?1)
          + (SELECT COUNT(*) FROM artifact_version_assets WHERE blob_id = ?1)`
 

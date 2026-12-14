@@ -60,6 +60,19 @@ func ContentRevision(blobID string) string {
 var ErrSourceChanged = errors.New("source changed; re-read the source and retry; your changes were not saved")
 var ErrWidgetChanged = errors.New("widget changed; re-read the widget and retry; your changes were not saved")
 
+var ErrHomeChanged = errors.New("the Home Screen definition changed, reload and compare before saving")
+
+// HomeContent is present only on versions with a native definition. SourceID
+// records which HTML contract was checked. A source edit carries the recorded
+// source forward so native writes remain suspended until explicitly reviewed.
+type HomeContent struct {
+	BlobID, SourceID, Scope, Title string
+}
+
+func (h HomeContent) Compatible(body string) bool {
+	return h.BlobID != "" && h.SourceID == body
+}
+
 // Version is one row of an artifact's history.
 type Version struct {
 	ArtifactID string `json:"artifact_id"`
@@ -70,8 +83,10 @@ type Version struct {
 	Message   string `json:"message"`
 	SessionID string `json:"session_id"`
 	// The blobs the version names. Internal: the API never exposes them.
-	BodyBlobID   string `json:"-"`
-	WidgetBlobID string `json:"-"`
+	BodyBlobID   string      `json:"-"`
+	WidgetBlobID string      `json:"-"`
+	Home         HomeContent `json:"-"`
+	HomeRevision string      `json:"home_widget_revision"`
 	// HasState reports whether a snapshot of the state this version left behind
 	// exists — true once it has been superseded, false for the head.
 	HasState  bool      `json:"has_state"`
@@ -94,6 +109,9 @@ type VersionChange struct {
 	Provenance
 	ExpectedSourceRevision *string
 	ExpectedWidgetRevision *string
+	ExpectedHomeRevision   *string
+	Home                   *HomeContent
+	ConfirmHomeSource      bool
 	// CheckOnly checks preconditions without recording a duplicate version.
 	CheckOnly bool
 	// Metadata bundled with a source save commits in the same transaction.
@@ -106,7 +124,7 @@ type VersionChange struct {
 }
 
 const versionColumns = `v.seq, v.origin, v.message, v.session_id, v.body_blob_id, v.widget_blob_id,
-       v.state_json IS NOT NULL,
+       v.home_blob_id, v.home_source_id, v.home_scope, v.home_title, v.state_json IS NOT NULL,
        v.seq = (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = v.artifact_id),
        v.created_at`
 
@@ -114,10 +132,11 @@ func scanVersion(artifactID string, row interface{ Scan(...any) error }) (*Versi
 	v := &Version{ArtifactID: artifactID}
 	var createdAt any
 	if err := row.Scan(&v.Seq, &v.Origin, &v.Message, &v.SessionID, &v.BodyBlobID, &v.WidgetBlobID,
-		&v.HasState, &v.Current, &createdAt); err != nil {
+		&v.Home.BlobID, &v.Home.SourceID, &v.Home.Scope, &v.Home.Title, &v.HasState, &v.Current, &createdAt); err != nil {
 		return nil, err
 	}
 	v.CreatedAt = anyToTime(createdAt)
+	v.HomeRevision = ContentRevision(v.Home.BlobID)
 	return v, nil
 }
 
@@ -253,11 +272,12 @@ func (s *SQLiteStore) RestoreVersion(ctx context.Context, ownerID int64, artifac
 	defer func() { _ = tx.Rollback() }() // no-op once committed
 
 	var body, widget string
+	var home HomeContent
 	var state sql.NullString
 	err = tx.QueryRowContext(ctx,
-		`SELECT body_blob_id, widget_blob_id, state_json FROM artifact_versions
+		`SELECT body_blob_id, widget_blob_id,home_blob_id,home_source_id,home_scope,home_title, state_json FROM artifact_versions
 		  WHERE artifact_id = ? AND seq = ? AND `+ownedArtifact("artifact_versions"),
-		artifactID, seq, ownerID).Scan(&body, &widget, &state)
+		artifactID, seq, ownerID).Scan(&body, &widget, &home.BlobID, &home.SourceID, &home.Scope, &home.Title, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -269,7 +289,7 @@ func (s *SQLiteStore) RestoreVersion(ctx context.Context, ownerID int64, artifac
 	}
 
 	v, err := commitVersionTx(ctx, tx, ownerID, artifactID, VersionChange{
-		Provenance: p, BodyBlobID: &body, WidgetBlobID: &widget, SourceText: &sourceText,
+		Provenance: p, BodyBlobID: &body, WidgetBlobID: &widget, Home: &home, SourceText: &sourceText,
 	})
 	if err != nil {
 		return nil, err
@@ -297,11 +317,12 @@ func (s *SQLiteStore) RestoreVersion(ctx context.Context, ownerID int64, artifac
 
 func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID string, c VersionChange) (*Version, error) {
 	var headSeq int
+	var home HomeContent
 	var body, widget string
 	err := tx.QueryRowContext(ctx,
-		`SELECT v.seq, v.body_blob_id, v.widget_blob_id FROM artifact_versions v
+		`SELECT v.seq, v.body_blob_id, v.widget_blob_id,v.home_blob_id,v.home_source_id,v.home_scope,v.home_title FROM artifact_versions v
 		  WHERE v.artifact_id = ? AND `+ownedArtifact("v")+`
-		  ORDER BY v.seq DESC LIMIT 1`, artifactID, ownerID).Scan(&headSeq, &body, &widget)
+		  ORDER BY v.seq DESC LIMIT 1`, artifactID, ownerID).Scan(&headSeq, &body, &widget, &home.BlobID, &home.SourceID, &home.Scope, &home.Title)
 	if errors.Is(err, sql.ErrNoRows) {
 		// Another owner's artifact and one that never existed are the same
 		// answer here, as everywhere else on this interface.
@@ -316,6 +337,16 @@ func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID 
 	}
 	if c.ExpectedWidgetRevision != nil && *c.ExpectedWidgetRevision != ContentRevision(widget) {
 		return nil, ErrWidgetChanged
+	}
+	if c.ExpectedHomeRevision != nil && *c.ExpectedHomeRevision != ContentRevision(home.BlobID) {
+		return nil, ErrHomeChanged
+	}
+	if c.ConfirmHomeSource && c.ExpectedHomeRevision != nil && c.ExpectedSourceRevision != nil && home.BlobID != "" {
+		// Explicit revalidation changes no content or history and cannot
+		// re-enable suspended grants. Each device still has to review again.
+		if _, err := tx.ExecContext(ctx, `UPDATE artifact_versions SET home_source_id=? WHERE artifact_id=? AND seq=?`, body, artifactID, headSeq); err != nil {
+			return nil, err
+		}
 	}
 	if c.CheckOnly {
 		return scanVersion(artifactID, tx.QueryRowContext(ctx,
@@ -348,15 +379,18 @@ func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID 
 	if c.WidgetBlobID != nil {
 		widget = *c.WidgetBlobID
 	}
+	if c.Home != nil {
+		home = *c.Home
+	}
 	origin := c.Origin
 	if origin == "" {
 		origin = VersionEdit
 	}
 	seq := headSeq + 1
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO artifact_versions (artifact_id, seq, origin, message, session_id, body_blob_id, widget_blob_id)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		artifactID, seq, origin, c.Message, c.SessionID, body, widget); err != nil {
+		`INSERT INTO artifact_versions (artifact_id, seq, origin, message, session_id, body_blob_id, widget_blob_id,home_blob_id,home_source_id,home_scope,home_title)
+		 VALUES (?, ?, ?, ?, ?, ?, ?,?,?,?,?)`,
+		artifactID, seq, origin, c.Message, c.SessionID, body, widget, home.BlobID, home.SourceID, home.Scope, home.Title); err != nil {
 		return nil, err
 	}
 
@@ -433,19 +467,19 @@ func replaceStateTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID, 
 // asset blobs.
 func versionBlobIDs(ctx context.Context, tx *sql.Tx, artifactID string) ([]string, error) {
 	rows, err := tx.QueryContext(ctx,
-		`SELECT body_blob_id, widget_blob_id FROM artifact_versions WHERE artifact_id = ?
-         UNION ALL SELECT blob_id, '' FROM artifact_version_assets WHERE artifact_id = ?`, artifactID, artifactID)
+		`SELECT body_blob_id, widget_blob_id, home_blob_id FROM artifact_versions WHERE artifact_id = ?
+         UNION ALL SELECT blob_id, '', '' FROM artifact_version_assets WHERE artifact_id = ?`, artifactID, artifactID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var ids []string
 	for rows.Next() {
-		var body, widget string
-		if err := rows.Scan(&body, &widget); err != nil {
+		var body, widget, home string
+		if err := rows.Scan(&body, &widget, &home); err != nil {
 			return nil, err
 		}
-		for _, id := range []string{body, widget} {
+		for _, id := range []string{body, widget, home} {
 			if id != "" {
 				ids = append(ids, id)
 			}
@@ -465,23 +499,15 @@ func upsertState(ctx context.Context, tx *sql.Tx, artifactID string, viewer View
 	return err
 }
 
-// mutateVersionedState checks the frame's generation and mutates its state in
-// one transaction, so even a request queued before a restore cannot undo it.
-func (s *SQLiteStore) mutateVersionedState(ctx context.Context, owner OwnerID, artifactID string, viewer ViewerID, key, value *string, version int) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
+// checkStateWrite runs in the write transaction. Only a hosted action can
+// change protected data, even if an older client holds a valid edit or tap.
+func checkStateWrite(ctx context.Context, tx *sql.Tx, owner OwnerID, artifactID string, version int) error {
 	var current int
 	var protected bool
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = a.id),0),
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = a.id),0),
 		EXISTS (SELECT 1 FROM artifact_action_policy WHERE artifact_id = a.id)
 		FROM artifacts a WHERE a.id=? AND a.owner_id=?`, artifactID, owner).Scan(&current, &protected)
 	if errors.Is(err, sql.ErrNoRows) {
-		if value == nil {
-			return nil
-		}
 		return ErrNotFound
 	}
 	if err != nil {
@@ -492,6 +518,23 @@ func (s *SQLiteStore) mutateVersionedState(ctx context.Context, owner OwnerID, a
 	}
 	if version != 0 && version != current {
 		return ErrVersionChanged
+	}
+	return nil
+}
+
+// mutateVersionedState checks the frame's generation and mutates its state in
+// one transaction, so even a request queued before a restore cannot undo it.
+func (s *SQLiteStore) mutateVersionedState(ctx context.Context, owner OwnerID, artifactID string, viewer ViewerID, key, value *string, version int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := checkStateWrite(ctx, tx, owner, artifactID, version); err != nil {
+		if value == nil && errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		return err
 	}
 	var deleted sql.Result
 	switch {

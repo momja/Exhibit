@@ -731,6 +731,10 @@ func (ro *Router) setupRoutes() {
 				r.Get("/origins", ro.listOriginDecisions)
 				r.Post("/origins", ro.setOriginDecision)
 				r.Delete("/origins", ro.deleteOriginDecision)
+				r.Get("/home-widget", ro.getHomeWidget)
+				r.Put("/home-widget", ro.changeHomeWidget)
+				r.Delete("/home-widget", ro.changeHomeWidget)
+				r.Post("/home-widget/preview", ro.previewHomeWidget)
 				// The artifact's gallery-card widget (av-fafu) — a second
 				// document under the artifact's own security envelope, so it
 				// hangs off the artifact rather than being a resource of its

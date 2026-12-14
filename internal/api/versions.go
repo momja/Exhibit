@@ -176,6 +176,7 @@ func (ro *Router) beginVersionStorageWrite(ctx context.Context, ownerID int64, i
 		_, err := ro.cfg.Store.CommitVersion(ctx, ownerID, id, store.VersionChange{
 			ExpectedSourceRevision: change.ExpectedSourceRevision,
 			ExpectedWidgetRevision: change.ExpectedWidgetRevision,
+			ExpectedHomeRevision:   change.ExpectedHomeRevision,
 			CheckOnly:              true,
 		})
 		return err
@@ -214,7 +215,7 @@ func (ro *Router) readVersionBody(ctx context.Context, ownerID int64, id string,
 	if err != nil {
 		return "", err
 	}
-	ids := []string{target.WidgetBlobID}
+	ids := []string{target.WidgetBlobID, target.Home.BlobID}
 	for _, asset := range assets {
 		ids = append(ids, asset.BlobID)
 	}

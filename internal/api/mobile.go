@@ -32,12 +32,16 @@ func MobileConfigFromEnv() MobileConfig {
 type mobileAuthorization struct {
 	codes    *oauthCodeStore
 	formKey  [32]byte
+	homeKey  [32]byte
+	actions  *keyedLimiter
 	attempts *keyedLimiter
 }
 
 func newMobileAuthorization() mobileAuthorization {
 	auth := mobileAuthorization{codes: newOAuthCodeStore(), attempts: newKeyedLimiter(rateLimit{burst: 12, refill: 5 * time.Second}, limiterCapacity, time.Now)}
 	rand.Read(auth.formKey[:])
+	rand.Read(auth.homeKey[:])
+	auth.actions = newKeyedLimiter(rateLimit{burst: 24, refill: time.Second}, limiterCapacity, time.Now)
 	return auth
 }
 
@@ -67,6 +71,7 @@ func (ro *Router) setupMobileRoutes() {
 		r.Post("/token", ro.mobileToken)
 		app := r.With(ro.mobileAccess(store.MobileApp))
 		app.Get("/library", ro.mobileLibrary)
+		ro.homeRoutes(app, r.With(ro.mobileAccess(store.MobileWidget)))
 		app.Post("/logout", ro.mobileLogout)
 	})
 }
@@ -95,7 +100,7 @@ func (ro *Router) mobileCapabilities(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"protocol": 1, "issuer": ro.cfg.AppOrigin, "resource": ro.cfg.AppOrigin + mobileRoot,
-		"mode": ro.mobileMode(), "writes": !ro.cfg.Mobile.StopWrites})
+		"mode": ro.mobileMode(), "writes": !ro.cfg.Mobile.StopWrites, "home_schema": 1})
 }
 
 func (ro *Router) mobileAccess(audience string) func(http.Handler) http.Handler {

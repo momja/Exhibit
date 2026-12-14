@@ -685,3 +685,59 @@ test("a read overtaken by a local write is dropped and read again", async () => 
   assert.equal(stateReads(api), 2);
   assert.deepEqual(port.replies.at(-1), { runs: "[5,3]" });
 });
+
+test("a delayed conflict holds the next edit and incoming sync until explicit reload", async () => {
+  const pending = deferred();
+  const { postFromFrame, api, byId, frame, setVisibility } = await loadDetail({ responses: [pending.promise] });
+  await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+  await postFromFrame({ ...stateWrite("water", "5"), version: 3, expected: { value: "4" } });
+  assert.equal(api.calls.length, 1);
+  assert.deepEqual(JSON.parse(api.calls[0].body), { key: "water", value: "4", expected: { value: "3" } });
+  pending.resolve({ ok: false, status: 409 });
+  await settle();
+  await setVisibility("visible");
+  assert.equal(api.calls.length, 1);
+  assert.equal(frame.src, "");
+  assert.equal(byId("state-changed-banner").hidden, false);
+});
+
+test("a conflicting write during a preview fetch preserves the frame until the visitor reloads", async () => {
+  const page = await loadDetail({ responses: [{ ok: false, status: 409 }] });
+  const { document, frame, window, postFromFrame, byId, api } = page;
+  const { preview } = mockPreview(page);
+  const original = frame.contentWindow;
+  const pending = deferred();
+  const fetch = window.apiFetch;
+  window.apiFetch = async (...args) => {
+    await pending.promise;
+    return fetch(...args);
+  };
+
+  const refresh = { kind: "source" };
+  await document.dispatchEvent({ type: "exhibit:modify-preview-request", detail: refresh });
+  await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+  await settle();
+  pending.resolve();
+  assert.equal(await refresh.response, "failed");
+  assert.equal(frame.contentWindow, original);
+  assert.equal(byId("state-changed-banner").hidden, false);
+
+  await byId("state-changed-reload").click();
+  assert.notEqual(frame.contentWindow, original);
+  assert.equal(frame.src, preview.url);
+  assert.equal(byId("state-changed-banner").hidden, true);
+  await postFromFrame({ ...stateWrite("water", "7"), version: 8, expected: { value: "6" } });
+  assert.equal(api.calls.filter(call => call.method === "PUT").length, 2);
+});
+
+test("a late rejection from a retired frame cannot block edits in the new one", async () => {
+  const pending = deferred();
+  const { api, frame, postFromFrame, byId } = await loadDetail({ responses: [pending.promise] });
+  await postFromFrame(stateWrite("water", "4"));
+  await frame.dispatchEvent({ type: "load" });
+  pending.resolve({ ok: false, status: 409 });
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, true);
+  await postFromFrame(stateWrite("water", "6"));
+  assert.equal(api.calls.filter(call => call.method === "PUT").length, 2);
+});

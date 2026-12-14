@@ -18,6 +18,7 @@ var ErrArtifactChanged = errors.New("artifact changed while duplicating; try aga
 // transaction that creates the artifact. SourceAssets and SourceVersion pin the
 // content read before staging; histories and conversations are never copied.
 type ArtifactDuplicate struct {
+	Home                                                          HomeContent
 	ID, Title, BodyBlobID, WidgetBlobID, SourceText, GenerationID string
 	SourceVersion                                                 int
 	SourceAssets, Assets                                          []ArtifactAsset
@@ -72,6 +73,12 @@ func (s *SQLiteStore) DuplicateArtifact(ctx context.Context, ownerID int64, sour
 	 FROM artifacts WHERE id=? AND owner_id=?`, d.ID, d.Title, d.BodyBlobID, d.WidgetBlobID, d.SourceText, d.CopyShareSettings, d.CopyShareSettings, now, now, sourceID, ownerID)
 	if err != nil {
 		return false, err
+	}
+	if d.Home.BlobID != "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE artifact_versions SET home_blob_id=?,home_source_id=?,home_scope=?,home_title=? WHERE artifact_id=? AND seq=1`,
+			d.Home.BlobID, d.Home.SourceID, d.Home.Scope, d.Home.Title, d.ID); err != nil {
+			return false, err
+		}
 	}
 	for _, statement := range []string{
 		`INSERT INTO artifact_network_origins (artifact_id, origin, decision, source) SELECT ?, origin, decision, source FROM artifact_network_origins WHERE artifact_id=?`,

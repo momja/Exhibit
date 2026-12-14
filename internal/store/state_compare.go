@@ -1,0 +1,107 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+var ErrStateChanged = errors.New("saved data changed elsewhere, keep your edits and reload before saving")
+
+// StateMatch describes the original bytes the browser actually edited. A nil
+// Value means an absent key, distinct from a saved empty string. Clear compares
+// the complete original namespace so a newly inserted key also blocks it.
+type StateMatch struct {
+	Value *string           `json:"value"`
+	All   map[string]string `json:"all"`
+}
+
+type StateEdit struct {
+	Key, Value *string
+	Expected   *StateMatch
+	Version    int
+}
+
+func (m StateMatch) check(ctx context.Context, tx *sql.Tx, id string, principal ViewerID, key *string) error {
+	if key != nil {
+		var value string
+		err := tx.QueryRowContext(ctx, `SELECT value FROM artifact_state WHERE artifact_id=? AND user_id=? AND key=?`, id, principal, *key).Scan(&value)
+		if errors.Is(err, sql.ErrNoRows) {
+			if m.Value == nil {
+				return nil
+			}
+			return ErrStateChanged
+		}
+		if err != nil {
+			return err
+		}
+		if m.Value == nil || *m.Value != value {
+			return ErrStateChanged
+		}
+		return nil
+	}
+	if m.All == nil {
+		return ErrStateChanged
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT key,value FROM artifact_state WHERE artifact_id=? AND user_id=?`, id, principal)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return err
+		}
+		if expected, ok := m.All[k]; !ok || expected != v {
+			return ErrStateChanged
+		}
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if n != len(m.All) {
+		return ErrStateChanged
+	}
+	return nil
+}
+
+// CompareStateAsViewer resolves the grant and row principal together with both
+// preconditions. No gap between testing a predecessor and overwriting it.
+func (s *SQLiteStore) CompareStateAsViewer(ctx context.Context, viewer ViewerID, artifactID string, edit StateEdit) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	owner, principal, err := resolveStateTarget(ctx, tx, viewer, artifactID)
+	if err != nil {
+		return err
+	}
+	if err := checkStateWrite(ctx, tx, owner, artifactID, edit.Version); err != nil {
+		return err
+	}
+	if edit.Expected != nil {
+		if err := edit.Expected.check(ctx, tx, artifactID, principal, edit.Key); err != nil {
+			return err
+		}
+	}
+	switch {
+	case edit.Value != nil && edit.Key != nil:
+		err = upsertState(ctx, tx, artifactID, principal, *edit.Key, *edit.Value)
+	case edit.Key != nil:
+		_, err = tx.ExecContext(ctx, `DELETE FROM artifact_state WHERE artifact_id=? AND user_id=? AND key=?`, artifactID, principal, *edit.Key)
+	default:
+		_, err = tx.ExecContext(ctx, `DELETE FROM artifact_state WHERE artifact_id=? AND user_id=?`, artifactID, principal)
+	}
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.noteStateChanged(artifactID, int64(principal))
+	return nil
+}

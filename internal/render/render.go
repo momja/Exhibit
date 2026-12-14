@@ -1280,6 +1280,14 @@ const shimTemplate = `<script>
   // race the artifact's own startup reads (which run before a fetch resolves).
   var cache = %s;
   var localWriteGeneration = 0;
+  // Compare against the exact value this document read. A sync can update the
+  // cache without updating a form the tool is still editing. Only a new read
+  // or a local write advances that form's predecessor.
+  var observed = Object.assign(Object.create(null), cache);
+  function observe(key, value) {
+    if (value === null) delete observed[key];
+    else observed[key] = value;
+  }
 
   // Writes go to the trusted host frame (same-origin with the API and
   // authenticated) via postMessage. The sandbox gives this iframe an opaque
@@ -1300,6 +1308,13 @@ const shimTemplate = `<script>
     if (window.parent === window) return; // top-level: no host to persist through
     localWriteGeneration++;
     var msg = { __avState: true, artifactId: ARTIFACT_ID, version: VERSION_SEQ, op: op };
+    if (op === 'clear') {
+      msg.expected = { all: observed };
+      observed = Object.create(null);
+    } else {
+      msg.expected = { value: Object.prototype.hasOwnProperty.call(observed, key) ? observed[key] : null };
+      observe(key, op === 'delete' ? null : value);
+    }
     if (key !== undefined) msg.key = key;
     if (value !== undefined) msg.value = value;
     window.parent.postMessage(msg, API_ORIGIN);
@@ -1333,7 +1348,9 @@ const shimTemplate = `<script>
     var store = initial;
     return {
       getItem: function(key) {
-        return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null;
+        var value = Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null;
+        if (persist) observe(key, value);
+        return value;
       },
       setItem: function(key, value) {
         store[key] = String(value);
@@ -1387,11 +1404,8 @@ const shimTemplate = `<script>
   // reads — the same trap clear() used to fall into, and the reason that fix
   // had to land first.
   //
-  // What this buys is stated narrowly on purpose: the window in which two
-  // people's writes collide shrinks from "until somebody reloads" to seconds.
-  // It does not merge. Two people appending to one JSON blob under one key
-  // still lose an item, because last-write-wins is what the store does and no
-  // amount of liveness changes that.
+  // Listeners reread localStorage after a change. The server rejects whole-key
+  // writes from an obsolete predecessor. The host preserves the local draft.
   function applyStateSync(incoming) {
     if (!incoming || typeof incoming !== 'object') return 0;
     var changes = [];

@@ -14,6 +14,7 @@ import (
 )
 
 type MobileStore interface {
+	HomeStore
 	EnrollDevice(context.Context, MobileEnrollment) (MobileGrant, error)
 	AuthenticateMobile(ctx context.Context, issuer, token string, legacy bool) (MobileIdentity, error)
 	RefreshMobile(ctx context.Context, issuer, token string, legacy bool) (MobileToken, error)
@@ -163,11 +164,7 @@ const liveMobileDevice = `d.expires>unixepoch() AND
  ((d.legacy=0 AND EXISTS(SELECT 1 FROM users u WHERE u.id=d.owner_id AND u.disabled_at IS NULL))
  OR (d.legacy=1 AND d.owner_id=1 AND NOT EXISTS(SELECT 1 FROM users)))`
 
-type mobileQuerier interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-func lookupMobile(ctx context.Context, q mobileQuerier, issuer string, hash []byte, legacy bool) (MobileIdentity, error) {
+func lookupMobile(ctx context.Context, q rowQueryer, issuer string, hash []byte, legacy bool) (MobileIdentity, error) {
 	id := MobileIdentity{Issuer: issuer, Legacy: legacy, AccessHash: hash}
 	err := q.QueryRowContext(ctx, `SELECT d.id,d.owner_id,t.audience FROM mobile_tokens t JOIN mobile_devices d ON t.device_id=d.id
  WHERE t.access_hash=? AND d.issuer=? AND d.legacy=? AND t.access_until>unixepoch() AND `+liveMobileDevice, hash, issuer, legacy).
@@ -269,7 +266,8 @@ type MobileTool struct {
 
 func (s *SQLiteStore) MobileLibrary(ctx context.Context, viewer int64, after string, limit int) ([]MobileTool, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.id,substr(a.title,1,256),
- CASE WHEN a.owner_id=?1 THEN 'owner' ELSE 'recipient' END
+ CASE WHEN a.owner_id=?1 THEN 'owner' ELSE 'recipient' END,
+ (SELECT home_blob_id!='' FROM artifact_versions v WHERE v.artifact_id=a.id ORDER BY seq DESC LIMIT 1)
  FROM artifacts a WHERE a.id>?2 AND
  (a.owner_id=?1 OR EXISTS(SELECT 1 FROM share_grants g WHERE g.artifact_id=a.id AND g.recipient_id=?1))
  ORDER BY a.id LIMIT ?3`, viewer, after, limit)
@@ -280,7 +278,7 @@ func (s *SQLiteStore) MobileLibrary(ctx context.Context, viewer int64, after str
 	tools := []MobileTool{}
 	for rows.Next() {
 		var t MobileTool
-		if err = rows.Scan(&t.ID, &t.Title, &t.Role); err != nil {
+		if err = rows.Scan(&t.ID, &t.Title, &t.Role, &t.HasHomeWidget); err != nil {
 			return nil, err
 		}
 		tools = append(tools, t)
