@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { takeConnectionChat } from './connection-return.js';
+import { connectionChatFor } from './connection-return.js';
 import { apiFetch, viewerFetch } from './api-module.js';
 
 export default class extends Controller {
@@ -11,7 +11,7 @@ export default class extends Controller {
   providerTargetConnected() { this.providerChanged(); }
 
   chatTargetConnected(link) {
-    const session = takeConnectionChat(this.artifactIdValue, link.dataset.provider);
+    const session = connectionChatFor(this.artifactIdValue, link.dataset.provider);
     if (!session) return;
     const url = new URL(link.href);
     url.search = new URLSearchParams({ saved_session: session });

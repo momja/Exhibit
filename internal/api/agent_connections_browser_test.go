@@ -116,7 +116,11 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	wait(`document.querySelectorAll('.connection-choice').length === 2 &&
 		document.querySelector('[aria-label="Review Personal"]').href.endsWith('connection=account-personal#connection-access') &&
 		document.querySelector('[aria-label="Review Work"]').href.endsWith('connection=account-work#connection-access')`)
-	run(chromedp.Evaluate[chromedp.Void](`document.querySelector('#modify-reply-text').value = 'Keep my draft'`),
+	run(chromedp.Evaluate[chromedp.Void](`(() => {
+			const reply = document.querySelector('#modify-reply-text');
+			reply.value = 'Keep my draft';
+			reply.dispatchEvent(new Event('input', { bubbles: true }));
+		})()`),
 		chromedp.SendKeys(chromedp.CSS("[data-dismiss-connection]"), "\r"))
 	wait(`!document.querySelector('.connection-suggestion') && document.querySelector('#modify-reply-text').value === 'Keep my draft'`)
 	s := ro.cfg.Store.(*store.SQLiteStore)
@@ -145,6 +149,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 		}
 	}
 	wait(`document.querySelector('#modify-mode')?.dataset.surface === 'conversation' && document.querySelector('#messages').innerText.includes('Add meetings to my weekly planner')`)
+	wait(`document.querySelector('#modify-reply-text').value === 'Keep my draft' && !sessionStorage.getItem('exhibit:connection-return')`)
 	wait(`!document.querySelector('.connection-suggestion') && new URLSearchParams(location.search).get('saved_session') === '` + session + `'`)
 	grants, err = s.ListConnectionGrants(ctx, 1, id)
 	require.NoError(t, err)

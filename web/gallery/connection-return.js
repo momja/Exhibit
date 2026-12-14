@@ -1,21 +1,37 @@
-// Keep the way back through provider sign-in in this tab. This is only a
-// navigation hint. The usual saved_session route verifies the conversation
-// against the signed-in owner and artifact before it can be resumed.
+// Stay in this tab through sign-in. A hint can point to an existing chat,
+// never grant access to it. The normal saved_session route checks the owner
+// and artifact. Never put a draft in the URL or a provider request.
 const key = 'exhibit:connection-return';
 
-export function rememberConnectionChat(artifact, provider, session) {
+export function rememberConnectionChat(artifact, provider, session, draft) {
   try {
-    if (!session) return sessionStorage.removeItem(key);
-    sessionStorage.setItem(key, JSON.stringify({ artifact, provider, session, time: Date.now() }));
-  } catch { /* A new conversation still works without browser storage. */ }
+    sessionStorage.removeItem(key);
+    if (!session) return false;
+    sessionStorage.setItem(key, JSON.stringify({ artifact, provider, session, draft, time: Date.now() }));
+    return true;
+  } catch { return false; }
 }
 
-export function takeConnectionChat(artifact, provider) {
+function readChat(artifact) {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key));
-    if (!saved || saved.artifact !== artifact || saved.provider !== provider) return null;
-    sessionStorage.removeItem(key);
-    if (Date.now() - saved.time < 15 * 60 * 1000) return saved.session;
-  } catch { /* Storage is optional. */ }
-  return null;
+    if (!saved) return null;
+    if (Date.now() - saved.time >= 15 * 60 * 1000) {
+      sessionStorage.removeItem(key);
+      return null;
+    }
+    return saved.artifact === artifact ? saved : null;
+  } catch { return null; }
+}
+
+export function connectionChatFor(artifact, provider) {
+  const saved = readChat(artifact);
+  return saved?.provider === provider ? saved.session : null;
+}
+
+export function takeConnectionDraft(artifact, session) {
+  const saved = readChat(artifact);
+  if (!saved || saved.session !== session) return null;
+  try { sessionStorage.removeItem(key); } catch { /* Storage is optional. */ }
+  return saved.draft;
 }

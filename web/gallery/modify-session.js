@@ -1633,7 +1633,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const review = event.target.closest('a');
     if (review) {
       const row = review.closest('[data-connection-request]');
-      if (row) rememberConnectionChat(artifact, row.dataset.provider, remembered);
+      if (!row || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      // Only plain text can survive leaving this live preview. Never discard
+      // a queued change, a mark, or a draft we couldn't save without asking.
+      const draft = find('modify-request')?.value || '';
+      const saved = rememberConnectionChat(artifact, row.dataset.provider, remembered, draft);
+      if (slot || find('modify-notes')?.hidden === false || (draft && !saved)) {
+        if (!window.confirm('Your unsent changes or marks may be lost. Leave this conversation to review access?')) event.preventDefault();
+      }
       return;
     }
     const button = event.target.closest('[data-dismiss-connection]');
