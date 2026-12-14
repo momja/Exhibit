@@ -20,6 +20,7 @@ func TestChild(t *testing.T) {
 	}
 	os.Exit(0)
 }
+
 func TestIsolatedWorker(t *testing.T) {
 	r := New()
 	defer r.Close()
@@ -58,4 +59,23 @@ func TestIsolatedWorker(t *testing.T) {
 	_, err = r.Run(short, in)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.Nil(t, r.child)
+}
+
+func TestIdleWorkerReleasesMemory(t *testing.T) {
+	r := New()
+	defer r.Close()
+	r.idleLimit = 20 * time.Millisecond
+	r.command = func() (*exec.Cmd, error) {
+		return exec.Command(os.Args[0], "-test.run=^TestChild$", "--", Subcommand), nil
+	}
+	input := Invocation{Program: "globalThis.exhibitActions = { test() {return {ok:true}} };", Name: "test", Arguments: json.RawMessage("{}")}
+	_, err := r.Run(t.Context(), input)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		r.slot <- struct{}{}
+		defer func() { <-r.slot }()
+		return r.child == nil && r.idle == nil
+	}, 5*time.Second, 10*time.Millisecond)
+	_, err = r.Run(t.Context(), input)
+	require.NoError(t, err, "a new invocation restarts the worker")
 }

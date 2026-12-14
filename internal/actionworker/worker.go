@@ -118,19 +118,24 @@ func Serve(in io.Reader, out io.Writer) error {
 // Runner starts one shared worker lazily. A bounded wait list limits memory
 // under load. Every exit discards the child and never retries an invocation.
 type Runner struct {
-	queue   chan struct{}
-	slot    chan struct{}
-	closed  chan struct{}
-	once    sync.Once
-	command func() (*exec.Cmd, error)
-	child   *exec.Cmd
-	input   io.WriteCloser
-	output  *bufio.Reader
+	queue     chan struct{}
+	idleLimit time.Duration
+	idle      *time.Timer
+	slot      chan struct{}
+	closed    chan struct{}
+	once      sync.Once
+	command   func() (*exec.Cmd, error)
+	child     *exec.Cmd
+	input     io.WriteCloser
+	output    *bufio.Reader
 }
 
 func New() *Runner {
 	return &Runner{
-		queue: make(chan struct{}, 16), slot: make(chan struct{}, 1), closed: make(chan struct{}),
+		queue:     make(chan struct{}, 16),
+		slot:      make(chan struct{}, 1),
+		closed:    make(chan struct{}),
+		idleLimit: 5 * time.Minute,
 		command: func() (*exec.Cmd, error) {
 			path, err := os.Executable()
 			if err != nil {
@@ -167,7 +172,31 @@ func (r *Runner) start() error {
 	return nil
 }
 
+// The idle callback takes the same slot as a call. A timer that has
+// already fired while another request was running cannot reap its child.
+func (r *Runner) release() {
+	if r.child != nil {
+		if r.idle != nil {
+			r.idle.Stop()
+		}
+		var timer *time.Timer
+		timer = time.AfterFunc(r.idleLimit, func() {
+			r.slot <- struct{}{}
+			defer func() { <-r.slot }()
+			if r.idle == timer {
+				r.stop()
+			}
+		})
+		r.idle = timer
+	}
+	<-r.slot
+}
+
 func (r *Runner) stop() {
+	if r.idle != nil {
+		r.idle.Stop()
+		r.idle = nil
+	}
 	if r.child == nil {
 		return
 	}
@@ -204,7 +233,7 @@ func (r *Runner) Run(ctx context.Context, in Invocation) (json.RawMessage, error
 	case <-wait.Done():
 		return nil, ErrBusy
 	}
-	defer func() { <-r.slot }()
+	defer r.release()
 	select {
 	case <-r.closed:
 		return nil, errors.New("action worker closed")

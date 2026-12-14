@@ -39,6 +39,7 @@ type Schema struct {
 	Required             []string         `json:"required,omitempty"`
 	AdditionalProperties bool             `json:"additionalProperties"`
 }
+
 type Field struct {
 	Type        string   `json:"type"`
 	Description string   `json:"description,omitempty"`
@@ -146,6 +147,7 @@ func (m Manifest) valid() bool {
 	}
 	return true
 }
+
 func (s Schema) valid() bool {
 	if s.Type != "object" || s.Properties == nil || s.AdditionalProperties {
 		return false
@@ -178,6 +180,7 @@ func (s Schema) valid() bool {
 	}
 	return true
 }
+
 func (s Schema) validate(raw []byte) (map[string]any, error) {
 	var fields map[string]any
 	if jsonv2.Unmarshal(raw, &fields) != nil || fields == nil {

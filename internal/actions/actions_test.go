@@ -2,9 +2,10 @@ package actions
 
 import (
 	"encoding/json"
-	"github.com/stretchr/testify/require"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 const source = `<script id="exhibit-actions" type="application/json">{
@@ -49,6 +50,7 @@ func TestEffectBoundary(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"items":[{"id":"a","count":6}],"unrelated":9007199254740993}`, doc)
 }
+
 func TestDiscovery(t *testing.T) {
 	m, err := Read(strings.NewReader("<p>legacy</p>"))
 	require.NoError(t, err)

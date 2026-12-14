@@ -1,8 +1,9 @@
 package store
 
 import (
-	"github.com/stretchr/testify/require"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestHostedActionCommitAndRetry(t *testing.T) {
@@ -57,6 +58,7 @@ func TestHostedActionCommitAndRetry(t *testing.T) {
 	require.ErrorIs(t, err, ErrActionApproval)
 	require.ErrorIs(t, s.SetStateAsViewer(ctx, 1, "a", "items", "raw"), ErrActionRequired)
 }
+
 func TestHostedActionAuthorizationAtCommit(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()

@@ -112,6 +112,9 @@ func (s *SQLiteStore) SetActionPolicy(ctx context.Context, owner int64, id, expe
 	if source != expectedSource || (p.SourceRevision != "" && p.SourceRevision != source) {
 		return ErrSourceChanged
 	}
+	if p.SourceRevision == "" && current.Approval == "" {
+		return ErrActionApproval
+	}
 	if p.Approval != current.Approval {
 		return ErrApprovalChanged
 	}
