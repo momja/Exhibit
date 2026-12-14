@@ -70,6 +70,7 @@ type connectionPageView struct {
 	Schedules        []store.RelaySchedule
 	SchedulesEnabled bool
 	Requests         []connectionRequestView
+	ReviewRequest    *connectionRequestView
 	Warnings         []scanner.Warning
 	Preview          *connectionCard
 	Operator         bool
@@ -208,6 +209,15 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	}
 	q = r.URL.Query()
 	v.prepareDirectory(q)
+	for _, req := range v.Requests {
+		if req.ID != q.Get("request") || req.Unavailable {
+			continue
+		}
+		if (v.Preview != nil && v.Preview.Kind == "native" && v.Preview.Provider == req.Provider && !v.Preview.Linked) ||
+			(v.Advanced && v.SelectedProvider == req.Provider) {
+			v.ReviewRequest = &req
+		}
+	}
 	if q.Get("reconnect") != "" && v.Reconnect == nil {
 		return v, store.ErrNotFound
 	}
@@ -344,6 +354,11 @@ func (v connectionPageView) requestView(request store.ArtifactConnectionRequest)
 	if result.Unavailable {
 		return result
 	}
+	if provider.kind == "native" {
+		// Keep the exact suggestion through account selection and setup.
+		v.BaseURL += "&request=" + url.QueryEscape(request.ID)
+		v.AdvancedURL += "&request=" + url.QueryEscape(request.ID)
+	}
 	if hasActiveNamedConnection(v.Grants, request.Provider) {
 		result.Linked, result.Action, result.URL = true, "Review access", v.BaseURL+"#connection-access"
 		return result
@@ -371,7 +386,7 @@ func (v connectionPageView) requestView(request store.ArtifactConnectionRequest)
 	}
 	switch len(result.Accounts) {
 	case 0:
-		result.URL, result.Action = provider.setupURL(request.ArtifactID), "Connect account"
+		result.URL, result.Action = provider.setupURL(request), "Connect account"
 		switch provider.kind {
 		case "native":
 			result.Action = "Set up custom connection"

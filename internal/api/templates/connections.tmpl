@@ -5,7 +5,7 @@
 {{if and .Preview (not .Artifact)}}<link rel="stylesheet" href="{{asset "gallery/connections-picker.css"}}">{{end}}
 <script src="{{asset "htmx/htmx.min.js"}}"></script></head><body>
 {{template "appHeader" .Header}}
-<main class="connect-page" data-controller="connections" data-connections-artifact-id-value="{{if .Artifact}}{{.Artifact.ID}}{{end}}" data-connections-return-url-value="{{.BaseURL}}">
+<main class="connect-page" data-controller="connections" data-connections-artifact-id-value="{{if .Artifact}}{{.Artifact.ID}}{{end}}" data-connections-return-url-value="{{.BaseURL}}"{{with .ReviewRequest}} data-connections-request-id-value="{{.ID}}"{{end}}>
   <p class="connect-feedback{{if .SetupFailed}} is-error{{end}}" role="status" aria-live="polite" data-connections-target="feedback">{{.Notice}}</p>
   {{if and .Advanced .Enabled (not .Reconnect) (not .Preview) (not .Setup)}}{{template "connectionAdvancedSetup" .}}{{end}}
   <section id="connection-workspace" hx-get="{{.WorkspaceURL}}" hx-trigger="exhibit:connections-changed from:body" hx-swap="innerHTML">{{template "connectionsBody" .}}</section>
@@ -37,6 +37,7 @@
   {{else}}
     {{template "connectionDirectory" .}}
   {{end}}
+  {{if and .Advanced .Operator}}{{template "connectionUsage" .}}{{end}}
 {{end}}
 
 {{define "connectionOwner"}}
@@ -177,6 +178,7 @@
       <a class="btn btn-sec" href="{{.BaseURL}}">Review linked accounts</a>
     {{else}}
       {{if not $c.Linked}}
+        {{with .ReviewRequest}}<p><strong>Suggested by the agent</strong><br>{{.Reason}}</p>{{end}}
         <p>Only link an artifact you trust. It can read or change anything your account allows.</p>
         <p>Only you can use this account. {{if and (not .IsOwner) (not .CanClearData)}}Anyone with access to this artifact may see the results it saves.{{else}}Others may see results saved in a shared or exported artifact.{{end}}</p>
         {{template "networkWarnings" .Warnings}}
@@ -291,6 +293,7 @@
   {{if .CustomEnabled}}
   <section id="connection-setup" class="connect-section">
     <h3>Add a custom connection</h3>
+    {{with .ReviewRequest}}<p><strong>Suggested by the agent</strong><br>{{.Reason}}</p>{{end}}
 <form method="post" class="connect-form" data-connections-target="createForm" data-action="submit->connections#create input->connections#formEdited change->connections#formEdited">
 <label for="connection-kind">Connection type</label><select id="connection-kind" name="recipe" data-action="change->connections#providerChanged" data-connections-target="provider">{{range .Providers}}{{if eq .Kind "native"}}<option value="{{.ID}}"{{if eq $.SelectedProvider .ID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}</select>
 <label for="connection-name">Account label</label><input id="connection-name" name="name" placeholder="My account" required maxlength="100" autocomplete="off">
@@ -322,7 +325,29 @@
 {{if .IsOwner}}<div class="connect-portable"><i class="ph ph-package" aria-hidden="true"></i><div><strong>Take the app with you.</strong><p>Includes this artifact’s saved data, which may contain connected account results. Account access is never included. Reconnect your own accounts on your machine. AI features are turned off in the downloaded app.</p></div><a class="btn btn-sec" href="/api/artifacts/{{.Artifact.ID}}/relay-bundle" download>Download app bundle (ZIP)</a></div>{{end}}
 
 {{end}}
-{{if and .Advanced .Operator}}<section class="connect-section"><div class="connect-section-head"><h3>Vendor usage</h3><span class="badge">Operator only</span></div><p class="connect-section-intro">{{.UsagePeriod}}. Attempt counts and currently stored connections; vendor billing terms determine actual charges.</p>{{if .VendorUsage}}<div class="connect-activity"><table><thead><tr><th>Engine</th><th>Provider</th><th>Stored</th><th>Management</th><th>Injected</th><th>Forwarded</th></tr></thead><tbody>{{range .VendorUsage}}<tr><td>{{.Engine}}</td><td>{{.Provider}}</td><td>{{.StoredConnections}}</td><td>{{.ManagementCalls}}</td><td>{{.InjectCalls}}</td><td>{{.ForwardCalls}}</td></tr>{{end}}</tbody></table></div>{{else}}<p class="muted">No managed connection activity this month.</p>{{end}}<p class="field-help">Cached responses spend no provider call. <a href="/api/admin/connector-usage">View monthly counters as JSON</a>.</p></section>{{end}}
+
+{{end}}
+
+{{define "connectionUsage"}}
+  <section class="connect-section">
+    <div class="connect-section-head"><h3>Vendor usage</h3><span class="badge">Operator only</span></div>
+    <p class="connect-section-intro">{{.UsagePeriod}}. These counts show attempts and saved connections. Your provider sets the actual charges.</p>
+    {{if .VendorUsage}}
+      <div class="connect-activity">
+        <table>
+          <thead><tr><th>Engine</th><th>Provider</th><th>Stored</th><th>Management</th><th>Injected</th><th>Forwarded</th></tr></thead>
+          <tbody>
+          {{range .VendorUsage}}
+            <tr><td>{{.Engine}}</td><td>{{.Provider}}</td><td>{{.StoredConnections}}</td><td>{{.ManagementCalls}}</td><td>{{.InjectCalls}}</td><td>{{.ForwardCalls}}</td></tr>
+          {{end}}
+          </tbody>
+        </table>
+      </div>
+    {{else}}
+      <p class="muted">No managed connection activity this month.</p>
+    {{end}}
+    <p class="field-help">Cached responses use no provider calls. <a href="/api/admin/connector-usage">View monthly counters as JSON</a>.</p>
+  </section>
 {{end}}
 
 {{define "connectionDelivery"}}

@@ -541,6 +541,7 @@ func withinPrivateBase(u *url.URL, base string) bool {
 
 type GrantRequest struct {
 	ConnectionID string `json:"connection_id"`
+	RequestID    string `json:"request_id,omitempty"`
 	// PermittedEgress is legacy consent metadata, not network authorization.
 	PermittedEgress     []string `json:"permitted_egress"`
 	ShareWithRecipients bool     `json:"share_with_recipients"`
@@ -596,7 +597,7 @@ func (s *Service) Grant(ctx context.Context, viewerID int64, artifactID string, 
 		}
 	}
 	g := store.ConnectionGrantRecord{ArtifactID: artifactID, ConnectionID: in.ConnectionID, ViewerID: viewerID, PermittedEgress: permitted, ShareWithRecipients: in.ShareWithRecipients}
-	if err = s.cfg.Store.PutConnectionGrant(ctx, g); err != nil {
+	if err = s.cfg.Store.PutConnectionGrantForRequest(ctx, g, in.RequestID); err != nil {
 		return nil, err
 	}
 	return s.grantMetadata(ctx, g)

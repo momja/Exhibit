@@ -162,7 +162,7 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{
-		"request": request, "status": "pending", "manage_url": provider.setupURL(artifactID),
+		"request": request, "status": "pending", "manage_url": provider.setupURL(*request),
 	})
 }
 
@@ -207,12 +207,12 @@ func (providers requestProviders) find(id string) agentConnectionProvider {
 	return agentConnectionProvider{Name: "This app"}
 }
 
-func (p agentConnectionProvider) setupURL(artifactID string) string {
-	base := "/connections?artifact=" + url.QueryEscape(artifactID)
+func (p agentConnectionProvider) setupURL(request store.ArtifactConnectionRequest) string {
+	base := "/connections?artifact=" + url.QueryEscape(request.ArtifactID)
 	id := p.ID
 	switch p.kind {
 	case "native":
-		base += "&advanced=1"
+		base += "&request=" + url.QueryEscape(request.ID) + "&advanced=1"
 	case "vendor":
 		id = "vendor:" + id
 	}

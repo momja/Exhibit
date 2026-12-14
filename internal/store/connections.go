@@ -365,6 +365,12 @@ func (s *SQLiteStore) DeleteConnection(ctx context.Context, ownerID int64, id st
 }
 
 func (s *SQLiteStore) PutConnectionGrant(ctx context.Context, g ConnectionGrantRecord) error {
+	return s.PutConnectionGrantForRequest(ctx, g, "")
+}
+
+// PutConnectionGrantForRequest resolves a reviewed suggestion in the same
+// transaction as the grant. A request ID conveys no authority.
+func (s *SQLiteStore) PutConnectionGrantForRequest(ctx context.Context, g ConnectionGrantRecord, requestID string) error {
 	if g.ShareWithRecipients {
 		return ErrConnectionSharing
 	}
@@ -417,11 +423,15 @@ func (s *SQLiteStore) PutConnectionGrant(ctx context.Context, g ConnectionGrantR
 	if err := retainSharedConnectionDataPoliciesTx(ctx, tx, g.ViewerID, g.ArtifactID); err != nil {
 		return err
 	}
-	// Completing the owner's requested connection resolves that prompt. A
-	// recipient's personal grant cannot dismiss an owner's request.
+	// A named service identifies the requested app. Custom accounts for
+	// unrelated sites can use the same recipe, so only resolve a custom
+	// suggestion when the person followed its own Review link.
 	if _, err = tx.ExecContext(ctx, `DELETE FROM artifact_connection_requests
- WHERE artifact_id=? AND owner_id=?
- AND provider=(SELECT provider FROM connections WHERE id=? AND owner_id=?)`, g.ArtifactID, g.ViewerID, g.ConnectionID, g.ViewerID); err != nil {
+ WHERE artifact_id=? AND owner_id=? AND EXISTS (
+   SELECT 1 FROM connections c WHERE c.id=? AND c.owner_id=?
+     AND c.provider=artifact_connection_requests.provider
+     AND (c.kind!='native' OR artifact_connection_requests.id=?)
+ )`, g.ArtifactID, g.ViewerID, g.ConnectionID, g.ViewerID, requestID); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -257,12 +257,30 @@ func TestAgentConnectionSuggestionDistinguishesCustomDestinations(t *testing.T) 
 	}
 	books := account("Reading list", "https://books.example")
 	events := account("Events", "https://events.example")
-	_, err := ro.cfg.Connections.Grant(t.Context(), 1, id, connectors.GrantRequest{ConnectionID: books})
-	require.NoError(t, err)
 	w := doJSON(t, ro, http.MethodPost, "/api/artifacts/"+id+"/agent-connections", map[string]any{"provider": "bearer", "reason": "Show upcoming events."})
+	require.Equal(t, http.StatusAccepted, w.Code)
+	requests, err := s.ListArtifactConnectionRequests(t.Context(), 1, id)
+	require.NoError(t, err)
+	require.Len(t, requests, 1)
+	requestID := requests[0].ID
+
+	// Connecting Books independently must leave the Events suggestion alone,
+	// even though both accounts use a bearer token.
+	_, err = ro.cfg.Connections.Grant(t.Context(), 1, id, connectors.GrantRequest{ConnectionID: books})
+	require.NoError(t, err)
+	w = doJSON(t, ro, http.MethodPost, "/api/artifacts/"+id+"/agent-connections", map[string]any{"provider": "bearer", "reason": "Show upcoming events."})
 	require.Equal(t, http.StatusAccepted, w.Code)
 	w = doJSON(t, ro, http.MethodGet, "/partials/agent-connection-requests?artifact="+id, nil)
 	require.Contains(t, w.Body.String(), "Events · events.example")
 	require.Contains(t, w.Body.String(), "connection="+events)
 	require.NotContains(t, w.Body.String(), books)
+	require.Contains(t, w.Body.String(), "request="+requestID)
+	review := doJSON(t, ro, http.MethodGet, "/connections?artifact="+id+"&request="+requestID+"&connection="+events, nil)
+	require.Contains(t, review.Body.String(), `data-connections-request-id-value="`+requestID+`"`)
+	require.Contains(t, review.Body.String(), "Show upcoming events.")
+	grant := doJSON(t, ro, http.MethodPost, "/api/artifacts/"+id+"/connections", map[string]any{"connection_id": events, "request_id": requestID})
+	require.Equal(t, http.StatusCreated, grant.Code)
+	requests, err = s.ListArtifactConnectionRequests(t.Context(), 1, id)
+	require.NoError(t, err)
+	require.Empty(t, requests)
 }

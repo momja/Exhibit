@@ -3,7 +3,7 @@ import { connectionChatFor } from './connection-return.js';
 import { apiFetch, viewerFetch } from './api-module.js';
 
 export default class extends Controller {
-  static values = { artifactId: String, returnUrl: String };
+  static values = { artifactId: String, returnUrl: String, requestId: String };
   static targets = ['provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'cancel', 'createWarning', 'createWarningText', 'confirmButton'];
 
   connect() { this.active = true; }
@@ -225,6 +225,7 @@ export default class extends Controller {
     // The base URL is rendered by Exhibit, never supplied by an artifact.
     const destination = new URL(this.returnUrlValue, window.location.href);
     destination.searchParams.set('connection', connectionId);
+    if (this.requestIdValue) destination.searchParams.set('request', this.requestIdValue);
     destination.searchParams.set('connected', '1');
     destination.hash = this.artifactIdValue ? 'connection-access' : '';
     window.location.assign(destination.href);
@@ -254,7 +255,9 @@ export default class extends Controller {
         }
       }
       if (!data.has('linked')) {
-        await this.request(this.artifactPath('/connections'), { method: 'POST', body: JSON.stringify({ connection_id: connectionId }) });
+        const grant = { connection_id: connectionId };
+        if (this.requestIdValue) grant.request_id = this.requestIdValue;
+        await this.request(this.artifactPath('/connections'), { method: 'POST', body: JSON.stringify(grant) });
       }
       // Re-read the grant and network decisions before showing the next step.
       const destination = new URL(this.returnUrlValue, window.location.href);

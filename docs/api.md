@@ -945,7 +945,11 @@ requests. Use an enabled provider ID with `request_connection`. A generic
 `vendor` destination is unavailable. The POST accepts `provider` and `reason`.
 It returns 202 for a pending request or 200 with `status` set to
 `already_linked` for an existing active named service. It cannot approve
-access. Only the app user can dismiss a suggestion.
+access. Only the app user can dismiss a suggestion. For custom accounts,
+Connections passes the optional `request_id` with the reviewed grant.
+This resolves that suggestion only for the matching person, artifact and
+provider. Linking an unrelated account with the same authentication method
+leaves the suggestion pending.
 
 Operator-reviewed provider settings select Nango (`inject`) or
 Composio (`forward`). Safe connection metadata includes `engine`,

@@ -33,7 +33,7 @@ async function setup(responses = []) {
   controller.artifactIdValue = 'connected-app';
   controller.returnUrlValue = '/connections?artifact=connected-app';
   page.window.location.href = 'https://app.example.test/connections';
-  page.window.location.replace = url => { page.window.location.href = url; };
+  page.window.location.assign = page.window.location.replace = url => { page.window.location.href = url; };
   controller.feedbackTarget = page.byId('feedback');
   let pending;
   controller.action = (_event, work) => { pending = work(); return pending; };
@@ -146,6 +146,17 @@ test('granting a connector sends only personal credential access', async () => {
   }]);
   assert.deepEqual(page.approvals, []);
   assert.equal(page.window.location.href, 'https://app.example.test/connections?artifact=connected-app&connection=selected-connection');
+});
+
+test('custom setup keeps the reviewed suggestion through sign-in and resolves it with the grant', async () => {
+  const page = await setup();
+  page.controller.requestIdValue = 'events-suggestion';
+  page.controller.setupFinished('saved-events');
+  const destination = new URL(page.window.location.href);
+  assert.equal(destination.searchParams.get('request'), 'events-suggestion');
+  assert.equal(destination.searchParams.get('connection'), 'saved-events');
+  await page.grant({ connection: 'saved-events' });
+  assert.deepEqual(page.calls[0].data, { connection_id: 'saved-events', request_id: 'events-suggestion' });
 });
 
 test('optional origin approval adds only the selected connector API without replacing other approvals', async () => {
