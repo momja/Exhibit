@@ -548,6 +548,7 @@ func (ro *Router) setupRoutes() {
 		r.Get("/profile", ro.profilePage) // compatibility with existing account links
 		r.Get("/connections", ro.connectionsPage)
 		r.Get("/partials/connections", ro.connectionsPartial)
+		r.Get("/partials/connection-artifacts", ro.connectionArtifactsPartial)
 
 		if ro.cfg.MCPURL != "" {
 			r.Get(oauthAuthorizePath, ro.authorizePage)

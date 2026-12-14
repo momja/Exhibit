@@ -103,6 +103,8 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/partials/gallery-grid", ownerScoped: true,
 		ownPath: "/partials/gallery-grid", foreignPath: "/partials/gallery-grid"},
 	{route: "/connections", ownerScoped: true, ownPath: "/connections?artifact={id}", foreignPath: "/connections?artifact={id}"},
+	{route: "/partials/connection-artifacts", ownerScoped: true,
+		ownPath: "/partials/connection-artifacts?connection={connection}", foreignPath: "/partials/connection-artifacts?connection={connection}"},
 	{route: "/partials/connections", ownerScoped: true, ownPath: "/partials/connections?artifact={id}", foreignPath: "/partials/connections?artifact={id}"},
 	{route: "/partials/network-warnings", ownerScoped: true, ownPath: "/partials/network-warnings?artifact={id}", foreignPath: "/partials/network-warnings?artifact={id}"},
 	{route: "/partials/network-approval", ownerScoped: true, ownPath: "/partials/network-approval?artifact={id}&mode=new", foreignPath: "/partials/network-approval?artifact={id}&mode=new"},
@@ -471,6 +473,9 @@ func TestPageRoutesRenderTheSessionOwnersLibrary(t *testing.T) {
 	require.NoError(t, in.ro.cfg.Store.SetArtifactStarred(t.Context(), store.ViewerID(in.ownerOne), in.artifactOne, true))
 	require.NoError(t, in.ro.cfg.Store.SetArtifactStarred(t.Context(), store.ViewerID(in.ownerTwo), in.artifactTwo, true))
 
+	account := pickerAccount(t, in.ro, in.ownerTwo)
+	ownPath := strings.NewReplacer("{id}", in.artifactTwo, "{connection}", account.ID)
+	foreignPath := strings.NewReplacer("{id}", in.artifactOne, "{connection}", account.ID)
 	exercised := 0
 	for _, row := range appOriginGETOwnerScope {
 		if !row.ownerScoped {
@@ -482,7 +487,7 @@ func TestPageRoutesRenderTheSessionOwnersLibrary(t *testing.T) {
 			// would pass on a route that had stopped answering anything —
 			// including one registered outside the page group, where
 			// ownerIDFromCtx now resolves to nobody.
-			own := in.get(t, strings.ReplaceAll(row.ownPath, "{id}", in.artifactTwo), in.cookieTwo)
+			own := in.get(t, ownPath.Replace(row.ownPath), in.cookieTwo)
 			require.Less(t, own.Code, 400,
 				"%s must still serve the session owner their own artifact; got %d", row.ownPath, own.Code)
 			assert.Contains(t, responseText(own), in.artifactTwo,
@@ -493,7 +498,7 @@ func TestPageRoutesRenderTheSessionOwnersLibrary(t *testing.T) {
 			// Another owner's artifact is not theirs to see. Owner one is
 			// defaultOwnerID, so this is exactly the request the old silent
 			// fallback answered with somebody else's library.
-			foreign := in.get(t, strings.ReplaceAll(row.foreignPath, "{id}", in.artifactOne), in.cookieTwo)
+			foreign := in.get(t, foreignPath.Replace(row.foreignPath), in.cookieTwo)
 			body := responseText(foreign)
 			for marker, what := range map[string]string{
 				ownerOneTitle: "title", ownerOneBody: "source", ownerOneState: "stored state",
@@ -579,15 +584,17 @@ func TestSingleUserPagesStillRenderOwnerOnesLibrary(t *testing.T) {
 	r.cfg.Connections = connectors.New(connectors.Config{CustomEnabled: true, Store: r.cfg.Store.(*store.SQLiteStore), Box: r.cfg.Secrets})
 	// Conditional network and connection fragments need a warning and a pending
 	// request to render. Use the same nonempty fixture as the session walk.
+	account := pickerAccount(t, r, defaultOwnerID)
 	id := seedOwnedArtifact(t, r, defaultOwnerID, "single-user-artifact", "Single User Shelf", "Single user body", "Single user state")
 	require.NoError(t, r.cfg.Store.SetArtifactStarred(t.Context(), store.ViewerID(defaultOwnerID), id, true))
+	paths := strings.NewReplacer("{id}", id, "{connection}", account.ID)
 
 	for _, row := range appOriginGETOwnerScope {
 		if !row.ownerScoped {
 			continue
 		}
 		t.Run(row.route, func(t *testing.T) {
-			path := strings.ReplaceAll(row.ownPath, "{id}", id)
+			path := paths.Replace(row.ownPath)
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 			require.Less(t, w.Code, 400, "GET %s: got %d", path, w.Code)
