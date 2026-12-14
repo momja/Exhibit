@@ -126,8 +126,12 @@
      the working surface, and 640px of it is a comfortable line. The bar holds
      that width rather than growing a few pixels per word. */
   #modify-mode[data-intent="modify"] #pip {
-    width: min(640px, calc(100vw - 24px));
-    max-width: min(640px, calc(100vw - 24px));
+    width: min(var(--modify-bar-width, 640px), calc(100vw - 24px));
+    max-width: min(var(--modify-bar-width, 640px), calc(100vw - 24px));
+  }
+  /* Leave the usual amount of writing space next to a linked app. */
+  #pip:has(#modify-connection:not([hidden])) {
+    --modify-bar-width: 800px;
   }
   .modify-pill-label-wide {
     display: inline;

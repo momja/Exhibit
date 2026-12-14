@@ -206,11 +206,14 @@ providers may require cleanup in the provider's own settings.
    data goes**. Only link an artifact you trust. Choose **Link account** if
    you agree. If you leave site access unchecked, you can allow it later
    under **Review**. Only the owner can approve sites for the artifact.
-4. As the owner, choose **Chat with the agent** to describe what you want the
-   artifact to do, such as “Show my next three meetings.” Edit the draft and
-   send it when ready. The first request through Exhibit may ask for separate
-   permission. People using a shared artifact can link their own accounts
-   and open the artifact without editing it.
+4. As the owner, choose **Build with connection**. The artifact opens with
+   the app beside the message field. Tell the agent what to build, such as
+   “Show my next three meetings.” The app is attached to this message only.
+   Choose **×** on its name to remove it without unlinking the account.
+   You can also choose **Build** beside an account already linked to the artifact.
+   The first request through Exhibit may ask for separate permission.
+   People using a shared artifact can link their own accounts and open the
+   artifact without editing it.
 
 The agent can also suggest a connection in a conversation. Choose **Review**
 to sign in or select a saved account, then review access as above. **Dismiss**

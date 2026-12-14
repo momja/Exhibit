@@ -45,6 +45,88 @@
 	min-width: 0;
 }
 
+/* The same field follows the draft into the conversation. With little room,
+ * the words wrap below the attachment and keep the full width for typing. */
+.modify-prompt { display: contents; }
+
+.modify-prompt:has(#modify-connection:not([hidden])) {
+	display: flex;
+	flex: 1 1 0;
+	min-width: 0;
+	flex-wrap: wrap;
+	align-items: flex-start;
+}
+
+#modify-connection {
+	display: inline-flex;
+	align-items: center;
+	max-width: 100%;
+	min-height: var(--modify-hit);
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-lg);
+	background: transparent;
+	color: var(--color-ink);
+	font: inherit;
+	cursor: pointer;
+}
+
+#modify-connection[hidden] { display: none; }
+#modify-connection:disabled { cursor: wait; }
+#modify-connection:disabled .ph-x { visibility: hidden; }
+
+.modify-connection-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-1);
+	min-width: 0;
+	padding: var(--space-2) var(--space-3);
+	border-radius: var(--radius-pill);
+	background: color-mix(in srgb, var(--color-ink) 9%, var(--color-field));
+	font-size: var(--text-label);
+	line-height: 1.25;
+	font-weight: 600;
+}
+
+#modify-connection:enabled:is(:hover, :focus-visible) .modify-connection-pill {
+	background: color-mix(in srgb, var(--color-ink) 16%, var(--color-field));
+}
+
+.modify-connection-pill .connection-icon { font-size: 1rem; }
+.modify-connection-pill .ph-x { font-size: .875rem; color: var(--color-muted); }
+#modify-connection-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+#modify-connection:not([hidden]) + textarea {
+	/* Let a short prompt sit beside the app. Longer drafts take a full
+	 * line below it, with the native caret and scrolling intact. */
+	flex: 1 1 max-content;
+	field-sizing: content;
+	width: auto;
+	min-width: min(100%, 6.25em);
+	max-width: 100%;
+	padding-block: calc((var(--modify-hit) - 1.4em) / 2);
+	padding-inline: var(--space-3) var(--space-1);
+	border: 0;
+	background: transparent;
+}
+
+#modify-reply .modify-prompt:has(#modify-connection:not([hidden])) {
+	padding-inline: var(--space-3);
+	border: 1px solid var(--color-field-border);
+	border-radius: var(--radius-md);
+	background: var(--color-field);
+}
+
+#modify-mode .modify-prompt:has(#modify-connection:not([hidden])) textarea:focus-visible {
+	outline: none;
+	box-shadow: none;
+}
+
+#modify-reply .modify-prompt:has(#modify-connection:not([hidden]) + textarea:focus-visible) {
+	outline: 2px solid var(--brand-blue);
+	outline-offset: 1px;
+}
+
 .modify-field-actions {
 	display: flex;
 	align-items: center;
@@ -188,6 +270,19 @@
 	}
 
 	#modify-request:focus-visible {
+		border-color: var(--brand-blue);
+		box-shadow: 0 0 0 1px var(--brand-blue);
+	}
+
+	.modify-field-row .modify-prompt:has(#modify-connection:not([hidden])) {
+		grid-area: text;
+		padding-inline: var(--space-3);
+		border: 1px solid var(--color-field-border);
+		border-radius: 16px;
+		background: var(--color-field);
+	}
+
+	.modify-field-row .modify-prompt:has(#modify-connection:not([hidden]) + textarea:focus-visible) {
 		border-color: var(--brand-blue);
 		box-shadow: 0 0 0 1px var(--brand-blue);
 	}

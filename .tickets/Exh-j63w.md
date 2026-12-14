@@ -23,3 +23,7 @@ No automatic message or mutation. Respect drafts, ownership, agent availability 
 **2026-12-14T08:33:48Z**
 
 Verified with a live agent and a simulated Google Calendar account. It suggested the connection, waited for approval and added a Show meetings button after the next message. The first-use network prompt was declined. Browser checks cover returning to the same chat with a draft.
+
+**2026-12-14T16:47:15Z**
+
+Build with connection opens the artifact with a removable app pill in the usual prompt. The pill moves with the draft into the conversation. The server checks the link at send time and keeps the app notice out of the displayed text. Verified a lost grant, a retry, an unrelated follow-up, in-flight removal and keyboard access. All 37 accessibility scans passed.

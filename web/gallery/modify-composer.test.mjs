@@ -167,7 +167,7 @@ function mark(id, number, extra = {}) {
     elements: [], detached: false, ...extra };
 }
 
-async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
+async function fixture({ secure = true, recognition = FakeRecognition, connectionId } = {}) {
   FakeRecognition.instances = [];
   const elements = new Map();
   const element = id => {
@@ -188,6 +188,13 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
   form.appendChild(row);
   const request = createElement("textarea");
   request.id = "modify-request";
+  const connection = createElement("button");
+  if (connectionId) {
+    connection.dataset.connectionId = connectionId;
+    elements.set("modify-connection", connection);
+    row.appendChild(connection);
+    elements.set("modify-reply-text", createElement("textarea"));
+  }
   row.appendChild(request);
   const micButton = createElement("button");
   micButton.id = "modify-mic";
@@ -286,7 +293,7 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
   };
   return {
     ...page,
-    composer, marks, form, request, notes, row, micButton, sendButton, status, above, disclosure, template,
+    composer, marks, form, request, notes, row, micButton, sendButton, status, above, disclosure, template, connection,
     submissions, pens, openings, pulses, chips, caption, captionPart, cue,
     // A browser turns a press on the submit button into the form's submit
     // event; the form is the only thing that listens, so that is what a send is.
@@ -303,6 +310,49 @@ async function fixture({ secure = true, recognition = FakeRecognition } = {}) {
 }
 
 // -------------------------------------------------------------------- drafts
+
+test("the linked app follows a queued draft, survives a refusal and leaves with the accepted request", async () => {
+  const f = await fixture({ connectionId: "calendar" });
+  await f.pressSend();
+  assert.equal(f.submissions.length, 0);
+  assert.equal(f.sendButton.disabled, true);
+  await f.cue("Show my meetings");
+  f.setSubmit(() => ({ kind: "queued" }));
+  await f.pressSend();
+  assert.equal(f.submissions[0].connectionId, "calendar");
+  assert.equal(f.connection.hidden, true);
+  assert.equal(f.composer.restoreDraft(f.submissions[0]), true);
+  assert.equal(f.connection.hidden, false);
+  f.setSubmit(() => ({ kind: "rejected" }));
+  await f.pressSend();
+  assert.equal(f.connection.hidden, false);
+  assert.equal(f.request.value, "Show my meetings");
+  f.setSubmit(() => ({ kind: "accepted" }));
+  await f.pressSend();
+  assert.equal(f.submissions[2].connectionId, "calendar");
+  assert.equal(f.connection.hidden, true);
+  await f.cue("Change the heading");
+  await f.pressSend();
+  assert.equal(f.submissions[3].connectionId, undefined);
+});
+
+test("neither the cross nor Backspace can drop a connection while the send is in flight", async () => {
+  const f = await fixture({ connectionId: "calendar" });
+  const pending = deferred();
+  f.setSubmit(() => pending.promise);
+  await f.cue("Show my meetings");
+  const send = f.composer.sendDraft();
+  assert.equal(f.connection.disabled, true);
+  await f.connection.click();
+  f.request.setSelectionRange(0, 0);
+  await f.request.dispatchEvent({ type: "keydown", key: "Backspace" });
+  assert.equal(f.connection.hidden, false);
+  pending.resolve({ kind: "rejected" });
+  await send;
+  assert.equal(f.connection.hidden, false);
+  assert.equal(f.connection.disabled, false);
+  assert.equal(f.request.value, "Show my meetings");
+});
 
 test("a typed request sends the draft shape and is cleared only once it is accepted", async () => {
   const f = await fixture();

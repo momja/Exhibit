@@ -162,13 +162,10 @@ export async function enterModifyFromEntry({ root, artifactId, shell, services, 
     await build?.({ root, artifactId, shell, composer: services.composer, build: true });
     return;
   }
-  // The server only renders a starter for a current, personal link. Leave it
-  // in the same editable composer as any other draft. No automatic send.
-  const starter = root?.querySelector?.('[data-connection-draft]');
-  if (starter) {
-    shell.enter({ prepare: false });
-    services.composer.restoreDraft({ text: starter.dataset.connectionDraft, marks: [] });
-    shell.openConversation({ source: 'connection', focusTarget: root.querySelector('#modify-reply-text') });
+  // A linked app is context for the next change. Keep the artifact in view
+  // and wait for the person to write before starting a session.
+  if (root?.querySelector?.('#modify-connection')) {
+    shell.enter({ prepare: false, focusTarget: root.querySelector('#modify-request') });
     return;
   }
   // Bare ?modify=1 keeps its one bounded preparation: the person came to write.

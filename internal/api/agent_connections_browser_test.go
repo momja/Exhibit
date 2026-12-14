@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/require"
 )
@@ -152,4 +154,32 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	require.Len(t, grants, 1)
 	require.Equal(t, "account-work", grants[0].ConnectionID)
 	require.Equal(t, modelTurns, len(h.llm.declaredToolSets()))
+
+	// Building from the linked row starts a normal draft. Losing access
+	// between writing and sending must keep both the words and the pill.
+	run(chromedp.Navigate(app.URL + "/connections?artifact=" + id))
+	followConnectionStep(t, ctx, `[aria-label="Build with Work"]`)
+	wait(`document.querySelector('#modify-compose #modify-connection')?.getAttribute('aria-label') === 'Remove Google Calendar from this message' && !document.querySelector('#modify-request').value`)
+	run(chromedp.SendKeys(chromedp.CSS("#modify-request"), "Show my next three meetings"))
+	require.NoError(t, s.DeleteConnectionGrant(ctx, 1, id, "account-work"))
+	run(chromedp.Click(chromedp.CSS("#modify-send")))
+	wait(`document.querySelector('#modify-draft-status').innerText.includes('no longer available') && document.querySelector('#modify-request').value === 'Show my next three meetings' && !document.querySelector('#modify-connection').hidden`)
+	require.Equal(t, modelTurns, len(h.llm.declaredToolSets()))
+
+	// Only the selected app reaches the model. The account label, internal
+	// identifiers and attachment notice stay out of the visible conversation.
+	_, err = ro.cfg.Connections.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: "account-work"})
+	require.NoError(t, err)
+	run(chromedp.Click(chromedp.CSS("#modify-send")))
+	wait(`document.querySelector('#modify-connection').hidden && document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#messages').textContent.includes('Show my next three meetings')`)
+	buildSession, err := chromedp.Run(ctx, chromedp.Evaluate[string](`new URLSearchParams(location.search).get('saved_session')`))
+	require.NoError(t, err)
+	defer ro.cfg.Agent.Close(defaultOwnerID, buildSession)
+	run(chromedp.Click(chromedp.CSS("#modify-grabber")))
+	wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation' && !document.querySelector('#messages').innerText.includes('linked service')`)
+	run(chromedp.SendKeys(chromedp.CSS("#modify-reply-text"), "Rename the heading"),
+		chromedp.Click(chromedp.CSS(`#modify-reply button[type="submit"]`)))
+	wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#messages').innerText.includes('Rename the heading')`)
+	require.Equal(t, []string{agent.WithConnectionNotice("Show my next three meetings", "Google Calendar"), "Rename the heading"},
+		messagesWithRole(lastTurn(t, h.llm), "user"))
 }

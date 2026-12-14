@@ -822,15 +822,13 @@ test('each entry address calls exactly the module that owns it', async () => {
   const linked = stubs();
   const focusTarget = {};
   const root = {
-    querySelector: selector => selector === '[data-connection-draft]'
-      ? { dataset: { connectionDraft: 'Use my Calendar connection to ' } } : focusTarget
+    querySelector: selector => ({ '#modify-connection': {}, '#modify-request': focusTarget })[selector]
   };
-  let draft;
-  linked.services.composer.restoreDraft = value => { draft = value; };
+  linked.services.composer.restoreDraft = () => assert.fail('a connection must not replace the draft');
   await enterModifyFromEntry({ root, artifactId: 'art-1', entry: { kind: 'modify' }, ...linked });
-  assert.equal(draft.text, 'Use my Calendar connection to ');
   assert.equal(linked.calls.enter[0].prepare, false);
-  assert.equal(linked.calls.open[0].focusTarget, focusTarget);
+  assert.equal(linked.calls.enter[0].focusTarget, focusTarget);
+  assert.deepEqual(linked.calls.open, [], 'the normal artifact stays in view');
   assert.deepEqual(linked.calls.build, [], 'linking must never auto-send a build');
 
   // A live link whose run is gone — settled, expired, or never there — reads

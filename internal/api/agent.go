@@ -380,9 +380,10 @@ func agentStreamCursor(w http.ResponseWriter, r *http.Request, s *agent.Session)
 // the session hands to the model as a tool result (get_selection) rather than as
 // prompt text. Page JS therefore composes no envelope at all (av-e0yj).
 type agentPromptRequest struct {
-	Message  string             `json:"message"`
-	Images   []agentPromptImage `json:"images"`
-	Snippets []string           `json:"snippets"`
+	Message      string             `json:"message"`
+	Images       []agentPromptImage `json:"images"`
+	Snippets     []string           `json:"snippets"`
+	ConnectionID string             `json:"connection_id"`
 	// TimeZone is the browser's IANA zone at send time, which
 	// get_current_time answers in (Exh-yv8y). Optional.
 	TimeZone string `json:"time_zone"`
@@ -413,6 +414,20 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if req.ConnectionID != "" {
+		// Access may have changed while the draft was open. Resolve the
+		// attachment against the session's own artifact at send time.
+		app, err := ro.promptConnection(r.Context(), ownerIDFromCtx(r.Context()), s.ArtifactID(), req.ConnectionID)
+		if err != nil {
+			serverError(w, r, "check message connection", err)
+			return
+		}
+		if app == "" {
+			writeError(w, http.StatusBadRequest, "This connection is no longer available. Remove it from your message or review it in Connections.")
+			return
+		}
+		req.Message = agent.WithConnectionNotice(req.Message, app)
 	}
 	descriptors := make([]string, 0, len(req.Snippets))
 	for _, descriptor := range req.Snippets {

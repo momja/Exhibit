@@ -166,6 +166,15 @@ func selectionNotice(n int) string {
 // selection notice does — nothing in it comes from the artifact.
 var resumedNotice = renderPrompt("resumed_notice", nil)
 
+// WithConnectionNotice identifies the service selected for this turn. Only a
+// configured app name or an approved hostname belongs here. Keep account
+// labels, credentials and the text of any suggestion out of the prompt.
+func WithConnectionNotice(message, app string) string {
+	return message + "\n\n" + renderPrompt("connection_notice", app)
+}
+
+var connectionNoticePattern = regexp.MustCompile(`\n\n\(The user attached the linked service "[^\n]*" to this message\.\)$`)
+
 // selectionNoticePattern matches selectionNotice for any count, so the person's
 // own words can be recovered from a prompt that carries one. The second
 // sentence about numbered marks is optional because a conversation kept before
@@ -186,5 +195,6 @@ var trimmedNotePattern = regexp.MustCompile(`\n\n\(Some marked context was trimm
 func withoutHostNotices(text string) string {
 	text = strings.TrimSuffix(text, "\n\n"+resumedNotice)
 	text = selectionNoticePattern.ReplaceAllString(text, "")
+	text = connectionNoticePattern.ReplaceAllString(text, "")
 	return trimmedNotePattern.ReplaceAllString(text, "")
 }

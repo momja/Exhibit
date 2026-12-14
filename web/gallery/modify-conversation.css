@@ -576,27 +576,3 @@
    status would read as a caption on the saved conversation. Stop stays: a run can still be
    stopped from here. */
 #modify-mode[data-modify-reading-history="true"] .modify-conversation-sub{display:none}
-
-/* A linked app is a starting point, not a message in the transcript. */
-#modify-conversation .modify-connection-start {
-	display: none;
-	max-width: 26rem;
-	margin: 0 auto;
-	padding: var(--space-6);
-	text-align: center;
-	overflow-wrap: anywhere;
-}
-#modify-conversation #messages:empty + .modify-connection-start { display: block; }
-#modify-conversation .modify-connection-start strong {
-	display: block;
-	text-wrap: balance;
-	margin: var(--space-5) 0 var(--space-2);
-	font-size: 1.25rem;
-	line-height: 1.35;
-}
-#modify-conversation .modify-connection-start p {
-	color: var(--color-ink-mid);
-	text-wrap: pretty;
-	font-size: var(--text-secondary);
-	line-height: 1.55;
-}

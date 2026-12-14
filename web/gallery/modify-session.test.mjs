@@ -423,6 +423,19 @@ test('a marked request whose frame moved on is held instead of sent', async () =
   h.dispose();
 });
 
+test('an attached connection travels beside the words and cannot send a blank request', async () => {
+  const h = await harness();
+  const attached = { ...draft('  '), connectionId: 'work-calendar' };
+  await h.session.submit(attached);
+  assert.equal(h.api.prompts().length, 0);
+  const result = await h.session.submit({ ...attached, text: 'Add my meetings' });
+  assert.equal(result.kind, 'accepted');
+  const body = h.api.promptBodies()[0];
+  assert.equal(body.message, 'Add my meetings');
+  assert.equal(body.connection_id, 'work-calendar');
+  h.dispose();
+});
+
 test('the prompt is the words and the bounded snippets, never an instruction of this page’s own', async () => {
   const h = await harness();
   const mark = {
@@ -1493,6 +1506,8 @@ test('a watched echo shows the person’s words without the notes the model was 
   const notice = '(The user selected 2 elements in the artifact preview — read them with get_selection. The marks are numbered, so make small targeted edits.)';
   const earlierNotice = '(The user selected 2 elements in the artifact preview — read them with get_selection.)';
   const trimmed = '(Some marked context was trimmed to fit this request.)';
+  const attached = '(The user attached the linked service "Google Calendar" to this message.)';
+  assert.equal(withoutHostNotes('My day\n\n' + attached + '\n\n' + notice + '\n\n' + resume), 'My day');
 
   assert.equal(withoutHostNotes('Make it blue\n\n' + resume), 'Make it blue');
   assert.equal(withoutHostNotes('Make it blue\n\n' + notice + '\n\n' + resume), 'Make it blue');

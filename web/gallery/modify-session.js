@@ -271,10 +271,12 @@ function buildModifyRequest(draft) {
   // take, so transcripts can show the person's words without it.
   const message = messageLines.join('\n') + (trimmed ? '\n\n' + TRIMMED_NOTE : '');
   const images = buildImages(carried);
+  const body = { message, images, snippets };
+  if (draft.connectionId) body.connection_id = draft.connectionId;
   return {
     ok: true,
     draft,
-    request: { draftId: draft?.id ?? null, message, body: { message, images, snippets } },
+    request: { draftId: draft?.id ?? null, message, body },
     display: spokenText(text, carried)
   };
 }
@@ -1704,7 +1706,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       event.preventDefault?.();
       return send();
     });
-    const button = form.querySelector('button[type="submit"], [data-modify-reply-send], button');
+    const button = form.querySelector('button[type="submit"], [data-modify-reply-send]');
     listen(button, 'click', event => { event.preventDefault?.(); return send(); });
   }
 

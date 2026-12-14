@@ -51,7 +51,9 @@
   <form id="modify-compose" class="modify-field" autocomplete="off">
     <div id="modify-notes" class="modify-notes"></div>
     <div class="modify-field-row">
-      <textarea id="modify-request" class="modify-request" rows="1" placeholder="Describe the change…" aria-label="Describe the change"></textarea>
+      <div class="modify-prompt">
+        <textarea id="modify-request" class="modify-request" rows="1" placeholder="Describe the change…" aria-label="Describe the change"></textarea>
+      </div>
       <div class="modify-field-actions">
         <button type="button" class="modify-field-btn" id="modify-mic" aria-pressed="false" aria-label="Say a change" title="Say a change" hidden><i class="ph ph-microphone" aria-hidden="true"></i></button>
         <button type="submit" class="modify-field-btn modify-send" id="modify-send" aria-label="Send" title="Send" disabled><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
@@ -157,13 +159,6 @@
       <template id="modify-user-message"><div class="modify-message modify-message-user" data-message-content></div></template>
       <template id="modify-tool-message"><div class="modify-tool" data-message-content></div></template>
       <div id="messages" class="modify-messages" role="log" aria-label="Conversation"></div>
-      {{with .ModifyConnection}}
-      <div class="modify-connection-start" data-connection-draft="{{.Draft}}">
-        {{template "connectionIcon" .Icon}}
-        <strong>What should this artifact do with {{.Account}}?</strong>
-        <p>{{if .Example}}For example, “{{.Example}}”{{else}}Describe the change you want. You can edit your message before sending.{{end}}</p>
-      </div>
-      {{end}}
       <div id="interaction-load-error" role="status" hidden>Could not load an agent request. <button type="button" id="interaction-retry">Try again</button></div>
       {{/* What the artifact's own source asks the network for, and what the
            agent asked to connect, kept beside the reply control: both are about
@@ -210,7 +205,20 @@
     <p id="modify-reply-status" class="modify-reply-status" role="status"></p>
     <form id="modify-reply" class="modify-reply" autocomplete="off">
       <label class="modify-reply-label" id="modify-reply-label" for="modify-reply-text">Reply to Exhibit</label>
-      <textarea id="modify-reply-text" rows="1" placeholder="Describe the change…"></textarea>
+      <div class="modify-prompt">
+        {{with .ModifyConnection}}
+        {{/* A single removable attachment follows the draft between both fields. */}}
+        <button id="modify-connection" type="button" data-connection-id="{{.ID}}"
+                aria-label="Remove {{.App}} from this message" title="Remove {{.App}}{{if ne .App .Account}} ({{.Account}}){{end}} from this message">
+          <span class="modify-connection-pill">
+            {{template "connectionIcon" .Icon}}
+            <span id="modify-connection-name">{{.App}}<span class="sr-only">{{if ne .App .Account}} ({{.Account}}){{end}} is attached to this message.</span></span>
+            <i class="ph ph-x" aria-hidden="true"></i>
+          </span>
+        </button>
+        {{end}}
+        <textarea id="modify-reply-text" rows="1" placeholder="Describe the change…"></textarea>
+      </div>
       <button type="submit" class="btn" aria-label="Send reply" title="Send reply"><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
     </form>
     {{/* Shown only when the agent cannot start for want of an API key: the key

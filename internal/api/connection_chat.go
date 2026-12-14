@@ -8,10 +8,22 @@ import (
 )
 
 type connectionChatStart struct {
+	ID      string
+	App     string
 	Account string
 	Icon    string
-	Draft   string
-	Example string
+}
+
+func (ro *Router) promptConnection(ctx context.Context, ownerID int64, artifactID, connectionID string) (string, error) {
+	a, err := ro.cfg.Store.GetArtifact(ctx, ownerID, artifactID)
+	if err != nil || a == nil {
+		return "", err
+	}
+	link, err := ro.connectionChat(ctx, a, connectionID)
+	if err != nil || link == nil {
+		return "", err
+	}
+	return link.App, nil
 }
 
 // A URL can point to a link, never supply words for the composer. Recheck the
@@ -37,43 +49,17 @@ func (ro *Router) connectionChat(ctx context.Context, a *store.Artifact, id stri
 		if !card.CanChat() {
 			return nil, nil
 		}
-		start := &connectionChatStart{Account: c.Name, Icon: card.App.Icon}
-		if c.Kind != "native" {
-			start.Draft = "Use my " + card.App.Name + " connection to "
-			start.Example = connectionExample(card.App.Icon)
-		} else {
+		start := &connectionChatStart{ID: id, App: card.App.Name, Account: c.Name, Icon: card.App.Icon}
+		if c.Kind == "native" {
 			// Custom accounts have no reviewed service name. The approved
 			// hostname distinguishes multiple accounts without including a path.
 			u, err := url.Parse(c.Origins[0])
 			if err != nil || u.Hostname() == "" {
 				return nil, nil
 			}
-			start.Draft = "Use my linked account at " + u.Hostname() + " to "
+			start.App = u.Hostname()
 		}
 		return start, nil
 	}
 	return nil, nil
-}
-
-// Examples describe a possible change. They are never submitted or used
-// to infer which permissions a person granted at the service.
-func connectionExample(app string) string {
-	switch app {
-	case "linear", "jira", "asana", "todoist":
-		return "Show my open tasks in order of due date."
-	case "googlecalendar", "google_calendar", "outlookcalendar":
-		return "Show my next three meetings."
-	case "googledrive", "google_drive", "dropbox", "onedrive":
-		return "List the files I edited this week."
-	case "gmail", "outlook":
-		return "Show unread emails from my team."
-	case "slack", "discord", "microsoft_teams":
-		return "Show recent messages from our project channel."
-	case "github", "gitlab":
-		return "Show open changes waiting for my review."
-	case "notion", "googledocs", "google_docs":
-		return "List the pages I updated this week."
-	default:
-		return ""
-	}
 }

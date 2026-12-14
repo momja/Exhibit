@@ -59,22 +59,28 @@ func TestConnectionChatChecksLinkAndSiteOnEntry(t *testing.T) {
 		return w.Body.String()
 	}
 	const q = "connection=linear-team"
-	require.NotContains(t, page(q), "data-connection-draft")
+	require.NotContains(t, page(q), "modify-connection")
 	second := doJSON(t, ro, http.MethodGet, "/connections?provider=vendor%3Awork", nil)
 	require.Contains(t, second.Body.String(), `name="name" value="Linear 2"`)
 	_, err := ro.cfg.Connections.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: "linear-team"})
 	require.NoError(t, err)
-	require.NotContains(t, page(q), "data-connection-draft")
+	require.NotContains(t, page(q), "modify-connection")
 	directory := doJSON(t, ro, http.MethodGet, "/connections?artifact="+id, nil)
 	require.Contains(t, directory.Body.String(), "Needs permission")
 	require.NotContains(t, directory.Body.String(), "?modify=1")
 	require.NoError(t, st.SetOriginDecision(ctx, 1, id, "https://api.linear.app", store.DecisionAllow, "test"))
-	require.Contains(t, page(q), `data-connection-draft="Use my Linear connection to "`)
-	for _, query := range []string{"connection=evil", q + "&build=1", q + "&conversation=old"} {
-		require.NotContains(t, page(query), "data-connection-draft")
+	require.Contains(t, page(q), `aria-label="Remove Linear from this message"`)
+	for _, query := range []string{"connection=evil", q + "&build=1", q + "&conversation=old", q + "&saved_session=old"} {
+		require.NotContains(t, page(query), "modify-connection")
 	}
+	app, err := ro.promptConnection(ctx, 1, id, "linear-team")
+	require.NoError(t, err)
+	require.Equal(t, "Linear", app)
 	require.NoError(t, st.MarkVendorConnectionReconnect(ctx, 1, "linear-team"))
-	require.NotContains(t, page(q), "data-connection-draft")
+	require.NotContains(t, page(q), "modify-connection")
+	app, err = ro.promptConnection(ctx, 1, id, "linear-team")
+	require.NoError(t, err)
+	require.Empty(t, app)
 	ro.cfg.Agent = nil
 	require.NotContains(t, doJSON(t, ro, http.MethodGet, "/connections?artifact="+id, nil).Body.String(), "?modify=1")
 }
@@ -84,6 +90,9 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 	app := httptest.NewServer(ro)
 	defer app.Close()
 	ro.cfg.AppOrigin = app.URL
+	render := httptest.NewServer(ro.RenderHandler(testRenderStore(ro)))
+	defer render.Close()
+	ro.cfg.RenderOrigin = render.URL
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	tab, closeTab, err := browser.Tab(context.Background())
@@ -144,14 +153,35 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 			capture("permission")
 			followConnectionStep(t, ctx, ".grant-form button")
 		}
-		wait(`!!document.querySelector('a[href*="modify=1"]')`)
+		wait(`document.querySelector('a[href*="modify=1"] span')?.innerText === 'Build with connection'`)
 		capture("linked")
 		followConnectionStep(t, ctx, `a[href*="modify=1"]`)
-		wait(`document.querySelector('#modify-mode')?.dataset.surface === 'conversation' && document.activeElement.id === 'modify-reply-text' && document.activeElement.value === 'Use my Linear connection to ' && !location.search`)
-		wait(`document.querySelector('#messages').childElementCount === 0 && document.querySelector('.modify-connection-start').innerText.includes("Show my open tasks")`)
+		wait(`document.querySelector('#modify-mode')?.dataset.surface === 'artifact' && document.activeElement.id === 'modify-request' && !document.activeElement.value && !location.search`)
+		wait(`document.querySelector('#modify-compose #modify-connection img')?.naturalWidth > 0 && document.querySelector('#modify-send').disabled && !document.querySelector('#messages').childElementCount`)
+		capture("build")
+		run(chromedp.SendKeys(chromedp.CSS("#modify-request"), "Show my open tasks"))
+		capture("draft")
+		if width < 760 {
+			run(chromedp.Click(chromedp.CSS("#modify-grabber")))
+		} else {
+			run(chromedp.Click(chromedp.CSS("#modify-conversation-open")))
+		}
+		wait(`document.querySelector('#modify-reply #modify-connection')?.offsetHeight >= 44 && document.querySelector('#modify-reply-text').value === 'Show my open tasks'`)
 		capture("chat")
+		if width == 390 {
+			run(chromedp.Evaluate[chromedp.Void](`(() => {
+				const field = document.querySelector('#modify-reply-text');
+				field.focus();
+				field.setSelectionRange(0, 0);
+				field.dispatchEvent(new KeyboardEvent('keydown', {key:'Backspace', bubbles:true}));
+			})()`))
+		} else {
+			run(chromedp.Click(chromedp.CSS("#modify-connection")))
+		}
+		wait(`!document.querySelector('#modify-connection').offsetHeight && document.activeElement.id === 'modify-reply-text' && document.activeElement.value === 'Show my open tasks' && !document.querySelector('#messages').childElementCount`)
+		capture("removed")
 		run(chromedp.Navigate(app.URL + "/connections?artifact=" + id))
-		wait(`!!document.querySelector('.connection-grant')`)
+		wait(`!!document.querySelector('.connection-grant [aria-label="Build with Linear"]')`)
 		capture("linked-list")
 		if width == 320 {
 			run(chromedp.Navigate(app.URL + "/connections?artifact=" + id + "&connection=linear-team"))

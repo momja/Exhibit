@@ -46,6 +46,8 @@
      agent. */}}
 {{if .ModifyChrome}}<div id="modify-mode" data-controller="modify-shell" data-artifact-id="{{.ID}}" data-version-seq="{{.VersionSeq}}"{{if .ModifyLiveSession}} data-modify-live-session="{{.ModifyLiveSession}}"{{end}}{{if .ModifyReloadSession}} data-modify-reload-session="true"{{end}}{{if .ModifyHistory}} data-modify-history="true"{{end}} data-intent="use" data-surface="artifact" data-run="idle" data-pen="off">{{end}}
 {{template "appHeader" .Header}}
+<main>
+<h1 class="sr-only">{{.Title}}</h1>
 <div class="panels"{{if .ModifyChrome}} id="modify-stage"{{end}}>
   {{/* No allow="clipboard-*" delegation: the frame's opaque origin matches no
        Permissions-Policy allowlist, so the delegation was a no-op (av-hll6).
@@ -156,7 +158,9 @@
 </div>
 {{/* The conversation, the composer, the queue row and the restore dialog, then
      the close of #modify-mode, opened above the bar. */}}
-{{if .ModifyChrome}}{{template "modifyShell" .}}</div>{{end}}
+{{if .ModifyChrome}}{{template "modifyShell" .}}{{end}}
+</main>
+{{if .ModifyChrome}}</div>{{end}}
 
 {{/* The four capability dialogs below, and the network prompt at the end of
      this file, are rendered for every visitor and OPENED for the owner alone

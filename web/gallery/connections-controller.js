@@ -11,7 +11,9 @@ export default class extends Controller {
   providerTargetConnected() { this.providerChanged(); }
 
   chatTargetConnected(link) {
-    if (this.returnToChat(link)) link.querySelector('span').textContent = 'Continue conversation';
+    if (!this.returnToChat(link)) return;
+    link.querySelector('i').classList.replace('ph-sparkle', 'ph-chat-circle');
+    link.querySelector('span').textContent = 'Continue conversation';
   }
 
   cancelTargetConnected(link) {

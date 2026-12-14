@@ -43,7 +43,8 @@ func TestDetailPageCarriesFloatingControls(t *testing.T) {
 	assert.Contains(t, page, `<body class="pip-inset"`, "the band is reserved from the first paint")
 	assert.Contains(t, page, `data-controller="floating-header artifact-export"`)
 	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/controllers.js")+`"></script>`)
-	assert.Contains(t, page, `<h1 class="pip-info-title font-headline" id="pip-info-title">Pill Tool</h1>`)
+	assert.Contains(t, page, "<main>\n"+`<h1 class="sr-only">Pill Tool</h1>`, "the title is announced even with the info panel closed")
+	assert.Contains(t, page, `<h2 class="pip-info-title font-headline" id="pip-info-title">Pill Tool</h2>`)
 	assert.NotContains(t, page, `class="pip-title-text"`)
 	assert.Contains(t, page, `aria-controls="pip-menu"`)
 

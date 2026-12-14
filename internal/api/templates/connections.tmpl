@@ -126,7 +126,7 @@
           <a class="btn btn-sec" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">Reconnect</a>
         {{else if .Linked}}
           {{if and $.AgentEnabled $.IsOwner .CanChat}}
-            <a class="btn btn-sec" href="/artifacts/{{$.Artifact.ID}}?modify=1&amp;connection={{.ID}}" aria-label="Chat with the agent about {{.Name}}"><i class="ph ph-chat-circle" aria-hidden="true"></i> Chat</a>
+            <a class="btn btn-sec" href="/artifacts/{{$.Artifact.ID}}?modify=1&amp;connection={{.ID}}" aria-label="Build with {{.Name}}"><i class="ph ph-sparkle" aria-hidden="true"></i> Build</a>
           {{else}}
             <a class="btn btn-sec" href="{{$.BaseURL}}&amp;connection={{.ID}}#connection-access" aria-label="Review {{.Name}}">Review</a>
           {{end}}
@@ -168,7 +168,7 @@
     {{if $c.Linked}}
       <div class="lede connection-grant">
         <h2 class="font-headline">{{$c.Name}} is linked</h2>
-        <p>{{if $c.MissingOrigins}}<strong>{{.Artifact.Title}}</strong> needs one more permission to use this account.{{else if and .IsOwner .AgentEnabled $c.CanChat}}Tell the agent what <strong>{{.Artifact.Title}}</strong> should do with this account.{{else}}Only you can use this account in <strong>{{.Artifact.Title}}</strong>.{{end}}</p>
+        <p>{{if $c.MissingOrigins}}<strong>{{.Artifact.Title}}</strong> needs one more permission to use this account.{{else if and .IsOwner .AgentEnabled $c.CanChat}}Tell the agent what you’d like to add to <strong>{{.Artifact.Title}}</strong>.{{else}}Only you can use this account in <strong>{{.Artifact.Title}}</strong>.{{end}}</p>
       </div>
     {{else}}
       <div class="lede">
@@ -225,7 +225,7 @@
       {{else}}
         <div class="connect-actions">
           {{if and .AgentEnabled .IsOwner $c.CanChat}}
-            <a class="btn" data-connections-target="chat" data-provider="{{$c.Provider}}" href="/artifacts/{{.Artifact.ID}}?modify=1&amp;connection={{$c.ID}}"><i class="ph ph-chat-circle" aria-hidden="true"></i> <span>Chat with the agent</span></a>
+            <a class="btn" data-connections-target="chat" data-provider="{{$c.Provider}}" href="/artifacts/{{.Artifact.ID}}?modify=1&amp;connection={{$c.ID}}"><i class="ph ph-sparkle" aria-hidden="true"></i> <span>Build with connection</span></a>
             <a class="connect-text" href="/artifacts/{{.Artifact.ID}}">Open artifact</a>
           {{else}}
             <a class="btn" href="/artifacts/{{.Artifact.ID}}">Open artifact</a>
