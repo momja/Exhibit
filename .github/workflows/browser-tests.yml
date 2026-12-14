@@ -2,7 +2,7 @@ name: Browser regression
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'bug/Exh-ka6d/verify-main']
   workflow_dispatch:
 
 permissions:
