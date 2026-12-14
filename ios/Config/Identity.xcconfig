@@ -1,0 +1,5 @@
+// Override in Local.xcconfig or in the build invocation for a signing team.
+EXHIBIT_BUNDLE_ID = com.momja.Exhibit
+EXHIBIT_APP_GROUP = group.$(EXHIBIT_BUNDLE_ID)
+EXHIBIT_WIDGET_KEYCHAIN = $(AppIdentifierPrefix)$(EXHIBIT_BUNDLE_ID).widgets
+#include? "../Local.xcconfig"

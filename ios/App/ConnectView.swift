@@ -1,0 +1,77 @@
+import SwiftUI
+
+struct ConnectView: View {
+    @Environment(LibrarySession.self) private var session
+    @FocusState private var enteringAddress: Bool
+
+    var body: some View {
+        @Bindable var session = session
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Image(.exhibitLogo)
+                            .resizable().scaledToFit().frame(width: 64, height: 64)
+                            .accessibilityHidden(true)
+                        Text("Exhibit")
+                            .font(.system(.largeTitle, design: .serif, weight: .bold))
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Bring your tools to your Home Screen. Connect to the server where you use Exhibit.")
+                            .foregroundStyle(.mutedInk)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Server address").font(.headline)
+                        TextField("Server address", text: $session.address,
+                                  prompt: Text("https://exhibit.example.com").foregroundStyle(.mutedInk))
+                            .accessibilityLabel("Server address")
+                            .accessibilityIdentifier("server")
+                            .keyboardType(.URL)
+                            .textContentType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.go)
+                            .focused($enteringAddress)
+                            .onSubmit(connect)
+                            .padding(14)
+                            .background(.panel, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(enteringAddress ? .ink : .mutedInk, lineWidth: enteringAddress ? 2 : 1)
+                            }
+                        if let message = session.message {
+                            Label(message, systemImage: "exclamationmark.circle")
+                                .font(.callout).fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("connection-error")
+                        }
+                    }
+                    Button(action: connect) {
+                        if session.busy {
+                            ProgressView().tint(.panel).frame(maxWidth: .infinity)
+                                .accessibilityLabel("Connecting")
+                        } else {
+                            Text("Connect to Exhibit").font(.headline).frame(maxWidth: .infinity)
+                        }
+                    }
+                    .controlSize(.large)
+                    .buttonStyle(.borderedProminent)
+                    .foregroundStyle(.panel)
+                    .accessibilityIdentifier("connect")
+                    .disabled(session.busy)
+                    Text("You’ll sign in on your server. Choose which widgets to allow on this device after you connect.")
+                        .foregroundStyle(.mutedInk).font(.footnote)
+                }
+                .foregroundStyle(.ink)
+                .frame(maxWidth: 440)
+                .padding(28)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(.paper)
+        }
+    }
+
+    private func connect() {
+        enteringAddress = false
+        Task { await session.connect() }
+    }
+}

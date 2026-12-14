@@ -1,0 +1,35 @@
+{
+  "configurations": [
+    {
+      "id": "CD26CD67-E435-4A7C-B75D-0116988290F2",
+      "name": "Simulator",
+      "options": {}
+    }
+  ],
+  "defaultOptions": {
+    "targetForVariableExpansion": {
+      "containerPath": "container:Exhibit.xcodeproj",
+      "identifier": "04906FA625598B41562A3531",
+      "name": "Exhibit"
+    }
+  },
+  "testTargets": [
+    {
+      "parallelizable": false,
+      "target": {
+        "containerPath": "container:Exhibit.xcodeproj",
+        "identifier": "6DAC3051A11149672D0A0668",
+        "name": "ExhibitTests"
+      }
+    },
+    {
+      "parallelizable": false,
+      "target": {
+        "containerPath": "container:Exhibit.xcodeproj",
+        "identifier": "355FD7125149B6528A09A66B",
+        "name": "ExhibitUITests"
+      }
+    }
+  ],
+  "version": 1
+}
