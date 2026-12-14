@@ -235,7 +235,8 @@ function requireBoundArtifact(): string {
 }
 
 export default function (pi: ExtensionAPI) {
-	const hostedActions = process.env.EXHIBIT_HOSTED_ACTIONS === "1";
+	const widgetOnly = process.env.EXHIBIT_WIDGET_ONLY === "1";
+	const hostedActions = !widgetOnly && process.env.EXHIBIT_HOSTED_ACTIONS === "1";
 	type Snapshot = { body: string | null; revision: string; missing?: boolean };
 	let sourceSnapshot: Snapshot | null = null;
 	let widgetSnapshot: Snapshot | null = null;
@@ -259,7 +260,7 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 	// The one-shot widget action has no chat surface to answer a dialog.
-	if (process.env.EXHIBIT_WIDGET_ONLY !== "1") registerQuestions(pi);
+	if (!widgetOnly) registerQuestions(pi);
 	registerClock(pi);
 	pi.on("agent_settled", (_event, ctx) => {
 		// Pi has appended the settled messages and will emit its RPC
@@ -269,7 +270,7 @@ export default function (pi: ExtensionAPI) {
 		const info = file && statSync(file, { throwIfNoEntry: false });
 		if (info && info.size > 0) ctx.ui.notify(`exhibit_transcript_size:${info.size}`, "info");
 	});
-	if (process.env.EXHIBIT_CONNECTIONS_ENABLED === "1" && process.env.EXHIBIT_WIDGET_ONLY !== "1") {
+	if (process.env.EXHIBIT_CONNECTIONS_ENABLED === "1" && !widgetOnly) {
 		registerAPIConnectors(pi, api, requireBoundArtifact);
 		pi.registerTool({
 			name: "list_connections",
@@ -338,7 +339,7 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
-	pi.registerTool({
+	if (!widgetOnly) pi.registerTool({
 		name: "create_artifact",
 		label: "Create artifact",
 		description:
@@ -441,7 +442,7 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
-	pi.registerTool({
+	if (!widgetOnly) pi.registerTool({
 		name: "write_artifact",
 		label: "Write artifact",
 		description:
@@ -458,7 +459,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	if (!widgetOnly) pi.registerTool({
 		name: "edit_artifact",
 		label: "Edit artifact",
 		description:
@@ -579,7 +580,9 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "get_state",
 		label: "Read artifact state",
-		description: hostedActions
+		description: widgetOnly
+			? "Read the saved data to build this widget."
+			: hostedActions
 			? "Read saved data verbatim. Use list_actions before proposing a change and call_action for the approved operation."
 			: "Read every state key/value the artifact has stored (what its localStorage writes " +
 			"through to, per artifact_state — sessionStorage is frame-local and never appears " +
@@ -631,7 +634,7 @@ export default function (pi: ExtensionAPI) {
 				return ok(JSON.stringify(result), { exhibit: "state_changed", artifactId: target, action: name });
 			},
 		});
-	} else {
+	} else if (!widgetOnly) {
 		pi.registerTool({
 			name: "set_state",
 			label: "Set state key",
@@ -748,8 +751,9 @@ export default function (pi: ExtensionAPI) {
 		description:
 			"Save (or replace) this session's artifact gallery widget — the small, glanceable tile its card " +
 			"shows in the library, like an iOS home-screen widget. body must be a complete " +
-			"HTML document. Prefer edit_widget for targeted changes to an existing " +
-			"tile — use this only for a new or full-rewrite widget. The widget reads the SAME localStorage keys the artifact " +
+			"HTML document. " +
+			(widgetOnly ? "" : "Prefer edit_widget for targeted changes to an existing tile. ") +
+			"The widget reads the SAME localStorage keys the artifact " +
 			"writes (state is inlined before its scripts run, so synchronous getItem at startup is " +
 			"correct), but it CANNOT write state, download files, or use the clipboard, and it is " +
 			"rendered non-interactive — a click on it opens the artifact. Design for a ~272x132 px " +
@@ -764,7 +768,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	if (!widgetOnly) pi.registerTool({
 		name: "edit_widget",
 		label: "Edit widget",
 		description:
@@ -834,7 +838,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	if (!widgetOnly) pi.registerTool({
 		name: "get_selection",
 		label: "Read selection",
 		description:

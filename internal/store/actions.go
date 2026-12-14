@@ -138,7 +138,7 @@ func (s *SQLiteStore) SetActionPolicy(ctx context.Context, owner int64, id, expe
 
 func checkActionGrant(ctx context.Context, q actionReader, owner int64, grant string) error {
 	var exists bool
-	if err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_grants WHERE id=? AND owner_id=?)", grant, owner).Scan(&exists); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_grants WHERE id=? AND owner_id=? AND "+agentOwnerEligible+")", grant, owner).Scan(&exists); err != nil {
 		return err
 	}
 	if !exists {
@@ -155,9 +155,10 @@ func actionSnapshot(ctx context.Context, tx *sql.Tx, t ActionTarget, operationID
 	var a Artifact
 	var blob string
 	var version int
-	err := tx.QueryRowContext(ctx, `SELECT owner_id,share_state_mode,source_blob_id,
+	var eligible bool
+	err := tx.QueryRowContext(ctx, `SELECT owner_id,share_state_mode,source_blob_id,`+agentOwnerEligible+`,
  (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id=artifacts.id)
- FROM artifacts WHERE id=? AND `+readableByViewer, t.ArtifactID, t.Viewer, t.Viewer).Scan(&a.OwnerID, &a.ShareStateMode, &blob, &version)
+ FROM artifacts WHERE id=? AND `+readableByViewer, t.ArtifactID, t.Viewer, t.Viewer).Scan(&a.OwnerID, &a.ShareStateMode, &blob, &eligible, &version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, 0, ErrNotFound
 	}
@@ -177,7 +178,7 @@ func actionSnapshot(ctx context.Context, tx *sql.Tx, t ActionTarget, operationID
 	if (t.Modify || t.GrantID != "") && int64(t.Viewer) != a.OwnerID {
 		return state, 0, ErrNotFound
 	}
-	if t.Modify && !p.Modify {
+	if t.Modify && (!p.Modify || !eligible) {
 		return state, 0, ErrActionApproval
 	}
 	if t.GrantID != "" {

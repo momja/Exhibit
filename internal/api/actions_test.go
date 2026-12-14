@@ -224,3 +224,28 @@ func TestHostedActionRejectsWorkerOverreachAndRevocation(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, state)
 }
+
+func TestHostedActionRefusesWidgetSession(t *testing.T) {
+	r, reg := newScopedTestRouter(t)
+	id := hostedTracker(t, r)
+	approveTracker(t, r, id)
+	widget, err := reg.IssueWidget(defaultOwnerID, id, "background")
+	require.NoError(t, err)
+	path := "/api/artifacts/" + id
+	input := logRunRequest(t, doJSON(t, r, "GET", path+"/actions", nil).Body.String())
+	for _, tc := range []struct {
+		method, sub string
+		status      int
+	}{
+		{"GET", "", 200}, {"GET", "/state", 200}, {"GET", "/assets", 200},
+		{"GET", "/actions", 403}, {"POST", "/actions", 403},
+		{"PUT", "/state", 403}, {"DELETE", "/state", 403}, {"PATCH", "", 403}, {"DELETE", "/widget", 403},
+	} {
+		w := doWithToken(t, r, tc.method, path+tc.sub, widget.Token(), input)
+		require.Equal(t, tc.status, w.Code, "%s %s: %s", tc.method, tc.sub, w.Body.String())
+	}
+	a, err := r.cfg.Store.GetArtifact(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	w := doWithToken(t, r, "PUT", path+"/widget", widget.Token(), map[string]any{"body": "<p>Tile</p>", "expected_widget_revision": a.WidgetRevision})
+	require.Equal(t, 200, w.Code, w.Body.String())
+}

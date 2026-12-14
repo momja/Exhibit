@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agentscope"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -33,7 +32,7 @@ func TestRealPiPreparedSourceLifecycle(t *testing.T) {
 	var requests [][]map[string]any
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		grant := m.cfg.Credentials.Resolve(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-		if grant == nil || grant.Scope() != (agentscope.Scope{OwnerID: 7, ArtifactID: "artifact"}) || !strings.HasPrefix(r.URL.Path, "/api/artifacts/artifact") {
+		if grant == nil || grant.Scope().OwnerID != 7 || grant.Scope().ArtifactID != "artifact" || grant.Scope().Library || !strings.HasPrefix(r.URL.Path, "/api/artifacts/artifact") {
 			http.Error(w, "forbidden", 403)
 			return
 		}

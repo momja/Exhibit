@@ -297,16 +297,26 @@ const WIDGET_PUT_OK = {
 };
 
 describe("edit_artifact tool", () => {
-	it("offers questions in chat sessions but omits them from background widget jobs", async () => {
+	it("limits background widget jobs to reading the app and saving the tile", async () => {
 		const interactive = makePi();
 		exhibitMod.default(interactive);
 		assert.ok(interactive.tools.has("ask_user"));
 		process.env.EXHIBIT_WIDGET_ONLY = "1";
 		try {
-			const background = makePi();
-			exhibitMod.default(background);
-			assert.ok(!background.tools.has("ask_user"));
+			for (const hosted of ["0", "1"]) {
+				process.env.EXHIBIT_HOSTED_ACTIONS = hosted;
+				const background = makePi();
+				exhibitMod.default(background);
+				for (const name of ["get_artifact", "get_state", "get_widget", "set_widget"]) {
+					assert.ok(background.tools.has(name), name);
+				}
+				for (const name of ["ask_user", "list_actions", "call_action", "set_state", "delete_state",
+					"write_artifact", "edit_artifact", "create_artifact", "edit_widget"]) {
+					assert.ok(!background.tools.has(name), name);
+				}
+			}
 		} finally {
+			delete process.env.EXHIBIT_HOSTED_ACTIONS;
 			delete process.env.EXHIBIT_WIDGET_ONLY;
 		}
 	});

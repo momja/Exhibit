@@ -72,14 +72,19 @@ func (ro *Router) actionDocument(w http.ResponseWriter, r *http.Request) (*actio
 	var a *store.Artifact
 	var err error
 	if g := agentGrantFromCtx(r.Context()); g != nil {
-		if g.Scope().Library {
+		scope := g.Scope()
+		switch {
+		case scope.WidgetOnly:
+			actionError(w, r, store.ErrActionApproval)
+			return nil, t, false
+		case scope.Library:
 			var ok bool
 			t.GrantID, ok = strings.CutPrefix(g.SessionID(), "grant:")
 			if !ok || t.GrantID == "" {
 				actionError(w, r, store.ErrActionApproval)
 				return nil, t, false
 			}
-		} else {
+		default:
 			t.Modify = true
 		}
 		a, err = ro.cfg.Store.GetArtifact(r.Context(), int64(t.Viewer), t.ArtifactID)

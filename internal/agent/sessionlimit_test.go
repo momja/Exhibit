@@ -238,3 +238,12 @@ func TestConcurrentInstanceReservationsNeverExceedCeiling(t *testing.T) {
 	assert.Zero(t, m.processCount)
 	assert.Empty(t, m.processOwners)
 }
+
+func TestWidgetOnlyCredential(t *testing.T) {
+	m := newLimitedManager(t)
+	s, err := m.Create(t.Context(), CreateOpts{OwnerID: 7, ArtifactID: "a", WidgetOnly: true, HostedActions: true, Provider: "anthropic", APIKey: "k"})
+	require.NoError(t, err)
+	g := m.cfg.Credentials.Resolve(s.grant.Token())
+	require.NotNil(t, g)
+	require.Equal(t, agentscope.Scope{OwnerID: 7, ArtifactID: "a", WidgetOnly: true}, g.Scope())
+}

@@ -28,6 +28,8 @@ type Scope struct {
 	ArtifactID string
 	// Library distinguishes whole-library access from Pi create mode.
 	Library bool
+	// WidgetOnly limits a background session to reading the app and saving its tile.
+	WidgetOnly bool
 }
 
 // Grant is one issued credential: an opaque token and the scope it resolves
@@ -110,11 +112,23 @@ func NewRegistry() *Registry {
 // Issue mints a credential scoped to one owner and, when artifactID is
 // non-empty, one artifact, for the chat session named by sessionID.
 func (r *Registry) Issue(ownerID int64, artifactID, sessionID string) (*Grant, error) {
+	return r.issue(Scope{OwnerID: ownerID, ArtifactID: artifactID}, sessionID)
+}
+
+// IssueWidget mints a credential for one background widget generation.
+func (r *Registry) IssueWidget(ownerID int64, artifactID, sessionID string) (*Grant, error) {
+	if artifactID == "" {
+		return nil, fmt.Errorf("widget generation requires an artifact")
+	}
+	return r.issue(Scope{OwnerID: ownerID, ArtifactID: artifactID, WidgetOnly: true}, sessionID)
+}
+
+func (r *Registry) issue(scope Scope, sessionID string) (*Grant, error) {
 	tok, err := newToken()
 	if err != nil {
 		return nil, err
 	}
-	g := &Grant{token: tok, sessionID: sessionID, scope: Scope{OwnerID: ownerID, ArtifactID: artifactID}}
+	g := &Grant{token: tok, sessionID: sessionID, scope: scope}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.grants[tok] = g

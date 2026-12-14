@@ -100,3 +100,34 @@ func TestHostedActionAuthorizationAtCommit(t *testing.T) {
 	require.ErrorIs(t, err, ErrActionApproval)
 	require.ErrorIs(t, s.SetStateAsViewer(ctx, 1, "a", "items", "raw", 2), ErrActionRequired)
 }
+
+func TestHostedActionRechecksDisabledOwner(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	seedOwnerAccounts(t, s)
+	require.NoError(t, s.PutArtifact(ctx, &Artifact{ID: "app", OwnerID: 2, Title: "App", SourceBlobID: "body", Tier: Tier1}))
+	g, err := s.CreateAgentGrant(ctx, 2, "test", "", "digest")
+	require.NoError(t, err)
+	source := ContentRevision("body")
+	require.NoError(t, s.SetActionPolicy(ctx, 2, "app", source, ActionPolicy{SourceRevision: source, Grants: []string{g.ID}, Modify: true}))
+	for _, target := range []ActionTarget{
+		{ArtifactID: "app", Viewer: 2, SourceRevision: source, Version: 1, Key: "log", GrantID: g.ID},
+		{ArtifactID: "app", Viewer: 2, SourceRevision: source, Version: 1, Key: "log", Modify: true},
+	} {
+		before, err := s.ReadAction(ctx, target, "op")
+		require.NoError(t, err)
+		require.NoError(t, s.SetUserDisabled(ctx, 2, true))
+		// Suspension leaves the credential in place. A check of the grant ID alone would let this commit.
+		grants, err := s.ListAgentGrants(ctx, 2)
+		require.NoError(t, err)
+		require.Len(t, grants, 1)
+		_, err = s.CommitAction(ctx, target, ActionCommit{Version: before.Version, Revision: before.Revision, OperationID: "op", Fingerprint: "fp", RecordID: "id", Value: "changed"})
+		require.ErrorIs(t, err, ErrActionApproval)
+		_, err = s.ReadAction(ctx, target, "op")
+		require.ErrorIs(t, err, ErrActionApproval)
+		require.NoError(t, s.SetUserDisabled(ctx, 2, false))
+		after, err := s.ReadAction(ctx, target, "op")
+		require.NoError(t, err)
+		require.Equal(t, before, after, "no data, revision or receipt changed")
+	}
+}

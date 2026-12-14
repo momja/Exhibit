@@ -171,6 +171,10 @@ func TestWidgetOnlySessionIsScopedToTheWidget(t *testing.T) {
 
 	assert.Contains(t, prompt, "set_widget")
 	assert.Contains(t, prompt, "exactly one job")
+	assert.Equal(t, prompt, buildSystemPrompt("", nil, CreateOpts{ArtifactID: "abc", WidgetOnly: true, HostedActions: true}))
+	for _, tool := range []string{"list_actions", "call_action", "set_state", "delete_state"} {
+		assert.NotContains(t, prompt, tool)
+	}
 	assert.Contains(t, prompt, "ask_user is unavailable")
 	assert.NotContains(t, prompt, "UNDERSTAND THE PERSON'S INTENT")
 	assert.Contains(t, prompt, "Do NOT call create_artifact, write_artifact, edit_artifact, or edit_widget")

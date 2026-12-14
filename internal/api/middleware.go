@@ -304,6 +304,13 @@ var libraryAgentSubResources = map[string][]string{
 	"assets":  agentSubResources["assets"],
 }
 
+// Background widget generation never inherits Modify's write access.
+var widgetAgentSubResources = map[string][]string{
+	"state":  {http.MethodGet},
+	"widget": {http.MethodGet, http.MethodPut},
+	"assets": {http.MethodGet},
+}
+
 // urlParamID returns the decoded path parameter named key, so store lookups
 // resolve the same canonical id that agentScopeAllows already authorized.
 // chi routes off the escaped path (RoutePath falls back to r.URL.RawPath),
@@ -340,7 +347,7 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 		// Library grants may list and create repeatedly. Pi may create only
 		// until its first artifact binds the session.
 		return (scope.Library && (method == http.MethodGet || method == http.MethodPost)) ||
-			(!scope.Library && method == http.MethodPost && scope.ArtifactID == "")
+			(!scope.Library && !scope.WidgetOnly && method == http.MethodPost && scope.ArtifactID == "")
 	}
 
 	// Compare the decoded segment, not the raw path: an id escaped past a
@@ -352,7 +359,7 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 	}
 
 	if !hasSub {
-		return method == http.MethodGet || method == http.MethodPatch
+		return method == http.MethodGet || (!scope.WidgetOnly && method == http.MethodPatch)
 	}
 	// Only a single-segment sub-resource, and only a listed one. A deeper
 	// path is something these tools don't call, so it is not theirs to reach.
@@ -360,7 +367,9 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 		return false
 	}
 	allowed := agentSubResources
-	if scope.Library {
+	if scope.WidgetOnly {
+		allowed = widgetAgentSubResources
+	} else if scope.Library {
 		allowed = libraryAgentSubResources
 	}
 	for _, m := range allowed[sub] {
