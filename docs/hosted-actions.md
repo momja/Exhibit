@@ -151,9 +151,11 @@ changed or the receipt expired.
 Core resolves the viewer, share, source and grant, reads the applicable
 revision and record, then ends the transaction. The worker receives code,
 the action name, arguments and at most one selected record. Core checks
-the returned effect, rechecks authority, version and revision in a short
-transaction, and commits data and receipt together. Other keys and unrelated
-records remain intact. An imported or restored value also changes the revision.
+the returned effect and rechecks the acting account, grants, version and
+revision in a short transaction. A suspended recipient cannot finish a
+pending write to the owner's shared data. Core commits data and receipt
+together. Other keys and unrelated records remain intact. An imported or
+restored value also changes the revision.
 
 One lazy child per server process uses wazero to compile the bundled
 QuickJS Wasm module. The child exits after five idle minutes. The next
@@ -163,9 +165,11 @@ The worker is a subprocess under the server's OS identity. The Wasm boundary
 limits guest capabilities. The child has no separate OS account or hard
 process RSS limit. A timeout or failed exchange cannot authorize a write.
 
-The queue admits up to 16 calls including the active one. Waiting is limited
-to five seconds and guest execution to two seconds, with separate grace for
-cold compilation and transport. The guest has a 64 MiB linear memory ceiling,
+The queue admits up to 16 calls including the active one. Waiting calls keep
+only the request body. One call at a time loads the app and saved data,
+checks the records, invokes the worker and commits the result. Waiting is
+limited to five seconds and guest execution to two seconds, with separate
+grace for cold compilation and transport. The guest has a 64 MiB linear memory ceiling,
 32 MiB JS heap limit and 256 KiB stack limit. The request and proposal limits
 are 64 KiB each. Declarations and handlers are limited to 64 and 128 KiB
 respectively. Core parses and rewrites one JSON value up to 4 MiB, so the

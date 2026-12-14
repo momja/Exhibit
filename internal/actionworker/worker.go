@@ -115,10 +115,10 @@ func Serve(in io.Reader, out io.Writer) error {
 	}
 }
 
-// Runner starts one shared worker lazily. A bounded wait list limits memory
-// under load. Every exit discards the child and never retries an invocation.
+// Runner starts one shared worker lazily. The API bounds and serializes calls
+// before loading the data. The slot protects the child from idle and shutdown
+// callbacks during an invocation.
 type Runner struct {
-	queue     chan struct{}
 	idleLimit time.Duration
 	idle      *time.Timer
 	slot      chan struct{}
@@ -132,7 +132,6 @@ type Runner struct {
 
 func New() *Runner {
 	return &Runner{
-		queue:     make(chan struct{}, 16),
 		slot:      make(chan struct{}, 1),
 		closed:    make(chan struct{}),
 		idleLimit: 5 * time.Minute,
@@ -217,21 +216,11 @@ func (r *Runner) Close() {
 	})
 }
 
-var ErrBusy = errors.New("action worker busy")
-
 func (r *Runner) Run(ctx context.Context, in Invocation) (json.RawMessage, error) {
 	select {
-	case r.queue <- struct{}{}:
-	default:
-		return nil, ErrBusy
-	}
-	defer func() { <-r.queue }()
-	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	select {
 	case r.slot <- struct{}{}:
-	case <-wait.Done():
-		return nil, ErrBusy
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 	defer r.release()
 	select {

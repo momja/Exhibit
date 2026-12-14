@@ -3,6 +3,7 @@
 package actions
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -255,22 +256,8 @@ func (m *Manifest) Prepare(name string, args json.RawMessage, raw *string, newID
 		}
 	}
 	if list, ok := c.document[d.Collection]; ok {
-		if json.Unmarshal(list, &c.records) != nil || c.records == nil {
-			return nil, errData
-		}
-	}
-	seen := make(map[string]bool, len(c.records))
-	for i, record := range c.records {
-		var row struct {
-			ID string `json:"id"`
-		}
-		if jsonv2.Unmarshal(record, &row) != nil || row.ID == "" || seen[row.ID] {
-			return nil, errData
-		}
-		seen[row.ID] = true
-		if row.ID == id {
-			c.index = i
-			c.Input.Context.Record = record
+		if err := c.readRecords(list, id); err != nil {
+			return nil, err
 		}
 	}
 	if d.Effect == "append" && c.index != -1 {
@@ -280,6 +267,33 @@ func (m *Manifest) Prepare(name string, args json.RawMessage, raw *string, newID
 		return nil, errors.New("record not found")
 	}
 	return c, nil
+}
+
+// The enclosing document has already passed JSON syntax validation. Decode
+// one row at a time so a malformed import cannot allocate a slice and an ID
+// index for millions of tiny values before rejecting the first one.
+func (c *Change) readRecords(list json.RawMessage, id string) error {
+	dec := json.NewDecoder(bytes.NewReader(list))
+	if token, err := dec.Token(); err != nil || token != json.Delim('[') {
+		return errData
+	}
+	seen := make(map[string]bool)
+	for dec.More() {
+		var record json.RawMessage
+		var row struct {
+			ID string `json:"id"`
+		}
+		if dec.Decode(&record) != nil || jsonv2.Unmarshal(record, &row) != nil || row.ID == "" || seen[row.ID] {
+			return errData
+		}
+		seen[row.ID] = true
+		if row.ID == id {
+			c.index = len(c.records)
+			c.Input.Context.Record = record
+		}
+		c.records = append(c.records, record)
+	}
+	return nil
 }
 
 type effect struct {

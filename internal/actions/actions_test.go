@@ -60,3 +60,20 @@ func TestDiscovery(t *testing.T) {
 		require.ErrorIs(t, err, ErrInvalid)
 	}
 }
+
+func TestMalformedCollectionStopsAtFirstRecord(t *testing.T) {
+	m, err := Read(strings.NewReader(source))
+	require.NoError(t, err)
+	// An invalid first element must not make Core build an entry for
+	// every remaining element in an imported collection.
+	measure := func(n int) float64 {
+		raw := `{"items":[` + strings.Repeat("0,", n) + `0]}`
+		return testing.AllocsPerRun(3, func() {
+			if _, err := m.Prepare("add", json.RawMessage("{}"), &raw, "new"); err != errData {
+				t.Fatalf("malformed collection returned %v", err)
+			}
+		})
+	}
+	small := measure(4)
+	require.Less(t, measure(32768), small+100, "allocations should not scale with the count of unexamined records")
+}

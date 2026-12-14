@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/google/uuid"
@@ -56,8 +57,6 @@ func actionError(w http.ResponseWriter, r *http.Request, err error) {
 		actionFailure(w, 422, "invalid_manifest", err.Error())
 	case errors.As(err, &refusal):
 		actionFailure(w, 422, "action_rejected", err.Error())
-	case errors.Is(err, actionworker.ErrBusy):
-		actionFailure(w, 503, "busy", err.Error())
 	default:
 		slog.ErrorContext(r.Context(), "artifact action", slog.String("err", err.Error()))
 		writeError(w, 500, "Action could not be confirmed. Check saved data before retrying.")
@@ -202,6 +201,37 @@ func (ro *Router) approveActions(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// There is one shared worker. Queue small request bodies before loading
+// source or state, and keep only one document in flight through commit.
+type actionQueue struct {
+	admitted chan struct{}
+	active   chan struct{}
+}
+
+func newActionQueue(limit int) actionQueue {
+	return actionQueue{admitted: make(chan struct{}, limit), active: make(chan struct{}, 1)}
+}
+
+func (q actionQueue) enter(ctx context.Context) (release func(), ok bool) {
+	select {
+	case q.admitted <- struct{}{}:
+	default:
+		return nil, false
+	}
+	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	select {
+	case q.active <- struct{}{}:
+		return func() {
+			<-q.active
+			<-q.admitted
+		}, true
+	case <-wait.Done():
+		<-q.admitted
+		return nil, false
+	}
+}
+
 func (ro *Router) callAction(w http.ResponseWriter, r *http.Request) {
 	if ro.cfg.Actions == nil {
 		actionFailure(w, 503, "disabled", "Hosted actions are disabled.")
@@ -211,6 +241,12 @@ func (ro *Router) callAction(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	release, ok := ro.actionQueue.enter(r.Context())
+	if !ok {
+		actionFailure(w, http.StatusServiceUnavailable, "busy", "action worker busy")
+		return
+	}
+	defer release()
 	var req actionRequest
 	if jsonv2.Unmarshal(payload, &req, jsonv2.RejectUnknownMembers(true)) != nil || req.Revision == nil || *req.Revision < 0 || req.Version == "" || !operationIDPattern.MatchString(req.OperationID) {
 		actionFailure(w, 400, "invalid_request", "Use the version, revision and operation_id from list_actions and supply name and arguments.")

@@ -252,3 +252,37 @@ func TestHostedActionRefusesWidgetSession(t *testing.T) {
 	w := doWithToken(t, r, "PUT", path+"/widget", widget.Token(), map[string]any{"body": "<p>Tile</p>", "expected_widget_revision": a.WidgetRevision})
 	require.Equal(t, 200, w.Code, w.Body.String())
 }
+
+func TestHostedActionQueueBoundsPreparation(t *testing.T) {
+	r := newTestRouter(t)
+	id := hostedTracker(t, r)
+	approveTracker(t, r, id)
+	path := "/api/artifacts/" + id + "/actions"
+	args := logRunRequest(t, doJSON(t, r, "GET", path, nil).Body.String())
+	r.actionQueue = newActionQueue(1)
+	release, ok := r.actionQueue.enter(t.Context())
+	require.True(t, ok)
+	// A stale request would produce 409 if it had read the log. It must
+	// instead be rejected before discovery, preparation or execution.
+	args["revision"] = 100
+	resp := doJSON(t, r, "POST", path, args)
+	require.Equal(t, 503, resp.Code, resp.Body.String())
+	require.Contains(t, resp.Body.String(), `"code":"busy"`)
+	release()
+	for range 2 {
+		resp = doJSON(t, r, "POST", path, args)
+		require.Equal(t, 409, resp.Code, "a failed call must release its slot")
+	}
+}
+
+func TestActionQueueCancellationReleasesAdmission(t *testing.T) {
+	q := newActionQueue(2)
+	release, ok := q.enter(t.Context())
+	require.True(t, ok)
+	defer release()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, ok = q.enter(ctx)
+	require.False(t, ok)
+	require.Len(t, q.admitted, 1)
+}

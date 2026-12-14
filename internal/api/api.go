@@ -183,8 +183,9 @@ type Config struct {
 // Router wraps chi.Mux and holds the config.
 type Router struct {
 	*chi.Mux
-	cfg        Config
-	stateStore store.StateStore
+	cfg         Config
+	stateStore  store.StateStore
+	actionQueue actionQueue
 	// stateFeed fans committed state writes out to open pages (Exh-1axc).
 	stateFeed *statefeed.Broker
 	// tokens signs the render-origin credentials this surface mints for every
@@ -425,6 +426,7 @@ func NewRouter(cfg Config) *Router {
 	r := &Router{
 		stateFeed:    cfg.StateFeed,
 		stateStore:   cfg.Store,
+		actionQueue:  newActionQueue(16),
 		Mux:          chi.NewRouter(),
 		cfg:          cfg,
 		tokens:       renderSigner(cfg.Secrets),
