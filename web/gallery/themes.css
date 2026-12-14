@@ -244,6 +244,56 @@
 	--font-display:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
 }
 
+/* Nightshade pairs berry actions, violet labels and teal links on lilac. */
+:root[data-gallery-theme="nightshade"],
+.theme-preview[data-gallery-theme="nightshade"]{
+	--brand-blue:#a31765;
+	--brand-blue-hover:#6a1049;
+	--color-accent:var(--brand-blue);
+	--color-on-accent:#fffcff;
+	--color-accent-disabled:#dbcedf;
+	--color-on-accent-disabled:#564259;
+	--color-accent-tint:#f8dfed;
+	--color-accent-tint-border:#dda6c7;
+	--color-accent-tint-strong:#f2cce3;
+	--color-accent-tint-ink:#74204f;
+	--color-link:#006477;
+	--color-link-hover:#004555;
+
+	--color-ink:#282a36;
+	--color-ink-soft:#3f374e;
+	--color-ink-mid:#544563;
+	--color-muted:#66527e;
+	--color-label:#6b3c9e;
+	--color-faint:#685b74;
+	--color-placeholder:#685b74;
+	--color-field-border:#82738d;
+	--color-field:#fffcff;
+	--color-code-muted:#66527e;
+	--color-code-active:rgba(107,60,158,.08);
+	--color-code-selection:#e6d7f6;
+	--color-code-match:rgba(163,23,101,.10);
+	--color-ground:#efe9f3;
+	--color-panel:#faf5fa;
+	--color-subtle:#f4eef7;
+	--color-hairline:#e3d9e7;
+	--color-hairline-strong:#dbcee3;
+	--color-border:#cbbad5;
+	--color-card-border:#d5c7dd;
+	--color-hover-fill:#ebe1f1;
+	--color-press-fill:rgba(107,60,158,.12);
+	--color-on-accent-edge:rgba(255,252,255,.5);
+	--color-tag-ring:rgba(40,42,54,.14);
+	--color-slate-ink:var(--color-ink);
+	--color-slate-body:var(--color-ink-soft);
+	--color-slate-medium:var(--color-ink-mid);
+	--color-slate-muted:var(--color-muted);
+	--color-slate-placeholder:var(--color-placeholder);
+	--color-slate-rule:var(--color-border);
+
+	--font-display:ui-rounded,"Avenir Next","Trebuchet MS",var(--font-sans);
+}
+
 /* Tinted shadows are for light surfaces. All dark palettes inherit the
  * common dark elevation and overlay tokens from tokens.css. */
 @media (prefers-color-scheme:light){
@@ -305,6 +355,17 @@
 	--shadow-raised:0 1px 2px rgba(25,15,55,.14);
 	--shadow-sheet:0 -4px 24px rgba(25,15,55,.25);
 	--overlay:rgba(36,26,61,.45);
+}
+:root[data-gallery-theme="nightshade"],
+.theme-preview[data-gallery-theme="nightshade"]{
+	--shadow-header:0 1px 0 rgba(59,33,72,.12);
+	--shadow-card:0 1px 0 rgba(59,33,72,.10),0 0 0 1px rgba(59,33,72,.07);
+	--shadow-card-hover:0 3px 10px rgba(59,33,72,.14),0 0 0 1px rgba(59,33,72,.09);
+	--shadow-panel:0 8px 24px rgba(59,33,72,.14),0 1px 3px rgba(59,33,72,.10);
+	--shadow-modal:0 4px 24px rgba(39,23,52,.25);
+	--shadow-raised:0 1px 2px rgba(39,23,52,.14);
+	--shadow-sheet:0 -4px 24px rgba(39,23,52,.25);
+	--overlay:rgba(40,42,54,.45);
 }
 }
 
@@ -520,7 +581,46 @@
 	--color-tag-ring:rgba(234,228,249,.28);
 }
 
+/* Nightshade at night uses pink actions, lavender labels and cyan links. */
+:root[data-gallery-theme="nightshade"],
+.theme-preview[data-gallery-theme="nightshade"]{
+	--brand-blue:#ff79c6;
+	--brand-blue-hover:#ffdcf1;
+	--color-on-accent:#21222c;
+	--color-accent-disabled:#494456;
+	--color-on-accent-disabled:#c9b8ee;
+	--color-accent-tint:#412f45;
+	--color-accent-tint-border:#79486b;
+	--color-accent-tint-strong:#553957;
+	--color-accent-tint-ink:#ffb7df;
+	--color-link:#8be9fd;
+	--color-link-hover:#c6f6ff;
 
+	--color-ink:#f8f8f2;
+	--color-ink-soft:#e4def1;
+	--color-ink-mid:#d6cee7;
+	--color-muted:#c9b8ee;
+	--color-label:#bd93f9;
+	--color-faint:#b5b1c9;
+	--color-placeholder:#b5b1c9;
+	--color-field-border:#908ca8;
+	--color-field:#21222c;
+	--color-code-muted:#b5b1c9;
+	--color-code-active:rgba(189,147,249,.13);
+	--color-code-selection:#52436a;
+	--color-code-match:rgba(255,121,198,.14);
+	--color-ground:#282a36;
+	--color-panel:#303240;
+	--color-subtle:#242631;
+	--color-hairline:#414454;
+	--color-hairline-strong:#4d5067;
+	--color-border:#5a5d76;
+	--color-card-border:#494c60;
+	--color-hover-fill:#39394b;
+	--color-press-fill:rgba(189,147,249,.16);
+	--color-on-accent-edge:rgba(33,34,44,.35);
+	--color-tag-ring:rgba(248,248,242,.28);
+}
 }
 
 /* Theme polish and type hierarchy, both schemes. Specificity stays at one
@@ -559,3 +659,9 @@ html[data-gallery-theme="iris"] .font-headline{letter-spacing:0}
 html[data-gallery-theme="iris"] .gallery-heading{font-size:1.25rem;line-height:1.35}
 html[data-gallery-theme="iris"] .settings-h3:where(:not(.settings-h3-danger)){font-size:.8125rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--color-label)}
 html[data-gallery-theme="iris"] .card:where(:not(.card-danger)){border:1px solid var(--color-card-border)}
+
+/* Rounded headings and lavender section labels. */
+html[data-gallery-theme="nightshade"] .font-headline{letter-spacing:-.015em}
+html[data-gallery-theme="nightshade"] .gallery-heading{font-size:1.5rem;line-height:1.3}
+html[data-gallery-theme="nightshade"] .settings-h3:where(:not(.settings-h3-danger)){color:var(--color-label)}
+html[data-gallery-theme="nightshade"] .card:where(:not(.card-danger)){border:1px solid var(--color-card-border)}

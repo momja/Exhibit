@@ -19,8 +19,8 @@ func TestValidLookAcceptsCanonicalAndEmpty(t *testing.T) {
 	assert.False(t, ValidLook("noir"))
 }
 
-func TestLooksListsSixInPreferenceOrder(t *testing.T) {
-	assert.Equal(t, []string{"folio", "studio", "grove", "tide", "kiln", "iris"}, Looks())
+func TestLooksInPreferenceOrder(t *testing.T) {
+	assert.Equal(t, []string{"folio", "studio", "grove", "tide", "kiln", "iris", "nightshade"}, Looks())
 }
 
 func TestResolveLookPrefersArtifactThenLibraryThenFolio(t *testing.T) {
@@ -33,9 +33,9 @@ func TestResolveLookPrefersArtifactThenLibraryThenFolio(t *testing.T) {
 	assert.Equal(t, LookFolio, ResolveLook("", "unknown-studio"))
 	// Unknown artifact falls through to a valid library default.
 	assert.Equal(t, LookStudio, ResolveLook("unknown", LookStudio))
-	// Every later look resolves in both positions and keeps its order:
+	// Every look resolves in both positions and keeps its order:
 	// the artifact override beats the library default either way round.
-	for _, look := range []string{LookGrove, LookTide, LookKiln, LookIris} {
+	for _, look := range Looks() {
 		assert.Equal(t, look, ResolveLook(look, ""))
 		assert.Equal(t, look, ResolveLook("", look))
 		assert.Equal(t, look, ResolveLook(look, LookFolio))

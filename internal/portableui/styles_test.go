@@ -23,8 +23,8 @@ func TestStylesContract(t *testing.T) {
 	for _, look := range Looks() {
 		byLook[look] = Styles(look)
 	}
-	if len(byLook) != 6 {
-		t.Fatalf("six looks must ship, got %d", len(byLook))
+	if len(byLook) != len(Looks()) {
+		t.Fatal("look names must be unique")
 	}
 	seen := map[string]string{}
 	for look, css := range byLook {
@@ -69,6 +69,7 @@ func TestStylesContract(t *testing.T) {
 		{" tide\t", LookTide},
 		{"KILN", LookKiln},
 		{"iris", LookIris},
+		{" Nightshade ", LookNightshade},
 	} {
 		if got := Styles(tc.in); got != byLook[tc.want] {
 			t.Errorf("look names must match case-insensitively with whitespace trimmed (%q)", tc.in)

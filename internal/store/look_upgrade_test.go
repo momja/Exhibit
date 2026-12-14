@@ -10,11 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A branch-era database carries 059's two-valued look CHECKs. 060 must widen
-// both to the six canonical looks without rebuilding artifacts: every older
-// row ('', 'folio', 'studio') keeps its value, the FK-backed children stay
-// reachable, and the triggers, index and views on artifacts survive the
-// temporary-column dance.
+// A branch-era database carries 059's two-valued look CHECKs. We must widen
+// both to all canonical looks without rebuilding artifacts: every older
+// row keeps its value, FK-backed children stay reachable, and triggers,
+// indexes and views on artifacts survive the temporary-column dance.
 func TestPortableLookUpgradeWidensChecksAndKeepsOlderRows(t *testing.T) {
 	registerOriginNormalizationMigration()
 	path := newMigratedTo(t, 59)
@@ -46,11 +45,11 @@ func TestPortableLookUpgradeWidensChecksAndKeepsOlderRows(t *testing.T) {
 	require.NoError(t, db.Close())
 
 	s, err := OpenSQLite(path)
-	require.NoError(t, err, "a branch-era database must still start after 060")
+	require.NoError(t, err, "a branch-era database must still start after widening the checks")
 	t.Cleanup(func() { s.Close() })
 	assert.Equal(t, headVersion(t), currentVersion(t, s))
 
-	// Both CHECKs name all six canonical looks.
+	// Both CHECKs name all canonical looks.
 	for _, table := range []string{"artifacts", "owner_library_look"} {
 		var ddl string
 		require.NoError(t, s.db.QueryRowContext(ctx,
@@ -74,13 +73,13 @@ func TestPortableLookUpgradeWidensChecksAndKeepsOlderRows(t *testing.T) {
 	}
 
 	// New looks land through both write paths, on both tables.
-	for _, look := range []string{LookGrove, LookTide, LookKiln, LookIris} {
+	for _, look := range Looks() {
 		require.NoError(t, s.SetLibraryLook(ctx, OwnerID(alice), look))
 		got, err := s.GetLibraryLook(ctx, OwnerID(alice))
 		require.NoError(t, err)
 		assert.Equal(t, look, got)
-		require.NoError(t, s.PutArtifact(ctx, &Artifact{ID: "a-" + look, OwnerID: alice, Title: look, SourceBlobID: "b", Tier: Tier1, Look: look}))
-		stored, err := s.GetArtifact(ctx, alice, "a-"+look)
+		require.NoError(t, s.PutArtifact(ctx, &Artifact{ID: "new-" + look, OwnerID: alice, Title: look, SourceBlobID: "b", Tier: Tier1, Look: look}))
+		stored, err := s.GetArtifact(ctx, alice, "new-"+look)
 		require.NoError(t, err)
 		assert.Equal(t, look, stored.Look)
 	}
@@ -130,8 +129,8 @@ func TestPortableLookUpgradeWidensChecksAndKeepsOlderRows(t *testing.T) {
 }
 
 // A main-line database has no look columns at all: 059 adds them with the
-// inherited default and 060 widens them, so pre-look artifacts render Folio
-// and accept every canonical look afterwards.
+// inherited default. Pre-look artifacts render Folio and accept every
+// canonical look after migration.
 func TestPortableLookUpgradeFromMainBaseline(t *testing.T) {
 	registerOriginNormalizationMigration()
 	path := newMigratedTo(t, 58)
@@ -143,7 +142,7 @@ func TestPortableLookUpgradeFromMainBaseline(t *testing.T) {
 	require.NoError(t, db.Close())
 
 	s, err := OpenSQLite(path)
-	require.NoError(t, err, "a main-line database must still start after 059 and 060")
+	require.NoError(t, err, "a main-line database must still start with look columns")
 	t.Cleanup(func() { s.Close() })
 	assert.Equal(t, headVersion(t), currentVersion(t, s))
 
@@ -188,4 +187,39 @@ func TestPortableLookDowngradeKeepsOldSupportedValues(t *testing.T) {
 	var ddl string
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE name = 'artifacts'`).Scan(&ddl))
 	assert.Contains(t, ddl, `'folio'`, "the narrowed CHECK still names folio:\n%s", ddl)
+}
+
+func TestNightshadeUpgradeAndRollback(t *testing.T) {
+	registerOriginNormalizationMigration()
+	path := newMigratedTo(t, 60)
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	legacy := &SQLiteStore{db: db}
+	ctx := context.Background()
+	require.NoError(t, legacy.SetLibraryLook(ctx, OwnerID(alice), LookIris))
+	require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: "kept", OwnerID: alice, Title: "Existing", SourceBlobID: "b", Tier: Tier1, Look: LookTide}))
+	require.Error(t, legacy.SetLibraryLook(ctx, OwnerID(alice), LookNightshade))
+	require.Error(t, legacy.UpdateArtifact(ctx, alice, "kept", map[string]any{"look": LookNightshade}))
+	require.NoError(t, db.Close())
+
+	s, err := OpenSQLite(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { s.Close() })
+	checkLooks := func(owner OwnerID, id, library, override string) {
+		t.Helper()
+		look, err := s.GetLibraryLook(ctx, owner)
+		require.NoError(t, err)
+		assert.Equal(t, library, look)
+		a, err := s.GetArtifact(ctx, int64(owner), id)
+		require.NoError(t, err)
+		assert.Equal(t, override, a.Look)
+	}
+	checkLooks(OwnerID(alice), "kept", LookIris, LookTide)
+	require.NoError(t, s.SetLibraryLook(ctx, OwnerID(2), LookNightshade))
+	require.NoError(t, s.PutArtifact(ctx, &Artifact{ID: "added", OwnerID: 2, Title: "New", SourceBlobID: "b", Tier: Tier1, Look: LookNightshade}))
+	checkLooks(OwnerID(2), "added", LookNightshade, LookNightshade)
+
+	require.NoError(t, goose.DownTo(s.db, "migrations", 60))
+	checkLooks(OwnerID(alice), "kept", LookIris, LookTide)
+	checkLooks(OwnerID(2), "added", "", "")
 }

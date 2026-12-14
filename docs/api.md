@@ -348,7 +348,7 @@ snapshotted artifact stays network-inert until you approve its residual origins.
 
 ## Artifact and gallery appearance
 
-Opt in to the shared stylesheet with the HTML class `exhibit-ui-v1` on a document root or section. The artifact owner can set `look` to `"folio"`, `"studio"`, `"grove"`, `"tide"`, `"kiln"`, `"iris"`, or `""` (inherit) with `PATCH /api/artifacts/:id`. Omitting the field preserves the current setting. `GET /api/library/look` returns the owner default as `{"look":"studio"}`, for example. `PUT /api/library/look` accepts the same shape. Empty selects the built-in Folio default. These are owner presentation settings outside source history.
+Opt in to the shared stylesheet with the HTML class `exhibit-ui-v1` on a document root or section. The artifact owner can set `look` to `"folio"`, `"studio"`, `"grove"`, `"tide"`, `"kiln"`, `"iris"`, `"nightshade"`, or `""` (inherit) with `PATCH /api/artifacts/:id`. Omitting the field preserves the current setting. `GET /api/library/look` returns the owner default as `{"look":"studio"}`, for example. `PUT /api/library/look` accepts the same shape. Empty selects the built-in Folio default. These are owner presentation settings outside source history.
 
 The editor offers a theme override only when the saved HTML opts in. Otherwise, Appearance offers **Update Artifact** to add support through a background agent. An existing override stays saved but inactive until the HTML opts in again. In the meantime the viewer, editor, public share toolbar and bundle toolbar follow the owner's library theme.
 

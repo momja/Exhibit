@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -227,37 +228,32 @@ func ValidShareStateMode(v string) bool {
 	return v == ShareStateOwn || v == ShareStateShared
 }
 
-// Canonical portable-UI looks (mct-4egj; grove/tide/kiln/iris added later).
+// Canonical portable-UI looks.
 // Stored values are the Looks entries; empty means inherit. The constants
 // exist so the schema CHECK, the store validation, the API validation and
 // the render resolution agree on spelling in one place.
 const (
-	LookFolio  = "folio"
-	LookStudio = "studio"
-	LookGrove  = "grove"
-	LookTide   = "tide"
-	LookKiln   = "kiln"
-	LookIris   = "iris"
+	LookFolio      = "folio"
+	LookStudio     = "studio"
+	LookGrove      = "grove"
+	LookTide       = "tide"
+	LookKiln       = "kiln"
+	LookIris       = "iris"
+	LookNightshade = "nightshade"
 )
 
-// Looks lists the canonical portable-UI looks in preference order: the two
-// originals first, then grove, tide, kiln and iris. Portable rendering
-// (internal/portableui) serves exactly this list; keep the two in agreement
-// by aliasing the constants, never by retyping the literals.
+// Looks lists the canonical portable-UI looks in preference order.
+// The gallery and the portable renderer use this list directly.
 func Looks() []string {
-	return []string{LookFolio, LookStudio, LookGrove, LookTide, LookKiln, LookIris}
+	return []string{LookFolio, LookStudio, LookGrove, LookTide, LookKiln, LookIris, LookNightshade}
 }
 
-// ErrInvalidLook is the single validation error every storage writer
-// returns for a look that is neither empty (inherit) nor canonical:
-// PutArtifact, UpdateArtifact and SetLibraryLook all refuse the write with
-// it, so the six names appear in exactly one message.
-var ErrInvalidLook = errors.New(`look must be empty or a canonical look ("folio", "studio", "grove", "tide", "kiln", "iris")`)
+// ErrInvalidLook is returned by all writers for an unrecognized look.
+var ErrInvalidLook = errors.New(`look must be empty or a canonical look ("` + strings.Join(Looks(), `", "`) + `")`)
 
 // ValidLook reports whether v may be stored as an artifact override or an
 // owner library default: empty (inherit) or a canonical look. Both the API
 // handler (400) and UpdateArtifact/SetLibraryLook (refuse the write) ask it.
-// The canonical list lives in Looks, so the six names appear exactly once.
 func ValidLook(v string) bool {
 	return v == "" || slices.Contains(Looks(), v)
 }

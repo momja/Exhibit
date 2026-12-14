@@ -18,6 +18,8 @@ func Chrome(look string) ChromeColors {
 		return ChromeColors{"#f5e8d4", "#190f0a"}
 	case store.LookIris:
 		return ChromeColors{"#e7e4f1", "#131022"}
+	case store.LookNightshade:
+		return ChromeColors{"#efe9f3", "#282a36"}
 	default:
 		return ChromeColors{"#f1e9d6", "#14182e"}
 	}

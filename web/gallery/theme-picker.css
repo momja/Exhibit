@@ -5,7 +5,7 @@
 #library-look-body{margin:0;padding:0;border:0;min-inline-size:0}
 .appearance-strip{position:relative;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
 .appearance-choices{display:flex;width:max-content;gap:.375rem;padding:4px 3px}
-.appearance-choice{display:block;position:relative;width:5rem;cursor:pointer}
+.appearance-choice{display:block;position:relative;min-width:5rem;cursor:pointer}
 .appearance-choice input{position:absolute;inset:0;z-index:1;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .theme-preview{
   --sample-paper:var(--color-ground);
@@ -17,19 +17,20 @@
   padding:.3rem .5rem;border-radius:4px;border:1px solid var(--color-border);
   background:var(--sample-paper);color:var(--sample-ink)
 }
-.theme-preview strong{font:600 1.05rem/1.1 var(--sample-type)}
+.theme-preview strong{white-space:nowrap;font:600 1.05rem/1.1 var(--sample-type)}
 .specimen-colors{display:block;width:.95rem;height:.32rem;background:var(--sample-accent);box-shadow:1.03rem 0 var(--sample-secondary),2.06rem 0 var(--sample-ink)}
+.theme-preview[data-gallery-theme="nightshade"] .specimen-colors{--sample-secondary:var(--color-label);--sample-ink:var(--color-link)}
 .appearance-choice > .ph-check{display:none;position:absolute;right:3px;bottom:3px;font-size:.69rem;line-height:1;padding:2px;border-radius:50%;background:var(--color-ink);color:var(--color-panel)}
 .appearance-choice input:checked ~ .ph-check{display:block}
 .appearance-choice input:checked + .theme-preview{outline:2px solid var(--color-ink);outline-offset:-1px}
 .appearance-choice input:focus-visible + .theme-preview{outline:2px solid var(--brand-blue);outline-offset:1px}
 /* Following the library is a relationship, so its tile names the current
    theme and stays distinct from an explicit choice of that same palette. */
-.library-choice{width:5.75rem}
+.library-choice{min-width:5.75rem}
 .library-choice .theme-preview{gap:.1rem;background:var(--color-panel)}
 .library-choice-label{display:flex;gap:.25rem;align-items:center;font-size:.8125rem;font-weight:600}
 .library-choice-label .ph{font-size:1rem}
-.library-choice strong{color:var(--color-muted);font:500 .8125rem/1.15 var(--font-sans)}
+.library-choice strong{padding-inline-end:1rem;color:var(--color-muted);font:500 .8125rem/1.15 var(--font-sans)}
 @media (forced-colors:active){
   .appearance-choice input:checked + .theme-preview{outline-color:Highlight}
   .appearance-choice input:focus-visible + .theme-preview{outline:2px dashed Highlight}

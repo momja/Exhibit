@@ -97,12 +97,35 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 		file := url.URL{Scheme: "file", Path: path}
 		b.run(chromedp.Navigate(file.String()))
 		dark := background(".exhibit-ui-v1")
-
+		checkExportContrast(t, b, look, "dark")
 		setScheme("light")
-		light := background(".exhibit-ui-v1")
-
-		require.NotEqual(t, dark, light, "%s export must repaint without a reload", look)
+		checkExportContrast(t, b, look, "light")
+		require.NotEqual(t, dark, background(".exhibit-ui-v1"), "%s export must repaint without a reload", look)
 	}
+}
+
+// A downloaded file carries its own palette. The root of the opted-in
+// section can be nested, so read its computed tokens directly.
+func checkExportContrast(t *testing.T, b modalBrowser, look, scheme string) {
+	t.Helper()
+	tokens, err := chromedp.Run(b.ctx, chromedp.Evaluate[map[string]string](`(() => {
+		const style = getComputedStyle(document.querySelector('.exhibit-ui-v1'));
+		const names = ['surface', 'surface-2', 'ink', 'muted', 'accent', 'on-accent', 'focus'];
+		return Object.fromEntries(names.map(name => ['--' + name, style.getPropertyValue('--ex-' + name).trim()]));
+	})()`))
+	require.NoError(t, err)
+	check := func(ink, surface string, min float64) {
+		t.Helper()
+		ratio := contrastRatio(resolveToken(t, tokens, ink), resolveToken(t, tokens, surface))
+		require.GreaterOrEqual(t, ratio, min, "%s/%s export: %s on %s", look, scheme, ink, surface)
+	}
+	for _, surface := range []string{"surface", "surface-2"} {
+		check("ink", surface, 4.5)
+		check("muted", surface, 4.5)
+		check("accent", surface, 4.5)
+		check("focus", surface, 3)
+	}
+	check("on-accent", "accent", 4.5)
 }
 
 // Exercise the phone toolbar separately from the document in its iframe.

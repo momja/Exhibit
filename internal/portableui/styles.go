@@ -15,25 +15,14 @@ const (
 	// through untouched, so only this string activates the vocabulary.
 	Class = "exhibit-ui-v1"
 
-	// LookFolio and LookStudio are the canonical stored look values: warm
-	// paper and editorial type, cool neutrals and compact sans. They alias
-	// the store constants so the vocabulary, the settings validation and
-	// the render resolution cannot drift apart; compare with ==, not with
-	// a second copy of the literal.
-	LookFolio  = store.LookFolio
-	LookStudio = store.LookStudio
-
-	// LookGrove, LookTide, LookKiln and LookIris are the further canonical
-	// stored look values: botanical forest green with a humanist serif
-	// display, coastal blue-green in a clean sans, fired terracotta with an
-	// editorial serif display, and violet with a monospaced display. They alias
-	// the store constants so the vocabulary, the settings validation and the
-	// render resolution cannot drift apart; compare with ==, not with a second
-	// copy of the literal.
-	LookGrove = store.LookGrove
-	LookTide  = store.LookTide
-	LookKiln  = store.LookKiln
-	LookIris  = store.LookIris
+	// Alias the stored values so rendering and settings agree on spelling.
+	LookFolio      = store.LookFolio
+	LookStudio     = store.LookStudio
+	LookGrove      = store.LookGrove
+	LookTide       = store.LookTide
+	LookKiln       = store.LookKiln
+	LookIris       = store.LookIris
+	LookNightshade = store.LookNightshade
 
 	// DefaultLook is the built-in fallback when neither the artifact nor
 	// its owner's library names a look.
@@ -60,6 +49,9 @@ var kiln string
 
 //go:embed iris.css
 var iris string
+
+//go:embed nightshade.css
+var nightshade string
 
 // Looks lists the canonical look names in preference order. It delegates to
 // the store so the vocabulary, the settings validation and the render
@@ -95,6 +87,8 @@ func LookTokens(look string) string {
 		return kiln
 	case LookIris:
 		return iris
+	case LookNightshade:
+		return nightshade
 	default:
 		return folio
 	}

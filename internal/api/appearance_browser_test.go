@@ -39,8 +39,7 @@ func TestSharedAppearanceSettingsBrowser(t *testing.T) {
 	b.run(chromedp.Navigate(app.URL + "/settings"))
 	b.wait(`document.querySelector('#appearance input[value=studio]')`)
 	// Each choice has one native radio, a matching thumbnail and its visible name.
-
-	b.check(`document.querySelectorAll('#appearance input[type=radio]').length === 6`)
+	b.check(fmt.Sprintf(`document.querySelectorAll('#appearance input[type=radio]').length === %d`, len(themeChoices())))
 	b.check(`(() => {
 			const strip = document.querySelector('#appearance .appearance-strip');
 			const cards = [...strip.querySelectorAll('label')];
@@ -54,8 +53,8 @@ func TestSharedAppearanceSettingsBrowser(t *testing.T) {
 	for _, choice := range themeChoices() {
 		b.check(fmt.Sprintf(`(() => {
 				const label = document.querySelector('#appearance input[value=%q]')?.closest('label');
-				return !!label?.querySelector('.theme-preview[data-gallery-theme=%q][aria-hidden=true]') &&
-					label.querySelector('strong').textContent === %q;
+				const name = label?.querySelector('.theme-preview[data-gallery-theme=%q][aria-hidden=true] strong');
+				return name?.textContent === %q && name.scrollWidth <= name.clientWidth;
 			})()`, choice.ID, choice.ID, choice.Name))
 	}
 	// The radios stay native, visible controls under full-card labels, and the
@@ -108,8 +107,8 @@ func TestSharedAppearanceSettingsBrowser(t *testing.T) {
 func TestArtifactThemePickerBrowser(t *testing.T) {
 	ro := newTestRouter(t)
 	id := postMarkedArtifact(t, ro)
-	require.NoError(t, ro.cfg.Store.SetLibraryLook(t.Context(), 1, "iris"))
-	require.NoError(t, ro.cfg.Store.UpdateArtifact(t.Context(), 1, id, map[string]any{"look": "kiln"}))
+	require.NoError(t, ro.cfg.Store.SetLibraryLook(t.Context(), 1, "nightshade"))
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(t.Context(), 1, id, map[string]any{"look": "iris"}))
 	app := httptest.NewServer(ro)
 	defer app.Close()
 	ro.cfg.AppOrigin = app.URL
@@ -123,15 +122,16 @@ func TestArtifactThemePickerBrowser(t *testing.T) {
  })()`
 	b.run(chromedp.Navigate(app.URL + "/settings"))
 	b.wait(visible)
-	b.check(`document.querySelector('#appearance input:checked').value === 'iris'`)
+	b.check(`document.querySelector('#appearance input:checked').value === 'nightshade'`)
 	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit"))
 	b.run(chromedp.Click(chromedp.CSS("#presentation-summary")))
 	b.wait(visible)
-	b.check(`document.querySelector('#artifact-themes input:checked').value === 'kiln'`)
-	b.check(`document.querySelectorAll('#artifact-themes .theme-preview[data-gallery-theme]').length === 6`)
+	b.check(`document.querySelector('#artifact-themes input:checked').value === 'iris'`)
+	b.check(fmt.Sprintf(`document.querySelectorAll('#artifact-themes .theme-preview[data-gallery-theme]').length === %d`, len(themeChoices())))
+	b.check(`document.querySelector('#library-theme-name').textContent === 'Nightshade'`)
 	b.eval(`document.querySelector('#artifact-themes input:checked').focus()`)
 	b.run(chromedp.KeyEvent(kb.ArrowRight))
-	b.wait(`document.querySelector('#artifact-themes input[value=iris]').checked && !document.querySelector('[data-save-editor]').disabled`)
+	b.wait(`document.querySelector('#artifact-themes input[value=nightshade]').checked && !document.querySelector('[data-save-editor]').disabled`)
 	b.wait(visible)
 	b.run(chromedp.KeyEvent(kb.ArrowLeft))
 	b.wait(`document.querySelector('[data-save-editor]').disabled`)
@@ -139,6 +139,12 @@ func TestArtifactThemePickerBrowser(t *testing.T) {
 	require.NoError(t, ro.cfg.Store.SetLibraryLook(t.Context(), 1, "grove"))
 	b.eval(`document.querySelector('.library-choice input').click()`)
 	b.wait(visible)
+	b.check(`(() => {
+		const name = document.createRange();
+		name.selectNodeContents(document.querySelector('#library-theme-name'));
+		const check = document.querySelector('.library-choice > .ph-check');
+		return name.getBoundingClientRect().right < check.getBoundingClientRect().left;
+	})()`)
 	b.run(chromedp.Click(chromedp.CSS("[data-save-editor]")))
 	b.wait(`document.documentElement.dataset.galleryTheme === 'grove'`)
 	b.check(`document.querySelector('#library-theme-name').textContent === 'Grove'`)
