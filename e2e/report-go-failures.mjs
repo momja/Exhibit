@@ -1,31 +1,69 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 
-// `go test -json` keeps the job log quiet, so a red run named no test unless
-// someone downloaded the artifact. Print each failing test with its own output,
-// in the log and in the step summary, so the run itself says what broke.
+// Keep diagnostics visible in both the job log and the step summary.
 const [, , jsonlPath] = process.argv;
 const outputs = new Map();
+const running = new Map();
 const failures = [];
 for (const line of readFileSync(jsonlPath, 'utf8').split('\n')) {
   if (!line.startsWith('{')) continue;
   const event = JSON.parse(line);
-  const key = `${event.Package} ${event.Test ?? '(package)'}`;
-  if (event.Action === 'output') outputs.set(key, (outputs.get(key) ?? '') + event.Output);
-  if (event.Action === 'fail') failures.push(key);
+  const key = event.ImportPath ?? `${event.Package} ${event.Test ?? '(package)'}`;
+  switch (event.Action) {
+    case 'build-output':
+    case 'output':
+      outputs.set(key, (outputs.get(key) ?? '') + event.Output);
+      break;
+    case 'run':
+      running.set(key, event.Package);
+      break;
+    case 'pass':
+    case 'skip':
+      running.delete(key);
+      outputs.delete(key);
+      break;
+    case 'fail':
+      running.delete(key);
+      // A timeout can end the package without a fail event for the test
+      // that owns the panic. Other packages may still be running.
+      if (!event.Test) {
+        for (const [test, pkg] of running) {
+          if (pkg !== event.Package) continue;
+          failures.push(test);
+          running.delete(test);
+        }
+      }
+      // A parent can have its own cleanup error in addition to a failed child.
+      failures.push(key);
+      if (event.FailedBuild) {
+        const compiler = outputs.get(event.FailedBuild) ?? '';
+        outputs.set(key, compiler + (outputs.get(key) ?? ''));
+      }
+      break;
+  }
 }
 
-// A parent test fails when a subtest does; report only the most specific ones.
-const leafFailures = failures.filter((key) => !failures.some((other) => other !== key && other.startsWith(`${key}/`)));
-const outputTail = (key) => (outputs.get(key) ?? '').split('\n').slice(-60).join('\n');
+// Keep the panic message as well as the tail of long stack traces.
+function diagnostics(key) {
+  const lines = (outputs.get(key) ?? '').trimEnd().split('\n');
+  const panic = lines.findIndex(line => line.startsWith('panic:'));
+  if (panic >= 0 && panic < lines.length - 60) {
+    return [...lines.slice(panic, panic + 30), '…', ...lines.slice(-30)].join('\n');
+  }
+  return lines.slice(-60).join('\n');
+}
 
-console.log(`${leafFailures.length} failing Go test result(s):`);
-for (const key of leafFailures) {
+console.log(`${failures.length} failing Go test result(s):`);
+for (const key of failures) {
   console.log(`::group::FAIL ${key}`);
-  console.log(outputTail(key));
+  console.log(diagnostics(key));
   console.log('::endgroup::');
 }
 
 if (process.env.GITHUB_STEP_SUMMARY) {
-  const sections = leafFailures.map((key) => `<details><summary>FAIL ${key}</summary>\n\n\`\`\`\n${outputTail(key)}\n\`\`\`\n</details>\n`);
+  const sections = failures.map(key => {
+    const output = diagnostics(key).replace(/^/gm, '    ');
+    return `<details><summary>FAIL ${key}</summary>\n\n${output}\n\n</details>\n`;
+  });
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Failing Go tests\n\n${sections.join('\n')}\n`);
 }
