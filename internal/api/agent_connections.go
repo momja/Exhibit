@@ -64,9 +64,11 @@ func (ro *Router) agentConnectionGrants(w http.ResponseWriter, r *http.Request) 
 	return grants, true
 }
 
-func hasActiveConnection(grants []connectors.Grant, provider string) bool {
+// A native recipe (e.g. bearer) describes how to sign in, not which
+// service is linked. It cannot satisfy a request for another site.
+func hasActiveNamedConnection(grants []connectors.Grant, provider string) bool {
 	return slices.ContainsFunc(grants, func(g connectors.Grant) bool {
-		return g.Connection.Provider == provider && g.Connection.Status == "active"
+		return g.Connection.Kind != "native" && g.Connection.Provider == provider && g.Connection.Status == "active"
 	})
 }
 
@@ -103,9 +105,9 @@ func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "list connection requests", err)
 		return
 	}
-	// Repair can restore a reserved grant without creating a new one.
+	// Older repairs may have left a pending request behind.
 	pending = slices.DeleteFunc(pending, func(req store.ArtifactConnectionRequest) bool {
-		return hasActiveConnection(grants, req.Provider)
+		return hasActiveNamedConnection(grants, req.Provider)
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -142,7 +144,7 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if hasActiveConnection(grants, req.Provider) {
+	if hasActiveNamedConnection(grants, req.Provider) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "already_linked"})
 		return
 	}

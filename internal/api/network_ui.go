@@ -101,6 +101,13 @@ type connectionReview struct {
 }
 
 func (v connectionPageView) reviewAccount(c connectors.Connection) connectionReview {
+	// A custom recipe can cover unrelated apps. Show its destination before
+	// the user chooses an account, even if there is only one match.
+	if c.Kind == "native" && len(c.Origins) > 0 {
+		if site, err := url.Parse(c.Origins[0]); err == nil && site.Host != "" {
+			c.Name += " · " + site.Host
+		}
+	}
 	if c.Status == "active" {
 		return connectionReview{Name: c.Name, URL: v.BaseURL + "&connection=" + url.QueryEscape(c.ID) + "#connection-access"}
 	}

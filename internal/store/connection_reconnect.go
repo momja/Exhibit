@@ -26,5 +26,16 @@ func (s *SQLiteStore) RepairConnection(ctx context.Context, expected *Connection
 	if _, err := tx.ExecContext(ctx, "DELETE FROM connection_cache WHERE connection_id=?", expected.ID); err != nil {
 		return err
 	}
+	// Restoring a named service also restores use of its existing grants.
+	// A recipient's accounts must never clear another person's suggestions.
+	// Native recipes identify authentication methods, not specific services.
+	if expected.Kind != "native" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM artifact_connection_requests
+ WHERE owner_id=? AND provider=? AND artifact_id IN (
+   SELECT artifact_id FROM artifact_connection_grants WHERE viewer_id=? AND connection_id=?
+ )`, expected.OwnerID, expected.Provider, expected.OwnerID, expected.ID); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }

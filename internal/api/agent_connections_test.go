@@ -193,10 +193,20 @@ func TestAgentConnectionSuggestionLifecycle(t *testing.T) {
 	assert.Contains(t, html, "Reconnect Google Calendar?")
 	assert.Contains(t, html, "reconnect="+work.ID+"#connection-setup")
 	assert.NotContains(t, html, home.ID)
+	unlinked := createOwnArtifact(t, ro)
+	_, err = s.RequestArtifactConnection(ctx, 1, unlinked, "team-calendar", "Show my other meetings")
+	require.NoError(t, err)
 	require.NoError(t, s.RepairConnection(ctx, work, work.EncryptedSecret, work.ExternalRef))
+	pending, err = s.ListArtifactConnectionRequests(ctx, 1, id)
+	require.NoError(t, err)
+	require.Empty(t, pending, "a repair frees up the suggestion slot")
+	pending, err = s.ListArtifactConnectionRequests(ctx, 1, unlinked)
+	require.NoError(t, err)
+	require.Len(t, pending, 1, "an unrelated suggestion remains pending")
 	assert.Empty(t, notice(), "repair restored the existing grant")
 	require.NoError(t, ro.cfg.Connections.Ungrant(ctx, 1, id, work.ID))
 	assert.False(t, list()["Work"].Linked)
+	assert.Empty(t, notice(), "unlinking must not revive a resolved suggestion")
 	suggest(http.StatusAccepted)
 	assert.Contains(t, notice(), "connection="+work.ID+"#connection-access")
 	require.NoError(t, s.DeleteConnection(ctx, 1, work.ID))
@@ -232,4 +242,27 @@ func TestAgentConnectionSuggestionEscapesNamesAndSeparatesAccounts(t *testing.T)
 	assert.NotContains(t, html, "<img")
 	assert.Contains(t, html, "Review Personal (1)")
 	assert.Contains(t, html, "Review Personal (2)")
+}
+
+func TestAgentConnectionSuggestionDistinguishesCustomDestinations(t *testing.T) {
+	ro := newTestRouter(t)
+	ro.cfg.Relay.Enabled = true
+	s := ro.cfg.Store.(*store.SQLiteStore)
+	ro.cfg.Connections = connectors.New(connectors.Config{CustomEnabled: true, Store: s, Box: ro.cfg.Secrets})
+	id := createOwnArtifact(t, ro)
+	account := func(name, origin string) string {
+		c, err := ro.cfg.Connections.Create(t.Context(), 1, connectors.CreateRequest{Name: name, Recipe: "bearer", Origin: origin, Secret: "test-only"}, connectors.UnlimitedLimits())
+		require.NoError(t, err)
+		return c.ID
+	}
+	books := account("Reading list", "https://books.example")
+	events := account("Events", "https://events.example")
+	_, err := ro.cfg.Connections.Grant(t.Context(), 1, id, connectors.GrantRequest{ConnectionID: books})
+	require.NoError(t, err)
+	w := doJSON(t, ro, http.MethodPost, "/api/artifacts/"+id+"/agent-connections", map[string]any{"provider": "bearer", "reason": "Show upcoming events."})
+	require.Equal(t, http.StatusAccepted, w.Code)
+	w = doJSON(t, ro, http.MethodGet, "/partials/agent-connection-requests?artifact="+id, nil)
+	require.Contains(t, w.Body.String(), "Events · events.example")
+	require.Contains(t, w.Body.String(), "connection="+events)
+	require.NotContains(t, w.Body.String(), books)
 }

@@ -299,7 +299,7 @@ func (v connectionPageView) requestView(request store.ArtifactConnectionRequest)
 	if result.Unavailable {
 		return result
 	}
-	if hasActiveConnection(v.Grants, request.Provider) {
+	if hasActiveNamedConnection(v.Grants, request.Provider) {
 		result.Linked, result.Action, result.URL = true, "Review access", v.BaseURL+"#connection-access"
 		return result
 	}
@@ -307,15 +307,21 @@ func (v connectionPageView) requestView(request store.ArtifactConnectionRequest)
 	// A broken link still reserves its destination. Repair that account instead
 	// of suggesting a different one that would conflict with the existing grant.
 	for _, grant := range v.Grants {
-		if grant.Connection.Provider == request.Provider {
+		if grant.Connection.Kind != "native" && grant.Connection.Provider == request.Provider {
 			result.Accounts = append(result.Accounts, v.reviewAccount(grant.Connection))
 		}
 	}
 	if len(result.Accounts) == 0 {
 		for _, c := range v.Connections {
-			if c.Provider == request.Provider {
-				result.Accounts = append(result.Accounts, v.reviewAccount(c.Connection))
+			if c.Provider != request.Provider {
+				continue
 			}
+			if c.Kind == "native" && slices.ContainsFunc(v.Grants, func(g connectors.Grant) bool {
+				return g.Connection.ID == c.ID && g.Connection.Status == "active"
+			}) {
+				continue
+			}
+			result.Accounts = append(result.Accounts, v.reviewAccount(c.Connection))
 		}
 	}
 	switch len(result.Accounts) {
