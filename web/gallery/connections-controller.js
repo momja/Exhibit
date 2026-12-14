@@ -3,9 +3,21 @@ import { apiFetch, viewerFetch } from './api-module.js';
 
 export default class extends Controller {
   static values = { artifactId: String, returnUrl: String };
-  static targets = ['provider', 'fields', 'createForm', 'createError', 'createButton', 'feedback', 'destination', 'destinationHost', 'createWarning', 'createWarningText', 'confirmButton'];
+  static targets = ['provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'createWarning', 'createWarningText', 'confirmButton'];
 
-  connect() { this.active = true; if (this.hasProviderTarget) this.providerChanged(); }
+  connect() { this.active = true; }
+
+  providerTargetConnected() { this.providerChanged(); }
+
+  filter(event) {
+    const query = event.currentTarget.value.trim().toLowerCase();
+    for (const group of this.groupTargets) {
+      const rows = [...group.querySelectorAll('[data-search]')];
+      for (const row of rows) row.hidden = !row.dataset.search.toLowerCase().includes(query);
+      group.hidden = rows.every(row => row.hidden);
+    }
+    this.noMatchesTarget.hidden = this.groupTargets.some(group => !group.hidden);
+  }
 
   disconnect() { this.active = false; this.vendorAbort?.abort(); }
 
@@ -17,8 +29,6 @@ export default class extends Controller {
       for (const input of section.querySelectorAll('input,select,textarea,button')) input.disabled = !active;
     }
     this.basicURLChanged();
-    // Text is interaction state, not a replacement for server-rendered UI.
-    this.createButtonTarget.textContent = provider === 'github' ? 'Continue to GitHub' : provider === 'vendor' ? 'Continue to provider' : 'Save connection';
   }
 
   basicURLChanged() {
@@ -112,7 +122,12 @@ export default class extends Controller {
         } else {
           await this.saveNative(data, { revision });
         }
-      } catch (error) { vendorWindow?.close(); this.createErrorTarget.textContent = error.message; }
+      } catch (error) {
+        vendorWindow?.close();
+        if (!this.hasCreateErrorTarget) throw error;
+        this.feedbackTarget.textContent = '';
+        this.createErrorTarget.textContent = error.message;
+      }
     });
   }
 
@@ -211,24 +226,30 @@ export default class extends Controller {
     this.action(event, async () => {
       const data = new FormData(event.currentTarget);
       const connectionId = data.get('connection');
+      // Only the sites shown on the review screen can be approved. Leave
+      // existing site decisions and every other connection alone.
       if (data.get('approve_origins') === 'on') {
-        const result = await this.request('/api/connections');
-        const connection = result.connections.find(item => item.id === connectionId);
-        if (!connection) throw new Error('Choose a current connection.');
-        for (const origin of connection.origins) {
-          const response = await apiFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/origins', { method: 'POST', body: JSON.stringify({ origin, decision: 'allow', source: 'connection-consent' }) });
+        for (const origin of data.getAll('origin')) {
+          const response = await apiFetch(this.artifactPath('/origins'), {
+            method: 'POST', body: JSON.stringify({ origin, decision: 'allow', source: 'connection-consent' }),
+          });
           if (!response.ok) throw new Error('Could not allow the account’s service.');
         }
       }
-      await this.request(this.artifactPath('/connections'), { method: 'POST', body: JSON.stringify({ connection_id: connectionId }) });
-      this.changed('Connection access granted.');
+      if (!data.has('linked')) {
+        await this.request(this.artifactPath('/connections'), { method: 'POST', body: JSON.stringify({ connection_id: connectionId }) });
+      }
+      // Re-read the grant and network decisions before showing the next step.
+      const destination = new URL(this.returnUrlValue, window.location.href);
+      destination.searchParams.set('connection', connectionId);
+      window.location.replace(destination.href);
     });
   }
 
   ungrant(event) {
     this.action(event, async () => {
       await this.request(this.artifactPath('/connections/' + encodeURIComponent(event.currentTarget.dataset.connectionId)), { method: 'DELETE' });
-      this.changed('Connection access removed.');
+      this.changed('Account unlinked. Your saved results remain.');
     });
   }
 
@@ -275,7 +296,7 @@ export default class extends Controller {
     this.vendorAbort = new AbortController();
     const result = await this.request('/api/connections/vendor/begin', { method: 'POST', body: JSON.stringify({ provider: data.vendor_provider, artifact_id: this.artifactIdValue, connection_id: data.connection_id }), signal: this.vendorAbort.signal });
     popup.location.replace(result.url);
-    this.feedbackTarget.textContent = 'Complete consent in the provider window. This page will update when your account is connected.';
+    this.feedbackTarget.textContent = 'Sign in using the new window. This page will update automatically.';
     const deadline = Date.now() + 10 * 60 * 1000;
     while (this.active && Date.now() < deadline) {
       const response = await this.request('/api/connections/vendor/complete', { method: 'POST', body: JSON.stringify({ session_id: result.session_id, name: data.name }), signal: this.vendorAbort.signal });

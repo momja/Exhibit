@@ -65,16 +65,16 @@ func TestPersonalConnectionsBrowser(t *testing.T) {
 				require.True(t, ok, message)
 			}
 			base := app.URL + "/connections?artifact=" + id
-			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(base), chromedp.Poll[chromedp.Void](`document.querySelector('.connect-submit')?.textContent === 'Continue to GitHub'`)))
-			check(`!document.querySelector('#connection-origin, #connection-secret, #connection-header, [name="share_with_recipients"]') && Array.from(document.querySelector('#connection-kind').options).every(o => o.value === 'github')`, "ordinary setup contains named services and no custom credential or account-sharing inputs")
-			check(`document.querySelector('.connection-grant').textContent.includes('Allowed for your account only.') && document.body.textContent.includes('Saved data') && document.documentElement.scrollWidth <= innerWidth`, "personal permission and saved results are distinct, with no horizontal overflow")
+			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(base), chromedp.Poll[chromedp.Void](`!!document.querySelector('.connect-request a')`)))
+			check(`!document.querySelector('#connection-origin, #connection-secret, #connection-header, [name="share_with_recipients"]') && !!document.querySelector('[aria-label="Connect GitHub"]')`, "ordinary setup contains named services and no custom credential or account-sharing inputs")
+			check(`document.querySelector('.connection-grant').textContent.includes('Linked') && document.body.textContent.includes('Only you can use your accounts') && document.body.textContent.includes('Saved data') && document.documentElement.scrollWidth <= innerWidth`, "personal permission and saved results are distinct, with no horizontal overflow")
 			check(fmt.Sprintf(`(() => { const link = document.querySelector('.connect-request a'); const url = new URL(link.href); return link.textContent === 'Connect account' && url.searchParams.get('artifact') === %q && url.searchParams.get('provider') === 'github'; })()`, id), "agent request offers a concrete setup action tied to the tool")
 			_, err = chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS(`.connect-request a`)))
 			require.NoError(t, err)
-			check(fmt.Sprintf(`new URLSearchParams(location.search).get('artifact') === %q && document.querySelector('.connect-artifact-context h3').textContent === 'My reading list'`, id), "request navigation preserves the originating tool")
+			check(fmt.Sprintf(`new URLSearchParams(location.search).get('artifact') === %q && document.querySelector('#connection-setup .lede strong').textContent === 'My reading list' && document.querySelector('.connect-submit').textContent.includes('Continue to GitHub')`, id), "request navigation preserves the originating tool")
 
 			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(base+"&advanced=1&provider=bearer"), chromedp.Poll[chromedp.Void](`document.querySelector('#connection-secret')?.disabled === false`)))
-			check(`document.querySelector('.connect-lede h2').textContent === 'Advanced connections' && !document.querySelector('#connection-origin').disabled && document.querySelector('#connection-secret').type === 'password' && document.documentElement.scrollWidth <= innerWidth`, "advanced custom setup explicitly exposes credential fields and fits mobile")
+			check(`document.querySelector('.lede h2').textContent === 'Advanced connections' && !document.querySelector('#connection-origin').disabled && document.querySelector('#connection-secret').type === 'password' && document.documentElement.scrollWidth <= innerWidth`, "advanced custom setup explicitly exposes credential fields and fits mobile")
 
 			before, err := ro.cfg.Store.(*store.SQLiteStore).GetConnection(ctx, 1, connectionID)
 			require.NoError(t, err)
@@ -88,7 +88,7 @@ func TestPersonalConnectionsBrowser(t *testing.T) {
 				chromedp.Poll[chromedp.Void](`window.connectionsApplication?.getControllerForElementAndIdentifier(document.querySelector('.connect-page'), 'connections')?.active && document.getAnimations().length === 0`),
 				chromedp.SendKeys(chromedp.CSS(`#repair-secret`), "fixture-replacement")))
 			check(`!document.querySelector('[data-connections-target="createForm"]') && document.querySelector('#repair-secret').value === 'fixture-replacement' && document.documentElement.scrollWidth <= innerWidth`, "reconnect is a repair form and fits the viewport")
-			// Focusing the input can scroll the desktop's sticky sidebar. Wait
+			// Focusing the input can scroll the page. Wait
 			// for the button to settle and be hit-testable before the real mouse
 			// click; an animation check before SendKeys does not cover scrolling.
 			require.NoError(t, chromedp.Do(ctx,

@@ -9,11 +9,13 @@ async function setup(responses = []) {
   const calls = [], approvals = [], confirmations = [], changes = [];
   let confirm = true;
   const page = loadPageScript([], {
-    CustomEvent, Headers,
+    CustomEvent, Headers, URL,
     FormData: class {
       constructor(fields) { this.fields = fields.formDataFields || fields; }
       [Symbol.iterator]() { return Object.entries(this.fields)[Symbol.iterator](); }
       get(name) { return this.fields[name] ?? null; }
+      has(name) { return name in this.fields; }
+      getAll(name) { return this.fields[name] || []; }
     },
     fetch: async (path, options = {}) => {
       calls.push({ path, method: options.method || 'GET', data: options.body ? JSON.parse(options.body) : null });
@@ -29,6 +31,9 @@ async function setup(responses = []) {
   page.document.body.addEventListener('exhibit:connections-changed', () => changes.push('connections-changed'));
   const controller = Object.create(Connections.prototype);
   controller.artifactIdValue = 'connected-app';
+  controller.returnUrlValue = '/connections?artifact=connected-app';
+  page.window.location.href = 'https://app.example.test/connections';
+  page.window.location.replace = url => { page.window.location.href = url; };
   controller.feedbackTarget = page.byId('feedback');
   let pending;
   controller.action = (_event, work) => { pending = work(); return pending; };
@@ -64,11 +69,13 @@ async function setupCreate(responses = []) {
   const queue = [...responses];
   let currentAction;
   const page = loadPageScript([], {
-    CustomEvent, Headers,
+    CustomEvent, Headers, URL,
     FormData: class {
       constructor(form) { this.fields = form.formDataFields || form; }
       [Symbol.iterator]() { return Object.entries(this.fields)[Symbol.iterator](); }
       get(name) { return this.fields[name] ?? null; }
+      has(name) { return name in this.fields; }
+      getAll(name) { return this.fields[name] || []; }
     },
     fetch: async (path, options = {}) => {
       calls.push({ path, method: options.method || 'GET', data: options.body ? JSON.parse(options.body) : null });
@@ -116,8 +123,10 @@ async function setupCreate(responses = []) {
     destinationHostTarget: page.byId('destination-host'),
     feedbackTarget: page.byId('feedback'),
     hasCreateWarningTarget: true,
+    hasCreateErrorTarget: true,
     hasDestinationTarget: true,
   });
+  controller.createWarningTarget.scrollIntoView = () => {};
   controller.action = (_event, work) => { currentAction = work(); return currentAction; };
   controller.setupFinished = id => finished.push(id);
   const submitEvent = () => ({ preventDefault() {}, submitter: page.byId('create-button') });
@@ -136,17 +145,17 @@ test('granting a connector sends only personal credential access', async () => {
     data: { connection_id: 'selected-connection' },
   }]);
   assert.deepEqual(page.approvals, []);
-  assert.equal(page.controller.feedbackTarget.textContent, 'Connection access granted.');
+  assert.equal(page.window.location.href, 'https://app.example.test/connections?artifact=connected-app&connection=selected-connection');
 });
 
 test('optional origin approval adds only the selected connector API without replacing other approvals', async () => {
   const page = await setup();
-  await page.grant({ connection: 'selected-connection', approve_origins: 'on' });
+  await page.grant({ connection: 'selected-connection', approve_origins: 'on', origin: ['https://accounts.example.test'] });
   assert.deepEqual(page.approvals, [{
     path: '/api/artifacts/connected-app/origins',
     data: { origin: 'https://accounts.example.test', decision: 'allow', source: 'connection-consent' },
   }]);
-  assert.deepEqual(page.calls, [{ path: '/api/connections', method: 'GET', data: null }, {
+  assert.deepEqual(page.calls, [{
     path: '/api/artifacts/connected-app/connections', method: 'POST',
     data: { connection_id: 'selected-connection' },
   }]);

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/momja/Exhibit/internal/connectors"
@@ -91,18 +92,16 @@ func TestArtifactConnectionsOnlySuggestAvailableNextSteps(t *testing.T) {
 				w := doJSON(t, ro, http.MethodGet, path, nil)
 				require.Equal(t, http.StatusOK, w.Code)
 				body := w.Body.String()
-				if tc.account {
-					assert.Contains(t, body, "Choose an account to review")
-					assert.Contains(t, body, `data-action="submit->connections#grant"`)
-				} else {
-					assert.NotContains(t, body, "Choose an account to review")
-					assert.NotContains(t, body, `data-action="submit->connections#grant"`)
-					if tc.custom && tc.advanced {
-						assert.Contains(t, body, "Connect your own account first")
-					} else {
-						assert.Contains(t, body, "No accounts are available for this artifact.")
-						assert.NotContains(t, body, "Connect your own account first")
-					}
+				assert.NotContains(t, body, `data-action="submit->connections#grant"`, "access can be granted only after review")
+				switch {
+				case tc.account:
+					assert.Contains(t, body, "Link My account to")
+					assert.Contains(t, body, "#connection-access")
+				case tc.advanced:
+					assert.Contains(t, body, "Server requests")
+				default:
+					assert.Contains(t, body, "No accounts are available for this artifact.")
+					assert.Equal(t, tc.custom, strings.Contains(body, "Add a custom connection"))
 				}
 			}
 		})
