@@ -196,8 +196,8 @@ providers may require cleanup in the provider's own settings.
 
 ## Using a connection
 
-1. Open **Connections** from an artifact or the library. Choose an app and
-   select **Connect**. Give the account a name you’ll recognize and sign in.
+1. Open **Connections** from an artifact’s menu or choose **Manage
+   connections** in Settings. Choose an app and select **Connect**. Give the account a name you’ll recognize and sign in.
    Signing in saves the account privately. No artifact has access yet.
 2. For an account you’ve already connected, choose **Link to artifact**.
    Search for the artifact and select it. If you started inside an artifact,

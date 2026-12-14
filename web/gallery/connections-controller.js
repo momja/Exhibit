@@ -4,19 +4,26 @@ import { apiFetch, viewerFetch } from './api-module.js';
 
 export default class extends Controller {
   static values = { artifactId: String, returnUrl: String };
-  static targets = ['provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'createWarning', 'createWarningText', 'confirmButton'];
+  static targets = ['provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'cancel', 'createWarning', 'createWarningText', 'confirmButton'];
 
   connect() { this.active = true; }
 
   providerTargetConnected() { this.providerChanged(); }
 
   chatTargetConnected(link) {
-    const session = connectionChatFor(this.artifactIdValue, link.dataset.provider);
-    if (!session) return;
-    const url = new URL(link.href);
-    url.search = new URLSearchParams({ saved_session: session });
-    link.href = url.href;
-    link.querySelector('span').textContent = 'Continue conversation';
+    if (this.returnToChat(link)) link.querySelector('span').textContent = 'Continue conversation';
+  }
+
+  cancelTargetConnected(link) {
+    if (this.returnToChat(link)) link.textContent = 'Back to chat';
+  }
+
+  returnToChat(link) {
+    const provider = link.dataset.provider.replace(/^vendor:/, '');
+    const session = connectionChatFor(this.artifactIdValue, provider);
+    if (!session) return false;
+    link.href = '/artifacts/' + encodeURIComponent(this.artifactIdValue) + '?' + new URLSearchParams({ saved_session: session });
+    return true;
   }
 
   filter(event) {
@@ -258,7 +265,11 @@ export default class extends Controller {
 
   ungrant(event) {
     this.action(event, async () => {
-      await this.request(this.artifactPath('/connections/' + encodeURIComponent(event.currentTarget.dataset.connectionId)), { method: 'DELETE' });
+      const { connectionId } = event.currentTarget.dataset;
+      await this.request(this.artifactPath('/connections/' + encodeURIComponent(connectionId)), { method: 'DELETE' });
+      if (new URL(window.location.href).searchParams.get('connection') === connectionId) {
+        window.history.replaceState(window.history.state, '', this.returnUrlValue);
+      }
       this.changed('Account unlinked. Your saved results remain.');
     });
   }

@@ -139,7 +139,16 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 		grants, err := ro.cfg.Connections.Grants(ctx, 1, id)
 		require.NoError(t, err)
 		require.Empty(t, grants)
+		if width == 390 {
+			run(chromedp.Click(chromedp.CSS(`[name="approve_origins"]`)))
+		}
 		click(".grant-form button")
+		if width == 390 {
+			// Linking without site permission must not offer a broken chat handoff.
+			wait(`document.getAnimations().length === 0 && document.querySelector('.grant-form button')?.innerText === "Allow access" && !document.querySelector('a[href*="modify=1"]')`)
+			capture("permission")
+			click(".grant-form button")
+		}
 		wait(`!!document.querySelector('a[href*="modify=1"]')`)
 		capture("linked")
 		click(`a[href*="modify=1"]`)
@@ -151,5 +160,6 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 		capture("linked-list")
 		run(chromedp.Click(chromedp.CSS(".connection-grant summary")), chromedp.Click(chromedp.CSS(`[data-action="connections#ungrant"]`)))
 		wait(`!document.querySelector('.connection-grant') && !!document.querySelector('[aria-label="Link Linear to Team planner"]')`)
+		require.NoError(t, ro.cfg.Store.DeleteOriginDecision(ctx, 1, id, "https://api.linear.app"))
 	}
 }

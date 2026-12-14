@@ -139,6 +139,9 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	run(chromedp.Evaluate[chromedp.Void](`document.body.dispatchEvent(new CustomEvent('exhibit:connections-changed'))`))
 	wait(`!!document.querySelector('[aria-label="Review Work"]')`)
 	for _, selector := range []string{`[aria-label="Review Work"]`, ".grant-form button", `[data-connections-target="chat"][href*="saved_session"]`} {
+		if selector == ".grant-form button" {
+			wait(`document.querySelector('[data-connections-target="cancel"][href*="saved_session"]')?.innerText === 'Back to chat'`)
+		}
 		wait(`document.getAnimations().length === 0 && !!document.querySelector('` + selector + `')`)
 		clickCtx, cancelClick := context.WithTimeout(ctx, 8*time.Second)
 		_, err = chromedp.RunResponse(clickCtx, chromedp.Click(chromedp.CSS(selector)))

@@ -105,6 +105,7 @@
           </summary>
           <div class="connect-details-body">
             {{if .Usage}}<p>Linked to {{range $i, $u := .Usage}}{{if $i}}, {{end}}<a href="/connections?artifact={{$u.ArtifactID}}&amp;connection={{$account.ID}}">{{$u.Title}}</a>{{end}}</p>{{end}}
+            {{if and .ReconnectRecommended (eq .Status "active")}}<p>Sign-in settings have changed. This account still uses its original settings.</p>{{end}}
             <p>{{.LastUsed}}{{if .DailyLimit}} · {{.RequestsToday}} of {{.DailyLimit}} requests today{{end}}</p>
             {{if .CacheMinutes}}<p>Reuse responses for {{.CacheMinutes}} minutes.</p>{{end}}
             {{range .Origins}}<code>{{.}}</code>{{end}}
@@ -177,7 +178,7 @@
     {{else}}
       {{if not $c.Linked}}
         <p>Only link an artifact you trust. It can read or change anything your account allows.</p>
-        <p>Only you can use this account. Others may see results saved in the artifact if you share or export it.</p>
+        <p>Only you can use this account. {{if and (not .IsOwner) (not .CanClearData)}}Anyone with access to this artifact may see the results it saves.{{else}}Others may see results saved in a shared or exported artifact.{{end}}</p>
         {{template "networkWarnings" .Warnings}}
       {{end}}
       {{if or (not $c.Linked) $c.MissingOrigins}}
@@ -211,7 +212,7 @@
             {{end}}
             <div class="connect-actions">
               <button type="submit" class="btn">{{if $c.Linked}}Allow access{{else}}Link account{{end}}</button>
-              <a class="connect-text" href="{{.BaseURL}}">Cancel</a>
+              <a class="connect-text" data-connections-target="cancel" data-provider="{{$c.Provider}}" href="{{.BaseURL}}">Cancel</a>
             </div>
           </form>
         {{end}}
@@ -250,7 +251,7 @@
       <p class="connect-inline-error" role="alert" data-connections-target="createError"></p>
       <div class="connect-actions">
         <button class="btn connect-submit" type="submit">Continue to {{.Setup.Name}} <i class="ph ph-arrow-up-right" aria-hidden="true"></i></button>
-        <a class="connect-text" href="{{.BaseURL}}">Cancel</a>
+        <a class="connect-text" data-connections-target="cancel" data-provider="{{.Setup.ID}}" href="{{.BaseURL}}">Cancel</a>
       </div>
     </form>
   </section>
@@ -267,7 +268,7 @@
 {{if eq .Reconnect.Provider "basic"}}<label for="repair-user">Username</label><input id="repair-user" name="username" autocomplete="off"><label for="repair-password">Password</label><input id="repair-password" name="password" type="password" autocomplete="new-password"><label for="repair-url">Credential URL (if originally used)</label><input id="repair-url" name="access_url" type="password" autocomplete="new-password"><p class="field-help">Use the same service and base path as the original connection.</p>{{else}}<label for="repair-secret">Replacement credential</label><input id="repair-secret" name="secret" type="password" required autocomplete="new-password">{{end}}
 <button class="btn" type="submit">Save replacement credential</button></form>{{else if .CustomEnabled}}<a class="btn btn-sec" href="{{.AdvancedURL}}&amp;reconnect={{.Reconnect.ID}}#connection-setup">Open advanced reconnect</a>{{else}}<p class="muted">Custom connection setup is disabled. Ask the person running this instance to enable advanced custom connections before reconnecting.</p>{{end}}
 {{else}}<button class="btn" type="button" data-action="connections#reconnect" data-connection-id="{{.Reconnect.ID}}" data-connection-kind="{{.Reconnect.Kind}}" data-provider="{{.Reconnect.Provider}}" data-connection-name="{{.Reconnect.Name}}">Continue to {{.Reconnect.App.Name}}</button>{{end}}
-<a class="connect-text" href="{{.BaseURL}}">Cancel</a>
+<a class="connect-text" data-connections-target="cancel" data-provider="{{.Reconnect.Provider}}" href="{{.BaseURL}}">Cancel</a>
 </section>
 {{end}}
 
