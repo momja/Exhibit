@@ -130,7 +130,6 @@ export function createTranscript({ messages }) {
     shells.add(node);
     anchor = node.id;
     messages.appendChild(node);
-    messages.scrollTop = messages.scrollHeight;
     return { node, content, id: node.id };
   }
 
@@ -168,7 +167,6 @@ export function createTranscript({ messages }) {
       if (decorated) return;
       const bubble = assistantBubble();
       bubble.content.textContent += update.delta || '';
-      messages.scrollTop = messages.scrollHeight;
       return;
     }
     if (update.type === 'text_end') {
@@ -211,7 +209,6 @@ export function createTranscript({ messages }) {
       const bubble = assistantBubble();
       swapAssistantHTML(bubble, ev);
       anchor = bubble.id;
-      messages.scrollTop = messages.scrollHeight;
     }
     switch (ev.type) {
       case 'message_end':
@@ -283,7 +280,6 @@ export function createTranscript({ messages }) {
       anchor = clone.id || anchor;
       messages.appendChild(clone);
     }
-    messages.scrollTop = messages.scrollHeight;
   }
 
   // A live conversation's settled rows, as the server rendered them for an
