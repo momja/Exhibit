@@ -1,8 +1,8 @@
 ---
 id: Exh-tyld
-status: in_progress
+status: closed
 deps: []
-links: []
+links: [Exh-pqly]
 created: 2026-12-14T01:16:15Z
 type: feature
 priority: 2
@@ -17,3 +17,9 @@ Replace the browser execution experiment with an optional server-side worker. Ho
 
 Require owner approval for the current code and agent access. Enforce one declared effect per invocation in Core, disallow raw writes to protected apps, isolate execution and bound resources. Commit with an optimistic revision and idempotent receipt. Propagate synchronous structured errors including 409 conflicts to Pi, MCP and the UI. Verify with the run tracker, worker, transaction and browser tests.
 
+
+## Notes
+
+**2026-12-14T01:57:35Z**
+
+Implemented opt-in hosted actions, per-agent owner controls, record effects, conflict responses and replay receipts. The run tracker also works as a standalone export. Verified the short suite, full storage suite, worker race checks, real Pi with a local test provider, MCP, Chromium and go vet. See [hosted actions](../docs/hosted-actions.md) for the contract and limits.

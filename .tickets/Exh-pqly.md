@@ -1,8 +1,8 @@
 ---
 id: Exh-pqly
-status: in_progress
+status: closed
 deps: []
-links: []
+links: [Exh-tyld]
 created: 2026-12-13T22:31:00Z
 type: feature
 priority: 2
@@ -17,3 +17,9 @@ Let an artifact expose named, portable functions that humans and agents share. E
 
 Discover actions without running JS. Execute only in a visible owner tab, fail clearly when unavailable and preserve standalone HTML. Commit changes conditionally, block raw agent writes to action apps, preserve legacy behavior and respect MCP grant scope. Exercise the UI and agent paths in a browser.
 
+
+## Notes
+
+**2026-12-14T01:57:35Z**
+
+Superseded by the hosted design in [Exh-tyld](Exh-tyld.md). The browser-only prototype remains separate. It required a live owner tab and would have trusted a browser with the full document.
