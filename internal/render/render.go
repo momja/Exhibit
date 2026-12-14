@@ -103,8 +103,9 @@ type Config struct {
 
 // Renderer handles render-origin requests.
 type Renderer struct {
-	cfg      Config
-	previews *previewCache
+	sourceThemes portableui.SourceThemes
+	cfg          Config
+	previews     *previewCache
 }
 
 // New creates a Renderer with the given config.
@@ -740,8 +741,9 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	// styles later in <head> still win ties under the stylesheet's layer.
 	var attributionLook string
 	if doc.attribution {
-		attributionLook = portableui.OwnerLook(r.Context(), rd.cfg.Store, a)
-		body = portableui.MaterializeLook(body, attributionLook)
+		body, attributionLook = portableui.MaterializeWithChrome(r.Context(), rd.cfg.Store, a, body)
+	} else if widget {
+		body = rd.sourceThemes.MaterializeWidget(r.Context(), rd.cfg.Store, rd.cfg.Blob, a, body)
 	} else {
 		body = portableui.Materialize(r.Context(), rd.cfg.Store, a, body)
 	}

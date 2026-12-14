@@ -122,9 +122,14 @@ func TestPortableBundleLeavesUnmarkedBodiesAlone(t *testing.T) {
 	r := newTestRouter(t)
 	r.cfg.Relay.Enabled = true
 	id := createOwnArtifact(t, r)
+	require.NoError(t, r.cfg.Store.SetLibraryLook(t.Context(), 1, "grove"))
+	require.NoError(t, r.cfg.Store.UpdateArtifact(t.Context(), 1, id, map[string]any{"look": "iris"}))
 
 	files := zipFiles(t, doJSON(t, r, http.MethodGet, "/api/artifacts/"+id+"/relay-bundle", nil))
 	assert.NotContains(t, files["index.html"], "data-exhibit-ui")
+	var manifest bundle.Manifest
+	require.NoError(t, json.Unmarshal([]byte(files["exhibit.json"]), &manifest))
+	assert.Equal(t, "grove", manifest.Look)
 }
 
 // The bundle records the resolved look so the local runner's own toolbar and

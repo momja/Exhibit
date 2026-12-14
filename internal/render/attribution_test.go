@@ -87,7 +87,7 @@ func TestAttributedShareMetadataAndTitles(t *testing.T) {
 // owner's library default. The reported defect is a violet (Iris) tool under a
 // cream bar; the bar follows the same resolution the framed document does.
 func TestPublicShareShellFollowsTheArtifactLook(t *testing.T) {
-	rd, st := newTestRenderer(t, "shell", "<html><head></head><body>shared</body></html>")
+	rd, st := newTestRenderer(t, "shell", portableMarkedBody)
 	require.NoError(t, st.UpdateArtifact(context.Background(), 1, "shell", map[string]any{"share_attribution": "show"}))
 	link, err := st.CreateAnonymousLink(context.Background(), 1, "shell")
 	require.NoError(t, err)
@@ -106,6 +106,25 @@ func TestPublicShareShellFollowsTheArtifactLook(t *testing.T) {
 	require.Contains(t, body, `data-look="kiln"`)
 	require.Contains(t, body, "--ex-surface:#faf3ea")
 	require.NotContains(t, body, "--ex-surface:#f3f1fa")
+}
+
+// A marked widget may outlive the main document's opt-in. Neither the
+// public shell nor the widget should expose the inactive override.
+func TestPublicShareAndWidgetFollowCurrentThemeSupport(t *testing.T) {
+	rd, st, link := newPortableFixture(t, "iris", "grove")
+	rd.cfg.ShareAttributionEnabled = true
+	ctx := t.Context()
+	unmarked := "plain-body"
+	require.NoError(t, rd.cfg.Blob.Put(ctx, unmarked, strings.NewReader(`<style>.exhibit-ui-v1{}</style><main>Notes</main>`)))
+	for _, tc := range []struct{ source, look string }{
+		{"abc-body", "iris"}, {unmarked, "grove"}, {"abc-body", "iris"},
+	} {
+		_, err := st.CommitVersion(ctx, 1, "abc", store.VersionChange{BodyBlobID: &tc.source})
+		require.NoError(t, err)
+		want := `data-look="` + tc.look + `"`
+		require.Contains(t, serveShare(t, rd, link).Body.String(), `<html lang="en" class="exhibit-ui-v1" `+want)
+		require.Contains(t, serveShareWidgetRaw(t, rd, link).Body.String(), want)
+	}
 }
 
 func TestPublicShareShellFallsBackToFolio(t *testing.T) {

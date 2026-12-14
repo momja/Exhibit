@@ -3,7 +3,7 @@ import { apiFetch, apiEventSource } from './api-module.js';
 import { hasEditorChanges } from './editor-session.js';
 
 export default class extends Controller {
-  static targets = ['button', 'hint', 'status', 'result'];
+  static targets = ['button', 'hint', 'status', 'picker'];
   static values = { url: String };
 
   buttonTargetConnected(button) {
@@ -85,10 +85,10 @@ export default class extends Controller {
     if (this.awaitingResult) this.finish('Reload to check whether the artifact was updated.');
   }
 
-  resultTargetConnected(result) {
+  afterRefresh() {
     if (!this.awaitingResult) return;
     // The saved document, rather than the agent's reply, determines success.
-    if (result.dataset.supported !== 'true') {
+    if (!this.hasPickerTarget) {
       this.finish('The agent finished without adding theme support.');
     } else if (hasEditorChanges()) {
       this.finish('Theme support added. Your unsaved edits are still here. Compare them with the updated version before saving.');

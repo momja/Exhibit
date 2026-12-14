@@ -14,32 +14,45 @@ type libraryLooks interface {
 	GetLibraryLook(context.Context, store.OwnerID) (string, error)
 }
 
-// OwnerLook also keys the public widget snapshot cache.
-func OwnerLook(ctx context.Context, library libraryLooks, a *store.Artifact) string {
+// ownerLook resolves the override for a compatible document.
+func ownerLook(ctx context.Context, library libraryLooks, a *store.Artifact) string {
 	if a.Look != "" && store.ValidLook(a.Look) {
 		return a.Look
 	}
-	look, err := library.GetLibraryLook(ctx, store.OwnerID(a.OwnerID))
+	return libraryLook(ctx, library, a.OwnerID)
+}
+
+func libraryLook(ctx context.Context, library libraryLooks, ownerID int64) string {
+	look, err := library.GetLibraryLook(ctx, store.OwnerID(ownerID))
 	if err != nil {
-		slog.WarnContext(ctx, "reading artifact owner's default look", "owner", a.OwnerID, "error", err)
+		slog.WarnContext(ctx, "reading artifact owner's default look", "owner", ownerID, "error", err)
 		return store.LookFolio
 	}
 	return store.ResolveLook("", look)
 }
 
 func Materialize(ctx context.Context, library libraryLooks, a *store.Artifact, body string) string {
-	return rewrite(body, func() string {
-		look := OwnerLook(ctx, library, a)
-		return styleElement(look, Styles(look))
-	})
+	page, _ := materialize(ctx, library, a, body)
+	return page
 }
 
-// MaterializeLook embeds the stylesheet for an already resolved look. Use it
-// when the caller also needs to name that look elsewhere — the relay bundle
-// records it for its runner's chrome — so one resolution serves both.
-func MaterializeLook(body, look string) string {
-	look = store.ResolveLook(look, "")
-	return rewrite(body, func() string { return styleElement(look, Styles(look)) })
+// MaterializeWithChrome also resolves the theme for a share or bundle toolbar.
+// Unmarked pages keep their own styles and use the library for the toolbar.
+func MaterializeWithChrome(ctx context.Context, library libraryLooks, a *store.Artifact, body string) (string, string) {
+	page, look := materialize(ctx, library, a, body)
+	if look == "" {
+		look = libraryLook(ctx, library, a.OwnerID)
+	}
+	return page, look
+}
+
+func materialize(ctx context.Context, library libraryLooks, a *store.Artifact, body string) (string, string) {
+	var look string
+	page := rewrite(body, func() string {
+		look = ownerLook(ctx, library, a)
+		return styleElement(look, Styles(look))
+	})
+	return page, look
 }
 
 // SupportsThemes reports whether the renderer would apply a portable theme.
@@ -55,6 +68,15 @@ func styleElement(look, css string) string {
 type byteRange struct{ start, end int }
 
 func classSeparator(r rune) bool { return r == ' ' || r == '\t' || r == '\r' || r == '\n' || r == '\f' }
+
+func markedElement(tag html.Token) bool {
+	for _, attr := range tag.Attr {
+		if attr.Key == "class" && slices.Contains(strings.FieldsFunc(attr.Val, classSeparator), Class) {
+			return true
+		}
+	}
+	return false
+}
 
 // Retain source bytes and the doctype. A charset declaration must stay
 // ahead of the embedded stylesheet for offline encoding detection.
@@ -129,12 +151,9 @@ func scanDocument(body string) (insert int, stale []byteRange, marked bool) {
 					inPreamble = false
 				}
 			}
+			marked = marked || markedElement(tag)
 			for _, attr := range tag.Attr {
 				switch attr.Key {
-				case "class":
-					if !marked {
-						marked = slices.Contains(strings.FieldsFunc(attr.Val, classSeparator), Class)
-					}
 				case "data-exhibit-ui":
 					if tag.Data == "style" && attr.Val == "v1" {
 						styleStart = start

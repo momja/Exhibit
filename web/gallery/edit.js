@@ -101,24 +101,43 @@ let geolocationApprovedDirty = false;
 let inferenceApprovedDirty = false;
 // Empty follows the library. Theme changes share the editor's Save and
 // Discard controls, including when the user edits again during a save.
-const themeChoices = document.getElementById('artifact-themes');
-let artifactLook = themeChoices.dataset.look || '';
-let libraryLook = themeChoices.dataset.libraryLook || 'folio';
+let themeChoices = document.getElementById('artifact-themes');
+let artifactLook = themeChoices?.dataset.look || '';
+let libraryLook = themeChoices?.dataset.libraryLook || 'folio';
 
 function renderPresentationPanel() {
+  const summary = document.getElementById('presentation-summary-text');
   const look = artifactLook || libraryLook;
-  document.getElementById('presentation-summary-text').textContent =
-    '· ' + look.charAt(0).toUpperCase() + look.slice(1);
-  const selected = themeChoices.querySelector(`input[value="${artifactLook}"]`);
+  summary.textContent = themeChoices ? '· ' + look.charAt(0).toUpperCase() + look.slice(1) : '';
+  const selected = themeChoices?.querySelector(`input[value="${artifactLook}"]`);
   if (selected) selected.checked = true;
 }
 
-themeChoices.addEventListener('change', event => {
+function chooseTheme(event) {
   artifactLook = event.target.value;
   renderPresentationPanel();
   editorChanged();
-});
+}
+themeChoices?.addEventListener('change', chooseTheme);
 renderPresentationPanel();
+
+// Saving source can add or remove the opt-in. Keep a newer selection made
+// during the request if the refreshed document still offers themes.
+document.getElementById('theme-update-controls').addEventListener('htmx:after:swap', () => {
+  themeChoices = document.getElementById('artifact-themes');
+  themeChoices?.addEventListener('change', chooseTheme);
+  libraryLook = themeChoices?.dataset.libraryLook || 'folio';
+  if (!themeChoices || artifactLook === savedArtifact.artifactLook) {
+    artifactLook = savedArtifact.artifactLook = themeChoices?.dataset.look || '';
+  }
+  renderPresentationPanel();
+  const result = document.getElementById('artifact-theme-result').dataset;
+  if (result.effectiveLook !== document.documentElement.dataset.galleryTheme) {
+    applyPageTheme(result.effectiveLook, result);
+    document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
+  }
+  editorChanged();
+});
 
 // The AI row (Exh-zue3) renders only where the instance offers AI.
 const aiSelect = document.getElementById('ai-select');
@@ -392,13 +411,13 @@ async function save() {
   if (geolocationApproved === submitted.geolocationApproved) geolocationApprovedDirty = false;
   if (inferenceApproved === submitted.inferenceApproved) inferenceApprovedDirty = false;
   if (networkUnrestricted === submitted.networkUnrestricted) networkUnrestrictedDirty = false;
-  if (data.library_look) {
+  if (themeChoices && data.library_look) {
     libraryLook = data.library_look;
     document.getElementById('library-theme-name').textContent =
       libraryLook.charAt(0).toUpperCase() + libraryLook.slice(1);
   }
   renderPresentationPanel();
-  if ('look' in payload) {
+  if (themeChoices && 'look' in payload) {
     const savedLook = submitted.artifactLook || libraryLook;
     const savedOption = themeChoices.querySelector(`input[value="${savedLook}"]`);
     if (savedOption) applyPageTheme(savedLook, savedOption.dataset);

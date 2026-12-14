@@ -148,3 +148,37 @@ func TestArtifactThemePickerBrowser(t *testing.T) {
 	require.Equal(t, portableMarkedExportBody, artifactBody(t, ro, id))
 	require.Contains(t, exportGet(t, ro, id).Body.String(), `data-look="grove"`)
 }
+
+// A manual source save can change compatibility without a page reload.
+// The picker follows the saved document and must keep working after a swap.
+func TestArtifactThemePickerFollowsSavedSourceBrowser(t *testing.T) {
+	ro := newTestRouter(t)
+	id := postMarkedArtifact(t, ro)
+	require.NoError(t, ro.cfg.Store.SetLibraryLook(t.Context(), 1, "grove"))
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(t.Context(), 1, id, map[string]any{"look": "iris"}))
+	app := httptest.NewServer(ro)
+	defer app.Close()
+	ro.cfg.AppOrigin = app.URL
+	b := newModalBrowser(t, 375)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit#presentation-panel"))
+	b.wait(`document.querySelector('#artifact-themes input[value=iris]:checked')`)
+	saveSource := func(source string) {
+		t.Helper()
+		b.eval(fmt.Sprintf(`document.getElementById('body').value = %q;
+			document.getElementById('body').dispatchEvent(new Event('input', {bubbles:true}))`, source))
+		b.wait(`!document.querySelector('[data-save-editor]').disabled`)
+		b.run(chromedp.Click(chromedp.CSS("[data-save-editor]")))
+	}
+	saveSource(`<main>Reading timer</main>`)
+	b.wait(`document.querySelector('[data-theme-update-target=button]') && !document.getElementById('artifact-themes')`)
+	b.check(`!document.getElementById('presentation-summary-text').textContent && document.documentElement.dataset.galleryTheme === 'grove'`)
+	b.check(`document.querySelector('meta[name="theme-color"][media*="light"]').content === document.getElementById('artifact-theme-result').dataset.chromeLight`)
+	saveSource(`<main class="exhibit-ui-v1">Reading timer</main>`)
+	b.wait(`document.querySelector('#artifact-themes input[value=iris]:checked') && document.documentElement.dataset.galleryTheme === 'iris'`)
+	b.check(`!document.querySelector('[data-theme-update-target=button]')`)
+	b.eval(`document.querySelector('#artifact-themes input[value=kiln]').click()`)
+	b.wait(`!document.querySelector('[data-save-editor]').disabled`)
+	b.run(chromedp.Click(chromedp.CSS("[data-save-editor]")))
+	b.wait(`document.documentElement.dataset.galleryTheme === 'kiln'`)
+	require.Contains(t, exportGet(t, ro, id).Body.String(), `data-look="kiln"`)
+}

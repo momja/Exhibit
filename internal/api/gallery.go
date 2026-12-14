@@ -7,7 +7,6 @@
 package api
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"errors"
 	"fmt"
@@ -307,12 +306,9 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The artifact body is deliberately NOT read here (av-02xs): the detail
-	// page must never embed the source — for a multi-MB artifact that made
-	// this page itself multi-MB and Safari stalls on the response, so the
-	// artifact "never loads". The edit page is where the body is viewed and
-	// edited. For a recipient there is no such page at all: the source is one
-	// of the things a grant does not carry.
+	// Never embed source in the detail page (av-02xs). Large responses can
+	// stall Safari, and a grant does not include source access. Only a saved
+	// theme override requires a server-side check of the source's opt-in.
 	creds := ro.pageCredentials(r).forArtifactOwnedBy(viewerID, a.OwnerID)
 
 	// The share panel is read only for the owner, and the read is skipped
@@ -382,7 +378,7 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
 		Connection:    start,
-		Theme:         portableui.OwnerLook(r.Context(), ro.cfg.Store, a),
+		Theme:         ro.sourceThemes.Look(r.Context(), ro.cfg.Store, ro.cfg.Blob, a),
 		LiveSession:   liveSession,
 		ReloadSession: reloadSession && liveSession != "",
 		HistoryOnly:   historyOnly,
@@ -417,10 +413,15 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	canGenerate, generateHint := ro.artifactAgentAvailability(r)
+	libraryLook, err := ro.libraryTheme(r)
+	if err != nil {
+		serverError(w, r, "gallery edit library look", err)
+		return
+	}
 	w.Header().Add("Vary", "HX-Target")
 	target := r.Header.Get("HX-Target")
 	if target == "div#theme-update-controls" || target == "theme-update-controls" {
-		fragment, err := renderPage("themeUpdateControls", newThemeControls(src, canGenerate, generateHint))
+		fragment, err := renderPage("themeUpdateControls", newThemeControls(src, a.Look, libraryLook, canGenerate, generateHint))
 		if err != nil {
 			fragmentServerError(w, r, "render theme update controls", err)
 			return
@@ -452,11 +453,6 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 	actionView, err := ro.settingsForActions(r, a, strings.NewReader(src))
 	if err != nil {
 		serverError(w, r, "load action settings", err)
-		return
-	}
-	libraryLook, err := ro.cfg.Store.GetLibraryLook(r.Context(), store.OwnerID(ownerID))
-	if err != nil {
-		serverError(w, r, "gallery edit library look", err)
 		return
 	}
 	page, err := renderEditPage(a, decisions, library, src, ro.widgetSource(r, a), ro.pageCredentials(r), ro.renderURLs(r), canGenerate, generateHint, versions, editorReturn(r, a), editPageInstance{
@@ -1442,13 +1438,6 @@ type editPageData struct {
 	ActionSettings    *actionSettings
 	// NetworkUnrestricted is the owner's "any site" switch (Exh-rxbp).
 	NetworkUnrestricted bool
-	// Look is the artifact's portable-UI override (mct-4egj): '' inherits.
-	// LibraryLook is the owner's default the empty value inherits through.
-	// EffectiveLook is ResolveLook(Look, LibraryLook) — what the artifact
-	// renders with — shown so "inherit" reads as an answer, not a blank.
-	Look          string
-	LibraryLook   string
-	EffectiveLook string
 	// The gallery widget (av-fafu): its source for the editor, and the same
 	// tile view the library renders for the live preview beside it. WidgetSrc
 	// is "" when the artifact has no widget, which is also when Widget renders
@@ -1520,13 +1509,26 @@ type editPageInstance struct {
 }
 
 type themeControls struct {
-	SupportsThemes bool
-	CanRunAgent    bool
-	GenerateHint   string
+	Look, LibraryLook, EffectiveLook string
+	SupportsThemes                   bool
+	CanRunAgent                      bool
+	GenerateHint                     string
 }
 
-func newThemeControls(src string, available bool, hint string) themeControls {
-	return themeControls{SupportsThemes: portableui.SupportsThemes(src), CanRunAgent: available, GenerateHint: hint}
+func newThemeControls(src, look, libraryLook string, available bool, hint string) themeControls {
+	supported := portableui.SupportsThemes(src)
+	if !supported {
+		// Leave the stored preference alone in case the owner restores the markup.
+		look = ""
+	}
+	return themeControls{
+		Look:           look,
+		LibraryLook:    store.ResolveLook("", libraryLook),
+		EffectiveLook:  store.ResolveLook(look, libraryLook),
+		SupportsThemes: supported,
+		CanRunAgent:    available,
+		GenerateHint:   hint,
+	}
 }
 
 func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library []*store.Tag, src, widgetSrc string, creds pageCredentials, urls renderURLs, canGenerate bool, generateHint string, versions []store.Version, navigation editNavigation, instance ...editPageInstance) (string, error) {
@@ -1558,7 +1560,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		NetworkFootprint:    footprint,
 		WidgetSrc:           widgetSrc,
 		Widget:              newWidgetView(a, urls),
-		ThemeControls:       newThemeControls(src, canGenerate, generateHint),
+		ThemeControls:       newThemeControls(src, a.Look, inst.LibraryLook, canGenerate, generateHint),
 		TagPanel:            newTagPanelView(a, library),
 		Versions:            newVersionViews(versions),
 		Presets:             color.Presets,
@@ -1573,9 +1575,6 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		HostedActions:       inst.HostedActions,
 		ActionSettings:      inst.ActionSettings,
 		NetworkUnrestricted: a.NetworkUnrestricted,
-		Look:                a.Look,
-		LibraryLook:         store.ResolveLook("", inst.LibraryLook),
-		EffectiveLook:       store.ResolveLook(a.Look, inst.LibraryLook),
 	})
 }
 

@@ -1,12 +1,12 @@
 {{/* Artifact edit page. Data: editPageData (gallery.go). */}}
 {{define "edit"}}<!DOCTYPE html>
-<html lang="en" data-gallery-theme="{{.EffectiveLook}}">
+<html lang="en" data-gallery-theme="{{.ThemeControls.EffectiveLook}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Edit: {{.Title}} — Exhibit</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
-{{template "pwaHead" .EffectiveLook}}
+{{template "pwaHead" .ThemeControls.EffectiveLook}}
 {{template "fontsHead"}}
 {{template "clerkScripts" .Clerk}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
@@ -185,30 +185,11 @@
   {{/* The editor saves its override with the rest of the draft. An empty
        choice follows the library even when the library theme changes. */}}
   <details class="details-panel" id="presentation-panel">
-    <summary id="presentation-summary">{{template "panelCaret"}} <span>Appearance <span class="security-summary-note" id="presentation-summary-text">· {{themeName .EffectiveLook}}</span></span></summary>
+    <summary id="presentation-summary">{{template "panelCaret"}} <span>Appearance <span class="security-summary-note" id="presentation-summary-text">{{if .ThemeControls.SupportsThemes}}· {{themeName .ThemeControls.EffectiveLook}}{{end}}</span></span></summary>
     <div class="panel-body">
-      <div class="appearance-strip" data-controller="theme-strip" data-action="change->theme-strip#reveal">
-        <div class="appearance-choices" role="radiogroup" id="artifact-themes" aria-label="Theme for this artifact"
-             aria-describedby="artifact-theme-hint" data-library-look="{{.LibraryLook}}" data-look="{{.Look}}">
-          <label class="appearance-choice library-choice">
-            <input type="radio" name="artifact-look" value="" aria-label="Use library theme" aria-describedby="library-theme-name"{{if not .Look}} checked{{end}}>
-            <span class="theme-preview">
-              <span class="library-choice-label"><i class="ph ph-books" aria-hidden="true"></i> Library</span>
-              <strong id="library-theme-name">{{themeName .LibraryLook}}</strong>
-            </span>
-            <i class="ph ph-check" aria-hidden="true"></i>
-          </label>
-          {{range themeChoices}}
-          <label class="appearance-choice">
-            <input type="radio" aria-label="{{.Name}}" name="artifact-look" value="{{.ID}}"{{if eq $.Look .ID}} checked{{end}} data-chrome-light="{{.Chrome.Light}}" data-chrome-dark="{{.Chrome.Dark}}">
-            {{template "themeSwatch" .}}
-          </label>
-          {{end}}
-        </div>
-      </div>
       <div data-controller="theme-update" data-action="exhibit:editor-changed@document->theme-update#editorChanged:capture input@document->theme-update#editorChanged" data-theme-update-url-value="/api/artifacts/{{.ID}}">
         <div id="theme-update-controls" hx-get="/artifacts/{{.ID}}/edit" hx-trigger="exhibit:source-changed from:body" hx-swap="innerHTML" hx-sync="this:replace"
-             data-action="htmx:before:swap->theme-update#checkRefresh htmx:error->theme-update#refreshFailed">{{template "themeUpdateControls" .ThemeControls}}</div>
+             data-action="htmx:before:swap->theme-update#checkRefresh htmx:after:swap->theme-update#afterRefresh htmx:error->theme-update#refreshFailed">{{template "themeUpdateControls" .ThemeControls}}</div>
         <p class="form-help" data-theme-update-target="status" role="status"></p>
       </div>
     </div>
@@ -456,11 +437,36 @@ let networkUnrestricted = {{if .NetworkUnrestricted}}true{{else}}false{{end}};
 </body>
 </html>{{end}}
 
-{{define "themeUpdateControls"}}<div data-theme-update-target="result" data-supported="{{.SupportsThemes}}">
-  {{if .SupportsThemes}}<p class="form-help" id="artifact-theme-hint">This theme applies to shared and downloaded copies too.</p>
-  {{else}}<p class="form-help" id="artifact-theme-hint">This artifact does not support themes. You can automatically update it.</p>
-  <div class="theme-update-action">
-    <button type="button" class="btn btn-sm" data-action="theme-update#start" data-theme-update-target="button" aria-describedby="theme-agent-hint"{{if not .CanRunAgent}} disabled{{end}}><i class="ph ph-sparkle" aria-hidden="true"></i> Update Artifact</button>
-    <span class="form-help" id="theme-agent-hint" data-theme-update-target="hint" role="status">{{if .CanRunAgent}}Runs an agent{{else}}{{.GenerateHint}}{{end}}</span>
-  </div>{{end}}
+{{define "themeUpdateControls"}}
+{{$chrome := themeChrome .EffectiveLook}}
+<div id="artifact-theme-result"
+     data-effective-look="{{.EffectiveLook}}" data-chrome-light="{{$chrome.Light}}" data-chrome-dark="{{$chrome.Dark}}">
+  {{if .SupportsThemes}}
+    <div class="appearance-strip" data-controller="theme-strip" data-action="change->theme-strip#reveal">
+      <div class="appearance-choices" role="radiogroup" id="artifact-themes" data-theme-update-target="picker" aria-label="Theme for this artifact"
+           aria-describedby="artifact-theme-hint" data-library-look="{{.LibraryLook}}" data-look="{{.Look}}">
+        <label class="appearance-choice library-choice">
+          <input type="radio" name="artifact-look" value="" aria-label="Use library theme" aria-describedby="library-theme-name"{{if not .Look}} checked{{end}}>
+          <span class="theme-preview">
+            <span class="library-choice-label"><i class="ph ph-books" aria-hidden="true"></i> Library</span>
+            <strong id="library-theme-name">{{themeName .LibraryLook}}</strong>
+          </span>
+          <i class="ph ph-check" aria-hidden="true"></i>
+        </label>
+        {{range themeChoices}}
+        <label class="appearance-choice">
+          <input type="radio" aria-label="{{.Name}}" name="artifact-look" value="{{.ID}}"{{if eq $.Look .ID}} checked{{end}} data-chrome-light="{{.Chrome.Light}}" data-chrome-dark="{{.Chrome.Dark}}">
+          {{template "themeSwatch" .}}
+        </label>
+        {{end}}
+      </div>
+    </div>
+    <p class="form-help" id="artifact-theme-hint">This theme applies to shared and downloaded copies too.</p>
+  {{else}}
+    <p class="form-help" id="artifact-theme-hint">This artifact does not support themes. You can automatically update it.</p>
+    <div class="theme-update-action">
+      <button type="button" class="btn btn-sm" data-action="theme-update#start" data-theme-update-target="button" aria-describedby="theme-agent-hint"{{if not .CanRunAgent}} disabled{{end}}><i class="ph ph-sparkle" aria-hidden="true"></i> Update Artifact</button>
+      <span class="form-help" id="theme-agent-hint" data-theme-update-target="hint" role="status">{{if .CanRunAgent}}Runs an agent{{else}}{{.GenerateHint}}{{end}}</span>
+    </div>
+  {{end}}
 </div>{{end}}

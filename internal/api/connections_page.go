@@ -538,8 +538,7 @@ func (ro *Router) exportRelayBundle(w http.ResponseWriter, r *http.Request) {
 	// presentation the owner exported. The resolved look is also recorded on
 	// the manifest, so the runner's own toolbar and Connections form wear the
 	// same look from the styles each runner already ships.
-	look := portableui.OwnerLook(r.Context(), ro.cfg.Store, a)
-	page = portableui.MaterializeLook(page, look)
+	page, look := portableui.MaterializeWithChrome(r.Context(), ro.cfg.Store, a, page)
 	app := bundle.New(a.Title, export.DisableAI(page), state, allowed, requirements)
 	app.Manifest.Look = look
 	data, err := app.Bytes(strings.TrimSuffix(exportFilename(a.Title), ".html"))

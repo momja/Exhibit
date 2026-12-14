@@ -350,6 +350,8 @@ snapshotted artifact stays network-inert until you approve its residual origins.
 
 Opt in to the shared stylesheet with the HTML class `exhibit-ui-v1` on a document root or section. The artifact owner can set `look` to `"folio"`, `"studio"`, `"grove"`, `"tide"`, `"kiln"`, `"iris"`, or `""` (inherit) with `PATCH /api/artifacts/:id`. Omitting the field preserves the current setting. `GET /api/library/look` returns the owner default as `{"look":"studio"}`, for example. `PUT /api/library/look` accepts the same shape. Empty selects the built-in Folio default. These are owner presentation settings outside source history.
 
+The editor offers a theme override only when the saved HTML opts in. Otherwise, Appearance offers **Update Artifact** to add support through a background agent. An existing override stays saved but inactive until the HTML opts in again. In the meantime the viewer, editor, public share toolbar and bundle toolbar follow the owner's library theme.
+
 Shared artifacts resolve the owner's look. HTML downloads embed the selected CSS at export time. The viewer’s library theme applies across browsers to the gallery and account pages. The artifact toolbar, editor and version viewer use the artifact’s resolved theme, including when a grant recipient opens it. The app, previews and exported artifacts follow the system light or dark preference.
 
 ## Personal artifact preferences

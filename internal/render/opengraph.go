@@ -13,7 +13,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/ogsnap"
-	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/store"
 	"golang.org/x/sync/singleflight"
 )
@@ -147,7 +146,7 @@ func (rd *Renderer) ServeSharePreviewImage(w http.ResponseWriter, r *http.Reques
 	// The snapshot is of the widget document, which carries the owner's
 	// resolved look: key the cache by it so a look change re-renders
 	// instead of serving the previous look until the TTL lapses.
-	look := portableui.OwnerLook(r.Context(), rd.cfg.Store, a)
+	look := rd.sourceThemes.Look(r.Context(), rd.cfg.Store, rd.cfg.Blob, a)
 	png := rd.previews.get(r.Context(),
 		sharePreviewKey(shareID, look),
 		rd.cfg.RenderOrigin+"/s/"+shareID+"/widget")

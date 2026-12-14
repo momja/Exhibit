@@ -23,6 +23,7 @@ import (
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/logging"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/render"
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/secrets"
@@ -183,9 +184,10 @@ type Config struct {
 // Router wraps chi.Mux and holds the config.
 type Router struct {
 	*chi.Mux
-	cfg         Config
-	stateStore  store.StateStore
-	actionQueue actionQueue
+	sourceThemes portableui.SourceThemes
+	cfg          Config
+	stateStore   store.StateStore
+	actionQueue  actionQueue
 	// stateFeed fans committed state writes out to open pages (Exh-1axc).
 	stateFeed *statefeed.Broker
 	// tokens signs the render-origin credentials this surface mints for every

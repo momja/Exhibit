@@ -49,7 +49,17 @@ func TestArtifactChromeResolvesOwnerTheme(t *testing.T) {
 	require.NoError(t, st.SetLibraryLook(t.Context(), store.OwnerID(in.ownerOne), "grove"))
 	require.NoError(t, st.SetLibraryLook(t.Context(), store.OwnerID(in.ownerTwo), "tide"))
 	path := "/artifacts/" + in.granted
-	for _, tc := range []struct{ override, effective string }{{"", "grove"}, {"iris", "iris"}, {"", "grove"}} {
+	marked := "marked-source"
+	require.NoError(t, in.ro.cfg.Blob.Put(t.Context(), marked, strings.NewReader(portableMarkedExportBody)))
+	for _, tc := range []struct{ source, override, effective string }{
+		{"", "iris", "grove"}, // The original source doesn't support themes.
+		{marked, "iris", "iris"},
+		{"", "", "grove"},
+	} {
+		if tc.source != "" {
+			_, err := st.CommitVersion(t.Context(), in.ownerOne, in.granted, store.VersionChange{BodyBlobID: &tc.source})
+			require.NoError(t, err)
+		}
 		require.NoError(t, st.UpdateArtifact(t.Context(), in.ownerOne, in.granted, map[string]any{"look": tc.override}))
 		for _, page := range []struct {
 			path   string
