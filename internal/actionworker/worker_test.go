@@ -45,8 +45,11 @@ func TestIsolatedWorker(t *testing.T) {
 	require.ErrorContains(t, err, "Invalid distance")
 	_, err = invoke("return Promise.resolve({})")
 	require.ErrorContains(t, err, "synchronous")
-	_, err = invoke("return {x:'x'.repeat(100000)}")
-	require.Error(t, err)
+	// Exceed even the pipe buffer. The guest result must be refused before
+	// transport and the same worker must handle the next invocation.
+	_, err = invoke("return {x:'x'.repeat(512 * 1024)}")
+	var refusal Refusal
+	require.ErrorAs(t, err, &refusal)
 	require.Same(t, child, r.child)
 	_, err = invoke("for (;;) {}")
 	require.ErrorContains(t, err, "time limit")

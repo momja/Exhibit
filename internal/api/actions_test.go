@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -113,6 +114,18 @@ func TestHostedActionsWithoutOpenBrowser(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, res.IsError)
 	require.Equal(t, conflict, res.StructuredContent)
+
+	oversized := logRunRequest(t, list)
+	oversized["artifact_id"] = id
+	oversized["arguments"] = map[string]any{"note": strings.Repeat("x", 64<<10)}
+	res, err = h.session.CallTool(t.Context(), &mcp.CallToolParams{Name: "call_action", Arguments: oversized})
+	require.NoError(t, err)
+	require.True(t, res.IsError)
+	refused, ok := res.StructuredContent.(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "request_too_large", refused["code"])
+	require.Equal(t, false, refused["committed"])
+	require.EqualValues(t, 64<<10, refused["limit_bytes"])
 
 	args["name"] = "remove_run"
 	piInput["name"] = "remove_run"
