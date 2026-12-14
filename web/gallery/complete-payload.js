@@ -14,11 +14,10 @@
  * or a second "data"), whitespace and case as Go's decoder sees them, and
  * the image bounds counted on the bytes as given. What concerns only the
  * text (its total size, maxTokens' value, the schema) is left to the server:
- * nothing of an image rides on it. The one exception is a schema nested too
- * deeply for this browser to write as JSON, which could never be sent: once
- * the messages and images pass, it is refused with the server's words for a
- * schema over its size bound when its depth alone proves it is over, and as
- * unreadable otherwise. The shared corpus in
+ * nothing of an image rides on it. Deep schemas vary across browser stacks.
+ * Once messages and images pass, reject a schema whose structure alone
+ * proves it exceeds the byte budget, even on engines able to serialize it.
+ * A failed serialization below that bound is unreadable. The shared corpus in
  * internal/inference/testdata/imagemeta holds both sides to the same words.
  *
  * Nothing here throws: a payload that cannot be read at all comes back
@@ -79,6 +78,7 @@ export function prepareCompletePayload(payload) {
     const { value, schemaRefusal } = asSent(payload);
     const prepared = prepare(value);
     if (schemaRefusal) refuse(schemaRefusal);
+    if (value.schema && schemaTextAtLeast(value.schema, MAX_SCHEMA_BYTES + 1)) refuse(MESSAGES.schemaSize);
     return { ok: true, payload: prepared };
   } catch (e) {
     return { ok: false, message: e instanceof Refusal ? e.message : UNREADABLE };
@@ -103,8 +103,7 @@ function asSent(payload) {
   return { value: wellFormedStrings(JSON.parse(json)), schemaRefusal };
 }
 
-// Whether value's JSON is at least bytes long, judged without writing it,
-// which is what failed. Only arrays and plain objects are counted, and each
+// Whether value's JSON is at least bytes long, judged without writing it. Only arrays and plain objects are counted, and each
 // for no more than it must take: its brackets, and the quoted key and colon
 // of each entry holding another one (an entry holding anything else may be
 // left out of the JSON). Iterative, so no depth can overflow it, and it
