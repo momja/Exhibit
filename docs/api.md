@@ -63,7 +63,9 @@ and `security.md` §5.
 `GET /api/agent/credential` returns
 `{"scope":"library","grant_id":"…","label":"…"}` for a library grant, or
 `{"scope":"artifact","artifact_id":"…"}` for a Pi credential (empty artifact id
-while creating). Ordinary owner credentials receive 403. Pi retains its
+while creating). Background widget credentials also include `"widget_only":true`.
+They can read the app and save its widget. They cannot call actions or
+change saved data. Ordinary owner credentials receive 403. Pi retains its
 one-artifact scope and process lifetime; a library grant survives a core restart
 until the owner revokes it (Exh-l2xj).
 

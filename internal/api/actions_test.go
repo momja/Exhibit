@@ -231,6 +231,9 @@ func TestHostedActionRefusesWidgetSession(t *testing.T) {
 	approveTracker(t, r, id)
 	widget, err := reg.IssueWidget(defaultOwnerID, id, "background")
 	require.NoError(t, err)
+	credential := doWithToken(t, r, "GET", "/api/agent/credential", widget.Token(), nil)
+	require.Equal(t, 200, credential.Code)
+	require.JSONEq(t, `{"scope":"artifact","artifact_id":"`+id+`","widget_only":true}`, credential.Body.String())
 	path := "/api/artifacts/" + id
 	input := logRunRequest(t, doJSON(t, r, "GET", path+"/actions", nil).Body.String())
 	for _, tc := range []struct {

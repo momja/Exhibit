@@ -1389,6 +1389,12 @@ download bridge is UX and the sandbox is the wall (§4).
   | `GET` / `PUT` / `DELETE /api/artifacts/{id}/state` | only the session's own artifact |
   | `GET` / `PUT` / `DELETE /api/artifacts/{id}/widget` | only the session's own artifact |
   | `GET /api/artifacts/{id}/assets` | metadata for the session's own artifact |
+  | `GET` / `POST /api/artifacts/{id}/actions` | the app must approve Modify to execute an agent action |
+
+  Background widget credentials have a separate allowlist. They can inspect
+  their own scope, read the bound artifact, state, widget and asset metadata,
+  and save the widget with `PUT`. They cannot use the action routes, even when
+  the owner has approved Modify. Hosted agents cannot write raw saved data.
 
   The sub-resources support the state and widget tools and source reads
   (av-lvi1, av-fafu, av-20fk) — one allowlist entry per shipped tool, named

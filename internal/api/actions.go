@@ -75,7 +75,7 @@ func (ro *Router) actionDocument(w http.ResponseWriter, r *http.Request) (*actio
 		scope := g.Scope()
 		switch {
 		case scope.WidgetOnly:
-			actionError(w, r, store.ErrActionApproval)
+			actionFailure(w, http.StatusForbidden, "not_allowed", "Widget sessions cannot run app actions.")
 			return nil, t, false
 		case scope.Library:
 			var ok bool

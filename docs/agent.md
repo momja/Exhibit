@@ -275,8 +275,11 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
   with a per-session credential (`internal/agentscope`) that resolves to
   (owner, artifact), not the service token. `authMiddleware` allows exactly
   `POST /api/artifacts` while unbound, plus `GET`/`PATCH` on the session's own
-  artifact and the `state` / `widget` sub-resources of that same artifact,
+  artifact and the `state`, `widget` and `actions` sub-resources of that artifact,
   asset metadata reads, and `GET /api/agent/credential` to describe its scope.
+  [Hosted actions](hosted-actions.md) require owner approval for Modify.
+  Background widget generation has a narrower credential. It can read the
+  artifact, state, widget and asset metadata and can only save the widget.
   Each sub-resource is named explicitly in the allowlist. Every other route —
   the BYO provider key, shares, deletes, tags, collections, transcripts, `widget/generate`,
   `origins` (approving the artifact's own network egress, av-kmwj), and every

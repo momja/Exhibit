@@ -382,6 +382,7 @@ func TestAgentCredentialDescribesPiArtifactScope(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &credential))
 	assert.Equal(t, "artifact", credential["scope"])
 	assert.Equal(t, id, credential["artifact_id"])
+	assert.NotContains(t, credential, "widget_only")
 	assert.NotContains(t, credential, "grant_id")
 }
 
