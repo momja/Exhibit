@@ -975,6 +975,41 @@ test('while the conversation covers the notice, its buttons leave the tab order 
   assert.equal(actions.getAttribute('inert'), null, 'and nothing is left inert on disconnect');
 });
 
+test('a growing conversation follows the end until the reader scrolls away', async () => {
+  const observers = [];
+  const page = await loadShell({ observers });
+  const area = page.byId('modify-transcript');
+  const live = page.byId('modify-current-conversation');
+  Object.assign(area, { scrollTop: 0, clientHeight: 500, scrollHeight: 900 });
+  live.clientHeight = 900;
+  page.shell.openConversation({ source: 'live' });
+  assert.equal(area.scrollTop, 400, 'open at the latest message');
+  const observer = observers.find(item => item.targets.includes(live));
+  area.scrollHeight += 100;
+  observer.callback();
+  assert.equal(area.scrollTop, 500, 'follow streamed text');
+  area.scrollTop = 200;
+  area.scrollHeight += 100;
+  observer.callback();
+  assert.equal(area.scrollTop, 200, 'leave earlier messages in place');
+  // On a narrower screen the browser can anchor the same text below the
+  // old end of the transcript. That is still a reader looking back.
+  area.scrollTop = 750;
+  area.scrollHeight = 1500;
+  observer.callback();
+  assert.equal(area.scrollTop, 750, 'keep the reading position after reflow');
+  area.scrollTop = 1000;
+  area.clientHeight -= 50;
+  observer.callback();
+  assert.equal(area.scrollTop, 1050, 'follow again when back at the bottom and the reply field grows');
+  live.clientHeight = 0;
+  area.scrollHeight = 2000;
+  observer.callback();
+  assert.equal(area.scrollTop, 1050, 'History owns the scroll position while the live view is hidden');
+  page.shell.dispose();
+  assert.deepEqual(observer.targets, []);
+});
+
 test('the picture follows the reply row when it grows', async () => {
   const observers = [];
   const page = await loadShell({ observers, storage: { 'exhibit:modify-float': JSON.stringify({ mode: 'corner', corner: 'br' }) } });

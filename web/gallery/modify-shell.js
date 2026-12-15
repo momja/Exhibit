@@ -171,6 +171,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     conversationClose: byId('#modify-conversation-close'),
     float: byId('#modify-float'),
     transcript: byId('.modify-transcript'),
+    currentConversation: byId('#modify-current-conversation'),
     reply: byId('#modify-reply-text'),
     replyForm: byId('#modify-reply'),
     replyStatus: byId('#modify-reply-status'),
@@ -1101,11 +1102,25 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     applyState();
     // Measured once it is on screen: a hidden field has no height to fit.
     fitReply();
+    followTranscript();
     evaluatePeek();
     // "See what changed" names the turn it is about; the conversation opens at
     // it rather than at the newest message the person has not read yet.
     scrollToAnchor(anchor);
     focus(focusTarget || elements.conversationHeading || elements.conversationClose);
+  }
+
+  // The live conversation and History share one scroller. Follow the live
+  // content only if the reader was at its previous end, or just sent a reply.
+  // Measure after layout so replay, streamed Markdown and a growing reply field
+  // all use the final height. A question positions its own card.
+  let previousTranscriptEnd = 0;
+  function followTranscript({ sent = false } = {}) {
+    const area = elements.transcript;
+    if (!area || !elements.currentConversation?.clientHeight) return;
+    const atEnd = Math.abs(area.scrollTop - previousTranscriptEnd) <= 1;
+    previousTranscriptEnd = area.scrollHeight - area.clientHeight;
+    if ((sent || atEnd) && state.run !== 'asking') area.scrollTop = previousTranscriptEnd;
   }
 
   function scrollToAnchor(anchor) {
@@ -1257,7 +1272,11 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
     copyDraftToReply();
     syncReplyPrompt();
-    if (!result || result.kind === 'accepted' || result.kind === 'queued') return;
+    if (!result || result.kind === 'queued') return;
+    if (result.kind === 'accepted') {
+      followTranscript({ sent: true });
+      return;
+    }
     if (result.kind === 'skipped') {
       // Skipped with words to send means the one slot is taken or a send is
       // still in flight: the composer's own line saying so is on the artifact.
@@ -1864,6 +1883,11 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     listeners.push(() => watcher.disconnect?.());
   }
   if (typeof window.ResizeObserver === 'function') {
+    const transcript = new window.ResizeObserver(() => followTranscript());
+    if (elements.transcript) transcript.observe(elements.transcript);
+    if (elements.currentConversation) transcript.observe(elements.currentConversation);
+    listeners.push(() => transcript.disconnect());
+
     const observer = new window.ResizeObserver(() => measureBar());
     if (elements.bar) observer.observe(elements.bar);
     if (elements.above) observer.observe(elements.above);
