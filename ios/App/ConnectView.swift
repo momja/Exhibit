@@ -117,6 +117,9 @@ struct ConnectView: View {
                         .foregroundStyle(.mutedInk), axis: .vertical)
                 .lineLimit(1...4)
                 .fixedSize(horizontal: false, vertical: true)
+                // iPadOS 26 can retain the old line count after a text-size
+                // change. Remeasure the field while keeping the bound URL.
+                .id(typeSize)
                 .accessibilityLabel("Server address")
                 .accessibilityIdentifier("server")
                 .keyboardType(.URL)

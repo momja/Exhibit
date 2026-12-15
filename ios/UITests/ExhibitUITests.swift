@@ -11,10 +11,11 @@ final class ExhibitUITests: XCTestCase {
 
     @MainActor
     private func auditAdvancedOptions(in app: XCUIApplication) throws {
-        // On iPadOS 26, the Dynamic Type pass resizes the wrapping URL field
-        // and moves the header. Measure contrast before those layout changes.
-        try app.performAccessibilityAudit(for: .contrast)
-        try app.performAccessibilityAudit(for: .all.subtracting(.contrast))
+        let field = app.textFields["server"]
+        let height = field.frame.height
+        try app.performAccessibilityAudit()
+        XCTAssertEqual(field.value as? String, "https://exhibit.example.org")
+        XCTAssertEqual(field.frame.height, height, accuracy: 1, "Address field kept its enlarged height")
     }
 
     @MainActor
