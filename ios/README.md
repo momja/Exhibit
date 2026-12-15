@@ -55,9 +55,10 @@ check which account and server you’re using. For a local build see the
    Widget**, or **+** on earlier versions. Search for Exhibit and swipe left
    to the size you want. Tap **Add Widget**. Tap the new placement while
    arranging icons, or hold it later and choose **Edit Widget**. Tap **Choose**
-   next to Tool. Pick the code under the approved tool’s name. It matches
-   the code in Exhibit under **Allowed on this device**. iOS can keep this
-   code on the back of the widget. Each placement has its own selection.
+   next to Tool. Match the eight-character code under **Allowed on this
+   device** in the chat result or tool screen. The picker shows names too
+   unless you hide widget details. iOS can keep this code on the back of
+   the widget. Each placement has its own selection.
    Supported iPads offer extra large. On iOS 27, look for the
    [portrait size](https://developer.apple.com/documentation/widgetkit/widgetfamily/systemextralargeportrait)
    on iPhone. Both use the same extra-large layout. Select **Portrait layout**

@@ -230,9 +230,8 @@ struct ChatView: View {
                     guard let client = session.client else { throw MobileError.expired }
                     return try await client.review(tool, simulation: tap).projection
                 }
-                if session.home?.binding(for: tool.id)?.active == true {
-                    Label("Allowed on this device", systemImage: "checkmark.shield")
-                    DisclosureGroup("Add to Home Screen", isExpanded: $guide) { InstallationGuide() }
+                if let home = session.home, let binding = home.binding(for: tool.id), binding.active {
+                    ApprovedInstallation(binding: binding, enrollment: home.client.enrollment, expanded: $guide)
                 } else if review.review.reviewToken != nil {
                     Button("Review access") { approval = review }
                         .buttonStyle(.borderedProminent).accessibilityIdentifier("chat-review")

@@ -84,12 +84,30 @@ struct LibraryView: View {
     }
 }
 
-struct InstallationGuide: View {
+/// Show the same selection as the live WidgetKit picker, including when
+/// the user hides tool names or has two tools with the same title.
+struct ApprovedInstallation: View {
+    let binding: HomeBinding
+    let enrollment: Enrollment
+    @Binding var expanded: Bool
+
+    var body: some View {
+        let widget = ApprovedWidget(id: enrollment.placementID(for: binding.id))
+        let code = Text(verbatim: widget.code).monospaced().speechSpellsOutCharacters()
+        Label("Allowed on this device", systemImage: "checkmark.shield")
+            .font(.subheadline.weight(.semibold))
+        Text("\(binding.title) · \(code)")
+            .font(.callout).foregroundStyle(.secondary)
+            .accessibilityIdentifier("widget-choice")
+        DisclosureGroup("Add to Home Screen", isExpanded: $expanded) { InstallationGuide() }
+    }
+}
+
+private struct InstallationGuide: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Open a tool and review access to allow its widget on this device.")
             Text("Touch and hold an empty spot on the Home Screen. Tap Edit, then Add Widget, or tap +. Search for Exhibit and choose a size.")
-            Text("Touch and hold the widget and choose Edit Widget. Tap Tool, then choose the code under the tool’s name. Match it to the code in Exhibit. Each copy can show a different tool.")
+            Text("Touch and hold the widget and choose Edit Widget. Tap Tool and choose the code shown in Exhibit under Allowed on this device. Each copy can show a different tool.")
             Text("To remove one copy, touch and hold it and choose Remove Widget. Other copies and schedules continue working.")
         }
         .font(.callout).padding(.vertical, 6)
@@ -123,7 +141,11 @@ struct SettingsView: View {
                         Text("Use neutral names in Edit Widget and hide all data and controls, even when unlocked. iOS can keep the current view until the next reload.")
                     }
                 }
-                Section("Add a widget") { InstallationGuide() }
+                Section("Add a widget") {
+                    Text("Open a tool and review access to allow its widget on this device.")
+                        .font(.callout)
+                    InstallationGuide()
+                }
                 Section {
                     Button("Sign out", role: .destructive) {
                         Task { await session.signOut() }

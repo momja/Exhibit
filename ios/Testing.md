@@ -139,7 +139,9 @@ or four minutes for action on the real Home Screen.
 
 1. **Water.** In **New tool** ask “Make me a water tracker with a goal of
    eight glasses and a one-tap button.” Allow the turn. Check all sizes,
-   simulate a tap, approve and install two placements, small and medium.
+   simulate a tap and approve. Compare the code under **Allowed on this
+   device** in chat, the tool screen and the system picker. Install two
+   placements with that code, small and medium.
    Close the app. Start `run_mobile_journey water-watch`. It adds a glass
    yesterday by using the full tool with a fixed browser clock, then opens
    a live tab for today. When it says it’s waiting, record the Home Screen.
