@@ -79,7 +79,7 @@ func (ro *Router) verifiedConnection(ctx context.Context, a *store.Artifact, id 
 		}
 		start := &connectionChatStart{ID: id, App: card.App.Name, Account: c.Name, Icon: card.App.Icon}
 		if c.Kind == "native" {
-			start.App = connectionHost(c)
+			start.App = connectionHost(c.Origins)
 			if start.App == "" {
 				return nil, nil
 			}

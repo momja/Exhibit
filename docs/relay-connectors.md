@@ -208,7 +208,9 @@ providers may require cleanup in the provider's own settings.
 3. Check the account, the artifact and who shared it. Review **Where your
    data goes**. Only link an artifact you trust. Choose **Link account** if
    you agree. If you leave site access unchecked, you can allow it later
-   under **Review**. Only the owner can approve sites for the artifact.
+   under **Review**. A linked account can work right away on sites
+   the owner has already approved, even if you leave new sites unchecked.
+   Only the owner can approve sites for the artifact.
    If linking fails, the selected sites stay unchanged. When **Any site**
    is on, the artifact can send your results to any website without
    asking. The service credential remains restricted to its approved sites.
@@ -227,6 +229,9 @@ The agent can also suggest a connection in a conversation. Choose **Review**
 to sign in or select a saved account, then review access as above. **Dismiss**
 leaves access unchanged. **Continue conversation** takes you back to the
 original chat when available in the same tab. Linking never sends a message.
+Use **Back to chat** if you cancel sign-in. This tab keeps an unsent text
+reply for up to 15 minutes during review. If leaving would discard an
+attachment, marks or a queued change, Exhibit asks you first.
 
 Expand an account to see which artifacts use it, add another account,
 reconnect, or disconnect it. To remove access for one artifact, open its

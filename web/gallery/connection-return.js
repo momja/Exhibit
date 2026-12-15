@@ -7,11 +7,20 @@ const key = 'exhibit:connection-return';
 
 export function rememberConnectionChat(artifact, provider, session, draft) {
   if (!session) return null;
+  let handoff;
   try {
-    const handoff = requestID();
+    handoff = requestID();
     sessionStorage.setItem(key, JSON.stringify({ handoff, artifact, provider, session, draft, time: Date.now() }));
+    // Browser Back can rebuild the originating page from scratch. Only that
+    // history entry needs this marker, not a shared or bookmarked URL.
+    const url = new URL(window.location.href);
+    url.searchParams.delete('handoff');
+    window.history.replaceState({ ...window.history.state, connectionReview: handoff }, '', url);
     return handoff;
-  } catch { return null; }
+  } catch {
+    discardSavedChat(artifact, handoff);
+    return null;
+  }
 }
 
 function readChat(artifact, handoff) {
@@ -36,18 +45,33 @@ export function connectionChatFor(artifact, provider, handoff) {
 // Keep the marker across that step until the composer can accept the reply.
 export function returningConnectionChat(artifact, session) {
   if (!window.location?.href) return null;
-  const handoff = new URL(window.location.href).searchParams.get('handoff');
+  const handoff = new URL(window.location.href).searchParams.get('handoff') || window.history.state?.connectionReview;
   const saved = readChat(artifact, handoff);
+  if (!saved && handoff) retireMarker(handoff);
   return saved && saved.session === session ? saved : null;
+}
+
+function discardSavedChat(artifact, handoff) {
+  if (!readChat(artifact, handoff)) return;
+  try { sessionStorage.removeItem(key); } catch { /* Storage is optional. */ }
+}
+
+function retireMarker(handoff) {
+  const url = new URL(window.location.href);
+  let state = window.history.state;
+  if (state?.connectionReview === handoff) {
+    state = { ...state };
+    delete state.connectionReview;
+    if (Object.keys(state).length === 0) state = null;
+  }
+  if (url.searchParams.get('handoff') === handoff) url.searchParams.delete('handoff');
+  if (state !== window.history.state || url.href !== window.location.href) {
+    window.history.replaceState(state, '', url);
+  }
 }
 
 export function finishConnectionReview(artifact, handoff) {
   if (!handoff) return;
-  if (readChat(artifact, handoff)) {
-    try { sessionStorage.removeItem(key); } catch { /* Storage is optional. */ }
-  }
-  const url = new URL(window.location.href);
-  if (url.searchParams.get('handoff') !== handoff) return;
-  url.searchParams.delete('handoff');
-  window.history.replaceState(window.history.state, '', url);
+  discardSavedChat(artifact, handoff);
+  retireMarker(handoff);
 }

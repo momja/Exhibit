@@ -247,6 +247,18 @@ func missingConnectionOrigins(c connectors.Connection, a *store.Artifact) []stri
 	return missing
 }
 
+// An individual site can already be used even while Build requires the
+// complete set. Make that access visible before the user links the account.
+func (c connectionCard) ApprovedOrigins() []string {
+	var approved []string
+	for _, site := range c.Origins {
+		if !slices.Contains(c.MissingOrigins, site) {
+			approved = append(approved, site)
+		}
+	}
+	return approved
+}
+
 func (c connectionCard) CanChat() bool {
 	return c.Linked && c.Status == "active" && len(c.Origins) != 0 && len(c.MissingOrigins) == 0 && (c.Kind == "native" || c.App.ID != "")
 }

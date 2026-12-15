@@ -1,9 +1,12 @@
 package connectors
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"slices"
 
+	"github.com/momja/Exhibit/internal/origin"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -60,12 +63,55 @@ func (s *Service) requestProvider(rec *store.ConnectionRecord, policy recipe) st
 	if !s.matchesProvider(rec, policy) {
 		return ""
 	}
-	managed, ok := s.cfg.Vendor.Providers[rec.Provider]
-	managedEnabled := ok && s.cfg.VendorEnabled && s.cfg.Vendor.engineConfigured(managed.defaults(rec.Provider).Engine)
+	_, managedEnabled := s.managedRequestApp(rec.Provider)
 	if managedEnabled != (rec.Kind == "vendor") {
 		return ""
 	}
 	return rec.Provider
+}
+
+func (s *Service) managedRequestApp(provider string) (VendorProvider, bool) {
+	raw, ok := s.cfg.Vendor.Providers[provider]
+	if !ok || !s.cfg.VendorEnabled {
+		return VendorProvider{}, false
+	}
+	app := raw.defaults(provider)
+	return app, s.cfg.Vendor.engineConfigured(app.Engine)
+}
+
+// Bind the explanation to the app the agent selected. Labels, sign-in
+// settings and credentials are not service identity. When an app is absent,
+// leave its bound request available for dismissal or an unchanged return.
+func (s *Service) requestFingerprint(provider string) string {
+	if app, ok := s.managedRequestApp(provider); ok {
+		return serviceFingerprint(provider, "vendor", app.Engine, app.Toolkit, app.Origins)
+	}
+	for _, p := range s.Providers() {
+		if p.ID != provider {
+			continue
+		}
+		switch p.Kind {
+		case "oauth":
+			return serviceFingerprint(provider, p.Kind, "native", p.ID, []string{s.cfg.GitHub.APIOrigin})
+		case "native":
+			return serviceFingerprint(provider, p.Kind, "native", p.ID, nil)
+		}
+	}
+	return ""
+}
+
+func serviceFingerprint(provider, kind, engine, toolkit string, sites []string) string {
+	origins, err := origin.NormalizeOrigins(sites)
+	if err != nil {
+		return ""
+	}
+	slices.Sort(origins)
+	data, err := json.Marshal(append([]string{provider, kind, engine, toolkit}, origins...))
+	if err != nil {
+		return ""
+	}
+	digest := sha256.Sum256(data)
+	return base64.RawURLEncoding.EncodeToString(digest[:])
 }
 
 // Match inside the store transaction without reading account secrets or
@@ -80,5 +126,5 @@ func (s *Service) Requests() store.ConnectionRequestStore {
 	if s == nil || s.cfg.Store == nil {
 		return nil
 	}
-	return s.cfg.Store.ConnectionRequests(s.matchesConnectionRequest)
+	return s.cfg.Store.ConnectionRequests(s.matchesConnectionRequest, s.requestFingerprint)
 }

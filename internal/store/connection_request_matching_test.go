@@ -34,7 +34,7 @@ func TestConnectionRequestsRetireSatisfiedGrantsBeforeCounting(t *testing.T) {
 		require.Empty(t, c.EncryptedSecret)
 		require.Empty(t, c.ExternalRef)
 		return c.Engine == "composio" && c.Provider == account.Provider && c.RecipeJSON == account.RecipeJSON
-	})
+	}, nil)
 	next, err := requests.RequestArtifactConnection(ctx, 1, "app", "mail", "Show mail")
 	require.NoError(t, err)
 	require.NotNil(t, next)
@@ -64,7 +64,7 @@ func TestConnectionRequestsKeepIncompatibleProviderDuringRepair(t *testing.T) {
 	account := &ConnectionRecord{ID: "old", OwnerID: 1, Name: "Old account", Provider: "work", Kind: "vendor", Engine: "nango",
 		RecipeJSON: `{"origins":["https://old.example"]}`, EncryptedSecret: "sealed"}
 	require.NoError(t, s.CreateConnection(ctx, account, -1))
-	requests := s.ConnectionRequests(func(*ConnectionRecord) bool { return false })
+	requests := s.ConnectionRequests(func(*ConnectionRecord) bool { return false }, nil)
 	req, err := requests.RequestArtifactConnection(ctx, 1, "app", "work", "Connect the current service")
 	require.NoError(t, err)
 	require.NotNil(t, req)

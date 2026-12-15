@@ -99,7 +99,7 @@
               <span>
                 {{if ne .App.Name .Label}}{{.App.Name}} · {{end}}
                 {{if ne .Status "active"}}Reconnect needed
-                {{else if and .Linked .MissingOrigins}}Needs permission
+                {{else if and .Linked .MissingOrigins}}{{if .ApprovedOrigins}}Some sites allowed{{else}}Needs permission{{end}}
                 {{else if .Linked}}<span class="connect-linked"><i class="ph ph-check" aria-hidden="true"></i> Linked</span>
                 {{else if $.Artifact}}Not linked
                 {{else if .Usage}}Linked to {{len .Usage}} artifact{{if ne (len .Usage) 1}}s{{end}}
@@ -160,15 +160,21 @@
   </footer>
 {{end}}
 
+{{define "connectionSitePrompt" -}}
+  {{$c := .Preview -}}
+  {{if $c.ApprovedOrigins}}Also allow{{else}}Allow{{end}} {{.Artifact.Title}} to contact {{if and $c.App.ID (not $c.ApprovedOrigins)}}{{$c.App.Name}}{{else}}the following site{{if gt (len $c.MissingOrigins) 1}}s{{end}}{{end}}
+{{- end}}
+
 {{define "connectionGrantPreview"}}
 {{if and .Preview .Artifact}}
   {{$c := .Preview}}
+  {{$partial := and $c.MissingOrigins $c.ApprovedOrigins}}
   <section id="connection-access" class="connect-step">
     {{template "connectionIcon" $c.App.Icon}}
     {{if $c.Linked}}
       <div class="lede connection-grant">
         <h2 class="font-headline">{{$c.Label}} is linked</h2>
-        <p>{{if $c.MissingOrigins}}<strong>{{.Artifact.Title}}</strong> needs one more permission to use this account.{{else if and .IsOwner .AgentEnabled $c.CanChat}}Tell the agent what you’d like to add to <strong>{{.Artifact.Title}}</strong>.{{else}}Only you can use this account in <strong>{{.Artifact.Title}}</strong>.{{end}}</p>
+        {{if not $partial}}<p>{{if $c.MissingOrigins}}<strong>{{.Artifact.Title}}</strong> needs permission to use this account.{{else if and .IsOwner .AgentEnabled $c.CanChat}}Tell the agent what you’d like to add to <strong>{{.Artifact.Title}}</strong>.{{else}}Only you can use this account in <strong>{{.Artifact.Title}}</strong>.{{end}}</p>{{end}}
       </div>
     {{else}}
       <div class="lede">
@@ -197,8 +203,15 @@
           {{if not .Artifact.NetworkUnrestricted}}<p>The artifact can send results to its other approved sites.</p>{{end}}
           {{template "connectionDelivery" $c.Connection}}
         </details>
+        {{if $partial}}
+          <div>
+            <p>{{if $c.Linked}}This artifact can already use your account{{else}}Once linked, this artifact can use your account right away{{end}} on {{if eq (len $partial) 1}}this approved site{{else}}these approved sites{{end}}.</p>
+            {{range $partial}}<code>{{.}}</code>{{end}}
+          </div>
+        {{end}}
         {{if and $c.MissingOrigins (not .IsOwner)}}
-          <p>The owner needs to allow this artifact to contact the service before it can use your account.</p>
+          {{if $partial}}<p>Only the owner can allow the remaining site{{if gt (len $c.MissingOrigins) 1}}s{{end}}.</p>
+          {{else}}<p>The owner needs to allow this artifact to contact the service before it can use your account.</p>{{end}}
         {{end}}
         {{if or (not $c.Linked) .IsOwner}}
           <form method="post" class="connect-form grant-form" data-action="submit->connections#grant">
@@ -208,13 +221,13 @@
               {{if $c.Linked}}
                 <input type="hidden" name="linked" value="1">
                 <input type="hidden" name="approve_origins" value="on">
-                <p>Allow {{.Artifact.Title}} to contact {{if $c.App.ID}}{{$c.App.Name}}{{else}}the following site{{if gt (len $c.MissingOrigins) 1}}s{{end}}{{end}}?</p>
+                <p>{{template "connectionSitePrompt" .}}?</p>
                 {{range $c.MissingOrigins}}<code>{{.}}</code>{{end}}
               {{else}}
                 <label class="connect-check"><input type="checkbox" name="approve_origins" checked>
-                  <span>Allow {{.Artifact.Title}} to contact {{if $c.App.ID}}{{$c.App.Name}}{{else}}the following site{{if gt (len $c.MissingOrigins) 1}}s{{end}}{{end}}
+                  <span>{{template "connectionSitePrompt" .}}
                     {{range $c.MissingOrigins}}<code>{{.}}</code>{{end}}
-                    <small>Required to use this account. You can give permission later.</small>
+                    <small>{{if not $partial}}Required to use this account. {{end}}You can give permission later.</small>
                   </span>
                 </label>
               {{end}}

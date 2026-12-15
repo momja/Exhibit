@@ -166,6 +166,12 @@ async function harness(options = {}) {
     'modify-workspace': { hidden: true },
     'modify-view-saved-conversation': { hidden: true }
   });
+  const history = page.window.history;
+  history.state = options.historyState ?? null;
+  history.replaceState = (state, title, url) => {
+    history.state = state;
+    page.window.location.href = String(url);
+  };
   const reply = wireReply(page);
   const questionCards = new Map();
   const byId = page.document.getElementById;
@@ -1111,8 +1117,8 @@ async function reviewConnection(h, text, confirm = () => true) {
   return { url: new URL(link.href), prevented };
 }
 
-async function enterReview(sessionStorage) {
-  const h = await harness({ sessionStorage });
+async function enterReview(sessionStorage, historyState) {
+  const h = await harness({ sessionStorage, historyState });
   h.page.window.location.href = 'https://app.test/artifacts/art-1';
   await h.session.resume({ conversationId: 'original', historyMessages: historyBox(['Earlier']) });
   const visit = await reviewConnection(h, 'Include the team');
@@ -1171,6 +1177,36 @@ test('review cannot put an observed conversation’s draft into the previous one
   h.dispose();
 });
 
+test('Back without a cached document restores the original reply once and preserves other history state', async () => {
+  const sessionStorage = reviewStorage();
+  const { h: original } = await enterReview(sessionStorage, { gallery: 'favorites' });
+  const { href } = original.page.window.location;
+  const { state } = original.page.window.history;
+  assert.doesNotMatch(href, /handoff=|Include/);
+  assert.equal(state.connectionReview, sessionStorage.saved().handoff);
+  assert.equal(state.gallery, 'favorites');
+  await original.page.dispatchOnWindow('pagehide', { persisted: false });
+
+  const back = await harness({ sessionStorage, historyState: state });
+  back.page.window.location.href = href;
+  await back.session.attachExisting('session-1', { reloaded: true });
+  assert.equal(back.restored[0]?.text, 'Include the team');
+  assert.equal(back.page.window.history.state.gallery, 'favorites');
+  assert.equal(back.page.window.history.state.connectionReview, undefined);
+  assert.equal(back.page.window.location.href, href);
+  assert.equal(sessionStorage.saved(), null);
+
+  // Even the original entry's now-stale marker cannot replay a spent draft.
+  const again = await harness({ sessionStorage, historyState: state });
+  again.page.window.location.href = href;
+  await again.session.attachExisting('session-1', { reloaded: true });
+  assert.equal(again.restored.length, 0);
+  assert.equal(again.page.window.history.state.connectionReview, undefined);
+  original.dispose();
+  back.dispose();
+  again.dispose();
+});
+
 test('a cached review page keeps its own reply and consumes only its own saved copy', async () => {
   for (const superseded of [false, true]) {
     const sessionStorage = reviewStorage();
@@ -1181,6 +1217,7 @@ test('a cached review page keeps its own reply and consumes only its own saved c
     if (superseded) sessionStorage.setItem('exhibit:connection-return', JSON.stringify({ ...saved, handoff: 'other' }));
     await h.page.dispatchOnWindow('pageshow', { persisted: true });
     assert.equal(h.page.byId('modify-request').value, saved.draft);
+    assert.equal(h.page.window.history.state?.connectionReview, undefined);
     assert.equal(sessionStorage.saved()?.handoff, superseded ? 'other' : undefined);
     h.dispose();
   }

@@ -194,7 +194,7 @@ func TestAgentConnectionSuggestionLifecycle(t *testing.T) {
 	assert.Contains(t, html, "reconnect="+work.ID+"#connection-setup")
 	assert.NotContains(t, html, home.ID)
 	unlinked := createOwnArtifact(t, ro)
-	_, err = s.RequestArtifactConnection(ctx, 1, unlinked, "team-calendar", "Show my other meetings")
+	_, err = ro.cfg.Connections.Requests().RequestArtifactConnection(ctx, 1, unlinked, "team-calendar", "Show my other meetings")
 	require.NoError(t, err)
 	require.NoError(t, s.RepairConnection(ctx, work, work.EncryptedSecret, work.ExternalRef))
 	pending, err = s.ListArtifactConnectionRequests(ctx, 1, id)

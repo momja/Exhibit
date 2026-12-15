@@ -36,7 +36,7 @@ func newPersonalConnectionsFixture(t *testing.T) (*Router, string, string) {
 	require.NoError(t, err)
 	_, err = ro.cfg.Connections.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: account.ID})
 	require.NoError(t, err)
-	_, err = st.RequestArtifactConnection(ctx, 1, id, "github", "Bring your saved repositories into this reading list.")
+	_, err = ro.cfg.Connections.Requests().RequestArtifactConnection(ctx, 1, id, "github", "Bring your saved repositories into this reading list.")
 	require.NoError(t, err)
 	require.NoError(t, st.SetStateAsViewer(ctx, 1, id, "reading-list", `[{"title":"A guide to better notes","status":"To read"}]`))
 	return ro, id, account.ID
@@ -78,7 +78,7 @@ func TestCustomConnectionSuggestionBrowser(t *testing.T) {
 	ro, _, existing := newPersonalConnectionsFixture(t)
 	id := createArtifact(t, ro, map[string]any{"title": "Events", "body": "<h1>Next up</h1>"})
 	st := ro.cfg.Store.(*store.SQLiteStore)
-	suggestion, err := st.RequestArtifactConnection(t.Context(), 1, id, "bearer", "Show upcoming events.")
+	suggestion, err := ro.cfg.Connections.Requests().RequestArtifactConnection(t.Context(), 1, id, "bearer", "Show upcoming events.")
 	require.NoError(t, err)
 	app := httptest.NewServer(ro)
 	defer app.Close()

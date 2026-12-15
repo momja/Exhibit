@@ -315,8 +315,10 @@ func seedOwnedArtifact(t *testing.T, ro *Router, owner int64, id, title, bodyMar
 		Tier: store.Tier1, SourceText: bodyMarker,
 		SourceURL: "https://" + id + ".example/snapshot",
 	}))
-	_, err := ro.cfg.Store.(store.ConnectionRequestStore).RequestArtifactConnection(ctx, owner, id, "basic", "Read account balances")
-	require.NoError(t, err)
+	if requests := ro.cfg.Connections.Requests(); requests != nil {
+		_, err := requests.RequestArtifactConnection(ctx, owner, id, "basic", "Read account balances")
+		require.NoError(t, err)
+	}
 	require.NoError(t, ro.cfg.Store.SetState(ctx, store.OwnerID(owner), id, store.ViewerID(owner), "note", stateMarker))
 	// An edit on top of it, which makes what is above an earlier version — one
 	// the version viewer (av-vw7r) can look at, with the state it left, and one
@@ -324,7 +326,7 @@ func seedOwnedArtifact(t *testing.T, ro *Router, owner int64, id, title, bodyMar
 	headBlobID := id + "-head-blob"
 	require.NoError(t, ro.cfg.Blob.Put(ctx, headBlobID,
 		strings.NewReader("<html><body><h1>"+bodyMarker+" (edited)</h1><script>fetch('https://"+id+".example/data')</script></body></html>")))
-	_, err = ro.cfg.Store.CommitVersion(ctx, owner, id, store.VersionChange{BodyBlobID: &headBlobID})
+	_, err := ro.cfg.Store.CommitVersion(ctx, owner, id, store.VersionChange{BodyBlobID: &headBlobID})
 	require.NoError(t, err)
 	// A conversation kept with it, so the history fragments (av-y7td) have
 	// something of the artifact's to render and something to refuse a stranger.

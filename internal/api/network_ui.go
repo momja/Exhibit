@@ -104,7 +104,7 @@ func (v connectionPageView) reviewAccount(c connectors.Connection) connectionRev
 	c.Name = v.accountLabel(c)
 	// A custom recipe can cover unrelated apps. Show its destination before
 	// the user chooses an account, even if there is only one match.
-	if host := connectionHost(c); c.Kind == "native" && host != "" {
+	if host := connectionHost(c.Origins); c.Kind == "native" && host != "" {
 		c.Name += " · " + host
 	}
 	if c.Status == "active" {

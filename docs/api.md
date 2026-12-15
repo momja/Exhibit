@@ -926,6 +926,11 @@ Recipients cannot clear a shared board; the owner must do that. Cleanup remains
 available with acquisition disabled. Previously open pages may retain copies of
 data they already read.
 
+The Connections UI may include an opaque `handoff` UUID with an artifact
+when starting sign-in. Only the verified setup state can return that marker
+to the app, including on GitHub cancellation or failure. The draft and
+conversation ID stay in the originating tab during sign-in.
+
 Managed OAuth begins with `{provider, artifact_id?, connection_id?}` and returns
 `{session_id,url,expires_at}`. Open the provider URL, then submit `{session_id,name}`
 to `vendor/complete`. It returns 202 while pending or 201 with connected metadata
@@ -969,6 +974,14 @@ Connections passes the optional `request_id` with the reviewed grant.
 This resolves that suggestion only for the matching person, artifact and
 provider. Linking an unrelated account with the same authentication method
 leaves the suggestion pending.
+
+Treat request IDs as opaque. Each new request records which service the
+provider ID referred to, including its sign-in method, engine, toolkit and
+destinations. Changing a display name or reordering sites preserves a
+request. Reassigning the provider ID to another service retires the old
+request. Older suggestions with no recorded service identity also expire
+when the app next reconciles the list. The agent can suggest the app again.
+These changes do not alter saved accounts or grants.
 
 Operator-reviewed provider settings select Nango (`inject`) or
 Composio (`forward`). Safe connection metadata includes `engine`,

@@ -12,6 +12,9 @@ import (
 )
 
 func TestConnectionAccountNameFitsBeforeSignIn(t *testing.T) {
+	long := suggestedAccountName(strings.Repeat("日", 33)+" (service.example.test)", nil)
+	require.True(t, utf8.ValidString(long))
+	require.LessOrEqual(t, len(long), 100)
 	for _, name := range []string{strings.Repeat("A", 100), strings.Repeat("日", 33)} {
 		accounts := []connectionCard{{Connection: connectors.Connection{Name: name}}}
 		for n := 2; n <= 12; n++ {
@@ -29,12 +32,11 @@ func TestConnectionAccountNameFitsBeforeSignIn(t *testing.T) {
 func TestConnectionDuplicateNamesStayDistinctThroughReview(t *testing.T) {
 	ro, id := newConnectionDirectory(t)
 	enableCalendarConnections(ro)
-	st := ro.cfg.Store.(*store.SQLiteStore)
 	ctx := t.Context()
 	saveCalendarAccount(t, ro, "one", "Work")
 	saveCalendarAccount(t, ro, "two", "Work")
 	saveCalendarAccount(t, ro, "custom", "Work (1)")
-	_, err := st.RequestArtifactConnection(ctx, 1, id, "team-calendar", "Show meetings")
+	_, err := ro.cfg.Connections.Requests().RequestArtifactConnection(ctx, 1, id, "team-calendar", "Show meetings")
 	require.NoError(t, err)
 	get := func(path string) string {
 		t.Helper()
@@ -73,5 +75,40 @@ func TestConnectionReviewExplainsAnySiteToEachViewer(t *testing.T) {
 				require.Less(t, strings.Index(html, "This artifact can contact any site."), strings.Index(html, "Where your data goes"))
 			}
 		}
+	}
+}
+
+func TestConnectionSameNameServicesIdentifyTheirSite(t *testing.T) {
+	ro, id := newConnectionDirectory(t)
+	ctx := t.Context()
+	st := ro.cfg.Store.(*store.SQLiteStore)
+	apps := map[string]connectors.VendorProvider{}
+	for key, host := range map[string]string{"project": "api.example.test:8443", "personal": "api.example.test:9443"} {
+		origin := "https://" + host
+		apps[key] = connectors.VendorProvider{Name: "Tasks", Toolkit: "tasks", Origins: []string{origin}}
+		secret, err := ro.cfg.Secrets.Encrypt(`{"vendor_connection_id":"test-` + key + `"}`)
+		require.NoError(t, err)
+		require.NoError(t, st.CreateConnection(ctx, &store.ConnectionRecord{
+			ID: key, OwnerID: 1, Name: key, Provider: key, Kind: "vendor", Engine: "nango",
+			RecipeJSON: `{"origins":["` + origin + `"],"vendor_provider":"` + key + `"}`, EncryptedSecret: secret,
+		}, -1))
+		require.NoError(t, st.SetOriginDecision(ctx, 1, id, origin, store.DecisionAllow, "test"))
+	}
+	service := connectors.New(connectors.Config{Store: st, Box: ro.cfg.Secrets, VendorEnabled: true,
+		Vendor: connectors.VendorConfig{SecretKey: "test", Providers: apps}})
+	ro.cfg.Connections = service
+	for key := range apps {
+		_, err := service.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: key})
+		require.NoError(t, err)
+	}
+	directory := doJSON(t, ro, http.MethodGet, "/connections?artifact="+id, nil).Body.String()
+	for key, app := range apps {
+		want := "Tasks (" + strings.TrimPrefix(app.Origins[0], "https://") + ")"
+		require.Contains(t, directory, want)
+		pill := doJSON(t, ro, http.MethodGet, "/artifacts/"+id+"?modify=1&connection="+key, nil).Body.String()
+		require.Contains(t, pill, "Remove "+want+" from this message")
+		notice, err := ro.promptConnection(ctx, 1, id, key)
+		require.NoError(t, err)
+		require.Equal(t, want, notice)
 	}
 }

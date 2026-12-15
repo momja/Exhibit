@@ -65,16 +65,18 @@ func (v connectionPageView) accountLabel(c connectors.Connection) string {
 
 // The server limits saved names in bytes, including the numeric suffix.
 func suggestedAccountName(app string, accounts []connectionCard) string {
-	name := app
-	for n := 2; slices.ContainsFunc(accounts, func(c connectionCard) bool {
-		return strings.EqualFold(c.Name, name)
-	}); n++ {
-		suffix := fmt.Sprintf(" %d", n)
+	suffix := ""
+	for n := 2; ; n++ {
 		for len(app)+len(suffix) > 100 {
 			_, size := utf8.DecodeLastRuneInString(app)
 			app = app[:len(app)-size]
 		}
-		name = strings.TrimSpace(app) + suffix
+		name := strings.TrimSpace(app) + suffix
+		if !slices.ContainsFunc(accounts, func(c connectionCard) bool {
+			return strings.EqualFold(c.Name, name)
+		}) {
+			return name
+		}
+		suffix = fmt.Sprintf(" %d", n)
 	}
-	return name
 }

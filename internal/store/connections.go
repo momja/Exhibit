@@ -390,7 +390,7 @@ func (s *SQLiteStore) SaveConnectionConsent(ctx context.Context, g ConnectionGra
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if !consent.LinkedOnly {
 		if err := putConnectionGrantTx(ctx, tx, g, consent); err != nil {
 			return err

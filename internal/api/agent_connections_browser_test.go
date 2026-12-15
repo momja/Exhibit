@@ -54,7 +54,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 
 	app := httptest.NewServer(ro)
 	ro.cfg.AppOrigin = app.URL
-	browser, err := chromium.New(chromiumtest.Start(t))
+	browser, err := chromium.New(chromiumtest.Start(t, "--disable-back-forward-cache"))
 	require.NoError(t, err)
 	ctx, closeTab, err := browser.Tab(context.Background())
 	require.NoError(t, err)
@@ -129,12 +129,24 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 
 	// A separate request takes the user through review and back to the same
 	// conversation. The agent receives no new message merely for linking.
-	_, err = s.RequestArtifactConnection(ctx, 1, id, "team-calendar", "Show my work meetings")
+	_, err = ro.cfg.Connections.Requests().RequestArtifactConnection(ctx, 1, id, "team-calendar", "Show my work meetings")
 	require.NoError(t, err)
 	run(chromedp.Evaluate[chromedp.Void](`document.body.dispatchEvent(new CustomEvent('exhibit:connections-changed'))`))
 	wait(`!!document.querySelector('[aria-label="Review Work"]')`)
+	// A browser may evict the original document while the user is reviewing
+	// access. Back must recover the reply even without a cached page.
+	run(chromedp.Evaluate[chromedp.Void](`window.reviewOrigin = true`))
+	followConnectionStep(t, ctx, `[aria-label="Review Work"]`)
+	run(chromedp.WaitVisible(chromedp.CSS(`[data-connections-target="cancel"][href*="saved_session"]`)))
+	_, err = chromedp.RunResponse(ctx, chromedp.Evaluate[chromedp.Void](`history.back()`))
+	require.NoError(t, err)
+	run(chromedp.WaitVisible(chromedp.CSS("#modify-reply-text")))
+	wait(`!window.reviewOrigin && document.querySelector('#modify-reply-text')?.value === 'Keep my draft' &&
+		!sessionStorage.getItem('exhibit:connection-return') && !history.state?.connectionReview`)
+	wait(`!!document.querySelector('[aria-label="Review Work"]')`)
 	for _, selector := range []string{`[aria-label="Review Work"]`, ".grant-form button", `[data-connections-target="chat"][href*="saved_session"]`} {
 		if selector == ".grant-form button" {
+			run(chromedp.WaitVisible(chromedp.CSS(`[data-connections-target="cancel"][href*="saved_session"]`)))
 			wait(`document.querySelector('[data-connections-target="cancel"][href*="saved_session"]')?.innerText === 'Back to chat'`)
 		}
 		followConnectionStep(t, ctx, selector)

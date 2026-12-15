@@ -155,25 +155,14 @@ func (ro *Router) validConnectionSetup(w http.ResponseWriter, r *http.Request, o
 	return true
 }
 
-func connectionSetupURL(setup connectors.SetupContext, connectionID, outcome string) string {
-	q := url.Values{}
+// Only the verified setup context can carry an artifact and chat handoff
+// back from the provider, including when the person decides to cancel.
+func connectionSetupURL(setup connectors.SetupContext, q url.Values) string {
 	if setup.ArtifactID != "" {
 		q.Set("artifact", setup.ArtifactID)
-		if setup.Handoff != "" && outcome == "" {
+		if setup.Handoff != "" {
 			q.Set("handoff", setup.Handoff)
 		}
-	}
-	if connectionID == "" {
-		connectionID = setup.ConnectionID
-	}
-	if connectionID != "" {
-		q.Set("connection", connectionID)
-	}
-	if outcome != "" {
-		q.Set("connection_error", outcome)
-	}
-	if len(q) == 0 {
-		return "/connections"
 	}
 	return "/connections?" + q.Encode()
 }
@@ -360,15 +349,17 @@ func (ro *Router) connectionOAuthCallback(w http.ResponseWriter, r *http.Request
 		if r.URL.Query().Get("error") == "access_denied" {
 			outcome = "cancelled"
 		}
-		http.Redirect(w, r, connectionSetupURL(*setup, "", outcome), http.StatusSeeOther)
+		retry := url.Values{"connection_error": {outcome}}
+		if setup.ConnectionID != "" {
+			retry.Set("reconnect", setup.ConnectionID)
+		} else {
+			retry.Set("provider", "github")
+		}
+		http.Redirect(w, r, connectionSetupURL(*setup, retry), http.StatusSeeOther)
 		return
 	}
-	destination := connectionSetupURL(*setup, c.ID, "")
-	separator := "?"
-	if strings.Contains(destination, "?") {
-		separator = "&"
-	}
-	http.Redirect(w, r, destination+separator+"connected=github", http.StatusSeeOther)
+	destination := connectionSetupURL(*setup, url.Values{"connection": {c.ID}, "connected": {"github"}})
+	http.Redirect(w, r, destination, http.StatusSeeOther)
 }
 func (ro *Router) beginConnectionVendor(w http.ResponseWriter, r *http.Request) {
 	s := ro.connectionService(w, r)
@@ -434,5 +425,5 @@ func (ro *Router) completeConnectionVendor(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, 202, map[string]string{"status": "pending"})
 		return
 	}
-	writeJSON(w, 201, map[string]any{"status": "connected", "connection": c, "return_url": connectionSetupURL(*setup, c.ID, "")})
+	writeJSON(w, 201, map[string]any{"status": "connected", "connection": c, "return_url": connectionSetupURL(*setup, url.Values{"connection": {c.ID}})})
 }
