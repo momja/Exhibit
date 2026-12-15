@@ -56,7 +56,7 @@ func (e *builder) control(name string, record row, checked *bool) *Control {
 	a := e.Actions[name]
 	target := e.values[a.Target]
 	p := permit{action: a, row: record}
-	c := &Control{Op: a.Op, Label: e.Label(name), Checked: checked}
+	c := &Control{Op: a.Op, Label: e.controlLabel(name), Checked: checked}
 	// A selected increment follows a stable identity and is commutative.
 	// A toggle also pins the complete record revision and the absolute result.
 	context := []any{e.options.HeadSeq, e.options.AccessGeneration, name, record["id"]}

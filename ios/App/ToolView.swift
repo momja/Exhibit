@@ -187,6 +187,12 @@ struct WidgetPreview: View {
     let value: HomeProjection
     var simulate: ((PreviewTap) async throws -> HomeProjection)?
     @State private var size: HomeSize = .small
+    @State private var portrait = false
+
+    private var dimensions: CGSize {
+        if size == .extraLarge && portrait { return CGSize(width: 329, height: 500) }
+        return size.previewSize
+    }
     @State private var after: HomeProjection?
     @State private var message: String?
     @State private var trying = false
@@ -219,10 +225,15 @@ struct WidgetPreview: View {
                 }
             }
             .pickerStyle(.segmented)
+            #if compiler(>=6.4)
+            if #available(iOS 27, *), size == .extraLarge {
+                Toggle("Portrait layout", isOn: $portrait).font(.subheadline)
+            }
+            #endif
             GeometryReader { area in
-                let width = size.previewSize.width
-                let height = size.previewSize.height
-                let scale = min(1, (area.size.width - 4) / width)
+                let width = dimensions.width
+                let height = dimensions.height
+                let scale = min(1, max(0, area.size.width - 4) / width)
                 HomePanel(value: after ?? value, size: size, simulate: interaction)
                 .padding(15)
                 .frame(width: width, height: height)
@@ -232,8 +243,8 @@ struct WidgetPreview: View {
                 .scaleEffect(scale)
                 .position(x: area.size.width / 2, y: area.size.height / 2)
             }
-            .aspectRatio((size.previewSize.width + 4) / (size.previewSize.height + 4), contentMode: .fit)
-            .frame(maxWidth: size.previewSize.width + 4)
+            .aspectRatio((dimensions.width + 4) / (dimensions.height + 4), contentMode: .fit)
+            .frame(maxWidth: dimensions.width + 4)
             if trying { ProgressView("Trying action") }
             if let message {
                 Label(message, systemImage: "eye").font(.footnote).foregroundStyle(.secondary)

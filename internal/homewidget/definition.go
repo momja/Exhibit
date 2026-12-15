@@ -327,8 +327,8 @@ func (d *Definition) checkLayouts() error {
 	return nil
 }
 
-// Label is also the accessibility label. A model's label cannot replace the
-// verb, step, or target. Use the last named field before a civil-date slot.
+// The stable review description is part of the schema-1 scope digest.
+// A supplied label cannot replace the verb, step, or target.
 func (d *Definition) Label(id string) string {
 	a := d.Actions[id]
 	b := d.Bindings[a.Target]
@@ -347,14 +347,7 @@ func (d *Definition) Label(id string) string {
 	target = strings.ReplaceAll(target, "_", " ")
 	switch a.Op {
 	case "increment":
-		if a.By == 1 || a.By == -1 {
-			if strings.HasSuffix(target, "sses") {
-				target = strings.TrimSuffix(target, "es")
-			} else if !strings.HasSuffix(target, "ss") && len(target) > 2 {
-				target = strings.TrimSuffix(target, "s")
-			}
-		}
-		return fmt.Sprintf("%+d %s", a.By, target)
+		return fmt.Sprintf("%+d %s", a.By, countedField(target, a.By))
 	case "append":
 		// Two fixed append buttons must be distinguishable without trusting
 		// arbitrary labels. Name the amount from the actual record.
@@ -369,4 +362,31 @@ func (d *Definition) Label(id string) string {
 	default:
 		return "Set " + target
 	}
+}
+
+func countedField(field string, step int) string {
+	if step == 1 || step == -1 {
+		if strings.HasSuffix(field, "sses") {
+			return strings.TrimSuffix(field, "es")
+		}
+		if !strings.HasSuffix(field, "ss") && len(field) > 2 {
+			return strings.TrimSuffix(field, "s")
+		}
+	}
+	return field
+}
+
+// A limit on the very same record can supply a unit ("+1 page read").
+// A different selector, derived limit or free-form label cannot.
+func (d *Definition) controlLabel(id string) string {
+	a := d.Actions[id]
+	b, limit := d.Bindings[a.Target], d.Bindings[a.LimitBy]
+	if a.Op == "increment" && b.Select != "" && b.Select == limit.Select &&
+		b.Key == limit.Key && slices.Equal(b.Path, limit.Path) && maps.Equal(b.Where, limit.Where) &&
+		b.Sort == limit.Sort && b.Order == limit.Order && b.Field != limit.Field &&
+		strings.HasSuffix(limit.Field, "s") && len(limit.Field)+len(b.Field) <= 22 {
+		unit := strings.ReplaceAll(countedField(limit.Field, a.By), "_", " ")
+		return fmt.Sprintf("%+d %s %s", a.By, unit, strings.ReplaceAll(b.Field, "_", " "))
+	}
+	return d.Label(id)
 }

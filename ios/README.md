@@ -33,7 +33,10 @@ profile. Keep credentials and provisioning files out of source control.
    to the size you want. Tap **Add Widget**. Tap the new placement while
    arranging icons, or hold it later and choose **Edit Widget**. Tap **Choose**
    next to Tool. Pick the approved name. Each placement has its own selection.
-   Extra large is available on supported iPads.
+   Supported iPads offer extra large. On iOS 27, look for the
+   [portrait size](https://developer.apple.com/documentation/widgetkit/widgetfamily/systemextralargeportrait)
+   on iPhone. Both use the same extra-large layout. Select **Portrait layout**
+   under **Extra large** to check the tall version on current devices.
 4. Tap the background to open the tool. Sign in to the same account in
    the browser if prompted. The web server checks the current browser
    account and device before redirecting to the tool. A control performs

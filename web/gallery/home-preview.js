@@ -46,11 +46,15 @@ function chart(item) {
   return figure;
 }
 
-function component(item, simulated) {
+function component(item, simulated, repeated = false) {
   switch (item.kind) {
     case 'stack': {
       const stack = node('div', null, item.axis === 'horizontal' ? 'home-inline' : 'home-stack');
-      for (const child of item.children) stack.append(component(child, simulated));
+      for (const child of item.children) {
+        const duplicate = child.kind === 'progress' && item.children.some(
+          other => other.kind === 'metric' && other.number === child.number && other.total === child.total);
+        stack.append(component(child, simulated, duplicate));
+      }
       return stack;
     }
     case 'space': return node('div', null, 'home-space');
@@ -83,7 +87,8 @@ function component(item, simulated) {
         progress.className = 'sr-only';
         group.append(ring);
       }
-      group.append(node('span', amount), progress);
+      if (!repeated) group.append(node('span', amount));
+      group.append(progress);
       return group;
     }
     case 'list': {

@@ -54,18 +54,18 @@ struct HomePanel: View {
                 }
             }
             if size.isTall, value.stateUpdated > 0 {
-                HStack(spacing: 3) {
-                    Text("Updated")
-                    Text(Date(epoch: value.stateUpdated), style: .relative)
-                    Text("ago")
-                }
-                .font(.caption2).foregroundStyle(.mutedInk)
-                .accessibilityElement(children: .combine)
+                let age = Text(Date(epoch: value.stateUpdated), style: .relative)
+                Text("Updated \(age) ago")
+                    .font(.caption2).foregroundStyle(.mutedInk).lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .minimumScaleFactor(0.75)
         .monospacedDigit()
+        // An intent updates every placement. Cross-fading overlapping
+        // reloads can leave the previous value blurred on SpringBoard.
+        .contentTransition(.identity)
+        .animation(nil, value: value.freshness)
     }
 
     @ViewBuilder private var heading: some View {
@@ -102,7 +102,7 @@ private struct HomeRender {
 private struct HomeElement: View {
     let item: HomeItem
     let context: HomeRender
-    var inline = false
+    var showsAmount = true
     private var tall: Bool { context.size.isTall }
     private var children: [HomeItem] { item.children ?? [] }
 
@@ -140,7 +140,7 @@ private struct HomeElement: View {
                     .font(.headline).lineLimit(1)
             }
         case .progress:
-            HomeProgress(number: item.number ?? 0, total: item.total ?? 1, ring: item.style == "ring", showAmount: !inline)
+            HomeProgress(number: item.number ?? 0, total: item.total ?? 1, ring: item.style == "ring", showAmount: showsAmount)
         case .chart:
             HistoryChart(points: item.points ?? [], line: item.style == "line",
                          unit: item.unit ?? "", description: item.description)
@@ -189,7 +189,11 @@ private struct HomeElement: View {
 
     private var nested: some View {
         ForEach(children.indices, id: \.self) { index in
-            HomeElement(item: children[index], context: context, inline: item.axis == "horizontal")
+            let child = children[index]
+            let repeated = child.kind == .progress && children.contains {
+                $0.kind == .metric && $0.number == child.number && $0.total == child.total
+            }
+            HomeElement(item: child, context: context, showsAmount: !repeated)
         }
     }
 }

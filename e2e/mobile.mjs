@@ -43,6 +43,22 @@ try {
   if (journey === 'water-watch' || journey === 'water-revised') {
     const { watchWater } = await import('./home-water.mjs');
     await watchWater(page, api, evidence, origin, browser, journey === 'water-revised');
+  } else if (journey === 'savings-watch') {
+    const tools = (await api('/api/artifacts/')).filter(tool => tool.title === 'Savings');
+    expect(tools).toHaveLength(1);
+    const { id } = tools[0];
+    await page.goto('/artifacts/' + id);
+    const view = page.frameLocator('#live-artifact-frame');
+    for (const n of [0, 5, 25]) {
+      await expect(view.locator('#saved')).toHaveText(n + ' of 500 credits', { timeout: n ? 240000 : 8000 });
+      await expect(view.locator('#days li')).toHaveCount(7);
+      await expect(view.locator('#days li').first()).toContainText(' · ' + n + ' credits');
+      const data = JSON.parse((await api('/api/artifacts/' + id + '/state'))['savings.v1']);
+      expect(data.deposits.map(row => row.credits)).toEqual(n === 25 ? [5, 20] : n ? [5] : []);
+      expect(new Set(data.deposits.map(row => row.id)).size).toBe(data.deposits.length);
+      await page.screenshot({ path: join(evidence, 'savings-web-' + n + '.png') });
+      console.log('Fictional credits and seven-day trend match server at', n);
+    }
   } else if (journey === 'editor') {
     try {
       const { editorJourney } = await import('./home-editor.mjs');
