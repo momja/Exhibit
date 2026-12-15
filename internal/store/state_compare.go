@@ -71,6 +71,28 @@ func (m StateMatch) check(ctx context.Context, tx *sql.Tx, id string, principal 
 // CompareStateAsViewer resolves the grant and row principal together with both
 // preconditions. No gap between testing a predecessor and overwriting it.
 func (s *SQLiteStore) CompareStateAsViewer(ctx context.Context, viewer ViewerID, artifactID string, edit StateEdit) error {
+	return s.writeStateAsViewer(ctx, viewer, artifactID, edit.Version, func(tx *sql.Tx, principal ViewerID) error {
+		if edit.Expected != nil {
+			if err := edit.Expected.check(ctx, tx, artifactID, principal, edit.Key); err != nil {
+				return err
+			}
+		}
+		var err error
+		switch {
+		case edit.Value != nil && edit.Key != nil:
+			err = upsertState(ctx, tx, artifactID, principal, *edit.Key, *edit.Value)
+		case edit.Key != nil:
+			_, err = tx.ExecContext(ctx, `DELETE FROM artifact_state WHERE artifact_id=? AND user_id=? AND key=?`, artifactID, principal, *edit.Key)
+		default:
+			_, err = tx.ExecContext(ctx, `DELETE FROM artifact_state WHERE artifact_id=? AND user_id=?`, artifactID, principal)
+		}
+		return err
+	})
+}
+
+// Ordinary writes and scheduled snapshots use the same transaction for
+// resolving access, checking the artifact head and notifying after commit.
+func (s *SQLiteStore) writeStateAsViewer(ctx context.Context, viewer ViewerID, artifactID string, version int, update func(*sql.Tx, ViewerID) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -80,23 +102,10 @@ func (s *SQLiteStore) CompareStateAsViewer(ctx context.Context, viewer ViewerID,
 	if err != nil {
 		return err
 	}
-	if err := checkStateWrite(ctx, tx, owner, artifactID, edit.Version); err != nil {
+	if err := checkStateWrite(ctx, tx, owner, artifactID, version); err != nil {
 		return err
 	}
-	if edit.Expected != nil {
-		if err := edit.Expected.check(ctx, tx, artifactID, principal, edit.Key); err != nil {
-			return err
-		}
-	}
-	switch {
-	case edit.Value != nil && edit.Key != nil:
-		err = upsertState(ctx, tx, artifactID, principal, *edit.Key, *edit.Value)
-	case edit.Key != nil:
-		_, err = tx.ExecContext(ctx, `DELETE FROM artifact_state WHERE artifact_id=? AND user_id=? AND key=?`, artifactID, principal, *edit.Key)
-	default:
-		_, err = tx.ExecContext(ctx, `DELETE FROM artifact_state WHERE artifact_id=? AND user_id=?`, artifactID, principal)
-	}
-	if err != nil {
+	if err := update(tx, principal); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

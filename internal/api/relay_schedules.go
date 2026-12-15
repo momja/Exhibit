@@ -182,7 +182,10 @@ func (ro *Router) runRelaySchedules(ctx context.Context, now time.Time) {
 			return
 		}
 		status, reason := ro.refreshSchedule(ctx, job)
-		if err := s.FinishRelaySchedule(ctx, job, status, reason); err != nil {
+		if reason == "" {
+			continue // the successful attempt was saved with its state
+		}
+		if err := s.FailRelaySchedule(ctx, job, status, reason); err != nil {
 			slog.ErrorContext(ctx, "record scheduled refresh", slog.String("schedule_id", job.ID))
 		}
 	}
@@ -240,7 +243,10 @@ func (ro *Router) refreshSchedule(ctx context.Context, job store.RelaySchedule) 
 	if err != nil || !hmac.Equal([]byte(policy), []byte(currentPolicy)) {
 		return response.Status, "Data access changed during the refresh. The response was not saved."
 	}
-	if err = ro.cfg.Store.SetStateAsViewer(ctx, store.ViewerID(job.ViewerID), a.ID, job.StateKey, string(response.Body), a.VersionSeq); err != nil {
+	if err = s.SaveRelaySnapshot(ctx, job, a, response.Status, string(response.Body)); err != nil {
+		if errors.Is(err, store.ErrStateChanged) {
+			return response.Status, "Schedule or access changed. The previous data was kept."
+		}
 		return response.Status, "Could not save the response. The previous data was kept."
 	}
 	return response.Status, ""

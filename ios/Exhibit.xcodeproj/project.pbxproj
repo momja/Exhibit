@@ -28,6 +28,7 @@
 		479B9427BCD7989D71AB930B /* LibraryRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB7B9BCB872EBD675521DFCD /* LibraryRow.swift */; };
 		4A37FB3F927F49216F52FF9E /* Origin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AB8084A88DE2B2327A30222 /* Origin.swift */; };
 		4C0FC6CA972C183C7D6D4FFE /* WidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6487FAFC38E82BBB8EA7B2C3 /* WidgetTests.swift */; };
+		50D025AC6ED4E8F43F8D9A2F /* scheduled-projection.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D684EE8113CC2BD998A4122 /* scheduled-projection.json */; };
 		50D11777C5EE12E2D347813B /* HomeProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EA16DB6CAF6298C9B356FA3 /* HomeProjection.swift */; };
 		5D26AA8DD9614918DE7513C1 /* AuthorizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F3763410D41B349D54535E0 /* AuthorizationTests.swift */; };
 		690C0D02851C72833A59FE72 /* WidgetService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 988F98209E9FFF3FAB9AE907 /* WidgetService.swift */; };
@@ -109,6 +110,7 @@
 
 /* Begin PBXFileReference section */
 		097A49DDDDDE292378CA2644 /* DefinitionEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefinitionEditor.swift; sourceTree = "<group>"; };
+		0D684EE8113CC2BD998A4122 /* scheduled-projection.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "scheduled-projection.json"; sourceTree = "<group>"; };
 		0F143C7494DA290FA2DD964E /* Exhibit.xctestplan */ = {isa = PBXFileReference; path = Exhibit.xctestplan; sourceTree = "<group>"; };
 		0F3763410D41B349D54535E0 /* AuthorizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthorizationTests.swift; sourceTree = "<group>"; };
 		0F4916309D4E1BB8D9E40A8E /* QuestionForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestionForm.swift; sourceTree = "<group>"; };
@@ -215,6 +217,7 @@
 			isa = PBXGroup;
 			children = (
 				C1A4F14602361B6BC7661B45 /* invalid-projection.json */,
+				0D684EE8113CC2BD998A4122 /* scheduled-projection.json */,
 				AA24E2536E71BA1469929F9E /* water-projection.json */,
 			);
 			path = testdata;
@@ -456,6 +459,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				1B729D06DB2126BFC388AAF5 /* invalid-projection.json in Resources */,
+				50D025AC6ED4E8F43F8D9A2F /* scheduled-projection.json in Resources */,
 				B3840724AC8E4FB2BCF1439B /* water-projection.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

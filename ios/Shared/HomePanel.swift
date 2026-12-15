@@ -53,7 +53,10 @@ struct HomePanel: View {
                     HomeElement(item: items[index], context: context)
                 }
             }
-            if size.isTall, value.stateUpdated > 0 {
+            if let source = value.source {
+                sourceAge(source)
+                    .font(.caption2).foregroundStyle(.mutedInk).lineLimit(1).layoutPriority(1)
+            } else if size.isTall, value.stateUpdated > 0 {
                 let age = Text(Date(epoch: value.stateUpdated), style: .relative)
                 Text("Updated \(age) ago")
                     .font(.caption2).foregroundStyle(.mutedInk).lineLimit(1)
@@ -68,9 +71,18 @@ struct HomePanel: View {
         .animation(nil, value: value.freshness)
     }
 
+    private func sourceAge(_ source: HomeProjection.Source) -> Text {
+        guard source.lastSuccess > 0 else {
+            return source.multiple ? Text("Waiting for sources") : Text("No refresh yet")
+        }
+        let date = Date(epoch: source.lastSuccess)
+        let age = Text(date, style: .relative)
+        return source.multiple ? Text("Oldest · \(age) ago") : Text("Saved \(age) ago")
+    }
+
     @ViewBuilder private var heading: some View {
         HStack(spacing: 4) {
-            if size != .small || (notice == nil && !stale) {
+            if size != .small || (notice == nil && !stale && value.source?.failed != true) {
                 let title = Text(verbatim: value.title).font(.subheadline.weight(.semibold))
                 if let binding, size != .small, let url = ExhibitRoute.binding(binding).url {
                     Link(destination: url) { title }
@@ -81,6 +93,8 @@ struct HomePanel: View {
                 Text(notice.text).font(.caption.weight(.medium)).layoutPriority(2)
             } else if stale {
                 Label("Out of date", systemImage: "clock").font(.caption).layoutPriority(2)
+            } else if value.source?.failed == true {
+                Text("Refresh failed").font(.caption.weight(.medium)).layoutPriority(2)
             }
             Spacer(minLength: 0)
             if size != .small {

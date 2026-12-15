@@ -5,6 +5,7 @@ struct ToolSchedule: Decodable, Identifiable, Sendable {
     let key: String
     let interval: Int
     let lastAttempt: Int64
+    let lastSuccess: Int64?
     let failed: Bool
     let enabled: Bool
 }
@@ -57,11 +58,18 @@ struct ScheduleSection: View {
                         if job.enabled {
                             Text("Every \(job.interval / 3600) h").font(.caption)
                         } else { Text("Paused by server").font(.caption) }
-                        if job.lastAttempt > 0 {
+                        if job.failed && job.lastAttempt > 0 {
                             let time = Date(epoch: job.lastAttempt).formatted(date: .abbreviated, time: .shortened)
-                            if job.failed { Text("Refresh failed · \(time)").font(.callout) }
-                            else { Text("Last saved · \(time)").font(.callout) }
+                            Label("Refresh failed · \(time)", systemImage: "exclamationmark.triangle")
+                                .font(.callout)
                         }
+                        let saved = job.lastSuccess ?? (job.failed ? 0 : job.lastAttempt)
+                        if saved > 0 {
+                            let time = Date(epoch: saved).formatted(date: .abbreviated, time: .shortened)
+                            Text("Last saved · \(time)").font(.callout)
+                            let age = Text(Date(epoch: saved), style: .relative)
+                            Text("Refreshed \(age) ago").font(.caption)
+                        } else { Text("No confirmed refresh yet").font(.callout) }
                         Button("Stop schedule", role: .destructive) { stopping = job }
                             .buttonStyle(.bordered).disabled(model.working)
                     }
@@ -86,6 +94,6 @@ struct ScheduleSection: View {
             Button("Stop schedule", role: .destructive) {
                 Task { await model.update(tool, using: client, library: library, stopping: job) }
             }
-        } message: { _ in Text("Saved values remain. A refresh already in progress may still finish.") }
+        } message: { _ in Text("Saved values remain. This stops this source for your account.") }
     }
 }

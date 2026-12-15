@@ -14,6 +14,7 @@ type mobileSchedule struct {
 	Key         string `json:"key"`
 	Interval    int64  `json:"interval"`
 	LastAttempt int64  `json:"last_attempt"`
+	LastSuccess int64  `json:"last_success"`
 	Failed      bool   `json:"failed"`
 	Enabled     bool   `json:"enabled"`
 }
@@ -53,7 +54,8 @@ func (ro *Router) mobileSchedules(w http.ResponseWriter, r *http.Request) {
 	for _, job := range rows {
 		result = append(result, mobileSchedule{
 			ID: job.ID, Key: job.StateKey, Interval: job.IntervalSeconds, LastAttempt: job.LastRunAt,
-			Failed: job.LastError != "", Enabled: job.Enabled && ro.cfg.Relay.Enabled && ro.cfg.Relay.SchedulesEnabled,
+			LastSuccess: job.LastSuccessAt,
+			Failed:      job.LastError != "", Enabled: job.Enabled && ro.cfg.Relay.Enabled && ro.cfg.Relay.SchedulesEnabled,
 		})
 	}
 	writeJSON(w, 200, map[string]any{"schedules": result})

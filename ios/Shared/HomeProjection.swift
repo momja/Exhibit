@@ -141,6 +141,12 @@ enum HomeDate {
 @dynamicMemberLookup
 struct HomeProjection: Codable, Sendable, Equatable {
     enum Status: String, Codable, Sendable { case ready, empty, repair, paused }
+    struct Source: Codable, Sendable, Equatable {
+        let lastSuccess: Int64
+        let failed: Bool
+        let multiple: Bool
+    }
+
     struct Document: Codable, Sendable, Equatable {
         var schema = 1
         let title: String
@@ -150,6 +156,7 @@ struct HomeProjection: Codable, Sendable, Equatable {
         let accessGeneration: Int64
         let dataGeneration: Int64
         let stateUpdated: Int64
+        var source: Source?
         let issuedAt: Int64
         let refreshAfter: Int64
         let staleAfter: Int64
@@ -175,6 +182,8 @@ struct HomeProjection: Codable, Sendable, Equatable {
         guard doc.schema == 1, (1...56).contains(doc.title.count), (1...120).contains(doc.empty.count),
               doc.headSeq > 0, doc.dataGeneration >= 0, doc.accessGeneration >= 0,
               (0...253402300799).contains(doc.issuedAt),
+              (0...(doc.issuedAt + 300)).contains(doc.stateUpdated),
+              (0...(doc.issuedAt + 300)).contains(doc.source?.lastSuccess ?? 0),
               doc.issuedAt <= doc.refreshAfter, doc.refreshAfter <= doc.staleAfter,
               doc.staleAfter <= doc.validUntil, doc.validUntil <= doc.issuedAt + 86400,
               doc.freshness.utf8.count == 64, TimeZone(identifier: doc.zone) != nil,

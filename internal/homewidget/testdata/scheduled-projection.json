@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "title": "Open items",
+  "empty": "No saved report",
+  "status": "ready",
+  "head_seq": 4,
+  "access_generation": 1,
+  "data_generation": 3,
+  "state_updated": 1797246000,
+  "source": {
+    "last_success": 1797246000,
+    "failed": true,
+    "multiple": false
+  },
+  "issued_at": 1797249600,
+  "refresh_after": 1797251400,
+  "stale_after": 1797253200,
+  "valid_until": 1797336000,
+  "zone": "UTC",
+  "freshness": "b946e88a9bd87faf3fbbf83301bef50a9a8e7cb2082f7254df38adceb4ac74db",
+  "layouts": {
+    "extraLarge": [
+      {
+        "kind": "metric",
+        "unit": "items",
+        "number": 42
+      }
+    ],
+    "large": [
+      {
+        "kind": "metric",
+        "unit": "items",
+        "number": 42
+      }
+    ],
+    "medium": [
+      {
+        "kind": "metric",
+        "unit": "items",
+        "number": 42
+      }
+    ],
+    "small": [
+      {
+        "kind": "metric",
+        "unit": "items",
+        "number": 42
+      }
+    ]
+  }
+}

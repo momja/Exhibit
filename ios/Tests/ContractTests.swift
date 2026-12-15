@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Exhibit
 
@@ -15,6 +16,34 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(layout[2].control?.label, "+1 glass")
         XCTAssertEqual(projection.dataGeneration, 22)
         XCTAssertEqual(try JSONDecoder().decode(HomeProjection.self, from: JSONEncoder().encode(projection)), projection)
+    }
+
+    @MainActor
+    func testDeniedRefreshKeepsConfirmedValuesAndAgeInEverySize() throws {
+        let data = try fixture("scheduled-projection")
+        let projection = try Wire.decode(HomeProjection.self, from: data)
+        let source = try XCTUnwrap(projection.source)
+        XCTAssertEqual(projection.issuedAt - source.lastSuccess, 3600)
+        XCTAssertTrue(source.failed)
+        XCTAssertFalse(source.multiple)
+        for size in HomeSize.allCases {
+            let item = try XCTUnwrap(projection.layouts[size.rawValue]?.first)
+            XCTAssertEqual(item.number, 42)
+            XCTAssertNil(item.control)
+            let card = HomePanel(value: projection, size: size).padding(15)
+                .frame(width: size.previewSize.width, height: size.previewSize.height)
+                .background(Color.paper)
+            let renderer = ImageRenderer(content: card)
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.uiImage)
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "Denied refresh · " + size.rawValue
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        let bad = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: #""last_success": 1797246000"#, with: #""last_success": -1"#)
+        XCTAssertThrowsError(try Wire.decode(HomeProjection.self, from: Data(bad.utf8)))
     }
 
     func testIncompatibleProjectionIsNeverActionable() throws {
