@@ -341,7 +341,7 @@ final class WidgetTests: XCTestCase {
         let widget = try XCTUnwrap(results.items.first)
         XCTAssertEqual(widget.id, f.placement)
         XCTAssertEqual(widget.code, f.placement.prefix(8).uppercased())
-        XCTAssertFalse(String(localized: widget.displayRepresentation.title).contains(f.choice.title))
+        XCTAssertEqual(String(localized: widget.displayRepresentation.title), widget.code)
         let item = try XCTUnwrap(results.sections.first?.items.first)
         XCTAssertEqual(item.description, widget.displayRepresentation)
 

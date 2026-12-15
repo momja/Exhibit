@@ -10,7 +10,8 @@ struct ApprovedWidget: AppEntity {
     var code: String { id.prefix(8).uppercased() }
 
     var name: String {
-        reconnect ? String(localized: "Reconnect in Exhibit") : String(localized: "Widget") + " · " + code
+        // SpringBoard gives the selected value very little space on iPad mini.
+        reconnect ? String(localized: "Reconnect in Exhibit") : code
     }
 
     var displayRepresentation: DisplayRepresentation {
