@@ -58,6 +58,8 @@ targets:
     sources:
       - Tests
       - path: ../internal/homewidget/testdata
+        # Don't include the checkout directory name in generated group IDs.
+        createIntermediateGroups: false
         buildPhase: resources
     dependencies:
       - target: Exhibit
