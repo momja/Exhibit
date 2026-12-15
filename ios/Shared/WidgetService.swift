@@ -150,25 +150,29 @@ struct WidgetService: Sendable {
 
     /// Fetches, writes and reconciliation for one binding share a bounded
     /// cross-process lock. Re-read after acquiring it to coalesce placements.
-    func refresh(_ choice: Choice, reason: RefreshReason = .timeline) async {
-        try? await vault.serialized(choice.id) {
+    /// Compare inside the same lock so only one caller asks WidgetKit to reload.
+    @discardableResult
+    func refresh(_ choice: Choice, reason: RefreshReason = .timeline) async -> Bool {
+        (try? await vault.serialized(choice.id) {
             let record = try vault.record(enrollment, choice)
             guard record.shouldFetch(at: .now, zone: zone, locale: locale, reason: reason) else {
                 WidgetDiagnostics.report(.local, saved: record.projection == nil ? nil : record.fetched)
-                return
+                return false
             }
             if let pending = record.pending {
                 WidgetDiagnostics.report(.reconcile, saved: record.fetched)
                 await reconcile(pending, for: choice)
-                return
+            } else {
+                let start = Date()
+                defer { WidgetDiagnostics.report(.refresh, since: start, saved: record.projection == nil ? nil : record.fetched) }
+                do {
+                    let reply = try await transport.send(.projection, to: choice.id, zone: zone)
+                    try save(reply, for: choice)
+                } catch { handle(error, for: choice) }
             }
-            let start = Date()
-            defer { WidgetDiagnostics.report(.refresh, since: start, saved: record.projection == nil ? nil : record.fetched) }
-            do {
-                let reply = try await transport.send(.projection, to: choice.id, zone: zone)
-                try save(reply, for: choice)
-            } catch { handle(error, for: choice) }
-        }
+            let new = try? vault.record(enrollment, choice)
+            return record.projection?.freshness != new?.projection?.freshness || record.status != new?.status
+        }) ?? false
     }
 
     func perform(_ claim: ActionClaim, on placement: String) async {

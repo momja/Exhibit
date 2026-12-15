@@ -88,7 +88,7 @@ private struct WidgetFixture: Sendable {
             return try HomeProjection(.init(title: "Private", empty: "No data", status: .ready,
                 headSeq: 12, accessGeneration: 4, dataGeneration: generation, stateUpdated: now - 15,
                 issuedAt: now, refreshAfter: now + 1800, staleAfter: now + 3600, validUntil: now + 86400,
-                zone: "UTC", freshness: String(repeating: "a", count: 64), layouts: layouts))
+                zone: "UTC", freshness: String(repeating: generation == 22 ? "a" : "b", count: 64), layouts: layouts))
         }
         original = try projection(22, 3)
         latest = try projection(24, 5)
@@ -209,14 +209,49 @@ final class WidgetTests: XCTestCase {
         defer { f.cleanup() }
         let other = WidgetService(vault: try DeviceVault(directory: f.directory), enrollment: f.enrollment,
                                   transport: f.remote, zone: "UTC", locale: "en_US")
-        async let first: Void = f.service.refresh(f.choice)
-        async let second: Void = other.refresh(f.choice)
-        _ = await (first, second)
+        async let first = f.service.refresh(f.choice)
+        async let second = other.refresh(f.choice)
+        let reloads = await [first, second]
+        XCTAssertEqual(reloads.filter { $0 }.count, 1)
         let reads = await f.remote.reads
         XCTAssertEqual(reads, 1)
         XCTAssertTrue(try f.read().shouldFetch(at: .now, zone: "UTC", locale: "ar", reason: .timeline))
         XCTAssertTrue(try f.read().shouldFetch(at: .now, zone: "Asia/Tokyo", locale: "en_US", reason: .timeline))
         XCTAssertEqual(try f.read().projection, f.original)
+    }
+
+    func testReviewDetectsBrowserEditsWithoutReplayingOrRefetching() async throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        try f.cache(f.original)
+        let remote = Remote(f.latest, f.latest)
+        let service = WidgetService(vault: f.vault, enrollment: f.enrollment, transport: remote,
+                                    zone: "UTC", locale: "en_US")
+        await service.refresh(f.choice, reason: .foreground)
+        await service.refresh(f.choice, reason: .observed(f.original))
+        let priorReads = await remote.reads
+        XCTAssertEqual(priorReads, 0)
+        let changed = await service.refresh(f.choice, reason: .observed(f.latest))
+        XCTAssertTrue(changed)
+        XCTAssertEqual(try f.read().projection, f.latest)
+        await service.refresh(f.choice, reason: .observed(f.latest))
+        await service.refresh(f.choice, reason: .observed(f.original))
+        await service.refresh(f.choice, reason: .foreground)
+        let reads = await remote.reads
+        XCTAssertEqual(reads, 1)
+        let commands = await remote.commands
+        XCTAssertTrue(commands.isEmpty)
+
+        let uncertain = try WidgetFixture()
+        defer { uncertain.cleanup() }
+        try uncertain.cache(uncertain.original)
+        await uncertain.remote.fail(.uncertain)
+        await uncertain.service.perform(uncertain.claim, on: uncertain.placement)
+        let pending = try XCTUnwrap(uncertain.read().pending)
+        let afterRetry = Date.now.addingTimeInterval(300)
+        XCTAssertFalse(try uncertain.read().shouldFetch(at: afterRetry, zone: "UTC", locale: "en_US",
+                                                       reason: .observed(uncertain.latest)))
+        XCTAssertEqual(try uncertain.read().pending, pending)
     }
 
     func testSiblingReloadsRespectTheRemoteSchedule() throws {

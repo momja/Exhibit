@@ -7,6 +7,43 @@ final class ContractTests: XCTestCase {
         try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "json")))
     }
 
+    @MainActor
+    func testForegroundReviewSupersedesOlderDataAndApprovalRulesStayFixed() async throws {
+        let projection = try Wire.decode(HomeProjection.self, from: fixture("water-projection"))
+        func snapshot(_ generation: String) -> WidgetReview {
+            WidgetReview(projection: projection, review: .init(artifactId: "same", compatible: true,
+                sourceRevision: "source", homeWidgetRevision: generation, mode: "private",
+                reviewToken: generation, access: .init(reads: [generation], writes: [])))
+        }
+        let live = LiveReview()
+        try await live.refresh { snapshot("first") }
+        let sheet = try XCTUnwrap(live.value)
+        try await live.refresh {
+            XCTAssertTrue(live.loading)
+            try await live.refresh { snapshot("after browser edit") }
+            return snapshot("previous")
+        }
+        XCTAssertEqual(sheet.review.access.reads, ["first"])
+        XCTAssertEqual(live.value?.review.access.reads, ["after browser edit"])
+        try await live.refresh {
+            try await live.refresh { snapshot("current") }
+            throw MobileError.offline
+        }
+        XCTAssertEqual(live.value?.review.reviewToken, "current")
+        XCTAssertFalse(live.loading)
+        do {
+            try await live.refresh { throw MobileError.denied }
+            XCTFail("A denial must invalidate the current preview")
+        } catch MobileError.denied {}
+        XCTAssertNil(live.value)
+        try await live.refresh {
+            live.clear()
+            return snapshot("after sign-out")
+        }
+        XCTAssertNil(live.value)
+        XCTAssertFalse(live.loading)
+    }
+
     func testGoProjection() throws {
         let projection = try Wire.decode(HomeProjection.self, from: fixture("water-projection"))
         let layout = try XCTUnwrap(projection.layouts["medium"])

@@ -94,6 +94,7 @@ enum WidgetNotice: String, Codable, Sendable {
 
 enum RefreshReason: Sendable {
     case timeline, foreground, manual
+    case observed(HomeProjection)
 }
 
 /// One bounded receipt per binding. A second gesture can never replace an
@@ -119,17 +120,22 @@ struct WidgetRecord: Codable, Sendable {
 
     func shouldFetch(at now: Date, zone: String, locale: String, reason: RefreshReason) -> Bool {
         guard now >= retryAfter else { return false }
-        if reason == .manual { return true }
+        if case .manual = reason { return true }
         if now < nextAttempt { return false }
+        // An actual review can reveal a browser change within the foreground
+        // reuse window. It must never submit an outstanding operation.
+        if case .observed(let latest) = reason {
+            guard pending == nil, latest.zone == zone else { return false }
+            guard let value = confirmed(at: now, zone: zone) else { return true }
+            return latest.headSeq >= value.headSeq && latest.dataGeneration >= value.dataGeneration &&
+                latest.issuedAt >= value.issuedAt && latest.freshness != value.freshness
+        }
         guard pending == nil, failures == 0, self.locale == locale,
               let value = confirmed(at: now, zone: zone) else { return true }
         // WidgetKit reloads the entire kind after an interaction. A sibling
         // placement with fresh data should not spend a network request.
-        switch reason {
-        case .timeline: return now.seconds >= value.refreshAfter
-        case .foreground: return now.timeIntervalSince(fetched) >= 30
-        case .manual: return true
-        }
+        if case .foreground = reason { return now.timeIntervalSince(fetched) >= 30 }
+        return now.seconds >= value.refreshAfter
     }
 
     mutating func accept(_ new: HomeProjection, for choice: WidgetCatalog.Choice,

@@ -3,10 +3,10 @@ import SwiftUI
 struct ToolView: View {
     @Environment(LibrarySession.self) private var session
     let tool: Tool
-    @State private var review: WidgetReview?
+    @State private var preview = LiveReview()
     @State private var problem: String?
     @State private var working = false
-    @State private var reviewing = false
+    @State private var approval: WidgetReview?
     @State private var removing = false
     @State private var guide = false
     @State private var chat: ChatStart?
@@ -16,7 +16,14 @@ struct ToolView: View {
     private var binding: HomeBinding? { session.home?.binding(for: tool.id) }
     private var live: Tool { session.tools.first { $0.id == tool.id } ?? tool }
 
+    private struct ReviewSource: Equatable {
+        let tool: Tool
+        let edit: UUID?
+        let active: Bool
+    }
+
     var body: some View {
+        let source = ReviewSource(tool: live, edit: session.edits[live.id], active: phase == .active && chat == nil)
         List {
             if let problem {
                 Section {
@@ -25,7 +32,7 @@ struct ToolView: View {
                 }
             }
             if live.hasHomeWidget {
-                if let review {
+                if let review = preview.value {
                     Section {
                         WidgetPreview(value: review.projection) { tap in
                             guard let client = session.client else { throw MobileError.expired }
@@ -42,7 +49,7 @@ struct ToolView: View {
                         Section {
                             if review.review.reviewToken != nil {
                                 Button {
-                                    reviewing = true
+                                    approval = review
                                 } label: {
                                     Label("Review access", systemImage: "hand.raised")
                                 }
@@ -54,7 +61,7 @@ struct ToolView: View {
                             }
                         }
                     }
-                } else if working { ProgressView("Checking widget") }
+                } else if working || preview.loading { ProgressView("Checking widget") }
             }
             Section {
                 if let url = destination {
@@ -110,7 +117,9 @@ struct ToolView: View {
         .navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden)
         .background(.paper)
-        .task(id: session.edits[live.id]) { await load() }
+        .task(id: source) {
+            if source.active { await load() }
+        }
         .task(id: phase) {
             if phase == .active, let client = session.client {
                 await schedules.update(live, using: client, library: session)
@@ -120,13 +129,15 @@ struct ToolView: View {
             if let client = session.client { ChatView(start, client: client, library: session) }
         }
         .refreshable { await load() }
-        .overlay { if working && review != nil { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
-        .sheet(isPresented: $reviewing) {
-            if let review {
-                ReviewAccess(review: review) {
-                    guide = true
-                    Task { await load() }
-                }
+        .overlay {
+            if (working || preview.loading) && preview.value != nil {
+                ProgressView().padding().background(.regularMaterial, in: Capsule())
+            }
+        }
+        .sheet(item: $approval) { review in
+            ReviewAccess(review: review) {
+                guide = true
+                Task { await load() }
             }
         }
     }
@@ -176,16 +187,15 @@ struct ToolView: View {
     }
 
     private func load() async {
-        await run { try await refreshReview() }
+        guard !working else { return }
+        problem = nil
+        do { try await refreshReview() }
+        catch { report(error) }
     }
 
     private func refreshReview() async throws {
-        guard live.hasHomeWidget, let client = session.client else { review = nil; return }
-        do { review = try await client.review(live) }
-        catch {
-            review = nil
-            throw error
-        }
+        guard live.hasHomeWidget, let client = session.client else { preview.clear(); return }
+        try await preview.refresh(live, using: client, library: session)
     }
 
     private func run(_ body: () async throws -> Void) async {
@@ -194,10 +204,12 @@ struct ToolView: View {
         defer { working = false }
         problem = nil
         do { try await body() }
-        catch {
-            if error as? MobileError == .expired { session.handle(error) }
-            problem = error.localizedDescription
-        }
+        catch { report(error) }
+    }
+
+    private func report(_ error: Error) {
+        if error as? MobileError == .expired { session.handle(error) }
+        problem = error.localizedDescription
     }
 }
 

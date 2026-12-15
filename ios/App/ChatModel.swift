@@ -53,7 +53,8 @@ final class ChatModel {
     @ObservationIgnored private var observer: Task<Void, Never>?
     @ObservationIgnored private var writer: Task<Void, Never>?
     private(set) var update: ChatUpdate?
-    private(set) var review: WidgetReview?
+    private let preview = LiveReview()
+    var review: WidgetReview? { preview.value }
     private(set) var result: Tool?
     private(set) var availability: AgentStatus?
     private(set) var problem: String?
@@ -125,7 +126,10 @@ final class ChatModel {
         do {
             if let stream = draft.stream {
                 let snapshot = try await client.updates(stream, after: 0)
+                // A web or widget edit can change data without advancing this chat.
+                let unchanged = update?.saved == snapshot.saved && review != nil
                 try await install(snapshot, for: stream)
+                if unchanged { await refreshReview() }
                 observe(stream)
             }
             availability = try await client.chatStatus()
@@ -133,6 +137,8 @@ final class ChatModel {
             if error as? MobileError == .missing, draft.stream != nil {
                 draft.stream = nil
                 update = nil
+                preview.clear()
+                result = nil
                 persist()
                 problem = String(localized: "This chat has ended. Check the tool and its history before sending a new message.")
                 availability = try? await client.chatStatus()
@@ -266,7 +272,7 @@ final class ChatModel {
               let tool = library.tools.first(where: { $0.id == incoming.artifactId })
         else { return }
         result = tool
-        review = nil
+        preview.clear()
         try await loadReview()
     }
 
@@ -276,11 +282,8 @@ final class ChatModel {
     }
 
     private func loadReview() async throws {
-        guard let tool = result, tool.hasHomeWidget, let stream = draft.stream else { return }
-        let saved = update?.saved
-        let fresh = try await client.review(tool)
-        guard draft.stream == stream, update?.saved == saved else { return }
-        review = fresh
+        guard let tool = result, tool.hasHomeWidget, draft.stream != nil else { return }
+        try await preview.refresh(tool, using: client, library: library)
     }
 
     private func fail(_ error: Error) {

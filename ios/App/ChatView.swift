@@ -5,7 +5,7 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var model: ChatModel
-    @State private var reviewing = false
+    @State private var approval: WidgetReview?
     @State private var guide = false
     @State private var discard = false
     @FocusState private var writing: Bool
@@ -72,12 +72,10 @@ struct ChatView: View {
                     }.disabled(model.busy)
                 }
             }
-            .sheet(isPresented: $reviewing) {
-                if let review = model.review {
-                    ReviewAccess(review: review) {
-                        guide = true
-                        Task { await model.refreshReview() }
-                    }
+            .sheet(item: $approval) { review in
+                ReviewAccess(review: review) {
+                    guide = true
+                    Task { await model.refreshReview() }
                 }
             }
         }
@@ -231,7 +229,7 @@ struct ChatView: View {
                     Label("Allowed on this device", systemImage: "checkmark.shield")
                     DisclosureGroup("Add to Home Screen", isExpanded: $guide) { InstallationGuide() }
                 } else if review.review.reviewToken != nil {
-                    Button("Review access") { reviewing = true }
+                    Button("Review access") { approval = review }
                         .buttonStyle(.borderedProminent).accessibilityIdentifier("chat-review")
                 } else {
                     Text("Open the tool to check compatibility and repair the widget before allowing access.")

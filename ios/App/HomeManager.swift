@@ -1,7 +1,9 @@
 import Foundation
 import Observation
 
-struct WidgetReview: Decodable, Sendable {
+struct WidgetReview: Decodable, Sendable, Identifiable {
+    var id: String { review.artifactId }
+
     struct Details: Decodable, Sendable {
         struct Access: Decodable, Sendable {
             let reads: [String]
@@ -17,6 +19,43 @@ struct WidgetReview: Decodable, Sendable {
     }
     let projection: HomeProjection
     let review: Details
+}
+
+/// A browser handoff or returning to the app can start a new review while
+/// the previous one is still in flight. Only the newest request may replace
+/// the preview or invalidate its controls. The approval sheet holds its own
+/// immutable snapshot of the rules the user actually read.
+@Observable @MainActor
+final class LiveReview {
+    private(set) var value: WidgetReview?
+    private var request: UUID?
+    var loading: Bool { request != nil }
+
+    func clear() {
+        request = nil
+        value = nil
+    }
+
+    func refresh(_ tool: Tool, using client: DeviceClient, library: LibrarySession) async throws {
+        try await refresh { try await client.review(tool) }
+        guard let value, !Task.isCancelled, library.client?.enrollment == client.enrollment else { return }
+        await library.home?.observe(value)
+    }
+
+    func refresh(_ fetch: () async throws -> WidgetReview) async throws {
+        let id = UUID()
+        request = id
+        defer { if request == id { request = nil } }
+        do {
+            let next = try await fetch()
+            guard request == id, !Task.isCancelled else { return }
+            value = next
+        } catch {
+            guard request == id, !Task.isCancelled else { return }
+            value = nil
+            throw error
+        }
+    }
 }
 
 /// Preview taps never contain a binding, operation ID or signed reference.
@@ -107,6 +146,18 @@ final class HomeManager {
         }
     }
 
+    // A review is inert. If it reveals newer saved data, let the existing
+    // approved widget fetch its own signed projection with its own credential.
+    func observe(_ review: WidgetReview) async {
+        let service = client.widgets
+        guard !hideDetails, let binding = binding(for: review.review.artifactId), binding.active,
+              let choice = try? service.catalog.choice(binding.id),
+              choice.generation == review.projection.accessGeneration,
+              await service.refresh(choice, reason: .observed(review.projection)) else { return }
+        readStatuses()
+        ExhibitHome.reload()
+    }
+
     func refreshVisible(editedTool: String?) async {
         let service = client.widgets
         guard let catalog = try? service.catalog, !catalog.hideDetails else { return }
@@ -121,10 +172,7 @@ final class HomeManager {
         let changed = await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
             for choice in choices.prefix(4) {
                 group.addTask {
-                    let old = try? service.vault.record(service.enrollment, choice)
                     await service.refresh(choice, reason: choice.id == edited ? .manual : .foreground)
-                    let new = try? service.vault.record(service.enrollment, choice)
-                    return old?.projection?.freshness != new?.projection?.freshness || old?.status != new?.status
                 }
             }
             var result = false
