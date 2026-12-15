@@ -100,6 +100,7 @@ final class HomeManager {
             return true
         } catch MobileError.expired { throw MobileError.expired }
         catch {
+            WidgetDiagnostics.failure(error)
             syncError = error.localizedDescription
             return false
         }

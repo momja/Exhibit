@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -307,5 +308,29 @@ func TestRequestLogRedactsHandshakeCredentials(t *testing.T) {
 	}
 	if plain := "q=charts&page=2"; redactQuery(plain) != plain {
 		t.Fatalf("a query with nothing to redact was rewritten: %q", redactQuery(plain))
+	}
+}
+
+func TestDeviceLogsExcludeCredentialsAndIdentifiers(t *testing.T) {
+	for _, level := range []slog.Level{slog.LevelInfo, slog.LevelDebug} {
+		log := captureLogger(t, level)
+		router := chi.NewRouter()
+		router.Use(RequestMiddleware)
+		router.Get("/api/mobile/v1/bindings/{binding}/operations/{operation}", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusConflict)
+		})
+		for _, path := range []string{"/api/mobile/v1/bindings/private-value/operations/private-id", "/mobile/open/private-binding",
+			"/mobile/authorize", "/auth/login", "/api/devices/private-device",
+			"/api/artifacts/private-name/home-widget", "/api/mobile/v1/unknown/private-stuff"} {
+			r := httptest.NewRequest("GET", path+"?next=private-query", nil)
+			r.Header.Set("X-Request-ID", "private-header")
+			r.RemoteAddr = "private-address"
+			router.ServeHTTP(httptest.NewRecorder(), r)
+		}
+		out := log.String()
+		require.NotContains(t, out, "private-")
+		require.Contains(t, out, "path=/api/mobile/v1/bindings/{binding}/operations/{operation}")
+		require.Contains(t, out, "status=409")
+		require.Contains(t, out, "duration=")
 	}
 }

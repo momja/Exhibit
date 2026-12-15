@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/momja/Exhibit/internal/logging"
 	"github.com/momja/Exhibit/internal/origin"
 	"github.com/momja/Exhibit/internal/scanner"
 	"github.com/momja/Exhibit/internal/snapshot"
@@ -40,6 +41,11 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 // behavior. This is the seam that turns a bare 500 into diagnosable feedback
 // in test environments (the request middleware already records the status).
 func serverError(w http.ResponseWriter, r *http.Request, label string, err error) {
+	if route := logging.PrivateRoute(r); route != "" {
+		slog.ErrorContext(r.Context(), label, "method", r.Method, "path", route, "error_type", fmt.Sprintf("%T", err))
+		writeError(w, http.StatusInternalServerError, "request failed")
+		return
+	}
 	slog.ErrorContext(r.Context(), label,
 		slog.String("err", err.Error()),
 		slog.String("method", r.Method),

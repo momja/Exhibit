@@ -76,15 +76,18 @@ struct MobileAPI: Sendable {
         ["issuer": origin.address, "resource": resource, "client_id": Self.client]
     }
 
-    private static let session: URLSession = {
+    private static let session = clientSession(resourceLimit: 20)
+    private static let interactive = clientSession(resourceLimit: 5)
+
+    private static func clientSession(resourceLimit: TimeInterval) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
-        configuration.timeoutIntervalForResource = 20
+        configuration.timeoutIntervalForResource = resourceLimit
         return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
-    }()
+    }
 
     func request<T: Decodable & Sendable>(
         _ path: String, method: String = "GET", body: Data? = nil, bearer: String? = nil,
@@ -105,7 +108,11 @@ struct MobileAPI: Sendable {
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
 
         do {
-            let (bytes, response) = try await Self.session.bytes(for: request)
+            // A slow trickle can reset the per-request idle timeout forever.
+            // Bound the whole resource independently on the widget path.
+            let session = timeout <= 5 ? Self.interactive : Self.session
+            let (bytes, response) = try await session.bytes(for: request)
+            defer { bytes.task.cancel() }
             guard let http = response as? HTTPURLResponse, response.url == url else { throw MobileError.incompatible }
             switch http.statusCode {
             case 200...299: break

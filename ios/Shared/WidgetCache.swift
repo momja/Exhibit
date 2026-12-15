@@ -128,8 +128,9 @@ struct WidgetRecord: Codable, Sendable {
         failures = 0
         nextAttempt = .distantPast
         retryAfter = .distantPast
-        if notice == .offline || notice == .locked || notice == .update || notice == .paused || notice == .throttled {
-            notice = nil
+        switch notice {
+        case .offline, .locked, .update, .paused, .throttled, .outOfDate: notice = nil
+        default: break // A fetch alone cannot confirm a lost action.
         }
         if new.status == .paused { notice = .paused }
     }

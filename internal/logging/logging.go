@@ -19,6 +19,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/go-chi/chi/v5"
 )
 
 // ParseLevel maps a level name (debug/info/warn/error) to an slog.Level.
@@ -139,6 +141,24 @@ func redactQuery(raw string) string {
 	return q.Encode()
 }
 
+// PrivateRoute uses only the route template supplied by the router. The
+// raw paths can contain device, session and operation IDs. Login returns
+// can carry an entire nested authorization URL, including a PKCE challenge.
+func PrivateRoute(r *http.Request) string {
+	path := r.URL.Path
+	if !strings.HasPrefix(path, "/api/mobile/") && !strings.HasPrefix(path, "/mobile/") &&
+		!strings.HasPrefix(path, "/api/devices") && !strings.HasPrefix(path, "/auth/") &&
+		!(strings.HasPrefix(path, "/api/artifacts/") && strings.Contains(path, "/home-widget")) {
+		return ""
+	}
+	if ctx := chi.RouteContext(r.Context()); ctx != nil {
+		if pattern := ctx.RoutePattern(); pattern != "" {
+			return pattern
+		}
+	}
+	return "[private]"
+}
+
 func RequestMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -149,14 +169,19 @@ func RequestMiddleware(next http.Handler) http.Handler {
 		}
 		duration := time.Since(start)
 
+		path := PrivateRoute(r)
+		private := path != ""
+		if !private {
+			path = r.URL.Path
+		}
 		attrs := []slog.Attr{
 			slog.String("method", r.Method),
-			slog.String("path", r.URL.Path),
+			slog.String("path", path),
 			slog.Int("status", sw.status),
 			slog.Duration("duration", duration),
 		}
 		level := slog.LevelInfo
-		if DebugEnabled() {
+		if DebugEnabled() && !private {
 			level = slog.LevelDebug
 			attrs = append(attrs,
 				slog.String("remote", r.RemoteAddr),

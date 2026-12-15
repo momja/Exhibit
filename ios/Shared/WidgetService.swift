@@ -121,6 +121,7 @@ struct WidgetService: Sendable {
         if !(0..<60).contains(Date.now.timeIntervalSince(old.fetched)) {
             do { _ = try await synchronize { try await transport.picker() } }
             catch {
+                WidgetDiagnostics.failure(error)
                 // Re-read after any failure. A 401 will already have cleared
                 // the vault, and a network fault cannot extend the picker TTL.
                 guard (0..<3600).contains(Date.now.timeIntervalSince(try catalog.fetched)) else { throw error }
@@ -138,11 +139,17 @@ struct WidgetService: Sendable {
     func refresh(_ choice: Choice, force: Bool = false) async {
         try? await vault.serialized(choice.id) {
             let record = try vault.record(enrollment, choice)
-            guard record.shouldFetch(at: .now, zone: zone, locale: locale, force: force) else { return }
+            guard record.shouldFetch(at: .now, zone: zone, locale: locale, force: force) else {
+                WidgetDiagnostics.report(.local, saved: record.projection == nil ? nil : record.fetched)
+                return
+            }
             if let pending = record.pending {
+                WidgetDiagnostics.report(.reconcile, saved: record.fetched)
                 await reconcile(pending, for: choice)
                 return
             }
+            let start = Date()
+            defer { WidgetDiagnostics.report(.refresh, since: start, saved: record.projection == nil ? nil : record.fetched) }
             do {
                 let reply = try await transport.send(.projection, to: choice.id, zone: zone)
                 try save(reply, for: choice)
@@ -201,7 +208,10 @@ struct WidgetService: Sendable {
                 record.pending = retry
                 return retry
             }
-            if let retry { await submit(retry, for: choice) }
+            if let retry {
+                WidgetDiagnostics.report(.retry)
+                await submit(retry, for: choice)
+            }
         } catch { handle(error, for: choice) }
     }
 
@@ -219,6 +229,7 @@ struct WidgetService: Sendable {
     }
 
     private func handle(_ error: Error, for choice: Choice, attempted: Bool = false, submitted: PendingChange? = nil) {
+        WidgetDiagnostics.failure(error)
         let issue = error as? MobileError ?? .uncertain
         switch issue {
         case .expired: return // DeviceClient has invalidated the enrollment.

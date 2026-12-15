@@ -25,6 +25,7 @@
 		38717F52C38A610E1CBBF50B /* MobileAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FF4A8DC096C8BE647D906BC /* MobileAPI.swift */; };
 		39D6BF6E9CCF9E2774AB3D30 /* WidgetCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4ED3DE0281EA44B9E90947D /* WidgetCache.swift */; };
 		40C9C31ABD0DF21C3A4C3152 /* TemplateList.swift in Sources */ = {isa = PBXBuildFile; fileRef = B910065B5B5CC366703A07D1 /* TemplateList.swift */; };
+		40CA5CB23716F9BB9406BD85 /* WidgetDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A93592143814196A6D227E5D /* WidgetDiagnostics.swift */; };
 		479B9427BCD7989D71AB930B /* LibraryRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB7B9BCB872EBD675521DFCD /* LibraryRow.swift */; };
 		4A37FB3F927F49216F52FF9E /* Origin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AB8084A88DE2B2327A30222 /* Origin.swift */; };
 		4C0FC6CA972C183C7D6D4FFE /* WidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6487FAFC38E82BBB8EA7B2C3 /* WidgetTests.swift */; };
@@ -52,6 +53,7 @@
 		C0C31DE0DC954982CBFB8511 /* WidgetSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7495FCA794ADE5B3C54690D /* WidgetSelection.swift */; };
 		C2922ADEB2BF6E91C582E7D0 /* HistoryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 128C3AEF316664A883B81AF2 /* HistoryModel.swift */; };
 		C53BCE31CA6D1B93BEF002AA /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF2E5301276FB437FC936A2A /* ChatModel.swift */; };
+		C6A4156D4B556B29DA4024EF /* WidgetDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A93592143814196A6D227E5D /* WidgetDiagnostics.swift */; };
 		D2ED34BF62D9B80D82B31F74 /* ExhibitWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A219541CA8A5575EF8F3EB71 /* ExhibitWidgets.swift */; };
 		D7173D4BC7AF191A2AA4B637 /* Origin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AB8084A88DE2B2327A30222 /* Origin.swift */; };
 		DB4BF0787530FF4AC8C6DC5B /* WidgetActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CF451410171F69EBEFEDEEA /* WidgetActions.swift */; };
@@ -140,6 +142,7 @@
 		9BA7414C1AB8CCBBD366EC28 /* WidgetSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSchedule.swift; sourceTree = "<group>"; };
 		A219541CA8A5575EF8F3EB71 /* ExhibitWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExhibitWidgets.swift; sourceTree = "<group>"; };
 		A4ED3DE0281EA44B9E90947D /* WidgetCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetCache.swift; sourceTree = "<group>"; };
+		A93592143814196A6D227E5D /* WidgetDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetDiagnostics.swift; sourceTree = "<group>"; };
 		A949A4C02D2B17DFE9899CC9 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		AA24E2536E71BA1469929F9E /* water-projection.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "water-projection.json"; sourceTree = "<group>"; };
 		ABC5A604B1BCB4D2C4921686 /* Authentication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Authentication.swift; sourceTree = "<group>"; };
@@ -285,6 +288,7 @@
 				5ECA9D1B9C301732748358B5 /* PrivacyInfo.xcprivacy */,
 				7CF451410171F69EBEFEDEEA /* WidgetActions.swift */,
 				A4ED3DE0281EA44B9E90947D /* WidgetCache.swift */,
+				A93592143814196A6D227E5D /* WidgetDiagnostics.swift */,
 				9BA7414C1AB8CCBBD366EC28 /* WidgetSchedule.swift */,
 				C7495FCA794ADE5B3C54690D /* WidgetSelection.swift */,
 				988F98209E9FFF3FAB9AE907 /* WidgetService.swift */,
@@ -490,6 +494,7 @@
 				D7173D4BC7AF191A2AA4B637 /* Origin.swift in Sources */,
 				85A2ADD609F9C92E6126E866 /* WidgetActions.swift in Sources */,
 				ED927AD230E9AEB4A7756FDE /* WidgetCache.swift in Sources */,
+				40CA5CB23716F9BB9406BD85 /* WidgetDiagnostics.swift in Sources */,
 				E1931BE5FD7F8E8653F1F811 /* WidgetSchedule.swift in Sources */,
 				77F91BE2192235AACDDBC662 /* WidgetSelection.swift in Sources */,
 				690C0D02851C72833A59FE72 /* WidgetService.swift in Sources */,
@@ -528,6 +533,7 @@
 				02F91E7E1B6A2B086989FD0D /* ToolView.swift in Sources */,
 				DB4BF0787530FF4AC8C6DC5B /* WidgetActions.swift in Sources */,
 				39D6BF6E9CCF9E2774AB3D30 /* WidgetCache.swift in Sources */,
+				C6A4156D4B556B29DA4024EF /* WidgetDiagnostics.swift in Sources */,
 				FEF3A2BF937E555CD65F4CE9 /* WidgetSchedule.swift in Sources */,
 				C0C31DE0DC954982CBFB8511 /* WidgetSelection.swift in Sources */,
 				A00FAD79AAB8872B15F27E18 /* WidgetService.swift in Sources */,

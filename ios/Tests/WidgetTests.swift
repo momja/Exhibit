@@ -160,6 +160,10 @@ final class WidgetTests: XCTestCase {
             XCTAssertNil(record.pending)
             XCTAssertEqual(record.projection, f.original)
             XCTAssertFalse(record.shouldFetch(at: .now, zone: "UTC", locale: "en_US", force: false))
+            if status == .outOfDate {
+                await f.service.refresh(f.choice, force: true)
+                XCTAssertNil(try f.read().status, "new controls may be used after a confirmed refresh")
+            }
             if status == .throttled {
                 XCTAssertFalse(record.shouldFetch(at: .now, zone: "UTC", locale: "en_US", force: true))
             }
