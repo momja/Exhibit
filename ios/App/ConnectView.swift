@@ -150,13 +150,21 @@ struct ConnectView: View {
     }
 
     private func changeAddress(_ value: String) {
-        // A wrapping field can insert a newline for Go. Handle that single
-        // edit before SwiftUI groups it with other keystrokes in onChange.
-        if input == .server, value == session.address + "\n" {
-            connect()
+        // Read the edit here before onChange can group it with other keys.
+        if Self.isReturnEdit(from: session.address, to: value) {
+            if input == .server { connect() }
         } else {
             session.updateServerAddress(value)
         }
+    }
+
+    // A wrapping field inserts a newline at the cursor for Go. Require a
+    // single insertion so pasting a multiline address won't submit it.
+    static func isReturnEdit(from original: String, to edited: String) -> Bool {
+        guard let newline = edited.firstIndex(of: "\n") else { return false }
+        var text = edited
+        text.remove(at: newline)
+        return text == original
     }
 
     private var websiteOptions: some View {

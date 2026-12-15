@@ -4,6 +4,19 @@ import XCTest
 
 @MainActor
 final class PresentationTests: XCTestCase {
+    func testServerReturnAtAnyCursorPositionAndMultilinePaste() {
+        let address = "https://example.org:8443"
+        for index in Array(address.indices) + [address.endIndex] {
+            var edit = address
+            edit.insert("\n", at: index)
+            XCTAssertTrue(ConnectView.isReturnEdit(from: address, to: edit))
+        }
+        XCTAssertFalse(ConnectView.isReturnEdit(from: "", to: address + "\n"))
+        XCTAssertFalse(ConnectView.isReturnEdit(from: address, to: address + "\nother"))
+        XCTAssertFalse(ConnectView.isReturnEdit(from: address, to: address + "\n\n"))
+        XCTAssertFalse(ConnectView.isReturnEdit(from: address, to: address + "/"))
+    }
+
     func testBackgroundSnapshotCoversPresentedContentAndKeepsTheDraft() throws {
         let first = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 600))
         let second = UIView(frame: first.bounds)
