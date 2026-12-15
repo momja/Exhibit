@@ -1,0 +1,83 @@
+import SwiftUI
+import WidgetKit
+
+struct HomeProgress: View {
+    let number: Double
+    let total: Double
+    let ring: Bool
+
+    var body: some View {
+        let ratio = min(1, max(0, number / total))
+        let summary = Text("\(number.formatted()) of \(total.formatted())")
+        Group {
+            if ring {
+                ZStack {
+                    Circle().stroke(.secondary.opacity(0.2), lineWidth: 5)
+                    Circle().trim(from: 0, to: ratio)
+                        .stroke(style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                        .rotationEffect(.degrees(-90)).widgetAccentable()
+                    Text(ratio, format: .percent.precision(.fractionLength(0)))
+                        .font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.6).padding(4)
+                }.aspectRatio(1, contentMode: .fit).padding(3)
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    summary.font(.caption).lineLimit(1)
+                    GeometryReader { proxy in
+                        Capsule().fill(.secondary.opacity(0.2))
+                        Capsule().frame(width: proxy.size.width * ratio).widgetAccentable()
+                    }.frame(height: 6)
+                }.frame(minHeight: 21, maxHeight: 50, alignment: .leading)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(summary)
+    }
+}
+
+struct HistoryChart: View {
+    let points: [Double]
+    let line: Bool
+    let unit: String
+    var description: String?
+
+    private var summary: String {
+        let values = points.map { $0.formatted(.number.precision(.fractionLength(0...2))) }.joined(separator: ", ")
+        return [description, values, unit].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    var body: some View {
+        HistoryShape(points: points, line: line)
+            .fill(.primary).widgetAccentable()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: summary))
+    }
+}
+
+struct HistoryShape: Shape {
+    let points: [Double]
+    let line: Bool
+
+    func path(in rect: CGRect) -> Path {
+        guard !points.isEmpty, rect.width > 0, rect.height > 0 else { return Path() }
+        let lower = min(0, points.min() ?? 0)
+        let upper = max(0, points.max() ?? 0)
+        let step = rect.width / Double(points.count)
+        func y(_ n: Double) -> CGFloat {
+            rect.maxY - 1 - (n - lower) / max(upper - lower, Double.ulpOfOne) * max(0, rect.height - 2)
+        }
+        var path = Path()
+        for (i, n) in points.enumerated() {
+            let x = rect.minX + step * (Double(i) + 0.5)
+            if line && points.count > 1 {
+                let p = CGPoint(x: x, y: y(n))
+                if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+            } else {
+                let bar = CGRect(x: x - step * 0.39, y: min(y(n), y(0)),
+                                 width: step * 0.78, height: max(1, abs(y(n) - y(0))))
+                path.addRoundedRect(in: bar, cornerSize: CGSize(width: 3, height: 3))
+            }
+        }
+        if line && points.count > 1 { return path.strokedPath(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)) }
+        return path
+    }
+}

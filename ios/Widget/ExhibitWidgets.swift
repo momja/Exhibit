@@ -1,41 +1,79 @@
 import SwiftUI
 import WidgetKit
 
-struct WidgetEntry: TimelineEntry {
-    let date: Date
-    let preview: Bool
-}
-
 struct ExhibitProvider: AppIntentTimelineProvider {
-    func placeholder(in context: Context) -> WidgetEntry {
-        WidgetEntry(date: .now, preview: true)
-    }
+    func placeholder(in context: Context) -> WidgetEntry { WidgetEntry(.sample) }
 
     func snapshot(for configuration: WidgetSelection, in context: Context) async -> WidgetEntry {
-        WidgetEntry(date: .now, preview: context.isPreview)
+        WidgetEntry(.sample)
     }
 
     func timeline(for configuration: WidgetSelection, in context: Context) async -> Timeline<WidgetEntry> {
-        Timeline(entries: [WidgetEntry(date: .now, preview: false)], policy: .never)
+        let plan = await WidgetSchedule.load(configuration.tool?.id)
+        return Timeline(entries: plan.entries, policy: plan.reload.map(TimelineReloadPolicy.after) ?? .never)
+    }
+}
+
+private struct ExhibitWidgetView: View {
+    let entry: WidgetEntry
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
+    @Environment(\.widgetRenderingMode) private var mode
+
+    private var size: HomeSize {
+        switch family {
+        case .systemMedium: .medium
+        case .systemLarge: .large
+        case .systemExtraLarge: .extraLarge
+        default: .small
+        }
+    }
+
+    private var route: ExhibitRoute { entry.binding.map(ExhibitRoute.binding) ?? .setup }
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .foregroundStyle(mode == .fullColor && showsBackground ? Color.ink : Color.primary)
+            .containerBackground(.paper, for: .widget)
+            .widgetURL(route.url)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch entry.display {
+        case .sample:
+            HomeExample(size: size)
+        case .choose:
+            hint("Choose a tool", message: "Allow one in Exhibit, then use Edit Widget.")
+        case .reconnect:
+            hint("Open Exhibit", message: "Reconnect or review this widget.")
+        case .hidden:
+            hint("Details hidden", message: "Open Exhibit to view this tool.")
+        case .unavailable:
+            hint("No recent data", message: "Open Exhibit to refresh.")
+        case .value(let value, let notice, let stale):
+            HomePanel(value: value, size: size, binding: entry.binding, notice: notice, stale: stale)
+                .privacySensitive()
+        }
+    }
+
+    private func hint(_ title: LocalizedStringKey, message: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Image(.exhibitLogo).resizable().scaledToFit()
+                .frame(width: 22, height: 22).accessibilityHidden(true)
+            Text(title).font(.headline).lineLimit(2)
+            Text(message).font(.caption).foregroundStyle(.secondary).lineLimit(4)
+        }
+        .minimumScaleFactor(0.8)
     }
 }
 
 @main
 struct ExhibitWidgets: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "com.momja.Exhibit.home", intent: WidgetSelection.self,
+        AppIntentConfiguration(kind: ExhibitHome.kind, intent: WidgetSelection.self,
                                provider: ExhibitProvider()) { entry in
-            VStack(alignment: .leading, spacing: 8) {
-                Image(.exhibitLogo).resizable().scaledToFit()
-                    .frame(width: 32, height: 32).accessibilityHidden(true)
-                Text("Exhibit").font(.headline)
-                Text(entry.preview ? "Your tools at a glance" : "Choose a tool in Edit Widget")
-                    .font(.caption).foregroundStyle(.mutedInk)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .foregroundStyle(.ink)
-            .containerBackground(.paper, for: .widget)
-            .widgetURL(ExhibitRoute.setup.url)
+            ExhibitWidgetView(entry: entry)
         }
         .configurationDisplayName("Exhibit")
         .description("See and update a tool you choose in Exhibit.")

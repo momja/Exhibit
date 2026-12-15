@@ -1,0 +1,261 @@
+import SwiftUI
+import WidgetKit
+
+extension HomeSize {
+    var isTall: Bool { self == .large || self == .extraLarge }
+    var previewSize: CGSize {
+        switch self {
+        case .small: CGSize(width: 155, height: 155)
+        case .medium: CGSize(width: 329, height: 155)
+        case .large: CGSize(width: 329, height: 345)
+        case .extraLarge: CGSize(width: 650, height: 310)
+        }
+    }
+
+    var label: LocalizedStringResource {
+        switch self {
+        case .small: "Small"
+        case .medium: "Medium"
+        case .large: "Large"
+        case .extraLarge: "Extra large"
+        }
+    }
+}
+
+/// Rendering has no access to a client, a credential or a storage key.
+/// In-app previews have no binding. Their controls can only call simulate.
+struct HomePanel: View {
+    let value: HomeProjection
+    let size: HomeSize
+    var binding: String?
+    var notice: WidgetNotice?
+    var stale = false
+    var simulate: ((HomeControl) -> Void)?
+
+    private var canWrite: Bool {
+        !stale && value.status == .ready &&
+            ![.pending, .throttled, .outOfDate, .paused, .locked, .update].contains(notice)
+    }
+
+    var body: some View {
+        let items = value.layouts[size.rawValue] ?? []
+        VStack(alignment: .leading, spacing: size.isTall ? 9 : 4) {
+            heading
+            if value.status == .repair {
+                Label("Check saved data in Exhibit", systemImage: "wrench.and.screwdriver")
+                    .font(.callout)
+            } else if items.isEmpty {
+                Text(verbatim: value.empty).font(.callout).lineLimit(size.isTall ? 6 : 3)
+            } else {
+                let context = HomeRender(value: value, size: size, binding: canWrite ? binding : nil,
+                                         simulate: canWrite ? simulate : nil)
+                ForEach(items.indices, id: \.self) { index in
+                    HomeElement(item: items[index], context: context)
+                }
+            }
+            if size.isTall, value.stateUpdated > 0 {
+                HStack(spacing: 3) {
+                    Text("Updated")
+                    Text(Date(epoch: value.stateUpdated), style: .relative)
+                    Text("ago")
+                }
+                .font(.caption2).foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .minimumScaleFactor(0.75)
+        .monospacedDigit()
+    }
+
+    @ViewBuilder private var heading: some View {
+        HStack(spacing: 4) {
+            if size != .small || (notice == nil && !stale) {
+                let title = Text(verbatim: value.title).font(.subheadline.weight(.semibold))
+                if let binding, size != .small, let url = ExhibitRoute.binding(binding).url {
+                    Link(destination: url) { title }
+                        .accessibilityHint("Open this tool in Exhibit")
+                } else { title }
+            }
+            if let notice {
+                Text(notice.text).font(.caption.weight(.medium)).layoutPriority(2)
+            } else if stale {
+                Label("Out of date", systemImage: "clock").font(.caption).layoutPriority(2)
+            }
+            Spacer(minLength: 0)
+            if size != .small {
+                Image(.exhibitLogo).resizable().scaledToFit().frame(width: 16, height: 16)
+                    .accessibilityHidden(true)
+            }
+        }
+        .foregroundStyle(.secondary).lineLimit(1)
+    }
+}
+
+private struct HomeRender {
+    let value: HomeProjection
+    let size: HomeSize
+    let binding: String?
+    let simulate: ((HomeControl) -> Void)?
+}
+
+private struct HomeElement: View {
+    let item: HomeItem
+    let context: HomeRender
+    private var tall: Bool { context.size.isTall }
+    private var children: [HomeItem] { item.children ?? [] }
+
+    @ViewBuilder var body: some View {
+        switch item.kind {
+        case .text:
+            Text(verbatim: item.text ?? "")
+                .font(item.emphasis == "strong" ? .headline : item.emphasis == "secondary" ? .caption : .subheadline)
+                .foregroundStyle(item.emphasis == "secondary" ? .secondary : .primary)
+                .lineLimit(tall ? 3 : 1)
+        case .symbol:
+            if let symbol = item.symbol {
+                Image(systemName: symbol).widgetAccentable()
+                    .accessibilityLabel(Text(verbatim: item.description ?? ""))
+                    .accessibilityHidden(item.description == nil)
+            }
+        case .metric:
+            HStack(alignment: .firstTextBaseline, spacing: item.unit == "%" ? 0 : 4) {
+                Text(item.number ?? 0, format: .number.precision(.fractionLength(item.digits ?? 0)))
+                    .font(.system(tall ? .largeTitle : .title, design: .rounded, weight: .semibold))
+                    .widgetAccentable()
+                if let unit = item.unit {
+                    Text(verbatim: unit).font(tall ? .headline : .subheadline)
+                }
+            }
+            .lineLimit(1).frame(maxHeight: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: metricLabel))
+        case .date, .countdown:
+            if let date = HomeDate.parse(item.text ?? "", zone: context.value.zone) {
+                Text(date, style: item.kind == .countdown ? .relative : .date)
+                    .font(.headline).lineLimit(1)
+            }
+        case .progress:
+            HomeProgress(number: item.number ?? 0, total: item.total ?? 1, ring: item.style == "ring")
+        case .chart:
+            HistoryChart(points: item.points ?? [], line: item.style == "line",
+                         unit: item.unit ?? "", description: item.description)
+                .frame(minHeight: 18, maxHeight: .infinity)
+        case .list:
+            let rows = item.rows ?? []
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(rows) { row in
+                    if let control = row.control {
+                        HomeAction(control: control, context: context, row: row.text)
+                    } else {
+                        HStack {
+                            if let checked = row.checked {
+                                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                                    .accessibilityLabel(checked ? "Completed" : "Open")
+                            }
+                            Text(verbatim: row.text).lineLimit(1)
+                        }
+                        .font(.subheadline)
+                        .frame(maxHeight: 42)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .leading)
+        case .button, .toggle:
+            if let control = item.control { HomeAction(control: control, context: context) }
+        case .stack:
+            if item.axis == "horizontal" {
+                HStack(spacing: CGFloat(item.spacing ?? 6)) { nested }
+            } else {
+                VStack(alignment: .leading, spacing: CGFloat(item.spacing ?? 6)) { nested }
+            }
+        case .space: Spacer(minLength: 0)
+        }
+    }
+
+    private var metricLabel: String {
+        let number = item.number ?? 0
+        let precision = FloatingPointFormatStyle<Double>.Configuration.Precision.fractionLength(item.digits ?? 0)
+        if item.unit == "%" { return (number / 100).formatted(.percent.precision(precision)) }
+        return [number.formatted(.number.precision(precision)), item.unit].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private var nested: some View {
+        ForEach(children.indices, id: \.self) { index in
+            HomeElement(item: children[index], context: context)
+        }
+    }
+}
+
+private struct HomeAction: View {
+    let control: HomeControl
+    let context: HomeRender
+    var row: String?
+
+    @ViewBuilder var body: some View {
+        if control.op == .setBoolean {
+            toggle.toggleStyle(.button).buttonStyle(.plain)
+        } else {
+            button.buttonStyle(.borderedProminent).tint(.linkInk).buttonBorderShape(.capsule)
+        }
+    }
+
+    @ViewBuilder private var toggle: some View {
+        if let id = context.binding, let claim = ActionClaim(control, on: context.value) {
+            Toggle(isOn: control.checked == true, intent: SetWidgetFlag(id, claim)) { rowLabel }
+        } else {
+            Button { context.simulate?(control) } label: { rowLabel }
+                .disabled(context.simulate == nil)
+        }
+    }
+
+    private var rowLabel: some View {
+        HStack(spacing: 7) {
+            Image(systemName: control.checked == true ? "checkmark.circle.fill" : "circle")
+                .font(.title3).widgetAccentable().accessibilityHidden(true)
+            Text(verbatim: row ?? control.label).strikethrough(control.checked == true)
+                .font(.subheadline.weight(.medium)).lineLimit(context.size == .small ? 3 : 1)
+        }
+        .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityValue(control.checked == true ? "Completed" : "Open")
+    }
+
+    @ViewBuilder private var button: some View {
+        if let id = context.binding, let claim = ActionClaim(control, on: context.value) {
+            if control.op == .append {
+                Button(intent: RecordWidgetEvent(id, claim)) { label }
+            } else {
+                Button(intent: AddWidgetValue(id, claim)) { label }
+            }
+        } else {
+            Button { context.simulate?(control) } label: { label }
+                .disabled(context.simulate == nil)
+        }
+    }
+
+    private var label: some View {
+        Text(verbatim: control.label).font(.subheadline.weight(.semibold)).foregroundStyle(.paper)
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, minHeight: 28)
+    }
+}
+
+/// A synthetic gallery card. It contains no approved title or action.
+struct HomeExample: View {
+    let size: HomeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Label("Example", systemImage: "book").font(.subheadline.weight(.medium))
+            Text("75%").font(.system(.title, design: .rounded, weight: .semibold))
+                .frame(maxHeight: .infinity).widgetAccentable()
+            HomeProgress(number: 3, total: 4, ring: false)
+            if size.isTall {
+                Text("Last 7 days").font(.caption).foregroundStyle(.secondary)
+                HistoryChart(points: [2, 5, 4, 3, 7, 4, 8], line: false, unit: "pages")
+            }
+        }.lineLimit(1).minimumScaleFactor(0.75)
+    }
+}

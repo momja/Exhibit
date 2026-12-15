@@ -1,0 +1,274 @@
+import SwiftUI
+import WidgetKit
+import XCTest
+@testable import Exhibit
+
+private actor Remote: WidgetTransport {
+    let current: HomeProjection
+    let result: HomeProjection
+    var problem: MobileError?
+    var commands: [HomeCommand] = []
+    var reads = 0
+    var checks = [String]()
+    var unknown = false
+
+    init(_ current: HomeProjection, _ result: HomeProjection) {
+        self.current = current
+        self.result = result
+    }
+
+    func fail(_ error: MobileError, unknown: Bool = false) {
+        problem = error
+        self.unknown = unknown
+    }
+
+    func picker() async throws -> BindingList { BindingList(bindings: []) }
+
+    func send(_ request: WidgetRequest, to binding: String, zone: String) async throws -> WidgetReply {
+        switch request {
+        case .projection:
+            reads += 1
+            try await Task.sleep(for: .milliseconds(15))
+            if let problem { throw problem }
+            return WidgetReply(projection: current)
+        case .action(let command):
+            commands.append(command)
+            if let problem {
+                self.problem = nil
+                throw problem
+            }
+            return confirmed(command.operationId)
+        case .check(let id):
+            checks.append(id)
+            if unknown {
+                return WidgetReply(projection: current, receipt: .init(operationId: id, status: "unknown", committedGeneration: 0))
+            }
+            return confirmed(id)
+        }
+    }
+
+    private func confirmed(_ id: String) -> WidgetReply {
+        // The operation committed at revision 23. A different client has
+        // subsequently committed 24, which must win on this device too.
+        WidgetReply(projection: result, receipt: .init(operationId: id, status: "applied", committedGeneration: 23))
+    }
+}
+
+private struct WidgetFixture: Sendable {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let enrollment = Enrollment(generation: UUID(), address: "https://unit.test", device: "fixture")
+    let vault: DeviceVault
+    let choice: WidgetCatalog.Choice
+    let original: HomeProjection
+    let latest: HomeProjection
+    let service: WidgetService
+    let remote: Remote
+    let claim: ActionClaim
+
+    init() throws {
+        vault = try DeviceVault(directory: directory)
+        let binding = HomeBinding(id: UUID().uuidString.lowercased(), title: "Private", accessGeneration: 4, active: true)
+        var doc = SharedDocument(enrollment: enrollment)
+        try doc.catalog.replace([binding], at: .now)
+        choice = try XCTUnwrap(doc.catalog.choices.first)
+        try JSONEncoder().encode(doc).write(to: directory.appending(path: "account.json"))
+        let now = Date.now.seconds
+        func projection(_ generation: Int64, _ count: Double) throws -> HomeProjection {
+            let control = HomeControl(op: .increment, label: "+1 glass", actionRef: String(repeating: "a", count: 54),
+                                      expires: now + 3600)
+            let items = [HomeItem(kind: .metric, unit: "glasses", number: count), HomeItem(kind: .button, control: control)]
+            let layouts = Dictionary(uniqueKeysWithValues: HomeSize.allCases.map { ($0.rawValue, items) })
+            return try HomeProjection(.init(title: "Private", empty: "No data", status: .ready,
+                headSeq: 12, accessGeneration: 4, dataGeneration: generation, stateUpdated: now - 15,
+                issuedAt: now, refreshAfter: now + 1800, staleAfter: now + 3600, validUntil: now + 86400,
+                zone: "UTC", freshness: String(repeating: "a", count: 64), layouts: layouts))
+        }
+        original = try projection(22, 3)
+        latest = try projection(24, 5)
+        remote = Remote(original, latest)
+        service = WidgetService(vault: vault, enrollment: enrollment, transport: remote, zone: "UTC", locale: "en_US")
+        let control = try XCTUnwrap(original.layouts["small"]?.last?.control)
+        claim = try XCTUnwrap(ActionClaim(control, on: original))
+    }
+
+    func cleanup() { try? FileManager.default.removeItem(at: directory) }
+    func read() throws -> WidgetRecord { try vault.record(enrollment, choice) }
+    func cache(_ value: HomeProjection) throws {
+        try vault.change(enrollment, choice) { record in
+            try record.accept(value, for: choice, now: .now, zone: "UTC", locale: "en_US")
+        }
+    }
+}
+
+@MainActor
+final class WidgetTests: XCTestCase {
+    func testRecoverySurvivesRestartAndUsesNewestValue() async throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        try f.cache(f.original)
+        await f.remote.fail(.uncertain)
+        await f.service.perform(f.claim, on: f.choice.id)
+        let record = try f.read()
+        XCTAssertEqual(record.projection, f.original)
+        XCTAssertEqual(record.status, .pending)
+        let pending = try XCTUnwrap(record.pending)
+        await f.service.perform(f.claim, on: f.choice.id)
+        let other = try DeviceVault(directory: f.directory)
+        let restarted = WidgetService(vault: other, enrollment: f.enrollment, transport: f.remote, zone: "UTC")
+        await restarted.refresh(f.choice, force: true)
+        let commands = await f.remote.commands
+        let checks = await f.remote.checks
+        XCTAssertEqual(commands, [pending.command])
+        XCTAssertEqual(checks, [pending.command.operationId])
+        XCTAssertEqual(try f.read().projection, f.latest)
+        XCTAssertNil(try f.read().pending)
+        XCTAssertThrowsError(try f.cache(f.original))
+        XCTAssertEqual(try f.read().projection, f.latest)
+    }
+
+    func testUnknownResultUsesSameCommandOnlyInWindow() async throws {
+        for stale in [false, true] {
+            let f = try WidgetFixture()
+            defer { f.cleanup() }
+            try f.cache(f.original)
+            await f.remote.fail(.unavailable, unknown: true)
+            await f.service.perform(f.claim, on: f.choice.id)
+            let command = try XCTUnwrap(f.read().pending?.command)
+            if stale {
+                try f.vault.change(f.enrollment, f.choice) {
+                    $0.pending = PendingChange(command: command, zone: "UTC", expires: Date.now.seconds - 1)
+                }
+            }
+            await f.service.refresh(f.choice, force: true)
+            let commands = await f.remote.commands
+            XCTAssertEqual(commands, stale ? [command] : [command, command])
+            XCTAssertEqual(try f.read().status, stale ? .unknown : nil)
+            XCTAssertNil(try f.read().pending)
+        }
+    }
+
+    func testFailuresKeepOrDiscardAsAppropriate() async throws {
+        for (error, status) in [(MobileError.offline, WidgetNotice.failed), (.throttled(120), .throttled),
+                                (.paused, .paused), (.conflict, .outOfDate)] {
+            let f = try WidgetFixture()
+            defer { f.cleanup() }
+            try f.cache(f.original)
+            await f.remote.fail(error)
+            await f.service.perform(f.claim, on: f.choice.id)
+            let record = try f.read()
+            XCTAssertEqual(record.status, status)
+            XCTAssertNil(record.pending)
+            XCTAssertEqual(record.projection, f.original)
+            XCTAssertFalse(record.shouldFetch(at: .now, zone: "UTC", locale: "en_US", force: false))
+            if status == .throttled {
+                XCTAssertFalse(record.shouldFetch(at: .now, zone: "UTC", locale: "en_US", force: true))
+            }
+        }
+        for error in [MobileError.missing, .review, .denied] {
+            let f = try WidgetFixture()
+            defer { f.cleanup() }
+            try f.cache(f.original)
+            await f.remote.fail(error)
+            await f.service.refresh(f.choice, force: true)
+            XCTAssertThrowsError(try f.read())
+            XCTAssertThrowsError(try f.cache(f.latest))
+            XCTAssertTrue(try f.service.catalog.choices.isEmpty)
+        }
+    }
+
+    func testParallelProvidersShareFetch() async throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        let other = WidgetService(vault: try DeviceVault(directory: f.directory), enrollment: f.enrollment,
+                                  transport: f.remote, zone: "UTC", locale: "en_US")
+        async let first: Void = f.service.refresh(f.choice)
+        async let second: Void = other.refresh(f.choice)
+        _ = await (first, second)
+        let reads = await f.remote.reads
+        XCTAssertEqual(reads, 1)
+        XCTAssertTrue(try f.read().shouldFetch(at: .now, zone: "UTC", locale: "ar", force: false))
+        XCTAssertTrue(try f.read().shouldFetch(at: .now, zone: "Asia/Tokyo", locale: "en_US", force: false))
+        XCTAssertEqual(try f.read().projection, f.original)
+    }
+
+    func testTimeAndPrivacyFailClosed() async throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        try f.cache(f.original)
+        let record = try f.read()
+        let now = Date(epoch: f.original.issuedAt)
+        let plan = WidgetSchedule(record, binding: f.choice.id, now: now, zone: "UTC")
+        XCTAssertEqual(plan.reload, now.addingTimeInterval(1800))
+        XCTAssertEqual(plan.entries.map(\.date), [now, now.addingTimeInterval(3600), now.addingTimeInterval(86400)])
+        guard case .value(_, _, true) = plan.entries[1].display,
+              case .unavailable = plan.entries[2].display else { return XCTFail("Missing fallback") }
+        XCTAssertNil(record.confirmed(at: now.addingTimeInterval(86400), zone: "UTC"))
+        XCTAssertNil(record.confirmed(at: now, zone: "Europe/London"))
+        XCTAssertThrowsError(try f.claim.change(in: f.original, now: now.addingTimeInterval(3600)))
+        XCTAssertNil(ActionClaim.decode(f.claim.encoded, as: .append))
+        XCTAssertNotNil(ActionClaim.decode(f.claim.encoded, as: .increment))
+        try f.vault.update(f.enrollment) { $0.catalog.hideDetails = true }
+        let selected = ApprovedQuery.entries(try f.service.catalog)
+        XCTAssertFalse(try XCTUnwrap(selected.first).name.contains(f.choice.title))
+        await f.service.perform(f.claim, on: f.choice.id)
+        let commands = await f.remote.commands
+        XCTAssertTrue(commands.isEmpty)
+    }
+
+    func testCatalogNeverReassignsOldPlacements() throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        let old = f.choice
+        let first = HomeBinding(id: old.id, title: old.title, accessGeneration: 5, active: true)
+        let second = HomeBinding(id: UUID().uuidString, title: old.title, accessGeneration: 1, active: true)
+        let paused = HomeBinding(id: UUID().uuidString, title: "Not approved", accessGeneration: 2, active: false)
+        try f.cache(f.original)
+        try f.vault.update(f.enrollment) { try $0.catalog.replace([first, second, paused], at: .now) }
+        XCTAssertThrowsError(try f.cache(f.latest))
+        let names = ApprovedQuery.entries(try f.service.catalog)
+        XCTAssertEqual(Set(names.map(\.name)).count, 2)
+        XCTAssertEqual(names.map(\.id), [first.id, second.id])
+        try f.service.remove(old)
+        XCTAssertEqual(try f.service.catalog.choices.count, 2)
+        let current = try XCTUnwrap(f.service.catalog.choice(first.id))
+        XCTAssertNil(try f.vault.record(f.enrollment, current).projection)
+    }
+
+    func testOldDocumentUpgradesAtomicallyAndRejectsFutureData() throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        let file = f.directory.appending(path: "account.json")
+        let raw = try JSONSerialization.jsonObject(with: JSONEncoder().encode(f.enrollment))
+        let original = try JSONSerialization.data(withJSONObject: ["schema": 1, "enrollment": raw])
+        try original.write(to: file, options: .atomic)
+        try Data("{".utf8).write(to: file.appendingPathExtension("partial"))
+        XCTAssertEqual(try f.vault.current(), f.enrollment)
+        XCTAssertEqual(try Data(contentsOf: file), original)
+        try f.vault.update(f.enrollment) { $0.catalog.hideDetails = true }
+        XCTAssertTrue(try f.service.catalog.hideDetails)
+        let future = try JSONSerialization.data(withJSONObject: ["schema": 3, "enrollment": raw])
+        try future.write(to: file, options: .atomic)
+        XCTAssertThrowsError(try f.vault.update(f.enrollment) { _ in XCTFail("Future data replaced") })
+        XCTAssertEqual(try Data(contentsOf: file), future)
+    }
+
+    func testRendererAllFamiliesAndChartBounds() throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        for size in HomeSize.allCases {
+            let card = HomePanel(value: f.original, size: size).padding(15)
+                .frame(width: size.previewSize.width, height: size.previewSize.height)
+                .environment(\.layoutDirection, .rightToLeft).dynamicTypeSize(.xxxLarge)
+            let image = try XCTUnwrap(ImageRenderer(content: card).uiImage)
+            XCTAssertEqual(image.size, size.previewSize)
+        }
+        for points: [Double] in [[0], [0, 0, 0], [-2, 4, 3], [1e12, -1e12]] {
+            for line in [true, false] {
+                let rect = CGRect(x: 0, y: 0, width: 80, height: 50)
+                let path = HistoryShape(points: points, line: line).path(in: rect)
+                XCTAssertFalse(path.isEmpty)
+                XCTAssertTrue(rect.insetBy(dx: -1, dy: -1).contains(path.boundingRect))
+            }
+        }
+    }
+}

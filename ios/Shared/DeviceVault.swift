@@ -24,8 +24,20 @@ struct Enrollment: Codable, Equatable, Sendable {
 /// The current enrollment owns the entire shared document. Replacing an
 /// enrollment replaces every cache namespace, including names and pending work.
 struct SharedDocument: Codable, Sendable {
-    var schema = 1
+    var schema = 2
     let enrollment: Enrollment
+    var catalog = WidgetCatalog()
+
+    init(enrollment: Enrollment) { self.enrollment = enrollment }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try c.decode(Int.self, forKey: .schema)
+        guard version == 1 || version == 2 else { throw MobileError.incompatible }
+        enrollment = try c.decode(Enrollment.self, forKey: .enrollment)
+        // Version 1 has no widget state. Upgrade on the next atomic write.
+        if version == 2 { catalog = try c.decode(WidgetCatalog.self, forKey: .catalog) }
+    }
 }
 
 private enum Keychain {
@@ -131,9 +143,7 @@ struct DeviceVault: Sendable {
     private func load() throws -> SharedDocument? {
         do {
             let data = try Data(contentsOf: file)
-            let document = try JSONDecoder().decode(SharedDocument.self, from: data)
-            guard document.schema == 1 else { throw MobileError.incompatible }
-            return document
+            return try JSONDecoder().decode(SharedDocument.self, from: data)
         } catch CocoaError.fileReadNoSuchFile { return nil }
         catch is DecodingError { throw MobileError.incompatible }
     }
@@ -154,10 +164,69 @@ struct DeviceVault: Sendable {
     func update<T>(_ enrollment: Enrollment, _ body: (inout SharedDocument) throws -> T) throws -> T {
         try locked {
             guard var current = try load(), current.enrollment == enrollment else { throw MobileError.expired }
+            let before = current.catalog.choices
             let result = try body(&current)
             try save(current)
+            for old in before where current.catalog.choice(old.id)?.generation != old.generation {
+                try? FileManager.default.removeItem(at: recordFile(enrollment, old))
+            }
             return result
         }
+    }
+
+    private func recordDirectory(_ enrollment: Enrollment) -> URL {
+        directory.appending(path: enrollment.generation.uuidString, directoryHint: .isDirectory)
+    }
+
+    private func recordFile(_ enrollment: Enrollment, _ choice: WidgetCatalog.Choice) -> URL {
+        recordDirectory(enrollment).appending(component: "\(choice.id)-\(choice.generation).json")
+    }
+
+    /// Shared by both processes. A catalog change can invalidate a fetch while
+    /// it is in flight. Recheck inside the same lock as the atomic replacement.
+    func record(_ enrollment: Enrollment, _ choice: WidgetCatalog.Choice) throws -> WidgetRecord {
+        try read(enrollment) { doc in
+            try loadRecord(doc, choice)
+        }
+    }
+
+    func change<T>(_ enrollment: Enrollment, _ choice: WidgetCatalog.Choice,
+                   _ body: (inout WidgetRecord) throws -> T) throws -> T {
+        try read(enrollment) { doc in
+            var record = try loadRecord(doc, choice)
+            let result = try body(&record)
+            try FileManager.default.createDirectory(at: recordDirectory(enrollment), withIntermediateDirectories: true)
+            try JSONEncoder().encode(record).write(to: recordFile(enrollment, choice),
+                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return result
+        }
+    }
+
+    private func loadRecord(_ doc: SharedDocument, _ choice: WidgetCatalog.Choice) throws -> WidgetRecord {
+        guard UUID(uuidString: choice.id) != nil,
+              doc.catalog.choice(choice.id)?.generation == choice.generation else { throw MobileError.missing }
+        do {
+            let data = try Data(contentsOf: recordFile(doc.enrollment, choice))
+            let record = try JSONDecoder().decode(WidgetRecord.self, from: data)
+            guard record.schema == 1 else { throw MobileError.incompatible }
+            return record
+        } catch CocoaError.fileReadNoSuchFile { return WidgetRecord() }
+        catch is DecodingError { throw MobileError.incompatible }
+    }
+
+    // Network work may span an await. Use separate bounded, kernel-released
+    // locks here so it never blocks a sign-out or a timeline's local read.
+    func serialized<T: Sendable>(_ id: String, _ body: @Sendable () async throws -> T) async throws -> T {
+        guard id == "catalog" || UUID(uuidString: id) != nil else { throw MobileError.incompatible }
+        let lock = try ProcessLock(directory.appending(component: id + ".lock"))
+        try await lock.acquireAsync()
+        defer { lock.release() }
+        return try await body()
+    }
+
+    private func purge(_ enrollment: Enrollment) throws {
+        try FileManager.default.removeItem(at: file)
+        try? FileManager.default.removeItem(at: recordDirectory(enrollment))
     }
 
     #if !WIDGET_EXTENSION
@@ -177,7 +246,7 @@ struct DeviceVault: Sendable {
                 _ = try Keychain.read(.app)
                 _ = try Keychain.read(.widget)
             } catch MobileError.expired {
-                try FileManager.default.removeItem(at: file)
+                try purge(document.enrollment)
                 try Keychain.remove(.app)
                 try Keychain.remove(.widget)
                 throw MobileError.expired
@@ -207,12 +276,16 @@ struct DeviceVault: Sendable {
     func clear(_ enrollment: Enrollment) throws {
         try locked {
             guard try load()?.enrollment == enrollment else { return }
-            try FileManager.default.removeItem(at: file)
+            try purge(enrollment)
             try Keychain.remove(.widget)
             #if !WIDGET_EXTENSION
             try Keychain.remove(.app)
             #endif
         }
+    }
+
+    func pickerAllowed(_ enrollment: Enrollment) throws -> Bool {
+        try read(enrollment) { _ in try Keychain.read(.widget).refreshUntil > Date.now.seconds }
     }
 
     func token(for enrollment: Enrollment, audience: Audience) async throws -> MobileToken {
