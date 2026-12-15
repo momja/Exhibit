@@ -29,12 +29,16 @@ def check(condition, message):
         raise SystemExit(message)
 
 
-def destination(udid, family):
+def destination(udid, family, version):
     inventory = json.loads(output(*SIM, "list", "-j"))
     runtimes = sorted(
         (r for r in inventory["runtimes"] if r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
-         and r["isAvailable"] and int(r["version"].split(".")[0]) >= 17),
-        key=lambda r: tuple(map(int, r["version"].split("."))), reverse=True,
+         and r["isAvailable"] and int(r["version"].split(".")[0]) >= 17
+         and (not version or r["version"] == version)),
+        # Prefer the complete runtime over a device-specific copy of the
+        # same release, which may not contain the compact test destination.
+        key=lambda r: (tuple(map(int, r["version"].split("."))), len(r["supportedDeviceTypes"])),
+        reverse=True,
     )
     for runtime in runtimes:
         identifier = runtime["identifier"]
@@ -139,6 +143,7 @@ def main():
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("--udid", help="UDID of an existing device named Exhibit QA …")
     choice.add_argument("--create", choices=["iPhone", "iPad"], help="Create a fresh dedicated simulator")
+    parser.add_argument("--runtime", help="Require an installed iOS version, for example 26.0")
     parser.add_argument("--temporary", action="store_true", help="Delete only the simulator created by this run")
     parser.add_argument("--archive", action="store_true", help="Also check an unsigned Release device archive")
     parser.add_argument("--driver", type=Path, help="Interactive capture with the agent-device executable bound to --udid")
@@ -156,7 +161,7 @@ def main():
     print("Evidence", evidence, flush=True)
     run("xcodebuild", "-version")
     run("xcodebuild", "-list", "-project", "ios/Exhibit.xcodeproj")
-    udid = destination(args.udid, args.create)
+    udid = destination(args.udid, args.create, args.runtime)
     try:
         verify(args, udid, evidence)
     finally:
