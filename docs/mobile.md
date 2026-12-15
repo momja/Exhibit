@@ -12,12 +12,15 @@ Migration 066 adds device grants and token digests. The endpoints are
 independent of the MCP switch. Discovery is
 `GET /api/mobile/v1/capabilities` and returns `protocol` (1), `issuer`,
 `resource` (issuer plus `/api/mobile/v1`), `mode` (browser, pairing, or
-disabled) and `writes`. Stop new enrollments with
+disabled), `home_schema` (1) and `writes`. Stop new enrollments with
 `MOBILE_DISABLE_ENROLLMENT=1`. This leaves established grants usable.
 `MOBILE_DISABLE_WRITES=1` disables widget mutations. Restart after changing
 configuration.
 
 The iOS app opens the existing login through ASWebAuthenticationSession.
+**Use another account** asks the system for a private sign-in session. Always
+check the displayed account before consenting. The browser that opens a full
+tool may still be signed in to a different account.
 `GET /mobile/authorize` requires a real session and a query containing
 `response_type=code`, `client_id=com.momja.Exhibit`,
 `redirect_uri=com.momja.exhibit:/authorize`, issuer, resource, device
@@ -48,6 +51,17 @@ Web Settings uses the session-only `GET /api/devices` (devices array)
 and same-origin `DELETE /api/devices/{id}` (204, or refreshed HTML for
 htmx). A revoked phone clears on next contact. iOS can retain the last
 displayed widget until it reloads. Sign out before switching servers.
+The app clears local access before attempting remote logout. If the server
+rejects an expired bearer the app rotates the captured refresh token once
+in memory to finish revocation. If the connection fails, revoke the device
+from web Settings. Reinstalling does not authorize a surviving Keychain item.
+
+WidgetKit receives an opaque identifier derived from a random local enrollment
+generation, the origin and the approved server binding. It survives ordinary
+edits but changes on re-enrollment. Picker lookup, timelines, intent execution
+and incoming links all resolve it through the current enrollment. Even an
+identical binding UUID from another server cannot select data by accident.
+An old placement needs a new selection in **Edit Widget**.
 
 Responses use 400 for invalid fields, 401 for missing or expired credentials,
 403 for wrong scope, 404 for inaccessible resources, 409 for the device

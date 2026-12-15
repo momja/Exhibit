@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -12,6 +13,15 @@ struct Enrollment: Codable, Equatable, Sendable {
     let generation: UUID
     let address: String
     let device: String
+
+    // WidgetKit persists its selection beyond sign-out. Scope configuration,
+    // intents and deep links to this installation even when two servers use
+    // the same binding UUID. A new enrollment always gets a fresh generation.
+    func placementID(for binding: String) -> String {
+        let input = generation.uuidString + "/" + address + "/" + binding
+        let digest = SHA256.hash(data: Data(input.utf8))
+        return UUID(uuid: digest.withUnsafeBytes { $0.loadUnaligned(as: uuid_t.self) }).uuidString.lowercased()
+    }
 
     var api: MobileAPI {
         get throws {
@@ -301,11 +311,7 @@ struct DeviceVault: Sendable {
         defer { lock.release() }
         token = try read(enrollment) { _ in try Keychain.read(audience) }
         if !token.expiresSoon { return token }
-        let api = try enrollment.api
-        var fields = api.exchangeFields
-        fields["grant_type"] = "refresh_token"
-        fields["refresh_token"] = token.refreshToken
-        let next: MobileToken = try await api.request("/token", method: "POST", body: Wire.encode(fields), timeout: 5)
+        let next = try await enrollment.api.refresh(token)
         try read(enrollment) { _ in try Keychain.write(next, audience) }
         return next
     }

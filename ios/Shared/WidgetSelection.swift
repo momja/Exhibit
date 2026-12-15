@@ -27,16 +27,16 @@ struct ApprovedQuery: EntityStringQuery {
     }
 
     func suggestedEntities() async throws -> [ApprovedWidget] {
-        guard let catalog = try? await WidgetService.current().choices() else { return [] }
-        return Self.entries(catalog)
+        guard let service = try? WidgetService.current(), let catalog = try? await service.choices() else { return [] }
+        return Self.entries(catalog, in: service.enrollment)
     }
 
-    static func entries(_ catalog: WidgetCatalog) -> [ApprovedWidget] {
+    static func entries(_ catalog: WidgetCatalog, in enrollment: Enrollment) -> [ApprovedWidget] {
         let counts = Dictionary(grouping: catalog.choices, by: \.title)
         return catalog.choices.map { choice in
             let label = catalog.hideDetails ? String(localized: "Widget") : choice.title
             let suffix = catalog.hideDetails || counts[choice.title]?.count != 1 ? " · " + choice.shortID : ""
-            return ApprovedWidget(id: choice.id, name: label + suffix)
+            return ApprovedWidget(id: enrollment.placementID(for: choice.id), name: label + suffix)
         }
     }
 }

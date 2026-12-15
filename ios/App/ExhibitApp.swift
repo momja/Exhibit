@@ -69,6 +69,7 @@ final class LibrarySession {
     var message: String?
     var busy = false
     var ready = false
+    var privateSignIn = false
     var needsCode = false
     var pairingCode = ""
     private let authentication = Authentication()
@@ -108,7 +109,7 @@ final class LibrarySession {
         busy = true
         defer { busy = false }
         do {
-            guard let grant = try await authentication.signIn(to: origin, pairingCode: pairingCode) else {
+            guard let grant = try await authentication.signIn(to: origin, pairingCode: pairingCode, privately: privateSignIn) else {
                 needsCode = true
                 return
             }
@@ -118,6 +119,7 @@ final class LibrarySession {
             client = DeviceClient(enrollment: enrollment, audience: .app, vault: vault)
             needsCode = false
             pairingCode = ""
+            privateSignIn = false
             address = ""
             busy = false
             await refresh()
@@ -209,8 +211,7 @@ final class LibrarySession {
         message = String(localized: "Signed out on this device. If offline, revoke it in Settings on your server.")
         do {
             guard let token else { return }
-            let _: EmptyResponse = try await enrollment.api.request("/logout", method: "POST",
-                bearer: token.accessToken, timeout: 4)
+            try await enrollment.api.revoke(token)
             if generation == expected && self.client == nil { message = nil }
         } catch { /* Keep the remote revocation instructions visible. */ }
     }
@@ -239,15 +240,16 @@ final class LibrarySession {
     private func resolveLink(using home: HomeManager) {
         guard let id = pendingLink else { return }
         pendingLink = nil
-        guard let binding = home.bindings.first(where: { $0.id == id }),
+        guard let enrollment = client?.enrollment,
+              let binding = home.bindings.first(where: { enrollment.placementID(for: $0.id) == id }),
               let tool = tools.first(where: { $0.id == binding.artifactId }) else {
             path = []
             message = String(localized: "That widget is no longer available. Review your tools or change the selection in Edit Widget.")
             return
         }
         path = [tool]
-        if binding.active && home.statuses[id] == nil && !home.hideDetails {
-            browserRequest = account?.origin.widgetDestination(id)
+        if binding.active && home.statuses[binding.id] == nil && !home.hideDetails {
+            browserRequest = account?.origin.widgetDestination(binding.id)
         }
     }
 }

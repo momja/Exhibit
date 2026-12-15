@@ -76,6 +76,26 @@ struct MobileAPI: Sendable {
         ["issuer": origin.address, "resource": resource, "client_id": Self.client]
     }
 
+    func refresh(_ token: MobileToken) async throws -> MobileToken {
+        var fields = exchangeFields
+        fields["grant_type"] = "refresh_token"
+        fields["refresh_token"] = token.refreshToken
+        return try await request("/token", method: "POST", body: Wire.encode(fields), timeout: 5)
+    }
+
+    #if !WIDGET_EXTENSION
+    // Sign-out has already cleared local access. If the short-lived bearer
+    // expired, finish revoking this grant without restoring anything to disk.
+    func revoke(_ token: MobileToken) async throws {
+        do {
+            let _: EmptyResponse = try await request("/logout", method: "POST", bearer: token.accessToken, timeout: 4)
+        } catch MobileError.expired {
+            let fresh = try await refresh(token)
+            let _: EmptyResponse = try await request("/logout", method: "POST", bearer: fresh.accessToken, timeout: 4)
+        }
+    }
+    #endif
+
     private static let session = clientSession(resourceLimit: 20)
     private static let interactive = clientSession(resourceLimit: 5)
 

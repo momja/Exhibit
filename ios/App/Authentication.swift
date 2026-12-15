@@ -62,7 +62,7 @@ final class Authentication: NSObject, ASWebAuthenticationPresentationContextProv
         anchor ?? ASPresentationAnchor()
     }
 
-    private func authenticate(_ url: URL) async throws -> URL {
+    private func authenticate(_ url: URL, privately: Bool) async throws -> URL {
         guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
             .first(where: { $0.activationState == .foregroundActive })?.keyWindow else { throw MobileError.unavailable }
         anchor = window
@@ -80,6 +80,7 @@ final class Authentication: NSObject, ASWebAuthenticationPresentationContextProv
                 auth = ASWebAuthenticationSession(url: url, callbackURLScheme: "com.momja.exhibit",
                                                   completionHandler: completion)
             }
+            auth.prefersEphemeralWebBrowserSession = privately
             auth.presentationContextProvider = self
             session = auth
             if !auth.start() { continuation.resume(throwing: MobileError.unavailable) }
@@ -93,7 +94,7 @@ final class Authentication: NSObject, ASWebAuthenticationPresentationContextProv
         let `protocol`: Int
     }
 
-    func signIn(to origin: Origin, pairingCode: String) async throws -> MobileGrant? {
+    func signIn(to origin: Origin, pairingCode: String, privately: Bool) async throws -> MobileGrant? {
         let api = MobileAPI(origin: origin)
         let discovery: Discovery
         do { discovery = try await api.request("/capabilities", limit: 4096) }
@@ -105,7 +106,7 @@ final class Authentication: NSObject, ASWebAuthenticationPresentationContextProv
         switch discovery.mode {
         case "browser":
             let request = AuthorizationRequest(api: api, device: device)
-            let response = try await authenticate(request.login)
+            let response = try await authenticate(request.login, privately: privately)
             fields = try request.exchange(response)
         case "pairing":
             guard !pairingCode.isEmpty else { return nil }

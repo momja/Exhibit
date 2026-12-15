@@ -30,6 +30,10 @@ struct WidgetCatalog: Codable, Sendable {
 
     func choice(_ id: String) -> Choice? { choices.first { $0.id == id } }
 
+    func choice(forPlacement id: String, in enrollment: Enrollment) -> Choice? {
+        choices.first { enrollment.placementID(for: $0.id) == id }
+    }
+
     mutating func replace(_ bindings: [HomeBinding], at date: Date) throws {
         guard bindings.count <= 64, Set(bindings.map(\.id)).count == bindings.count,
               bindings.allSatisfy({ UUID(uuidString: $0.id) != nil && $0.accessGeneration > 0 &&

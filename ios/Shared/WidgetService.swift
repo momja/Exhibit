@@ -163,10 +163,11 @@ struct WidgetService: Sendable {
         }
     }
 
-    func perform(_ claim: ActionClaim, on id: String) async {
-        guard let choice = try? catalog.choice(id), choice.generation == claim.generation else { return }
+    func perform(_ claim: ActionClaim, on placement: String) async {
+        guard let choice = try? catalog.choice(forPlacement: placement, in: enrollment),
+              choice.generation == claim.generation else { return }
         do {
-            try await vault.serialized(id) {
+            try await vault.serialized(choice.id) {
                 guard try !catalog.hideDetails else { return }
                 let pending = try vault.change(enrollment, choice) { record -> PendingChange? in
                     guard record.pending == nil, Date.now >= record.retryAfter else { return nil }

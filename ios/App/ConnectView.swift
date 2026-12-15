@@ -3,6 +3,7 @@ import SwiftUI
 struct ConnectView: View {
     @Environment(LibrarySession.self) private var session
     @FocusState private var enteringAddress: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         @Bindable var session = session
@@ -22,7 +23,7 @@ struct ConnectView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Server address").font(.headline)
                         TextField("Server address", text: $session.address,
-                                  prompt: Text("https://exhibit.example.com").foregroundStyle(.mutedInk))
+                                  prompt: Text(verbatim: typeSize.isAccessibilitySize ? "https://" : "https://example.org").foregroundStyle(.mutedInk))
                             .accessibilityLabel("Server address")
                             .accessibilityIdentifier("server")
                             .disabled(session.busy)
@@ -49,6 +50,14 @@ struct ConnectView: View {
                             SecureField("Pairing code", text: $session.pairingCode)
                                 .textContentType(.oneTimeCode).textFieldStyle(.roundedBorder)
                                 .submitLabel(.go).onSubmit(connect)
+                        }
+                        if !session.needsCode {
+                            Toggle(isOn: $session.privateSignIn) {
+                                Text("Use another account").font(.callout)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .disabled(session.busy)
+                            .accessibilityHint("Asks the browser for a private sign-in.")
                         }
                         if let message = session.message {
                             Label(message, systemImage: "exclamationmark.circle")

@@ -56,11 +56,13 @@ struct WidgetSchedule {
             let service = try WidgetService.current()
             let before = try service.catalog
             guard !before.hideDetails else { return WidgetSchedule(.hidden, binding: id) }
-            guard let choice = before.choice(id) else { return WidgetSchedule(.reconnect, retry: retry) }
+            guard let choice = before.choice(forPlacement: id, in: service.enrollment) else {
+                return WidgetSchedule(.reconnect, retry: retry)
+            }
             await service.refresh(choice)
             let after = try service.catalog
             guard !after.hideDetails else { return WidgetSchedule(.hidden, binding: id) }
-            guard after.choice(id)?.generation == choice.generation else { return WidgetSchedule(.reconnect, retry: retry) }
+            guard after.choice(choice.id)?.generation == choice.generation else { return WidgetSchedule(.reconnect, retry: retry) }
             let record = try service.vault.record(service.enrollment, choice)
             return WidgetSchedule(record, binding: id, now: .now, zone: service.zone)
         } catch MobileError.expired { return WidgetSchedule(.reconnect) }

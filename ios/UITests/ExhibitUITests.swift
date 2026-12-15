@@ -2,6 +2,15 @@ import XCTest
 
 final class ExhibitUITests: XCTestCase {
     @MainActor
+    func testFirstLaunchAccessibility() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ExhibitUITestOnboarding"]
+        app.launch()
+        XCTAssertTrue(app.buttons["connect"].waitForExistence(timeout: 5))
+        try app.performAccessibilityAudit()
+    }
+
+    @MainActor
     func testRejectsAPath() {
         let app = XCUIApplication()
         app.launchArguments = ["-ExhibitUITestOnboarding"]

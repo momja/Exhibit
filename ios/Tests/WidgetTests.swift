@@ -65,6 +65,7 @@ private struct WidgetFixture: Sendable {
     let service: WidgetService
     let remote: Remote
     let claim: ActionClaim
+    var placement: String { enrollment.placementID(for: choice.id) }
 
     init() throws {
         vault = try DeviceVault(directory: directory)
@@ -107,12 +108,12 @@ final class WidgetTests: XCTestCase {
         defer { f.cleanup() }
         try f.cache(f.original)
         await f.remote.fail(.uncertain)
-        await f.service.perform(f.claim, on: f.choice.id)
+        await f.service.perform(f.claim, on: f.placement)
         let record = try f.read()
         XCTAssertEqual(record.projection, f.original)
         XCTAssertEqual(record.status, .pending)
         let pending = try XCTUnwrap(record.pending)
-        await f.service.perform(f.claim, on: f.choice.id)
+        await f.service.perform(f.claim, on: f.placement)
         let other = try DeviceVault(directory: f.directory)
         let restarted = WidgetService(vault: other, enrollment: f.enrollment, transport: f.remote, zone: "UTC")
         await restarted.refresh(f.choice, reason: .manual)
@@ -132,7 +133,7 @@ final class WidgetTests: XCTestCase {
             defer { f.cleanup() }
             try f.cache(f.original)
             await f.remote.fail(.unavailable, unknown: true)
-            await f.service.perform(f.claim, on: f.choice.id)
+            await f.service.perform(f.claim, on: f.placement)
             let command = try XCTUnwrap(f.read().pending?.command)
             if stale {
                 try f.vault.change(f.enrollment, f.choice) {
@@ -154,7 +155,7 @@ final class WidgetTests: XCTestCase {
             defer { f.cleanup() }
             try f.cache(f.original)
             await f.remote.fail(error)
-            await f.service.perform(f.claim, on: f.choice.id)
+            await f.service.perform(f.claim, on: f.placement)
             let record = try f.read()
             XCTAssertEqual(record.status, status)
             XCTAssertNil(record.pending)
@@ -227,11 +228,33 @@ final class WidgetTests: XCTestCase {
         XCTAssertNil(ActionClaim.decode(f.claim.encoded, as: .append))
         XCTAssertNotNil(ActionClaim.decode(f.claim.encoded, as: .increment))
         try f.vault.update(f.enrollment) { $0.catalog.hideDetails = true }
-        let selected = ApprovedQuery.entries(try f.service.catalog)
+        let selected = ApprovedQuery.entries(try f.service.catalog, in: f.enrollment)
         XCTAssertFalse(try XCTUnwrap(selected.first).name.contains(f.choice.title))
-        await f.service.perform(f.claim, on: f.choice.id)
+        await f.service.perform(f.claim, on: f.placement)
         let commands = await f.remote.commands
         XCTAssertTrue(commands.isEmpty)
+    }
+
+    func testIdenticalServerBindingCannotCrossAccountsOrOrigins() async throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        try f.cache(f.original)
+        let catalog = try f.service.catalog
+        let current = ApprovedQuery.entries(catalog, in: f.enrollment)
+        XCTAssertEqual(current.first?.id, f.placement)
+        XCTAssertNotEqual(f.choice.id, f.placement)
+        let others = [
+            Enrollment(generation: UUID(), address: f.enrollment.address, device: f.enrollment.device),
+            Enrollment(generation: f.enrollment.generation, address: "https://other.test", device: f.enrollment.device)
+        ]
+        for other in others {
+            let id = try XCTUnwrap(ApprovedQuery.entries(catalog, in: other).first?.id)
+            XCTAssertNil(catalog.choice(forPlacement: id, in: f.enrollment))
+            await f.service.perform(f.claim, on: id)
+        }
+        let sent = await f.remote.commands
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertEqual(try f.read().projection, f.original)
     }
 
     func testCatalogNeverReassignsOldPlacements() throws {
@@ -244,9 +267,9 @@ final class WidgetTests: XCTestCase {
         try f.cache(f.original)
         try f.vault.update(f.enrollment) { try $0.catalog.replace([first, second, paused], at: .now) }
         XCTAssertThrowsError(try f.cache(f.latest))
-        let names = ApprovedQuery.entries(try f.service.catalog)
+        let names = ApprovedQuery.entries(try f.service.catalog, in: f.enrollment)
         XCTAssertEqual(Set(names.map(\.name)).count, 2)
-        XCTAssertEqual(names.map(\.id), [first.id, second.id])
+        XCTAssertEqual(names.map(\.id), [first.id, second.id].map(f.enrollment.placementID))
         try f.service.remove(old)
         XCTAssertEqual(try f.service.catalog.choices.count, 2)
         let current = try XCTUnwrap(f.service.catalog.choice(first.id))

@@ -64,7 +64,8 @@ private struct ExhibitWidgetView: View {
         VStack(alignment: .leading, spacing: 6) {
             WidgetMark(side: 22)
             Text(title).font(.headline).lineLimit(2)
-            Text(message).font(.caption).foregroundStyle(.secondary).lineLimit(4)
+            Text(message).font(.caption).lineLimit(4)
+                .foregroundStyle(mode == .fullColor && showsBackground ? Color.mutedInk : Color.primary)
         }
         .minimumScaleFactor(0.8)
     }
