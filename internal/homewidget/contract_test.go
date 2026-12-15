@@ -117,6 +117,39 @@ func TestRejectedDefinitions(t *testing.T) {
 		t.Fatal("accepted oversized document")
 	}
 }
+func TestDailyHistoryBeforeFirstSave(t *testing.T) {
+	d := example(t, "daily")
+	for _, state := range []map[string]string{nil, {"water.v1": `{"goal":10}`}, {"water.v1": `{"glasses":{}}`}} {
+		p := project(t, d, state, options())
+		for _, size := range []string{"large", "extraLarge"} {
+			items := p.Layouts[size]
+			if len(items) != 4 || items[2].Kind != "chart" || !slices.Equal(items[2].Points, make([]float64, 7)) {
+				t.Fatalf("%s should show seven empty days before the first tap: %+v", size, items)
+			}
+		}
+	}
+}
+
+func TestDailyHistoryDefaultIsOptIn(t *testing.T) {
+	// A definition that reads existing history may need to distinguish
+	// missing data from a confirmed week of zeroes.
+	raw := string(read(t, "examples/daily.json"))
+	const fallback = `"default": {},`
+	d, err := Parse([]byte(strings.Replace(raw, fallback, "", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := project(t, d, nil, options())
+	if slices.ContainsFunc(p.Layouts["large"], func(item Display) bool { return item.Kind == "chart" }) {
+		t.Fatal("missing history produced a chart without a default")
+	}
+	for _, bad := range []string{`{"2024-02-29":8}`, "0", "[]", "null"} {
+		if _, err := Parse([]byte(strings.Replace(raw, fallback, `"default":`+bad+",", 1))); err == nil {
+			t.Fatalf("accepted a days default of %s", bad)
+		}
+	}
+}
+
 func TestMalformedIsNotMissing(t *testing.T) {
 	d := example(t, "daily")
 	o := options()

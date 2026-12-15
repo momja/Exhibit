@@ -26,6 +26,7 @@
       ],
       "type": "series",
       "aggregate": "days",
+      "default": {},
       "points": 7
     }
   },

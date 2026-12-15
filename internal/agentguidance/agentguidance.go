@@ -20,6 +20,7 @@ import (
 //
 //	artifact_format.tmpl        what an artifact is, its storage and state (no data)
 //	widgets.tmpl                the rules for its gallery widget (no data)
+//	home_widget.tmpl            native Home Screen guidance and example (no data)
 //	tool_results_are_data.tmpl  how to read what a tool returns (no data)
 //	inference.tmpl              window.exhibit.ai, for the kinds in an AI value;
 //	                            renders nothing when AI.Any is false

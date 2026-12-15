@@ -4,7 +4,27 @@ import (
 	"strings"
 	"testing"
 	"text/template"
+
+	"github.com/momja/Exhibit/internal/homewidget"
+	"github.com/stretchr/testify/require"
 )
+
+// The agent and the no-model template should teach the same working
+// definition, including its behavior before the first save.
+func TestHomeWidgetExample(t *testing.T) {
+	starter, err := homewidget.BuildStarter(homewidget.StarterInput{Kind: "daily"})
+	require.NoError(t, err)
+	var text strings.Builder
+	prompt := template.Must(template.ParseFS(FS, "home_widget.tmpl"))
+	require.NoError(t, prompt.Execute(&text, nil))
+	for line := range strings.Lines(text.String()) {
+		if strings.HasPrefix(line, "{") {
+			require.JSONEq(t, starter.Document, line)
+			return
+		}
+	}
+	t.Fatal("missing Home Screen example")
+}
 
 type kind string
 

@@ -190,7 +190,8 @@ func (d *Definition) check() error {
 			if (b.Aggregate == "sum" || b.Aggregate == "count") && (b.Date == "") != (b.Days == 0) {
 				return fmt.Errorf("bindings.%s: supply date and days together", name)
 			}
-			if b.Default != nil && !validScalar(b.Type, b.Default) {
+			// The schema restricts a days fallback to an empty object.
+			if b.Default != nil && b.Aggregate != "days" && !validScalar(b.Type, b.Default) {
 				return fmt.Errorf("bindings.%s.default: use a %s", name, b.Type)
 			}
 			if b.Order != "" && b.Sort == "" {

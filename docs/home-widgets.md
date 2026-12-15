@@ -86,6 +86,9 @@ authoritative for sizing, system appearances and accessibility.
   A `list` projects a bounded number of row ids, texts and optional booleans.
 - `aggregate` supports `count`, `sum`, `days` (a date-to-number object) and
   `buckets` (dated rows with a numeric field). Missing daily buckets are zero.
+  A `days` binding can declare `"default": {}` to draw an empty series
+  before the first save. Without it a missing object hides the chart.
+  This read-only default never changes stored data or replaces a malformed value.
   A rolling `week` is seven consecutive civil days ending today. The newest
   point is last. A window of 30 days includes today and the prior 29. Like
   Run Log, a future-dated entry counts in the newest bucket. Empty collections
