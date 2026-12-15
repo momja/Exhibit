@@ -126,6 +126,9 @@ struct ToolView: View {
                 await schedules.update(live, using: client, library: session)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            if source.active { Task { await load() } }
+        }
         .sheet(item: $chat) { start in
             if let client = session.client { ChatView(start, client: client, library: session) }
         }

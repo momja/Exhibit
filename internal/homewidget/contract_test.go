@@ -45,25 +45,31 @@ func project(t testing.TB, d *Definition, state map[string]string, o Options) Pr
 	}
 	return p
 }
-func TestContract(t *testing.T) {
-	o := options()
-	d := example(t, "water")
-	state := waterState()
-	p := project(t, d, state, o)
+func checkSwiftFixture(t *testing.T, name string, p Projection) []byte {
+	t.Helper()
 	raw, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	raw = append(raw, '\n')
-	path := "testdata/water-projection.json"
+	path := "testdata/" + name + "-projection.json"
 	if os.Getenv("UPDATE_HOME_GOLDENS") == "1" {
 		if err := os.WriteFile(path, raw, 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if !bytes.Equal(raw, read(t, path)) {
-		t.Fatal("projection differs from shared Swift fixture")
+		t.Fatal("projection differs from shared Swift fixture:", name)
 	}
+	return raw
+}
+
+func TestContract(t *testing.T) {
+	o := options()
+	d := example(t, "water")
+	state := waterState()
+	p := project(t, d, state, o)
+	raw := checkSwiftFixture(t, "water", p)
 	for _, private := range []string{"notes", "secret", "large\": 99", "999999", "water.v1", "keep this", "target", "path", "bindings", "writable"} {
 		if bytes.Contains(raw, []byte(private)) {
 			t.Fatalf("projected private field %q", private)
@@ -159,6 +165,67 @@ func TestCivilTime(t *testing.T) {
 		if *p.Layouts["small"][0].Number != 0 || p.Layouts["large"][2].Points[5] != 6 {
 			t.Fatal("day did not roll")
 		}
+	}
+}
+
+func TestSkippedMidnightProjection(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := options()
+	o.Now = time.Date(2025, 9, 6, 23, 59, 57, 0, loc)
+	state := map[string]string{"water.v1": `{"glasses":{"2025-09-06":6}}`}
+	p := project(t, example(t, "daily"), state, o)
+	checkSwiftFixture(t, "midnight", p)
+}
+
+func TestDailyExpiryAcrossOffsetChanges(t *testing.T) {
+	d := example(t, "daily")
+	for _, tc := range []struct{ zone, start, end string }{
+		// Midnight is skipped, repeated, or removed along with the entire date.
+		{"America/Santiago", "2025-09-07T03:59:57Z", "2025-09-07T04:00:00Z"},
+		{"America/Havana", "2024-03-10T04:59:57Z", "2024-03-10T05:00:00Z"},
+		{"America/Havana", "2024-11-03T03:59:57Z", "2024-11-03T04:00:00Z"},
+		{"Pacific/Apia", "2011-12-30T09:59:57Z", "2011-12-30T10:00:00Z"},
+		// Midnight turns back to 23:00. The date changes one hour later.
+		{"America/Santiago", "2025-04-06T02:59:57Z", "2025-04-06T04:00:00Z"},
+		// Start before an offset change within the day.
+		{"America/Los_Angeles", "2024-03-10T08:10:00Z", "2024-03-11T07:00:00Z"},
+		{"America/Los_Angeles", "2024-11-03T08:10:00Z", "2024-11-04T08:00:00Z"},
+	} {
+		t.Run(tc.zone+"/"+tc.start, func(t *testing.T) {
+			location, err := time.LoadLocation(tc.zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start, err := time.Parse(time.RFC3339, tc.start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			end, err := time.Parse(time.RFC3339, tc.end)
+			if err != nil {
+				t.Fatal(err)
+			}
+			o := options()
+			o.Now = start.In(location)
+			state := map[string]string{}
+			p := project(t, d, state, o)
+			if p.ValidUntil != end.Unix() || p.Day != end.Add(-time.Second).In(location).Format(time.DateOnly) {
+				t.Fatalf("%s expires %v, want %v", p.Day, time.Unix(p.ValidUntil, 0).UTC(), end)
+			}
+			control := p.Layouts["small"][1].Control
+			if control.Expires != min(end.Unix(), start.Add(time.Hour).Unix()) {
+				t.Fatal("control has a different day boundary")
+			}
+			o.Now = end.In(location)
+			if next := project(t, d, state, o); next.Day == p.Day {
+				t.Fatal("date did not change at expiry")
+			}
+			if _, _, err := d.Apply(state, o, control.ActionRef, "stale"); !errors.Is(err, ErrStale) {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

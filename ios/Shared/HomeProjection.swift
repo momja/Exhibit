@@ -199,7 +199,15 @@ struct HomeProjection: Codable, Sendable, Equatable {
               doc.freshness.utf8.count == 64, TimeZone(identifier: doc.zone) != nil,
               try JSONEncoder().encode(doc).count <= 65536
         else { throw MobileError.incompatible }
-        if let day = doc.day, HomeDate.parse(day, zone: doc.zone) == nil { throw MobileError.incompatible }
+        if let day = doc.day {
+            guard day.count == 10, let local = HomeDate.parse(day, zone: doc.zone),
+                  let timeZone = TimeZone(identifier: doc.zone) else { throw MobileError.incompatible }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            guard let interval = calendar.dateInterval(of: .day, for: local),
+                  interval.start.seconds <= doc.issuedAt, doc.issuedAt < interval.end.seconds,
+                  doc.validUntil <= interval.end.seconds else { throw MobileError.incompatible }
+        }
         let families = Set(HomeSize.allCases.map(\.rawValue))
         guard Set(doc.layouts.keys) == families || (doc.status != .ready && doc.layouts.isEmpty)
         else { throw MobileError.incompatible }

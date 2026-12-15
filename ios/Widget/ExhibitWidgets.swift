@@ -54,6 +54,9 @@ private struct ExhibitWidgetView: View {
             hint("Details hidden", message: "Open Exhibit to view this tool.")
         case .unavailable:
             hint("No recent data", message: "Open Exhibit to refresh.")
+        case .newDay(let zone):
+            hint("\(entry.date, style: .date)", message: "Open Exhibit to load today’s data.")
+                .environment(\.timeZone, zone)
         case .value(let value, let notice, let stale):
             HomePanel(value: value, size: size, binding: entry.binding, notice: notice, stale: stale)
                 .privacySensitive()

@@ -1,0 +1,164 @@
+{
+  "schema": 1,
+  "title": "Water",
+  "empty": "Set up your water tracker in Exhibit",
+  "status": "ready",
+  "head_seq": 12,
+  "access_generation": 4,
+  "data_generation": 22,
+  "state_updated": 0,
+  "issued_at": 1757217597,
+  "refresh_after": 1757217600,
+  "stale_after": 1757217600,
+  "valid_until": 1757217600,
+  "zone": "America/Santiago",
+  "day": "2025-09-06",
+  "freshness": "6fdde855247cc270d0d3536faaf13a8cc632e2e2a632014d5af3c6a89f75b7b2",
+  "layouts": {
+    "extraLarge": [
+      {
+        "kind": "stack",
+        "children": [
+          {
+            "kind": "progress",
+            "style": "ring",
+            "number": 6,
+            "total": 8
+          },
+          {
+            "kind": "metric",
+            "unit": "glasses",
+            "number": 6,
+            "total": 8
+          }
+        ],
+        "axis": "horizontal",
+        "spacing": 10
+      },
+      {
+        "kind": "text",
+        "text": "Last 7 days",
+        "emphasis": "secondary"
+      },
+      {
+        "kind": "chart",
+        "unit": "glasses",
+        "style": "bar",
+        "points": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          6
+        ]
+      },
+      {
+        "kind": "button",
+        "control": {
+          "op": "increment",
+          "label": "+1 glass",
+          "action_ref": "AAAAAGi9A0AhADqMCjItTC_J55UmdlzNukTT4uvEFQ9EF-HHYxjHRQ",
+          "expires": 1757217600
+        }
+      }
+    ],
+    "large": [
+      {
+        "kind": "stack",
+        "children": [
+          {
+            "kind": "progress",
+            "style": "ring",
+            "number": 6,
+            "total": 8
+          },
+          {
+            "kind": "metric",
+            "unit": "glasses",
+            "number": 6,
+            "total": 8
+          }
+        ],
+        "axis": "horizontal",
+        "spacing": 10
+      },
+      {
+        "kind": "text",
+        "text": "Last 7 days",
+        "emphasis": "secondary"
+      },
+      {
+        "kind": "chart",
+        "unit": "glasses",
+        "style": "bar",
+        "points": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          6
+        ]
+      },
+      {
+        "kind": "button",
+        "control": {
+          "op": "increment",
+          "label": "+1 glass",
+          "action_ref": "AAAAAGi9A0AhADqMCjItTC_J55UmdlzNukTT4uvEFQ9EF-HHYxjHRQ",
+          "expires": 1757217600
+        }
+      }
+    ],
+    "medium": [
+      {
+        "kind": "stack",
+        "children": [
+          {
+            "kind": "progress",
+            "style": "ring",
+            "number": 6,
+            "total": 8
+          },
+          {
+            "kind": "metric",
+            "unit": "glasses",
+            "number": 6,
+            "total": 8
+          }
+        ],
+        "axis": "horizontal",
+        "spacing": 10
+      },
+      {
+        "kind": "button",
+        "control": {
+          "op": "increment",
+          "label": "+1 glass",
+          "action_ref": "AAAAAGi9A0AhADqMCjItTC_J55UmdlzNukTT4uvEFQ9EF-HHYxjHRQ",
+          "expires": 1757217600
+        }
+      }
+    ],
+    "small": [
+      {
+        "kind": "metric",
+        "unit": "glasses",
+        "number": 6,
+        "total": 8
+      },
+      {
+        "kind": "button",
+        "control": {
+          "op": "increment",
+          "label": "+1 glass",
+          "action_ref": "AAAAAGi9A0AhADqMCjItTC_J55UmdlzNukTT4uvEFQ9EF-HHYxjHRQ",
+          "expires": 1757217600
+        }
+      }
+    ]
+  }
+}

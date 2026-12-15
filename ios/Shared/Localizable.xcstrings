@@ -152,6 +152,7 @@
     "On this device" : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "En este dispositivo" } } } },
     "Open" : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Pendiente" } } } },
     "Open Exhibit" : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Abrir Exhibit" } } } },
+    "Open Exhibit to load today’s data." : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Abre Exhibit para cargar los datos de hoy." } } } },
     "Open Exhibit to refresh." : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Abre Exhibit para actualizar." } } } },
     "Open Exhibit to view this tool." : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Abre Exhibit para ver esta herramienta." } } } },
     "Open a tool and review access to allow its widget on this device." : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Abre una herramienta y revisa el acceso para autorizar su widget en este dispositivo." } } } },

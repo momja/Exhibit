@@ -83,6 +83,42 @@ final class ContractTests: XCTestCase {
         XCTAssertThrowsError(try Wire.decode(HomeProjection.self, from: Data(bad.utf8)))
     }
 
+    func testMidnightAdvancesDateWithoutInventingTomorrowOrExtendingAccess() throws {
+        let data = try fixture("midnight-projection")
+        let value = try Wire.decode(HomeProjection.self, from: data)
+        let now = Date(epoch: value.issuedAt)
+        let boundary = Date(epoch: value.validUntil)
+        XCTAssertEqual(value.day, "2025-09-06")
+        XCTAssertEqual(boundary.timeIntervalSince(now), 3)
+        let choice = WidgetCatalog.Choice(id: UUID().uuidString, title: value.title, generation: value.accessGeneration)
+        var record = WidgetRecord()
+        try record.accept(value, for: choice, now: now, zone: value.zone, locale: "es_CL")
+        func plan(_ date: Date) -> WidgetSchedule {
+            WidgetSchedule(record, binding: choice.id, now: date, zone: value.zone)
+        }
+        let schedule = plan(now)
+        XCTAssertEqual(schedule.reload, boundary)
+        XCTAssertEqual(schedule.entries.count, 3)
+        guard case .newDay(let zone) = schedule.entries[1].display,
+              case .unavailable = schedule.entries[2].display else { return XCTFail("Missing midnight fallback") }
+        XCTAssertEqual(zone.identifier, value.zone)
+        XCTAssertEqual(schedule.entries[1].date, boundary)
+        XCTAssertEqual(schedule.entries[2].date.timeIntervalSince(boundary), 23 * 3600)
+        XCTAssertNil(record.confirmed(at: boundary, zone: value.zone))
+        let control = try XCTUnwrap(value.layouts["small"]?.last?.control)
+        let claim = try XCTUnwrap(ActionClaim(control, on: value))
+        XCTAssertThrowsError(try claim.change(in: value, now: boundary))
+        guard case .newDay = plan(boundary.addingTimeInterval(60)).entries[0].display,
+              case .unavailable = plan(boundary.addingTimeInterval(86400)).entries[0].display
+        else { return XCTFail("Offline reload kept an old day") }
+
+        for (key, bad) in [("day", "2025-09-07" as Any), ("valid_until", value.validUntil + 1 as Any)] {
+            var raw = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            raw[key] = bad
+            XCTAssertThrowsError(try Wire.decode(HomeProjection.self, from: JSONSerialization.data(withJSONObject: raw)))
+        }
+    }
+
     func testStoppingScheduleCanClearWarningWithoutAStateWrite() throws {
         let data = try fixture("scheduled-projection")
         let denied = try Wire.decode(HomeProjection.self, from: data)
