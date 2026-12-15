@@ -5,6 +5,7 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var model: ChatModel
+    @State private var previewSelection = WidgetPreview.Selection()
     @State private var approval: WidgetReview?
     @State private var guide = false
     @State private var discard = false
@@ -188,7 +189,11 @@ struct ChatView: View {
                         .focused($writing)
                         .accessibilityIdentifier("chat-draft")
                         .padding(12)
-                        .background(.panel, in: RoundedRectangle(cornerRadius: 16))
+                        .background {
+                            RoundedRectangle(cornerRadius: 16)
+                                .fill(.panel)
+                                .onTapGesture { writing = true }
+                        }
                     Button {
                         writing = false
                         Task {
@@ -221,7 +226,7 @@ struct ChatView: View {
             Label(tool.title, systemImage: "checkmark.circle").font(.headline)
             if let review = model.review {
                 Text("Live preview · Taps here won’t save changes.").font(.footnote).foregroundStyle(.mutedInk)
-                WidgetPreview(value: review.projection) { tap in
+                WidgetPreview(value: review.projection, selection: $previewSelection) { tap in
                     guard let client = session.client else { throw MobileError.expired }
                     return try await client.review(tool, simulation: tap).projection
                 }

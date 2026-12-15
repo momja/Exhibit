@@ -3,6 +3,7 @@ import SwiftUI
 struct DefinitionView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @State private var previewSelection = WidgetPreview.Selection()
     @State private var model: DefinitionEditor
     @State private var removing = false
     @State private var confirming = false
@@ -145,7 +146,7 @@ struct DefinitionView: View {
 
     @ViewBuilder private func preview(_ value: HomePreview) -> some View {
         Section {
-            WidgetPreview(value: value.projection, simulate: model.simulate)
+            WidgetPreview(value: value.projection, selection: $previewSelection, simulate: model.simulate)
         } footer: {
             Text("Live preview against current data. Trying a control won’t save changes.")
         }

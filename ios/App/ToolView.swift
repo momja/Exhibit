@@ -6,6 +6,7 @@ struct ToolView: View {
     @State private var preview = LiveReview()
     @State private var problem: String?
     @State private var working = false
+    @State private var previewSelection = WidgetPreview.Selection()
     @State private var approval: WidgetReview?
     @State private var removing = false
     @State private var guide = false
@@ -34,7 +35,7 @@ struct ToolView: View {
             if live.hasHomeWidget {
                 if let review = preview.value {
                     Section {
-                        WidgetPreview(value: review.projection) { tap in
+                        WidgetPreview(value: review.projection, selection: $previewSelection) { tap in
                             guard let client = session.client else { throw MobileError.expired }
                             return try await client.review(live, simulation: tap).projection
                         }
@@ -214,31 +215,36 @@ struct ToolView: View {
 }
 
 struct WidgetPreview: View {
-    let value: HomeProjection
-    var simulate: ((PreviewTap) async throws -> HomeProjection)?
-    @State private var size: HomeSize = .small
-    @State private var portrait = false
+    // The result can disappear while an edit is being validated. Keep
+    // the reader's selection in the enclosing screen through that gap.
+    struct Selection {
+        var size: HomeSize = .small
+        var portrait = false
 
-    private var dimensions: CGSize {
-        if size == .extraLarge && portrait { return CGSize(width: 329, height: 500) }
-        return size.previewSize
+        var dimensions: CGSize {
+            if size == .extraLarge && portrait { return CGSize(width: 329, height: 500) }
+            return size.previewSize
+        }
     }
+
+    let value: HomeProjection
+    @Binding var selection: Selection
+    var simulate: ((PreviewTap) async throws -> HomeProjection)?
 
     var body: some View {
         VStack(spacing: 14) {
-            Picker("Size", selection: $size) {
+            Picker("Size", selection: $selection.size) {
                 ForEach(HomeSize.allCases, id: \.self) { size in
                     Text(size.label).tag(size)
                 }
             }
             .pickerStyle(.segmented)
             #if compiler(>=6.4)
-            if #available(iOS 27, *), size == .extraLarge {
-                Toggle("Portrait layout", isOn: $portrait).font(.subheadline)
+            if #available(iOS 27, *), selection.size == .extraLarge {
+                Toggle("Portrait layout", isOn: $selection.portrait).font(.subheadline)
             }
             #endif
-            // Reset only the simulation. Keep the reader's size and orientation.
-            PreviewCanvas(value: value, size: size, dimensions: dimensions, simulate: simulate)
+            PreviewCanvas(value: value, size: selection.size, dimensions: selection.dimensions, simulate: simulate)
                 .id(value.freshness)
         }
         .padding(.vertical, 6)
