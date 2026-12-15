@@ -46,7 +46,7 @@ struct DefinitionView: View {
                         Task { await model.check() }
                     }.disabled(model.text.isEmpty || model.newer != nil)
                 } footer: {
-                    Text("Drafts are stored on this device. Preview sends a copy to your server without saving it. Changes to access require a new review.")
+                    Text("Drafts are stored on this device. Preview sends a copy to Exhibit without saving it. Changes to access require a new review.")
                 }
                 if let value = model.preview { preview(value) }
                 if let problem = model.problem { Text(verbatim: problem).font(.callout).textSelection(.enabled) }
@@ -136,11 +136,11 @@ struct DefinitionView: View {
 
     private func conflict(_ draft: DefinitionDraft, _ newer: HomeDocument) -> some View {
         Section {
-            Text("The server changed after you started editing. Compare both copies, then choose which one to keep editing.")
-            DefinitionText(label: "Server version \(newer.headSeq)", text: newer.body)
+            Text("The saved version changed after you started editing. Compare both copies, then choose which one to keep editing.")
+            DefinitionText(label: "Saved version \(newer.headSeq)", text: newer.body)
             DefinitionText(label: "Your draft", text: draft.text)
             Button("Keep editing my draft") { model.keepDraft() }
-            Button("Discard mine and use server version", role: .destructive) { model.reset(to: newer) }
+            Button("Discard mine and use saved version", role: .destructive) { model.reset(to: newer) }
         } header: { Text("Review changes") }
     }
 

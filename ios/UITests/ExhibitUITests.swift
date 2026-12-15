@@ -10,11 +10,33 @@ final class ExhibitUITests: XCTestCase {
     }
 
     @MainActor
-    private func auditAdvancedOptions(in app: XCUIApplication) throws {
+    private func assertHostedSignIn(in app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["connect"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["connect"].isEnabled)
+        XCTAssertFalse(app.textFields["server"].exists)
+        XCTAssertFalse(app.switches["private-sign-in"].exists)
+        XCTAssertFalse(app.switches["self-hosted"].exists)
+        XCTAssertFalse(app.debugDescription.contains("exhibit.example.org"))
+    }
+
+    @MainActor
+    private func auditSelfHosting(in app: XCUIApplication) throws {
         let field = app.textFields["server"]
-        let height = field.frame.height
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["clear-server"].exists)
+        XCTAssertFalse(app.debugDescription.contains("exhibit.example.org"))
         try app.performAccessibilityAudit()
-        XCTAssertEqual(field.value as? String, "https://exhibit.example.org")
+        // Keep the invalid URL short enough for one line, even at XXXL.
+        let height = field.frame.height
+        let address = "https://a.test/x"
+        field.tap()
+        field.typeText(address + "\n")
+        let error = app.descendants(matching: .any)["connection-error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, address)
+        XCTAssertEqual(field.frame.height, height, accuracy: 1, "Go left an extra line in the field")
+        try app.performAccessibilityAudit()
+        XCTAssertEqual(field.value as? String, address)
         XCTAssertEqual(field.frame.height, height, accuracy: 1, "Address field kept its enlarged height")
     }
 
@@ -23,43 +45,44 @@ final class ExhibitUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-ExhibitUITestOnboarding", "-ExhibitUITestWebsite"]
         app.launch()
-        let website = app.descendants(matching: .any)["website"]
-        let server = app.textFields["server"]
-        let otherAccount = app.switches["private-sign-in"]
-        XCTAssertTrue(website.waitForExistence(timeout: 5))
-        XCTAssertEqual(website.label, "Website")
-        XCTAssertEqual(website.value as? String, "https://exhibit.example.org")
-        XCTAssertTrue(app.buttons["connect"].isEnabled)
-        XCTAssertFalse(server.exists)
-        XCTAssertFalse(otherAccount.exists)
-        capture("Configured website", in: app)
+        assertHostedSignIn(in: app)
+        XCTAssertEqual(app.buttons["connect"].label, "Sign in to Exhibit")
+        capture("Hosted sign-in", in: app)
         try app.performAccessibilityAudit()
 
         app.buttons["advanced"].tap()
-        XCTAssertTrue(server.waitForExistence(timeout: 5))
-        XCTAssertEqual(server.value as? String, "https://exhibit.example.org")
-        capture("Advanced website settings", in: app)
-        try auditAdvancedOptions(in: app)
+        let selfHosted = app.switches["self-hosted"]
+        let otherAccount = app.switches["private-sign-in"]
+        let server = app.textFields["server"]
+        XCTAssertTrue(selfHosted.waitForExistence(timeout: 5))
+        XCTAssertFalse(server.exists)
+        XCTAssertFalse(app.debugDescription.contains("exhibit.example.org"))
+        capture("Advanced sign-in", in: app)
+        try app.performAccessibilityAudit()
         otherAccount.tap()
-        app.buttons["clear-server"].tap()
-        server.typeText("https://example.org/path\n")
-        let error = app.descendants(matching: .any)["connection-error"]
-        XCTAssertTrue(error.waitForExistence(timeout: 5))
-        XCTAssertEqual(server.value as? String, "https://example.org/path")
-        app.buttons["use-default"].tap()
-        XCTAssertTrue(website.waitForExistence(timeout: 5))
-        XCTAssertFalse(error.exists)
-        app.buttons["advanced"].tap()
-        XCTAssertEqual(server.value as? String, "https://exhibit.example.org")
-        XCTAssertEqual(otherAccount.value as? String, "0")
+        XCTAssertEqual(otherAccount.value as? String, "1")
+        XCTAssertFalse(server.exists)
+        selfHosted.tap()
+        XCTAssertTrue(server.waitForExistence(timeout: 5))
+        capture("Self-hosted sign-in", in: app)
+        try auditSelfHosting(in: app)
+        selfHosted.tap()
+        XCTAssertFalse(server.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["connection-error"].exists)
+        XCTAssertEqual(otherAccount.value as? String, "1")
 
-        // Return to the default while the editor still has keyboard focus.
-        app.buttons["clear-server"].tap()
+        // Returning to hosted sign-in must also dismiss an active editor.
+        selfHosted.tap()
+        server.tap()
         server.typeText("https://different.example.org")
         XCTAssertEqual(server.value as? String, "https://different.example.org")
-        app.buttons["use-default"].tap()
-        XCTAssertTrue(website.waitForExistence(timeout: 5))
-        XCTAssertEqual(website.value as? String, "https://exhibit.example.org")
+        app.buttons["clear-server"].tap()
+        server.typeText("https://another.example.org")
+        app.buttons["back"].tap()
+        assertHostedSignIn(in: app)
+        app.buttons["advanced"].tap()
+        XCTAssertEqual(otherAccount.value as? String, "0")
+        XCTAssertEqual(selfHosted.value as? String, "0")
         XCTAssertFalse(server.exists)
     }
 
@@ -71,17 +94,20 @@ final class ExhibitUITests: XCTestCase {
             "-AppleLocale", "es_ES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"
         ]
         app.launch()
+        assertHostedSignIn(in: app)
         let advanced = app.buttons["advanced"]
-        XCTAssertTrue(advanced.waitForExistence(timeout: 5))
         XCTAssertEqual(advanced.label, "Opciones avanzadas")
-        capture("Configured website in Spanish at large type", in: app)
+        XCTAssertEqual(app.buttons["connect"].label, "Iniciar sesión en Exhibit")
+        capture("Hosted sign-in in Spanish at large type", in: app)
         try app.performAccessibilityAudit()
         advanced.tap()
-        let restore = app.buttons["use-default"]
-        XCTAssertTrue(restore.waitForExistence(timeout: 5))
-        XCTAssertEqual(restore.label, "Usar el sitio web predeterminado")
-        try auditAdvancedOptions(in: app)
-        capture("Advanced website settings in Spanish at large type", in: app)
+        let back = app.buttons["back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        XCTAssertEqual(back.label, "Volver")
+        try app.performAccessibilityAudit()
+        app.switches["self-hosted"].tap()
+        capture("Self-hosted sign-in in Spanish at large type", in: app)
+        try auditSelfHosting(in: app)
     }
 
     @MainActor
@@ -89,8 +115,17 @@ final class ExhibitUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-ExhibitUITestOnboarding"]
         app.launch()
-        XCTAssertTrue(app.buttons["connect"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["advanced"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["server"].exists)
+        XCTAssertFalse(app.buttons["connect"].exists)
+        capture("No website configured", in: app)
         try app.performAccessibilityAudit()
+        app.buttons["advanced"].tap()
+        XCTAssertFalse(app.switches["self-hosted"].exists)
+        try auditSelfHosting(in: app)
+        app.buttons["back"].tap()
+        XCTAssertFalse(app.textFields["server"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["connection-error"].exists)
     }
 
     @MainActor
@@ -101,25 +136,13 @@ final class ExhibitUITests: XCTestCase {
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"
         ]
         app.launch()
-        let connect = app.buttons["connect"]
-        XCTAssertTrue(connect.waitForExistence(timeout: 5))
-        XCTAssertEqual(connect.label, "Conectarse a Exhibit")
-        capture("First launch in Spanish at large type", in: app)
+        XCTAssertTrue(app.buttons["advanced"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["server"].exists)
         try app.performAccessibilityAudit()
-    }
-
-    @MainActor
-    func testRejectsAPath() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-ExhibitUITestOnboarding"]
-        app.launch()
-        let field = app.textFields["server"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["advanced"].exists)
-        XCTAssertFalse(app.buttons["use-default"].exists)
-        capture("First launch", in: app)
-        field.tap()
-        field.typeText("https://example.org/path\n")
-        XCTAssertTrue(app.descendants(matching: .any)["connection-error"].waitForExistence(timeout: 5))
+        app.buttons["advanced"].tap()
+        XCTAssertTrue(app.textFields["server"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["connect"].label, "Iniciar sesión en Exhibit")
+        capture("Self-hosting only in Spanish at large type", in: app)
+        try app.performAccessibilityAudit()
     }
 }

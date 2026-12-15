@@ -71,18 +71,26 @@ final class LibrarySession {
     private(set) var tools: [Tool] = []
     var path: [Tool] = []
     private(set) var edits: [String: UUID] = [:]
-    // A build default only affects the sign-in screen. Authenticated requests
-    // always use the origin stored with the current enrollment.
+    // Server entry is opt-in, including on builds without hosted sign-in.
+    enum SignIn: Equatable {
+        case standard, advanced, selfHosted(String)
+    }
     let defaultWebsite: Origin?
-    private var customAddress: String? {
+    private var reconnectWebsite: Origin?
+    private(set) var signIn = SignIn.standard {
         didSet {
             needsCode = false
             pairingCode = ""
             message = nil
         }
     }
-    var address: String { customAddress ?? defaultWebsite?.address ?? "" }
-    var usingDefaultWebsite: Bool { defaultWebsite != nil && customAddress == nil }
+    var hostedWebsite: Origin? { reconnectWebsite ?? defaultWebsite }
+    var customAddress: String? {
+        guard case .selfHosted(let value) = signIn else { return nil }
+        return value
+    }
+    var canSignIn: Bool { customAddress != nil || hostedWebsite != nil }
+    var accountServer: String? { client?.enrollment.customServer(defaultWebsite: defaultWebsite) }
     var message: String?
     var busy = false
     private(set) var ready: Bool
@@ -115,19 +123,23 @@ final class LibrarySession {
         ready = home != nil
     }
 
-    func editServer() {
-        customAddress = address
+    func openAdvanced() {
+        signIn = hostedWebsite == nil ? .selfHosted("") : .advanced
+    }
+
+    func setSelfHosted(_ enabled: Bool) {
+        signIn = enabled || hostedWebsite == nil ? .selfHosted("") : .advanced
     }
 
     func updateServerAddress(_ value: String) {
         // A field losing focus can send a final edit after the user has
-        // already left Advanced. Only editServer() can reopen the field.
-        guard !usingDefaultWebsite, value != address else { return }
-        customAddress = value
+        // already left Advanced. It must not reopen the field.
+        guard let customAddress, value != customAddress else { return }
+        signIn = .selfHosted(value)
     }
 
-    func useDefaultWebsite() {
-        customAddress = nil
+    func closeAdvanced() {
+        signIn = .standard
         privateSignIn = false
     }
 
@@ -148,9 +160,16 @@ final class LibrarySession {
 
     func connect() async {
         guard !busy, client == nil else { return }
-        guard let origin = Origin(address) else {
-            message = String(localized: "Enter an HTTPS address without a path, like https://exhibit.example.com.")
-            return
+        let origin: Origin
+        if let customAddress {
+            guard let server = Origin(customAddress) else {
+                message = String(localized: "Enter an HTTPS address without a path, like https://exhibit.example.com.")
+                return
+            }
+            origin = server
+        } else {
+            guard let hostedWebsite else { return }
+            origin = hostedWebsite
         }
         message = nil
         busy = true
@@ -161,17 +180,18 @@ final class LibrarySession {
                 return
             }
             let vault = try DeviceVault()
-            let enrollment = try vault.install(origin: origin, grant: grant)
+            let enrollment = try vault.install(origin: origin, grant: grant, selfHosted: customAddress != nil)
             resume(enrollment, in: vault)
-            useDefaultWebsite()
+            reconnectWebsite = nil
+            closeAdvanced()
             busy = false
             await refresh()
         } catch MobileError.invalid(let detail) {
             pairingCode = ""
             message = detail
-        } catch MobileError.incompatible {
+        } catch MobileError.incompatible where customAddress != nil {
             message = String(localized: "This website doesn’t support sign-in with this app. Check the address or ask the server owner to update Exhibit.")
-        } catch MobileError.offline {
+        } catch MobileError.offline where customAddress != nil {
             message = String(localized: "Couldn’t reach Exhibit. Check the address and your connection. For a local server, allow Local Network access in Settings.")
         } catch { message = error.localizedDescription }
     }
@@ -239,7 +259,8 @@ final class LibrarySession {
         tools = []
         edits = [:]
         busy = false
-        useDefaultWebsite()
+        reconnectWebsite = nil
+        closeAdvanced()
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -252,7 +273,7 @@ final class LibrarySession {
         catch { message = error.localizedDescription; return }
         reset()
         let expected = generation
-        message = String(localized: "Signed out on this device. If offline, revoke it in Settings on your server.")
+        message = String(localized: "Signed out on this device. If you’re offline, revoke access in Settings on the web.")
         do {
             guard let token else { return }
             try await enrollment.api.revoke(token)
@@ -277,8 +298,12 @@ final class LibrarySession {
     func handleExpiration(_ error: Error, from source: DeviceClient) {
         guard error as? MobileError == .expired, client?.enrollment == source.enrollment else { return }
         reset()
-        if source.enrollment.address != defaultWebsite?.address {
-            customAddress = source.enrollment.address
+        // Reconnect to the original account without turning a hosted user
+        // into a self-hoster when the build setting changes.
+        if let address = source.enrollment.customServer(defaultWebsite: defaultWebsite) {
+            signIn = .selfHosted(address)
+        } else {
+            reconnectWebsite = Origin(source.enrollment.address)
         }
         message = error.localizedDescription
     }

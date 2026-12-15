@@ -6,20 +6,20 @@ enum MobileError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .incompatible: String(localized: "Check the server address or update Exhibit. This app needs mobile protocol 1 and Home Screen schema 1.")
+        case .incompatible: String(localized: "This version of Exhibit couldn’t connect. Check for an app update or try again later.")
         case .badCallback: String(localized: "Sign-in couldn’t be verified. Connect again.")
-        case .unavailable: String(localized: "The server is unavailable. Try again shortly.")
+        case .unavailable: String(localized: "Exhibit is unavailable. Try again shortly.")
         case .expired: String(localized: "Device access ended. Connect again to review your widgets.")
-        case .denied: String(localized: "The server hasn’t allowed this request. Check access in Settings.")
+        case .denied: String(localized: "This request wasn’t allowed. Check access in Settings.")
         case .missing: String(localized: "This tool or widget is no longer available. Refresh your library.")
         case .conflict: String(localized: "This changed elsewhere. Refresh before continuing.")
         case .invalid(let detail): detail
         case .locked: String(localized: "Unlock this device to use Exhibit, then try again.")
         case .throttled(let delay): String(localized: "Too many requests. Try again in \(delay) seconds.")
-        case .offline: String(localized: "Couldn’t reach Exhibit. Check your connection and server address.")
+        case .offline: String(localized: "Couldn’t reach Exhibit. Check your internet connection and try again.")
         case .uncertain: String(localized: "The connection ended before Exhibit could confirm the response. Refresh to check.")
         case .review: String(localized: "Review the current widget and its access before continuing.")
-        case .paused: String(localized: "This server is temporarily pausing widget changes.")
+        case .paused: String(localized: "Widget changes are temporarily paused.")
         case .cancelled: String(localized: "Sign-in cancelled. You can try again.")
         }
     }
@@ -146,7 +146,7 @@ struct MobileAPI: Sendable {
             case 429 where path.hasPrefix("/sessions"):
                 throw MobileError.invalid(String(localized: "The agent has reached its allowance or session limit. Check Usage in Exhibit or try again later."))
             case 503 where path.hasPrefix("/sessions"):
-                throw MobileError.invalid(String(localized: "Your server’s agent is unavailable. You can still use a template or edit the widget."))
+                throw MobileError.invalid(String(localized: "The agent is unavailable. You can still use a template or edit the widget."))
             case 409, 410, 412, 428: throw MobileError.conflict
             case 429: throw MobileError.throttled(max(1, Int(http.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 60))
             case 300...399: throw MobileError.incompatible

@@ -5,6 +5,7 @@ struct ConnectView: View {
     private enum Field { case server, code }
     @FocusState private var input: Field?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var serverFieldID = UUID()
 
     var body: some View {
         @Bindable var session = session
@@ -22,19 +23,22 @@ struct ConnectView: View {
                             .foregroundStyle(.mutedInk)
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        if session.usingDefaultWebsite {
-                            HStack(alignment: .firstTextBaseline) {
-                                Image(systemName: "globe")
-                                    .accessibilityHidden(true)
-                                Text(verbatim: session.address)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .accessibilityLabel("Website")
-                                    .accessibilityValue(Text(verbatim: session.address))
-                                    .accessibilityIdentifier("website")
-                            }
-                            .font(.callout.weight(.medium))
-                        } else {
+                        if !session.canSignIn {
+                            Text("This build supports self-hosted accounts only.")
+                                .font(.callout).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if session.signIn != .standard && session.hostedWebsite != nil {
+                            Toggle("Use a self-hosted server", isOn: Binding(
+                                get: { session.customAddress != nil },
+                                set: { enabled in
+                                    input = nil
+                                    session.setSelfHosted(enabled)
+                                }
+                            ))
+                            .disabled(session.busy)
+                            .accessibilityIdentifier("self-hosted")
+                        }
+                        if session.customAddress != nil {
                             serverField
                         }
                         if session.needsCode {
@@ -54,7 +58,7 @@ struct ConnectView: View {
                                 }
                                 .padding(14)
                                 .connectionField(focused: input == .code)
-                        } else if !session.usingDefaultWebsite {
+                        } else if session.signIn != .standard {
                             Toggle(isOn: $session.privateSignIn) {
                                 Text("Use another account").font(.callout)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -69,29 +73,19 @@ struct ConnectView: View {
                                 .accessibilityIdentifier("connection-error")
                         }
                     }
-                    Button(action: connect) {
-                        if session.busy {
-                            ProgressView().tint(.panel).frame(maxWidth: .infinity)
-                                .accessibilityLabel("Connecting")
-                        } else {
-                            Text("Connect to Exhibit").font(.headline)
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                    .controlSize(.large)
-                    .buttonStyle(.borderedProminent)
-                    .foregroundStyle(.panel)
-                    .accessibilityIdentifier("connect")
-                    .disabled(session.busy || missingCode)
-                    if session.defaultWebsite != nil {
-                        websiteOptions
+                    if session.canSignIn {
+                        signInButton
+                        optionsButton
+                    } else {
+                        optionsButton
+                            .controlSize(.large)
+                            .buttonStyle(.borderedProminent)
+                            .foregroundStyle(.panel)
                     }
                     if session.needsCode {
                         Text("This code connects you as the server owner. You choose which widgets to allow on this device.")
                             .foregroundStyle(.mutedInk).font(.footnote)
-                    } else if !session.usingDefaultWebsite {
+                    } else if session.customAddress != nil {
                         Text("You’ll sign in on your server. Choose which widgets to allow on this device after you connect.")
                             .foregroundStyle(.mutedInk).font(.footnote)
                     }
@@ -109,7 +103,7 @@ struct ConnectView: View {
     }
 
     @ViewBuilder private var serverField: some View {
-        let address = Binding(get: { session.address }, set: changeAddress)
+        let address = Binding(get: { session.customAddress ?? "" }, set: changeAddress)
         Text("Server address").font(.headline)
         HStack(spacing: 0) {
             TextField("Server address", text: address,
@@ -117,9 +111,10 @@ struct ConnectView: View {
                         .foregroundStyle(.mutedInk), axis: .vertical)
                 .lineLimit(1...4)
                 .fixedSize(horizontal: false, vertical: true)
-                // iPadOS 26 can retain the old line count after a text-size
-                // change. Remeasure the field while keeping the bound URL.
-                .id(typeSize)
+                // iPadOS can retain an extra line after a font change or a
+                // rejected newline. Recreate the editor from the bound URL.
+                .id(serverFieldID)
+                .onChange(of: typeSize) { serverFieldID = UUID() }
                 .accessibilityLabel("Server address")
                 .accessibilityIdentifier("server")
                 .keyboardType(.URL)
@@ -131,7 +126,7 @@ struct ConnectView: View {
                 .onSubmit(connect)
                 .padding(.vertical, 14)
                 .padding(.leading, 14)
-            if !session.address.isEmpty {
+            if !address.wrappedValue.isEmpty {
                 Button {
                     session.updateServerAddress("")
                     input = .server
@@ -151,8 +146,11 @@ struct ConnectView: View {
 
     private func changeAddress(_ value: String) {
         // Read the edit here before onChange can group it with other keys.
-        if Self.isReturnEdit(from: session.address, to: value) {
-            if input == .server { connect() }
+        guard let address = session.customAddress else { return }
+        if Self.isReturnEdit(from: address, to: value) {
+            guard input == .server else { return }
+            serverFieldID = UUID()
+            connect()
         } else {
             session.updateServerAddress(value)
         }
@@ -167,29 +165,48 @@ struct ConnectView: View {
         return text == original
     }
 
-    private var websiteOptions: some View {
-        Button {
-            input = nil
-            if session.usingDefaultWebsite {
-                session.editServer()
+    private var signInButton: some View {
+        Button(action: connect) {
+            if session.busy {
+                ProgressView().tint(.panel).frame(maxWidth: .infinity)
+                    .accessibilityLabel("Connecting")
             } else {
-                session.useDefaultWebsite()
+                Text("Sign in to Exhibit").font(.headline)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .controlSize(.large)
+        .buttonStyle(.borderedProminent)
+        .foregroundStyle(.panel)
+        .accessibilityIdentifier("connect")
+        .disabled(session.busy || missingCode)
+    }
+
+    private var optionsButton: some View {
+        let standard = session.signIn == .standard
+        return Button {
+            input = nil
+            if standard {
+                session.openAdvanced()
+            } else {
+                session.closeAdvanced()
             }
         } label: {
             Group {
-                if session.usingDefaultWebsite {
+                if standard {
                     Label("Advanced", systemImage: "slider.horizontal.3")
                 } else {
-                    Label("Use default website", systemImage: "arrow.uturn.backward")
+                    Label("Back", systemImage: "arrow.uturn.backward")
                 }
             }
             .font(.callout.weight(.medium))
-            .foregroundStyle(.ink)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
-        .accessibilityIdentifier(session.usingDefaultWebsite ? "advanced" : "use-default")
+        .accessibilityIdentifier(standard ? "advanced" : "back")
         .disabled(session.busy)
     }
 

@@ -87,7 +87,7 @@ struct ChatView: View {
             Button("Allow and send") { Task { await model.allow(submission) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("\(model.server) may share your messages, chat history, tool contents and saved data with its AI provider. The agent can edit this tool and its data. Charges may apply.")
+            Text("\(model.serviceName) may share your messages, chat history, tool contents and saved data with its AI provider. The agent can edit this tool and its data. Charges may apply.")
         }
         .interactiveDismissDisabled(model.busy)
         .task { await model.enter() }
@@ -212,7 +212,7 @@ struct ChatView: View {
                 if model.message.utf8.count > 16_384 {
                     Text("Shorten the message to 16 KB.").font(.caption)
                 } else if model.update?.messages.isEmpty != false {
-                    Text("Sending uses your server’s agent and may incur charges.")
+                    Text("Sending uses the agent and may incur charges.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } else if model.reconnecting { ProgressView("Checking agent") }

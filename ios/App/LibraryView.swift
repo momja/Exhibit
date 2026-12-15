@@ -58,10 +58,12 @@ struct LibraryView: View {
 
     private func recovery(_ message: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            if session.account == nil, let address = session.client?.enrollment.address {
+            if session.account == nil {
                 Label("Couldn’t update library", systemImage: "exclamationmark.circle")
                     .font(.headline)
-                Text(verbatim: address).font(.callout).foregroundStyle(.mutedInk)
+                if let server = session.accountServer {
+                    Text(verbatim: server).font(.callout).foregroundStyle(.mutedInk)
+                }
             }
             Text(message).font(.callout)
             Button("Retry") { Task { await session.refresh() } }
@@ -124,12 +126,16 @@ struct SettingsView: View {
                 if let account = session.account {
                     Section("Connected account") {
                         Text(account.name)
-                        Text(account.origin.address).foregroundStyle(.secondary)
-                        NavigationLink("Privacy and account") { PrivacyDetails(account: account) }
+                        if let server = session.accountServer {
+                            Text(verbatim: server).foregroundStyle(.secondary)
+                        }
+                        NavigationLink("Privacy and account") {
+                            PrivacyDetails(account: account, server: session.accountServer)
+                        }
                     }
-                } else if let address = session.client?.enrollment.address {
-                    Section("Your server") {
-                        Text(verbatim: address)
+                } else if session.client != nil {
+                    Section("Connected account") {
+                        if let server = session.accountServer { Text(verbatim: server) }
                         Text("Reconnect to confirm the active account.").font(.callout)
                     }
                 }
@@ -162,24 +168,37 @@ struct SettingsView: View {
 
 private struct PrivacyDetails: View {
     let account: Account
+    let server: String?
 
     var body: some View {
         Form {
             Section {
                 Text(account.name)
-                Text(account.origin.address).foregroundStyle(.secondary)
-                Text("Your server stores your library, saved data, chat history and device access. Ask its operator about data retention, backups and any services it uses.")
+                if let server {
+                    Text(verbatim: server).foregroundStyle(.secondary)
+                    Text("Your server stores your library, saved data, chat history and device access. Ask its operator about data retention, backups and any services it uses.")
+                } else {
+                    Text("Exhibit stores your library, saved data, chat history and device access.")
+                }
                 Link("Manage account on the web", destination: account.origin.url.appending(path: "settings"))
-            } header: { Text("Your server") } footer: {
-                Text("Confirm the signed-in account in your browser. Use Delete account in web Settings if your server supports it. For a server without accounts, contact its operator.")
+            } header: { Text("Connected account") } footer: {
+                if server != nil {
+                    Text("Confirm the signed-in account in your browser. Use Delete account in web Settings if your server supports it. For a server without accounts, contact its operator.")
+                } else {
+                    Text("Confirm the signed-in account in your browser. To delete it, choose Delete account in Settings on the web.")
+                }
             }
             Section("On this device") {
                 Text("The app keeps access tokens in Keychain and saves drafts and widget data in protected files. Sign out to remove this app’s local data. Website sign-in is separate.")
                 Text("iOS may show widgets while locked. Hide widget details in Settings to replace content and names after the next reload.")
             }
             Section("Agent and widgets") {
-                Text("When you allow a chat, your server may send messages, chat history, tool contents and saved data to its AI provider. Ask the operator which provider it uses before sharing sensitive information.")
-                Text("Templates and widget actions don’t call an AI model. The widget reads approved values and sends actions to Exhibit. Server schedules can refresh connected data even without a placement.")
+                if server != nil {
+                    Text("When you allow a chat, your server may send messages, chat history, tool contents and saved data to its AI provider. Ask the operator which provider it uses before sharing sensitive information.")
+                } else {
+                    Text("When you allow a chat, Exhibit may send messages, chat history, tool contents and saved data to its AI provider. Check which provider is used before sharing sensitive information.")
+                }
+                Text("Templates and widget actions don’t call an AI model. The widget reads approved values and sends actions to Exhibit. Schedules can refresh connected data even without a placement.")
             }
         }
         .navigationTitle("Privacy and account")
