@@ -5,11 +5,6 @@
 -- FOREIGN KEYs are never renamed or rebuilt. The WHERE skips the inherited
 -- majority, whose new column already defaults to '', so the copy fires no
 -- UPDATE triggers on untouched rows.
---
--- Version numbering: read migration_repair.go's header and technical_stack.md
--- §3 before adding another. 060 was the next number above every version in
--- the ledger when this was written (main's head is 058, this branch holds
--- 059); rebase and renumber if main has moved past it.
 ALTER TABLE artifacts ADD COLUMN look_new TEXT NOT NULL DEFAULT '' CHECK (look_new IN ('', 'folio', 'studio', 'grove', 'tide', 'kiln', 'iris'));
 UPDATE artifacts SET look_new = look WHERE look <> '';
 ALTER TABLE artifacts DROP COLUMN look;

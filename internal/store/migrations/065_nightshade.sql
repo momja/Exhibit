@@ -1,5 +1,5 @@
 -- +goose Up
--- Widen the two look constraints in place as in 060. Inherited rows already
+-- Widen the two look constraints in place as in 064. Inherited rows already
 -- have the correct default, so only copy explicit choices.
 ALTER TABLE artifacts ADD COLUMN look_new TEXT NOT NULL DEFAULT '' CHECK (look_new IN ('', 'folio', 'studio', 'grove', 'tide', 'kiln', 'iris', 'nightshade'));
 UPDATE artifacts SET look_new = look WHERE look <> '';

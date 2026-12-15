@@ -3,20 +3,21 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"testing"
+	"testing/fstest"
 
 	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// A branch-era database carries 059's two-valued look CHECKs. We must widen
-// both to all canonical looks without rebuilding artifacts: every older
-// row keeps its value, FK-backed children stay reachable, and triggers,
-// indexes and views on artifacts survive the temporary-column dance.
+// Migration 063 permits two named looks. Widen both CHECKs without
+// rebuilding artifacts. Earlier rows, FK-backed children, triggers,
+// indexes and views must all survive.
 func TestPortableLookUpgradeWidensChecksAndKeepsOlderRows(t *testing.T) {
 	registerOriginNormalizationMigration()
-	path := newMigratedTo(t, 59)
+	path := newMigratedTo(t, 63)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	legacy := &SQLiteStore{db: db}
@@ -41,11 +42,11 @@ func TestPortableLookUpgradeWidensChecksAndKeepsOlderRows(t *testing.T) {
 	require.Equal(t, 1, ftsBefore)
 	// The old CHECK is really the old CHECK: a new look cannot land yet.
 	_, err = db.ExecContext(ctx, `UPDATE artifacts SET look = 'grove' WHERE id = 'a-inherit'`)
-	require.Error(t, err, "branch-era databases reject looks 059 never knew")
+	require.Error(t, err, "063 rejects Grove")
 	require.NoError(t, db.Close())
 
 	s, err := OpenSQLite(path)
-	require.NoError(t, err, "a branch-era database must still start after widening the checks")
+	require.NoError(t, err, "a database at 063 must still open after widening the checks")
 	t.Cleanup(func() { s.Close() })
 	assert.Equal(t, headVersion(t), currentVersion(t, s))
 
@@ -128,7 +129,7 @@ func TestPortableLookUpgradeWidensChecksAndKeepsOlderRows(t *testing.T) {
 	assert.Equal(t, 1, ftsNew, "the FTS update trigger fires after the upgrade")
 }
 
-// A main-line database has no look columns at all: 059 adds them with the
+// Databases at 058 predate hosted actions and themes. Migration 063 adds the
 // inherited default. Pre-look artifacts render Folio and accept every
 // canonical look after migration.
 func TestPortableLookUpgradeFromMainBaseline(t *testing.T) {
@@ -162,9 +163,7 @@ func TestPortableLookUpgradeFromMainBaseline(t *testing.T) {
 	assert.Equal(t, LookTide, got.Look)
 }
 
-// The downgrade runs the shipped 060 Down migration: it keeps every value
-// the older CHECK accepts and folds the newer looks back to inherit rather
-// than failing the copy.
+// Rolling back to 063 keeps supported choices and resets newer ones to inherit.
 func TestPortableLookDowngradeKeepsOldSupportedValues(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
@@ -172,8 +171,8 @@ func TestPortableLookDowngradeKeepsOldSupportedValues(t *testing.T) {
 	require.NoError(t, s.PutArtifact(ctx, &Artifact{ID: "d-old", OwnerID: alice, Title: "Old", SourceBlobID: "b", Tier: Tier1, Look: LookStudio}))
 	require.NoError(t, s.PutArtifact(ctx, &Artifact{ID: "d-new", OwnerID: alice, Title: "New", SourceBlobID: "b", Tier: Tier1, Look: LookKiln}))
 
-	require.NoError(t, goose.DownTo(s.db, "migrations", 59))
-	assert.Equal(t, int64(59), currentVersion(t, s))
+	require.NoError(t, goose.DownTo(s.db, "migrations", 63))
+	assert.Equal(t, int64(63), currentVersion(t, s))
 
 	lib, err := s.GetLibraryLook(ctx, OwnerID(alice))
 	require.NoError(t, err)
@@ -191,7 +190,7 @@ func TestPortableLookDowngradeKeepsOldSupportedValues(t *testing.T) {
 
 func TestNightshadeUpgradeAndRollback(t *testing.T) {
 	registerOriginNormalizationMigration()
-	path := newMigratedTo(t, 60)
+	path := newMigratedTo(t, 64)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	legacy := &SQLiteStore{db: db}
@@ -219,7 +218,111 @@ func TestNightshadeUpgradeAndRollback(t *testing.T) {
 	require.NoError(t, s.PutArtifact(ctx, &Artifact{ID: "added", OwnerID: 2, Title: "New", SourceBlobID: "b", Tier: Tier1, Look: LookNightshade}))
 	checkLooks(OwnerID(2), "added", LookNightshade, LookNightshade)
 
-	require.NoError(t, goose.DownTo(s.db, "migrations", 60))
+	require.NoError(t, goose.DownTo(s.db, "migrations", 64))
 	checkLooks(OwnerID(alice), "kept", LookIris, LookTide)
 	checkLooks(OwnerID(2), "added", "", "")
+}
+
+// A hosted-actions installation has already passed the old preview numbers.
+// Changing appearance must leave the saved approval, state and retry receipt intact.
+func TestPortableLookUpgradeFromHostedActions(t *testing.T) {
+	registerOriginNormalizationMigration()
+	path := newMigratedTo(t, 62)
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	db.SetMaxOpenConns(1)
+	legacy := &SQLiteStore{db: db}
+	require.Equal(t, int64(62), currentVersion(t, legacy))
+	ctx := t.Context()
+	putVersioned(t, legacy, "a")
+	target := ActionTarget{ArtifactID: "a", Viewer: 1, SourceRevision: ContentRevision("a-body-1"), Version: 1, Key: "items", Modify: true}
+	require.NoError(t, legacy.SetActionPolicy(ctx, 1, "a", target.SourceRevision, ActionPolicy{SourceRevision: target.SourceRevision, Modify: true}))
+	policy, err := legacy.GetActionPolicy(ctx, 1, "a")
+	require.NoError(t, err)
+	before, err := legacy.ReadAction(ctx, target, "op")
+	require.NoError(t, err)
+	change := ActionCommit{Version: before.Version, Revision: before.Revision, OperationID: "op", Fingerprint: "f1", RecordID: "record", Value: "saved"}
+	receipt, err := legacy.CommitAction(ctx, target, change)
+	require.NoError(t, err)
+	require.NoError(t, legacy.Close())
+
+	s, err := OpenSQLite(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { s.Close() })
+	require.Equal(t, headVersion(t), currentVersion(t, s))
+	a, err := s.GetArtifact(ctx, 1, "a")
+	require.NoError(t, err)
+	require.Empty(t, a.Look)
+	require.NoError(t, s.SetLibraryLook(ctx, 1, LookGrove))
+	require.NoError(t, s.UpdateArtifact(ctx, 1, "a", map[string]any{"look": LookNightshade}))
+	after, err := s.GetActionPolicy(ctx, 1, "a")
+	require.NoError(t, err)
+	require.Equal(t, policy, after)
+	retry, err := s.CommitAction(ctx, target, change)
+	require.NoError(t, err)
+	require.Equal(t, receipt, retry)
+	require.Equal(t, "saved", stateOf(t, s, "a")["items"])
+	require.ErrorIs(t, s.SetState(ctx, 1, "a", 1, "items", "raw"), ErrActionRequired)
+}
+
+// Recreate preview ledgers, including an earlier hosted-actions build at 061
+// and a restart between installing 062 and adopting the theme versions.
+func TestPortableLookUpgradeFromPreviews(t *testing.T) {
+	registerOriginNormalizationMigration()
+	for _, tc := range []struct {
+		name  string
+		files []string
+		look  string
+	}{
+		{"two looks", []string{"063_portable_look.sql"}, LookStudio},
+		{"six looks", []string{"063_portable_look.sql", "064_portable_looks.sql"}, LookIris},
+		{"nightshade", []string{"063_portable_look.sql", "064_portable_looks.sql", "065_nightshade.sql"}, LookNightshade},
+		{"nightshade with 062 already installed", []string{"063_portable_look.sql", "064_portable_looks.sql", "065_nightshade.sql", "062_hosted_actions.sql"}, LookNightshade},
+		{"hosted actions at 061", []string{"063_portable_look.sql", "064_portable_looks.sql", "062_hosted_actions.sql"}, LookGrove},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := newMigratedTo(t, 58)
+			db, err := sql.Open("sqlite", path)
+			require.NoError(t, err)
+			db.SetMaxOpenConns(1)
+			preview := fstest.MapFS{}
+			for i, name := range tc.files {
+				body, err := migrationsFS.ReadFile("migrations/" + name)
+				require.NoError(t, err)
+				preview[fmt.Sprintf("migrations/%03d_preview.sql", 59+i)] = &fstest.MapFile{Data: body}
+			}
+			goose.SetBaseFS(preview)
+			defer goose.SetBaseFS(migrationsFS)
+			require.NoError(t, goose.Up(db, "migrations"))
+			legacy := &SQLiteStore{db: db}
+			ctx := t.Context()
+			require.NoError(t, legacy.SetLibraryLook(ctx, 1, tc.look))
+			putVersioned(t, legacy, "a")
+			require.NoError(t, legacy.UpdateArtifact(ctx, 1, "a", map[string]any{"look": tc.look}))
+			require.NoError(t, legacy.Close())
+
+			// Check the original selections, then save Nightshade on both
+			// tables and verify that a second startup preserves the change.
+			for _, want := range []string{tc.look, LookNightshade} {
+				s, err := OpenSQLite(path)
+				require.NoError(t, err)
+				require.Equal(t, headVersion(t), currentVersion(t, s))
+				var versions string
+				require.NoError(t, s.db.QueryRow(`SELECT group_concat(version_id, ',' ORDER BY version_id)
+					FROM goose_db_version WHERE is_applied AND version_id BETWEEN 62 AND 65`).Scan(&versions))
+				require.Equal(t, "62,63,64,65", versions)
+				_, err = s.GetActionPolicy(ctx, 1, "a")
+				require.NoError(t, err)
+				look, err := s.GetLibraryLook(ctx, 1)
+				require.NoError(t, err)
+				require.Equal(t, want, look)
+				a, err := s.GetArtifact(ctx, 1, "a")
+				require.NoError(t, err)
+				require.Equal(t, want, a.Look)
+				require.NoError(t, s.SetLibraryLook(ctx, 1, LookNightshade))
+				require.NoError(t, s.UpdateArtifact(ctx, 1, "a", map[string]any{"look": LookNightshade}))
+				require.NoError(t, s.Close())
+			}
+		})
+	}
 }

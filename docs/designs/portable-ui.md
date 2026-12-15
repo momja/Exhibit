@@ -25,3 +25,9 @@ The default, Folio, uses warm paper, ink and restrained editorial typography. St
 - Store canonical lowercase theme IDs. Empty inherits. Copy the override on duplication, keep owner preferences valid in no-login mode, and include them in account deletion. Keep look changes under owner authority.
 - Cover the share widget and share snapshot, historical view, HTML export and portable bundle. Preserve first-script guarantees, CSP, and source bytes. Test owner resolution on anonymous or recipient reads.
 - Use the signed-in viewer’s library theme on account and gallery pages. When opening an artifact, apply its resolved theme to the whole view, including its toolbar, menus, editor and version history. Set browser chrome colors for both system appearances in the initial HTML. Public share attribution uses the artifact owner’s resolved theme. The login page and unavailable share links have no associated library.
+
+## Database upgrades
+
+Hosted actions use migration 062. Migration 063 adds the artifact override and library default, 064 adds Grove, Tide, Kiln and Iris, and 065 adds Nightshade. Changing a theme alone preserves the source revision and its action approvals.
+
+Early previews used 059–061 for themes. Other branches used the same numbers for different features. When the store finds a themes preview, it installs 062 first and records the equivalent migrations only where the ledger and both look constraints agree. This preserves saved choices without replaying the original column and table creation. Keep 059–061 unused in the shipping sequence.

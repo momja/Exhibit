@@ -463,11 +463,10 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}
 	if opts.WidgetOnly {
 		cmd.Env = append(cmd.Env, "EXHIBIT_WIDGET_ONLY=1")
+	} else if opts.ThemeUpdate {
+		cmd.Env = append(cmd.Env, "EXHIBIT_THEME_UPDATE=1")
 	} else if opts.HostedActions {
 		cmd.Env = append(cmd.Env, "EXHIBIT_HOSTED_ACTIONS=1")
-	}
-	if opts.ThemeUpdate {
-		cmd.Env = append(cmd.Env, "EXHIBIT_THEME_UPDATE=1")
 	}
 	if opts.ConnectionsEnabled && opts.NetworkRelayEnabled && !opts.WidgetOnly && !opts.ThemeUpdate {
 		cmd.Env = append(cmd.Env, "EXHIBIT_CONNECTIONS_ENABLED=1")

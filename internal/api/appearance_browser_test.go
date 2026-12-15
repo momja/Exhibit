@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/chromedp/chromedp"
@@ -187,4 +188,35 @@ func TestArtifactThemePickerFollowsSavedSourceBrowser(t *testing.T) {
 	b.run(chromedp.Click(chromedp.CSS("[data-save-editor]")))
 	b.wait(`document.documentElement.dataset.galleryTheme === 'kiln'`)
 	require.Contains(t, exportGet(t, ro, id).Body.String(), `data-look="kiln"`)
+}
+
+// An appearance-only save must not change the source revision that hosted
+// actions were approved against. Both panels must survive the editor refresh.
+func TestArtifactThemePreservesHostedActionApprovalBrowser(t *testing.T) {
+	ro := newTestRouter(t)
+	ro.cfg.Actions = testActionRunner(t)
+	source := strings.Replace(runTrackerSource(t), "<html ", `<html class="exhibit-ui-v1" `, 1)
+	id := createArtifact(t, ro, map[string]any{"title": "Run log", "body": source})
+	approveTracker(t, ro, id)
+	before, err := ro.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.True(t, before.Modify)
+
+	app := httptest.NewServer(ro)
+	defer app.Close()
+	ro.cfg.AppOrigin = app.URL
+	b := newModalBrowser(t, 375)
+	editor := app.URL + "/artifacts/" + id + "/edit#presentation-panel"
+	b.run(chromedp.Navigate(editor))
+	b.wait(`document.querySelector('#actions-panel #action-protected')`)
+	b.run(chromedp.Click(chromedp.CSS("#artifact-themes input[value=nightshade]")))
+	b.wait(`!document.querySelector('[data-save-editor]').disabled`)
+	b.run(chromedp.Click(chromedp.CSS("[data-save-editor]")))
+	b.wait(`document.documentElement.dataset.galleryTheme === 'nightshade' && document.querySelector('[data-save-editor]').disabled`)
+	b.run(chromedp.Reload())
+	b.wait(`document.querySelector('#actions-panel #action-protected') && document.querySelector('#artifact-themes input[value=nightshade]:checked')`)
+	after, err := ro.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	require.Equal(t, source, artifactBody(t, ro, id))
 }

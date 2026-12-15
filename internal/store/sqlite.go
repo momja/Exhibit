@@ -74,6 +74,9 @@ func (s *SQLiteStore) migrate() error {
 		return err
 	}
 	start := time.Now()
+	if err := adoptPreviewLooks(ctx, s.db); err != nil {
+		return fmt.Errorf("adopt preview looks: %w", err)
+	}
 	if err := goose.Up(s.db, "migrations"); err != nil {
 		return err
 	}

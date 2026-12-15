@@ -19,7 +19,7 @@ func renderDetailPage(a *store.Artifact, urls renderURLs, creds pageCredentials,
 	if len(policies) > 0 {
 		policy = policies[0]
 	}
-	return renderDetailPageEntry(a, urls, creds, share, detailEntry{}, policy)
+	return renderDetailPageEntry(a, urls, creds, share, detailEntry{Theme: store.ResolveLook(a.Look, "")}, policy)
 }
 
 // galleryAsset fetches one of the static gallery assets (stylesheet or page
@@ -649,9 +649,4 @@ func TestEditPageShowsLinksCapabilitySelect(t *testing.T) {
 	editJS, err := embeddedAssets.ReadFile("assets/gallery/edit.js")
 	require.NoError(t, err)
 	assert.Contains(t, string(editJS), "links_approved")
-}
-
-// Render a fixture without an owner preference or an active conversation.
-func renderDetailPage(a *store.Artifact, urls renderURLs, creds pageCredentials, share *sharePanelView, policies ...detailNetworkPolicy) (string, error) {
-	return renderDetailPageEntry(a, urls, creds, share, detailEntry{Theme: store.ResolveLook(a.Look, "")}, policies...)
 }

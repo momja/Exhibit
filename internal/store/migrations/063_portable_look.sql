@@ -6,10 +6,6 @@
 -- FK to users so a no-login instance (owner 1 with no users row) keeps a
 -- valid preference; account deletion removes the owner's row explicitly and
 -- the users-delete trigger covers hosted/self-hosted cascades.
---
--- Version numbering: read migration_repair.go's header and technical_stack.md
--- §3 before adding another. 059 was the next number above every version in
--- the ledger when this was written; rebase and renumber if main has moved past it.
 ALTER TABLE artifacts ADD COLUMN look TEXT NOT NULL DEFAULT '' CHECK (look IN ('', 'folio', 'studio'));
 
 CREATE TABLE owner_library_look (

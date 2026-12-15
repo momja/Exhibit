@@ -64,7 +64,7 @@ func (ro *Router) startArtifactAgent(w http.ResponseWriter, r *http.Request, act
 		writeAgentCreateError(w, r, "create artifact agent session", err)
 		return
 	}
-	if err := s.Prompt(r.Context(), prompt, nil, nil); err != nil {
+	if err := s.Prompt(r.Context(), prompt, nil, nil, ""); err != nil {
 		// The session is useless without its prompt; don't leave the
 		// subprocess running until the idle reaper notices.
 		ro.cfg.Agent.Close(s.OwnerID, s.ID)

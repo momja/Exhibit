@@ -171,6 +171,7 @@ func TestWidgetOnlySessionIsScopedToTheWidget(t *testing.T) {
 
 	assert.Contains(t, prompt, "set_widget")
 	assert.Contains(t, prompt, "exactly one job")
+	assert.Contains(t, prompt, "exhibit-ui-v1")
 	assert.Equal(t, prompt, buildSystemPrompt("", nil, CreateOpts{ArtifactID: "abc", WidgetOnly: true, HostedActions: true}))
 	for _, tool := range []string{"list_actions", "call_action", "set_state", "delete_state"} {
 		assert.NotContains(t, prompt, tool)
