@@ -31,6 +31,8 @@ type Scope struct {
 	// Document is non-empty for a server-started one-shot job. The grant
 	// can only write this artifact's selected widget document.
 	Document string
+	// DeviceID is present only on a session started from an enrolled app.
+	DeviceID string
 }
 
 const (
@@ -122,6 +124,10 @@ func (r *Registry) Issue(ownerID int64, artifactID, sessionID string) (*Grant, e
 }
 
 func (r *Registry) IssueDocument(ownerID int64, artifactID, sessionID, document string) (*Grant, error) {
+	return r.IssueSession(ownerID, artifactID, sessionID, document, "")
+}
+
+func (r *Registry) IssueSession(ownerID int64, artifactID, sessionID, document, device string) (*Grant, error) {
 	if document != "" && (artifactID == "" || document != Gallery && document != Home) {
 		return nil, fmt.Errorf("invalid one-shot widget scope")
 	}
@@ -129,7 +135,7 @@ func (r *Registry) IssueDocument(ownerID int64, artifactID, sessionID, document 
 	if err != nil {
 		return nil, err
 	}
-	g := &Grant{token: tok, sessionID: sessionID, scope: Scope{OwnerID: ownerID, ArtifactID: artifactID, Document: document}}
+	g := &Grant{token: tok, sessionID: sessionID, scope: Scope{OwnerID: ownerID, ArtifactID: artifactID, Document: document, DeviceID: device}}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.grants[tok] = g

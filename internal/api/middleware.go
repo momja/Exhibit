@@ -79,7 +79,7 @@ func (ro *Router) authMiddleware(next http.Handler) http.Handler {
 		}
 
 		if g := ro.resolveAgentGrant(token); g != nil {
-			serveAgentGrant(w, r, g, next)
+			ro.serveAgentGrant(w, r, g, next)
 			return
 		}
 
@@ -92,7 +92,7 @@ func (ro *Router) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		if g != nil {
-			serveAgentGrant(w, r, g, next)
+			ro.serveAgentGrant(w, r, g, next)
 			return
 		}
 
@@ -235,8 +235,14 @@ func (ro *Router) resolvePersistedGrant(r *http.Request, token string) (*agentsc
 
 // serveAgentGrant admits a request made with an agent credential, of either
 // kind, if agentScopeAllows its route, and refuses it otherwise.
-func serveAgentGrant(w http.ResponseWriter, r *http.Request, g *agentscope.Grant, next http.Handler) {
+func (ro *Router) serveAgentGrant(w http.ResponseWriter, r *http.Request, g *agentscope.Grant, next http.Handler) {
 	scope := g.Scope()
+	if scope.DeviceID != "" {
+		if err := ro.cfg.Store.CheckMobileDevice(r.Context(), scope.OwnerID, scope.DeviceID, ro.cfg.AppOrigin, !ro.loginEnabled()); err != nil {
+			mobileError(w, err)
+			return
+		}
+	}
 	if !agentScopeAllows(scope, r.Method, r.URL.EscapedPath()) {
 		slog.WarnContext(r.Context(), "agent credential refused outside its scope",
 			slog.String("method", r.Method),

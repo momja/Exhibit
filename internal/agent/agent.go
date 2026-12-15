@@ -242,10 +242,12 @@ type ImageContent struct {
 
 // CreateOpts describes a new session.
 type CreateOpts struct {
-	OwnerID  int64
-	Provider string
-	Model    string
-	APIKey   string // decrypted, handed to the subprocess env only
+	// MobileDeviceID is set by the foreground authorization layer only.
+	MobileDeviceID string
+	OwnerID        int64
+	Provider       string
+	Model          string
+	APIKey         string // decrypted, handed to the subprocess env only
 	// ThinkingLevel is the BYOK owner's preference; empty uses the instance
 	// baseline. Platform-paid sessions always use the instance baseline.
 	ThinkingLevel string
@@ -378,7 +380,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if opts.HomeOnly {
 		document = agentscope.Home
 	}
-	grant, err := m.cfg.Credentials.IssueDocument(opts.OwnerID, opts.ArtifactID, id, document)
+	grant, err := m.cfg.Credentials.IssueSession(opts.OwnerID, opts.ArtifactID, id, document, opts.MobileDeviceID)
 	if err != nil {
 		return nil, err
 	}
@@ -535,6 +537,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		prepared:          true,
 
 		transcriptBaseline: baseline,
+		mobile:             newMobileObserver(opts.MobileDeviceID, baseline),
 	}
 	s.preparationTimer = time.AfterFunc(PreparedSessionLifetime, s.expirePreparation)
 	// Publish the session before its process-exit cleanup can retire it. That
@@ -794,6 +797,7 @@ type Session struct {
 	// StreamID identifies this process. A conversation ID can be reused when
 	// History starts a new process, whose events begin again at sequence 1.
 	StreamID           string
+	mobile             *mobileObserver
 	transcriptBaseline []TranscriptMessage
 
 	// provider and model are the configured credential's, kept for the usage
@@ -1734,6 +1738,9 @@ func (s *Session) broadcast(line []byte) uint64 {
 	// Own the retained bytes: a trimmed record may otherwise keep a much
 	// larger reader allocation alive than the byte budget accounts for.
 	s.eventSequence++
+	if s.mobile != nil {
+		s.mobile.observe(line)
+	}
 	event := StreamEvent{Sequence: s.eventSequence, Data: bytes.Clone(line)}
 	s.backlog = append(s.backlog, event)
 	s.backlogBytes += len(line)

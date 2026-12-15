@@ -18,6 +18,7 @@ type MobileStore interface {
 	EnrollDevice(context.Context, MobileEnrollment) (MobileGrant, error)
 	AuthenticateMobile(ctx context.Context, issuer, token string, legacy bool) (MobileIdentity, error)
 	RefreshMobile(ctx context.Context, issuer, token string, legacy bool) (MobileToken, error)
+	CheckMobileDevice(ctx context.Context, owner int64, device, issuer string, legacy bool) error
 	MobileDevices(context.Context, int64) ([]MobileDevice, error)
 	RevokeDevice(ctx context.Context, owner int64, id string) error
 	MobileLibrary(ctx context.Context, viewer int64, after string, limit int) ([]MobileTool, error)
@@ -163,6 +164,23 @@ func (s *SQLiteStore) EnrollDevice(ctx context.Context, enrollment MobileEnrollm
 const liveMobileDevice = `d.expires>unixepoch() AND
  ((d.legacy=0 AND EXISTS(SELECT 1 FROM users u WHERE u.id=d.owner_id AND u.disabled_at IS NULL))
  OR (d.legacy=1 AND d.owner_id=1 AND NOT EXISTS(SELECT 1 FROM users)))`
+
+// Session credentials may outlive a short access token rotation. They
+// still require the originating enrollment and its live foreground grant.
+func (s *SQLiteStore) CheckMobileDevice(ctx context.Context, owner int64, device, issuer string, legacy bool) error {
+	var ok bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM mobile_devices d
+        JOIN mobile_tokens t ON t.device_id=d.id
+        WHERE d.owner_id=? AND d.id=? AND d.issuer=? AND d.legacy=? AND t.audience='app'
+        AND t.access_hash IS NOT NULL AND t.refresh_until>unixepoch() AND `+liveMobileDevice+`)`, owner, device, issuer, legacy).Scan(&ok)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrMobileDenied
+	}
+	return nil
+}
 
 func lookupMobile(ctx context.Context, q rowQueryer, issuer string, hash []byte, legacy bool) (MobileIdentity, error) {
 	id := MobileIdentity{Issuer: issuer, Legacy: legacy, AccessHash: hash}

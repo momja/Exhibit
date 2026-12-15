@@ -224,7 +224,13 @@ func writeAgentCreateError(w http.ResponseWriter, r *http.Request, op string, er
 
 func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 	var req createAgentSessionRequest
-	if !decodeJSON(w, r, &req) {
+	mobile := principalFromCtx(r.Context()).Mobile
+	if mobile != nil {
+		narrowBody(w, r, 2048)
+		if !decodeStrictJSON(w, r, &req) {
+			return
+		}
+	} else if !decodeJSON(w, r, &req) {
 		return
 	}
 	opts, ok := ro.agentSessionOpts(w, r)
@@ -232,6 +238,10 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	opts.ArtifactID = req.ArtifactID
+	if mobile != nil {
+		opts.MobileDeviceID = mobile.DeviceID
+		opts.ConnectionsEnabled = false
+	}
 	if req.ArtifactID != "" {
 		a, err := ro.cfg.Store.GetArtifact(r.Context(), opts.OwnerID, req.ArtifactID)
 		if err != nil {
@@ -288,6 +298,16 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 // The ticket and transcript prefix ride along with the id, so the page can
 // install the baseline before replay without a separate request.
 func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, status int, s *agent.Session, opts agent.CreateOpts, attached bool) {
+	if opts.MobileDeviceID != "" {
+		if !s.OnDevice(opts.MobileDeviceID) {
+			writeError(w, 409, "this conversation is active on another device, start a new chat or wait for it to close")
+			return
+		}
+		if !ro.sendMobileChat(w, r, s, status, 0) && !attached {
+			ro.cfg.Agent.Close(s.OwnerID, s.ID)
+		}
+		return
+	}
 	resp, err := ro.streamResponse(s, opts.ResumeSessionID != "" || attached)
 	if err != nil {
 		if !attached {
