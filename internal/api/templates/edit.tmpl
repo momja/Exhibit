@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/edit.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/home-editor.css"}}">
 {{/* htmx drives the widget panel's preview swap (av-fafu); self-hosted from
      the app origin like every other asset, never a CDN. */}}
 <script src="{{asset "htmx/htmx.min.js"}}"></script>
@@ -317,6 +318,8 @@
     </div>
   </details>
 
+  {{template "homeEditor" .}}
+
   {{/* Version history. Every change to the source or the widget is kept, along
        with the saved data the code had written when the next change replaced
        it, so a restore puts back a pair that belongs together. Server-rendered:
@@ -328,7 +331,7 @@
     <summary>{{template "panelCaret"}} Versions</summary>
     <div class="panel-body">
       <p class="form-help">
-        Versions keep the source, widget, and saved data. Restoring adds a new version and keeps the current one in history.
+        Versions keep the source, both widgets and saved data. Restoring adds a new version and keeps the current one in history.
       </p>
       {{/* Where a version being looked at appears (the versionViewer partial,
            fetched by a row's View button). Above the list so it is the first
@@ -336,7 +339,7 @@
            looking is how a person decides, so deciding is offered where they
            are looking. Empty until a version is viewed. */}}
       <div id="version-viewer-slot"></div>
-      <div id="versions-rows" hx-get="/partials/edit-versions?artifact={{.ID}}" hx-trigger="exhibit:artifact-saved from:body, exhibit:widget-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "editVersionRows" .}}</div>
+      <div id="versions-rows" hx-get="/partials/edit-versions?artifact={{.ID}}" hx-trigger="exhibit:artifact-saved from:body, exhibit:widget-saved from:body, exhibit:home-widget-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "editVersionRows" .}}</div>
       <span id="versions-status" class="text-sm muted"></span>
     </div>
   </details>

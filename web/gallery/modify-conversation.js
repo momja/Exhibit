@@ -37,6 +37,8 @@ const TOOL_LABELS = {
   create_artifact: 'Creating artifact',
   get_widget: 'Reading card widget',
   set_widget: 'Saving card widget',
+  get_home_widget: 'Reading Home Screen widget',
+  set_home_widget: 'Saving Home Screen widget',
   edit_widget: 'Editing card widget',
   get_state: 'Reading saved data',
   set_state: args => args.key ? 'Saving “' + args.key + '”' : 'Saving data',
@@ -241,6 +243,9 @@ export function createTranscript({ messages }) {
         break;
       case 'exhibit_widget_saved':
         append('notice', 'Saved the card widget.');
+        break;
+      case 'exhibit_home_widget_saved':
+        append('notice', 'Saved the Home Screen widget. Open this tool in Exhibit on iPhone or iPad to review access.');
         break;
       case 'exhibit_state_changed':
         append('notice', 'Changed the artifact’s saved data.');

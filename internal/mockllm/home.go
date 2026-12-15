@@ -81,6 +81,26 @@ func homePlan(messages []chatMessage, system, prompt, source string, bound bool)
 		}
 		return homeCall("get_artifact", nil)
 	}
+	// The web creation flow first commits an inert page, then submits the
+	// user's brief on that same artifact. Never replace an existing tool.
+	placeholder := !oneShot && strings.Contains(prompt, "Build this tool, replacing the placeholder page.") &&
+		strings.Contains(source, "<title>Waiting for its first build</title>") && (water || savings)
+	if placeholder {
+		if saved, ok := results["write_artifact"]; ok {
+			if !strings.HasPrefix(saved, "Updated artifact ") {
+				return homeReply("The tool changed before I could save it. Check the current version.")
+			}
+			source = ""
+		} else if savings {
+			return homeCall("write_artifact", map[string]any{"body": savingsApp})
+		} else {
+			starter, err := homewidget.BuildStarter(homewidget.StarterInput{Kind: "daily"})
+			if err != nil {
+				return homeReply("I couldn't build the daily tracker.")
+			}
+			return homeCall("write_artifact", map[string]any{"body": starter.Source})
+		}
+	}
 	design := ""
 	switch {
 	case strings.Contains(source, "exhibit.reading-list.v1"):
@@ -105,7 +125,7 @@ func homePlan(messages []chatMessage, system, prompt, source string, bound bool)
 			return homeReply("The saved data changed. Check the current values and try again.")
 		}
 	} else if !oneShot {
-		if design == "savings" && results["create_artifact"] != "" && strings.Contains(state, "(no state stored") {
+		if design == "savings" && (results["create_artifact"] != "" || placeholder) && strings.Contains(state, "(no state stored") {
 			return homeCall("set_state", map[string]any{"key": "savings.v1", "value": `{"deposits":[],"goal":500}`})
 		}
 		if goal && design == "daily" {

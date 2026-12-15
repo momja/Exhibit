@@ -505,7 +505,10 @@ func (ro *Router) closeAgentSession(w http.ResponseWriter, r *http.Request) {
 	if s == nil {
 		return
 	}
-	ro.cfg.Agent.Close(s.OwnerID, s.ID)
+	if _, ok := agentStreamCursor(w, r, s); !ok {
+		return
+	}
+	ro.cfg.Agent.CloseProcess(s)
 	// Tickets must not outlive the stream they name.
 	ro.sseTickets.Forget(s.ID)
 	w.WriteHeader(http.StatusNoContent)

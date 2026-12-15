@@ -57,6 +57,20 @@ func homeAgentTurn(t *testing.T, h *piHarness, session, message string) (string,
 	}
 }
 
+func TestPiHomeWebBuildFromPlaceholder(t *testing.T) {
+	h := newPlatformPiHarness(t)
+	id := createArtifact(t, h.router, map[string]any{"title": "Water", "body": "<!doctype html><title>Waiting for its first build</title>"})
+	session := startSessionFor(t, h.router, id)
+	path := "/api/agent/sessions/" + session
+	require.Equal(t, 404, doJSON(t, h.router, "DELETE", path+"?stream_id=older", nil).Code)
+	got, doc := homeAgentTurn(t, h, session, "Build this tool, replacing the placeholder page.\n\nMake me a water tracker with a goal of eight glasses and a one-tap button")
+	require.Equal(t, id, got)
+	require.Contains(t, artifactBody(t, h.router, id), "water.v1")
+	require.Contains(t, doc.Body, "water.v1")
+	require.Equal(t, 3, doc.HeadSeq)
+	require.Equal(t, 204, doJSON(t, h.router, "DELETE", path+"?stream_id="+h.router.cfg.Agent.Get(defaultOwnerID, session).StreamID, nil).Code)
+}
+
 func TestPiHomeWaterAndRevision(t *testing.T) {
 	h := newPlatformPiHarness(t)
 	session := startSessionFor(t, h.router, "")

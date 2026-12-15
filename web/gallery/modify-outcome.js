@@ -359,7 +359,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // --- outcomes ------------------------------------------------------------
 
   function anySaved(result) {
-    return result.artifactSaved === true || result.widgetSaved === true || result.stateChanged === true;
+    return result.artifactSaved === true || result.widgetSaved === true || result.homeWidgetSaved === true || result.stateChanged === true;
   }
 
   // Only a complete stream may report that a turn finished. A save that arrived

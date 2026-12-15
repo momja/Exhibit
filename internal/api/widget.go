@@ -254,7 +254,7 @@ func (ro *Router) generateDocument(w http.ResponseWriter, r *http.Request, home 
 
 	slog.InfoContext(r.Context(), "widget generation started",
 		slog.String("artifact_id", id), slog.String("session_id", s.ID))
-	writeJSON(w, http.StatusAccepted, map[string]any{"session_id": s.ID, "sse_ticket": ticket})
+	writeJSON(w, http.StatusAccepted, map[string]any{"session_id": s.ID, "stream_id": s.StreamID, "sse_ticket": ticket})
 }
 
 // widgetGenerateAvailability reports whether the edit page's "Generate widget"

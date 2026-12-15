@@ -40,7 +40,19 @@ try {
     return response.status === 204 ? null : response.json();
   }, { path, method, payload });
 
-  if (journey === 'contract' || journey === 'reading-watch') {
+  if (journey === 'water-watch' || journey === 'water-revised') {
+    const { watchWater } = await import('./home-water.mjs');
+    await watchWater(page, api, evidence, origin, browser, journey === 'water-revised');
+  } else if (journey === 'editor') {
+    try {
+      const { editorJourney } = await import('./home-editor.mjs');
+      await editorJourney(page, api, evidence);
+    } catch (error) {
+      await page.screenshot({ path: join(evidence, 'editor-error.png') });
+      console.log('Editor status:', (await page.locator('#home-status').textContent({timeout: 500}).catch(() => 'absent')));
+      throw error;
+    }
+  } else if (journey === 'contract' || journey === 'reading-watch') {
     const tools = await api('/api/artifacts/');
     const reading = tools.find(tool => tool.title === 'Reading List');
     expect(reading).toBeDefined();

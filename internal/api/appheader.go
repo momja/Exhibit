@@ -104,6 +104,7 @@ type floatingHeaderView struct {
 	// — and false on an instance with no agent, which has no conversation to
 	// open and keeps the source editor's pencil instead.
 	Modify              bool
+	HasHome             bool
 	RelayEnabled        bool
 	ConnectionProtected bool
 	Capability          capabilityView

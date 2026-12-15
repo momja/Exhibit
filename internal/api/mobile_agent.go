@@ -197,7 +197,7 @@ func (ro *Router) mobileCloseChat(w http.ResponseWriter, r *http.Request) {
 	if s == nil {
 		return
 	}
-	ro.cfg.Agent.Close(s.OwnerID, s.ID)
+	ro.cfg.Agent.CloseProcess(s)
 	ro.sseTickets.Forget(s.ID)
 	w.WriteHeader(204)
 }

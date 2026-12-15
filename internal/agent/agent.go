@@ -632,9 +632,19 @@ func (m *Manager) Get(ownerID int64, id string) *Session {
 // unscoped Close is a one-request denial of service against anybody whose
 // session id leaks. Another owner's id is a no-op.
 func (m *Manager) Close(ownerID int64, id string) {
+	m.closeMatching(ownerID, id, nil)
+}
+
+// CloseProcess ends only the session the request checked, even if its
+// conversation has been reopened in another process in the meantime.
+func (m *Manager) CloseProcess(session *Session) {
+	m.closeMatching(session.OwnerID, session.ID, session)
+}
+
+func (m *Manager) closeMatching(ownerID int64, id string, expected *Session) {
 	m.mu.Lock()
 	s := m.sessions[id]
-	if s != nil && s.OwnerID == ownerID {
+	if s != nil && s.OwnerID == ownerID && (expected == nil || expected == s) {
 		s.markStopping()
 	} else {
 		s = nil
