@@ -24,6 +24,7 @@ const required = new Set([
   'TestConnectionsToChatBrowser',
   'TestPersonalConnectionsBrowser',
   'TestMobileTargetsBrowser',
+  'TestMobileConsentBrowser',
   'TestEnlargedFieldsBrowser',
   'TestFilterModalBrowser',
   'TestAdminEntitlementModalBrowser',

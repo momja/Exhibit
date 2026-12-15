@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/login.css"}}">
 </head>
-<body class="login-page">
+<body class="login-page mobile-authorization">
 {{template "appHeader" .Header}}
 <div class="login-content">
 <main class="login oauth-consent">
@@ -21,9 +21,13 @@
   <p class="login-sub">Check that the browser and the Exhibit app use the same account. If they match, open the tool in the app and review its widget access.</p>
   <a class="btn login-submit" href="/settings">Check browser account</a>
   {{else}}
-  <p class="login-sub">Connect Exhibit for {{.Device}} to <strong><bdi>{{.Account}}</bdi></strong> on <bdi>{{.Issuer}}</bdi>?</p>
+  <p class="login-sub">Connect Exhibit for {{.Device}} to <strong><bdi>{{.Account}}</bdi></strong>?</p>
   <p class="login-sub">The app can browse your library, create and edit tools and widgets, stop your schedules, and run the agent when you ask. Agent use may cost money.</p>
   <p class="login-sub">Home Screen widgets can only read and change the data you approve separately. Revoke this device at any time in Settings.</p>
+  <details class="mobile-connection">
+    <summary>Connection details</summary>
+    <p class="login-sub">Server address <bdi>{{.Issuer}}</bdi></p>
+  </details>
   <form class="login-form" method="post" action="/mobile/authorize">
     <input type="hidden" name="request" value="{{.Request}}">
     <input type="hidden" name="expires" value="{{.Expires}}">
