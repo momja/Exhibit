@@ -275,7 +275,9 @@ copy of the repository’s reading-list sample. No provider account is needed.
 
 1. Run `run_mobile_journey schedule-create`. Check the browser and pair
    the phone. Open **Shelf report**, review its read-only field, approve
-   and choose it on the Home Screen. Expect 142 pages and the save age.
+   and choose it on the Home Screen. Expect 142 pages and the local date
+   and time of the save. Leave it visible for two minutes. The timestamp
+   must stay fixed until the next confirmed save.
 2. Run `run_mobile_journey schedule-deny`. It withdraws the tool’s relay
    grant. Reopen the tool, check **Your scheduled sources** and refresh
    the widget. Expect a failed attempt, the same last success and 142 pages.
@@ -358,7 +360,7 @@ print complete fixtures on failure.
   trap 'kill "$emulator" 2>/dev/null || true' EXIT
   curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$EXHIBIT_TEST_S3_ENDPOINT/" -o /dev/null
   go test -json -count=1 -p 3 ./... > "$QA/go.ndjson"
-  go test -race -count=1 -p 2 -run 'Test(Home|Scheduled|Mobile|DeviceAuth|LegacyEnrollment|MCPHome|PiHome|StableRows|Contract|CivilTime|SkippedMidnight|DailyExpiry|DailyReference|StatePrincipal|StateChange|StateEvents|CompareState|RunLog|ReadingList|.*AgentScope|.*OwnerScope|.*LoginAdapters|DeviceLogs)' \
+  go test -race -count=1 -p 2 -run 'Test(Home|Scheduled|Mobile|DeviceAuth|LegacyEnrollment|MCPHome|PiHome|StableRows|Contract|CivilTime|SkippedMidnight|DailyExpiry|DailyHistory|DailyReference|StatePrincipal|StateChange|StateEvents|CompareState|RunLog|ReadingList|.*AgentScope|.*OwnerScope|.*LoginAdapters|DeviceLogs)' \
     ./internal/store ./internal/api ./internal/homewidget ./internal/agent ./internal/logging
 )
 python3 - "$QA/go.ndjson" <<'PY'

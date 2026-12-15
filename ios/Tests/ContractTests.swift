@@ -56,7 +56,7 @@ final class ContractTests: XCTestCase {
     }
 
     @MainActor
-    func testDeniedRefreshKeepsConfirmedValuesAndAgeInEverySize() throws {
+    func testDeniedRefreshKeepsConfirmedValuesAndSaveTimeInEverySize() throws {
         let data = try fixture("scheduled-projection")
         let projection = try Wire.decode(HomeProjection.self, from: data)
         let source = try XCTUnwrap(projection.source)
@@ -67,16 +67,22 @@ final class ContractTests: XCTestCase {
             let item = try XCTUnwrap(projection.layouts[size.rawValue]?.first)
             XCTAssertEqual(item.number, 42)
             XCTAssertNil(item.control)
-            let card = HomePanel(value: projection, size: size).padding(15)
-                .frame(width: size.previewSize.width, height: size.previewSize.height)
-                .background(Color.paper)
-            let renderer = ImageRenderer(content: card)
-            renderer.scale = 2
-            let image = try XCTUnwrap(renderer.uiImage)
-            let attachment = XCTAttachment(image: image)
-            attachment.name = "Denied refresh · " + size.rawValue
-            attachment.lifetime = .keepAlways
-            add(attachment)
+            for (locale, type) in [("en_US", DynamicTypeSize.large), ("es_ES", .xxxLarge)] {
+                let card = HomePanel(value: projection, size: size).padding(15)
+                    .frame(width: size.previewSize.width, height: size.previewSize.height)
+                    .background(Color.paper)
+                    .environment(\.locale, Locale(identifier: locale))
+                    .environment(\.timeZone, .gmt)
+                    .dynamicTypeSize(type)
+                let renderer = ImageRenderer(content: card)
+                renderer.scale = 2
+                let image = try XCTUnwrap(renderer.uiImage)
+                XCTAssertEqual(image.size, size.previewSize)
+                let attachment = XCTAttachment(image: image)
+                attachment.name = "Denied refresh · " + size.rawValue + " · " + locale
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
         }
         let bad = String(decoding: data, as: UTF8.self)
             .replacingOccurrences(of: #""last_success": 1797246000"#, with: #""last_success": -1"#)

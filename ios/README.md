@@ -113,7 +113,10 @@ Home Screen definition**. All devices lose access to that widget. The
 tool, tile, data and schedules remain.
 
 For connected tools, check **Your scheduled sources** for the last
-successful save or a failed attempt. **Manage sources on the web** opens
+successful save or a failed attempt. The widget shows the local date and
+time of a confirmed save. With multiple sources it shows the oldest one.
+A refresh failure keeps that time and the last saved values visible.
+**Manage sources on the web** opens
 the server’s controls. **Stop schedule** stops that job for your account
 and keeps saved values. A widget cannot contact a provider, run an agent,
 send a message or make purchases. Use the full tool for external actions.

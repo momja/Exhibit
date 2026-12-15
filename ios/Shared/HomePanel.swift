@@ -74,11 +74,10 @@ struct HomePanel: View {
                 }
             }
             if let source = value.source {
-                sourceAge(source)
+                sourceTime(source)
                     .font(.caption2).foregroundStyle(.mutedInk).lineLimit(1).layoutPriority(1)
             } else if size.isTall, value.stateUpdated > 0 {
-                let age = Text(Date(epoch: value.stateUpdated), style: .relative)
-                Text("Updated \(age) ago")
+                Text("Updated \(savedTime(value.stateUpdated))")
                     .font(.caption2).foregroundStyle(.mutedInk).lineLimit(1)
             }
         }
@@ -91,13 +90,27 @@ struct HomePanel: View {
         .animation(nil, value: value.freshness)
     }
 
-    private func sourceAge(_ source: HomeProjection.Source) -> Text {
-        guard source.lastSuccess > 0 else {
-            return source.multiple ? Text("Waiting for sources") : Text("No refresh yet")
+    // WidgetKit can keep a relative label frozen between redraws. An
+    // absolute local timestamp stays true for the lifetime of the entry.
+    private func savedTime(_ seconds: Int64) -> Text {
+        let date = Date(epoch: seconds)
+        if size == .small {
+            return Text(date, format: .dateTime.year(.twoDigits).month(.defaultDigits).day().hour().minute())
         }
-        let date = Date(epoch: source.lastSuccess)
-        let age = Text(date, style: .relative)
-        return source.multiple ? Text("Oldest · \(age) ago") : Text("Saved \(age) ago")
+        return Text(date, format: .dateTime.year().month().day().hour().minute())
+    }
+
+    @ViewBuilder private func sourceTime(_ source: HomeProjection.Source) -> some View {
+        if source.lastSuccess > 0 {
+            let date = savedTime(source.lastSuccess)
+            let label = source.multiple ? Text("Oldest · \(date)") : Text("Saved \(date)")
+            ViewThatFits(in: .horizontal) {
+                label
+                date.accessibilityLabel(label)
+            }
+        } else {
+            source.multiple ? Text("Waiting for sources") : Text("No refresh yet")
+        }
     }
 
     @ViewBuilder private var heading: some View {
