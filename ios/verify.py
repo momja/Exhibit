@@ -90,6 +90,22 @@ def product(bundle):
     return info
 
 
+def simulator_entitlements(executable):
+    # segedit reads one Mach-O slice. Release builds can include both Intel
+    # and Apple silicon. Inspect copies and install the original product.
+    architectures = output("xcrun", "lipo", "-archs", executable).split()
+    check(architectures, f"No Simulator architecture in {executable}")
+    with tempfile.TemporaryDirectory() as folder:
+        for arch in architectures:
+            binary = executable
+            if len(architectures) > 1:
+                binary = Path(folder) / arch
+                run("xcrun", "lipo", "-thin", arch, executable, "-output", binary)
+            target = Path(folder) / (arch + ".plist")
+            run("xcrun", "segedit", binary, "-extract", "__TEXT", "__entitlements", target)
+            yield arch, plistlib.loads(target.read_bytes().rstrip(b"\0"))
+
+
 def inspect(app, simulator):
     extension = app / "PlugIns/ExhibitWidgets.appex"
     foreground, widget = product(app), product(extension)
@@ -107,19 +123,15 @@ def inspect(app, simulator):
           and reason not in widget, "Missing or misplaced local network purpose")
     if simulator:
         # Simulator uses Mach-O entitlements. Its ad hoc signature can be empty.
-        with tempfile.TemporaryDirectory() as folder:
-            for bundle, info in [(app, foreground), (extension, widget)]:
-                target = Path(folder) / (bundle.name + ".plist")
-                run("xcrun", "segedit", bundle / info["CFBundleExecutable"],
-                    "-extract", "__TEXT", "__entitlements", target)
-                entitlements = plistlib.loads(target.read_bytes().rstrip(b"\0"))
+        for bundle, info in [(app, foreground), (extension, widget)]:
+            for arch, entitlements in simulator_entitlements(bundle / info["CFBundleExecutable"]):
                 check(entitlements["com.apple.security.application-groups"] == [info["ExhibitAppGroup"]],
-                      "Unexpected App Group in " + bundle.name)
+                      f"Unexpected App Group in {bundle.name} ({arch})")
                 groups = [info["ExhibitWidgetKeychain"]]
                 if bundle == app:
                     groups.insert(0, entitlements["application-identifier"])
                 check(entitlements["keychain-access-groups"] == groups,
-                      "Unexpected Keychain groups in " + bundle.name)
+                      f"Unexpected Keychain groups in {bundle.name} ({arch})")
     print("Checked", app, "including Simulator entitlements" if simulator else "(unsigned)", flush=True)
     return bundle_id
 
@@ -132,8 +144,14 @@ def verify(args, udid, evidence):
              "SWIFT_TREAT_WARNINGS_AS_ERRORS=YES"]
     run(*build, "build")
     run(*build, "test", "-resultBundlePath", evidence / "Tests.xcresult")
-    app = evidence / "DerivedData/Build/Products/Debug-iphonesimulator/Exhibit.app"
+    products = evidence / "DerivedData/Build/Products"
+    app = products / "Debug-iphonesimulator/Exhibit.app"
     bundle = inspect(app, simulator=True)
+    if args.release_simulator:
+        run(*build, "-configuration", "Release", "build")
+        app = products / "Release-iphonesimulator/Exhibit.app"
+        check(inspect(app, simulator=True) == bundle, "Bundle ID changed in Release")
+        check(not list(app.rglob("*.xctest")), "Release contains a test bundle")
     run(*SIM, "install", udid, app)
     if args.archive:
         archive = evidence / "Exhibit.xcarchive"
@@ -155,6 +173,8 @@ def main():
     choice.add_argument("--create", choices=["iPhone", "iPad"], help="Create a fresh dedicated simulator")
     parser.add_argument("--runtime", help="Require an installed iOS version, for example 26.0")
     parser.add_argument("--temporary", action="store_true", help="Delete only the simulator created by this run")
+    parser.add_argument("--release-simulator", action="store_true",
+                        help="After the Debug tests, inspect and install a Release Simulator build")
     parser.add_argument("--archive", action="store_true", help="Also check an unsigned Release device archive")
     parser.add_argument("--driver", type=Path, help="Interactive capture with the agent-device executable bound to --udid")
     parser.add_argument("--evidence", type=Path, help="New directory outside the checkout")

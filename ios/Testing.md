@@ -75,6 +75,10 @@ App Intents metadata and authentication policy, the extension point, privacy
 manifests, deployment target, device families, Spanish resources and the
 app's localized Local Network purpose. Test the permission on hardware.
 Open the result bundle in Xcode for onboarding and render attachments.
+For a real local date change, add `--release-simulator`. After the Debug
+tests this builds and installs the Release app with no test bundle or
+time-zone override. The verifier checks sharing entitlements for every
+architecture in both Simulator products, including universal builds.
 `--archive` adds a generic arm64 iOS Release archive **without signing**.
 The [macOS workflow](../.github/workflows/ios.yml) uses the same verifier.
 See [project generation](README.md#for-developers) before changing targets.
@@ -314,7 +318,9 @@ calendar boundaries and a zone change even on the same date.
 
 ### Live midnight
 
-Use another fresh keyless run. Set the app’s Debug `TZ` to a zone approaching
+Use a fresh keyless run. For a Release installation, leave the Simulator
+and browser on the Mac’s local time zone and wait for local midnight.
+Alternatively, use Debug and set the app’s `TZ` to a zone approaching
 midnight. Create Water from the daily template, keep 8 as the goal, approve,
 install, close Exhibit and tap once. Confirm 1 of 8. During the last ten
 minutes of the same date, use that zone in the second terminal, for example
