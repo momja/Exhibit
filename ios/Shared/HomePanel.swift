@@ -22,6 +22,26 @@ extension HomeSize {
     }
 }
 
+/// A tinted image uses its alpha mask. The full-color logo has an opaque
+/// square background, so preserve its internal contrast in accented mode.
+struct WidgetMark: View {
+    @Environment(\.widgetRenderingMode) private var mode
+    let side: CGFloat
+
+    var body: some View {
+        let mark = Image(.exhibitLogo).resizable()
+        Group {
+            if mode == .fullColor {
+                mark
+            } else if #available(iOS 18, *), mode == .accented {
+                mark.widgetAccentedRenderingMode(.desaturated)
+            }
+        }
+        .scaledToFit().frame(width: side, height: side)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Rendering has no access to a client, a credential or a storage key.
 /// In-app previews have no binding. Their controls can only call simulate.
 struct HomePanel: View {
@@ -98,8 +118,7 @@ struct HomePanel: View {
             }
             Spacer(minLength: 0)
             if size != .small {
-                Image(.exhibitLogo).resizable().scaledToFit().frame(width: 16, height: 16)
-                    .accessibilityHidden(true)
+                WidgetMark(side: 16)
             }
         }
         .foregroundStyle(.mutedInk).lineLimit(1)
@@ -213,6 +232,7 @@ private struct HomeElement: View {
 }
 
 private struct HomeAction: View {
+    @Environment(\.widgetRenderingMode) private var mode
     let control: HomeControl
     let context: HomeRender
     var row: String?
@@ -220,6 +240,8 @@ private struct HomeAction: View {
     @ViewBuilder var body: some View {
         if control.op == .setBoolean {
             toggle.toggleStyle(.button).buttonStyle(.plain)
+        } else if mode != .fullColor {
+            button.buttonStyle(.plain)
         } else {
             button.buttonStyle(.borderedProminent).tint(.linkInk).buttonBorderShape(.capsule)
         }
@@ -259,10 +281,19 @@ private struct HomeAction: View {
         }
     }
 
-    private var label: some View {
-        Text(verbatim: control.label).font(.subheadline.weight(.semibold)).foregroundStyle(.paper)
+    @ViewBuilder private var label: some View {
+        let title = Text(verbatim: control.label).font(.subheadline.weight(.semibold))
             .lineLimit(1).minimumScaleFactor(0.7)
-            .frame(maxWidth: .infinity, minHeight: 28)
+        if mode == .fullColor {
+            title.foregroundStyle(.paper).frame(maxWidth: .infinity, minHeight: 28)
+        } else {
+            // Tinted and Clear can flatten a solid fill and its label to the
+            // same color. Leave the backdrop visible through the button.
+            title.foregroundStyle(.primary).padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 42)
+                .overlay { Capsule().strokeBorder(.primary, lineWidth: 1.5) }
+                .contentShape(Capsule())
+        }
     }
 }
 

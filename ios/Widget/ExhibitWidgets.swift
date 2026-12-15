@@ -62,8 +62,7 @@ private struct ExhibitWidgetView: View {
 
     private func hint(_ title: LocalizedStringKey, message: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Image(.exhibitLogo).resizable().scaledToFit()
-                .frame(width: 22, height: 22).accessibilityHidden(true)
+            WidgetMark(side: 22)
             Text(title).font(.headline).lineLimit(2)
             Text(message).font(.caption).foregroundStyle(.secondary).lineLimit(4)
         }
