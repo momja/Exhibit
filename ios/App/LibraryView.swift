@@ -13,34 +13,26 @@ struct LibraryView: View {
     var body: some View {
         @Bindable var session = session
         NavigationStack(path: $session.path) {
-            List(results) { tool in
-                NavigationLink(value: tool) {
-                    LibraryRow(tool: tool)
+            List {
+                if let message = session.message {
+                    Section { recovery(message) }
+                        .listRowBackground(Color.panel)
                 }
-                .listRowBackground(Color.panel)
+                ForEach(results) { tool in
+                    NavigationLink(value: tool) {
+                        LibraryRow(tool: tool)
+                    }
+                    .listRowBackground(Color.panel)
+                }
             }
             .scrollContentBackground(.hidden)
             .background(.paper)
             .navigationTitle("Library")
             .refreshable { await session.refresh() }
-            .safeAreaInset(edge: .top) {
-                if let message = session.message {
-                    HStack {
-                        Text(message).font(.callout)
-                        Button("Retry") { Task { await session.refresh() } }
-                    }.padding().background(.panel)
-                }
-            }
             .searchable(text: $query, prompt: "Search tools")
             .overlay {
-                if session.busy && results.isEmpty {
-                    ProgressView("Loading library")
-                } else if results.isEmpty {
-                    if query.isEmpty {
-                        ContentUnavailableView("No tools yet", systemImage: "square.grid.2x2")
-                    } else {
-                        ContentUnavailableView.search(text: query)
-                    }
+                if session.message == nil && results.isEmpty {
+                    emptyLibrary
                 }
             }
             .navigationDestination(for: Tool.self) { tool in ToolView(tool: tool) }
@@ -57,6 +49,33 @@ struct LibraryView: View {
             .sheet(item: $chat) { start in
                 if let client = session.client { ChatView(start, client: client, library: session) }
             }
+        }
+    }
+
+    private func recovery(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if session.account == nil, let address = session.client?.enrollment.address {
+                Label("Couldn’t update library", systemImage: "exclamationmark.circle")
+                    .font(.headline)
+                Text(verbatim: address).font(.callout).foregroundStyle(.mutedInk)
+            }
+            Text(message).font(.callout)
+            Button("Retry") { Task { await session.refresh() } }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .disabled(session.busy)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder private var emptyLibrary: some View {
+        if session.busy {
+            ProgressView("Loading library")
+        } else if query.isEmpty {
+            ContentUnavailableView("No tools yet", systemImage: "square.grid.2x2")
+        } else {
+            ContentUnavailableView.search(text: query)
         }
     }
 }
@@ -85,6 +104,11 @@ struct SettingsView: View {
                         Text(account.name)
                         Text(account.origin.address).foregroundStyle(.secondary)
                         NavigationLink("Privacy and account") { PrivacyDetails(account: account) }
+                    }
+                } else if let address = session.client?.enrollment.address {
+                    Section("Your server") {
+                        Text(verbatim: address)
+                        Text("Reconnect to confirm the active account.").font(.callout)
                     }
                 }
                 if let home = session.home {
