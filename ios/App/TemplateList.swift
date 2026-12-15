@@ -104,7 +104,7 @@ private struct TemplateSetup: View {
                 if !design.styles.isEmpty {
                     Picker("Style", selection: $options.style) {
                         ForEach(design.styles, id: \.self) { style in
-                            Text(verbatim: style.capitalized).tag(Optional(style))
+                            Text(verbatim: DesignFields.styleName(style)).tag(Optional(style))
                         }
                     }
                     .pickerStyle(.segmented)

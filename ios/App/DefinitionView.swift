@@ -45,7 +45,7 @@ struct DefinitionView: View {
                         Task { await model.check() }
                     }.disabled(model.text.isEmpty || model.newer != nil)
                 } footer: {
-                    Text("Drafts stay on this device until you save or discard them. Changes to data access require a new review.")
+                    Text("Drafts are stored on this device. Preview sends a copy to your server without saving it. Changes to access require a new review.")
                 }
                 if let value = model.preview { preview(value) }
                 if let problem = model.problem { Text(verbatim: problem).font(.callout).textSelection(.enabled) }
@@ -99,7 +99,10 @@ struct DefinitionView: View {
         }
         .overlay { if model.working { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
         .onChange(of: model.complete) { _, complete in if complete { dismiss() } }
-        .onChange(of: phase) { _, phase in if phase == .background { model.persist() } }
+        .onChange(of: phase) { _, phase in
+            if phase == .background { model.persist() }
+            if phase == .active, model.preview != nil { Task { await model.check() } }
+        }
         .onDisappear { model.persist() }
         .task {
             if model.draft == nil {
@@ -123,7 +126,7 @@ struct DefinitionView: View {
                     }
                 } else {
                     Picker(field.name, selection: input) {
-                        ForEach(field.choices, id: \.self) { value in Text(verbatim: value.capitalized).tag(value) }
+                        ForEach(field.choices, id: \.self) { value in Text(verbatim: DesignFields.styleName(value)).tag(value) }
                     }
                 }
             }
