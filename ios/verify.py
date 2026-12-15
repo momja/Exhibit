@@ -95,6 +95,12 @@ def inspect(app, simulator):
           "Expected an embedded WidgetKit extension")
     for key in ["ExhibitAppGroup", "ExhibitWidgetKeychain"]:
         check(foreground[key] and foreground[key] == widget[key], "Sharing settings differ for " + key)
+    # The widget inherits the app's Local Network permission. A local
+    # server is valid even though Simulator does not enforce this prompt.
+    reason = "NSLocalNetworkUsageDescription"
+    spanish = plistlib.loads((app / "es.lproj/InfoPlist.strings").read_bytes())
+    check(foreground.get(reason) and spanish.get(reason) and spanish[reason] != foreground[reason]
+          and reason not in widget, "Missing or misplaced local network purpose")
     if simulator:
         # Simulator uses Mach-O entitlements. Its ad hoc signature can be empty.
         with tempfile.TemporaryDirectory() as folder:

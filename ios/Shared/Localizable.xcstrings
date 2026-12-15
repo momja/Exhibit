@@ -66,6 +66,7 @@
     "Continue with current version" : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Seguir con la versión actual" } } } },
     "Conversation" : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Conversación" } } } },
     "Conversations" : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Conversaciones" } } } },
+    "Couldn’t reach Exhibit. Check the address and your connection. For a local server, allow Local Network access in Settings." : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "No se pudo contactar con Exhibit. Revisa la dirección y la conexión. Para un servidor local, permite el acceso a la red local en Ajustes." } } } },
     "Couldn’t update library" : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "No se pudo actualizar la biblioteca" } } } },
     "Couldn’t reach Exhibit. Check your connection and server address." : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "No se pudo contactar con Exhibit. Revisa la conexión y la dirección del servidor." } } } },
     "Couldn’t save" : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "No se pudo guardar" } } } },
