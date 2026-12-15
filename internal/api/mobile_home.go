@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -20,6 +21,24 @@ func (ro *Router) homeRoutes(app, widget chi.Router) {
 	widget.Get("/bindings/{bindingID}/projection", ro.projectHome)
 	widget.Post("/bindings/{bindingID}/actions", ro.actHome)
 	widget.Get("/bindings/{bindingID}/operations/{operationID}", ro.projectHome)
+}
+
+// A binding ID is not a credential. The normal page gate handles login,
+// then this browser's viewer must also match the live device. There is no
+// caller-controlled redirect target or mobile token in a link.
+func (ro *Router) mobileOpen(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if !ro.mobileOrigin() || ro.loginEnabled() && !sessionAuthed(r.Context()) || r.Header.Get("Authorization") != "" || r.URL.RawQuery != "" {
+		http.NotFound(w, r)
+		return
+	}
+	id, err := ro.cfg.Store.ResolveHomeLink(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "bindingID"), ro.cfg.AppOrigin, !ro.loginEnabled())
+	if err != nil {
+		http.Error(w, "This widget isn’t available for the current account. Sign in to Exhibit with the account on your device and open it again.", http.StatusNotFound)
+		return
+	}
+	http.Redirect(w, r, "/artifacts/"+url.PathEscape(id), http.StatusSeeOther)
 }
 
 func (ro *Router) listHomeBindings(w http.ResponseWriter, r *http.Request) {

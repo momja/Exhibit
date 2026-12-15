@@ -17,6 +17,7 @@ var ErrHomeCapacity = errors.New("remove an unused widget before approving anoth
 var ErrHomeWritesPaused = errors.New("widget actions are temporarily paused")
 
 type HomeStore interface {
+	ResolveHomeLink(context.Context, int64, string, string, bool) (string, error)
 	PreviewHome(context.Context, int64, string, *homewidget.Definition, *time.Location) (homewidget.Projection, error)
 	HomePointer(context.Context, HomeTarget) (HomePointer, error)
 	UseHome(context.Context, HomeRequest) (HomeResult, error)
@@ -189,6 +190,25 @@ func (s *SQLiteStore) HomeBindings(ctx context.Context, id MobileIdentity) ([]Ho
 		return nil, err
 	}
 	return out, tx.Commit()
+}
+
+// ResolveHomeLink uses browser authority. Require the current widget grant
+// as well, even for an artifact readable by more than one browser viewer.
+func (s *SQLiteStore) ResolveHomeLink(ctx context.Context, viewer int64, binding, issuer string, legacy bool) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT artifacts.id FROM home_bindings b
+      JOIN mobile_devices d ON b.device_id=d.id
+      JOIN mobile_tokens t ON t.device_id=d.id AND t.audience='widget' AND t.access_hash IS NOT NULL
+      JOIN artifacts ON b.artifact_id=artifacts.id
+      JOIN artifact_versions v ON v.artifact_id=artifacts.id AND v.seq=(SELECT max(seq) FROM artifact_versions WHERE artifact_id=artifacts.id)
+      WHERE b.id=? AND d.owner_id=? AND d.issuer=? AND d.legacy=? AND b.active=1
+        AND v.home_scope=b.approved_scope AND v.home_source_id=v.body_blob_id AND v.home_blob_id!=''
+        AND t.refresh_until>unixepoch() AND `+liveMobileDevice+` AND `+readableByViewer,
+		binding, viewer, issuer, legacy, viewer, viewer).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return id, err
 }
 
 func (s *SQLiteStore) StopHome(ctx context.Context, id MobileIdentity, bindingID string, pause bool) error {

@@ -14,6 +14,25 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestHomeBrowserHandoff(t *testing.T) {
+	f := newHomeFixture(t)
+	g := f.pair(f.ownerTwo)
+	path := f.install(g)
+	link := "/mobile/open/" + strings.TrimPrefix(path, "/bindings/")
+	w := doWithCookie(t, f.ro, "GET", link, f.cookieTwo, nil)
+	require.Equal(t, 303, w.Code)
+	require.Equal(t, "/artifacts/"+f.artifactTwo, w.Header().Get("Location"))
+	require.Equal(t, "no-referrer", w.Header().Get("Referrer-Policy"))
+	require.Equal(t, 404, doWithCookie(t, f.ro, "GET", link, sessionCookieFor(t, f.ro.cfg.Store, f.ownerOne, "home-owner-one"), nil).Code)
+	require.Equal(t, 404, doWithCookie(t, f.ro, "GET", link+"?next=https://bad.example/", f.cookieTwo, nil).Code)
+	require.Equal(t, 403, doWithToken(t, f.ro, "GET", link, g.App.Access, nil).Code)
+	require.Equal(t, 204, f.call(g, "POST", path+"/pause", nil).Code)
+	require.Equal(t, 404, doWithCookie(t, f.ro, "GET", link, f.cookieTwo, nil).Code)
+	w = f.call(g, "GET", path+"/projection", nil)
+	require.Equal(t, 409, w.Code)
+	require.Equal(t, "review", w.Header().Get("Exhibit-Widget-Status"))
+}
+
 func TestHomeBrowserPredecessor(t *testing.T) {
 	f := newHomeFixture(t)
 	g := f.pair(f.ownerTwo)
@@ -78,7 +97,9 @@ func TestHomeSuspensionAndRateLimit(t *testing.T) {
 	path := f.install(g)
 	cmd := f.command(g, path, 3)
 	f.ro.cfg.Mobile.StopWrites = true
-	require.Equal(t, 403, f.call(g, "POST", path+"/actions", cmd).Code)
+	blocked := f.call(g, "POST", path+"/actions", cmd)
+	require.Equal(t, 403, blocked.Code)
+	require.Equal(t, "paused", blocked.Header().Get("Exhibit-Widget-Status"))
 	require.NotContains(t, f.call(g, "GET", path+"/projection", nil).Body.String(), "action_ref")
 	f.ro.cfg.Mobile.StopWrites = false
 	f.command(g, path, 3)
