@@ -40,9 +40,9 @@ try {
     return response.status === 204 ? null : response.json();
   }, { path, method, payload });
 
-  if (journey === 'water-watch' || journey === 'water-revised') {
+  if (['water-watch', 'water-revised', 'water-midnight'].includes(journey)) {
     const { watchWater } = await import('./home-water.mjs');
-    await watchWater(page, api, evidence, origin, browser, journey === 'water-revised');
+    await watchWater(page, api, evidence, origin, browser, journey);
   } else if (['checklist-create', 'checklist-watch', 'checklist-rename', 'checklist-recovered'].includes(journey)) {
     const { checklist } = await import('./home-checklist.mjs');
     await checklist(page, api, evidence, journey);
