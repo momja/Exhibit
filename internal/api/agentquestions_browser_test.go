@@ -56,8 +56,8 @@ func TestAgentQuestionsBrowser(t *testing.T) {
 			else document.querySelector('#modify-send').click();
 		})()`, message)))
 	}
-	// The question opens the panel itself; a click lands where a control is
-	// once the panel has stopped moving.
+	// The question can be stationary while the artifact thumbnail still
+	// crosses its first choice. Wait for a real hit target before clicking.
 	still := func(selector string) {
 		t.Helper()
 		run(chromedp.Poll[chromedp.Void](fmt.Sprintf(`(() => {
@@ -67,7 +67,9 @@ func TestAgentQuestionsBrowser(t *testing.T) {
 			const at = r.top + ',' + r.left + ',' + r.width;
 			const settled = window.__stillAt === at;
 			window.__stillAt = at;
-			return settled;
+			if (!settled || document.querySelector('.modify-float')?.getAnimations().length) return false;
+			const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+			return element.contains(hit);
 		})()`, selector), chromedp.WithPollingInterval(100*time.Millisecond)))
 	}
 	for _, width := range []int64{1280, 390, 320} {
