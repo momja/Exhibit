@@ -7,14 +7,17 @@ check which account and server you’re using. For a local build see the
 
 ## Connect to your library
 
-1. Enter the HTTPS address you use to visit Exhibit. Use the site root.
+1. Check the website shown and tap **Connect to Exhibit**. To use a
+   different server, tap **Advanced** and enter its HTTPS address.
+   **Use default website** restores the original address. If the app has
+   no default, the address field appears right away. Use the site root.
    Leave off any path to a tool, sign-in link, query or fragment.
    If the server is on your Wi-Fi network, allow Local Network access
    when iOS asks. Exhibit doesn’t scan for servers.
 2. Continue to that server in the system browser. Check the displayed
    origin and account before connecting this device. Cancel if the wrong
-   account is active. Select **Use another account** and retry with the
-   address still filled in.
+   account is active. Open **Advanced** if needed, turn on **Use another
+   account** and retry with the address still filled in.
    On a server without login, ask the operator for a short-lived pairing
    code. See [device authorization](../docs/mobile.md).
 3. Open a tool in **Library**. Use **Open tool in browser** for the full
@@ -232,3 +235,24 @@ separate extension ID ending in `.Widgets`. Both profiles need the same App
 Group and the shared `.widgets` Keychain group. Only the app gets the
 foreground Keychain group. Simulator signing does not verify a distribution
 profile. Keep credentials and provisioning files out of source control.
+
+### Default sign-in website
+
+In GitHub, open **Settings → Secrets and variables → Actions → New
+repository secret**. Name it `EXHIBIT_WEBSITE_URL` and enter the HTTPS
+origin of the [mobile-enabled Exhibit server](../docs/mobile.md), such
+as `https://exhibit.example.org`. An explicit port is fine. Use the app
+website, leaving out credentials, paths, queries, fragments and tokens.
+The website is visible in the installed app and downloadable builds.
+
+Run **Actions → iOS → Run workflow** on a trusted branch. Only manual
+runs read the secret. Select the Release Simulator app option to keep
+the `Exhibit-Simulator` download for seven days. Extract the ZIP and drag
+`Exhibit.app` onto a running Simulator. The device archive is unsigned.
+This workflow does not publish an app or deploy the server.
+
+Leave the secret unset for manual server entry. Local builds and pull
+request checks use that same behavior. A malformed setting stops the
+manual build. Changing or removing the secret takes effect in the next
+build. Existing devices keep using the server they signed into until
+sign-out, and an expired session offers to reconnect to that same server.

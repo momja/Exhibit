@@ -8,6 +8,11 @@ on:
       - '.github/workflows/ios.yml'
   merge_group:
   workflow_dispatch:
+    inputs:
+      simulator_app:
+        description: Keep a Release Simulator app with the website URL visible in the download
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,8 +28,45 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check website configuration with synthetic addresses
+        run: |
+          configure="$RUNNER_TEMP/configure-website"
+          sample="$RUNNER_TEMP/Test.plist"
+          xcrun swiftc -warnings-as-errors ios/Shared/Origin.swift ios/ci/ConfigureWebsite.swift -o "$configure"
+          cp ios/Config/App.plist "$sample"
+          EXHIBIT_WEBSITE_URL="" "$configure" "$sample"
+          for invalid in http://example.org https://user@example.org https://example.org/path https://example..org; do
+            if EXHIBIT_WEBSITE_URL="$invalid" "$configure" "$sample" >/dev/null; then
+              echo "Unexpectedly accepted a malformed website"
+              exit 1
+            fi
+          done
+          cmp ios/Config/App.plist "$sample"
+          EXHIBIT_WEBSITE_URL=https://EXAMPLE.org:443/ "$configure" "$sample"
+          test "$(plutil -extract ExhibitWebsiteURL raw "$sample")" = https://example.org
+      - name: Set the app website for manual builds
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXHIBIT_WEBSITE_URL: ${{ secrets.EXHIBIT_WEBSITE_URL }}
+        run: |
+          "$RUNNER_TEMP/configure-website" ios/Config/App.plist
       - name: Build, test and inspect the app and extension
-        run: ios/verify.py --create iPhone --temporary --archive --evidence "$RUNNER_TEMP/ios-proof"
+        run: |
+          ios/verify.py --create iPhone --temporary --archive --evidence "$RUNNER_TEMP/ios-proof" \
+            ${{ inputs.simulator_app && '--release-simulator' || '' }}
+      - name: Package the Simulator app
+        if: inputs.simulator_app
+        run: |
+          ditto -c -k --keepParent "$RUNNER_TEMP/ios-proof/DerivedData/Build/Products/Release-iphonesimulator/Exhibit.app" \
+            "$RUNNER_TEMP/Exhibit-Simulator.zip"
+      - name: Keep the requested Simulator app
+        if: inputs.simulator_app
+        uses: actions/upload-artifact@v7
+        with:
+          name: Exhibit-Simulator
+          path: ${{ runner.temp }}/Exhibit-Simulator.zip
+          if-no-files-found: error
+          retention-days: 7
       - name: Keep test results and synthetic UI captures
         if: always()
         uses: actions/upload-artifact@v7

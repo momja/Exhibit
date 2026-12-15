@@ -83,6 +83,23 @@ architecture in both Simulator products, including universal builds.
 The [macOS workflow](../.github/workflows/ios.yml) uses the same verifier.
 See [project generation](README.md#for-developers) before changing targets.
 
+### Check the sign-in website
+
+The UI tests run both setup screens using a fictional website and an
+empty setting, including Spanish at large type. They never contact the
+configured website. The verifier checks the app's website against its
+source plist and checks that the widget has no website setting.
+
+For an installed check, use the [manual iOS build](README.md#default-sign-in-website)
+and a disposable test server. Check the displayed address before tapping
+**Connect to Exhibit**. Cancel browser sign-in and try again. Open
+**Advanced**, clear the address, enter a URL with a path and check the
+error. **Use default website** should clear the error and any pairing
+code. Connect to a different test server through **Advanced**, then
+install an updated build with a different or empty default. Check in
+Settings that the original server and account stayed active. Sign out
+and confirm the new build's setup screen appears.
+
 ## Pair and run the installed product
 
 ```sh

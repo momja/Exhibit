@@ -5,6 +5,12 @@ Use separate evidence for signing, behavior on a real device and the review
 of the particular service you plan to ship. Keep product archives, logs,
 profiles and reviewer accounts outside Git. No step here publishes a build.
 
+For a build with a [default sign-in website](README.md#default-sign-in-website),
+check the app’s `ExhibitWebsiteURL` in the finished product and verify that
+the displayed site supports mobile sign-in. Only the manual GitHub Actions
+workflow supplies the setting. An independent local archive starts with
+manual server entry.
+
 ## Sign both products
 
 1. Use a team that can provision App Groups and Keychain Sharing. Register
