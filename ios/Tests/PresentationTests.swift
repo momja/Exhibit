@@ -4,6 +4,29 @@ import XCTest
 
 @MainActor
 final class PresentationTests: XCTestCase {
+    func testBackgroundSnapshotCoversPresentedContentAndKeepsTheDraft() throws {
+        let first = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 600))
+        let second = UIView(frame: first.bounds)
+        let draft = UITextField(frame: first.bounds)
+        draft.text = "Unsaved tool name"
+        first.addSubview(draft)
+        let privacy = WindowPrivacy()
+        privacy.cover(first)
+        privacy.cover(second)
+        privacy.cover(first)
+        XCTAssertEqual(first.subviews.count, 2)
+        let surface = try XCTUnwrap(first.subviews.last as? UIImageView)
+        XCTAssertNotNil(surface.image)
+        XCTAssertEqual(surface.backgroundColor?.cgColor.alpha, 1)
+        XCTAssertEqual(surface.frame, first.bounds)
+        first.frame.size = CGSize(width: 720, height: 400)
+        XCTAssertEqual(surface.frame, first.bounds)
+        privacy.uncover()
+        XCTAssertTrue(second.subviews.isEmpty)
+        XCTAssertEqual(first.subviews, [draft])
+        XCTAssertEqual(draft.text, "Unsaved tool name")
+    }
+
     private func example(empty: Bool = false, items: [HomeItem]? = nil) throws -> HomeProjection {
         let items = items ?? [
             HomeItem(kind: .metric, unit: "أكواب", number: 7, total: 10),

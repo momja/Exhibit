@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		00F0F449B7D81C68EA5E7F6F /* WindowPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A92FC9C1BCA08B41CDBDCEB /* WindowPrivacy.swift */; };
 		02F91E7E1B6A2B086989FD0D /* ToolView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEF2EB230CD5BE3AFED0FBAD /* ToolView.swift */; };
 		05A3D433700F16EC2412D262 /* HomeProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EA16DB6CAF6298C9B356FA3 /* HomeProjection.swift */; };
 		0999EE6D58B011D37267E187 /* Authentication.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC5A604B1BCB4D2C4921686 /* Authentication.swift */; };
@@ -136,6 +137,7 @@
 		6327901B7E178FDCB0E83311 /* ExhibitWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = ExhibitWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		6487FAFC38E82BBB8EA7B2C3 /* WidgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetTests.swift; sourceTree = "<group>"; };
 		68C73BF53EEA46A4665436DC /* AuthoringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthoringTests.swift; sourceTree = "<group>"; };
+		6A92FC9C1BCA08B41CDBDCEB /* WindowPrivacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowPrivacy.swift; sourceTree = "<group>"; };
 		6B1C9A988EC1DC5D39B4DF43 /* ConversationAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationAPI.swift; sourceTree = "<group>"; };
 		6B2D5F9790D8C3D43F322E80 /* midnight-projection.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "midnight-projection.json"; sourceTree = "<group>"; };
 		7CF451410171F69EBEFEDEEA /* WidgetActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetActions.swift; sourceTree = "<group>"; };
@@ -242,6 +244,7 @@
 				CBF1254604AC4293E45A4836 /* ToolHistory.swift */,
 				DEF2EB230CD5BE3AFED0FBAD /* ToolView.swift */,
 				4EBF6A3526574E1FB978E9C2 /* WidgetControls.swift */,
+				6A92FC9C1BCA08B41CDBDCEB /* WindowPrivacy.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -528,6 +531,7 @@
 				FEF3A2BF937E555CD65F4CE9 /* WidgetSchedule.swift in Sources */,
 				C0C31DE0DC954982CBFB8511 /* WidgetSelection.swift in Sources */,
 				A00FAD79AAB8872B15F27E18 /* WidgetService.swift in Sources */,
+				00F0F449B7D81C68EA5E7F6F /* WindowPrivacy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

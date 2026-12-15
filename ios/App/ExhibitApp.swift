@@ -3,6 +3,7 @@ import WidgetKit
 
 @main
 struct ExhibitApp: App {
+    @UIApplicationDelegateAdaptor(ExhibitDelegate.self) private var delegate
     @State private var session = LibrarySession()
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL

@@ -214,6 +214,17 @@ VoiceOver off and follow step 4 for three. Keep the same local day.
 The observer checks the count, chart and exact saved state at each step
 and allows 15 minutes between increments. It never reloads or saves.
 
+## App snapshots
+
+With the account sheet open, return to the Home Screen. On iPad, touch
+and hold Exhibit in the Dock and choose **Show All Windows**. On iPhone,
+use the app switcher. The preview should show only the Exhibit mark.
+Return to the app and verify that the sheet is still open. Repeat with
+a draft, then close the app after backgrounding. Record a cold start
+from a widget link. Inspect the transition for previous account data.
+After signing out, wait for the widget to reload and repeat. It should
+show an unnamed reconnect prompt that opens the connection screen.
+
 ## Operator pairing on a legacy server
 
 For a separate loopback-only test, stop the previous launcher and run
