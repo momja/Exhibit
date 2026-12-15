@@ -299,6 +299,13 @@ struct DeviceVault: Sendable {
         }
     }
 
+    func widgetZone(for enrollment: Enrollment) throws -> String {
+        #if DEBUG && targetEnvironment(simulator)
+        if let zone = try read(enrollment, { $0.catalog.simulatorZone }) { return zone }
+        #endif
+        return TimeZone.autoupdatingCurrent.identifier
+    }
+
     func pickerAllowed(_ enrollment: Enrollment) throws -> Bool {
         try read(enrollment) { _ in try Keychain.read(.widget).refreshUntil > Date.now.seconds }
     }

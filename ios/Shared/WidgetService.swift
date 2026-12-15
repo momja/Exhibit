@@ -60,6 +60,7 @@ extension DeviceClient: WidgetTransport {
     }
 
     func send(_ request: WidgetRequest, to binding: String, zone: String) async throws -> WidgetReply {
+        guard try vault.widgetZone(for: enrollment) == zone else { throw MobileError.conflict }
         let root = "/bindings/" + binding
         let suffix: String
         var body: Data?
@@ -70,8 +71,12 @@ extension DeviceClient: WidgetTransport {
             suffix = "/actions"
             body = try Wire.encode(command)
         }
-        return try await self.request(root + suffix, method: body == nil ? "GET" : "POST", body: body,
+        let reply: WidgetReply = try await self.request(root + suffix, method: body == nil ? "GET" : "POST", body: body,
             query: ["zone": zone], timeout: 4, limit: 72 * 1024)
+        // A change in flight may already be committed. Keep the original
+        // operation pending for receipt lookup in the new time zone.
+        guard try vault.widgetZone(for: enrollment) == zone else { throw MobileError.uncertain }
+        return reply
     }
 }
 
@@ -96,7 +101,7 @@ struct WidgetService: Sendable {
     static func current() throws -> Self {
         let vault = try DeviceVault()
         guard let enrollment = try vault.current() else { throw MobileError.expired }
-        return Self(vault: vault, enrollment: enrollment)
+        return try Self(vault: vault, enrollment: enrollment, zone: vault.widgetZone(for: enrollment))
     }
 
     var catalog: WidgetCatalog {
@@ -113,6 +118,9 @@ struct WidgetService: Sendable {
         try vault.update(enrollment) { doc in
             guard doc.catalog.version == version else { throw MobileError.conflict }
             try doc.catalog.replace(bindings, at: .now)
+            #if DEBUG && targetEnvironment(simulator) && !WIDGET_EXTENSION
+            doc.catalog.simulatorZone = ProcessInfo.processInfo.environment["TZ"] == nil ? nil : zone
+            #endif
         }
         return bindings
     }

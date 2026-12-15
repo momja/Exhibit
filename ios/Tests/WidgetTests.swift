@@ -234,6 +234,21 @@ final class WidgetTests: XCTestCase {
         XCTAssertTrue(record.shouldFetch(at: later, zone: "UTC", locale: "en_US", reason: .timeline))
     }
 
+    func testZoneChangeRejectsDisplayedActionBeforeNetwork() async throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        try f.cache(f.original)
+        let moved = WidgetService(vault: f.vault, enrollment: f.enrollment, transport: f.remote,
+                                  zone: "Pacific/Auckland", locale: "en_US")
+        await moved.perform(f.claim, on: f.placement)
+        let requests = await f.remote.commands
+        XCTAssertTrue(requests.isEmpty)
+        let record = try f.read()
+        XCTAssertEqual(record.status, .outOfDate)
+        XCTAssertNil(record.pending)
+        XCTAssertNil(record.confirmed(at: .now, zone: moved.zone))
+    }
+
     func testTimeAndPrivacyFailClosed() async throws {
         let f = try WidgetFixture()
         defer { f.cleanup() }

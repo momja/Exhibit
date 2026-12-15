@@ -31,6 +31,10 @@ struct ExhibitApp: App {
             .onChange(of: phase) { _, phase in
                 if phase == .active && session.ready { Task { await session.refresh() } }
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                if phase == .active && session.ready { Task { await session.refresh() } }
+                ExhibitHome.reload()
+            }
         }
     }
 }
@@ -126,7 +130,7 @@ final class LibrarySession {
         } catch { message = error.localizedDescription }
     }
 
-    func refresh() async {
+    func refresh(editedTool: String? = nil) async {
         guard let client, !busy else { return }
         busy = true
         let expected = generation
@@ -152,7 +156,7 @@ final class LibrarySession {
                 message = nil
                 if let home, try await home.sync(), generation == expected {
                     resolveLink(using: home)
-                    await home.refreshVisible()
+                    await home.refreshVisible(editedTool: editedTool)
                     guard try client.vault.current() == client.enrollment else { throw MobileError.expired }
                 } else if pendingLink != nil {
                     message = home?.syncError
@@ -173,13 +177,9 @@ final class LibrarySession {
         guard source.enrollment == client?.enrollment else { return }
         if busy { await active?.value }
         guard source.enrollment == client?.enrollment else { return }
-        await refresh()
+        await refresh(editedTool: id)
         guard source.enrollment == client?.enrollment else { return }
         edits[id] = UUID()
-        if let home, let binding = home.binding(for: id), binding.active {
-            do { try await home.recover(binding) }
-            catch { if error as? MobileError == .expired { handle(error) } }
-        }
     }
 
     private func reset() {

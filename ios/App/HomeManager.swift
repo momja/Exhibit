@@ -90,13 +90,14 @@ final class HomeManager {
 
     @discardableResult
     func sync(reloadChanges: Bool = true) async throws -> Bool {
-        let old = bindings
         let client = self.client
         do {
-            bindings = try await client.widgets.synchronize { try await client.request("/bindings") }
+            let service = client.widgets
+            let old = try service.catalog.choices
+            bindings = try await service.synchronize { try await client.request("/bindings") }
             syncError = nil
             readStatuses()
-            if reloadChanges && bindings != old { ExhibitHome.reload() }
+            if reloadChanges, try service.catalog.choices != old { ExhibitHome.reload() }
             return true
         } catch MobileError.expired { throw MobileError.expired }
         catch {
@@ -106,17 +107,22 @@ final class HomeManager {
         }
     }
 
-    func refreshVisible() async {
+    func refreshVisible(editedTool: String?) async {
         let service = client.widgets
         guard let catalog = try? service.catalog, !catalog.hideDetails else { return }
-        // Prioritize uncertain submissions. Background
-        // placements that aren't among these fetch on their own normal timeline.
-        let choices = catalog.choices.sorted { statuses[$0.id] == .pending && statuses[$1.id] != .pending }
+        // Fetch an edited tool once even when its cached value is still fresh.
+        // Then reconcile pending operations before routine foreground work.
+        let edited = editedTool.flatMap { binding(for: $0)?.id }
+        func priority(_ id: String) -> Int {
+            if id == edited { return 0 }
+            return statuses[id] == .pending ? 1 : 2
+        }
+        let choices = catalog.choices.sorted { priority($0.id) < priority($1.id) }
         let changed = await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
             for choice in choices.prefix(4) {
                 group.addTask {
                     let old = try? service.vault.record(service.enrollment, choice)
-                    await service.refresh(choice, reason: .foreground)
+                    await service.refresh(choice, reason: choice.id == edited ? .manual : .foreground)
                     let new = try? service.vault.record(service.enrollment, choice)
                     return old?.projection?.freshness != new?.projection?.freshness || old?.status != new?.status
                 }

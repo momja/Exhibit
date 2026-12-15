@@ -38,6 +38,7 @@ export async function watchWater(page, api, evidence, origin, browser, afterRevi
   const context = await browser.newContext({ ...options, recordVideo: afterRevision ? undefined :
     { dir: evidence, size: options.viewport } });
   const tab = await context.newPage();
+  if (tab.video()) console.log(new Date().toISOString(), 'Started browser recording.');
   const errors = [];
   tab.on('pageerror', error => errors.push(error.message));
   try {

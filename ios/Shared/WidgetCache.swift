@@ -27,6 +27,11 @@ struct WidgetCatalog: Codable, Sendable {
     private(set) var version = UUID()
     private(set) var fetched: Date = .distantPast
     var hideDetails = false
+    #if DEBUG && targetEnvironment(simulator)
+    // Simulator's TZ launch environment applies to the app but isn't
+    // inherited by WidgetKit's system host. Keep the test clock consistent.
+    var simulatorZone: String?
+    #endif
 
     func choice(_ id: String) -> Choice? { choices.first { $0.id == id } }
 
