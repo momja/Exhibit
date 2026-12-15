@@ -37,6 +37,10 @@ final class AuthorizationTests: XCTestCase {
 
     @MainActor
     func testChangingTheBuildDefaultPreservesTheEnrolledServerEvenAfterExpiry() throws {
+        let draftParent = AuthorDrafts.root.deletingLastPathComponent().standardizedFileURL
+        guard draftParent == URL.temporaryDirectory.standardizedFileURL else {
+            return XCTFail("Expiration tests require an isolated draft directory")
+        }
         let directory = URL.temporaryDirectory.appending(component: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let account = Enrollment(generation: UUID(), address: "https://previous.example.org", device: "phone")
