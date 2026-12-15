@@ -80,6 +80,7 @@ struct HomeItem: Codable, Sendable, Equatable {
         switch kind {
         case .metric, .progress:
             guard let number, abs(number) <= 1e12 else { throw MobileError.incompatible }
+            if let total, !(total > 0 && total <= 1e12) { throw MobileError.incompatible }
             if kind == .progress {
                 guard let total, total > 0, total <= 1e12, [nil, "bar", "ring"].contains(style)
                 else { throw MobileError.incompatible }

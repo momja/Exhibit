@@ -97,6 +97,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/mobile/v1/library/{artifactID}/transcripts", why: "Foreground device, owner-scoped chat and conversation history only"},
 	{route: "/api/mobile/v1/library/{artifactID}/transcripts/{sessionID}", why: "Foreground device, owner-scoped chat and conversation history only"},
 	{route: "/api/mobile/v1/sessions/{sessionID}/events", why: "Foreground device, owner-scoped chat and conversation history only"},
+	{route: "/api/mobile/v1/library/{artifactID}/schedules", why: "Mobile foreground viewer can inspect only their own scheduled saves."},
 	{route: "/mobile/authorize", scopedByHandler: true, coveredBy: "mobile_test.go", why: "Requires a browser session and shows its account on the device consent page"},
 	{route: "/api/mobile/v1/capabilities", why: "Public protocol negotiation contains no account data"},
 	{route: "/api/mobile/v1/library", why: "Only the mobile foreground principal can list its accessible tools, tested in mobile_test.go"},

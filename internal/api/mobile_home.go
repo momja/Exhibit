@@ -13,6 +13,8 @@ import (
 
 func (ro *Router) homeRoutes(app, widget chi.Router) {
 	app.Get("/library/{artifactID}/review", ro.reviewHome)
+	app.Get("/library/{artifactID}/schedules", ro.mobileSchedules)
+	app.Delete("/library/{artifactID}/schedules/{scheduleID}", ro.mobileSchedules)
 	app.Get("/templates", ro.homeTemplates)
 	app.Post("/templates", ro.createFromTemplate)
 	// Authoring is owner-only. A recipient can use the review endpoint

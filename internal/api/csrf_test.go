@@ -92,6 +92,7 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/api/mobile/v1/library/{artifactID}/transcripts"},
 	{route: "/api/mobile/v1/library/{artifactID}/transcripts/{sessionID}"},
 	{route: "/api/mobile/v1/sessions/{sessionID}/events"},
+	{route: "/api/mobile/v1/library/{artifactID}/schedules"},
 	{route: "/mobile/authorize"},
 	{route: "/api/mobile/v1/capabilities"},
 	{route: "/api/mobile/v1/library"},

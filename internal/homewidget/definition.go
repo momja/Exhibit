@@ -282,7 +282,7 @@ func (d *Definition) checkLayouts() error {
 			case "text":
 				valid = c.Value == "" && c.Label != "" || b.Type == "string" && c.Label == ""
 			case "metric":
-				valid = numeric(b.Type)
+				valid = numeric(b.Type) && (c.Total == "" || numeric(d.Bindings[c.Total].Type))
 			case "progress":
 				valid = numeric(b.Type) && numeric(d.Bindings[c.Total].Type)
 			case "date":

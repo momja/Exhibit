@@ -85,6 +85,7 @@ var writeRoutes = []struct {
 	{"POST", "/api/mobile/v1/sessions/{sessionID}/answer", false},
 	{"POST", "/api/mobile/v1/sessions/{sessionID}/abort", false},
 	{"DELETE", "/api/mobile/v1/sessions/{sessionID}", false},
+	{"DELETE", "/api/mobile/v1/library/{artifactID}/schedules/{scheduleID}", false},
 	{"POST", "/mobile/authorize", false},
 	{"POST", "/api/mobile/v1/token", false},
 	{"POST", "/api/mobile/v1/logout", false},

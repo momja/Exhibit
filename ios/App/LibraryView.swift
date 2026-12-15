@@ -15,13 +15,7 @@ struct LibraryView: View {
         NavigationStack(path: $session.path) {
             List(results) { tool in
                 NavigationLink(value: tool) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(tool.title).font(.headline)
-                        if tool.hasHomeWidget {
-                            Label("Home Screen", systemImage: "rectangle.grid.2x2")
-                                .font(.caption).foregroundStyle(.mutedInk)
-                        }
-                    }.padding(.vertical, 6)
+                    LibraryRow(tool: tool)
                 }
                 .listRowBackground(Color.panel)
             }

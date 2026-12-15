@@ -10,6 +10,8 @@ struct ToolView: View {
     @State private var removing = false
     @State private var guide = false
     @State private var chat: ChatStart?
+    @State private var schedules = ScheduleModel()
+    @Environment(\.scenePhase) private var phase
 
     private var binding: HomeBinding? { session.home?.binding(for: tool.id) }
     private var live: Tool { session.tools.first { $0.id == tool.id } ?? tool }
@@ -62,6 +64,18 @@ struct ToolView: View {
             }
             if live.owned {
                 Section("Make changes") {
+                    if let client = session.client {
+                        NavigationLink {
+                            DefinitionView(tool: live, client: client, library: session)
+                        } label: {
+                            Label(live.hasHomeWidget ? "Edit Home Screen" : "Create Home Screen widget", systemImage: "slider.horizontal.3")
+                        }
+                        NavigationLink {
+                            ToolHistory(tool: live, client: client, library: session)
+                        } label: {
+                            Label("History", systemImage: "clock.arrow.circlepath")
+                        }
+                    }
                     Button { chat = ChatStart(tool: live) } label: {
                         Label(live.hasHomeWidget ? "Modify" : "Ask for a widget", systemImage: "bubble.left")
                     }
@@ -71,6 +85,9 @@ struct ToolView: View {
                         }
                     }
                 }
+            }
+            if let client = session.client {
+                ScheduleSection(tool: live, client: client, model: schedules)
             }
             if let binding {
                 Section {
@@ -95,6 +112,11 @@ struct ToolView: View {
         .scrollContentBackground(.hidden)
         .background(.paper)
         .task(id: session.edits[live.id]) { await load() }
+        .task(id: phase) {
+            if phase == .active, let client = session.client {
+                await schedules.update(live, using: client, library: session)
+            }
+        }
         .sheet(item: $chat) { start in
             if let client = session.client { ChatView(start, client: client, library: session) }
         }

@@ -53,6 +53,7 @@ type pageRoute struct {
 // without a row is a page nobody checked for the leak this file exists to
 // prevent.
 var appOriginGETRoutePaths = []pageRoute{
+	{route: "/api/mobile/v1/library/{artifactID}/schedules", path: "/api/mobile/v1/library/{id}/schedules"},
 	{route: "/api/mobile/v1/agent", path: "/api/mobile/v1/agent"},
 	{route: "/api/mobile/v1/library/{artifactID}/transcripts", path: "/api/mobile/v1/library/{id}/transcripts"},
 	{route: "/api/mobile/v1/library/{artifactID}/transcripts/{sessionID}", path: "/api/mobile/v1/library/{id}/transcripts/none"},

@@ -42,6 +42,7 @@
     "total": {
       "kind": "metric",
       "value": "count",
+      "total": "goal",
       "unit": "glasses"
     },
     "ring": {
