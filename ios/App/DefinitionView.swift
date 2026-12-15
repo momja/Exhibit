@@ -143,7 +143,6 @@ struct DefinitionView: View {
     @ViewBuilder private func preview(_ value: HomePreview) -> some View {
         Section {
             WidgetPreview(value: value.projection, simulate: model.simulate)
-                .id(value.projection.freshness)
         } footer: {
             Text("Live preview against current data. Trying a control won’t save changes.")
         }

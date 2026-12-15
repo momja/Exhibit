@@ -31,7 +31,6 @@ struct ToolView: View {
                             guard let client = session.client else { throw MobileError.expired }
                             return try await client.review(live, simulation: tap).projection
                         }
-                        .id(review.projection.freshness)
                     } header: {
                         Text("Home Screen")
                     } footer: {
@@ -93,7 +92,7 @@ struct ToolView: View {
                 Section {
                     if binding.active {
                         Button("Pause on this device") {
-                            Task { await run { try await session.home?.stop(binding, pause: true) } }
+                            Task { await stop(binding, pause: true) }
                         }
                     }
                     Button("Remove device access", role: .destructive) { removing = true }
@@ -102,7 +101,7 @@ struct ToolView: View {
                 }
                 .confirmationDialog("Remove access for all copies on this device?", isPresented: $removing) {
                     Button("Remove access", role: .destructive) {
-                        Task { await run { try await session.home?.stop(binding, pause: false) } }
+                        Task { await stop(binding, pause: false) }
                     }
                 }
             }
@@ -123,7 +122,12 @@ struct ToolView: View {
         .refreshable { await load() }
         .overlay { if working && review != nil { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
         .sheet(isPresented: $reviewing) {
-            if let review { ReviewAccess(review: review) { guide = true } }
+            if let review {
+                ReviewAccess(review: review) {
+                    guide = true
+                    Task { await load() }
+                }
+            }
         }
     }
 
@@ -152,21 +156,35 @@ struct ToolView: View {
             DisclosureGroup("Add to Home Screen", isExpanded: $guide) { InstallationGuide() }
             Button("Refresh widget") {
                 Task {
-                    await run { try await session.home?.recover(binding) }
-                    await load()
+                    await run {
+                        try await session.home?.recover(binding)
+                        try await refreshReview()
+                    }
                 }
             }
         }
     }
 
-    private func load() async {
-        guard live.hasHomeWidget, let client = session.client else { review = nil; return }
+    // Approval, pause and removal invalidate both preview controls and
+    // review tokens, even when the tool and its saved data didn't change.
+    private func stop(_ binding: HomeBinding, pause: Bool) async {
         await run {
-            do { review = try await client.review(live) }
-            catch {
-                review = nil
-                throw error
-            }
+            try await session.home?.stop(binding, pause: pause)
+            guide = false
+            try await refreshReview()
+        }
+    }
+
+    private func load() async {
+        await run { try await refreshReview() }
+    }
+
+    private func refreshReview() async throws {
+        guard live.hasHomeWidget, let client = session.client else { review = nil; return }
+        do { review = try await client.review(live) }
+        catch {
+            review = nil
+            throw error
         }
     }
 
@@ -193,6 +211,33 @@ struct WidgetPreview: View {
         if size == .extraLarge && portrait { return CGSize(width: 329, height: 500) }
         return size.previewSize
     }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Picker("Size", selection: $size) {
+                ForEach(HomeSize.allCases, id: \.self) { size in
+                    Text(size.label).tag(size)
+                }
+            }
+            .pickerStyle(.segmented)
+            #if compiler(>=6.4)
+            if #available(iOS 27, *), size == .extraLarge {
+                Toggle("Portrait layout", isOn: $portrait).font(.subheadline)
+            }
+            #endif
+            // Reset only the simulation. Keep the reader's size and orientation.
+            PreviewCanvas(value: value, size: size, dimensions: dimensions, simulate: simulate)
+                .id(value.freshness)
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+private struct PreviewCanvas: View {
+    let value: HomeProjection
+    let size: HomeSize
+    let dimensions: CGSize
+    let simulate: ((PreviewTap) async throws -> HomeProjection)?
     @State private var after: HomeProjection?
     @State private var message: String?
     @State private var trying = false
@@ -219,17 +264,6 @@ struct WidgetPreview: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Picker("Size", selection: $size) {
-                ForEach(HomeSize.allCases, id: \.self) { size in
-                    Text(size.label).tag(size)
-                }
-            }
-            .pickerStyle(.segmented)
-            #if compiler(>=6.4)
-            if #available(iOS 27, *), size == .extraLarge {
-                Toggle("Portrait layout", isOn: $portrait).font(.subheadline)
-            }
-            #endif
             GeometryReader { area in
                 let width = dimensions.width
                 let height = dimensions.height
@@ -254,9 +288,8 @@ struct WidgetPreview: View {
                     after = nil
                     message = nil
                 }
-                    .buttonStyle(.bordered)
+                .buttonStyle(.bordered)
             }
         }
-        .padding(.vertical, 6)
     }
 }

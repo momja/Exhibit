@@ -73,7 +73,12 @@ struct ChatView: View {
                 }
             }
             .sheet(isPresented: $reviewing) {
-                if let review = model.review { ReviewAccess(review: review) { guide = true } }
+                if let review = model.review {
+                    ReviewAccess(review: review) {
+                        guide = true
+                        Task { await model.refreshReview() }
+                    }
+                }
             }
         }
         .alert("Use AI for this chat?", isPresented: Binding(
@@ -221,7 +226,7 @@ struct ChatView: View {
                 WidgetPreview(value: review.projection) { tap in
                     guard let client = session.client else { throw MobileError.expired }
                     return try await client.review(tool, simulation: tap).projection
-                }.id(review.projection.freshness)
+                }
                 if session.home?.binding(for: tool.id)?.active == true {
                     Label("Allowed on this device", systemImage: "checkmark.shield")
                     DisclosureGroup("Add to Home Screen", isExpanded: $guide) { InstallationGuide() }

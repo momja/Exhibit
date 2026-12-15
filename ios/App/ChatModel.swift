@@ -262,15 +262,25 @@ final class ChatModel {
               incoming.saved != old?.saved || (review == nil && incoming.homeSaved > 0)
         else { return }
         await library.didEdit(incoming.artifactId, using: client)
-        guard draft.stream == stream, let tool = library.tools.first(where: { $0.id == incoming.artifactId })
+        guard draft.stream == stream, update?.saved == incoming.saved,
+              let tool = library.tools.first(where: { $0.id == incoming.artifactId })
         else { return }
         result = tool
         review = nil
-        if tool.hasHomeWidget {
-            let fresh = try await client.review(tool)
-            guard draft.stream == stream, update?.saved == incoming.saved else { return }
-            review = fresh
-        }
+        try await loadReview()
+    }
+
+    func refreshReview() async {
+        do { try await loadReview() }
+        catch { fail(error) }
+    }
+
+    private func loadReview() async throws {
+        guard let tool = result, tool.hasHomeWidget, let stream = draft.stream else { return }
+        let saved = update?.saved
+        let fresh = try await client.review(tool)
+        guard draft.stream == stream, update?.saved == saved else { return }
+        review = fresh
     }
 
     private func fail(_ error: Error) {
