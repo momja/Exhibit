@@ -91,14 +91,24 @@ configured website. The verifier checks the app's website against its
 source plist and checks that the widget has no website setting.
 
 For an installed check, use the [manual iOS build](README.md#default-sign-in-website)
-and a disposable test server. Check the displayed address before tapping
-**Connect to Exhibit**. Cancel browser sign-in and try again. Open
-**Advanced**, clear the address, enter a URL with a path and check the
-error. **Use default website** should clear the error and any pairing
-code. Connect to a different test server through **Advanced**, then
-install an updated build with a different or empty default. Check in
-Settings that the original server and account stayed active. Sign out
-and confirm the new build's setup screen appears.
+with a disposable website. Check the following on iPhone and iPad.
+
+1. The standard screen offers **Sign in to Exhibit** with no URL or
+   address field, including in VoiceOver. Cancel browser sign-in and
+   try again. iOS may show the domain. Verify the account, device and
+   permissions on the confirmation page. The verified address appears
+   only after expanding **Connection details**.
+2. In **Advanced**, **Use another account** works without a server field.
+   **Use a self-hosted server** reveals an empty field. Enter a URL with
+   a path and press Go. Check the error. **Back** clears the custom
+   address, error, private sign-in choice and any pairing code.
+3. Sign in using the default. Check that the address stays out of
+   Settings, privacy, widget approval and chat consent. Install a build
+   with a different or empty default. Confirm the original account and
+   library are still active. Sign out and check the new launch screen.
+4. Repeat with a self-hosted account. Its address should remain visible
+   in Settings. In a build with no website, **Advanced** opens the
+   self-hosted form directly.
 
 ## Pair and run the installed product
 
@@ -115,9 +125,11 @@ Simulator. It expires in one day. Sign in as `iris` with `sample-iris-only`.
 Two empty libraries use `sam` and `lee` and the same disposable password
 pattern. The five [samples](../dev/samples/README.md) belong to iris.
 
-1. Launch Exhibit from the Home Screen. Enter `https://localhost:19443`.
-   Cancel sign-in, confirm the address remains and try again. Check the
-   server, account and device on the confirmation page. Connect.
+1. Launch the local build and tap **Advanced**. Enter
+   `https://localhost:19443` and tap **Sign in to Exhibit**. Cancel,
+   confirm the address remains and try again. Check the account, device
+   and permissions. Expand **Connection details** to verify the server.
+   Connect.
 2. Open Reading List in Safari. Sign in to the website if requested. Confirm
    the app page and the sandboxed tool both render and the tool reads its
    saved books. The render host is `https://127.0.0.1:19444`. Never turn off
@@ -259,7 +271,8 @@ on a temporary server with five samples, no login accounts, no model,
 no scheduled provider and no MCP service. Anyone with access to those local
 ports has owner access in a browser. Use this test on a trusted Mac only.
 
-Enter the printed server address in the app. Expect a code field with no
+Open **Advanced** in the local build, enter the printed server address
+and tap **Sign in to Exhibit**. Expect a code field with no
 browser approval or automatic pairing. In another shell at the repository
 root, set `RUN_DIR` to the new directory and `APP_ORIGIN` to the exact
 printed HTTPS app origin, including its port. Use a private terminal.

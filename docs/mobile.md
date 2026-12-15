@@ -18,9 +18,13 @@ disabled), `home_schema` (1) and `writes`. Stop new enrollments with
 configuration.
 
 The iOS app opens the existing login through ASWebAuthenticationSession.
-**Use another account** asks the system for a private sign-in session. Always
-check the displayed account before consenting. The browser that opens a full
-tool may still be signed in to a different account.
+The [configured website](../ios/README.md#default-sign-in-website) is used
+automatically. **Advanced** offers private sign-in with **Use another
+account** and separate self-hosted setup. The system can show the domain.
+The confirmation page shows the account, device and permissions. Expand
+**Connection details** to check the verified issuer. Always check the
+account before consenting. The browser that opens a full tool may still
+be signed in to a different account.
 `GET /mobile/authorize` requires a real session and a query containing
 `response_type=code`, `client_id=com.momja.Exhibit`,
 `redirect_uri=com.momja.exhibit:/authorize`, issuer, resource, device

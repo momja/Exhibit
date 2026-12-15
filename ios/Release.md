@@ -7,9 +7,9 @@ profiles and reviewer accounts outside Git. No step here publishes a build.
 
 For a build with a [default sign-in website](README.md#default-sign-in-website),
 check the app’s `ExhibitWebsiteURL` in the finished product and verify that
-the displayed site supports mobile sign-in. Only the manual GitHub Actions
-workflow supplies the setting. An independent local archive starts with
-manual server entry.
+the site supports mobile sign-in. Only the manual GitHub Actions workflow
+supplies the setting. A local archive supports self-hosted sign-in under
+**Advanced**. Pick a configured build for hosted sign-in checks.
 
 ## Sign both products
 
@@ -77,7 +77,7 @@ checks with the debugger detached.
 
 | Exercise | Expected observation |
 |---|---|
-| Pair on a clean device, cancel and retry. Test the actual plain, OIDC or hosted login deployment. Try the operator pairing path separately. | The app shows the verified origin and account. Cancellation leaves no grant. A second device starts without approvals. No foreground token is available to the extension. |
+| Pair on a clean device, cancel and retry. Test the actual plain, OIDC or hosted login deployment. Try the operator pairing path separately. | Hosted sign-in asks for no address. The browser shows the account, device and permissions, with the verified origin under **Connection details**. Cancellation leaves no grant. A second device starts without approvals. No foreground token is available to the extension. |
 | Enter a trusted HTTPS server on the same LAN. Deny Local Network, retry, then allow it in Settings and reconnect. Also try a public origin. | An initial local connection explains the request. Denial leaves setup recoverable. After permission, the app and extension reach the chosen server. No scan, multicast or transport exception is needed. The public origin works without LAN access. |
 | Approve a tool, install two sizes and close the app. Change one selection. Tap a real button twice and a toggle once. Tap the background separately. | Each accepted tap produces one receipt and the right browser change. Both copies converge. Only the background opens the matching tool. A second account in the browser cannot acquire the first account’s access. |
 | Reboot without unlocking. Try again after the first unlock, with the screen locked and in StandBy. Cancel authentication, then approve. Try **Hide widget details** too. | Locked storage never clears the account or falsely confirms a write. Before first unlock the sharing credential is unavailable. No change occurs without the system’s required local authentication. Check actual redaction for each system setting. Hiding details replaces names, values and controls on reload. |

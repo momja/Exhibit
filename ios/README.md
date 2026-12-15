@@ -2,33 +2,37 @@
 
 Exhibit connects to your existing library. A Home Screen widget reads the
 same saved data as its tool in the browser. Use **Settings** in the app to
-check which account and server you’re using. For a local build see the
+check which account you’re using. For a local build see the
 [Simulator guide](Testing.md) and [signing and release checks](Release.md).
 
 ## Connect to your library
 
-1. Check the website shown and tap **Connect to Exhibit**. To use a
-   different server, tap **Advanced** and enter its HTTPS address.
-   **Use default website** restores the original address. If the app has
-   no default, the address field appears right away. Use the site root.
-   Leave off any path to a tool, sign-in link, query or fragment.
-   If the server is on your Wi-Fi network, allow Local Network access
-   when iOS asks. Exhibit doesn’t scan for servers.
-2. Continue to that server in the system browser. Check the displayed
-   origin and account before connecting this device. Cancel if the wrong
-   account is active. Open **Advanced** if needed, turn on **Use another
-   account** and retry with the address still filled in.
-   On a server without login, ask the operator for a short-lived pairing
-   code. See [device authorization](../docs/mobile.md).
+1. Tap **Sign in to Exhibit**. Continue in the system browser.
+2. Check the account, device and permissions before connecting. If you
+   need a different account, cancel, open **Advanced**, turn on **Use
+   another account** and sign in again.
 3. Open a tool in **Library**. Use **Open tool in browser** for the full
    interactive experience. Website sign-in is separate. If the browser
    asks, use the same account.
+
+### Self-hosted accounts
+
+Open **Advanced** and turn on **Use a self-hosted server**. In builds
+that only support self-hosting, **Advanced** goes straight to the address
+field. Enter the HTTPS site root, leaving out paths, queries and fragments.
+Tap **Sign in to Exhibit**. For a site on your local network, allow Local
+Network access when iOS asks. Exhibit doesn’t scan for servers.
+
+Expand **Connection details** on the confirmation page to verify the
+address. On a server without login, ask the operator for a short-lived
+[pairing code](../docs/mobile.md). **Back** clears the address and any
+code. After you sign in, **Settings** shows your self-hosted address.
 
 ## Make a widget
 
 - **With chat** use **+** in the Library. Try “Make me a water tracker with
   a goal of eight glasses and a one-tap button. Show today on my Home
-  Screen.” Read the sharing notice before **Allow and send**. The server
+  Screen.” Read the sharing notice before **Allow and send**. Exhibit
   may send your chat, tool and saved data to its AI provider. Charges may
   apply. **Hide** leaves a running turn alone. Use **Stop** to interrupt it.
 - **Without an AI key** use **+** → **Choose a template**. Choose Water,
@@ -68,7 +72,7 @@ check which account and server you’re using. For a local build see the
    on iPhone. Both use the same extra-large layout. Select **Portrait layout**
    under **Extra large** to check the tall version on current devices.
 4. Tap the background to open the tool. Sign in to the same account in
-   the browser if prompted. The web server checks the current browser
+   the browser if prompted. Exhibit checks the current browser
    account and device before redirecting to the tool. A control performs
    just its displayed action. Some changes require unlocking. With
    VoiceOver, follow [the confirmation steps](#using-voiceover).
@@ -122,19 +126,20 @@ successful save or a failed attempt. The widget shows the local date and
 time of a confirmed save. With multiple sources it shows the oldest one.
 A refresh failure keeps that time and the last saved values visible.
 **Manage sources on the web** opens
-the server’s controls. **Stop schedule** stops that job for your account
+the controls in Exhibit. **Stop schedule** stops that job for your account
 and keeps saved values. A widget cannot contact a provider, run an agent,
 send a message or make purchases. Use the full tool for external actions.
 
 ## If something goes wrong
 
-- **No server connection.** Check the network, HTTPS certificate and site
+- **Can’t connect.** Check your network and check for app updates.
+  Retry in Library when connected. After expiry or revocation, sign in
+  again and review access.
+- **Self-hosted sign-in failed.** Check the HTTPS certificate and site
   address. For a local server, check **Settings** → **Privacy & Security**
-  → **Local Network** on the device, then try connecting again. Ask the
-  operator to verify [server support](../docs/mobile.md)
-  if the app reports an incompatible version. Retry in Library when
-  connected. After expiry or revocation, connect again and review access.
-- **Missing in Edit Widget.** Check the server and account, open the tool
+  → **Local Network** on the device. Ask the operator to verify
+  [server support](../docs/mobile.md) if the app reports an incompatible site.
+- **Missing in Edit Widget.** Check the account, open the tool
   and allow it on this device. If you signed out, reinstalled or switched
   accounts, choose the tool again. Removing and adding a placement can
   help iOS refresh the picker. For a missing tool check sharing with its
@@ -243,7 +248,9 @@ repository secret**. Name it `EXHIBIT_WEBSITE_URL` and enter the HTTPS
 origin of the [mobile-enabled Exhibit server](../docs/mobile.md), such
 as `https://exhibit.example.org`. An explicit port is fine. Use the app
 website, leaving out credentials, paths, queries, fragments and tokens.
-The website is visible in the installed app and downloadable builds.
+The sign-in screen keeps this address out of view. iOS can show the
+domain during browser authentication, and anyone with the installed app
+or the download can read the URL from its Info.plist.
 
 Run **Actions → iOS → Run workflow** on a trusted branch. Only manual
 runs read the secret. Select the Release Simulator app option to keep
@@ -251,8 +258,9 @@ the `Exhibit-Simulator` download for seven days. Extract the ZIP and drag
 `Exhibit.app` onto a running Simulator. The device archive is unsigned.
 This workflow does not publish an app or deploy the server.
 
-Leave the secret unset for manual server entry. Local builds and pull
-request checks use that same behavior. A malformed setting stops the
-manual build. Changing or removing the secret takes effect in the next
-build. Existing devices keep using the server they signed into until
-sign-out, and an expired session offers to reconnect to that same server.
+With the secret unset, **Advanced** offers self-hosted sign-in only.
+Local builds and pull request checks use that same behavior. A malformed
+setting stops the manual build. Changing or removing the secret takes
+effect in the next build. Existing devices keep using the site they
+signed into until sign-out. An expired session offers to reconnect to
+the original site and keeps hosted sign-in free of address fields.
