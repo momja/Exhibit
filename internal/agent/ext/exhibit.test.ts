@@ -936,6 +936,27 @@ describe("native Home Screen definitions", () => {
 		}
 	});
 
+	it("keeps a concurrent widget update when editing state read earlier", async () => {
+		const pi = makePi();
+		exhibitMod.default(pi);
+		const edits = [];
+		await withFetch(async (url, opts) => {
+			assert.equal(url, "http://exhibit.test/api/artifacts/artifact-1/state");
+			if (opts.method === "GET") return { status: 200, ok: true, text: async () => JSON.stringify({ data: "original" }) };
+			const body = JSON.parse(opts.body);
+			edits.push(body);
+			return { status: body.key === "data" ? 409 : 204, ok: body.key !== "data", text: async () => "" };
+		}, async () => {
+			await pi.tools.get("get_state").execute("read", {});
+			const save = (key) => pi.tools.get("set_state").execute("save", { key, value: "new" });
+			await assert.rejects(save("data"), /get_state/);
+			await assert.rejects(save("data"), /get_state/);
+			await save("toString");
+			await save("toString");
+		});
+		assert.deepEqual(edits.map(x => x.expected), [{ value:"original" }, { value:"original" }, { value:null }, { value:"new" }]);
+	});
+
 	it("offers a one-shot job only source and state reads plus the selected document", () => {
 		process.env.EXHIBIT_WIDGET_ONLY = "1";
 		process.env.EXHIBIT_WIDGET_DOCUMENT = "home-widget";

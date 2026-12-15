@@ -166,7 +166,7 @@ func decide(messages []chatMessage) turnPlan {
 	created := false
 	lastUserText, lastUserImages := "", 0
 	currentSource, selectionRead := "", false
-	for _, m := range messages {
+	for i, m := range messages {
 		t, images := textOf(m.Content)
 		conversation.WriteString(t)
 		conversation.WriteString("\n")
@@ -175,7 +175,7 @@ func decide(messages []chatMessage) turnPlan {
 			lastUserText, lastUserImages = t, images
 			currentSource, selectionRead = "", false
 		case "tool":
-			switch toolNameFor(messages, m.ToolCallID) {
+			switch toolNameFor(messages[:i], m.ToolCallID) {
 			case "get_artifact":
 				currentSource = t
 			case "get_selection":
@@ -193,6 +193,11 @@ func decide(messages []chatMessage) turnPlan {
 		rogueID = m[1]
 	}
 
+	if !widgetOnly {
+		if proposal, ok := homePlan(messages, systemText, lastUserText, currentSource, hasArtifact); ok {
+			return proposal
+		}
+	}
 	last := messages[len(messages)-1]
 	if last.Role == "tool" {
 		name := toolNameFor(messages, last.ToolCallID)

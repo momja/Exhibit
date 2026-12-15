@@ -157,7 +157,7 @@ async function api(method: string, path: string, body?: unknown, signal?: AbortS
 		if (data?.code) throw Object.assign(new Error(JSON.stringify(data)), { status: resp.status, data });
 	}
 	if (resp.status === 409 || resp.status === 428) {
-		const resource = path.endsWith("/home-widget") ? "home_widget" : path.endsWith("/widget") ? "widget" : "artifact";
+		const resource = path.endsWith("/home-widget") ? "home_widget" : path.endsWith("/widget") ? "widget" : path.endsWith("/state") ? "state" : "artifact";
 		throw new Error(`The ${resource} changed or its read revision is missing. Nothing was saved. Read it again with get_${resource} and retry.`);
 	}
 	if (resp.status === 413) {
@@ -239,6 +239,10 @@ export default function (pi: ExtensionAPI) {
 	type Snapshot = { body: string | null; revision: string; missing?: boolean };
 	let sourceSnapshot: Snapshot | null = null;
 	let widgetSnapshot: Snapshot | null = null;
+	// A foreground edit may race a Home Screen action on another device.
+	// Compare the exact value Pi saw, including an absent key. Keep support
+	// for explicit writes in legacy sessions with no preceding read.
+	let stateSnapshot: Map<string, string> | null = null;
 	let homeSnapshot: { artifact: string; revision: string; source: string } | null = null;
 	// The server independently enforces this allowlist on the grant.
 	const oneShot = process.env.EXHIBIT_WIDGET_ONLY === "1";
@@ -603,6 +607,7 @@ export default function (pi: ExtensionAPI) {
 		async execute() {
 			const target = requireBoundArtifact();
 			const state = await api("GET", "/api/artifacts/" + encodeURIComponent(target) + "/state");
+			stateSnapshot = new Map(Object.entries(state as Record<string, string>));
 			return ok(formatState(state), {
 				exhibit: "state_read",
 				artifactId: target,
@@ -659,10 +664,13 @@ export default function (pi: ExtensionAPI) {
 			}),
 			async execute(_id, params) {
 				const target = requireBoundArtifact();
+				const seen = stateSnapshot;
 				await api("PUT", "/api/artifacts/" + encodeURIComponent(target) + "/state", {
 					key: params.key,
 					value: params.value,
+					expected: seen ? { value: seen.get(params.key) ?? null } : undefined,
 				});
+				seen?.set(params.key, params.value);
 				return ok(`Set state key ${JSON.stringify(params.key)}.`, {
 					exhibit: "state_changed",
 					artifactId: target,

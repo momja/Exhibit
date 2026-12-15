@@ -356,6 +356,15 @@ func (d *Definition) Label(id string) string {
 		}
 		return fmt.Sprintf("%+d %s", a.By, target)
 	case "append":
+		// Two fixed append buttons must be distinguishable without trusting
+		// arbitrary labels. Name the amount from the actual record.
+		if len(a.Entry) == 2 {
+			for key, value := range a.Entry {
+				if amount, ok := number(value); ok {
+					return fmt.Sprintf("Log %g %s", amount, strings.ReplaceAll(key, "_", " "))
+				}
+			}
+		}
 		return "Log in " + target
 	default:
 		return "Set " + target

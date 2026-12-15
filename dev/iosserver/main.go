@@ -74,7 +74,8 @@ func run(port int, udid string) error {
 	}
 	defer mock.Close()
 	go serve(mock, mockllm.Handler(), cancel)
-	settings = append(settings, "MOCK_LLM_URL=http://"+mock.Addr().String())
+	settings = append(settings, "MOCK_LLM_URL=http://"+mock.Addr().String(),
+		"AGENT_PROVIDER=exhibit-mock", "AGENT_MODEL=exhibit-mock-1", "AGENT_API_KEY="+rand.Text())
 	backend, err := proxy(port, cert, dir, cancel)
 	if err != nil {
 		return err

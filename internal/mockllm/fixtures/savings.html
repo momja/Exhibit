@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Savings</title>
+<style>
+:root {color-scheme: light dark}
+body {font:1rem/1.5 system-ui;margin:auto;max-width:34rem;padding:5vw}
+h1 {font:600 2.2rem Georgia,serif} output {font-size:2rem;font-weight:600}
+progress {width:100%;display:block;margin-block:1rem;accent-color:#478454}
+button {background:#286944;color:white;padding:.8rem;font:inherit;border:0;border-radius:.75rem;margin:.2rem}
+li {margin-block:.7rem;font-variant-numeric:tabular-nums}
+</style>
+<main><h1>Savings</h1>
+<p>Practice with fictional credits. No money moves.</p>
+<output id="saved"></output><progress id="total" aria-label="Savings progress"></progress>
+<button data-add="5">Log 5 credits</button><button data-add="20">Log 20 credits</button>
+<p role="status" id="status"></p>
+<h2>Last seven days</h2><ol id="days"></ol></main>
+<script>
+const key = 'savings.v1';
+const byID = id => document.getElementById(id);
+const day = now => [now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+function read() {
+  const raw = localStorage.getItem(key);
+  const data = JSON.parse(raw);
+  if (!Array.isArray(data?.deposits) || !Number.isInteger(data.goal) || data.goal <= 0 ||
+      data.deposits.some(record => !Number.isInteger(record.credits) || !record.id || !record.date) ||
+      new Set(data.deposits.map(record => record.id)).size !== data.deposits.length) throw Error();
+  return {raw,data};
+}
+let last;
+function render() {
+  try {
+    const {data,raw} = read();
+    const sum = rows => rows.reduce((n,r) => n + r.credits,0);
+    byID('saved').textContent = sum(data.deposits) + ' of ' + data.goal + ' credits';
+    byID('total').max = data.goal;
+    byID('total').value = sum(data.deposits);
+    byID('days').replaceChildren();
+    for (let i=0;i<7;i++) {
+      const now = new Date();
+      now.setDate(now.getDate()-i);
+      const cell = document.createElement('li');
+      cell.textContent = day(now) + ' · ' + sum(data.deposits.filter(r => r.date === day(now))) + ' credits';
+      byID('days').append(cell);
+    }
+    byID('status').textContent = data.deposits.length >= 512 ? 'This log is full.' : '';
+    for (const button of document.querySelectorAll('button')) button.disabled = data.deposits.length >= 512;
+    last = raw;
+  } catch {
+    byID('status').textContent = 'Check the saved log in Exhibit.';
+    for (const button of document.querySelectorAll('button')) button.disabled = true;
+  }
+}
+for (const button of document.querySelectorAll('button')) button.onclick = () => {
+  try {
+    const {data,raw} = read();
+    if (raw !== last || data.deposits.length >= 512) { render(); return; }
+    const credits = Number(button.dataset.add);
+    const now = new Date();
+    data.deposits.push({id:crypto.randomUUID(), date:day(now), at:now.toISOString(), label:credits+' credits',credits});
+    localStorage.setItem(key,JSON.stringify(data));
+    render();
+  } catch { byID('status').textContent = 'Check the latest log before adding more credits.'; }
+};
+addEventListener('storage', event => { if (event.key === key || event.key === null) render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+render();
+</script></html>
