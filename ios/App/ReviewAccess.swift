@@ -4,67 +4,101 @@ struct ReviewAccess: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.dismiss) private var dismiss
     let review: WidgetReview
-    let didApprove: () -> Void
+    enum Outcome { case approved, invalidated }
+    let didFinish: (Outcome) -> Void
+    @State private var invalidated: String?
     @State private var working = false
     @State private var problem: String?
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    Text(verbatim: review.projection.title).font(.title2.bold())
-                    if let account = session.account {
-                        Text(account.name)
-                        Text(account.origin.address).font(.callout).foregroundStyle(.secondary)
+            Group {
+                if let invalidated {
+                    ContentUnavailableView {
+                        Label("Review no longer valid", systemImage: "arrow.clockwise")
+                    } description: {
+                        Text(invalidated)
+                    } actions: {
+                        Button("Back to preview") { dismiss() }
+                            .buttonStyle(.borderedProminent)
                     }
-                    if review.review.mode == "shared" {
-                        Label("Everyone using this shared data can see changes you make.", systemImage: "person.2")
-                            .font(.callout.bold())
-                    } else {
-                        Text("Uses your own saved data for this tool.").font(.callout)
-                    }
-                }
-                Section("Visible or used to calculate the preview") {
-                    ForEach(review.review.access.reads, id: \.self) { rule in AccessRule(rule: rule) }
-                }
-                Section("Changes you can make") {
-                    if review.review.access.writes.isEmpty { Text("None. This widget is read-only.") }
-                    ForEach(review.review.access.writes, id: \.self) { rule in AccessRule(rule: rule) }
-                }
-                Section("On this device") {
-                    Text("iOS can show widgets while locked, in StandBy and in other system views. Exhibit marks your data as private and requires authentication for changes. Hide all widget details in Settings for more privacy.")
-                    Text("Allowing this widget doesn’t add a placement, run an agent or connect an external service.")
-                }.font(.callout)
-                if let problem { Text(problem).font(.callout).accessibilityIdentifier("approval-error") }
-                Section {
-                    Button {
-                        Task { await approve() }
-                    } label: {
-                        if working { ProgressView("Allowing widget") }
-                        else { Text("Allow on this device").fontWeight(.semibold) }
-                    }
-                    .accessibilityIdentifier("allow-widget")
-                    .disabled(working)
+                    .accessibilityIdentifier("review-invalidated")
+                } else {
+                    rules
                 }
             }
             .navigationTitle("Review access")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar {
+                if invalidated == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }.disabled(working)
+                    }
+                }
+            }
             .interactiveDismissDisabled(working)
         }
     }
 
+    private var rules: some View {
+        List {
+            Section {
+                Text(verbatim: review.projection.title).font(.title2.bold())
+                if let account = session.account {
+                    Text(account.name)
+                    Text(account.origin.address).font(.callout).foregroundStyle(.secondary)
+                }
+                if review.review.mode == "shared" {
+                    Label("Everyone using this shared data can see changes you make.", systemImage: "person.2")
+                        .font(.callout.bold())
+                } else {
+                    Text("Uses your own saved data for this tool.").font(.callout)
+                }
+            }
+            Section("Visible or used to calculate the preview") {
+                ForEach(review.review.access.reads, id: \.self) { rule in AccessRule(rule: rule) }
+            }
+            Section("Changes you can make") {
+                if review.review.access.writes.isEmpty { Text("None. This widget is read-only.") }
+                ForEach(review.review.access.writes, id: \.self) { rule in AccessRule(rule: rule) }
+            }
+            Section("On this device") {
+                Text("iOS can show widgets while locked, in StandBy and in other system views. Exhibit marks your data as private and requires authentication for changes. Hide all widget details in Settings for more privacy.")
+                Text("Allowing this widget doesn’t add a placement, run an agent or connect an external service.")
+            }.font(.callout)
+            if let problem { Text(problem).font(.callout).accessibilityIdentifier("approval-error") }
+            Section {
+                Button {
+                    Task { await approve() }
+                } label: {
+                    if working { ProgressView("Allowing widget") }
+                    else { Text("Allow on this device").fontWeight(.semibold) }
+                }
+                .accessibilityIdentifier("allow-widget")
+                .disabled(working)
+            }
+        }
+    }
+
     private func approve() async {
-        guard let home = session.home, !working else { return }
+        guard let home = session.home, invalidated == nil, !working else { return }
         working = true
         defer { working = false }
         do {
             try await home.approve(review)
-            didApprove()
+            didFinish(.approved)
             dismiss()
         } catch {
-            if error as? MobileError == .expired { session.handle(error) }
-            problem = error.localizedDescription
+            guard session.home === home else { return }
+            switch error as? MobileError {
+            case .expired: session.handle(error)
+            case .review, .missing, .denied:
+                // The rejected rules must never become approvable again.
+                // Refresh behind the sheet and require a new explicit review.
+                invalidated = error.localizedDescription
+                didFinish(.invalidated)
+            default: problem = error.localizedDescription
+            }
         }
     }
 }

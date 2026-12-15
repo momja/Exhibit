@@ -73,8 +73,8 @@ struct ChatView: View {
                 }
             }
             .sheet(item: $approval) { review in
-                ReviewAccess(review: review) {
-                    guide = true
+                ReviewAccess(review: review) { outcome in
+                    guide = outcome == .approved
                     Task { await model.refreshReview() }
                 }
             }
