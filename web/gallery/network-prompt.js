@@ -90,6 +90,11 @@ export const networkPrompt = {
     }
     modal.addEventListener('modal:closed', showNext);
     modal.addEventListener('modal:disconnected', () => { pending = null; queue.length = 0; });
+    document.addEventListener('exhibit:preview-replacing', () => {
+      pending = null;
+      queue.length = 0;
+      if (modal.open) close();
+    });
 
     // Records one origin's decision through the per-origin route. Not PATCH:
     // neither page holds a working copy of the allowlist, and restating one
@@ -170,7 +175,7 @@ export const networkPrompt = {
       // while the frame refetches. A surface with no capability-cluster
       // target hears nothing, which is correct: there is no badge to refresh.
       document.body.dispatchEvent(new CustomEvent('exhibit:capabilities-changed'));
-      reload();
+      await reload();
     });
   },
 

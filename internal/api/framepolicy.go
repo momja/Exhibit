@@ -10,19 +10,19 @@ import (
 // a connected artifact's own CSP. A blank id is the agent surface, which must
 // be able to create its first artifact and inspect its version/widget history;
 // its document-bound relay channel supplies the narrower authority there.
-func relayFramePolicy(renderOrigin, artifactID string, appOrigin ...string) string {
-	return relayDocumentFramePolicy(renderOrigin, artifactID, "", appOrigin...)
+func relayFramePolicy(renderOrigin, artifactID string) string {
+	return relayDocumentFramePolicy(renderOrigin, artifactID, "")
 }
 
-func (u renderURLs) framePolicy(artifactID string, appOrigin ...string) string {
+func (u renderURLs) framePolicy(artifactID string) string {
 	policy, err := u.policyPath(artifactID)
 	if err != nil {
 		return "frame-src 'none'"
 	}
-	return relayDocumentFramePolicy(u.origin, artifactID, policy, appOrigin...)
+	return relayDocumentFramePolicy(u.origin, artifactID, policy)
 }
 
-func relayDocumentFramePolicy(renderOrigin, artifactID, fingerprint string, appOrigin ...string) string {
+func relayDocumentFramePolicy(renderOrigin, artifactID, fingerprint string) string {
 	base := framePolicyOrigin(renderOrigin)
 	if base == "" {
 		return "frame-src 'none'"
@@ -35,18 +35,9 @@ func relayDocumentFramePolicy(renderOrigin, artifactID, fingerprint string, appO
 	}
 	artifactPath := url.PathEscape(artifactID)
 	suffix := policySuffix(fingerprint)
-	policy := "frame-src " + base + "/a/" + artifactPath + suffix + " " + base + "/w/" + artifactPath + suffix + " " + base + "/a/" + artifactPath + suffix + "/versions/"
-	// The detail frame refreshes through this exact app route to mint a fresh
-	// render token. The agent refreshes its server-rendered preview instead,
-	// and must never allow a broad app-origin prefix while still unbound.
-	if len(appOrigin) > 0 {
-		app := framePolicyOrigin(appOrigin[0])
-		if app == "" {
-			return "frame-src 'none'"
-		}
-		policy += " " + app + "/artifacts/" + artifactPath + "/open"
-	}
-	return policy
+	// Preview renewal happens in the host. Its frame needs only render-origin
+	// documents, including when the original render token has expired.
+	return "frame-src " + base + "/a/" + artifactPath + suffix + " " + base + "/w/" + artifactPath + suffix + " " + base + "/a/" + artifactPath + suffix + "/versions/"
 }
 
 func framePolicyOrigin(raw string) string {

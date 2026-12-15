@@ -18,7 +18,6 @@ async function loadNavigation({ approved = true, readOnly = false, publicNavigat
   page = loadPageScript(scripts, {
     TOKEN: 'viewer-token', READ_ONLY: readOnly, STATE_WRITABLE: true,
     SHARED_STATE: false, ID: 'app-1', SOURCE_URL: '', OPEN_URL: '/artifacts/app-1/open',
-    NAVIGATION_POLICY: 'current-host-policy',
     PUBLIC_NAVIGATION: publicNavigation,
     downloadsApproved: false, clipboardApproved: false, linksApproved: approved,
     cameraApproved: false, microphoneApproved: false, geolocationApproved: false,
@@ -67,6 +66,9 @@ async function loadNavigation({ approved = true, readOnly = false, publicNavigat
   for (const id of ['net-modal', 'dl-modal', 'clip-modal', 'link-modal', 'media-modal', 'geo-modal']) {
     permissionDialog(page, id);
   }
+  Object.assign(page.document.body.dataset, { relayHostArtifactIdValue: 'app-1', relayHostPolicyValue: 'current-host-policy' });
+  const query = page.document.querySelector;
+  page.document.querySelector = selector => selector === '[data-relay-host-artifact-id-value]' ? page.document.body : query(selector);
   const detail = await page.loadModule(path.join(assets, 'detail.js'), ['apiFetch']);
   return {
     ...page, detail, calls, opened, tabs,

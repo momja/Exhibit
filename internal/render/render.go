@@ -1525,6 +1525,19 @@ const shimTemplate = `<script>
 // natively — so none of it installs.
 const bridgeScript = frameLocalScript + capabilityBridgeScript
 
+// A frame fires load even for a refused render. Only live viewer documents
+// confirm their version to the app before it dismisses an update offer.
+const previewReadyScript = `
+  if (window.parent !== window && ARTIFACT_CHANNEL) {
+    window.addEventListener('message', function(e) {
+      if (e.origin !== API_ORIGIN || e.source !== window.parent) return;
+      if (!e.data || e.data.__avPreviewCheck !== true || e.data.artifactId !== ARTIFACT_ID) return;
+      window.parent.postMessage({ __avPreviewReady: true, artifactId: ARTIFACT_ID,
+        channel: ARTIFACT_CHANNEL, version: VERSION_SEQ }, API_ORIGIN);
+    });
+  }
+`
+
 // aiBridgeScript is window.exhibit.ai's real bridge (Exh-zue3). It is spliced
 // after the capability bridges only for a framed render with a viewer behind
 // it — the artifact page, the agent preview, an owner's version preview —
@@ -2820,6 +2833,9 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 	if !noHost && !publicShare && !widget && !anonymous {
 		channel, _ := json.Marshal(artifactChannel)
 		bridges += strings.Replace(aiBridgeScript, "%ARTIFACT_CHANNEL%", string(channel), 1)
+		if !versionView {
+			bridges += previewReadyScript
+		}
 	}
 	// The artifact bar's half of the protocol (Exh-i8q4): only where Exhibit's
 	// own page frames the render. A share document is framed, if at all, by

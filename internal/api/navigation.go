@@ -66,6 +66,49 @@ func trustedFrameRefresh(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// artifactPreview renews the two credentials the detail page received on
+// first render. Only the URL goes to the sandbox. Its parent keeps the policy
+// for API calls on behalf of the new document.
+func (ro *Router) artifactPreview(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	id := urlParamID(r, "artifactID")
+	urls := ro.renderURLs(r)
+	// A tab may outlive the viewer's login. Never switch its state principal
+	// or issue host credentials to a render-origin document or an agent.
+	site, origin := r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Origin")
+	if urls.anonymous || principalFromCtx(r.Context()).Kind == PrincipalAgentGrant ||
+		(site != "" && site != "same-origin") || (origin != "" && origin != ro.cfg.AppOrigin) ||
+		!ro.artifactChannelMatches(r, id, r.Header.Get("X-Exhibit-State-Channel")) {
+		writeError(w, http.StatusForbidden, "Reopen the artifact as the signed-in viewer.")
+		return
+	}
+	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(urls.viewerID), id)
+	if err != nil {
+		serverError(w, r, "artifact preview lookup", err)
+		return
+	}
+	if a == nil {
+		writeError(w, http.StatusNotFound, "artifact not found")
+		return
+	}
+	path, err := urls.policyPath(id)
+	if err != nil {
+		serverError(w, r, "preview document policy", err)
+		return
+	}
+	policy, err := ro.relayPolicy(r.Context(), urls.viewerID, a)
+	if err != nil {
+		serverError(w, r, "preview API policy", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"url":             urls.ownedBy(a.OwnerID).artifactWithPolicy(id, path),
+		"policy":          policy,
+		"source_revision": store.ContentRevision(a.SourceBlobID),
+		"version_seq":     a.VersionSeq,
+	})
+}
+
 func (ro *Router) connectionDocumentProtected(ctx context.Context, viewer int64, artifact string, publicShare bool) (bool, error) {
 	if publicShare {
 		// A public link deliberately publishes saved results, never credentials.

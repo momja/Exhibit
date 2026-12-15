@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadPageScript, recordingApi, permissionDialog } from "./testdom.mjs";
+import { loadPageScript, recordingApi, permissionDialog, mockPreview } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, "../../internal/api/assets/gallery");
@@ -25,7 +25,6 @@ async function refetchWith(body) {
     STATE_WRITABLE: true,
     SHARED_STATE: false,
     ID: "art-1",
-    sourceRevision: "source-v1",
     SOURCE_URL: "https://source.example.com/tool.html",
     OPEN_URL: "/artifacts/art-1/open",
     downloadsApproved: false,
@@ -38,8 +37,9 @@ async function refetchWith(body) {
     confirm: () => true,
     CustomEvent
   });
-  let reloads = 0;
-  page.window.location.reload = () => { reloads++; };
+  const { calls } = mockPreview(page);
+  page.frame.dataset.sourceRevision = "source-v1";
+  page.window.location.reload = () => assert.fail('The host page must stay in place');
   const netDialog = permissionDialog(page, 'net-modal');
   permissionDialog(page, 'dl-modal');
   permissionDialog(page, 'clip-modal');
@@ -49,7 +49,7 @@ async function refetchWith(body) {
   await page.loadModule(path.join(ASSETS, 'detail.js'));
   await page.window.refetchSource();
   const status = page.byId("al-status");
-  return { api, status, reloads: () => reloads };
+  return { api, status, reloads: () => calls.length };
 }
 
 const artifact = { id: "art-1", source_revision: "source-v2" };
@@ -76,7 +76,7 @@ test("an update with nothing to report reloads straight away", async () => {
   });
 
   assert.equal(reloads(), 1, "every new origin is already decided, so there is nothing to read");
-  assert.match(status.textContent, /reloading/i);
+  assert.equal(status.textContent, '');
 });
 
 test("only undecided origins are named, and the reload waits for the user", async () => {
@@ -94,7 +94,7 @@ test("only undecided origins are named, and the reload waits for the user", asyn
   assert.equal(reloads(), 0, "the page must not reload while the user is reading");
 
   const [button] = status.children;
-  assert.equal(button.textContent, "Reload");
+  assert.equal(button.textContent, "Reload artifact");
   await button.click();
   assert.equal(reloads(), 1);
 });

@@ -183,6 +183,9 @@ var appOriginGETRoutes = []getRoute{
 	// artifact into one file. It writes nothing.
 	{route: "/api/artifacts/{artifactID}/export"},
 	{route: "/api/artifacts/{artifactID}/origins"},
+	// Signs a render URL and computes the host policy from existing access.
+	// No artifact, grant or session is created or changed.
+	{route: "/api/artifacts/{artifactID}/preview"},
 	{route: "/api/artifacts/{artifactID}/widget"},
 	// Who can open an artifact (av-6xjd): the enumeration read. Minting and
 	// revoking live under /api/shares, on unsafe methods.

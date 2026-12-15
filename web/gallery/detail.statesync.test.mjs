@@ -21,7 +21,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadPageScript, recordingApi, permissionDialog } from "./testdom.mjs";
+import { loadPageScript, recordingApi, permissionDialog, mockPreview } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, "../../internal/api/assets/gallery");
@@ -248,28 +248,31 @@ test("a resync that changed nothing says nothing", async () => {
   assert.equal(byId("state-changed-banner").hidden, true);
 });
 
-test("the reload is the visitor's to press, and goes through /open", async () => {
-  const { byId, frame, postFromFrame } = await loadDetail({ shared: true });
+test("the reload is the visitor's to press and renews the preview", async () => {
+  const page = await loadDetail({ shared: true });
+  const { byId, frame, postFromFrame } = page;
+  const { calls, preview } = mockPreview(page);
 
   await postFromFrame(synced(1, false));
-  assert.equal(frame.src, "", "nothing reloads on its own: a half-typed input would die with the frame");
+  assert.equal(calls.length, 0, "a half-typed input would die with the frame");
 
   await byId("state-changed-reload").click();
 
-  assert.match(frame.src, /^\/artifacts\/art-1\/open\?r=\d+$/,
-    "the frame's own src carries a token minted when this page loaded, and this " +
-    "banner is pressed on pages that have been open a while");
+  assert.equal(frame.src, preview.url);
   assert.equal(byId("state-changed-banner").hidden, true);
 });
 
-test('retained data protection reloads the host even with relay disabled', async () => {
+test('retained data protection retires the private window even with relay disabled', async () => {
   const page = await loadDetail({ connectionProtected: true });
+  const { preview } = mockPreview(page, { path: '/p/private' });
+  const oldWindow = page.frame.contentWindow;
   let reloads = 0;
   page.window.location.reload = () => { reloads++; };
   await page.postFromFrame(synced(1, false));
   await page.byId('state-changed-reload').click();
-  assert.equal(reloads, 1);
-  assert.equal(page.frame.src, '', 'a fresh iframe redirect must not preserve an old private window.name');
+  assert.equal(reloads, 0);
+  assert.equal(page.frame.src, preview.url);
+  assert.notEqual(page.frame.contentWindow, oldWindow);
 });
 
 test("a sync report from anywhere but our own frame is ignored", async () => {

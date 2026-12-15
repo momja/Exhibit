@@ -679,6 +679,7 @@ func (ro *Router) setupRoutes() {
 				// live outside the body.
 				r.Get("/export", ro.exportArtifact)
 				r.Get("/relay-bundle", ro.exportRelayBundle)
+				r.Get("/preview", ro.artifactPreview)
 				r.Post("/relay", ro.performRelay)
 				r.Post("/navigation-check", ro.checkArtifactNavigation)
 				// Artifact AI calls (Exh-zue3), made by the host page for

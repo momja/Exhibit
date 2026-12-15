@@ -426,7 +426,7 @@ func newRelayRuntime() *relayRuntime {
 
 // The app owns this token. A frame never supplies or refreshes it. A grant
 // change invalidates older host pages before a narrower CSP can be bypassed by
-// an already-open document. Source changes also require a new host render.
+// an already-open document. A source edit requires a new preview and token.
 func (ro *Router) relayPolicy(ctx context.Context, viewer int64, a *store.Artifact) (string, error) {
 	allowed, err := ro.connectionOrigins(ctx, viewer, a.ID, a.NetworkAllowlist)
 	if err != nil {

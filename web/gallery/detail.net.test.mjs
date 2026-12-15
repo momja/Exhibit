@@ -15,7 +15,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadPageScript, recordingApi, permissionDialog } from "./testdom.mjs";
+import { loadPageScript, recordingApi, permissionDialog, mockPreview } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, "../../internal/api/assets/gallery");
@@ -110,11 +110,14 @@ test("a blocked origin is prompted for in app chrome, not in the frame", async (
 });
 
 test("Allow records an allow decision and reloads the frame under the new CSP", async () => {
-  const { byId, frame, api, postFromFrame, capabilitiesChanged } = await loadDetail();
+  const page = await loadDetail();
+  const { byId, frame, api, postFromFrame, capabilitiesChanged } = page;
+  const { preview, ready } = mockPreview(page, { autoLoad: false });
   const before = frame.src;
 
   await postFromFrame(report("https://cdn.example.com"));
-  await byId("net-allow").click();
+  const applying = byId("net-allow").click();
+  await new Promise(resolve => setImmediate(resolve));
 
   const [call] = originCalls(api);
   assert.ok(call, "Allow must write through the per-origin route");
@@ -130,15 +133,13 @@ test("Allow records an allow decision and reloads the frame under the new CSP", 
   assert.deepEqual(capabilitiesChanged, ["exhibit:capabilities-changed"]);
 
   assert.notEqual(frame.src, before, "the frame must refetch, or the widened CSP never applies");
-  assert.ok(frame.src.startsWith(OPEN_URL + "?r="),
-    `the reload goes through the token-minting open route, got ${frame.src}`);
+  assert.equal(frame.src, preview.url);
   assert.equal(byId("net-modal").open, false, "the prompt closes once the answer is recorded");
 
-  // The reload re-runs the artifact, so anything still blocked reports itself
-  // again — the load handler clears the status line rather than leaving
-  // "Applying…" on screen forever.
-  assert.equal(byId("al-status").textContent, "Applying…");
-  frame.dispatchEvent({ type: "load" });
+  await frame.dispatchEvent({ type: "load" });
+  assert.equal(byId("al-status").textContent, "Reloading artifact…");
+  await postFromFrame(ready);
+  await applying;
   assert.equal(byId("al-status").textContent, "");
 });
 

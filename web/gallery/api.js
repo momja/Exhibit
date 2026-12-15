@@ -92,10 +92,6 @@
       var root = document.querySelector('[data-relay-host-artifact-id-value]');
       var frameId = root?.dataset.relayHostArtifactIdValue;
       var policy = root?.dataset.relayHostPolicyValue;
-      if (!frameId && typeof ID === 'string' && typeof NAVIGATION_POLICY === 'string') {
-        frameId = ID;
-        policy = NAVIGATION_POLICY;
-      }
       if (frameId && typeof policy === 'string' && statePath[1] === encodeURIComponent(frameId)) {
         for (var name of Object.keys(opts.headers)) {
           if (name.toLowerCase() === 'x-exhibit-relay-policy') delete opts.headers[name];

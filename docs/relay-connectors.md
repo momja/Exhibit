@@ -341,9 +341,14 @@ loads or other browser requests. Source and document authority checks continue
 to protect the trusted host bridge and state synchronization.
 
 Private connected documents open only inside Exhibit, with an opaque sandbox
-and an exact parent frame policy. Their URLs and signed scopes remain bound to
-the authorized document; artifact frames cannot use app-owned fresh-token routes
-to escape that binding. Gallery widgets show saved data inside a script-free
+and an exact parent frame policy. Code edits keep the same document path.
+On refresh, the app obtains a fresh signed URL and source-specific API policy.
+It closes the old document's relay port and discards its browsing context
+before installing the new policy. The conversation and its event stream
+remain on the host. A change to the private data boundary requires a new
+page with its own frame policy. Artifact frames cannot mint credentials.
+
+Gallery widgets show saved data inside a script-free
 app-owned wrapper pinned to the widget's render path. Saved-data provenance
 continues after revocation, while visibility follows the tool's existing sharing
 settings. A shared saved result never authorizes use of the account that supplied

@@ -273,6 +273,44 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
   };
 }
 
+// A signed preview response and the fresh frame window created on remount.
+// Tests can hold either half to exercise stale requests and late replies.
+export function mockPreview(page, { autoLoad = true, path = '' } = {}) {
+  const { frame, context, window, document, postFromFrame } = page;
+  const id = context.ID;
+  const url = 'https://render.test/a/' + id + path;
+  const preview = { url: url + '?t=fresh', policy: 'fresh-policy', source_revision: 'new-source', version_seq: 8 };
+  const calls = [];
+  context.AbortController = AbortController;
+  frame.dataset.sourceRevision = 'old-source';
+  document.body.dataset.relayHostPolicyValue = 'old-policy';
+  frame.dataset.artifactChannel = 'authorized';
+  frame.src = url + '?t=initial';
+  frame.isConnected = true;
+  frame.remove = () => { frame.isConnected = false; frame.contentWindow = null; };
+  frame.parentNode = {
+    insertBefore(child) {
+      child.isConnected = true;
+      child.contentWindow = {
+        posted: [],
+        postMessage(message) {
+          this.posted.push(message);
+          if (autoLoad && message.__avPreviewCheck) postFromFrame(ready, this);
+        }
+      };
+      if (autoLoad) queueMicrotask(() => child.dispatchEvent({ type: 'load' }));
+    }
+  };
+  const ready = { __avPreviewReady: true, artifactId: id, channel: 'authorized', version: 8 };
+  const original = window.apiFetch;
+  window.apiFetch = async (path, options) => {
+    if (path !== '/api/artifacts/' + id + '/preview') return original(path, options);
+    calls.push(options);
+    return { ok: true, json: async () => preview };
+  };
+  return { preview, ready, calls };
+}
+
 // A stand-in for api.js's apiEventSource. A browser's EventSource delivers an
 // SSE `event:` record only to addEventListener listeners for that name; only
 // unnamed records reach onmessage. deliver() models both, so a test can send a

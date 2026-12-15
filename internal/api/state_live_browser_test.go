@@ -187,4 +187,19 @@ func TestAnArtifactThatDoesNotListenIsOfferedAReloadAtOnceBrowser(t *testing.T) 
 	putState(t, ro, id, "n", "7")
 	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`!document.getElementById('state-changed-banner').hidden`,
 		chromedp.WithPollingTimeout(3*time.Second))), "the visitor is told at once, in Exhibit's own chrome")
+
+	// A code change may also have landed by the time the visitor decides.
+	// Without a current host policy the new ordinary frame cannot save state.
+	patchArtifact(t, ro, id, map[string]any{"body": `<!doctype html><script>
+		localStorage.setItem('loaded', localStorage.getItem('n'));
+	</script>`})
+	require.NoError(t, chromedp.Do(ctx,
+		chromedp.Evaluate[chromedp.Void](`window.originalHost = document`),
+		chromedp.Click(chromedp.CSS("#state-changed-reload")),
+		chromedp.Poll[chromedp.Void](`window.originalHost === document && document.getElementById('state-changed-banner').hidden`,
+			chromedp.WithPollingTimeout(5*time.Second))))
+	require.Eventually(t, func() bool {
+		state, err := ro.cfg.Store.GetStateAsViewer(ctx, 1, id)
+		return err == nil && state["loaded"] == "7"
+	}, 3*time.Second, 20*time.Millisecond)
 }

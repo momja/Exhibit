@@ -148,6 +148,7 @@ func TestAgentCredentialReachesNothingButItsArtifact(t *testing.T) {
 		{"POST", "/api/shares"},                               // minting a public link
 		{"GET", "/api/tags"},                                  //
 		{"POST", "/api/artifacts/" + id + "/refetch"},         // re-fetching from source
+		{"GET", "/api/artifacts/" + id + "/preview"},          // app-only preview authority
 		{"GET", "/api/artifacts/" + id + "/transcripts"},      // other sessions' conversations
 		{"POST", "/api/artifacts/" + id + "/tags/1"},          // library organisation
 		{"POST", "/api/artifacts/" + id + "/widget/generate"}, // an agent spawning an agent
