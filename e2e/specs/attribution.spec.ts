@@ -4,6 +4,13 @@ import { renderOrigin } from '../environment';
 import { mkdir, writeFile } from 'node:fs/promises';
 
 const evidence = process.env.EXHIBIT_ATTRIBUTION_EVIDENCE || '/tmp/exhibit-review/banner/r2';
+// On macOS WebKit, Tab can skip links and buttons. Option-Tab includes
+// them in normal keyboard order without changing the user's preferences.
+function traversal(browser: string) {
+ const modifier = browser === 'webkit' && process.platform === 'darwin' ? 'Alt+' : '';
+ return { forward: modifier + 'Tab', back: modifier + 'Shift+Tab' };
+}
+
 // Resolve the direct child through its owning iframe, never global frame order.
 async function childFrame(parent: Page | Frame): Promise<Frame> {
  const element = await parent.locator('iframe[title]').elementHandle();
@@ -15,7 +22,8 @@ test.beforeEach(async()=>{await mkdir(evidence,{recursive:true})});
 const body = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 html,body{margin:0;overflow:hidden;font:16px system-ui;color-scheme:light dark}main{height:100vh;display:grid;grid-template-rows:48px 1fr 48px;background:light-dark(#eef2f8,#151d2a);color:light-dark(#24324a,#e1e8f4)}h1{font-size:18px;margin:12px}canvas{width:100%;height:100%;min-height:0;background:light-dark(#d9e5f5,#283c58)}footer{position:fixed;bottom:0;height:48px;left:0;right:0;display:flex;align-items:center;justify-content:center;background:light-dark(#fff,#182333)}button{font:inherit;padding:6px 18px}</style></head><body><main><h1>Viewport canvas</h1><canvas aria-label="Drawing surface" onpointerdown="this.dataset.drawn='yes';this.getContext('2d').fillRect(0,0,20,20)"></canvas><footer><button onclick="this.textContent='Saved'">Save drawing</button></footer></main></body></html>`;
 
-test('attribution viewport, theme, keyboard, hostile code and embed behavior', async ({page,api,artifacts}, info) => {
+test('attribution viewport, theme, keyboard, hostile code and embed behavior', async ({page,api,artifacts,browserName}, info) => {
+ const tab = traversal(browserName);
  test.setTimeout(120_000);
  page.on('console',msg=>console.log('browser:',msg.type(),msg.text()));
  page.on('requestfailed',req=>console.log('request failed:',req.url(),req.failure()));
@@ -41,7 +49,7 @@ test('attribution viewport, theme, keyboard, hostile code and embed behavior', a
   await page.getByRole('link',{name:'made with exhibit'}).focus();
   await expect(page.getByRole('link',{name:'made with exhibit'})).toBeFocused();
   await page.screenshot({path:`${evidence}/${info.project.name}-focus-${width}-${colorScheme}.png`});
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tab.forward);
   await expect(tool.getByRole('button')).toBeFocused();
   await page.keyboard.press('Enter');
   await tool.getByRole('button').click(); await expect(tool.getByRole('button')).toHaveText('Saved');
@@ -50,7 +58,7 @@ test('attribution viewport, theme, keyboard, hostile code and embed behavior', a
   const frame=(await childFrame(page));
   const geometry=await frame.evaluate(()=>({height:innerHeight,tool:document.querySelector('main')!.getBoundingClientRect().height,bottom:document.querySelector('footer')!.getBoundingClientRect().bottom,overflow:document.documentElement.scrollHeight>innerHeight}));
   expect(geometry).toEqual({height:684,tool:684,bottom:684,overflow:false});
-  await page.keyboard.press('Tab'); // no focus trap; ordinary document/frame tab order
+  await page.keyboard.press(tab.forward); // no focus trap; ordinary document/frame tab order
   await page.screenshot({path:`${evidence}/${info.project.name}-${width}-${colorScheme}.png`});
   measurements.push({width,colorScheme,csp,geometry});
  }
@@ -118,7 +126,8 @@ test('native framed anchors under the actual share CSP sandbox',async({page,api,
  await writeFile(`${evidence}/${info.project.name}-native-anchors.json`,JSON.stringify({csp,messages,popup:'blocked',top:'blocked',self:'navigated child',decision:'inert framed attribution avoids replacing the embedded tool'},null,2));
 });
 
-test('initial keyboard input, autofocus and accessible return to attribution',async({page,api,artifacts},info)=>{
+test('initial keyboard input, autofocus and accessible return to attribution',async({page,api,artifacts,browserName},info)=>{
+ const tab = traversal(browserName);
  const artifact=await artifacts.create(`<!doctype html><html><head><title>Keyboard tool</title></head><body><input aria-label="First input" autofocus><button>Next</button><script>window.keys=0;window.addEventListener('keydown',()=>window.keys++);</script></body></html>`);
  const {share}=await(await api.post('/api/shares',{data:{artifact_id:artifact.id}})).json();
  const results=[];
@@ -138,14 +147,14 @@ test('initial keyboard input, autofocus and accessible return to attribution',as
   if(mode==='show'){
    // WebKit may leave initial focus on the frame body. Reach the first
    // field with a real Tab before testing reverse traversal to the banner.
-   if(!await tool.locator('input').evaluate(el=>el===document.activeElement))await page.keyboard.press('Tab');
+   if(!await tool.locator('input').evaluate(el=>el===document.activeElement))await page.keyboard.press(tab.forward);
    await expect(tool.locator('input')).toBeFocused();
    // Reverse traversal reaches the parent link, then forward returns to the tool.
-   await page.keyboard.press('Shift+Tab');
+   await page.keyboard.press(tab.back);
    await expect(page.locator('#exhibit-attribution')).toBeFocused();
-   await page.keyboard.press('Tab');
+   await page.keyboard.press(tab.forward);
    await expect(tool.locator('input')).toBeFocused();
-   await page.keyboard.press('Shift+Tab');
+   await page.keyboard.press(tab.back);
    await tool.goto('about:blank');
    await expect(page.locator('#exhibit-attribution')).toBeFocused();
   }

@@ -378,7 +378,21 @@ done
 make e2e
 ```
 
-Check that skipped packages have no tests. Investigate any skipped case,
+The default Playwright configuration omits the [local two-engine share
+suite](../e2e/README.md). Run it separately. It needs three free ports and
+writes screenshots and measurements outside the checkout.
+
+```sh
+(cd e2e && npx --no-install playwright install webkit)
+EXHIBIT_E2E_APP_PORT=18380 EXHIBIT_E2E_RENDER_PORT=18381 \
+  EXHIBIT_ATTRIBUTION_EVIDENCE="$QA/attribution" \
+  npm test --prefix e2e -- --config attribution.config.ts
+```
+
+The WebKit project intentionally skips the Chromium clipboard grant.
+A separate case tests native clipboard behavior on both engines.
+
+Check that skipped packages have no tests. Investigate any other skipped case,
 especially missing Chromium, Pi or S3. Repeat `make build` after changing
 embedded assets. For timing, use the render measurements and attachments
 in the test bundle. In Console, filter subsystem `com.momja.Exhibit`,
