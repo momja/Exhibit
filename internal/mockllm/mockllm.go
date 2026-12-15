@@ -415,6 +415,10 @@ var colorHex = map[string]string{
 	"black": "#222222", "yellow": "#f7d51d",
 }
 
+// Read color names in prompt order. The selection notice includes "numbered",
+// which must never be interpreted as a request for red.
+var promptWord = regexp.MustCompile(`\b[a-z]+\b`)
+
 // requestedURL matches an absolute URL the user named in their prompt.
 var requestedURL = regexp.MustCompile(`https?://[^\s"'<>]+`)
 
@@ -434,9 +438,9 @@ func transform(body, userText string) (string, string) {
 	}
 
 	lower := strings.ToLower(userText)
-	for word, hex := range colorHex {
-		if strings.Contains(lower, word) {
-			re := regexp.MustCompile(`(#submit-btn\s*\{[^}]*?background:\s*)([^;]+)`)
+	for _, word := range promptWord.FindAllString(lower, -1) {
+		if hex, ok := colorHex[word]; ok {
+			re := regexp.MustCompile(`(#submit-btn\s*\{[^}]*?background:\s*)([^;}]+)`)
 			if re.MatchString(body) {
 				return re.ReplaceAllString(body, "${1}"+hex), "recolored #submit-btn to " + word
 			}
