@@ -337,7 +337,7 @@ func checkVersionPreviewStateIsolation(t *testing.T, ctx context.Context, router
 		require.Len(t, frames, 1)
 		require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](fmt.Sprintf(`(() => {
 			if (document.body?.textContent.trim() !== %q) return false;
-			parent.postMessage({__avState: true, artifactId: %q, version: 2, op: 'set', key: %q, value: 'saved'}, '*');
+			parent.postMessage({__avState: true, artifactId: %q, version: 2, op: 'set', key: %q, value: 'saved', expected: {value: null}}, '*');
 			return true;
 		})()`, readyText, artifactID, key), chromedp.WithPollingInFrame(frames[0]))))
 	}

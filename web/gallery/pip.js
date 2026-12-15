@@ -195,10 +195,13 @@ export function connectFloatingHeader(root) {
   // expands the bar and also activates the control, so nobody activates twice
   // without being told why.
   let compactPressAt = -Infinity;
-  listen(pill, 'pointerdown', function () {
+  listen(pill, 'pointerdown', function (e) {
     hoverOpened = false;
     clearTimeout(leaveTimer);
     if (!compact) return;
+    // A touch can synthesize a mouse press on the title exposed underneath
+    // the finger. Focusing that button would pin the bar open on scroll.
+    e.preventDefault();
     compactPressAt = Date.now();
     setCompact(false);
   }, true);
