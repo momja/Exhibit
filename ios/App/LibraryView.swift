@@ -12,6 +12,8 @@ struct LibraryView: View {
 
     var body: some View {
         @Bindable var session = session
+        // The editor or tool already requests its own preview while covering the list.
+        let sampleVersion = chat == nil && session.path.isEmpty ? session.home?.sampleVersion : nil
         NavigationStack(path: $session.path) {
             List {
                 if let message = session.message {
@@ -20,7 +22,7 @@ struct LibraryView: View {
                 }
                 ForEach(results) { tool in
                     NavigationLink(value: tool) {
-                        LibraryRow(tool: tool)
+                        LibraryRow(tool: tool, sampleVersion: sampleVersion)
                     }
                     .listRowBackground(Color.panel)
                 }

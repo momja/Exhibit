@@ -25,6 +25,7 @@ struct LibrarySample: Equatable {
 struct LibraryRow: View {
     @Environment(LibrarySession.self) private var session
     let tool: Tool
+    let sampleVersion: UUID?
     @State private var sample: LibrarySample?
 
     var body: some View {
@@ -50,9 +51,9 @@ struct LibraryRow: View {
             }
         }
         .padding(.vertical, 6)
-        .task(id: home?.sampleVersion) {
+        .task(id: sampleVersion) {
+            guard sampleVersion != nil, let home else { return }
             sample = nil
-            guard let home else { return }
             do {
                 let result = try await home.sample(tool)
                 try Task.checkCancellation()
