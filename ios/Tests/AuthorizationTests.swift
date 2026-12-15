@@ -2,6 +2,34 @@ import XCTest
 @testable import Exhibit
 
 final class AuthorizationTests: XCTestCase {
+    func testDiscoveryRequiresTheSelectedServerAndBothProtocolVersions() throws {
+        let api = MobileAPI(origin: try XCTUnwrap(Origin("https://example.org:8484")))
+        let valid: [String: Any] = [
+            "issuer": api.origin.address, "resource": api.resource, "mode": "browser",
+            "protocol": 1, "home_schema": 1, "writes": false
+        ]
+        func mode(_ fields: [String: Any]) throws -> MobileDiscovery.Mode {
+            let data = try JSONSerialization.data(withJSONObject: fields)
+            return try Wire.decode(MobileDiscovery.self, from: data).signInMode(for: api)
+        }
+        // A write freeze still allows pairing for read-only use.
+        XCTAssertEqual(try mode(valid), .browser)
+        for expected in [MobileDiscovery.Mode.pairing, .disabled] {
+            var response = valid
+            response["mode"] = expected.rawValue
+            XCTAssertEqual(try mode(response), expected)
+        }
+        for (key, value) in [
+            ("issuer", "https://elsewhere.org"), ("resource", api.resource + "/other"),
+            ("protocol", 2), ("home_schema", 2), ("mode", "implicit")
+        ] as [(String, Any)] {
+            var response = valid
+            response[key] = value
+            XCTAssertThrowsError(try mode(response))
+        }
+        XCTAssertThrowsError(try mode(valid.filter { $0.key != "home_schema" }))
+    }
+
     func testBindingAndCallback() throws {
         let origin = try XCTUnwrap(Origin("https://example.org:8484"))
         let request = AuthorizationRequest(api: MobileAPI(origin: origin), device: "iPhone")

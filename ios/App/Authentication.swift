@@ -53,6 +53,24 @@ struct AuthorizationRequest: Sendable {
     }
 }
 
+/// Fail before opening a browser or exchanging a pairing code if this server
+/// cannot provide both the library and the widget format the app understands.
+struct MobileDiscovery: Decodable {
+    enum Mode: String, Decodable { case browser, pairing, disabled }
+
+    private let issuer: String
+    private let resource: String
+    private let mode: Mode
+    private let `protocol`: Int
+    private let homeSchema: Int
+
+    func signInMode(for api: MobileAPI) throws -> Mode {
+        guard issuer == api.origin.address, resource == api.resource, self.protocol == 1, homeSchema == 1
+        else { throw MobileError.incompatible }
+        return mode
+    }
+}
+
 @MainActor
 final class Authentication: NSObject, ASWebAuthenticationPresentationContextProviding {
     private var session: ASWebAuthenticationSession?
@@ -87,34 +105,24 @@ final class Authentication: NSObject, ASWebAuthenticationPresentationContextProv
         }
     }
 
-    private struct Discovery: Decodable {
-        let issuer: String
-        let resource: String
-        let mode: String
-        let `protocol`: Int
-    }
-
     func signIn(to origin: Origin, pairingCode: String, privately: Bool) async throws -> MobileGrant? {
         let api = MobileAPI(origin: origin)
-        let discovery: Discovery
+        let discovery: MobileDiscovery
         do { discovery = try await api.request("/capabilities", limit: 4096) }
         catch MobileError.missing { throw MobileError.incompatible }
-        guard discovery.issuer == origin.address, discovery.resource == api.resource, discovery.protocol == 1
-        else { throw MobileError.incompatible }
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
         var fields = api.exchangeFields
-        switch discovery.mode {
-        case "browser":
+        switch try discovery.signInMode(for: api) {
+        case .browser:
             let request = AuthorizationRequest(api: api, device: device)
             let response = try await authenticate(request.login, privately: privately)
             fields = try request.exchange(response)
-        case "pairing":
+        case .pairing:
             guard !pairingCode.isEmpty else { return nil }
             fields["grant_type"] = "pairing_code"
             fields["device"] = device
             fields["code"] = pairingCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        case "disabled": throw MobileError.denied
-        default: throw MobileError.incompatible
+        case .disabled: throw MobileError.denied
         }
         do { return try await api.request("/token", method: "POST", body: Wire.encode(fields), limit: 8192) }
         catch MobileError.expired { throw MobileError.invalid(String(localized: "The code is invalid or expired. Start again.")) }

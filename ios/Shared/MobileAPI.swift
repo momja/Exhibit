@@ -6,7 +6,7 @@ enum MobileError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .incompatible: String(localized: "Check the app server address. This version of Exhibit needs mobile protocol 1.")
+        case .incompatible: String(localized: "Check the server address or update Exhibit. This app needs mobile protocol 1 and Home Screen schema 1.")
         case .badCallback: String(localized: "Sign-in couldn’t be verified. Connect again.")
         case .unavailable: String(localized: "The server is unavailable. Try again shortly.")
         case .expired: String(localized: "Device access ended. Connect again to review your widgets.")
