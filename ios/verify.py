@@ -59,7 +59,18 @@ def product(bundle):
     check(info["MinimumOSVersion"] == "17.0" and set(info["UIDeviceFamily"]) == {1, 2},
           f"Wrong OS or device family in {bundle}")
     manifest = plistlib.loads((bundle / "PrivacyInfo.xcprivacy").read_bytes())
-    check(manifest["NSPrivacyTracking"] is False, "Unexpected tracking declaration")
+    check(manifest["NSPrivacyTracking"] is False and not manifest["NSPrivacyTrackingDomains"],
+          f"Unexpected tracking declaration in {bundle}")
+    disclosure = manifest["NSPrivacyCollectedDataTypes"]
+    check({d["NSPrivacyCollectedDataType"] for d in disclosure} ==
+          {"NSPrivacyCollectedDataType" + name for name in
+           ["UserID", "DeviceID", "OtherUserContent", "ProductInteraction"]},
+          f"Review data categories in {bundle}")
+    for item in disclosure:
+        check(item["NSPrivacyCollectedDataTypeLinked"] and not item["NSPrivacyCollectedDataTypeTracking"]
+              and item["NSPrivacyCollectedDataTypePurposes"] == ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+              f"Review data use in {bundle}")
+    check((bundle / "es.lproj/Localizable.strings").is_file(), f"Missing Spanish catalog in {bundle}")
     meta = json.loads((bundle / "Metadata.appintents/extract.actionsdata").read_bytes())
     check("ApprovedWidget" in meta["entities"] and "WidgetSelection" in meta["actions"],
           f"Missing configuration metadata in {bundle}")
