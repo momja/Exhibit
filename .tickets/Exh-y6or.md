@@ -17,3 +17,9 @@ Validate and version native definitions. Resolve approved projections, atomic id
 
 Exercise shared fixtures, migration, retries, concurrent clients, restore, access changes and data preservation.
 
+## Verification
+
+Go and Swift exercised the same fixtures. Concurrent clients, a lost response, a
+stale browser edit, a grant change and an offline restore all preserved the
+expected data. The rollback rehearsal used a pre-upgrade database and its matching
+blobs.

@@ -17,3 +17,8 @@ Pair the iOS app using first-party consent and PKCE or explicit legacy pairing. 
 
 Test a real local login, revocation, credential isolation and account transitions with MCP disabled.
 
+## Verification
+
+Paired with the local HTTPS server, cancelled and retried browser consent, then
+revoked the phone. Tested operator codes separately with login and MCP off.
+Revoked credentials and old placements could no longer access the tool.

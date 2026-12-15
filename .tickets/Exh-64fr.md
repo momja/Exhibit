@@ -17,3 +17,8 @@ Create an installable iOS and iPadOS 17 app with a shared model, navigation, bra
 
 Clean build, launch and extension discovery on a dedicated Simulator. Check entitlements and metadata.
 
+## Verification
+
+Launched Exhibit on an iPhone SE Simulator and found the extension in the
+system picker. Checked target membership, App Intents metadata and Simulator
+entitlements in both products.

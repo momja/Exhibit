@@ -17,3 +17,9 @@ Add new and existing tool authoring, templates, previews, version management, sc
 
 Test prompted creation, modification, starter tools, web editing, access limits and approval in place.
 
+## Verification
+
+Used the local model through Pi to create Water, revise its goal, add a widget
+to Reading List and build a two-button savings tracker. Also created and
+approved a template without a model. Browser editing retained the draft on
+conflict.
