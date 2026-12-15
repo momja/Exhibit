@@ -76,6 +76,15 @@ struct ChatView: View {
                 if let review = model.review { ReviewAccess(review: review) { guide = true } }
             }
         }
+        .alert("Use AI for this chat?", isPresented: Binding(
+            get: { model.awaitingApproval != nil },
+            set: { if !$0 { model.awaitingApproval = nil } }
+        ), presenting: model.awaitingApproval) { submission in
+            Button("Allow and send") { Task { await model.allow(submission) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("\(model.server) may share your messages, chat history, tool contents and saved data with its AI provider. The agent can edit this tool and its data. Charges may apply.")
+        }
         .interactiveDismissDisabled(model.busy)
         .task { await model.enter() }
         .onDisappear { model.leave() }

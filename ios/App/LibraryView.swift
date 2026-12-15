@@ -84,6 +84,7 @@ struct SettingsView: View {
                     Section("Connected account") {
                         Text(account.name)
                         Text(account.origin.address).foregroundStyle(.secondary)
+                        NavigationLink("Privacy and account") { PrivacyDetails(account: account) }
                     }
                 }
                 if let home = session.home {
@@ -106,5 +107,32 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .toolbar { Button("Done") { dismiss() } }
         }
+    }
+}
+
+private struct PrivacyDetails: View {
+    let account: Account
+
+    var body: some View {
+        Form {
+            Section {
+                Text(account.name)
+                Text(account.origin.address).foregroundStyle(.secondary)
+                Text("Your server stores your library, saved data, chat history and device access. Ask its operator about data retention, backups and any services it uses.")
+                Link("Manage account on the web", destination: account.origin.url.appending(path: "settings"))
+            } header: { Text("Your server") } footer: {
+                Text("Confirm the signed-in account in your browser. Use Delete account in web Settings if your server supports it. For a server without accounts, contact its operator.")
+            }
+            Section("On this device") {
+                Text("The app keeps access tokens in Keychain and saves drafts and widget data in protected files. Sign out to remove this app’s local data. Website sign-in is separate.")
+                Text("iOS may show widgets while locked. Hide widget details in Settings to replace content and names after the next reload.")
+            }
+            Section("Agent and widgets") {
+                Text("When you allow a chat, your server may send messages, chat history, tool contents and saved data to its AI provider. Ask the operator which provider it uses before sharing sensitive information.")
+                Text("Templates and widget actions don’t call an AI model. The widget reads approved values and sends actions to Exhibit. Server schedules can refresh connected data even without a placement.")
+            }
+        }
+        .navigationTitle("Privacy and account")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

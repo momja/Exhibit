@@ -37,6 +37,16 @@ final class ChatModel {
     private let library: LibrarySession
     private let client: DeviceClient
     private let file: AuthorDrafts
+    // Authorization stays in this presentation. Reopening a saved chat
+    // can fetch its history but sharing new text requires another decision.
+    enum Submission {
+        case message(String)
+        case response(Questions, [ChatAnswer]?, String?)
+    }
+
+    private var approved = false
+    var awaitingApproval: Submission?
+    var server: String { client.enrollment.address }
     private var draft = ChatDraft()
     private var opened = false
     private var active = false
@@ -130,8 +140,22 @@ final class ChatModel {
         }
     }
 
+    func allow(_ submission: Submission) async {
+        guard active, library.client?.enrollment == client.enrollment else { return }
+        approved = true
+        switch submission {
+        case .message(let value):
+            if message == value { await send() }
+        case .response(let question, let choices, let redirect):
+            if update?.pending?.id == question.id && update?.pending?.revision == question.revision {
+                await answer(question, choices: choices, redirect: redirect)
+            }
+        }
+    }
+
     func send() async {
         guard canSend else { return }
+        guard approved else { awaitingApproval = .message(message); return }
         let request = ChatRequest(message: message)
         busy = true
         defer { busy = false }
@@ -171,6 +195,7 @@ final class ChatModel {
 
     func answer(_ prompt: Questions, choices: [ChatAnswer]? = nil, redirect: String? = nil) async {
         guard !busy, let stream = draft.stream else { return }
+        guard approved else { awaitingApproval = .response(prompt, choices, redirect); return }
         busy = true
         defer { busy = false }
         problem = nil
