@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -154,19 +155,19 @@ private struct HomeElement: View {
                     .accessibilityHidden(item.description == nil)
             }
         case .metric:
-            HStack(alignment: .firstTextBaseline, spacing: item.unit == "%" ? 0 : 4) {
-                ViewThatFits(in: .horizontal) {
-                    amount(compact: false)
-                    amount(compact: true)
-                }
-                .layoutPriority(1)
-                if let unit = item.unit {
-                    Text(verbatim: unit).font(tall ? .headline : .subheadline)
+            // Measure the unit with the amount. Otherwise a wide fraction
+            // can use the entire proposal and silently hide the unit.
+            ViewThatFits(in: .horizontal) {
+                inlineMetric(compact: false)
+                inlineMetric(compact: true)
+                VStack(alignment: .leading, spacing: 0) {
+                    amount(compact: true, condensed: true)
+                    if let unit = item.unit { Text(verbatim: unit).font(.caption) }
                 }
             }
             .lineLimit(1).frame(maxHeight: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: metricLabel))
+            .accessibilityLabel(Text(verbatim: item.metricLabel ?? ""))
         case .date, .countdown:
             if let date = HomeDate.parse(item.text ?? "", zone: context.value.zone) {
                 Text(date, style: item.kind == .countdown ? .relative : .date)
@@ -211,13 +212,21 @@ private struct HomeElement: View {
         }
     }
 
+    private func inlineMetric(compact: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: item.unit == "%" ? 0 : 4) {
+            amount(compact: compact)
+            if let unit = item.unit { Text(verbatim: unit).font(tall ? .headline : .subheadline) }
+        }
+    }
+
     // Mirror the surrounding label, but keep the fraction in reading order.
     // VoiceOver always gets the full number, even when the display abbreviates it.
-    private func amount(compact: Bool) -> some View {
+    private func amount(compact: Bool, condensed: Bool = false) -> some View {
+        let font: Font.TextStyle = condensed ? .body : (tall ? .largeTitle : .title)
         let short = FloatingPointFormatStyle<Double>.number.notation(.compactName).precision(.fractionLength(0...1))
         return HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(item.number ?? 0, format: compact ? short : .number.precision(.fractionLength(item.digits ?? 0)))
-                .font(.system(tall ? .largeTitle : .title, design: .rounded, weight: .semibold))
+                .font(.system(font, design: .rounded, weight: .semibold))
                 .widgetAccentable()
             if let total = item.total {
                 Text("/").foregroundStyle(.mutedInk)
@@ -228,15 +237,6 @@ private struct HomeElement: View {
         .environment(\.layoutDirection, .leftToRight)
     }
 
-    private var metricLabel: String {
-        let number = item.number ?? 0
-        let precision = FloatingPointFormatStyle<Double>.Configuration.Precision.fractionLength(item.digits ?? 0)
-        if item.unit == "%" { return (number / 100).formatted(.percent.precision(precision)) }
-        let amount = number.formatted(.number.precision(precision))
-        let measured = item.total.map { String(localized: "\(amount) of \($0.formatted())") } ?? amount
-        return [measured, item.unit].compactMap { $0 }.joined(separator: " ")
-    }
-
     private var nested: some View {
         ForEach(children.indices, id: \.self) { index in
             let child = children[index]
@@ -244,6 +244,18 @@ private struct HomeElement: View {
                 $0.kind == .metric && $0.number == child.number && $0.total == child.total
             }
             HomeElement(item: child, context: context, showsAmount: !repeated)
+        }
+    }
+}
+
+private extension View {
+    // Give the VoiceOver Actions rotor a named alternative to the default
+    // activation on the enclosing widget. Both paths use the same intent.
+    @ViewBuilder func widgetAction<I: AppIntent>(_ intent: I, named label: String) -> some View {
+        if #available(iOS 18, *) {
+            accessibilityAction(named: Text(verbatim: label), intent: intent)
+        } else {
+            self
         }
     }
 }
@@ -266,10 +278,13 @@ private struct HomeAction: View {
 
     @ViewBuilder private var toggle: some View {
         if let id = context.binding, let claim = ActionClaim(control, on: context.value) {
-            Toggle(isOn: control.checked == true, intent: SetWidgetFlag(id, claim)) { rowLabel }
+            let intent = SetWidgetFlag(id, claim)
+            Toggle(isOn: control.checked == true, intent: intent) { rowLabel }
+                .widgetAction(intent, named: row ?? control.label)
+        } else if let simulate = context.simulate {
+            Button { simulate(control) } label: { rowLabel }
         } else {
-            Button { context.simulate?(control) } label: { rowLabel }
-                .disabled(context.simulate == nil)
+            rowLabel.accessibilityHint("Unavailable")
         }
     }
 
@@ -288,22 +303,32 @@ private struct HomeAction: View {
     @ViewBuilder private var button: some View {
         if let id = context.binding, let claim = ActionClaim(control, on: context.value) {
             if control.op == .append {
-                Button(intent: RecordWidgetEvent(id, claim)) { label }
+                let intent = RecordWidgetEvent(id, claim)
+                Button(intent: intent) { label }.widgetAction(intent, named: control.label)
             } else {
-                Button(intent: AddWidgetValue(id, claim)) { label }
+                let intent = AddWidgetValue(id, claim)
+                Button(intent: intent) { label }.widgetAction(intent, named: control.label)
             }
+        } else if let simulate = context.simulate {
+            Button { simulate(control) } label: { label }
         } else {
-            Button { context.simulate?(control) } label: { label }
-                .disabled(context.simulate == nil)
+            // Keep stale and simulated values readable without presenting
+            // an active control or relying on the disabled system tint.
+            title.foregroundStyle(mode == .fullColor ? Color.mutedInk : Color.primary)
+                .frame(maxWidth: .infinity, minHeight: 42)
+                .accessibilityValue("Unavailable")
         }
     }
 
-    @ViewBuilder private var label: some View {
-        let title = ViewThatFits(in: .horizontal) {
+    private var title: some View {
+        ViewThatFits(in: .horizontal) {
             Text(verbatim: control.label).font(.subheadline.weight(.semibold)).lineLimit(1)
             Text(verbatim: control.label).font(.caption.weight(.semibold))
                 .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.75)
         }
+    }
+
+    @ViewBuilder private var label: some View {
         if mode == .fullColor {
             title.foregroundStyle(.paper).frame(maxWidth: .infinity, minHeight: 28)
         } else {

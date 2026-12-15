@@ -15,11 +15,7 @@ struct LibrarySample: Equatable {
     }
 
     private static func summary(_ item: HomeItem) -> String? {
-        if let n = item.number {
-            let count = n.formatted(.number.precision(.fractionLength(item.digits ?? 0)))
-            let amount = item.total.map { String(localized: "\(count) of \($0.formatted())") } ?? count
-            return [amount, item.unit].compactMap { $0 }.joined(separator: item.unit == "%" ? "" : " ")
-        }
+        if let measurement = item.metricLabel { return measurement }
         if let row = item.rows?.first { return row.text }
         if let nested = item.children { return nested.compactMap(summary).first }
         return item.text
@@ -39,13 +35,18 @@ struct LibraryRow: View {
                 Label("Shared with you", systemImage: "person.2").font(.caption).foregroundStyle(.mutedInk)
             }
             if tool.hasHomeWidget {
-                HStack(spacing: 6) {
-                    Label("Home Screen", systemImage: "rectangle.grid.2x2")
+                Label {
                     if let sample, home?.hideDetails == false, sample.until > .now {
-                        Text("·").accessibilityHidden(true)
-                        Text(verbatim: sample.text).lineLimit(1).privacySensitive()
+                        Text("Home Screen · \(sample.text)")
+                            .lineLimit(2).privacySensitive()
+                            .accessibilityLabel("Home Screen, \(sample.text)")
+                    } else {
+                        Text("Home Screen")
                     }
-                }.font(.subheadline).foregroundStyle(.mutedInk)
+                } icon: {
+                    Image(systemName: "rectangle.grid.2x2")
+                }
+                .font(.subheadline).foregroundStyle(.mutedInk)
             }
         }
         .padding(.vertical, 6)

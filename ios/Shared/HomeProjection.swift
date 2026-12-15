@@ -66,6 +66,16 @@ struct HomeItem: Codable, Sendable, Equatable {
     var axis: String?
     var spacing: Int?
 
+    /// Use the same full measurement in VoiceOver and the library.
+    var metricLabel: String? {
+        guard let number else { return nil }
+        let precision = FloatingPointFormatStyle<Double>.Configuration.Precision.fractionLength(digits ?? 0)
+        if unit == "%", total == nil { return (number / 100).formatted(.percent.precision(precision)) }
+        let amount = number.formatted(.number.precision(precision))
+        let measured = total.map { String(localized: "\(amount) of \($0.formatted())") } ?? amount
+        return [measured, unit].compactMap { $0 }.joined(separator: unit == "%" ? "" : " ")
+    }
+
     func validate(_ document: HomeProjection.Document, depth: Int, budget: inout Int) throws {
         budget -= 1
         guard budget >= 0, depth <= 6, (text?.count ?? 0) <= 256,

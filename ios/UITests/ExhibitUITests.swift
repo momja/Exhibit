@@ -11,6 +11,24 @@ final class ExhibitUITests: XCTestCase {
     }
 
     @MainActor
+    func testSpanishOnboardingAtLargeType() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-ExhibitUITestOnboarding", "-AppleLanguages", "(es)", "-AppleLocale", "es_ES",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"
+        ]
+        app.launch()
+        let connect = app.buttons["connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 5))
+        XCTAssertEqual(connect.label, "Conectarse a Exhibit")
+        let screen = XCTAttachment(screenshot: app.screenshot())
+        screen.name = "First launch in Spanish at large type"
+        screen.lifetime = .keepAlways
+        add(screen)
+        try app.performAccessibilityAudit()
+    }
+
+    @MainActor
     func testRejectsAPath() {
         let app = XCUIApplication()
         app.launchArguments = ["-ExhibitUITestOnboarding"]

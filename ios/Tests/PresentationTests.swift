@@ -4,8 +4,8 @@ import XCTest
 
 @MainActor
 final class PresentationTests: XCTestCase {
-    private func example(empty: Bool) throws -> HomeProjection {
-        let items = [
+    private func example(empty: Bool = false, items: [HomeItem]? = nil) throws -> HomeProjection {
+        let items = items ?? [
             HomeItem(kind: .metric, unit: "أكواب", number: 7, total: 10),
             HomeItem(kind: .button, control: .init(op: .increment, label: "أضف كوب ماء إلى سجل اليوم", preview: 1))
         ]
@@ -40,6 +40,33 @@ final class PresentationTests: XCTestCase {
                 attachment.lifetime = .keepAlways
                 add(attachment)
             }
+        }
+    }
+
+    func testUnavailableControlsAndLargeAmounts() throws {
+        let value = try example(items: [
+            HomeItem(kind: .metric, unit: "miles", number: 1_234_567.89, total: 5_000_000, digits: 2),
+            HomeItem(kind: .button, control: .init(op: .increment, label: "Log another mile", preview: 1))
+        ])
+        let summary = try XCTUnwrap(LibrarySample(value))
+        XCTAssertTrue(summary.text.contains(1_234_567.89.formatted(.number.precision(.fractionLength(2)))))
+        XCTAssertTrue(summary.text.contains(5_000_000.formatted()))
+        XCTAssertTrue(summary.text.hasSuffix(" miles"))
+        XCTAssertEqual(summary.text, value.layouts["small"]?.first?.metricLabel)
+        for size in [HomeSize.small, .medium] {
+            let card = HomePanel(value: value, size: size, stale: true)
+                .padding(15)
+                .frame(width: size.previewSize.width, height: size.previewSize.height)
+                .background(Color.paper).foregroundStyle(.ink)
+                .dynamicTypeSize(.xxxLarge)
+            let renderer = ImageRenderer(content: card)
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.uiImage)
+            XCTAssertEqual(image.size, size.previewSize)
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "Unavailable · " + size.rawValue
+            attachment.lifetime = .keepAlways
+            add(attachment)
         }
     }
 

@@ -70,7 +70,10 @@ struct ConnectView: View {
                             ProgressView().tint(.panel).frame(maxWidth: .infinity)
                                 .accessibilityLabel("Connecting")
                         } else {
-                            Text("Connect to Exhibit").font(.headline).frame(maxWidth: .infinity)
+                            Text("Connect to Exhibit").font(.headline)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity)
                         }
                     }
                     .controlSize(.large)
@@ -82,6 +85,8 @@ struct ConnectView: View {
                         .foregroundStyle(.mutedInk).font(.footnote)
                 }
                 .foregroundStyle(.ink)
+                // Let long translations and larger type grow into the scroll view.
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 440)
                 .padding(28)
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
