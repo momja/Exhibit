@@ -138,6 +138,18 @@ func TestMobileRequestBinding(t *testing.T) {
 	require.Contains(t, w.Body.String(), "person@example.com")
 }
 
+func pairLegacyDevice(t *testing.T, r *Router) store.MobileGrant {
+	t.Helper()
+	r.cfg.AppOrigin = "https://app.test"
+	r.cfg.Mobile.LegacyPairing = true
+	db := r.cfg.Store.(*store.SQLiteStore)
+	code, err := db.CreatePairingCode(t.Context(), r.cfg.AppOrigin)
+	require.NoError(t, err)
+	grant, err := db.EnrollDevice(t.Context(), store.MobileEnrollment{Issuer: r.cfg.AppOrigin, OwnerID: defaultOwnerID, Label: "iPhone", PairingCode: code})
+	require.NoError(t, err)
+	return grant
+}
+
 func TestMobilePairingWithoutLogin(t *testing.T) {
 	ro, st := newLoginTestRouter(t, nil, nil)
 	q := mobileRequest(ro)

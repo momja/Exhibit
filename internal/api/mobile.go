@@ -64,7 +64,6 @@ func mobileBoundary(next http.Handler) http.Handler {
 }
 
 func (ro *Router) setupMobileRoutes() {
-	ro.Get("/mobile/open/{bindingID}", ro.mobileOpen)
 	ro.Get(mobileConsentPath, ro.mobileConsent)
 	ro.Post(mobileConsentPath, ro.mobileConsent)
 	ro.Route(mobileRoot, func(r chi.Router) {

@@ -524,6 +524,7 @@ func (ro *Router) setupRoutes() {
 		r.Get("/partials/gallery-grid/shared", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryGrid(w, r, sharedGallery) })
 		r.Get("/partials/gallery-grid/shared-by-me", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryGrid(w, r, sharedGallery) })
 		r.Get("/artifacts/{artifactID}/widget/viewer/open", ro.openReadableGalleryWidget)
+		r.Get("/mobile/open/{bindingID}", ro.mobileOpen)
 		r.Get("/new", ro.galleryNew)
 		r.Get("/artifacts/{artifactID}", ro.galleryDetail)
 		r.Get("/artifacts/{artifactID}/edit", ro.galleryEdit)

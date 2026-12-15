@@ -14,18 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func pairChatDevice(t *testing.T, r *Router) store.MobileGrant {
-	t.Helper()
-	r.cfg.AppOrigin = "https://app.test"
-	r.cfg.Mobile.LegacyPairing = true
-	db := r.cfg.Store.(*store.SQLiteStore)
-	code, err := db.CreatePairingCode(t.Context(), r.cfg.AppOrigin)
-	require.NoError(t, err)
-	grant, err := db.EnrollDevice(t.Context(), store.MobileEnrollment{Issuer: r.cfg.AppOrigin, OwnerID: defaultOwnerID, Label: "iPhone", PairingCode: code})
-	require.NoError(t, err)
-	return grant
-}
-
 type mobileChatHarness struct {
 	*piHarness
 	t      *testing.T
@@ -61,7 +49,7 @@ func (m *mobileChatHarness) wait(until func(agent.MobileChat) bool) {
 func newMobileChatHarness(t *testing.T) *mobileChatHarness {
 	t.Helper()
 	h := newPlatformPiHarness(t)
-	m := &mobileChatHarness{piHarness: h, t: t, device: pairChatDevice(t, h.router)}
+	m := &mobileChatHarness{piHarness: h, t: t, device: pairLegacyDevice(t, h.router)}
 	require.JSONEq(t, `{"status":"ready"}`, m.call(m.device.App.Access, "GET", "/agent", nil).Body.String())
 	m.chat = homeJSON[agent.MobileChat](t, m.call(m.device.App.Access, "POST", "/sessions", map[string]string{}), 201)
 	t.Cleanup(func() { h.router.cfg.Agent.Close(defaultOwnerID, m.chat.SessionID) })
@@ -71,7 +59,7 @@ func newMobileChatHarness(t *testing.T) *mobileChatHarness {
 func TestMobileChatCreateReconnectAndRevoke(t *testing.T) {
 	m := newMobileChatHarness(t)
 	token := m.device.App.Access
-	other := pairChatDevice(t, m.router)
+	other := pairLegacyDevice(t, m.router)
 	require.Equal(t, 403, m.call(m.device.Widget.Access, "POST", "/sessions", map[string]string{}).Code)
 	require.Equal(t, 400, m.call(token, "POST", "/sessions", map[string]string{"provider": "exhibit-mock"}).Code)
 	require.Equal(t, 404, m.call(token, "GET", "/sessions/"+m.chat.SessionID+"/events", nil).Code)
