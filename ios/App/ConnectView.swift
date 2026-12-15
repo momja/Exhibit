@@ -18,29 +18,25 @@ struct ConnectView: View {
                         Text("Exhibit")
                             .font(.system(.largeTitle, design: .serif, weight: .bold))
                             .accessibilityAddTraits(.isHeader)
-                        Text("Bring your tools to your Home Screen. Connect to the server where you use Exhibit.")
+                        Text("Bring your tools to your Home Screen.")
                             .foregroundStyle(.mutedInk)
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Server address").font(.headline)
-                        TextField("Server address", text: $session.address,
-                                  prompt: Text(verbatim: typeSize.isAccessibilitySize ? "https://" : "https://example.org").foregroundStyle(.mutedInk))
-                            .accessibilityLabel("Server address")
-                            .accessibilityIdentifier("server")
-                            .disabled(session.busy)
-                            .onChange(of: session.address) { _, _ in
-                                session.needsCode = false
-                                session.pairingCode = ""
-                                session.message = nil
+                        if session.usingDefaultWebsite {
+                            HStack(alignment: .firstTextBaseline) {
+                                Image(systemName: "globe")
+                                    .accessibilityHidden(true)
+                                Text(verbatim: session.address)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .accessibilityLabel("Website")
+                                    .accessibilityValue(Text(verbatim: session.address))
+                                    .accessibilityIdentifier("website")
                             }
-                            .keyboardType(.URL)
-                            .textContentType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .submitLabel(.go)
-                            .focused($input, equals: .server)
-                            .onSubmit(connect)
-                            .connectionField(focused: input == .server)
+                            .font(.callout.weight(.medium))
+                        } else {
+                            serverField
+                        }
                         if session.needsCode {
                             Text("Enter the 16-character pairing code from your server operator.")
                                 .font(.callout).padding(.top, 8)
@@ -56,13 +52,15 @@ struct ConnectView: View {
                                 .onChange(of: session.pairingCode) { _, code in
                                     if !code.isEmpty { session.message = nil }
                                 }
+                                .padding(14)
                                 .connectionField(focused: input == .code)
-                        } else {
+                        } else if !session.usingDefaultWebsite {
                             Toggle(isOn: $session.privateSignIn) {
                                 Text("Use another account").font(.callout)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .disabled(session.busy)
+                            .accessibilityIdentifier("private-sign-in")
                             .accessibilityHint("Asks the browser for a private sign-in.")
                         }
                         if let message = session.message {
@@ -87,14 +85,16 @@ struct ConnectView: View {
                     .foregroundStyle(.panel)
                     .accessibilityIdentifier("connect")
                     .disabled(session.busy || missingCode)
-                    Group {
-                        if session.needsCode {
-                            Text("This code connects you as the server owner. You choose which widgets to allow on this device.")
-                        } else {
-                            Text("You’ll sign in on your server. Choose which widgets to allow on this device after you connect.")
-                        }
+                    if session.defaultWebsite != nil {
+                        websiteOptions
                     }
-                    .foregroundStyle(.mutedInk).font(.footnote)
+                    if session.needsCode {
+                        Text("This code connects you as the server owner. You choose which widgets to allow on this device.")
+                            .foregroundStyle(.mutedInk).font(.footnote)
+                    } else if !session.usingDefaultWebsite {
+                        Text("You’ll sign in on your server. Choose which widgets to allow on this device after you connect.")
+                            .foregroundStyle(.mutedInk).font(.footnote)
+                    }
                 }
                 .foregroundStyle(.ink)
                 // Let long translations and larger type grow into the scroll view.
@@ -106,6 +106,77 @@ struct ConnectView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(.paper)
         }
+    }
+
+    @ViewBuilder private var serverField: some View {
+        @Bindable var session = session
+        Text("Server address").font(.headline)
+        HStack(spacing: 0) {
+            TextField("Server address", text: $session.address,
+                      prompt: Text(verbatim: typeSize.isAccessibilitySize ? "https://" : "https://example.org")
+                        .foregroundStyle(.mutedInk), axis: .vertical)
+                .lineLimit(1...4)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Server address")
+                .accessibilityIdentifier("server")
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .focused($input, equals: .server)
+                .onSubmit(connect)
+                .onChange(of: session.address) { old, new in
+                    // A wrapping field can insert a newline for Go. Only
+                    // submit that keystroke, never a pasted multiline URL.
+                    guard input == .server, new == old + "\n" else { return }
+                    session.address = old
+                    connect()
+                }
+                .padding(.vertical, 14)
+                .padding(.leading, 14)
+            if !session.address.isEmpty {
+                Button {
+                    session.address = ""
+                    input = .server
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.mutedInk)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Clear server address")
+                .accessibilityIdentifier("clear-server")
+            }
+        }
+        .disabled(session.busy)
+        .connectionField(focused: input == .server)
+    }
+
+    private var websiteOptions: some View {
+        Button {
+            input = nil
+            if session.usingDefaultWebsite {
+                session.editServer()
+            } else {
+                session.useDefaultWebsite()
+            }
+        } label: {
+            Group {
+                if session.usingDefaultWebsite {
+                    Label("Advanced", systemImage: "slider.horizontal.3")
+                } else {
+                    Label("Use default website", systemImage: "arrow.uturn.backward")
+                }
+            }
+            .font(.callout.weight(.medium))
+            .foregroundStyle(.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(session.usingDefaultWebsite ? "advanced" : "use-default")
+        .disabled(session.busy)
     }
 
     private var missingCode: Bool {
@@ -121,8 +192,7 @@ struct ConnectView: View {
 
 private extension View {
     func connectionField(focused: Bool) -> some View {
-        padding(14)
-            .background(.panel, in: RoundedRectangle(cornerRadius: 12))
+        background(.panel, in: RoundedRectangle(cornerRadius: 12))
             .overlay {
                 RoundedRectangle(cornerRadius: 12)
                     .stroke(focused ? .ink : .mutedInk, lineWidth: focused ? 2 : 1)

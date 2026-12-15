@@ -6,7 +6,7 @@
     <key>ExhibitAppGroup</key><string>$(EXHIBIT_APP_GROUP)</string>
     <key>ExhibitWidgetKeychain</key><string>$(EXHIBIT_WIDGET_KEYCHAIN)</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Exhibit connects to the server you enter to load your library and update your widgets on this network.</string>
+    <string>Exhibit connects to your server on this network to load your library and update your widgets.</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

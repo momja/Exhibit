@@ -4,7 +4,7 @@ import WidgetKit
 @main
 struct ExhibitApp: App {
     @UIApplicationDelegateAdaptor(ExhibitDelegate.self) private var delegate
-    @State private var session = LibrarySession()
+    @State private var session = LibrarySession.forLaunch()
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
 
@@ -71,10 +71,24 @@ final class LibrarySession {
     private(set) var tools: [Tool] = []
     var path: [Tool] = []
     private(set) var edits: [String: UUID] = [:]
-    var address = ""
+    // A build default only affects the sign-in screen. Authenticated requests
+    // always use the origin stored with the current enrollment.
+    let defaultWebsite: Origin?
+    private var customAddress: String? {
+        didSet {
+            needsCode = false
+            pairingCode = ""
+            message = nil
+        }
+    }
+    var address: String {
+        get { customAddress ?? defaultWebsite?.address ?? "" }
+        set { customAddress = newValue }
+    }
+    var usingDefaultWebsite: Bool { defaultWebsite != nil && customAddress == nil }
     var message: String?
     var busy = false
-    var ready = false
+    private(set) var ready: Bool
     var privateSignIn = false
     var needsCode = false
     var pairingCode = ""
@@ -82,9 +96,35 @@ final class LibrarySession {
     private var generation = UUID()
     private var active: Task<Void, Never>?
 
-    init(home: HomeManager? = nil) {
+    static func forLaunch() -> LibrarySession {
+        #if DEBUG
+        // Tests must neither restore an enrollment nor capture a real website.
+        let process = ProcessInfo.processInfo
+        if process.environment["XCTestConfigurationFilePath"] != nil ||
+            process.arguments.contains("-ExhibitUITestOnboarding") {
+            let configured = process.arguments.contains("-ExhibitUITestWebsite")
+            let session = LibrarySession(defaultWebsite: configured ? Origin("https://exhibit.example.org") : nil)
+            session.ready = true
+            return session
+        }
+        #endif
+        let website = Bundle.main.object(forInfoDictionaryKey: "ExhibitWebsiteURL") as? String
+        return LibrarySession(defaultWebsite: website.flatMap(Origin.init))
+    }
+
+    init(home: HomeManager? = nil, defaultWebsite: Origin? = nil) {
         self.home = home
+        self.defaultWebsite = defaultWebsite
         ready = home != nil
+    }
+
+    func editServer() {
+        customAddress = address
+    }
+
+    func useDefaultWebsite() {
+        customAddress = nil
+        privateSignIn = false
     }
 
     private func resume(_ enrollment: Enrollment?, in vault: DeviceVault) {
@@ -94,15 +134,6 @@ final class LibrarySession {
 
     func start() async {
         guard !ready else { return }
-        #if DEBUG
-        // Hosted unit tests and the signed-out UI test must not touch an
-        // existing enrollment, including by starting a real network request.
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil ||
-            ProcessInfo.processInfo.arguments.contains("-ExhibitUITestOnboarding") {
-            ready = true
-            return
-        }
-        #endif
         do {
             let vault = try DeviceVault()
             try resume(vault.restore(), in: vault)
@@ -128,15 +159,14 @@ final class LibrarySession {
             let vault = try DeviceVault()
             let enrollment = try vault.install(origin: origin, grant: grant)
             resume(enrollment, in: vault)
-            needsCode = false
-            pairingCode = ""
-            privateSignIn = false
-            address = ""
+            useDefaultWebsite()
             busy = false
             await refresh()
         } catch MobileError.invalid(let detail) {
             pairingCode = ""
             message = detail
+        } catch MobileError.incompatible {
+            message = String(localized: "This website doesn’t support sign-in with this app. Check the address or ask the server owner to update Exhibit.")
         } catch MobileError.offline {
             message = String(localized: "Couldn’t reach Exhibit. Check the address and your connection. For a local server, allow Local Network access in Settings.")
         } catch { message = error.localizedDescription }
@@ -205,8 +235,7 @@ final class LibrarySession {
         tools = []
         edits = [:]
         busy = false
-        needsCode = false
-        pairingCode = ""
+        useDefaultWebsite()
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -243,8 +272,10 @@ final class LibrarySession {
     // Only the enrollment that made the request can end its own session.
     func handleExpiration(_ error: Error, from source: DeviceClient) {
         guard error as? MobileError == .expired, client?.enrollment == source.enrollment else { return }
-        address = source.enrollment.address
         reset()
+        if source.enrollment.address != defaultWebsite?.address {
+            address = source.enrollment.address
+        }
         message = error.localizedDescription
     }
 

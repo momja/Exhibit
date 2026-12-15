@@ -2,6 +2,78 @@ import XCTest
 
 final class ExhibitUITests: XCTestCase {
     @MainActor
+    private func capture(_ name: String, in app: XCUIApplication) {
+        let screen = XCTAttachment(screenshot: app.screenshot())
+        screen.name = name
+        screen.lifetime = .keepAlways
+        add(screen)
+    }
+
+    @MainActor
+    private func auditAdvancedOptions(in app: XCUIApplication) throws {
+        // On iPadOS 26, the Dynamic Type pass resizes the wrapping URL field
+        // and moves the header. Measure contrast before those layout changes.
+        try app.performAccessibilityAudit(for: .contrast)
+        try app.performAccessibilityAudit(for: .all.subtracting(.contrast))
+    }
+
+    @MainActor
+    func testConfiguredWebsiteAndAdvancedOptions() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ExhibitUITestOnboarding", "-ExhibitUITestWebsite"]
+        app.launch()
+        let website = app.descendants(matching: .any)["website"]
+        let server = app.textFields["server"]
+        let otherAccount = app.switches["private-sign-in"]
+        XCTAssertTrue(website.waitForExistence(timeout: 5))
+        XCTAssertEqual(website.label, "Website")
+        XCTAssertEqual(website.value as? String, "https://exhibit.example.org")
+        XCTAssertTrue(app.buttons["connect"].isEnabled)
+        XCTAssertFalse(server.exists)
+        XCTAssertFalse(otherAccount.exists)
+        capture("Configured website", in: app)
+        try app.performAccessibilityAudit()
+
+        app.buttons["advanced"].tap()
+        XCTAssertTrue(server.waitForExistence(timeout: 5))
+        XCTAssertEqual(server.value as? String, "https://exhibit.example.org")
+        capture("Advanced website settings", in: app)
+        try auditAdvancedOptions(in: app)
+        otherAccount.tap()
+        app.buttons["clear-server"].tap()
+        server.typeText("https://example.org/path\n")
+        let error = app.descendants(matching: .any)["connection-error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 5))
+        app.buttons["use-default"].tap()
+        XCTAssertTrue(website.waitForExistence(timeout: 5))
+        XCTAssertFalse(error.exists)
+        app.buttons["advanced"].tap()
+        XCTAssertEqual(server.value as? String, "https://exhibit.example.org")
+        XCTAssertEqual(otherAccount.value as? String, "0")
+    }
+
+    @MainActor
+    func testConfiguredWebsiteInSpanishAtLargeType() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-ExhibitUITestOnboarding", "-ExhibitUITestWebsite", "-AppleLanguages", "(es)",
+            "-AppleLocale", "es_ES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"
+        ]
+        app.launch()
+        let advanced = app.buttons["advanced"]
+        XCTAssertTrue(advanced.waitForExistence(timeout: 5))
+        XCTAssertEqual(advanced.label, "Opciones avanzadas")
+        capture("Configured website in Spanish at large type", in: app)
+        try app.performAccessibilityAudit()
+        advanced.tap()
+        let restore = app.buttons["use-default"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        XCTAssertEqual(restore.label, "Usar el sitio web predeterminado")
+        try auditAdvancedOptions(in: app)
+        capture("Advanced website settings in Spanish at large type", in: app)
+    }
+
+    @MainActor
     func testFirstLaunchAccessibility() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-ExhibitUITestOnboarding"]
@@ -21,10 +93,7 @@ final class ExhibitUITests: XCTestCase {
         let connect = app.buttons["connect"]
         XCTAssertTrue(connect.waitForExistence(timeout: 5))
         XCTAssertEqual(connect.label, "Conectarse a Exhibit")
-        let screen = XCTAttachment(screenshot: app.screenshot())
-        screen.name = "First launch in Spanish at large type"
-        screen.lifetime = .keepAlways
-        add(screen)
+        capture("First launch in Spanish at large type", in: app)
         try app.performAccessibilityAudit()
     }
 
@@ -35,10 +104,9 @@ final class ExhibitUITests: XCTestCase {
         app.launch()
         let field = app.textFields["server"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        let onboarding = XCTAttachment(screenshot: app.screenshot())
-        onboarding.name = "First launch"
-        onboarding.lifetime = .keepAlways
-        add(onboarding)
+        XCTAssertFalse(app.buttons["advanced"].exists)
+        XCTAssertFalse(app.buttons["use-default"].exists)
+        capture("First launch", in: app)
         field.tap()
         field.typeText("https://example.org/path\n")
         XCTAssertTrue(app.descendants(matching: .any)["connection-error"].waitForExistence(timeout: 5))

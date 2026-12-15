@@ -2,6 +2,56 @@ import XCTest
 @testable import Exhibit
 
 final class AuthorizationTests: XCTestCase {
+    @MainActor
+    func testChangingWebsiteClearsPairingAndRestoresTheDefault() throws {
+        let website = try XCTUnwrap(Origin("https://EXAMPLE.org:8443/"))
+        let session = LibrarySession(defaultWebsite: website)
+        XCTAssertTrue(session.usingDefaultWebsite)
+        XCTAssertEqual(session.address, "https://example.org:8443")
+
+        session.needsCode = true
+        session.pairingCode = "first"
+        session.message = "Try again"
+        session.editServer()
+        XCTAssertFalse(session.usingDefaultWebsite)
+        XCTAssertEqual(session.address, website.address)
+        XCTAssertFalse(session.needsCode)
+        XCTAssertTrue(session.pairingCode.isEmpty)
+        XCTAssertNil(session.message)
+
+        session.needsCode = true
+        session.pairingCode = "second"
+        session.address = "https://another.example.org"
+        XCTAssertFalse(session.needsCode)
+        XCTAssertTrue(session.pairingCode.isEmpty)
+        session.privateSignIn = true
+        session.needsCode = true
+        session.pairingCode = "third"
+        session.useDefaultWebsite()
+        XCTAssertFalse(session.privateSignIn)
+        XCTAssertFalse(session.needsCode)
+        XCTAssertTrue(session.pairingCode.isEmpty)
+        XCTAssertTrue(session.usingDefaultWebsite)
+        XCTAssertEqual(session.address, website.address)
+    }
+
+    @MainActor
+    func testChangingTheBuildDefaultPreservesTheEnrolledServerEvenAfterExpiry() throws {
+        let directory = URL.temporaryDirectory.appending(component: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account = Enrollment(generation: UUID(), address: "https://previous.example.org", device: "phone")
+        let client = DeviceClient(enrollment: account, audience: .app, vault: try DeviceVault(directory: directory))
+        for website in [Origin("https://new.example.org"), nil, Origin(account.address)] {
+            let session = LibrarySession(home: HomeManager(client), defaultWebsite: website)
+            XCTAssertEqual(session.client?.enrollment, account)
+            session.handleExpiration(MobileError.expired, from: client)
+            XCTAssertNil(session.client)
+            XCTAssertEqual(session.address, account.address)
+            XCTAssertEqual(session.usingDefaultWebsite, website?.address == account.address)
+            XCTAssertNotNil(session.message)
+        }
+    }
+
     func testDiscoveryRequiresTheSelectedServerAndBothProtocolVersions() throws {
         let api = MobileAPI(origin: try XCTUnwrap(Origin("https://example.org:8484")))
         let valid: [String: Any] = [
