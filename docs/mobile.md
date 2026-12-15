@@ -55,6 +55,9 @@ The app clears local access before attempting remote logout. If the server
 rejects an expired bearer the app rotates the captured refresh token once
 in memory to finish revocation. If the connection fails, revoke the device
 from web Settings. Reinstalling does not authorize a surviving Keychain item.
+A delayed failure from a previous sign-in cannot end the current session.
+The app checks the original enrollment when handling a credential failure,
+including requests from a dismissed editor or template sheet.
 
 WidgetKit receives an opaque identifier derived from a random local enrollment
 generation, the origin and the approved server binding. It survives ordinary

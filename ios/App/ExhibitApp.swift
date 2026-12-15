@@ -64,10 +64,8 @@ private struct LibraryPage: Decodable {
 @Observable @MainActor
 final class LibrarySession {
     private(set) var account: Account?
-    private(set) var client: DeviceClient? {
-        didSet { home = client.map(HomeManager.init) }
-    }
     private(set) var home: HomeManager?
+    var client: DeviceClient? { home?.client }
     var browserRequest: URL?
     private var pendingLink: (id: String, destination: ExhibitRoute.Destination)?
     private(set) var tools: [Tool] = []
@@ -84,6 +82,16 @@ final class LibrarySession {
     private var generation = UUID()
     private var active: Task<Void, Never>?
 
+    init(home: HomeManager? = nil) {
+        self.home = home
+        ready = home != nil
+    }
+
+    private func resume(_ enrollment: Enrollment?, in vault: DeviceVault) {
+        AuthorDrafts.purge(except: enrollment)
+        home = enrollment.map { HomeManager(DeviceClient(enrollment: $0, audience: .app, vault: vault)) }
+    }
+
     func start() async {
         guard !ready else { return }
         #if DEBUG
@@ -97,11 +105,7 @@ final class LibrarySession {
         #endif
         do {
             let vault = try DeviceVault()
-            let enrollment = try vault.restore()
-            AuthorDrafts.purge(except: enrollment)
-            if let enrollment {
-                client = DeviceClient(enrollment: enrollment, audience: .app, vault: vault)
-            }
+            try resume(vault.restore(), in: vault)
         } catch { message = error.localizedDescription }
         ready = true
         await refresh()
@@ -123,8 +127,7 @@ final class LibrarySession {
             }
             let vault = try DeviceVault()
             let enrollment = try vault.install(origin: origin, grant: grant)
-            AuthorDrafts.purge(except: enrollment)
-            client = DeviceClient(enrollment: enrollment, audience: .app, vault: vault)
+            resume(enrollment, in: vault)
             needsCode = false
             pairingCode = ""
             privateSignIn = false
@@ -174,10 +177,7 @@ final class LibrarySession {
                 }
             } catch {
                 guard generation == expected else { return }
-                if error as? MobileError == .expired {
-                    address = client.enrollment.address
-                    reset()
-                }
+                handleExpiration(error, from: client)
                 message = error.localizedDescription
             }
         }
@@ -197,7 +197,7 @@ final class LibrarySession {
         AuthorDrafts.purge()
         generation = UUID()
         active?.cancel()
-        client = nil
+        home = nil
         account = nil
         pendingLink = nil
         browserRequest = nil
@@ -239,11 +239,12 @@ final class LibrarySession {
         }
     }
 
-    func handle(_ error: Error) {
-        if error as? MobileError == .expired {
-            address = client?.enrollment.address ?? ""
-            reset()
-        }
+    // A dismissed sheet can finish after another account has signed in.
+    // Only the enrollment that made the request can end its own session.
+    func handleExpiration(_ error: Error, from source: DeviceClient) {
+        guard error as? MobileError == .expired, client?.enrollment == source.enrollment else { return }
+        address = source.enrollment.address
+        reset()
         message = error.localizedDescription
     }
 

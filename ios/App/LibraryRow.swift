@@ -59,7 +59,7 @@ struct LibraryRow: View {
                 try Task.checkCancellation()
                 sample = result
             } catch MobileError.expired {
-                if session.home === home { session.handle(MobileError.expired) }
+                session.handleExpiration(MobileError.expired, from: home.client)
             } catch { /* The title remains navigable for review and recovery. */ }
         }
     }

@@ -40,7 +40,7 @@ final class TemplateModel {
 
     private func report(_ error: Error) {
         if error is CancellationError { return }
-        if error as? MobileError == .expired { library.handle(error) }
+        library.handleExpiration(error, from: client)
         problem = error.localizedDescription
     }
 }

@@ -34,7 +34,7 @@ final class ScheduleModel {
             schedules = result.schedules
         } catch {
             schedules = nil
-            if error as? MobileError == .expired && library.client?.enrollment == client.enrollment { library.handle(error) }
+            library.handleExpiration(error, from: client)
             if error as? MobileError != .missing && !(error is CancellationError) { problem = error.localizedDescription }
         }
     }

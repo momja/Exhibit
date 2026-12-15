@@ -37,7 +37,9 @@ struct LibraryView: View {
                     emptyLibrary
                 }
             }
-            .navigationDestination(for: Tool.self) { tool in ToolView(tool: tool) }
+            .navigationDestination(for: Tool.self) { tool in
+                if let home = session.home { ToolView(tool: tool, home: home) }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("New tool", systemImage: "plus") { chat = ChatStart() }

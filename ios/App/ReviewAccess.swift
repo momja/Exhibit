@@ -86,12 +86,13 @@ struct ReviewAccess: View {
         defer { working = false }
         do {
             try await home.approve(review)
+            guard session.home === home else { return }
             didFinish(.approved)
             dismiss()
         } catch {
             guard session.home === home else { return }
             switch error as? MobileError {
-            case .expired: session.handle(error)
+            case .expired: session.handleExpiration(error, from: home.client)
             case .review, .missing, .denied:
                 // The rejected rules must never become approvable again.
                 // Refresh behind the sheet and require a new explicit review.

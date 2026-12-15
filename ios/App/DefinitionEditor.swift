@@ -243,7 +243,7 @@ final class DefinitionEditor {
 
     private func report(_ error: Error) {
         if error is CancellationError { return }
-        if error as? MobileError == .expired, library.client?.enrollment == client.enrollment { library.handle(error) }
+        library.handleExpiration(error, from: client)
         problem = error.localizedDescription
     }
 }

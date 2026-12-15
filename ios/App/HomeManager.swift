@@ -91,7 +91,7 @@ final class HomeManager {
     private(set) var hideDetails = false
     private(set) var statuses = [String: WidgetNotice]()
     private(set) var syncError: String?
-    private let client: DeviceClient
+    let client: DeviceClient
 
     init(_ client: DeviceClient) {
         self.client = client

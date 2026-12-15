@@ -3,6 +3,8 @@ import SwiftUI
 struct ToolView: View {
     @Environment(LibrarySession.self) private var session
     let tool: Tool
+    let home: HomeManager
+    private var client: DeviceClient { home.client }
     @State private var preview = LiveReview()
     @State private var problem: String?
     @State private var working = false
@@ -17,7 +19,7 @@ struct ToolView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     private var useAppControls: Bool { voiceOver || ExhibitHome.useAppControls }
-    private var binding: HomeBinding? { session.home?.binding(for: tool.id) }
+    private var binding: HomeBinding? { home.binding(for: tool.id) }
     private var live: Tool { session.tools.first { $0.id == tool.id } ?? tool }
 
     private struct ReviewSource: Equatable {
@@ -42,18 +44,17 @@ struct ToolView: View {
             if live.hasHomeWidget {
                 if let review = preview.value {
                     if useAppControls, problem == nil, !review.review.access.writes.isEmpty,
-                       let binding, binding.active, let home = session.home, !home.hideDetails {
+                       let binding, binding.active, !home.hideDetails {
                         let freshness = review.projection.freshness
                         WidgetControls(home: home, binding: binding, freshness: freshness, size: $controlSize) { change in
-                            Task { await confirm(change, using: home, binding: binding, freshness: freshness) }
+                            Task { await confirm(change, binding: binding, freshness: freshness) }
                         }
                         .id(freshness)
                         .disabled(working || preview.loading)
                     }
                     Section {
                         WidgetPreview(value: review.projection, selection: $previewSelection) { tap in
-                            guard let client = session.client else { throw MobileError.expired }
-                            return try await client.review(live, simulation: tap).projection
+                            try await client.review(live, simulation: tap).projection
                         }
                     } header: {
                         Text("Home Screen")
@@ -87,17 +88,15 @@ struct ToolView: View {
             }
             if live.owned {
                 Section("Make changes") {
-                    if let client = session.client {
-                        NavigationLink {
-                            DefinitionView(tool: live, client: client, library: session)
-                        } label: {
-                            Label(live.hasHomeWidget ? "Edit Home Screen" : "Create Home Screen widget", systemImage: "slider.horizontal.3")
-                        }
-                        NavigationLink {
-                            ToolHistory(tool: live, client: client, library: session)
-                        } label: {
-                            Label("History", systemImage: "clock.arrow.circlepath")
-                        }
+                    NavigationLink {
+                        DefinitionView(tool: live, client: client, library: session)
+                    } label: {
+                        Label(live.hasHomeWidget ? "Edit Home Screen" : "Create Home Screen widget", systemImage: "slider.horizontal.3")
+                    }
+                    NavigationLink {
+                        ToolHistory(tool: live, client: client, library: session)
+                    } label: {
+                        Label("History", systemImage: "clock.arrow.circlepath")
                     }
                     Button { chat = ChatStart(tool: live) } label: {
                         Label(live.hasHomeWidget ? "Modify" : "Ask for a widget", systemImage: "bubble.left")
@@ -109,9 +108,7 @@ struct ToolView: View {
                     }
                 }
             }
-            if let client = session.client {
-                ScheduleSection(tool: live, client: client, model: schedules)
-            }
+            ScheduleSection(tool: live, client: client, model: schedules)
             if let binding {
                 Section {
                     if binding.active {
@@ -138,7 +135,7 @@ struct ToolView: View {
             if source.active { await load() }
         }
         .task(id: phase) {
-            if phase == .active, let client = session.client {
+            if phase == .active {
                 await schedules.update(live, using: client, library: session)
             }
         }
@@ -146,13 +143,11 @@ struct ToolView: View {
             if source.active { Task { await load() } }
         }
         .sheet(item: $chat) { start in
-            if let client = session.client { ChatView(start, client: client, library: session) }
+            ChatView(start, client: client, library: session)
         }
         .refreshable {
             await load()
-            if let client = session.client {
-                await schedules.update(live, using: client, library: session)
-            }
+            await schedules.update(live, using: client, library: session)
         }
         .overlay {
             if (working || preview.loading) && preview.value != nil {
@@ -168,14 +163,14 @@ struct ToolView: View {
     }
 
     private var destination: URL? {
-        guard let origin = session.account?.origin else { return nil }
+        guard home === session.home, let origin = session.account?.origin else { return nil }
         if let binding, binding.active { return origin.widgetDestination(binding.id) }
         return origin.artifact(tool.id)
     }
 
     @ViewBuilder private func approved(_ binding: HomeBinding) -> some View {
         Section {
-            if let status = session.home?.statuses[binding.id] {
+            if let status = home.statuses[binding.id] {
                 Label { Text(status.text) } icon: { Image(systemName: "exclamationmark.circle") }
                 if status == .pending {
                     Text("Exhibit is checking the original request. Refresh to confirm the result before tapping again.")
@@ -187,10 +182,8 @@ struct ToolView: View {
             }
             Label("Allowed on this device", systemImage: "checkmark.circle")
                 .font(.subheadline.weight(.semibold))
-            if let enrollment = session.client?.enrollment {
-                let widget = ApprovedWidget(id: enrollment.placementID(for: binding.id))
-                Text("\(binding.title) · \(widget.code)").font(.callout).foregroundStyle(.secondary)
-            }
+            let widget = ApprovedWidget(id: client.enrollment.placementID(for: binding.id))
+            Text("\(binding.title) · \(widget.code)").font(.callout).foregroundStyle(.secondary)
             DisclosureGroup("Add to Home Screen", isExpanded: $guide) { InstallationGuide() }
             refreshButton(binding)
         }
@@ -200,14 +193,14 @@ struct ToolView: View {
         Button("Refresh widget") {
             Task {
                 await run {
-                    try await session.home?.recover(binding)
+                    try await home.recover(binding)
                     try await refreshReview()
                 }
             }
         }
     }
 
-    private func confirm(_ change: WidgetChange, using home: HomeManager, binding: HomeBinding, freshness: String) async {
+    private func confirm(_ change: WidgetChange, binding: HomeBinding, freshness: String) async {
         guard phase == .active, home === session.home else { return }
         await run {
             try await home.save(change, for: binding, matching: freshness)
@@ -220,7 +213,7 @@ struct ToolView: View {
     // review tokens, even when the tool and its saved data didn't change.
     private func stop(_ binding: HomeBinding, pause: Bool) async {
         await run {
-            try await session.home?.stop(binding, pause: pause)
+            try await home.stop(binding, pause: pause)
             guide = false
             try await refreshReview()
         }
@@ -234,7 +227,7 @@ struct ToolView: View {
     }
 
     private func refreshReview() async throws {
-        guard live.hasHomeWidget, let client = session.client else { preview.clear(); return }
+        guard home === session.home, live.hasHomeWidget else { preview.clear(); return }
         try await preview.refresh(live, using: client, library: session)
     }
 
@@ -248,7 +241,7 @@ struct ToolView: View {
     }
 
     private func report(_ error: Error) {
-        if error as? MobileError == .expired { session.handle(error) }
+        session.handleExpiration(error, from: client)
         problem = error.localizedDescription
     }
 }
