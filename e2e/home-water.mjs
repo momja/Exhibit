@@ -1,5 +1,5 @@
-// The only writes here come from the full tool's own buttons. Start this
-// journey after creating Water with the agent and installing both widgets.
+// The harness writes only through the full tool's own buttons. The
+// confirmation and midnight journeys only observe the running tool.
 import { join } from 'node:path';
 import { expect } from '@playwright/test';
 
@@ -73,6 +73,19 @@ export async function watchWater(page, api, evidence, origin, browser, journey) 
   tab.on('pageerror', error => errors.push(error.message));
   try {
     const view = await open(tab);
+    if (journey === 'water-confirm') {
+      // Stay on this one page while the user switches VoiceOver on and off.
+      const steps = ['Before the first tap', 'Direct tap', 'Confirmed change', 'Direct tap restored'];
+      for (const [count, label] of steps.entries()) {
+        await expect(view.locator('#count')).toHaveText(count + ' of 8', { timeout: count ? 900000 : 8000 });
+        await expect(view.locator('#week strong').first()).toHaveText(String(count));
+        expect(await state()).toEqual(count ? { glasses: { [today]: count } } : {});
+        await tab.screenshot({ path: join(evidence, 'water-confirm-' + count + '.png') });
+        console.log(new Date().toISOString(), label, count, 'matched the server');
+      }
+      expect(errors).toEqual([]);
+      return;
+    }
     const check = async (n, goal, name) => {
       await expect(view.locator('#count')).toHaveText(n + ' of ' + goal, { timeout: n && !afterRevision ? 240000 : 8000 });
       await expect(view.locator('#goal')).toHaveValue(String(goal));

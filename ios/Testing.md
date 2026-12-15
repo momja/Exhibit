@@ -204,6 +204,16 @@ button. Install both, note the saved values and close Exhibit.
    system redraws. Close Exhibit again and verify that a fresh direct tap
    saves once with no app launch. Restore any other accessibility settings.
 
+To watch the tracker in one open browser, start a fresh plain login
+server with `-mock-model=false`. Sign in as iris. Choose the **Water**
+template, keep eight glasses and select the bar. Approve, install and
+close Exhibit before the first save. Run `run_mobile_journey water-confirm`.
+Check zero, tap **+1 glass** for one and enable VoiceOver. Cancel once
+and verify that the count is still one, then confirm for two. Turn
+VoiceOver off and follow step 4 for three. Keep the same local day.
+The observer checks the count, chart and exact saved state at each step
+and allows 15 minutes between increments. It never reloads or saves.
+
 ## Operator pairing on a legacy server
 
 For a separate loopback-only test, stop the previous launcher and run
