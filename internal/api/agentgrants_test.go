@@ -208,6 +208,7 @@ func TestLibraryGrantRefusesOtherRouteFamilies(t *testing.T) {
 		{"DELETE", "/api/artifacts/" + id + "/connection-data"}, {"DELETE", "/api/artifacts/" + id + "/connection-requests/missing"},
 		{"GET", "/api/artifacts/" + id + "/agent-connections"}, {"POST", "/api/artifacts/" + id + "/agent-connections"},
 		{"POST", "/api/artifacts/" + id + "/relay"}, {"GET", "/api/artifacts/" + id + "/relay-bundle"},
+		{"GET", "/api/artifacts/" + id + "/preview"},
 		{"GET", "/api/artifacts/" + id + "/relay-grant"}, {"PUT", "/api/artifacts/" + id + "/relay-grant"},
 		{"GET", "/api/artifacts/" + id + "/relay-schedules"}, {"POST", "/api/artifacts/" + id + "/relay-schedules"},
 		{"DELETE", "/api/artifacts/" + id + "/relay-schedules/missing"},
