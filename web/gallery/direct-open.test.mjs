@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { loadPageScript, recordingApi, permissionDialog } from './testdom.mjs';
+import { loadPageScript, recordingApi, permissionDialog, mockPreview } from './testdom.mjs';
 
 const assets = new URL('../../internal/api/assets/gallery/', import.meta.url);
 const asset = (name) => fileURLToPath(new URL(name, assets));
@@ -192,10 +192,11 @@ for (const [kind, request] of [
 
 test('frame reloads bypass the gate and never create a tab', async () => {
   const page = await load();
+  const { preview } = mockPreview(page);
   await page.byId('state-changed-reload').click();
   assert.equal(page.prompt.open, false);
   assert.equal(page.tabs.length, 0);
-  assert.ok(page.frame.src.startsWith(page.openURL + '?r='));
+  assert.equal(page.frame.src, preview.url);
 });
 
 // A delegated click models a newly rendered agent control, without reloading

@@ -40,6 +40,8 @@ export default class extends Controller {
       if (!this.hasLoaded) { this.hasLoaded = true; return; }
       this.resetChannel(false);
     };
+    this.onReplacing = () => this.resetChannel(false);
+    document.addEventListener('exhibit:preview-replacing', this.onReplacing);
     this.frame?.addEventListener('load', this.onLoad);
     this.navigationObserver = new MutationObserver(records => {
       if (records.some(record => record.attributeName === 'src')) this.resetChannel(true);
@@ -53,6 +55,7 @@ export default class extends Controller {
   disconnect() {
     this.active = false;
     this.navigationObserver?.disconnect();
+    document.removeEventListener('exhibit:preview-replacing', this.onReplacing);
     this.frame?.removeEventListener('load', this.onLoad);
     window.removeEventListener('message', this.onMessage);
     this.resetChannel(false);
@@ -105,10 +108,11 @@ export default class extends Controller {
         input.body_base64.length > 1398104 || this.requests.size >= 16) return;
     const controller = new AbortController();
     this.requests.set(data.id, controller);
+    const policy = this.policyValue;
     try {
       const send = () => viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay', {
         method: 'POST', body: JSON.stringify(input), signal: controller.signal,
-        headers: { 'X-Exhibit-Relay-Policy': this.policyValue }
+        headers: { 'X-Exhibit-Relay-Policy': policy }
       });
       let { response, result } = await requestRelay(send, input.method, controller.signal);
       if (result.code === 'relay_consent_required') {
@@ -126,7 +130,7 @@ export default class extends Controller {
         port.postMessage({ __exhibitRelayResponse: true, id: data.id, error: error.message || 'Relay request failed.' });
       }
     } finally {
-      this.requests.delete(data.id);
+      if (this.requests.get(data.id) === controller) this.requests.delete(data.id);
     }
   }
 
@@ -149,12 +153,14 @@ export default class extends Controller {
       if (this.active && generation === this.generation && !controller.signal.aborted) port.postMessage({ __exhibitRelayResponse: true, id: data.id, connection: value });
     } catch (error) {
       if (this.active && generation === this.generation && !controller.signal.aborted) port.postMessage({ __exhibitRelayResponse: true, id: data.id, error: error.message });
-    } finally { this.requests.delete(data.id); }
+    } finally {
+      if (this.requests.get(data.id) === controller) this.requests.delete(data.id);
+    }
   }
 
   async askConsent(input, signal) {
     // Another request may have obtained the needed consent while queued.
-    const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant');
+    const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant', { signal });
     if (!response.ok) throw new Error('Could not read relay permissions.');
     const grant = await response.json();
     if (!this.active || signal.aborted) return false;

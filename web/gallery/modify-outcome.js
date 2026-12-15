@@ -39,13 +39,12 @@ import { apiFetch } from './api-module.js';
  *                             dialogs have
  *
  * Every frame reload leaves through the document event below rather than
- * through this file. detail.js answers it because that page owns OPEN_URL, the
- * render token, the relay policy and the state-resync handshake; a second copy
- * of those here is how the two would drift.
+ * through this file. The detail page owns the render token, the API policy
+ * and the state-resync handshake.
  *
  *   document: exhibit:modify-preview-request
  *     {kind: "source"|"state", artifactId, response: Promise<"requested"|
- *       "new-tab-required"|"ignored">}
+ *       "new-tab-required"|"failed"|"ignored">}
  */
 
 // A success toast is a fact the person only needs once. Failures, and results
@@ -62,7 +61,7 @@ const STOPPED = 'Stopped';
 const MOVED_ON = 'Artifact changed elsewhere';
 const BEHIND_HEAD = 'The preview is behind the artifact';
 
-const PREVIEW_ANSWERS = new Set(['requested', 'new-tab-required', 'ignored']);
+const PREVIEW_ANSWERS = new Set(['requested', 'new-tab-required', 'failed', 'ignored']);
 
 export function connectModifyOutcome({ root, frame, artifactId, marks, openConversation }) {
   // `frame` is part of the shell's constructor contract and is deliberately
@@ -88,11 +87,9 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // The restore this page is prepared to make: {baselineSeq, headSeq}.
   let undoOffer = null;
   let run = { phase: 'idle' };
-  // True once this page has said it cannot reload the frame itself, so the
-  // load-update action is labelled as the new tab it opens.
-  let newTabOnly = false;
+  let lastRefresh = null;
   let dismissTimer = null;
-  let refreshing = false;
+  let pendingRefresh = null;
   let restoring = false;
   let disposed = false;
   // The frame is behind a body the server has saved. Set whenever a save could
@@ -107,7 +104,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   let renderedSeq = Number.isInteger(renderedAt) && renderedAt > 0 ? renderedAt : null;
 
   function busy() {
-    return refreshing || restoring;
+    return pendingRefresh !== null || restoring;
   }
 
   // --- the notice ---------------------------------------------------------
@@ -147,7 +144,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     showWhen(undoButton, view.undo === true);
     showWhen(loadUpdateButton, view.loadUpdate === true || frameStale);
     if (loadUpdateButton && (view.loadUpdate === true || frameStale)) {
-      loadUpdateButton.textContent = newTabOnly ? 'Open updated artifact' : 'Load update';
+      loadUpdateButton.textContent = updateLabel();
     }
     showWhen(versionsLink, view.versionsLink === true);
     showWhen(dismissButton, view.dismiss !== false);
@@ -168,6 +165,12 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     });
   }
 
+  function updateLabel() {
+    if (lastRefresh === 'new-tab-required') return 'Open in a new tab';
+    if (lastRefresh === 'failed') return 'Retry update';
+    return 'Load update';
+  }
+
   // Load update is the deliberate tap §0 item 3 asks for in Use, and the only
   // way forward when the stream was incomplete. Offering it cancels the
   // success toast's timer: a message with something to press is not a message
@@ -177,19 +180,9 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     frameStale = true;
     clearDismiss();
     if (loadUpdateButton) {
-      loadUpdateButton.textContent = newTabOnly ? 'Open updated artifact' : 'Load update';
+      loadUpdateButton.textContent = updateLabel();
     }
     showWhen(loadUpdateButton, true);
-  }
-
-  // A reload the page reports as done is the only thing that clears the flag:
-  // the frame, not the notice, is what the flag is about.
-  function noteReload(answer) {
-    if (answer === 'requested') {
-      frameStale = false;
-      renderedSeq = null;
-    }
-    return answer;
   }
 
   // --- talking to the page's reload adapter -------------------------------
@@ -202,22 +195,21 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
       () => 'ignored');
   }
 
-  async function loadUpdatedArtifact() {
-    refreshing = true;
-    try {
-      const answer = noteReload(await requestPreview('source'));
-      if (answer === 'new-tab-required') newTabOnly = true;
-      return answer;
-    } finally {
-      refreshing = false;
-    }
-  }
-
-  // A fresh app-origin detail page is the only place a new relay or connection
-  // policy can come from. Opening it in another tab leaves this visit, its
-  // frame, its session and its draft exactly where they are.
-  function openFreshTab() {
-    window.open(location.href, '_blank', 'noopener,noreferrer');
+  async function loadUpdatedArtifact({ manual = false } = {}) {
+    const result = lastResult;
+    const timed = dismissTimer !== null || (manual && !undoOffer && run.phase === 'idle');
+    clearDismiss();
+    const request = requestPreview('source');
+    pendingRefresh = request;
+    const answer = await request;
+    if (pendingRefresh !== request || disposed) return;
+    pendingRefresh = null;
+    lastRefresh = answer;
+    if (answer !== 'requested') return offerLoadUpdate();
+    frameStale = false;
+    renderedSeq = null;
+    showWhen(loadUpdateButton, false);
+    if (timed && !undoOffer && result === lastResult) armDismiss(SUCCESS_NOTICE_MS);
   }
 
   // §0 item 3. Marking (or reading the conversation) means the person is not
@@ -228,10 +220,12 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   }
 
   async function catchUpWithSavedChange() {
-    if (marksTheArtifact() && await loadUpdatedArtifact() === 'requested') return;
-    // Not marking, or no adapter on this page to do it: leave the person the
-    // action rather than claiming the frame caught up.
-    offerLoadUpdate();
+    lastRefresh = null;
+    if (marksTheArtifact()) await loadUpdatedArtifact();
+    else {
+      pendingRefresh = null;
+      offerLoadUpdate();
+    }
   }
 
   // A change this page did not send: a version History restored, or a save
@@ -323,7 +317,11 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // is on screen is refused with the one action that fixes it; the notes and
   // marks are kept either way.
   async function beforeSend(draft) {
-    if (busy()) throw new Error('Finish the current restore or refresh first.');
+    // A text-only follow-up needs the stored head, even if the iframe is
+    // still loading. Coordinates must wait for a stable document.
+    if (restoring || (pendingRefresh && draft?.marks?.length)) {
+      throw new Error('Finish the current restore or refresh first.');
+    }
     const headSeq = await readHead();
     if (headSeq === null) throw new Error('Couldn’t check the artifact’s latest version. Try again.');
     lastBaseline = { draftId: draft?.id ?? null, headSeq };
@@ -350,6 +348,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     if (working) {
       // A new turn makes the previous turn's Undo unsafe, whatever the history
       // says: the head is about to move again.
+      lastResult = null;
       undoOffer = null;
       presentWorking(run.stageLabel, run.phase);
       return;
@@ -416,29 +415,31 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     presentNotice({ text: MOVED_ON, tone: 'warning', versionsLink: true, dismiss: true });
   }
 
-  async function showResult(result) {
-    lastResult = result || {};
+  async function showResult(finished) {
+    const result = finished || {};
+    lastResult = result;
     undoOffer = null;
-    const complete = lastResult.complete !== false;
-    const outcome = outcomeNotice(lastResult, complete);
+    const complete = result.complete !== false;
+    const outcome = outcomeNotice(result, complete);
     presentNotice({
       text: outcome.text,
       tone: outcome.tone,
-      seeChanges: !!openConversation && !!(lastResult.anchor || lastResult.sessionId),
+      seeChanges: !!openConversation && !!(result.anchor || result.sessionId),
       dismissAfter: outcome.dismissAfter
     });
 
-    const baselineSeq = baselineFor(lastResult);
+    const baselineSeq = baselineFor(result);
     // An incomplete stream (a reconnect, an uncertain admission, a foreign
     // prompt) proves nothing about what did not arrive. Ask the artifact
     // instead of claiming a result, and offer the reload if it moved on.
     let movedOn = false;
     if (!complete && typeof baselineSeq === 'number') {
       const head = await readHead();
+      if (result !== lastResult) return;
       movedOn = head !== null && head > baselineSeq;
     }
 
-    if (lastResult.artifactSaved === true) {
+    if (result.artifactSaved === true) {
       await catchUpWithSavedChange();
     } else if (movedOn) {
       offerLoadUpdate();
@@ -447,10 +448,12 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     // Saved data is inlined into the document at render time, so the frame is
     // stale without needing a new body. The resync handshake refreshes it in
     // place where the artifact listens.
-    if (lastResult.stateChanged === true) requestPreview('state');
+    if (result.stateChanged === true) requestPreview('state');
 
-    if (anySaved(lastResult) && complete && !movedOn) {
-      undoOffer = await findUndoOffer(lastResult, baselineSeq);
+    if (result === lastResult && anySaved(result) && complete && !movedOn) {
+      const offer = await findUndoOffer(result, baselineSeq);
+      if (result !== lastResult) return;
+      undoOffer = offer;
       if (undoOffer && undoModal) showUndo();
     }
   }
@@ -552,17 +555,13 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   async function clickLoadUpdate() {
     if (busy()) return;
-    const answer = await loadUpdatedArtifact();
-    if (answer === 'new-tab-required') {
-      offerLoadUpdate();
-      openFreshTab();
+    // Only a changed frame-src boundary requires a fresh page. Never reopen
+    // this conversation's saved_session, live or transcript parameters.
+    if (lastRefresh === 'new-tab-required') {
+      window.open('/artifacts/' + encodeURIComponent(artifactId), '_blank', 'noopener,noreferrer');
       return;
     }
-    if (answer !== 'requested') return;
-    showWhen(loadUpdateButton, false);
-    // The change is on screen now, so the toast has nothing left to press
-    // unless Undo is still offered.
-    if (!undoOffer) armDismiss(SUCCESS_NOTICE_MS);
+    await loadUpdatedArtifact({ manual: true });
   }
 
   const listeners = {

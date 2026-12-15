@@ -2,6 +2,7 @@ import { modalFor } from './modal.js';
 import { apiFetch, apiStateFetch, apiStateStream } from './api-module.js';
 import { watchStateChanges } from './state-feed.js';
 import { networkPrompt } from './network-prompt.js';
+import { refreshPreview } from './preview-refresh.js';
 import { connectInferenceHost } from './inference-host.js';
 /* Artifact detail (viewer) page script. Served from the app origin at
  * /assets/gallery/detail.js. The page's inline bootstrap <script> defines the
@@ -20,8 +21,7 @@ import { connectInferenceHost } from './inference-host.js';
  *   OPEN_URL           - the app-origin route that mints a fresh render token
  *                        and redirects to it: the "Open in new tab" destination,
  *                        where capture devices and location actually work
- *                        (av-mv3k, av-f446), and what the network prompt reloads
- *                        the frame through (av-kmwj)
+ *                        (av-mv3k, av-f446)
  *   downloadsApproved  - persisted first-use download approval (mutable)
  *   clipboardApproved  - persisted first-use clipboard approval (mutable)
  *   linksApproved      - persisted first-use external-link approval (mutable)
@@ -38,10 +38,14 @@ function liveArtifactFrame() {
 // A frame navigation invalidates requests even though WindowProxy identity is
 // retained by the browser. Replies must belong to the document that asked.
 let previewGeneration = 0;
-liveArtifactFrame()?.addEventListener('load', () => {
+function invalidatePreview() {
   previewGeneration++;
   stateRead?.abort();
   pendingStateResyncRequest = 0;
+}
+document.addEventListener('exhibit:preview-replacing', invalidatePreview);
+liveArtifactFrame()?.addEventListener('load', () => {
+  invalidatePreview();
   document.dispatchEvent(new CustomEvent('exhibit:preview-reloaded'));
   // A write can commit after the document was rendered and before its shim was
   // listening, and a change notice for it would have gone unanswered. One
@@ -50,6 +54,13 @@ liveArtifactFrame()?.addEventListener('load', () => {
 });
 function currentPreviewRequest(request) {
   return request?.frame === liveArtifactFrame() && request.generation === previewGeneration;
+}
+
+// Retire permission prompts before a host-initiated replacement can stall.
+// A navigation inside the frame itself gives us only the load event.
+function onPreviewReset(reset) {
+  document.addEventListener('exhibit:preview-replacing', reset);
+  document.addEventListener('exhibit:preview-reloaded', reset);
 }
 
 // Whether this visitor may grant this artifact anything (av-awr4).
@@ -78,11 +89,6 @@ function mayApprove() {
   return !(typeof READ_ONLY === 'boolean' && READ_ONLY);
 }
 
-function needsHostReload() {
-  return (typeof RELAY_ENABLED === 'boolean' && RELAY_ENABLED) ||
-    (typeof CONNECTION_PROTECTED === 'boolean' && CONNECTION_PROTECTED);
-}
-
 // State bridge: the artifact runs in a sandboxed (opaque-origin) iframe and
 // cannot call the API itself. Its storage shim posts state writes here; we
 // forward them same-origin with the auth token. Validate the message shape and
@@ -105,11 +111,12 @@ let pendingStateWrites = 0;
 let stateWriteGeneration = 0;
 
 function sendStateWrite(path, opts, version) {
+  const generation = previewGeneration;
   pendingStateWrites++;
   stateWriteGeneration++;
   return window.ExhibitState.write(apiStateFetch, path, opts, version)
     .then(function (res) {
-      if (res && res.status === 409) {
+      if (generation === previewGeneration && res?.status === 409) {
         const banner = document.getElementById('state-changed-banner');
         if (banner) banner.hidden = false;
       }
@@ -221,7 +228,6 @@ async function readState(port, channel) {
   const timeout = setTimeout(() => controller.abort(), STATE_READ_TIMEOUT_MS);
   const writeGeneration = stateWriteGeneration;
   const headers = { 'X-Exhibit-State-Channel': channel };
-  if (typeof NAVIGATION_POLICY === 'string') headers['X-Exhibit-Relay-Policy'] = NAVIGATION_POLICY;
   try {
     const resp = await apiFetch(window.ExhibitState.url(ID), { headers, signal: controller.signal });
     // A refusal (signed out, access revoked) will not change by asking again.
@@ -328,62 +334,44 @@ window.addEventListener('message', function (e) {
   if (d.changed > 0 && !d.live) banner.hidden = false;
 });
 
-// Reloading goes through /open rather than reusing the frame's current src, for
-// the reason the network prompt already does: that src carries a render token
-// minted when this page loaded, and this banner is most likely to be pressed on
-// a page that has been open a while.
-const stateReloadBtn = document.getElementById('state-changed-reload');
-if (stateReloadBtn) {
-  stateReloadBtn.addEventListener('click', function () {
-    if (needsHostReload()) { window.location.reload(); return; }
-    const frame = liveArtifactFrame();
-    if (frame) frame.src = OPEN_URL + '?r=' + Date.now();
+// The state banner, network approvals and URL imports use the same refresh
+// as a saved Modify turn. Only the latter already has its own action notice.
+async function reloadArtifact() {
+  const status = document.getElementById('al-status');
+  status.textContent = 'Reloading artifact…';
+  const answer = await refreshPreview(liveArtifactFrame(), ID);
+  if (answer === 'requested') {
     document.getElementById('state-changed-banner').hidden = true;
-  });
+    status.textContent = '';
+  } else if (answer === 'new-tab-required') {
+    status.textContent = 'Artifact permissions changed. ';
+    const link = document.createElement('a');
+    link.href = '/artifacts/' + encodeURIComponent(ID);
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = 'Open in a new tab';
+    status.appendChild(link);
+  } else {
+    offerReload(status, 'Couldn’t load the artifact.');
+  }
 }
 
-// Modify mode's preview refresh (Exh-64uv). A finished change turn reloads the
-// frame the person is looking at, and a state-only change asks for the resync
-// handshake above. Neither belongs to the Modify shell: this page is the only
-// one that knows OPEN_URL, when a new relay or connection policy is required,
-// and how to post a resync into the frame. So the shell asks through a document
-// event and this page puts the promise of an answer on it, which keeps one copy
-// of the reload rules rather than two that drift.
-//
-// The reply is always one of three words, so the caller can say what happened:
-//   requested         the frame is navigating, or the resync was sent
-//   new-tab-required  only a fresh top-level visit can get a new policy; the
-//                     caller offers that as a link and this visit, its frame and
-//                     its draft stay exactly as they are
-//   ignored           nothing here can do it
-const PREVIEW_RELOAD_TIMEOUT_MS = 4000;
-
-// Reuses the /open route for the same reason the banner above does: the frame's
-// current src carries a render token minted when this page rendered. Settles on
-// the frame's own load event so the caller can wait for the new document before
-// enabling anything that depends on it, and on a timeout so a frame that never
-// reports still releases the caller.
-function reloadPreviewFrame() {
-  if (needsHostReload()) return Promise.resolve('new-tab-required');
-  const frame = liveArtifactFrame();
-  if (!frame) return Promise.resolve('ignored');
-  return new Promise(function (resolve) {
-    let timer = null;
-    function settled() {
-      if (timer !== null) clearTimeout(timer);
-      frame.removeEventListener('load', settled);
-      resolve('requested');
-    }
-    frame.addEventListener('load', settled);
-    timer = setTimeout(settled, PREVIEW_RELOAD_TIMEOUT_MS);
-    frame.src = OPEN_URL + '?r=' + Date.now();
-  });
+function offerReload(status, message) {
+  status.textContent = message + ' ';
+  const reload = document.createElement('button');
+  reload.type = 'button';
+  reload.textContent = 'Reload artifact';
+  reload.addEventListener('click', reloadArtifact);
+  status.appendChild(reload);
 }
 
+document.getElementById('state-changed-reload')?.addEventListener('click', reloadArtifact);
+
+// A state-only change resyncs without losing unsaved input in the artifact.
 document.addEventListener('exhibit:modify-preview-request', function (event) {
   const detail = event.detail;
   if (!detail || (detail.artifactId && detail.artifactId !== ID)) return;
-  if (detail.kind === 'source') detail.response = reloadPreviewFrame();
+  if (detail.kind === 'source') detail.response = refreshPreview(liveArtifactFrame(), ID);
   else if (detail.kind === 'state') {
     resyncState();
     detail.response = Promise.resolve('requested');
@@ -497,7 +485,7 @@ let pendingDownload = null;
 const downloadDialog = document.getElementById('dl-modal');
 const downloadModal = modalFor(downloadDialog);
 for (const event of ['modal:closed', 'modal:disconnected']) downloadDialog.addEventListener(event, () => { pendingDownload = null; });
-document.addEventListener('exhibit:preview-reloaded', closeDownloadModal);
+onPreviewReset(closeDownloadModal);
 
 window.addEventListener('message', function(e) {
   const d = e.data;
@@ -602,7 +590,7 @@ function denyPendingClip() {
   if (req) replyClip(req, false, undefined, 'Clipboard access denied');
 }
 for (const event of ['modal:closed', 'modal:disconnected']) clipDialog.addEventListener(event, denyPendingClip);
-document.addEventListener('exhibit:preview-reloaded', () => {
+onPreviewReset(() => {
   pendingClip = null;
   clipModal.close();
 });
@@ -695,7 +683,7 @@ for (const event of ['modal:closed', 'modal:disconnected']) linkDialog.addEventL
   pendingLink?.tab?.close();
   pendingLink = null;
 });
-document.addEventListener('exhibit:preview-reloaded', () => {
+onPreviewReset(() => {
   linkRequestSequence++;
   linkModal.pending = false;
   closeLinkModal();
@@ -707,8 +695,7 @@ async function checkedLinkDestination(destination) {
   // their own policy through the authenticated viewer endpoint.
   if (typeof PUBLIC_NAVIGATION === 'boolean' && PUBLIC_NAVIGATION) return destination;
   try {
-    const response = await window.apiNavigationCheck(ID, destination,
-      typeof NAVIGATION_POLICY === 'string' ? NAVIGATION_POLICY : '');
+    const response = await window.apiNavigationCheck(ID, destination, document.body.dataset.relayHostPolicyValue);
     const result = await response.json();
     if (!response.ok || typeof result.url !== 'string') throw new Error(result.error || 'This link is not permitted.');
     return result.url;
@@ -824,7 +811,7 @@ function denyPendingMedia() {
   if (req) replyMedia(req, false, 'Permission denied', 'NotAllowedError');
 }
 for (const event of ['modal:closed', 'modal:disconnected']) mediaDialog.addEventListener(event, denyPendingMedia);
-document.addEventListener('exhibit:preview-reloaded', () => {
+onPreviewReset(() => {
   pendingMedia = null;
   mediaModal.close();
 });
@@ -957,7 +944,7 @@ function denyPendingGeolocation() {
   if (req) replyGeolocation(req, false, 'User denied Geolocation');
 }
 for (const event of ['modal:closed', 'modal:disconnected']) geoDialog.addEventListener(event, denyPendingGeolocation);
-document.addEventListener('exhibit:preview-reloaded', () => {
+onPreviewReset(() => {
   pendingGeolocation = null;
   geoModal.close();
 });
@@ -1073,12 +1060,6 @@ function explainBlockedOrigin(origin) {
 // live in network-prompt.js (av-6xvs). This page — the only one that embeds a
 // render document now that the agent workspace is gone (Exh-xj41) — supplies
 // the page-specific pieces it takes as options.
-//
-// reload goes through the app origin's /open route rather than reusing the
-// frame's current src: that src carries a render token minted when this page
-// rendered, which expires — /open mints a fresh one on redirect, so the reload
-// works on a page that has been open all afternoon. The stamp only defeats the
-// browser's cache of the redirect itself.
 networkPrompt.install({
   frame: liveArtifactFrame,
   artifactId: function () { return ID; },
@@ -1088,18 +1069,7 @@ networkPrompt.install({
     const st = document.getElementById('al-status');
     if (st) st.textContent = text;
   },
-  reload: function () {
-    // The host's policy is bound to the approved origins and current source.
-    // Refresh it together with the frame after an origin approval.
-    if (needsHostReload()) { window.location.reload(); return; }
-    const frame = liveArtifactFrame();
-    frame.src = OPEN_URL + '?r=' + Date.now();
-    frame.addEventListener('load', function onload() {
-      frame.removeEventListener('load', onload);
-      const st = document.getElementById('al-status');
-      if (st) st.textContent = '';
-    });
-  }
+  reload: reloadArtifact
 });
 
 // "Update from source" — only reachable from the controls' ⋮ menu, which the
@@ -1116,7 +1086,7 @@ async function refetchSource() {
   try {
     const r = await apiFetch('/api/artifacts/' + ID + '/refetch', {
       method: 'POST',
-      body: JSON.stringify({expected_source_revision: sourceRevision})
+      body: JSON.stringify({expected_source_revision: liveArtifactFrame().dataset.sourceRevision})
     });
     if (!r.ok) {
       const txt = await r.text().catch(() => '');
@@ -1128,21 +1098,10 @@ async function refetchSource() {
       st.textContent = 'Already up to date.';
       return;
     }
-    sourceRevision = data.artifact.source_revision;
+    liveArtifactFrame().dataset.sourceRevision = data.artifact.source_revision;
     const note = refetchNote(data);
-    if (!note) {
-      st.textContent = 'Updated. Reloading…';
-      window.location.reload();
-      return;
-    }
-    // Something here needs reading, so the page stays until the user is done
-    // with it rather than reloading out from under them.
-    st.textContent = 'Updated. ' + note + ' ';
-    const reload = document.createElement('button');
-    reload.type = 'button';
-    reload.textContent = 'Reload';
-    reload.addEventListener('click', () => window.location.reload());
-    st.appendChild(reload);
+    if (note) offerReload(st, 'Updated. ' + note);
+    else await reloadArtifact();
   } catch (e) {
     st.textContent = 'Couldn’t update: ' + e.message;
   }

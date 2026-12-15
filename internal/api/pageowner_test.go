@@ -220,6 +220,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/artifacts/{artifactID}/assets/export", why: "Owner-scoped asset archive, covered by assets_export_test.go and sharegrant_page_test.go"},
 	{route: "/api/artifacts/{artifactID}/export", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/origins", why: "API group, covered by owner_scope_test.go"},
+	{route: "/api/artifacts/{artifactID}/preview", scopedByHandler: true, coveredBy: "artifact_preview_test.go", why: "TestArtifactPreviewRequiresCurrentViewerAndAccess checks the viewer's channel, grant and revocation before a render URL can be issued"},
 	{route: "/api/artifacts/{artifactID}/widget", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/shares", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/versions", why: "API group, covered by owner_scope_test.go"},

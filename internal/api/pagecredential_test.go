@@ -137,6 +137,7 @@ var appOriginGETRoutePaths = []pageRoute{
 	{route: "/api/artifacts/{artifactID}/assets/export", path: "/api/artifacts/{id}/assets/export"},
 	{route: "/api/artifacts/{artifactID}/export", path: "/api/artifacts/{id}/export"},
 	{route: "/api/artifacts/{artifactID}/origins", path: "/api/artifacts/{id}/origins"},
+	{route: "/api/artifacts/{artifactID}/preview", path: "/api/artifacts/{id}/preview"},
 	{route: "/api/artifacts/{artifactID}/widget", path: "/api/artifacts/{id}/widget"},
 	{route: "/api/artifacts/{artifactID}/shares", path: "/api/artifacts/{id}/shares"},
 	{route: "/api/artifacts/{artifactID}/versions", path: "/api/artifacts/{id}/versions"},
@@ -307,8 +308,16 @@ func TestNoPageHandsASessionVisitorTheServiceToken(t *testing.T) {
 		// being walked, and it revokes the cookie it is given.
 		req := httptest.NewRequest("GET", path, nil)
 		req.AddCookie(runLogin(t, ro))
+		preview := row.route == "/api/artifacts/{artifactID}/preview"
+		if preview {
+			// Exercise the successful response that carries both preview credentials.
+			req.Header.Set("X-Exhibit-State-Channel", ro.tokens.ArtifactChannel(artifactID, defaultOwnerID))
+		}
 		w := httptest.NewRecorder()
 		ro.ServeHTTP(w, req)
+		if preview {
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		}
 
 		body := w.Body.String()
 		assert.NotContains(t, body, pageCredentialToken,

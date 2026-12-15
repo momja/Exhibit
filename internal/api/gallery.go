@@ -140,6 +140,10 @@ func (u renderURLs) artifact(id string) string {
 	if err != nil {
 		return u.origin + "/a/" + id + "?" + rendertoken.Param + "=invalid"
 	}
+	return u.artifactWithPolicy(id, policy)
+}
+
+func (u renderURLs) artifactWithPolicy(id, policy string) string {
 	scope := id
 	if policy != "" {
 		scope = rendertoken.PolicyScope(scope, policy)
@@ -367,7 +371,7 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if ro.cfg.Relay.Enabled || ro.connectionPolicy() != nil {
-		w.Header().Set("Content-Security-Policy", ro.renderURLs(r).framePolicy(a.ID, ro.cfg.AppOrigin))
+		w.Header().Set("Content-Security-Policy", ro.renderURLs(r).framePolicy(a.ID))
 	}
 	fmt.Fprint(w, page)
 }

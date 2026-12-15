@@ -12,8 +12,6 @@ func TestRelayFramePolicyPinsDocumentPaths(t *testing.T) {
 	assert.Equal(t, "frame-src https://render.example/a/app-1 https://render.example/w/app-1 https://render.example/a/app-1/versions/", relayFramePolicy("https://render.example", "app-1"))
 	assert.Equal(t, "frame-src https://render.example/a/ https://render.example/w/", relayFramePolicy("https://render.example:443/", ""))
 	assert.Equal(t, "frame-src http://render.test:8091/a/app-1 http://render.test:8091/w/app-1 http://render.test:8091/a/app-1/versions/", relayFramePolicy("http://render.test:8091", "app-1"))
-	assert.Contains(t, relayFramePolicy("https://render.example", "app-1", "https://app.example"), " https://app.example/artifacts/app-1/open")
-	assert.NotContains(t, relayFramePolicy("https://render.example", "", "https://app.example"), "https://app.example")
 	policy := relayFramePolicy("https://render.example", "id; frame-src https://attacker.example")
 	assert.NotContains(t, policy, ";")
 	assert.NotContains(t, policy, " https://attacker.example")
@@ -29,10 +27,11 @@ func TestRelayPageFramePoliciesAllowOnlyTheirArtifactDocuments(t *testing.T) {
 	for _, test := range []struct {
 		path, expected string
 	}{
-		{"/artifacts/" + id, relayFramePolicy(ro.cfg.RenderOrigin, id, ro.cfg.AppOrigin)},
+		{"/artifacts/" + id, relayFramePolicy(ro.cfg.RenderOrigin, id)},
 	} {
 		response := doJSON(t, ro, http.MethodGet, test.path, nil)
 		require.Equal(t, http.StatusOK, response.Code)
 		assert.Equal(t, test.expected, response.Header().Get("Content-Security-Policy"), test.path)
+		assert.NotContains(t, test.expected, ro.cfg.AppOrigin)
 	}
 }

@@ -38,6 +38,7 @@ const required = new Set([
   // its streamed Markdown, its saved transcripts in History with the version
   // preview, and the notice slots beside them.
   'TestModifyMarkdownBrowser',
+  'TestModifyPreviewRefreshBrowser',
   'TestTranscriptBrowserInModify',
   'TestBoilingIndicatorBrowser',
   // Every copyField: native scrollport, touch, Home and End, and copy.

@@ -812,6 +812,7 @@ POST   /api/artifacts/:id/connections/:id/standin  Obtain an inert short-lived h
 GET    /api/artifacts/:id/relay-grant            Read the viewer's relay consent
 PUT    /api/artifacts/:id/relay-grant            Set {allowed} consent
 POST   /api/artifacts/:id/relay                  Perform a checked request for this frame
+GET    /api/artifacts/:id/preview                Renew the detail page's preview credentials
 POST   /api/artifacts/:id/navigation-check       Validate a host-opened link against current policy
 GET    /api/artifacts/:id/relay-schedules        List declarative refreshes
 POST   /api/artifacts/:id/relay-schedules        Create a refresh
@@ -829,9 +830,15 @@ to the opaque frame as a `Response`, never as app-origin markup. Limits are one
 MiB request bodies and four MiB decoded response bodies. Origin approval, relay
 consent, connector grants and operator policy are checked independently.
 The host supplies `X-Exhibit-Relay-Policy` for relay, connection metadata,
-stand-ins, link validation and state synchronization. A stale source or request-
-authority token returns 409; reopen the artifact to refresh it. Requests from
-ordinary state API clients continue to work without that optional header.
+stand-ins, link validation and state synchronization. A stale policy returns
+409. Ordinary state API clients can omit this header.
+
+The detail page renews the preview after a source edit, including when the
+relay is disabled. It sends its viewer-bound `X-Exhibit-State-Channel` to
+`GET /api/artifacts/:id/preview`. The server checks access again and returns
+`{url, policy, source_revision, version_seq}` with `Cache-Control: no-store`.
+Only the signed URL goes into the sandbox. A private document path that
+differs from the one pinned by the page requires a fresh visit to the artifact.
 
 Native connection creation requires `CONNECTORS_CUSTOM_ENABLED=true` in addition
 to the connector and relay switches. This advanced option accepts a reviewed

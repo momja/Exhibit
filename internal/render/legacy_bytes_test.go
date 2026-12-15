@@ -39,6 +39,8 @@ import (
 //
 // All five include the storage shim and changed when it began discarding
 // snapshots overtaken by local writes (Exh-0179).
+//
+// Only the live artifact gained a preview version acknowledgement (Exh-tj3z).
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -54,7 +56,7 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "093e65a0fa6ade57521a912313e5c665132da4bfd627f1a8134c6796a9022696",
+		"artifact-and-direct-open": "13d66358ee9a5d761f9ec9b8abbd7b109b8c035b152b55c0beddbe8f40ac0dc9",
 		"widget":                   "ffaad7050a00f71015f0fcda4bbcd8c45af65f81f6bdb97675cef2e479127553",
 		"share-widget":             "5a07ba88d2228fb77ab49df42eb569fb7e72987f23fc77ab897934e106cb6017",
 		"share":                    "96ce4615fd1cf7acf11e17fc9a8edfcefaed11e7598fc7d1ccf34c2e49a65359",

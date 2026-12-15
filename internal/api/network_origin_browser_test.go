@@ -106,12 +106,16 @@ document.getElementById('net-modal')?.open`))
 	check(`getComputedStyle(document.getElementById('net-allow')).display !== 'none' && getComputedStyle(document.getElementById('net-never')).display !== 'none'`)
 	check(`document.getElementById('net-once').innerText === 'Block once'`)
 	assert.Equal(t, callsBefore, stylesheetCalls.Load(), "the unapproved request is blocked before approval")
-	// Approval renews the trusted host as well as its frame. Wait for that
-	// navigation before evaluating the new page's modal state.
-	approved, err := chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS("#net-allow")))
+	// Adding an origin to a protected artifact changes the exact path the
+	// current CSP allows. Offer a clean visit without navigating this tab.
+	run(chromedp.Evaluate[chromedp.Void](`window.beforeApproval = document`),
+		chromedp.Click(chromedp.CSS("#net-allow")),
+		chromedp.Poll[chromedp.Void](`!!document.querySelector('#al-status a[target="_blank"]')`))
+	check(`window.beforeApproval === document && !document.getElementById('net-modal').open`)
+	next, err := chromedp.Run(ctx, chromedp.Evaluate[string](`document.querySelector('#al-status a').href`))
 	require.NoError(t, err)
-	require.NotNil(t, approved)
-	assert.EqualValues(t, http.StatusOK, approved.Status)
+	require.Equal(t, app.URL+"/artifacts/"+ordinaryID, next)
+	run(chromedp.Navigate(next))
 	check(`!document.getElementById('net-modal').open`)
 	require.Eventually(t, func() bool { return stylesheetCalls.Load() > callsBefore }, 5*time.Second, 10*time.Millisecond)
 	allowed, err := ro.cfg.Store.AllowedOrigins(t.Context(), 1, ordinaryID)

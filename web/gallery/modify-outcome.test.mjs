@@ -22,7 +22,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadPageScript, nativeDialog } from "./testdom.mjs";
+import { loadPageScript, nativeDialog, mockPreview } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUTCOME_JS = path.join(here, "modify-outcome.js");
@@ -205,22 +205,30 @@ test("a text-only send needs no frame match, so it rides a stale preview", async
   assert.deepEqual({ ...admission }, { headSeq: 8, frameCurrent: true });
 });
 
-test("admission stays closed while the preview is catching up", async () => {
+test("a slow preview permits text follow-ups, holds marks and cannot overwrite the next turn", async () => {
   let release = () => {};
   const page = await mount({
     intent: "modify",
+    routes: [route(HEAD_URL, artifactAt(8)), route(VERSIONS_URL, versionsOf({seq: 8, current: true}, {seq: 7}))],
     adapter: () => new Promise(resolve => { release = resolve; })
   });
 
   const result = page.outcome.showResult(done({ artifactSaved: true }));
 
   await assert.rejects(
-    () => page.outcome.beforeSend({ id: "d2", text: "the next change" }),
+    () => page.outcome.beforeSend({ id: "d2", text: "the next change", marks: [{ id: "m1" }] }),
     /Finish the current restore or refresh first/,
     "a send during the reload would capture a document that is being replaced");
 
+  page.outcome.setRun({ phase: "sending" });
+  const next = await page.outcome.beforeSend({ id: "d2", text: "the next change" });
+  assert.equal(next.headSeq, 8);
   release("requested");
   await result;
+  await page.clock.run();
+  assert.equal(page.byId("modify-notice").hidden, false);
+  assert.equal(page.byId("modify-undo").hidden, true);
+  assert.match(page.byId("modify-status").textContent, /Working/);
 });
 
 // --- progress and outcomes ----------------------------------------------
@@ -361,27 +369,39 @@ test("Load update reloads the frame this page is looking at", async () => {
   assert.equal(byId("modify-load-update").hidden, true);
 });
 
-test("a page that needs a new policy offers a fresh host in another tab", async () => {
+test("a changed private boundary opens only the artifact and only on an explicit tap", async () => {
   const { outcome, byId, window, requests } = await mount({ intent: "modify", adapter: () => "new-tab-required" });
-  window.location.href = "https://exhibit.test/artifacts/art-1";
+  window.location.href = "https://exhibit.test/artifacts/art-1?modify=1&saved_session=busy";
   const opened = [];
   window.open = (url, target, features) => { opened.push({ url, target, features }); return null; };
 
   await outcome.showResult(done({ artifactSaved: true }));
 
   assert.equal(byId("modify-load-update").hidden, false);
-  assert.equal(byId("modify-load-update").textContent, "Open updated artifact");
+  assert.equal(byId("modify-load-update").textContent, "Open in a new tab");
   assert.deepEqual(opened, [], "asking is not opening");
 
   await byId("modify-load-update").click();
 
   assert.deepEqual(opened, [{
-    url: "https://exhibit.test/artifacts/art-1",
+    url: "/artifacts/art-1",
     target: "_blank",
     features: "noopener,noreferrer"
   }]);
-  assert.deepEqual(requests.map(request => request.kind), ["source", "source"],
+  assert.deepEqual(requests.map(request => request.kind), ["source"],
     "the tab is a fresh host, so this visit's frame is left exactly as it was");
+});
+
+test("a failed preview stays actionable and can be retried in place", async () => {
+  const answers = ["failed", "requested"];
+  const { outcome, byId, clock } = await mount({ intent: "modify", adapter: () => answers.shift() });
+  await outcome.showResult(done({ artifactSaved: true }));
+  await clock.run();
+  const button = byId("modify-load-update");
+  assert.equal(byId("modify-notice").hidden, false);
+  assert.equal(button.textContent, "Retry update");
+  await button.click();
+  assert.equal(button.hidden, true);
 });
 
 // --- a frame that is behind a save ---------------------------------------
@@ -582,6 +602,23 @@ test("a toast carrying Undo does not time out", async () => {
   assert.deepEqual(clock.delays(), [], "the success timer is cancelled when Undo joins the toast");
   await clock.run();
   assert.equal(byId("modify-notice").hidden, false, "and the way back stays on screen");
+  assert.equal(byId("modify-undo").hidden, false);
+});
+
+test("Undo stays available when its version check finishes during a manual update", async () => {
+  let release;
+  const { outcome, byId, clock } = await mount({
+    adapter: () => new Promise(resolve => { release = resolve; }),
+    routes: [route(VERSIONS_URL, versionsOf({ seq: 7 }, { seq: 8, current: true }))]
+  });
+  const result = outcome.showResult(done({ artifactSaved: true }));
+  const loading = byId("modify-load-update").click();
+  await result;
+  assert.equal(byId("modify-undo").hidden, false);
+  release("requested");
+  await loading;
+  await clock.run();
+  assert.equal(byId("modify-notice").hidden, false);
   assert.equal(byId("modify-undo").hidden, false);
 });
 
@@ -802,7 +839,7 @@ test("dispose takes every listener and timer with it", async () => {
 
 // --- detail.js's half: the reload adapter --------------------------------
 
-// The adapter is the detail page's, but it exists for this module, so its three
+// The adapter is the detail page's, but it exists for this module, so its
 // answers are asserted here rather than left to a page test that would have to
 // know the shell.
 const DETAIL_HIDDEN = {
@@ -851,25 +888,95 @@ function previewRequest(page, detail) {
   return detail.response;
 }
 
-test("a source request navigates the one frame and settles when it loads", async () => {
-  const page = await loadDetail();
-  const detail = { kind: "source", artifactId: ID, response: null };
-
-  const answer = previewRequest(page, detail);
-  assert.match(page.frame.src, new RegExp("^" + OPEN_URL + "\\?r=\\d+$"),
-    "through /open, so the render token is fresh rather than the stale one in the old src");
-
+test("a protected source update waits for the new window to confirm its version", async () => {
+  const page = await loadDetail({ connectionProtected: true });
+  const { preview, ready, calls } = mockPreview(page, { autoLoad: false, path: "/p/private" });
+  const oldWindow = page.frame.contentWindow;
+  page.frame.dataset.relaySrc = page.frame.src;
+  const answer = previewRequest(page, { kind: "source", artifactId: ID });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls[0].headers["X-Exhibit-State-Channel"], "authorized");
+  assert.equal(page.frame.src, preview.url);
+  assert.equal(page.frame.dataset.relaySrc, preview.url);
+  assert.equal(page.document.body.dataset.relayHostPolicyValue, preview.policy);
+  assert.equal(page.frame.dataset.sourceRevision, preview.source_revision);
+  await page.postFromFrame({ ...ready, version: 1 }); // no check was sent before load
   await page.frame.dispatchEvent({ type: "load" });
-
+  await page.postFromFrame({ ...ready, version: 1 }, oldWindow);
+  await page.postFromFrame({ ...ready, version: 1, channel: "wrong" });
+  await page.postFromFrame(ready);
   assert.equal(await answer, "requested");
 });
 
-test("a connection-protected page needs a fresh host, not a frame reload", async () => {
-  const page = await loadDetail({ connectionProtected: true });
-  const detail = { kind: "source", artifactId: ID, response: null };
+test("a reply from the right window and channel still needs the requested version", async () => {
+  const page = await loadDetail();
+  const { ready } = mockPreview(page, { autoLoad: false });
+  const answer = previewRequest(page, { kind: "source" });
+  await new Promise(resolve => setImmediate(resolve));
+  await page.frame.dispatchEvent({ type: "load" });
+  await page.postFromFrame({ ...ready, version: 1 });
+  assert.equal(await answer, "failed");
+});
 
-  assert.equal(await previewRequest(page, detail), "new-tab-required");
-  assert.equal(page.frame.src, "", "this visit's frame is untouched");
+test("a changed protected path never lends new permissions to an old preview", async () => {
+  const page = await loadDetail({ connectionProtected: true });
+  const { preview } = mockPreview(page, { path: "/p/old" });
+  const before = page.frame.contentWindow;
+  preview.url = "https://render.test/a/art-1/p/changed?t=new";
+  assert.equal(await previewRequest(page, { kind: "source" }), "new-tab-required");
+  assert.equal(page.frame.contentWindow, before);
+  assert.equal(page.document.body.dataset.relayHostPolicyValue, "old-policy");
+});
+
+test("a failed request leaves the current preview and its permissions alone", async () => {
+  const page = await loadDetail();
+  mockPreview(page);
+  const before = page.frame.contentWindow;
+  page.window.apiFetch = failed(403);
+  assert.equal(await previewRequest(page, { kind: "source" }), "failed");
+  assert.equal(page.frame.contentWindow, before);
+  assert.equal(page.document.body.dataset.relayHostPolicyValue, "old-policy");
+});
+
+test("a refused render that fires load without a ready reply times out", async () => {
+  const page = await loadDetail();
+  mockPreview(page, { autoLoad: false });
+  const clock = timers(page);
+  const answer = previewRequest(page, { kind: "source" });
+  await new Promise(resolve => setImmediate(resolve));
+  await page.frame.dispatchEvent({ type: "load" });
+  await clock.run();
+  assert.equal(await answer, "failed");
+});
+
+test("overlapping refreshes report the newest result even when the old frame was still loading", async () => {
+  const page = await loadDetail();
+  const { ready } = mockPreview(page, { autoLoad: false });
+  const first = previewRequest(page, { kind: "source" });
+  await new Promise(resolve => setImmediate(resolve));
+  const waiting = page.frame.contentWindow;
+  const second = previewRequest(page, { kind: "source" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.notEqual(page.frame.contentWindow, waiting);
+  await page.frame.dispatchEvent({ type: "load" });
+  await page.postFromFrame(ready);
+  assert.deepEqual(await Promise.all([first, second]), ["requested", "requested"]);
+});
+
+test("a late response cannot roll back a newer preview or report a spurious failure", async () => {
+  const page = await loadDetail();
+  const { preview } = mockPreview(page);
+  const current = page.window.apiFetch;
+  let resume;
+  page.window.apiFetch = () => new Promise(resolve => { resume = resolve; });
+  const late = previewRequest(page, { kind: "source" });
+  page.window.apiFetch = current;
+  assert.equal(await previewRequest(page, { kind: "source" }), "requested");
+  const fresh = page.frame.contentWindow;
+  resume({ ok: true, json: async () => ({ ...preview, policy: "stale" }) });
+  assert.equal(await late, "requested");
+  assert.equal(page.frame.contentWindow, fresh);
+  assert.equal(page.document.body.dataset.relayHostPolicyValue, preview.policy);
 });
 
 test("a state request asks for the resync handshake without navigating", async () => {

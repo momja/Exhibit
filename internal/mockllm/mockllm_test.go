@@ -31,6 +31,19 @@ func msg(role, content string) chatMessage {
 	return chatMessage{Role: role, Content: raw}
 }
 
+func TestMarkedPreviewEditUsesOnlyColorWordsAndKeepsTheElement(t *testing.T) {
+	const button = `<button id="submit-btn">Count!</button>`
+	const source = `<style>#submit-btn{background:#f7d51d}</style>` + button
+	const notice = "\n\n(The user selected 1 element in the artifact preview — read it with get_selection. The marks are numbered, so make small targeted edits.)"
+
+	// The final letters of "numbered" used to request red, even overriding
+	// an explicit color depending on Go map iteration order.
+	unchanged, _ := transform(source, "Rename this"+notice)
+	assert.Contains(t, unchanged, source)
+	edited, _ := transform(source, "Make this GREEN!"+notice)
+	assert.Equal(t, `<style>#submit-btn{background:#22a15c}</style>`+button, edited)
+}
+
 func TestArxivFixtureUsesTheDirectAPI(t *testing.T) {
 	plan := decide([]chatMessage{msg("system", "You are Exhibit."), msg("user", "Build an arXiv paper search app")})
 	assert.Equal(t, "create_artifact", plan.toolName)
