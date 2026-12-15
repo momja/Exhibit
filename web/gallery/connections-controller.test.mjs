@@ -342,3 +342,21 @@ test('a suggestion handoff follows account setup and grant but is absent in the 
   await page.grant({ connection: 'home' });
   assert.equal(new URL(page.window.location.href).searchParams.has('handoff'), false);
 });
+
+test('a setup page sends the original suggestion ID before opening the provider', async () => {
+  for (const recipe of ['github', 'vendor:calendar']) {
+    const page = await setupCreate([Response.json({ error: 'This suggestion is no longer available.' }, { status: 409 })]);
+    let closed = false;
+    page.window.open = () => ({ close() { closed = true; } });
+    page.controller.requestIdValue = 'reviewed-suggestion';
+    page.provider.value = recipe;
+    page.elements.name.value = 'Work';
+    await page.create();
+    assert.equal(page.calls.length, 1);
+    assert.equal(page.calls[0].data.request_id, 'reviewed-suggestion');
+    assert.equal(page.calls[0].data.artifact_id, 'connected-app');
+    assert.equal(closed, recipe !== 'github');
+    assert.match(page.controller.createErrorTarget.textContent, /no longer available/);
+    assert.deepEqual(page.finished, []);
+  }
+});

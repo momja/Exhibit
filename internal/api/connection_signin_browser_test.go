@@ -52,6 +52,9 @@ func TestConnectionManagedSignInBrowser(t *testing.T) {
 		GateFactory: func(o []string) (*egress.Gate, error) { return egress.NewForTests(o, egress.Limits{}) },
 	})
 	id := createArtifact(t, ro, map[string]any{"title": "Team planner", "body": "<h1>Team planner</h1>"})
+	request, err := ro.cfg.Connections.Requests().RequestArtifactConnection(t.Context(), 1, id, "team", "Show team updates.")
+	require.NoError(t, err)
+	require.NotNil(t, request)
 	app := httptest.NewServer(ro)
 	defer app.Close()
 	ro.cfg.AppOrigin = app.URL
@@ -73,7 +76,15 @@ func TestConnectionManagedSignInBrowser(t *testing.T) {
 			t.Fatalf("waiting for %s: %v, state %s", js, err, state)
 		}
 	}
-	run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/connections?artifact="+id+"&provider=vendor%3Ateam"))
+	// A stale setup tab cannot start sign-in, even when the provider ID
+	// is still valid. Use the live suggestion for the full review flow.
+	stale := doJSON(t, ro, http.MethodPost, "/api/connections/vendor/begin", map[string]any{
+		"artifact_id": id, "provider": "team", "request_id": "expired",
+	})
+	require.Equal(t, http.StatusConflict, stale.Code)
+	require.Zero(t, opened.Load())
+	run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/connections?artifact="+id+"&request="+request.ID+"&provider=vendor%3Ateam"))
+	wait(`document.querySelector('#connection-setup')?.innerText.includes('Show team updates.')`)
 	wait(`document.getAnimations().length === 0 && document.querySelector('#connection-name')?.value === 'Slack'`)
 	submit := chromedp.Click(chromedp.CSS(".connect-submit"))
 	run(chromedp.Evaluate[chromedp.Void](`window.open = () => null`), submit)
@@ -95,6 +106,7 @@ func TestConnectionManagedSignInBrowser(t *testing.T) {
 	_, err = chromedp.RunResponse(ctx, chromedp.Evaluate[chromedp.Void](`window.open = () => ({closed: false, close() {}, location: {replace() {}}})`), submit)
 	require.NoError(t, err)
 	wait(`!!document.querySelector('.grant-form') && document.querySelector('#connection-access h2').innerText.includes("Link Studio to Team planner")`)
+	wait(`document.querySelector('#connection-access').innerText.includes('Show team updates.') && new URL(location.href).searchParams.get('request') === '` + request.ID + `'`)
 	require.Equal(t, int32(2), opened.Load())
 	accounts, err = ro.cfg.Connections.List(ctx, 1)
 	require.NoError(t, err)

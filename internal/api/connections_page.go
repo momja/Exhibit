@@ -33,6 +33,7 @@ type connectionSetupOption struct {
 }
 type connectionRequestView struct {
 	store.ArtifactConnectionRequest
+	service        agentConnectionProvider
 	ServiceName    string
 	Icon           string
 	Accounts       []connectionReview
@@ -73,6 +74,7 @@ type connectionPageView struct {
 	SchedulesEnabled bool
 	Requests         []connectionRequestView
 	ReviewRequest    *connectionRequestView
+	ExpiredRequest   bool
 	Warnings         []scanner.Warning
 	Preview          *connectionCard
 	Operator         bool
@@ -213,17 +215,20 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	}
 	q = r.URL.Query()
 	v.prepareDirectory(q)
-	for _, req := range v.Requests {
-		if req.ID != q.Get("request") || req.Unavailable || req.CustomSetupURL == "" {
-			continue
-		}
-		if (v.Preview != nil && v.Preview.Kind == "native" && v.Preview.Provider == req.Provider && !v.Preview.Linked) ||
-			(v.Advanced && v.SelectedProvider == req.Provider) {
-			v.ReviewRequest = &req
+	// Older Review links may have a return marker but no service binding.
+	fromChat := q.Get("handoff") != "" && v.Setup != nil && !v.SetupFailed && v.Reconnect == nil
+	if id := q.Get("request"); id != "" || fromChat {
+		v.ReviewRequest = v.reviewRequest(id)
+		if v.ReviewRequest == nil {
+			v.ExpiredRequest = true
+			return v, nil
 		}
 	}
 	if q.Get("reconnect") != "" && v.Reconnect == nil {
-		return v, store.ErrNotFound
+		if !v.SetupFailed || v.Setup == nil {
+			return v, store.ErrNotFound
+		}
+		v.Notice = "This account was disconnected. You can sign in again to add a new account."
 	}
 	if q.Get("connection") != "" && v.Preview == nil {
 		v.SetupFailed = true
@@ -235,6 +240,34 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		v.Header.Back = &appHeaderBack{URL: v.BaseURL, Label: "Connections"}
 	}
 	return v, nil
+}
+
+// A suggestion link can outlive a catalog change. Check the actual pending
+// request and the service currently shown, including after returning from setup.
+func (v connectionPageView) reviewRequest(id string) *connectionRequestView {
+	for i := range v.Requests {
+		req := &v.Requests[i]
+		if req.ID != id || req.Unavailable {
+			continue
+		}
+		switch {
+		case v.Reconnect != nil:
+			if req.service.matches(v.Reconnect.Connection) {
+				return req
+			}
+		case v.Setup != nil:
+			if v.Setup.ID == connectionSetupID(req.service.kind, req.Provider) {
+				return req
+			}
+		case v.Preview != nil:
+			if req.service.matches(v.Preview.Connection) {
+				return req
+			}
+		case v.Advanced && req.service.kind == "native" && v.SelectedProvider == req.Provider:
+			return req
+		}
+	}
+	return nil
 }
 
 func missingConnectionOrigins(c connectors.Connection, a *store.Artifact) []string {
@@ -320,7 +353,7 @@ func (v connectionPageView) AppCount() int { return len(v.Connections) + len(v.A
 func (v connectionPageView) requestView(request store.ArtifactConnectionRequest) connectionRequestView {
 	provider := connectionApps(v.Providers, v.VendorProviders).providers.find(request.Provider)
 	result := connectionRequestView{
-		ArtifactConnectionRequest: request, ServiceName: provider.Name, Icon: provider.icon, Unavailable: !provider.Enabled,
+		ArtifactConnectionRequest: request, service: provider, ServiceName: provider.Name, Icon: provider.icon, Unavailable: !provider.Enabled,
 		Action: "Review connections", URL: v.BaseURL,
 	}
 	if result.Unavailable {

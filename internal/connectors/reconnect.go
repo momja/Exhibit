@@ -15,6 +15,7 @@ import (
 // It travels inside the browser-bound authentication flow, never in a callback
 // redirect URL supplied by the provider.
 type SetupContext struct {
+	RequestID string `json:"request_id,omitempty"`
 	// Handoff identifies a tab-local draft. It conveys no authorization.
 	Handoff      string `json:"handoff,omitempty"`
 	ArtifactID   string `json:"artifact_id,omitempty"`

@@ -160,7 +160,11 @@ export default class extends Controller {
       if (vendorWindow) vendorWindow.opener = null;
       try {
         if (data.recipe === 'github') {
-          const result = await this.request('/api/connections/oauth/github/begin', { method: 'POST', body: JSON.stringify({ name: data.name, artifact_id: this.artifactIdValue, handoff: this.handoff }) });
+          const result = await this.request('/api/connections/oauth/github/begin', {
+            method: 'POST',
+            body: JSON.stringify({ name: data.name, artifact_id: this.artifactIdValue,
+              handoff: this.handoff, request_id: this.requestIdValue || undefined }),
+          });
           window.location.assign(result.url);
           return;
         }
@@ -340,7 +344,11 @@ export default class extends Controller {
 
   async connectVendor(data, popup) {
     const { signal } = this.lifetime;
-    const result = await this.request('/api/connections/vendor/begin', { method: 'POST', body: JSON.stringify({ provider: data.vendor_provider, artifact_id: this.artifactIdValue, connection_id: data.connection_id }) });
+    const result = await this.request('/api/connections/vendor/begin', {
+      method: 'POST',
+      body: JSON.stringify({ provider: data.vendor_provider, artifact_id: this.artifactIdValue,
+        connection_id: data.connection_id, request_id: this.requestIdValue || undefined }),
+    });
     popup.location.replace(result.url);
     this.feedbackTarget.textContent = 'Sign in using the new window. This page will update automatically.';
     const deadline = Date.now() + 10 * 60 * 1000;

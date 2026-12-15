@@ -182,10 +182,10 @@ func (providers requestProviders) find(id string) agentConnectionProvider {
 }
 
 func (p agentConnectionProvider) setupURL(request store.ArtifactConnectionRequest) string {
-	base := "/connections?artifact=" + url.QueryEscape(request.ArtifactID)
+	base := "/connections?artifact=" + url.QueryEscape(request.ArtifactID) + "&request=" + url.QueryEscape(request.ID)
 	id := connectionSetupID(p.kind, p.ID)
 	if p.kind == "native" {
-		base += "&request=" + url.QueryEscape(request.ID) + "&advanced=1"
+		base += "&advanced=1"
 	}
 	return base + "&provider=" + url.QueryEscape(id) + "#connection-setup"
 }

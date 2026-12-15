@@ -270,6 +270,11 @@ func TestAgentConnectionSuggestionDistinguishesCustomDestinations(t *testing.T) 
 	require.Contains(t, w.Body.String(), "Use a different site")
 	require.Contains(t, w.Body.String(), "request="+requestID+"&amp;advanced=1&amp;provider=bearer#connection-setup")
 
+	repair := doJSON(t, ro, http.MethodGet, "/connections?artifact="+id+"&request="+requestID+"&advanced=1&reconnect="+events, nil)
+	require.Equal(t, http.StatusOK, repair.Code)
+	require.Contains(t, repair.Body.String(), "Reconnect Events")
+	require.Contains(t, repair.Body.String(), `data-connections-request-id-value="`+requestID+`"`)
+
 	// Connecting Books independently must leave the Events suggestion alone,
 	// even though both accounts use a bearer token.
 	_, err = ro.cfg.Connections.Grant(t.Context(), 1, id, connectors.GrantRequest{ConnectionID: books})

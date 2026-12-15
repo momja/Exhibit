@@ -930,6 +930,10 @@ The Connections UI may include an opaque `handoff` UUID with an artifact
 when starting sign-in. Only the verified setup state can return that marker
 to the app, including on GitHub cancellation or failure. The draft and
 conversation ID stay in the originating tab during sign-in.
+When signing in from an agent suggestion, the UI also sends the opaque
+`request_id`. The app checks the pending request and service before
+showing sign-in and again before contacting a provider. A stale request
+at sign-in returns 409 and leaves accounts and grants unchanged.
 
 Managed OAuth begins with `{provider, artifact_id?, connection_id?}` and returns
 `{session_id,url,expires_at}`. Open the provider URL, then submit `{session_id,name}`

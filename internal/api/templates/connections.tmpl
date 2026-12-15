@@ -7,7 +7,7 @@
 {{template "appHeader" .Header}}
 <main class="connect-page" data-controller="connections" data-connections-artifact-id-value="{{if .Artifact}}{{.Artifact.ID}}{{end}}" data-connections-return-url-value="{{.BaseURL}}"{{with .ReviewRequest}} data-connections-request-id-value="{{.ID}}"{{end}}>
   <p class="connect-feedback{{if .SetupFailed}} is-error{{end}}" role="status" aria-live="polite" data-connections-target="feedback">{{.Notice}}</p>
-  {{if and .Advanced .Enabled (not .Reconnect) (not .Preview) (not .Setup)}}{{template "connectionAdvancedSetup" .}}{{end}}
+  {{if and .Advanced .Enabled (not .ExpiredRequest) (not .Reconnect) (not .Preview) (not .Setup)}}{{template "connectionAdvancedSetup" .}}{{end}}
   <section id="connection-workspace" hx-get="{{.WorkspaceURL}}" hx-trigger="exhibit:connections-changed from:body" hx-swap="innerHTML">{{template "connectionsBody" .}}</section>
 </main>
 <script>const TOKEN={{.Token}}; const READ_ONLY={{if .ReadOnly}}true{{else}}false{{end}};</script><script src="{{asset "gallery/api.js"}}"></script>{{template "componentScripts"}}
@@ -19,6 +19,12 @@
       <p>The person running Exhibit can enable connections. Your saved data stays in place.</p>
     </div>
     {{template "connectionSavedData" .}}
+  {{else if .ExpiredRequest}}
+    <div class="lede">
+      <h2 class="font-headline">This suggestion is no longer available</h2>
+      <p>The app may have changed or the request may already be resolved. You can ask the agent for a new suggestion.</p>
+    </div>
+    <a class="btn btn-sec" data-connections-target="cancel" data-provider="{{if .SelectedProvider}}{{.SelectedProvider}}{{else if .Preview}}{{.Preview.Provider}}{{end}}" href="{{.BaseURL}}">Open connections</a>
   {{else if .Reconnect}}
     {{template "connectionRepair" .}}
   {{else if .Setup}}
@@ -264,6 +270,7 @@
       <p>Sign in to {{.Setup.Name}} and review the permissions. {{if .Artifact}}Then choose whether to link this account to <strong>{{.Artifact.Title}}</strong>.{{else}}You’ll choose which artifacts can use it next.{{end}}</p>
     </div>
     {{template "connectionOwner" .}}
+    {{with .ReviewRequest}}<p><strong>Suggested by the agent</strong><br>{{.Reason}}</p>{{end}}
     {{template "connectionDelivery" .Setup}}
     <form method="post" class="connect-form" data-connections-target="createForm" data-action="submit->connections#create">
       <input type="hidden" name="recipe" value="{{.Setup.ID}}">

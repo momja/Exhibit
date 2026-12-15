@@ -63,21 +63,24 @@ func TestConnectionOAuthReturnsToBoundToolOnSuccessCancellationAndFailure(t *tes
 	ro.cfg.Connections = connectors.New(connectors.Config{Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets, OAuthEnabled: true, GitHub: connectors.OAuthProvider{ClientID: "client", ClientSecret: "secret", AuthURL: provider.URL + "/auth", TokenURL: provider.URL + "/token", APIOrigin: provider.URL}, GateFactory: func(origins []string) (*egress.Gate, error) { return egress.NewForTests(origins, egress.Limits{}) }})
 	id := createOwnArtifact(t, ro)
 	const handoff = "71aacdf0-9c94-49a9-9b81-3ea06fe2c16e"
-	for _, outcome := range []string{"", "cancelled", "failed"} {
-		begin := doJSON(t, ro, http.MethodPost, "/api/connections/oauth/github/begin", map[string]any{"name": "Account", "artifact_id": id, "handoff": handoff})
+	authorize := func(reconnect, code string, beforeReturn func()) *url.URL {
+		t.Helper()
+		begin := doJSON(t, ro, http.MethodPost, "/api/connections/oauth/github/begin", map[string]string{
+			"name": "Account", "artifact_id": id, "handoff": handoff, "connection_id": reconnect,
+		})
 		require.Equal(t, http.StatusOK, begin.Code, begin.Body.String())
 		var payload map[string]string
 		require.NoError(t, json.Unmarshal(begin.Body.Bytes(), &payload))
 		destination, err := url.Parse(payload["url"])
 		require.NoError(t, err)
 		assert.NotContains(t, destination.String(), handoff)
-		query := url.Values{"handoff": {"untrusted"}, "state": {destination.Query().Get("state")}, "code": {"code"}, "artifact": {"https://evil.example.test/"}, "return_to": {"https://evil.example.test/"}}
-		switch outcome {
-		case "cancelled":
+		query := url.Values{"handoff": {"untrusted"}, "state": {destination.Query().Get("state")}, "code": {code}, "artifact": {"https://evil.example.test/"}, "return_to": {"https://evil.example.test/"}}
+		if code == "" {
 			query.Del("code")
 			query.Set("error", "access_denied")
-		case "failed":
-			query.Set("code", "failed")
+		}
+		if beforeReturn != nil {
+			beforeReturn()
 		}
 		req := httptest.NewRequest(http.MethodGet, "/api/connections/oauth/github/callback?"+query.Encode(), nil)
 		for _, cookie := range begin.Result().Cookies() {
@@ -93,17 +96,39 @@ func TestConnectionOAuthReturnsToBoundToolOnSuccessCancellationAndFailure(t *tes
 		assert.Equal(t, id, target.Query().Get("artifact"))
 		assert.NotContains(t, target.String(), "evil")
 		assert.Equal(t, handoff, target.Query().Get("handoff"))
+		return target
+	}
+	retryPage := func(target *url.URL, outcome string) string {
+		t.Helper()
 		assert.Equal(t, outcome, target.Query().Get("connection_error"))
-		if outcome != "" {
-			assert.Equal(t, "github", target.Query().Get("provider"))
-			page := doJSON(t, ro, http.MethodGet, target.RequestURI(), nil)
-			require.Equal(t, http.StatusOK, page.Code)
-			assert.Contains(t, page.Body.String(), "Continue to GitHub")
-			assert.Contains(t, page.Body.String(), `data-connections-target="cancel" data-provider="github"`)
-		} else {
-			assert.Equal(t, "github", target.Query().Get("connected"))
-			assert.NotEmpty(t, target.Query().Get("connection"))
-		}
+		assert.Equal(t, "github", target.Query().Get("provider"))
+		page := doJSON(t, ro, http.MethodGet, target.RequestURI(), nil)
+		require.Equal(t, http.StatusOK, page.Code)
+		assert.Contains(t, page.Body.String(), `data-connections-target="cancel" data-provider="github"`)
+		return page.Body.String()
+	}
+	assert.Contains(t, retryPage(authorize("", "", nil), "cancelled"), "Continue to GitHub")
+	assert.Contains(t, retryPage(authorize("", "failed", nil), "failed"), "Continue to GitHub")
+
+	for _, attempt := range []struct{ code, outcome string }{{"", "cancelled"}, {"code", "failed"}} {
+		target := authorize("", "code", nil)
+		require.Equal(t, "github", target.Query().Get("connected"))
+		connection := target.Query().Get("connection")
+		require.NotEmpty(t, connection)
+		assert.Contains(t, retryPage(authorize(connection, "", nil), "cancelled"), "Reconnect Account")
+
+		// Another tab can disconnect the account after sign-in starts. Neither
+		// cancellation nor a late success can bring the removed account back.
+		st := ro.cfg.Store.(*store.SQLiteStore)
+		target = authorize(connection, attempt.code, func() {
+			require.NoError(t, st.DeleteConnection(t.Context(), 1, connection))
+		})
+		page := retryPage(target, attempt.outcome)
+		assert.Contains(t, page, "This account was disconnected")
+		assert.Contains(t, page, "Continue to GitHub")
+		accounts, err := ro.cfg.Connections.List(t.Context(), 1)
+		require.NoError(t, err)
+		require.Empty(t, accounts)
 	}
 	bad := doJSON(t, ro, http.MethodPost, "/api/connections/oauth/github/begin", map[string]any{"artifact_id": "unknown"})
 	assert.Equal(t, http.StatusNotFound, bad.Code)

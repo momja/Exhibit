@@ -155,11 +155,40 @@ func (ro *Router) validConnectionSetup(w http.ResponseWriter, r *http.Request, o
 	return true
 }
 
+// Sign-in can start from a page left open while the operator changed
+// providers. Recheck the suggestion before contacting a provider.
+func (ro *Router) validSetupRequest(w http.ResponseWriter, r *http.Request, setup connectors.SetupContext, kind, provider string) bool {
+	if setup.RequestID == "" {
+		return true
+	}
+	requests := ro.connectionRequestStore(w)
+	if requests == nil {
+		return false
+	}
+	pending, err := requests.ListArtifactConnectionRequests(r.Context(), ownerIDFromCtx(r.Context()), setup.ArtifactID)
+	if err != nil {
+		serverError(w, r, "check connection suggestion", err)
+		return false
+	}
+	s := ro.cfg.Connections
+	app := connectionApps(s.Providers(), s.VendorProviders()).providers.find(provider)
+	for _, req := range pending {
+		if req.ID == setup.RequestID && req.Provider == provider && app.Enabled && app.kind == kind {
+			return true
+		}
+	}
+	writeError(w, http.StatusConflict, "This suggestion is no longer available. Ask the agent for a new suggestion.")
+	return false
+}
+
 // Only the verified setup context can carry an artifact and chat handoff
 // back from the provider, including when the person decides to cancel.
 func connectionSetupURL(setup connectors.SetupContext, q url.Values) string {
 	if setup.ArtifactID != "" {
 		q.Set("artifact", setup.ArtifactID)
+		if setup.RequestID != "" {
+			q.Set("request", setup.RequestID)
+		}
 		if setup.Handoff != "" {
 			q.Set("handoff", setup.Handoff)
 		}
@@ -292,6 +321,9 @@ func (ro *Router) beginConnectionOAuth(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
+	if !ro.validSetupRequest(w, r, in.SetupContext, "oauth", "github") {
+		return
+	}
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		writeError(w, 500, "could not begin OAuth connection")
@@ -349,11 +381,11 @@ func (ro *Router) connectionOAuthCallback(w http.ResponseWriter, r *http.Request
 		if r.URL.Query().Get("error") == "access_denied" {
 			outcome = "cancelled"
 		}
-		retry := url.Values{"connection_error": {outcome}}
+		// Keep the sign-in page as a fallback if another tab removed
+		// the account while the person was at GitHub.
+		retry := url.Values{"connection_error": {outcome}, "provider": {"github"}}
 		if setup.ConnectionID != "" {
 			retry.Set("reconnect", setup.ConnectionID)
-		} else {
-			retry.Set("provider", "github")
 		}
 		http.Redirect(w, r, connectionSetupURL(*setup, retry), http.StatusSeeOther)
 		return
@@ -371,6 +403,9 @@ func (ro *Router) beginConnectionVendor(w http.ResponseWriter, r *http.Request) 
 		connectors.SetupContext
 	}
 	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if !ro.validSetupRequest(w, r, in.SetupContext, "vendor", in.Provider) {
 		return
 	}
 	limits, err := ro.resolveAllowance(r.Context(), ownerIDFromCtx(r.Context()))

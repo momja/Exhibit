@@ -88,7 +88,13 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	modelTurns := len(h.llm.declaredToolSets())
 	wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`)
 	wait(`document.querySelector('.connection-suggestion strong').innerText === 'Connect Google Calendar?' && document.querySelector('.connection-suggestion img')?.naturalWidth > 0`)
-	wait(`document.querySelector('.connection-suggestion a').getAttribute('href') === '/connections?artifact=` + id + `&provider=vendor%3Ateam-calendar#connection-setup'`)
+	wait(`(() => {
+		const row = document.querySelector('.connection-suggestion');
+		const href = new URL(row.querySelector('a').href);
+		return href.pathname === '/connections' && href.searchParams.get('artifact') === '` + id + `' &&
+			href.searchParams.get('request') === row.dataset.connectionRequest &&
+			href.searchParams.get('provider') === 'vendor:team-calendar' && href.hash === '#connection-setup';
+	})()`)
 	for _, width := range []int64{390, 1280, 320} {
 		run(chromedp.EmulateViewport(width, 844))
 		wait(`[...document.querySelectorAll('.connection-suggestion a, [data-dismiss-connection]')].every(el => {
