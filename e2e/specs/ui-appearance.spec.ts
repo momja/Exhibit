@@ -135,6 +135,9 @@ test('word selection remains visible on the active source line', async ({ page, 
         await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Preserve');
         await expect(page.locator('.cm-editor.cm-focused .cm-activeLine')).toContainText('Preserve');
         await expect(page.locator('.cm-editor.cm-focused .cm-selectionMatch').first()).toBeVisible();
+        // CodeMirror paints the selection layer in a separate measure pass.
+        // The native selection and highlighted matches can already be present.
+        await expect(page.locator('.cm-editor.cm-focused .cm-selectionBackground').first()).toBeVisible();
         const paint = await page.locator('.cm-editor.cm-focused').evaluate(editor => {
           const range = getSelection()!.getRangeAt(0);
           const rect = range.getBoundingClientRect();
