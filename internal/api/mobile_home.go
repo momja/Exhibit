@@ -1,6 +1,8 @@
 package api
 
 import (
+	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -46,8 +48,22 @@ func (ro *Router) mobileOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, err := ro.cfg.Store.ResolveHomeLink(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "bindingID"), ro.cfg.AppOrigin, !ro.loginEnabled())
+	if errors.Is(err, store.ErrNotFound) {
+		// Do not disclose whether the binding exists, who owns it or its target.
+		page, err := renderPage("mobilePage", map[string]any{
+			"Header": authPageHeader("Widget unavailable"), "Clerk": nil, "Unavailable": true,
+		})
+		if err != nil {
+			serverError(w, r, "render widget recovery", err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		io.WriteString(w, page)
+		return
+	}
 	if err != nil {
-		http.Error(w, "This widget isn’t available for the current account. Sign in to Exhibit with the account on your device and open it again.", http.StatusNotFound)
+		serverError(w, r, "resolve home screen widget", err)
 		return
 	}
 	http.Redirect(w, r, "/artifacts/"+url.PathEscape(id), http.StatusSeeOther)
