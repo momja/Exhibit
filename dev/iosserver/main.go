@@ -32,18 +32,29 @@ import (
 	"github.com/momja/Exhibit/internal/mockllm"
 )
 
+type features struct {
+	mockModel     bool
+	schedule      bool
+	legacyPairing bool
+}
+
 func main() {
+	var use features
 	port := flag.Int("port", 19443, "app HTTPS port (the render host uses the next port)")
 	udid := flag.String("udid", "", "trust this run's ephemeral CA on this dedicated Simulator")
-	mockModel := flag.Bool("mock-model", true, "configure the local model stub and a disposable platform key")
-	schedule := flag.Bool("scheduled-sample", false, "allow the optional scheduled reading sample from raw.githubusercontent.com")
+	flag.BoolVar(&use.mockModel, "mock-model", true, "configure the local model stub and a disposable platform key")
+	flag.BoolVar(&use.schedule, "scheduled-sample", false, "allow the optional scheduled reading sample from raw.githubusercontent.com")
+	flag.BoolVar(&use.legacyPairing, "legacy-pairing", false, "test operator codes without login, model or connections on loopback")
 	flag.Parse()
-	if err := run(*port, *udid, *mockModel, *schedule); err != nil {
+	if err := run(*port, *udid, use); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(port int, udid string, mockModel, schedule bool) (err error) {
+func run(port int, udid string, use features) (err error) {
+	if use.legacyPairing && use.schedule {
+		return errors.New("the scheduled sample requires test accounts")
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "exhibit-ios-")
@@ -87,11 +98,16 @@ exec pi "$@"
 	}
 	// This only enables the operator side. The test account still has
 	// to approve the origin, grant relay access and create a schedule.
-	if schedule {
+	if use.schedule {
 		settings = append(settings, "RELAY_ENABLED=true", "RELAY_SCHEDULES_ENABLED=true",
 			"RELAY_ALLOW_ORIGINS=https://raw.githubusercontent.com")
 	}
-	if mockModel {
+	users := []string{"iris", "sam", "lee"}
+	if use.legacyPairing {
+		// The real operator must still issue a code. Never include one in logs.
+		users = nil
+		settings = append(settings, "EXHIBIT_LEGACY_NO_LOGIN=1", "MOBILE_LEGACY_PAIRING=1")
+	} else if use.mockModel {
 		mock, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			return err
@@ -122,7 +138,7 @@ exec pi "$@"
 		return cmd
 	}
 	// These synthetic credentials exist only in this run's temporary database.
-	for _, name := range []string{"iris", "sam", "lee"} {
+	for _, name := range users {
 		user := command("bin/server", "user", "add", name)
 		user.Stdin = strings.NewReader("sample-" + name + "-only\n")
 		if err := user.Run(); err != nil {
