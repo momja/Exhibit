@@ -137,7 +137,7 @@ func ownerCases() []ownerCase {
 			return false, err
 		}},
 		{"RestoreVersion", denyErrNotFound, func(ctx context.Context, s *SQLiteStore, o int64, id string) (bool, error) {
-			_, err := s.RestoreVersion(ctx, o, id, 1, Provenance{}, "")
+			_, err := s.RestoreVersion(ctx, o, id, 1, 0, Provenance{}, "")
 			if errors.Is(err, ErrAlreadyCurrent) {
 				// The owner reached the artifact; a fresh one's only version is its
 				// head, so there was nothing to return to. Ownership is what this

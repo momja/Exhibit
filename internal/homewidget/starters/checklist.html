@@ -1,0 +1,46 @@
+{{define "content"}}
+<section>
+<form id="new-item"><label>New task<input id="task" required maxlength="100" autocomplete="off"></label><button class="primary">Add task</button></form>
+<p id="count" aria-live="polite"></p>
+<ul id="tasks"></ul>
+</section>
+{{end}}
+{{define "behavior"}}
+const tasks = start('checklist.v1', () => ({items:[]}), data =>
+  Array.isArray(data.items) && new Set(data.items.map(item => item.id)).size === data.items.length &&
+  data.items.every(item => typeof item.id === 'string' && typeof item.title === 'string' && typeof item.done === 'boolean'), render);
+function render(data) {
+  byID('count').textContent = data.items.length ? data.items.filter(item => item.done).length + ' of ' + data.items.length + ' completed' : 'Add a task to start your list.';
+  const list = byID('tasks');
+  list.replaceChildren();
+  data.items.forEach((item, index) => {
+    const row = document.createElement('li');
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = item.done;
+    box.onchange = () => {
+      if (!tasks.save(d => { d.items.find(x => x.id === item.id).done = box.checked; })) box.checked = item.done;
+    };
+    label.append(box, document.createTextNode(item.title));
+    row.append(label);
+    if (index) {
+      const up = node('button','Move up');
+      up.setAttribute('aria-label','Move up ' + item.title);
+      up.onclick = () => tasks.save(d => {
+        const i = d.items.findIndex(x => x.id === item.id);
+        if (i <= 0) return false;
+        d.items.splice(i - 1, 0, d.items.splice(i, 1)[0]);
+      });
+      row.append(up);
+    }
+    list.append(row);
+  });
+}
+byID('new-item').onsubmit = event => {
+  event.preventDefault();
+  const title = byID('task').value.trim();
+  if (title && tasks.save(data => { data.items.push({id:crypto.randomUUID(),title,done:false}); })) event.target.reset();
+};
+tasks.refresh();
+{{end}}

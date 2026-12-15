@@ -69,6 +69,17 @@ type HomeContent struct {
 	BlobID, SourceID, Scope, Title string
 }
 
+// The artifacts_initial_version trigger creates v1. Fill its optional
+// Home Screen fields only inside the transaction that created that tool.
+func initializeHomeTx(ctx context.Context, tx *sql.Tx, id string, h HomeContent) error {
+	if h.BlobID == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE artifact_versions SET home_blob_id=?,home_source_id=?,home_scope=?,home_title=? WHERE artifact_id=? AND seq=1`,
+		h.BlobID, h.SourceID, h.Scope, h.Title, id)
+	return err
+}
+
 func (h HomeContent) Compatible(body string) bool {
 	return h.BlobID != "" && h.SourceID == body
 }
@@ -107,6 +118,7 @@ type Provenance struct {
 // WidgetBlobID that points at "" removes the widget.
 type VersionChange struct {
 	Provenance
+	ExpectedHead           int
 	ExpectedSourceRevision *string
 	ExpectedWidgetRevision *string
 	ExpectedHomeRevision   *string
@@ -264,7 +276,7 @@ func (s *SQLiteStore) CommitVersion(ctx context.Context, ownerID int64, artifact
 // The state the artifact has right now is snapshotted onto the version being
 // left, exactly as for any other change, so a restore can itself be undone.
 // A version with no snapshot is the head, which is ErrAlreadyCurrent.
-func (s *SQLiteStore) RestoreVersion(ctx context.Context, ownerID int64, artifactID string, seq int, p Provenance, sourceText string) (*Version, error) {
+func (s *SQLiteStore) RestoreVersion(ctx context.Context, ownerID int64, artifactID string, seq, expectedHead int, p Provenance, sourceText string) (*Version, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -289,7 +301,7 @@ func (s *SQLiteStore) RestoreVersion(ctx context.Context, ownerID int64, artifac
 	}
 
 	v, err := commitVersionTx(ctx, tx, ownerID, artifactID, VersionChange{
-		Provenance: p, BodyBlobID: &body, WidgetBlobID: &widget, Home: &home, SourceText: &sourceText,
+		Provenance: p, ExpectedHead: expectedHead, BodyBlobID: &body, WidgetBlobID: &widget, Home: &home, SourceText: &sourceText,
 	})
 	if err != nil {
 		return nil, err
@@ -332,6 +344,9 @@ func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID 
 		return nil, err
 	}
 
+	if c.ExpectedHead > 0 && headSeq != c.ExpectedHead {
+		return nil, ErrVersionChanged
+	}
 	if c.ExpectedSourceRevision != nil && *c.ExpectedSourceRevision != ContentRevision(body) {
 		return nil, ErrSourceChanged
 	}

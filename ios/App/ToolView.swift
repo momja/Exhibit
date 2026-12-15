@@ -24,7 +24,11 @@ struct ToolView: View {
             if live.hasHomeWidget {
                 if let review {
                     Section {
-                        WidgetPreview(value: review.projection)
+                        WidgetPreview(value: review.projection) { tap in
+                            guard let client = session.client else { throw MobileError.expired }
+                            return try await client.review(live, simulation: tap).projection
+                        }
+                        .id(review.projection.freshness)
                     } header: {
                         Text("Home Screen")
                     } footer: {
@@ -137,8 +141,31 @@ struct ToolView: View {
 
 struct WidgetPreview: View {
     let value: HomeProjection
+    var simulate: ((PreviewTap) async throws -> HomeProjection)?
     @State private var size: HomeSize = .small
-    @State private var simulation: String?
+    @State private var after: HomeProjection?
+    @State private var message: String?
+    @State private var trying = false
+
+    private func tryControl(_ control: HomeControl) {
+        guard let number = control.preview, let simulate, !trying else { return }
+        trying = true
+        let tap = PreviewTap(number: number, freshness: value.freshness)
+        Task {
+            defer { trying = false }
+            do {
+                after = try await simulate(tap)
+                message = String(localized: "Preview only · \(control.label)")
+            } catch {
+                message = String(localized: "Refresh the preview to try this action again.")
+            }
+        }
+    }
+
+    private var interaction: ((HomeControl) -> Void)? {
+        guard after == nil, !trying, simulate != nil else { return nil }
+        return { control in tryControl(control) }
+    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -152,9 +179,7 @@ struct WidgetPreview: View {
                 let width = size.previewSize.width
                 let height = size.previewSize.height
                 let scale = min(1, (area.size.width - 4) / width)
-                HomePanel(value: value, size: size, simulate: { control in
-                    simulation = String(localized: "Preview only · \(control.label)")
-                })
+                HomePanel(value: after ?? value, size: size, simulate: interaction)
                 .padding(15)
                 .frame(width: width, height: height)
                 .foregroundStyle(.ink)
@@ -163,10 +188,18 @@ struct WidgetPreview: View {
                 .scaleEffect(scale)
                 .position(x: area.size.width / 2, y: area.size.height / 2)
             }
-            .frame(maxWidth: size.previewSize.width + 4)
             .aspectRatio((size.previewSize.width + 4) / (size.previewSize.height + 4), contentMode: .fit)
-            if let simulation {
-                Label(simulation, systemImage: "eye").font(.footnote).foregroundStyle(.secondary)
+            .frame(maxWidth: size.previewSize.width + 4)
+            if trying { ProgressView("Trying action") }
+            if let message {
+                Label(message, systemImage: "eye").font(.footnote).foregroundStyle(.secondary)
+            }
+            if after != nil {
+                Button("Reset preview") {
+                    after = nil
+                    message = nil
+                }
+                    .buttonStyle(.bordered)
             }
         }
         .padding(.vertical, 6)

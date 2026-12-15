@@ -648,6 +648,8 @@ func (ro *Router) setupRoutes() {
 		r.Use(ro.authMiddleware)
 		r.Use(ro.ownerMiddleware)
 
+		r.Get("/api/home-templates", ro.homeTemplates)
+		r.Post("/api/home-templates", ro.createFromTemplate)
 		r.Route("/api/artifacts", func(r chi.Router) {
 			r.Get("/", ro.listArtifacts)
 			r.Post("/", ro.createArtifact)

@@ -19,12 +19,27 @@ struct WidgetReview: Decodable, Sendable {
     let review: Details
 }
 
+/// Preview taps never contain a binding, operation ID or signed reference.
+struct PreviewTap: Sendable {
+    let number: Int
+    let freshness: String
+
+    static func query(_ tap: Self?) -> [String: String] {
+        var values = ["zone": TimeZone.current.identifier]
+        if let tap {
+            values["simulate"] = String(tap.number)
+            values["freshness"] = tap.freshness
+        }
+        return values
+    }
+}
+
 extension DeviceClient {
     var widgets: WidgetService { WidgetService(vault: vault, enrollment: enrollment) }
 
-    func review(_ tool: Tool) async throws -> WidgetReview {
+    func review(_ tool: Tool, simulation: PreviewTap? = nil) async throws -> WidgetReview {
         let result: WidgetReview = try await request("/library/" + tool.id + "/review",
-            query: ["zone": TimeZone.current.identifier])
+            query: PreviewTap.query(simulation))
         guard result.review.artifactId == tool.id else { throw MobileError.incompatible }
         return result
     }

@@ -13,6 +13,16 @@ import (
 
 func (ro *Router) homeRoutes(app, widget chi.Router) {
 	app.Get("/library/{artifactID}/review", ro.reviewHome)
+	app.Get("/templates", ro.homeTemplates)
+	app.Post("/templates", ro.createFromTemplate)
+	// Authoring is owner-only. A recipient can use the review endpoint
+	// above but never obtains raw definitions or artifact history here.
+	app.Get("/library/{artifactID}/home-widget", ro.getHomeWidget)
+	app.Put("/library/{artifactID}/home-widget", ro.changeHomeWidget)
+	app.Delete("/library/{artifactID}/home-widget", ro.changeHomeWidget)
+	app.Post("/library/{artifactID}/home-widget/preview", ro.previewHomeWidget)
+	app.Get("/library/{artifactID}/versions", ro.listVersions)
+	app.Post("/library/{artifactID}/versions/{seq}/restore", ro.restoreVersion)
 	app.Get("/bindings", ro.listHomeBindings)
 	app.Post("/bindings", ro.approveHome)
 	app.Post("/bindings/{bindingID}/pause", ro.pauseHome)
@@ -62,7 +72,7 @@ func (ro *Router) pauseHome(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ro *Router) reviewHome(w http.ResponseWriter, r *http.Request) {
-	ro.useHome(w, r, store.HomeRequest{HomeTarget: store.HomeTarget{ArtifactID: urlParamID(r, "artifactID")}})
+	ro.useHome(w, r, store.HomeRequest{HomeTarget: store.HomeTarget{ArtifactID: urlParamID(r, "artifactID")}, Simulation: homeSimulation(r)})
 }
 
 func (ro *Router) approveHome(w http.ResponseWriter, r *http.Request) {

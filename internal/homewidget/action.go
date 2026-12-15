@@ -104,7 +104,10 @@ func (e *builder) control(name string, record row, checked *bool) *Control {
 			return nil
 		}
 	}
-	if len(e.options.Signer.Key) > 0 {
+	if e.preview {
+		e.permits = append(e.permits, p)
+		c.Preview = len(e.permits)
+	} else if len(e.options.Signer.Key) > 0 {
 		p.ref = e.options.Signer.Seal("action", e.expires, context)
 		c.ActionRef = p.ref
 		c.Expires = e.expires

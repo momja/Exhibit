@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -124,11 +126,24 @@ func (ro *Router) restoreVersion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	v, err := ro.cfg.Store.RestoreVersion(r.Context(), ownerID, id, seq, store.Provenance{
+	// A history comparison is tied to the displayed head. Older web clients
+	// predate this condition and can still use their existing restore flow.
+	expected := 0
+	if r.URL.Query().Has("expected_head") || principalFromCtx(r.Context()).Mobile != nil {
+		expected, err = strconv.Atoi(r.URL.Query().Get("expected_head"))
+		if err != nil || expected <= 0 {
+			writeError(w, 428, "check the current version before restoring")
+			return
+		}
+	}
+	v, err := ro.cfg.Store.RestoreVersion(r.Context(), ownerID, id, seq, expected, store.Provenance{
 		Origin:  store.VersionRestore,
 		Message: fmt.Sprintf("Restored v%d", seq),
 	}, store.ExtractSearchText(body))
 	switch {
+	case errors.Is(err, store.ErrVersionChanged):
+		writeError(w, 409, "the tool changed, compare again before restoring")
+		return
 	case errors.Is(err, store.ErrAlreadyCurrent):
 		writeJSON(w, http.StatusConflict, map[string]string{
 			"error": "that version is already the current one", "code": "already_current",
@@ -186,19 +201,26 @@ func (ro *Router) beginVersionStorageWrite(ctx context.Context, ownerID int64, i
 // storeBlobContent keeps staged bytes out of the library until their length
 // is recorded and the referencing commit succeeds. Failed saves are reclaimed.
 func (ro *Router) storeBlobContent(ctx context.Context, blobID, content string, commit func() error) error {
+	return ro.storeBlobSet(ctx, map[string]string{blobID: content}, commit)
+}
+
+func (ro *Router) storeBlobSet(ctx context.Context, content map[string]string, commit func() error) error {
+	ids := slices.Sorted(maps.Keys(content))
 	err := func() error {
-		unlock := ro.cfg.Store.LockBlobs(blobID)
+		unlock := ro.cfg.Store.LockBlobs(ids...)
 		defer unlock()
-		if _, err := ro.cfg.Store.QueueUnreferencedBlobs(ctx, []string{blobID}); err != nil {
+		if _, err := ro.cfg.Store.QueueUnreferencedBlobs(ctx, ids); err != nil {
 			return err
 		}
-		if err := ro.putBlob(ctx, blobID, bytes.NewBufferString(content)); err != nil {
-			return err
+		for _, id := range ids {
+			if err := ro.putBlob(ctx, id, bytes.NewBufferString(content[id])); err != nil {
+				return err
+			}
 		}
 		return commit()
 	}()
 	// Referenced bytes are kept and dequeued; failed saves are reclaimed.
-	if cleanupErr := ro.reclaimBlobs(context.WithoutCancel(ctx), []string{blobID}); cleanupErr != nil {
+	if cleanupErr := ro.reclaimBlobs(context.WithoutCancel(ctx), ids); cleanupErr != nil {
 		slog.WarnContext(ctx, "reclaim staged version blob", slog.String("err", cleanupErr.Error()))
 	}
 	return err

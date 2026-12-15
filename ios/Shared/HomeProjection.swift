@@ -12,12 +12,14 @@ struct HomeControl: Codable, Sendable, Equatable {
     let op: HomeOperation
     let label: String
     var checked: Bool?
+    var preview: Int?
     var actionRef: String?
     var expires: Int64?
 
     func validate(in document: HomeProjection.Document) throws {
         guard !label.isEmpty, label.count <= 160, (op == .setBoolean) == (checked != nil),
               (actionRef == nil) == (expires == nil) else { throw MobileError.incompatible }
+        if let preview, !(1...512).contains(preview) || actionRef != nil { throw MobileError.incompatible }
         if let actionRef, let expires {
             guard actionRef.utf8.count == 54, actionRef.utf8.allSatisfy(Self.validByte),
                   expires > document.issuedAt, expires <= min(document.validUntil, document.issuedAt + 3600)

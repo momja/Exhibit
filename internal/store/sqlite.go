@@ -194,6 +194,9 @@ func (s *SQLiteStore) PutArtifact(ctx context.Context, a *Artifact) error {
 			return err
 		}
 	}
+	if err := initializeHomeTx(ctx, tx, a.ID, a.InitialHome); err != nil {
+		return err
+	}
 	// The allowlist passed in is the set of origins the caller has approved;
 	// it lands as allow rows in the child table (exhibit-x87).
 	if err := replaceAllowedOriginsTx(ctx, tx, a.ID, a.NetworkAllowlist, "user"); err != nil {

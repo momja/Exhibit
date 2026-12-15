@@ -77,7 +77,7 @@ func TestClearConnectionDataClearsStateAndHistoryButRetainsActivePolicies(t *tes
 	require.NoError(t, err)
 	require.Len(t, policies, 1)
 	assert.Equal(t, "active", policies[0].ConnectionID)
-	_, err = s.RestoreVersion(ctx, alice, id, 1, Provenance{}, "")
+	_, err = s.RestoreVersion(ctx, alice, id, 1, 0, Provenance{}, "")
 	require.NoError(t, err)
 	state, err = s.GetStateAsViewer(ctx, ViewerID(alice), id)
 	require.NoError(t, err)

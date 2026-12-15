@@ -18,7 +18,7 @@ var ErrHomeWritesPaused = errors.New("widget actions are temporarily paused")
 
 type HomeStore interface {
 	ResolveHomeLink(context.Context, int64, string, string, bool) (string, error)
-	PreviewHome(context.Context, int64, string, *homewidget.Definition, *time.Location) (homewidget.Projection, error)
+	PreviewHome(context.Context, int64, string, *homewidget.Definition, *time.Location, *homewidget.Simulation) (homewidget.Projection, error)
 	HomePointer(context.Context, HomeTarget) (HomePointer, error)
 	UseHome(context.Context, HomeRequest) (HomeResult, error)
 	HomeBindings(context.Context, MobileIdentity) ([]HomeBinding, error)
@@ -46,6 +46,7 @@ type HomeRequest struct {
 	StopWrites bool
 	// Only the app can review or supply a review token. Only the widget
 	// audience can request a projection, act or reconcile a lost reply.
+	Simulation  *homewidget.Simulation
 	ReviewToken string
 	Command     *HomeCommand
 	Reconcile   string
@@ -243,7 +244,13 @@ func (v *homeView) review(ctx context.Context, tx *sql.Tx, r HomeRequest, o home
 		SourceRevision: ContentRevision(v.source), Compatible: v.source == v.validated, Access: r.Definition.Access()}
 	sign := homewidget.Signer{Key: r.Key, Subject: r.Identity.DeviceID}
 	facts := []any{v.owner, r.Identity.OwnerID, b.ArtifactID, b.Mode, v.epoch, v.deviceEpoch, v.Seq, v.BlobID, v.scope, b.ID, b.AccessGeneration, o.Now.Location().String()}
-	p, err := r.Definition.Project(state, o)
+	p, err := r.Definition.Preview(state, o, r.Simulation)
+	if r.Simulation != nil {
+		if r.ReviewToken != "" {
+			return HomeResult{}, ErrHomeReview
+		}
+		return HomeResult{Review: &review, Projection: &p}, err
+	}
 	canApprove := review.Compatible && err == nil
 	if r.ReviewToken == "" {
 		if canApprove {
@@ -276,7 +283,7 @@ func (v *homeView) review(ctx context.Context, tx *sql.Tx, r HomeRequest, o home
 	return HomeResult{Binding: b}, nil
 }
 
-func (s *SQLiteStore) PreviewHome(ctx context.Context, owner int64, artifactID string, d *homewidget.Definition, zone *time.Location) (homewidget.Projection, error) {
+func (s *SQLiteStore) PreviewHome(ctx context.Context, owner int64, artifactID string, d *homewidget.Definition, zone *time.Location, tap *homewidget.Simulation) (homewidget.Projection, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return homewidget.Projection{}, err
@@ -294,7 +301,7 @@ func (s *SQLiteStore) PreviewHome(ctx context.Context, owner int64, artifactID s
 	if err != nil {
 		return homewidget.Projection{}, err
 	}
-	return d.Project(state, o)
+	return d.Preview(state, o, tap)
 }
 
 func homeState(ctx context.Context, tx *sql.Tx, artifactID string, principal ViewerID, d *homewidget.Definition, o *homewidget.Options) (map[string]string, error) {
