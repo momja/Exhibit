@@ -104,6 +104,7 @@ struct HomePanel: View {
         HStack(spacing: 4) {
             if size != .small || (notice == nil && !stale && value.source?.failed != true) {
                 let title = Text(verbatim: value.title).font(.subheadline.weight(.semibold))
+                    .lineLimit(size.isTall ? 2 : 1)
                 if let binding, size != .small, let url = ExhibitRoute.binding(binding).url {
                     Link(destination: url) { title }
                         .accessibilityHint("Open this tool in Exhibit")
@@ -154,12 +155,11 @@ private struct HomeElement: View {
             }
         case .metric:
             HStack(alignment: .firstTextBaseline, spacing: item.unit == "%" ? 0 : 4) {
-                Text(item.number ?? 0, format: .number.precision(.fractionLength(item.digits ?? 0)))
-                    .font(.system(tall ? .largeTitle : .title, design: .rounded, weight: .semibold))
-                    .widgetAccentable()
-                if let total = item.total {
-                    Text("/ \(total.formatted())").font(tall ? .title2 : .body).foregroundStyle(.mutedInk)
+                ViewThatFits(in: .horizontal) {
+                    amount(compact: false)
+                    amount(compact: true)
                 }
+                .layoutPriority(1)
                 if let unit = item.unit {
                     Text(verbatim: unit).font(tall ? .headline : .subheadline)
                 }
@@ -209,6 +209,23 @@ private struct HomeElement: View {
             }
         case .space: Spacer(minLength: 0)
         }
+    }
+
+    // Mirror the surrounding label, but keep the fraction in reading order.
+    // VoiceOver always gets the full number, even when the display abbreviates it.
+    private func amount(compact: Bool) -> some View {
+        let short = FloatingPointFormatStyle<Double>.number.notation(.compactName).precision(.fractionLength(0...1))
+        return HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(item.number ?? 0, format: compact ? short : .number.precision(.fractionLength(item.digits ?? 0)))
+                .font(.system(tall ? .largeTitle : .title, design: .rounded, weight: .semibold))
+                .widgetAccentable()
+            if let total = item.total {
+                Text("/").foregroundStyle(.mutedInk)
+                Text(total, format: compact ? short : .number)
+                    .font(tall ? .title2 : .body).foregroundStyle(.mutedInk)
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     private var metricLabel: String {
@@ -282,8 +299,11 @@ private struct HomeAction: View {
     }
 
     @ViewBuilder private var label: some View {
-        let title = Text(verbatim: control.label).font(.subheadline.weight(.semibold))
-            .lineLimit(1).minimumScaleFactor(0.7)
+        let title = ViewThatFits(in: .horizontal) {
+            Text(verbatim: control.label).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text(verbatim: control.label).font(.caption.weight(.semibold))
+                .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.75)
+        }
         if mode == .fullColor {
             title.foregroundStyle(.paper).frame(maxWidth: .infinity, minHeight: 28)
         } else {

@@ -11,6 +11,11 @@ private actor Remote: WidgetTransport {
     var reads = 0
     var checks = [String]()
     var unknown = false
+    private var beforeReply: (@Sendable () throws -> Void)?
+
+    func duringFetch(_ body: @escaping @Sendable () throws -> Void) {
+        beforeReply = body
+    }
 
     init(_ current: HomeProjection, _ result: HomeProjection) {
         self.current = current
@@ -29,6 +34,7 @@ private actor Remote: WidgetTransport {
         case .projection:
             reads += 1
             try await Task.sleep(for: .milliseconds(15))
+            try beforeReply?()
             if let problem { throw problem }
             return WidgetReply(projection: current)
         case .action(let command):
@@ -179,6 +185,23 @@ final class WidgetTests: XCTestCase {
             XCTAssertThrowsError(try f.cache(f.latest))
             XCTAssertTrue(try f.service.catalog.choices.isEmpty)
         }
+    }
+
+    func testSlowReplyCannotOverwriteNewerStateOrAnotherEnrollment() async throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        await f.remote.duringFetch { try f.cache(f.latest) }
+        await f.service.refresh(f.choice)
+        XCTAssertEqual(try f.read().projection, f.latest)
+
+        let next = Enrollment(generation: UUID(), address: "https://other.test", device: f.enrollment.device)
+        let file = f.directory.appending(path: "account.json")
+        let clean = try JSONEncoder().encode(SharedDocument(enrollment: next))
+        await f.remote.duringFetch { try clean.write(to: file, options: .atomic) }
+        await f.service.refresh(f.choice, reason: .manual)
+        XCTAssertEqual(try f.vault.current(), next)
+        XCTAssertEqual(try Data(contentsOf: file), clean)
+        XCTAssertThrowsError(try f.read())
     }
 
     func testParallelProvidersShareFetch() async throws {
