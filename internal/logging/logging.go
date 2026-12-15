@@ -146,9 +146,10 @@ func redactQuery(raw string) string {
 // can carry an entire nested authorization URL, including a PKCE challenge.
 func PrivateRoute(r *http.Request) string {
 	path := r.URL.Path
-	if !strings.HasPrefix(path, "/api/mobile/") && !strings.HasPrefix(path, "/mobile/") &&
-		!strings.HasPrefix(path, "/api/devices") && !strings.HasPrefix(path, "/auth/") &&
-		!(strings.HasPrefix(path, "/api/artifacts/") && strings.Contains(path, "/home-widget")) {
+	private := strings.HasPrefix(path, "/api/mobile/") || strings.HasPrefix(path, "/mobile/") ||
+		strings.HasPrefix(path, "/api/devices") || strings.HasPrefix(path, "/auth/") ||
+		(strings.HasPrefix(path, "/api/artifacts/") && strings.Contains(path, "/home-widget"))
+	if !private {
 		return ""
 	}
 	if ctx := chi.RouteContext(r.Context()); ctx != nil {

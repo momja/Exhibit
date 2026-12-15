@@ -407,7 +407,7 @@ func TestContentNoopRejectsDifferentComparisonRevision(t *testing.T) {
 			beforeVersions := len(listVersions(t, r, id))
 			wrapped := &advanceBeforeReloadStore{Store: r.cfg.Store}
 			wrapped.afterRead = func() {
-				_, err := wrapped.Store.RestoreVersion(context.Background(), 1, id, restoreSeq, 0, store.Provenance{}, "")
+				_, err := wrapped.RestoreVersion(context.Background(), 1, id, restoreSeq, 0, store.Provenance{}, "")
 				require.NoError(t, err)
 			}
 			r.cfg.Store = wrapped
@@ -567,7 +567,7 @@ func TestContentRevisionRecheckedAfterQuotaApproval(t *testing.T) {
 			r.cfg.Entitlements = enforcing(storageUsed(t, r) + 1<<20)
 			wrapped := &contentMutationHookStore{Store: r.cfg.Store}
 			wrapped.beforeCommit = func() {
-				_, err := wrapped.Store.RestoreVersion(context.Background(), 1, id, restoreSeq, 0, store.Provenance{}, "")
+				_, err := wrapped.RestoreVersion(context.Background(), 1, id, restoreSeq, 0, store.Provenance{}, "")
 				require.NoError(t, err)
 			}
 			r.cfg.Store = wrapped

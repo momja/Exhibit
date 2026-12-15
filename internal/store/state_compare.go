@@ -97,7 +97,7 @@ func (s *SQLiteStore) writeStateAsViewer(ctx context.Context, viewer ViewerID, a
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	owner, principal, err := resolveStateTarget(ctx, tx, viewer, artifactID)
 	if err != nil {
 		return err

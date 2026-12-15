@@ -41,14 +41,14 @@ func main() {
 	}
 }
 
-func run(port int, udid string) error {
+func run(port int, udid string) (err error) {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "exhibit-ios-")
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 	root := filepath.Join(dir, "test-root.pem")
 	cert, err := certificate(root)
 	if err != nil {
@@ -87,7 +87,7 @@ exec pi "$@"
 	if err != nil {
 		return err
 	}
-	defer mock.Close()
+	defer func() { _ = mock.Close() }()
 	go serve(mock, mockllm.Handler(), cancel)
 	settings = append(settings, "MOCK_LLM_URL=http://"+mock.Addr().String(),
 		"AGENT_PROVIDER=exhibit-mock", "AGENT_MODEL=exhibit-mock-1", "AGENT_API_KEY="+rand.Text(),
@@ -194,11 +194,12 @@ func proxy(port int, cert tls.Certificate, dir string, cancel context.CancelFunc
 	}
 	socket, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		listener.Close()
-		return "", err
+		return "", errors.Join(err, listener.Close())
 	}
 	target := &url.URL{Scheme: "http", Host: socket.Addr().String()}
-	socket.Close()
+	if err := socket.Close(); err != nil {
+		return "", errors.Join(err, listener.Close())
+	}
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	// Test transport faults affect only a matching, already-completed request.
 	// Removing the marker first ensures the next reconciliation can get through.

@@ -2,7 +2,7 @@ package api
 
 import (
 	"errors"
-	"io"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -59,7 +59,7 @@ func (ro *Router) mobileOpen(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusNotFound)
-		io.WriteString(w, page)
+		fmt.Fprint(w, page)
 		return
 	}
 	if err != nil {

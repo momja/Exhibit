@@ -161,7 +161,7 @@ func (s *SQLiteStore) HomeBindings(ctx context.Context, id MobileIdentity) ([]Ho
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = id.recheck(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -221,7 +221,7 @@ func (s *SQLiteStore) StopHome(ctx context.Context, id MobileIdentity, bindingID
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = id.recheck(ctx, tx); err != nil {
 		return err
 	}
@@ -289,7 +289,7 @@ func (s *SQLiteStore) PreviewHome(ctx context.Context, owner int64, artifactID s
 	if err != nil {
 		return homewidget.Projection{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	o := homewidget.Options{Now: time.Now().In(zone)}
 	err = tx.QueryRowContext(ctx, `SELECT seq FROM artifact_versions v WHERE artifact_id=? AND `+ownedArtifact("v")+` ORDER BY seq DESC LIMIT 1`, artifactID, owner).Scan(&o.HeadSeq)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -371,7 +371,7 @@ func (s *SQLiteStore) UseHome(ctx context.Context, r HomeRequest) (HomeResult, e
 	if err != nil {
 		return out, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = r.Identity.recheck(ctx, tx); err != nil {
 		return out, err
 	}
