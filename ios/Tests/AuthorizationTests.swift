@@ -21,13 +21,15 @@ final class AuthorizationTests: XCTestCase {
 
         session.needsCode = true
         session.pairingCode = "second"
-        session.address = "https://another.example.org"
+        session.updateServerAddress("https://another.example.org")
+        XCTAssertEqual(session.address, "https://another.example.org")
         XCTAssertFalse(session.needsCode)
         XCTAssertTrue(session.pairingCode.isEmpty)
         session.privateSignIn = true
         session.needsCode = true
         session.pairingCode = "third"
         session.useDefaultWebsite()
+        session.updateServerAddress("https://late-edit.example.org")
         XCTAssertFalse(session.privateSignIn)
         XCTAssertFalse(session.needsCode)
         XCTAssertTrue(session.pairingCode.isEmpty)

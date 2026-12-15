@@ -81,10 +81,7 @@ final class LibrarySession {
             message = nil
         }
     }
-    var address: String {
-        get { customAddress ?? defaultWebsite?.address ?? "" }
-        set { customAddress = newValue }
-    }
+    var address: String { customAddress ?? defaultWebsite?.address ?? "" }
     var usingDefaultWebsite: Bool { defaultWebsite != nil && customAddress == nil }
     var message: String?
     var busy = false
@@ -120,6 +117,13 @@ final class LibrarySession {
 
     func editServer() {
         customAddress = address
+    }
+
+    func updateServerAddress(_ value: String) {
+        // A field losing focus can send a final edit after the user has
+        // already left Advanced. Only editServer() can reopen the field.
+        guard !usingDefaultWebsite, value != address else { return }
+        customAddress = value
     }
 
     func useDefaultWebsite() {
@@ -274,7 +278,7 @@ final class LibrarySession {
         guard error as? MobileError == .expired, client?.enrollment == source.enrollment else { return }
         reset()
         if source.enrollment.address != defaultWebsite?.address {
-            address = source.enrollment.address
+            customAddress = source.enrollment.address
         }
         message = error.localizedDescription
     }

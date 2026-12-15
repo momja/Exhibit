@@ -109,10 +109,10 @@ struct ConnectView: View {
     }
 
     @ViewBuilder private var serverField: some View {
-        @Bindable var session = session
+        let address = Binding(get: { session.address }, set: changeAddress)
         Text("Server address").font(.headline)
         HStack(spacing: 0) {
-            TextField("Server address", text: $session.address,
+            TextField("Server address", text: address,
                       prompt: Text(verbatim: typeSize.isAccessibilitySize ? "https://" : "https://example.org")
                         .foregroundStyle(.mutedInk), axis: .vertical)
                 .lineLimit(1...4)
@@ -129,18 +129,11 @@ struct ConnectView: View {
                 .submitLabel(.go)
                 .focused($input, equals: .server)
                 .onSubmit(connect)
-                .onChange(of: session.address) { old, new in
-                    // A wrapping field can insert a newline for Go. Only
-                    // submit that keystroke, never a pasted multiline URL.
-                    guard input == .server, new == old + "\n" else { return }
-                    session.address = old
-                    connect()
-                }
                 .padding(.vertical, 14)
                 .padding(.leading, 14)
             if !session.address.isEmpty {
                 Button {
-                    session.address = ""
+                    session.updateServerAddress("")
                     input = .server
                 } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -154,6 +147,16 @@ struct ConnectView: View {
         }
         .disabled(session.busy)
         .connectionField(focused: input == .server)
+    }
+
+    private func changeAddress(_ value: String) {
+        // A wrapping field can insert a newline for Go. Handle that single
+        // edit before SwiftUI groups it with other keystrokes in onChange.
+        if input == .server, value == session.address + "\n" {
+            connect()
+        } else {
+            session.updateServerAddress(value)
+        }
     }
 
     private var websiteOptions: some View {

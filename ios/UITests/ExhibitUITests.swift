@@ -45,12 +45,22 @@ final class ExhibitUITests: XCTestCase {
         server.typeText("https://example.org/path\n")
         let error = app.descendants(matching: .any)["connection-error"]
         XCTAssertTrue(error.waitForExistence(timeout: 5))
+        XCTAssertEqual(server.value as? String, "https://example.org/path")
         app.buttons["use-default"].tap()
         XCTAssertTrue(website.waitForExistence(timeout: 5))
         XCTAssertFalse(error.exists)
         app.buttons["advanced"].tap()
         XCTAssertEqual(server.value as? String, "https://exhibit.example.org")
         XCTAssertEqual(otherAccount.value as? String, "0")
+
+        // Return to the default while the editor still has keyboard focus.
+        app.buttons["clear-server"].tap()
+        server.typeText("https://different.example.org")
+        XCTAssertEqual(server.value as? String, "https://different.example.org")
+        app.buttons["use-default"].tap()
+        XCTAssertTrue(website.waitForExistence(timeout: 5))
+        XCTAssertEqual(website.value as? String, "https://exhibit.example.org")
+        XCTAssertFalse(server.exists)
     }
 
     @MainActor
