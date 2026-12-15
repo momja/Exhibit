@@ -1725,6 +1725,44 @@ user who pastes one into chat sends it to their agent. Password managers may
 still offer to save a key despite autocomplete suppression. See
 [agent-api-connectors.md](agent-api-connectors.md) for lifecycle details.
 
+## Native app and Home Screen
+
+The [mobile principal](mobile.md) is distinct from the website session,
+the service token, a Pi session, an MCP grant and the renderer. The router
+rejects a mobile bearer outside its routes before cookie or implicit owner
+fallback. Discovery and code exchange are public. Approval needs both a
+live app credential and the exact short-lived review for that device,
+viewer, content head, grant and data mode. The web device list and remote
+revocation require the viewer’s own browser session. Operators can also
+list and revoke grants on the server with `bin/server mobile`. A background
+link can open
+a tool only after both clients independently recheck the viewer. A link
+cannot install a widget, sign in a browser or carry out an action.
+
+An artifact, a model and every value read from saved state are untrusted.
+The [definition](home-widgets.md) is bounded data. The server validates
+the entire graph and computes scope from actual selectors, effects,
+limits and constants. It supplies action descriptions. User-authored
+titles and labels are display text, never authorization. The native app
+shows the server and sharing mode before approval. An author can still
+write misleading text. Review access even if the tool came from a friend.
+
+The widget credential can list approved choices, read their projections,
+submit a bound operation and check a receipt. It has no general state,
+agent, connection, enrollment or approval access. Each action rechecks
+authorization, head, period, target and permission inside the same SQLite
+transaction as the state write and receipt. Replays return the original
+receipt only under current authority. The operating system requires local
+authentication for the intent. A compromised device or server remains
+outside this protection. Protect the app origin, secret, backups and logs.
+
+The extension uses Keychain and the protected App Group after first unlock.
+A previously displayed widget may remain visible offline or while locked.
+Use **Hide widget details** for stricter privacy and remove placements on
+shared screens. Neither remote revocation nor a local reload request can
+recall a screenshot. See [rollout and rollback](mobile.md#rollout-and-rollback)
+before restoring any database containing device grants.
+
 ## 6. Residual risk
 
 Accepted, with eyes open (see the PRD §6.4): the model controls what an artifact

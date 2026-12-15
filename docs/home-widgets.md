@@ -33,6 +33,36 @@ return 422. An absent tool or one outside the caller's authority returns 404.
 A storage quota refusal is 413. The root `body` string preserves formatting,
 duplicate keys and the exact submitted bytes for validation and identical saves.
 
+### Templates and generation
+
+The web editor has a separate **Home Screen** section. Its approximate
+preview uses the same computed display tree as the phone. Saved text goes
+through text nodes. The [native view](../ios/Shared/HomePanel.swift) is
+authoritative for sizing, system appearances and accessibility.
+
+- `GET /api/home-templates` returns `templates` with `kind`, `title`,
+  `summary`, `styles`, optional `goal` and a suggested definition `body`.
+  `POST` there with, for example, `{"kind":"daily","title":"Water","goal":8,"style":"ring"}`.
+  The server validates the HTML starter's companion definition, reserves
+  quota for both and creates a single first version. Success is 201 with
+  `tool`. Kinds are `daily`, `checklist`, `reading` and `trend`. Omit
+  unsupported options. Applying a layout in the editor changes only the
+  draft, so check its keys against the existing tool.
+- `POST /api/artifacts/{artifactID}/home-widget/generate` starts a paid or
+  metered turn when available. The server supplies the prompt, artifact and
+  limited tool set. A 202 supplies `session_id`, `stream_id` and an initial
+  single-use `sse_ticket`. Use the existing [agent API](api.md) for a new
+  ticket on every reconnect. On `exhibit_home_widget_saved` fetch the current
+  document. Preserve a dirty draft and compare it with the incoming copy.
+  The gallery event remains `exhibit_widget_saved`.
+- In Pi or MCP read the current tool source and `get_home_widget` for
+  that tool before `set_home_widget`. Read dependencies again after a
+  conflict. A session cannot borrow another artifact's revisions. Pi stays
+  on its one tool. MCP authoring is owner-only. Generation has no general
+  source write or nested generation route. No agent can approve access,
+  run an installed action, or confirm an unchanged definition against a
+  changed source on behalf of the user.
+
 ### Reading and calculating
 
 - Use a short identifier per binding, action and component. The schema has
@@ -142,8 +172,10 @@ Receipt shape is `{"operation_id":"…","status":"applied","committed_generation
 A matching retry returns the original receipt and the current authorized
 projection. Reusing the id for a different command returns 409. Preserve the
 same operation id and command after an uncertain response. Never turn it into
-a new tap. A control expires after at most one hour, sooner at local midnight
-for a daily widget. Receipt lookup expires after 24 hours. Cleanup runs on
+a new tap. A control expires after at most one hour. A daily widget also
+expires at the next change of civil date in its IANA time zone. The server
+follows offset changes, including zones that skip midnight. A new day needs
+a new projection. Receipt lookup expires after 24 hours. Cleanup runs on
 writes and startup. A binding has at most 4,096 outstanding receipts. The
 server allows a burst of 24 attempts, replenishing one per second per device.
 
@@ -154,7 +186,66 @@ A 429 carries `Retry-After`. Network faults and 5xx after submission are
 uncertain. A successful refresh requests another after 30 minutes, marks data
 stale in one hour and hides it at 24 hours or earlier expiry. `state_updated`
 is the oldest contributing stored value's last successful write. It is zero
-when there is none. `freshness` covers zone, applicable date and generations.
+when there is none. `freshness` covers zone, applicable date, generations
+and scheduled source status.
+
+### VoiceOver confirmation
+
+When VoiceOver is active, widget controls open the native tool. Previously
+rendered intents check the current accessibility setting before acting.
+The foreground app offers only unexpired choices from a confirmed, visible,
+approved projection matching the live preview. It uses the signed control
+references from that projection. A link never selects a change. The person
+chooses and confirms the named change while the app is active and the
+app-private credential is accessible. The request still uses the widget
+credential and the same receipt and recovery path as a direct tap.
+[Simulator and device exercises](../ios/Testing.md#voiceover) cover both
+settings transitions.
+
+### Foreground authoring
+
+The paths below use the same mobile prefix and require an app credential.
+Owner checks, version fences and storage limits are shared with the web.
+Reading a history, template or preview cannot start a model turn.
+
+| Path | Behavior |
+| --- | --- |
+| `/templates` | GET and POST use the template format above. |
+| `/library/{artifactID}/home-widget` | Owner GET, PUT and DELETE, plus POST to `/preview`. Use the same revision fields as the web. |
+| `/library/{artifactID}/versions` | GET history. POST `/{seq}/restore` below it to restore a whole version. For a compatible widget-only restore, conditionally replace just the definition. |
+| `/library/{artifactID}/transcripts` | GET the list, then GET `/{sessionID}` below it to inspect one conversation. |
+| `/agent` | GET availability. Values are `ready`, `configuration`, `allowance` or `unavailable`. |
+| `/sessions` | POST for a new or continued session. On `/{sessionID}` use GET `/events`, POST `/prompt`, `/answer` or `/abort`, and DELETE the session to close it. |
+| `/library/{artifactID}/schedules` | GET the viewer's jobs. DELETE `/{scheduleID}` below it to stop one. |
+
+Mobile chat uses bounded JSON long polling with an Authorization header,
+stream id and revision cursor. The server checks the device and tool again
+before delivery. The app keeps an unacknowledged request ID, checks the
+server's last accepted request when reconnecting and asks before resending
+an uncertain message. See [the client](../ios/App/ConversationAPI.swift)
+and [handlers](../internal/api/mobile_agent.go). Only the browser SSE
+transport needs a ticket.
+
+To simulate, use a control's `preview` number and the matching `freshness`
+as `?simulate=1&freshness=…` on a review or draft preview, preserving the
+zone. The server reevaluates current state, modifies a temporary copy and
+projects it without a signed action reference. A 409 requires a new
+preview. A simulated response never carries a review token. Renew the
+preview after a change in device access.
+
+### Scheduled data
+
+Configure and authorize the source on the web. A server schedule writes
+the normal saved key with the existing provenance, grant and quota rules.
+The projection includes only the requesting viewer's enabled sources for
+contributing keys. `source.last_success` is the oldest successful save,
+zero if any have yet to succeed. `source.failed` signals a failed attempt,
+including after a successful save. The server can change freshness without
+changing the last good value. A recipient reading shared data gets no
+other viewer’s source metadata. Revoking source access stops future reads
+under that grant. Saved values follow the tool's normal retention and
+sharing rules. Stop a job separately from removing a placement or definition.
+The extension has no relay endpoint, external URL or model credential.
 
 ### Storage and lifecycle
 
@@ -173,9 +264,8 @@ current permissions. Duplication stages an independent definition without
 authority. Standalone HTML and saved-data exports retain their existing
 formats. Copy a definition separately through the owner API. Device grants,
 approval records, placements and operation receipts never enter those exports.
-Before upgrading, back up the database and blob directory together. For
-rollback restore both from before migration 067. Do not run a previous writer
-against upgraded history.
+Follow the [server rollout and rollback procedure](mobile.md#rollout-and-rollback)
+before changing writer versions.
 
 ### Browser concurrency
 
@@ -188,4 +278,58 @@ previous last-write-wins behavior. `X-Exhibit-Version` independently guards
 against content replacement. The server checks both in one transaction.
 A conflict returns 409 and the browser retains unsaved edits until a person
 reloads. There is no automatic merge. Listen to `storage` and reread the key
-when it changes. Defer refresh while the user is editing a field.
+when it changes. Protect unsaved fields while refreshing other values.
+For a daily tool, compare the date on screen with the current local date
+at the time of the gesture. If the date changed while a tab was suspended,
+refresh the count first and ask for a new tap. The
+[Water starter](../internal/homewidget/starters/daily.html) demonstrates
+this along with the date-change timer.
+
+## Extending the schema
+
+Start by expressing the new example with existing bindings, calculations,
+layouts and actions. Put a small fictional definition and saved state in
+the contract tests. Don’t add a client branch keyed on a template, an
+artifact ID or a field name.
+
+For a change to the vocabulary, work from these boundaries.
+
+1. Decide which installed clients can read and safely act on it. Use a new
+   schema number for incompatible shapes or meanings. Update discovery and
+   both decoders before enabling authors. Continue serving existing saved
+   versions and refuse unsupported capabilities without changing a document.
+   Never interpret an unknown node as a control or fall back to HTML.
+2. Extend the closed union and finite limits in `internal/homewidget/schema.json`.
+   Check types, dependency cycles, stable IDs, cost and access in
+   `definition.go`. Account for every selector, including derived values and
+   fields used only for an action. Show it in the access review. A widened
+   scope must invalidate prior approvals. Changing existing review strings
+   can also change the approval digest.
+3. Implement the pure operation in `evaluate.go` and the minimal public
+   result in `projection.go`. For a write, update `action.go` and exercise
+   preview and real application against the same rules. Bind the reference
+   to the reviewed action and the right row, day, version and device.
+   Preserve unrelated values and exact numbers. Keep authorization,
+   compare-and-set and receipt insertion together in the store.
+4. Update `ios/Shared/HomeProjection.swift`, the shared `HomePanel`, the
+   editor and the authoring tools. Test decoding and rendering in every
+   family, preview without writes, accessibility, expired references and
+   recovery with a pending operation. Version the cache if needed.
+5. Add positive and negative cases in `contract_test.go`, `safety_test.go`
+   and `ios/Tests/ContractTests.swift`. Include a private sentinel that must
+   never appear in a projection or diagnostic. Keep the cross-language
+   fixtures in `internal/homewidget/testdata`. Use real examples for the
+   Pi and MCP tests and verify that neither can approve or execute a tap.
+
+Run `go test ./internal/homewidget` first. Only to accept a deliberate
+change to the Water fixture, run the following and review the JSON diff
+including actions, freshness and access. The signing input is synthetic.
+
+```sh
+UPDATE_HOME_GOLDENS=1 go test ./internal/homewidget -run '^TestContract$' -count=1
+git diff -- internal/homewidget/testdata/water-projection.json
+```
+
+Then run [the regression and simulator suites](../ios/Testing.md), including
+`FuzzDefinition` and `FuzzSavedDocument`. Add new fixture files to the test
+target in `ios/project.yml` and regenerate the project when needed.

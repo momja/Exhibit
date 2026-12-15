@@ -22,6 +22,14 @@ Save, organize, search, and re-run single-file HTML+JS tools. Each artifact runs
   <img src="docs/screenshots/readme/public-share.webp" width="49%" alt="A public share of an artifact, with the made with exhibit bar above it">
 </p>
 
+## iPhone and iPad
+
+[Exhibit for iOS](ios/README.md) connects to an HTTPS Exhibit server.
+Start with a template or ask the agent for a tool. Review what its native
+Home Screen widget can read and change before allowing it on each device.
+A tap uses the same saved data as the full tool in the browser. The
+[server upgrade guide](docs/mobile.md) covers deployment and revocation.
+
 ## Quick start
 
 ### Set up with an agent

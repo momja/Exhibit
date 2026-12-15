@@ -395,12 +395,12 @@ coverage, durable identity records, and existing architecture/legacy limits.
 
 ## Versions
 
-Every change to an artifact's body or widget — a `PATCH` that changes `body`, a
-refetch, a widget `PUT`/`DELETE`, an agent write, a restore — is recorded as a
-version. There is no route that creates one. A save that changes nothing
-(identical body, identical widget, a title-only `PATCH`) records nothing.
+Exhibit records a version when the artifact body, gallery tile or Home Screen
+definition changes, including through refetch, agent edits and restore.
+There is no separate route to create a version. Identical saves and
+title-only changes leave the current version in place.
 
-A version carries the body and widget as they were and, once it has been
+A version carries all three documents as they were and, once it has been
 replaced, the saved data (`localStorage` state) the code had written by then —
 snapshotted in the same transaction that created the next version.
 
@@ -419,13 +419,14 @@ snapshotted in the same transaction that created the next version.
 true for every version but the current one.
 
 `POST /api/artifacts/:id/versions/:seq/restore` returns the artifact to that
-version: its body and widget become the current ones and the saved data it left
-behind replaces the live state, all as a **new** version (`origin: restore`) —
-nothing in the history is discarded, and the state being replaced is snapshotted
-first, so a restore can be undone. `409` when `:seq` is already the current
-version or its source is no longer stored; `404` for an unknown version or an
-artifact that is not yours. The allowlist and capability approvals are not
-versioned and are not touched.
+version. Exhibit snapshots the outgoing state before adding a **new** version
+(`origin: restore`) with the selected body, gallery tile, Home Screen
+definition and owner state. Earlier history remains available. The response
+is `409` if `:seq` is already current or its source is no longer stored,
+and `404` for an unknown version or an artifact outside your account.
+The allowlist and capability approvals stay current.
+Restoring a version never revives a revoked device binding. The restored
+Home Screen definition can require a fresh review or remove the binding.
 
 Both routes are owner-only and unavailable to Pi credentials or library grants.
 
