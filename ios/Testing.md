@@ -157,7 +157,8 @@ or four minutes for action on the real Home Screen.
    for a Home Screen page advance. Alternatively, `run_mobile_journey
    contract` installs the same definition with the owner API and checks
    the initial preview. Do either before the first advance. Approve Reading
-   List, edit one placement to use it and verify Water stays selected on
+   List after checking the current book filter and the page limit in
+   **Review access**. Edit one placement to use it and verify Water stays selected on
    the other. Run `run_mobile_journey reading-watch`, close Exhibit and
    advance one page. The live browser must change 142/190 to 143/190 with
    only `b1.read` changed. Check Run Log using the independent expanded-date
@@ -170,7 +171,8 @@ or four minutes for action on the real Home Screen.
    and run `run_mobile_journey checklist-recovered`. Tap **Plan a hike**.
 4. **Beyond the templates.** Ask in **New tool** for “A savings goal of
    500 fictional credits with two deposit buttons for 5 and 20 and a
-   seven-day trend.” Install a large size. Run `run_mobile_journey
+   seven-day trend.” Confirm that **Review access** shows both fixed
+   amounts, labels and entry limits. Install a large size. Run `run_mobile_journey
    savings-watch` and make the two entries in order. Inspect 0, 5 and 25,
    two unique events and the seven-day trend. No payment service is involved.
 5. **Editing.** `run_mobile_journey editor` creates Desk Water, tests

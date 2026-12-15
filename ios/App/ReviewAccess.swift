@@ -115,7 +115,20 @@ struct AccessRule: View {
         return (String(rule[..<first.lowerBound]), String(rule[rule.index(before: first.upperBound)...]))
     }
 
-    private struct Selection: Decodable {
+    struct Selection: Decodable {
+        // Preserve the difference between a literal string and a number or
+        // boolean. Quote strings so an embedded separator stays part of it.
+        private struct Constant: Decodable {
+            let text: String
+
+            init(from decoder: Decoder) throws {
+                let value = try decoder.singleValueContainer()
+                if let string = try? value.decode(String.self) { text = string.debugDescription }
+                else if let flag = try? value.decode(Bool.self) { text = String(flag) }
+                else { text = try String(value.decode(Int.self)) }
+            }
+        }
+
         let key: String?
         let path: [String]?
         let field: String?
@@ -124,6 +137,24 @@ struct AccessRule: View {
         let max: Int?
         let limitBy: String?
         let derive: String?
+        let left: String?
+        let right: String?
+        let limit: Int?
+        private let `where`: [String: Constant]?
+        private let entry: [String: Constant]?
+
+        var location: String {
+            let components = [key] + (path ?? []).map { $0 == "$day" ? String(localized: "Today") : $0 }
+            return (components + [field, target, derive, left, right]).compactMap { $0 }.joined(separator: " › ")
+        }
+
+        var filter: String? { describe(self.where) }
+        var addedFields: String? { describe(entry) }
+
+        private func describe(_ fields: [String: Constant]?) -> String? {
+            fields?.sorted { $0.key < $1.key }
+                .map { "\($0.key) = \($0.value.text)" }.joined(separator: ", ")
+        }
     }
 
     var body: some View {
@@ -135,12 +166,18 @@ struct AccessRule: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: title).font(.subheadline.weight(.semibold))
                 if let spec {
-                    let path = [spec.key, spec.path?.joined(separator: " › "), spec.field, spec.target, spec.derive]
-                    Text(verbatim: path.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " › "))
-                        .font(.caption).foregroundStyle(.secondary)
+                    if !spec.location.isEmpty {
+                        Text(verbatim: spec.location).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let filter = spec.filter { Text("Matches \(filter)").font(.caption) }
+                    if let fields = spec.addedFields {
+                        Text("Adds \(fields)").font(.caption)
+                        if let limit = spec.limit { Text("Entry limit · \(limit)").font(.caption) }
+                    }
                     if let limit = spec.limitBy {
-                        Text("Up to \(limit)").font(.caption)
-                    } else if let min = spec.min, let max = spec.max {
+                        Text("Cannot exceed the value of “\(limit)”.").font(.caption)
+                    }
+                    if let min = spec.min, let max = spec.max {
                         Text("Range \(min) to \(max)").font(.caption)
                     }
                 }

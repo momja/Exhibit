@@ -48,9 +48,10 @@ check which account and server you’re using. For a local build see the
 1. Launch the app at least once. Connect to the right library on each
    iPhone and iPad. Device approvals are separate.
 2. Open a tool with **Home Screen** in your Library. Check the sizes and tap
-   **Review access**. Expand a field to inspect the exact selector. Changes
-   to shared data are visible to other users. Tapping **Allow on this device**
-   lets this device request those values and actions.
+   **Review access**. Check which rows match, what each button saves and
+   any limits. Expand a field to inspect the exact rule. Changes to shared
+   data are visible to other users. Tapping **Allow on this device** lets
+   this device request those values and actions.
 3. Touch and hold an empty area on the Home Screen. Use **Edit** → **Add
    Widget**, or **+** on earlier versions. Search for Exhibit and swipe left
    to the size you want. Tap **Add Widget**. Tap the new placement while
