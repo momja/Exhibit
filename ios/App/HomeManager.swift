@@ -223,6 +223,32 @@ final class HomeManager {
         try await sync(reloadChanges: false)
     }
 
+    func changes(for binding: HomeBinding, matching freshness: String) -> [HomeSize: [WidgetChange]] {
+        guard binding.active, !hideDetails, bindings.contains(binding),
+              let catalog = try? client.widgets.catalog, !catalog.hideDetails,
+              let choice = catalog.choice(binding.id), choice.generation == binding.accessGeneration,
+              let record = try? client.vault.record(client.enrollment, choice) else { return [:] }
+        return WidgetChange.choices(in: record, matching: freshness, at: .now, zone: client.widgets.zone)
+    }
+
+    func save(_ change: WidgetChange, for binding: HomeBinding, matching freshness: String) async throws {
+        try client.vault.requireUnlocked(client.enrollment)
+        guard changes(for: binding, matching: freshness).values.contains(where: { $0.contains(change) })
+        else { throw MobileError.conflict }
+        let placement = client.enrollment.placementID(for: binding.id)
+        let confirmed = await client.widgets.perform(change.claim, on: placement)
+        readStatuses()
+        ExhibitHome.reload()
+        guard try client.vault.current() == client.enrollment else { throw MobileError.expired }
+        guard confirmed else {
+            if let status = statuses[binding.id] {
+                if status == .outOfDate { throw MobileError.conflict }
+                throw MobileError.invalid(String(localized: status.text))
+            }
+            throw MobileError.review
+        }
+    }
+
     func recover(_ binding: HomeBinding) async throws {
         guard let choice = try client.widgets.catalog.choice(binding.id) else { throw MobileError.review }
         try client.vault.change(client.enrollment, choice) { record in

@@ -1,6 +1,7 @@
 import AppIntents
 import Foundation
 import WidgetKit
+import UIKit
 
 enum ExhibitHome {
     static let kind = "com.momja.Exhibit.home"
@@ -9,7 +10,17 @@ enum ExhibitHome {
         WidgetCenter.shared.reloadTimelines(ofKind: kind)
     }
 
+    // SpringBoard can activate a neighboring control with VoiceOver on 27.2.
+    // Never trust even a previously archived button in this mode. The native
+    // tool offers the same approved choices with an explicit confirmation.
+    @MainActor static var useAppControls: Bool { UIAccessibility.isVoiceOverRunning }
+
+    @MainActor static func route(_ id: String) -> ExhibitRoute {
+        .binding(id, useAppControls ? .tool : .browser)
+    }
+
     static func perform(_ op: HomeOperation, binding: String, action: String) async {
+        guard !(await useAppControls) else { reload(); return }
         guard UUID(uuidString: binding) != nil, let claim = ActionClaim.decode(action, as: op),
               let service = try? WidgetService.current() else { return }
         await service.perform(claim, on: binding)

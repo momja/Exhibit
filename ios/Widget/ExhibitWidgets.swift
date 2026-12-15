@@ -32,7 +32,7 @@ private struct ExhibitWidgetView: View {
         }
     }
 
-    private var route: ExhibitRoute { entry.binding.map(ExhibitRoute.binding) ?? .setup }
+    private var route: ExhibitRoute { entry.binding.map(ExhibitHome.route) ?? .setup }
 
     var body: some View {
         content

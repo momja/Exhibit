@@ -31,6 +31,9 @@ struct ExhibitApp: App {
             .onChange(of: phase) { _, phase in
                 if phase == .active && session.ready { Task { await session.refresh() } }
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
+                ExhibitHome.reload()
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                 if phase == .active && session.ready { Task { await session.refresh() } }
                 ExhibitHome.reload()
@@ -65,7 +68,7 @@ final class LibrarySession {
     }
     private(set) var home: HomeManager?
     var browserRequest: URL?
-    private var pendingLink: String?
+    private var pendingLink: (id: String, destination: ExhibitRoute.Destination)?
     private(set) var tools: [Tool] = []
     var path: [Tool] = []
     private(set) var edits: [String: UUID] = [:]
@@ -163,6 +166,8 @@ final class LibrarySession {
                     resolveLink(using: home)
                     await home.refreshVisible(editedTool: editedTool)
                     guard try client.vault.current() == client.enrollment else { throw MobileError.expired }
+                    // Handle a link that arrived during the foreground fetch.
+                    if generation == expected { resolveLink(using: home) }
                 } else if pendingLink != nil {
                     message = home?.syncError
                 }
@@ -227,9 +232,8 @@ final class LibrarySession {
         case .setup:
             path = []
             pendingLink = nil
-        case .binding(let id):
-            guard UUID(uuidString: id) != nil else { return }
-            pendingLink = id
+        case .binding(let id, let destination):
+            pendingLink = (id, destination)
             if ready && client != nil { Task { await refresh() } }
         }
     }
@@ -243,7 +247,7 @@ final class LibrarySession {
     }
 
     private func resolveLink(using home: HomeManager) {
-        guard let id = pendingLink else { return }
+        guard let (id, destination) = pendingLink else { return }
         pendingLink = nil
         guard let enrollment = client?.enrollment,
               let binding = home.bindings.first(where: { enrollment.placementID(for: $0.id) == id }),
@@ -253,7 +257,11 @@ final class LibrarySession {
             return
         }
         path = [tool]
-        if binding.active && home.statuses[binding.id] == nil && !home.hideDetails {
+        // A system setting may have changed while both processes were gone.
+        // A cached arrow always opens this tool. Redraw only on a mismatch.
+        let appControls = ExhibitHome.useAppControls
+        if (destination == .tool) != appControls { ExhibitHome.reload() }
+        if destination == .browser && !appControls && binding.active && home.statuses[binding.id] == nil && !home.hideDetails {
             browserRequest = account?.origin.widgetDestination(binding.id)
         }
     }

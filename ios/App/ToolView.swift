@@ -7,13 +7,16 @@ struct ToolView: View {
     @State private var problem: String?
     @State private var working = false
     @State private var previewSelection = WidgetPreview.Selection()
+    @State private var controlSize = HomeSize.large
     @State private var approval: WidgetReview?
     @State private var removing = false
     @State private var guide = false
     @State private var chat: ChatStart?
     @State private var schedules = ScheduleModel()
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
+    private var useAppControls: Bool { voiceOver || ExhibitHome.useAppControls }
     private var binding: HomeBinding? { session.home?.binding(for: tool.id) }
     private var live: Tool { session.tools.first { $0.id == tool.id } ?? tool }
 
@@ -29,11 +32,24 @@ struct ToolView: View {
             if let problem {
                 Section {
                     Text(problem).font(.callout)
-                    Button("Try again") { Task { await load() } }
+                    if useAppControls, let binding, binding.active {
+                        refreshButton(binding)
+                    } else {
+                        Button("Try again") { Task { await load() } }
+                    }
                 }
             }
             if live.hasHomeWidget {
                 if let review = preview.value {
+                    if useAppControls, problem == nil, !review.review.access.writes.isEmpty,
+                       let binding, binding.active, let home = session.home, !home.hideDetails {
+                        let freshness = review.projection.freshness
+                        WidgetControls(home: home, binding: binding, freshness: freshness, size: $controlSize) { change in
+                            Task { await confirm(change, using: home, binding: binding, freshness: freshness) }
+                        }
+                        .id(freshness)
+                        .disabled(working || preview.loading)
+                    }
                     Section {
                         WidgetPreview(value: review.projection, selection: $previewSelection) { tap in
                             guard let client = session.client else { throw MobileError.expired }
@@ -176,14 +192,27 @@ struct ToolView: View {
                 Text("\(binding.title) · \(widget.code)").font(.callout).foregroundStyle(.secondary)
             }
             DisclosureGroup("Add to Home Screen", isExpanded: $guide) { InstallationGuide() }
-            Button("Refresh widget") {
-                Task {
-                    await run {
-                        try await session.home?.recover(binding)
-                        try await refreshReview()
-                    }
+            refreshButton(binding)
+        }
+    }
+
+    private func refreshButton(_ binding: HomeBinding) -> some View {
+        Button("Refresh widget") {
+            Task {
+                await run {
+                    try await session.home?.recover(binding)
+                    try await refreshReview()
                 }
             }
+        }
+    }
+
+    private func confirm(_ change: WidgetChange, using home: HomeManager, binding: HomeBinding, freshness: String) async {
+        guard phase == .active, home === session.home else { return }
+        await run {
+            try await home.save(change, for: binding, matching: freshness)
+            UIAccessibility.post(notification: .announcement, argument: String(localized: "Change saved."))
+            try await refreshReview()
         }
     }
 

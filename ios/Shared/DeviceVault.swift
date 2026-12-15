@@ -245,6 +245,14 @@ struct DeviceVault: Sendable {
     }
 
     #if !WIDGET_EXTENSION
+    // App-only controls require the foreground credential to be accessible
+    // now. The action request itself still uses only the widget audience.
+    func requireUnlocked(_ enrollment: Enrollment) throws {
+        try read(enrollment) { _ in
+            guard try Keychain.read(.app).refreshUntil > Date.now.seconds else { throw MobileError.expired }
+        }
+    }
+
     func readTokenForLogout(_ enrollment: Enrollment) throws -> MobileToken {
         try read(enrollment) { _ in try Keychain.read(.app) }
     }

@@ -45,28 +45,32 @@ struct Origin: Hashable, Sendable {
 }
 
 enum ExhibitRoute: Equatable {
-    case binding(String)
+    enum Destination: String {
+        case browser = "widget"
+        case tool
+    }
+    case binding(String, Destination)
     case setup
 
     init?(url: URL) {
-        guard url.scheme == "com.momja.exhibit", url.user == nil, url.password == nil,
-              url.query == nil, url.fragment == nil, url.port == nil else { return nil }
-        switch url.host {
-        case "setup" where url.absoluteString == "com.momja.exhibit://setup":
+        if url.absoluteString == "com.momja.exhibit://setup" {
             self = .setup
-        case "widget":
-            let id = String(url.path.dropFirst())
-            guard Origin.isIdentifier(id), url.absoluteString == "com.momja.exhibit://widget/" + id
-            else { return nil }
-            self = .binding(id)
-        default: return nil
+            return
         }
+        guard let host = url.host, let destination = Destination(rawValue: host) else { return nil }
+        let route = Self.binding(String(url.path.dropFirst()), destination)
+        // An exact round trip also excludes credentials, escaped paths,
+        // extra components, query parameters, fragments and other schemes.
+        guard route.url?.absoluteString == url.absoluteString else { return nil }
+        self = route
     }
 
     var url: URL? {
         switch self {
-        case .setup: URL(string: "com.momja.exhibit://setup")
-        case .binding(let id): Origin.isIdentifier(id) ? URL(string: "com.momja.exhibit://widget/" + id) : nil
+        case .setup: return URL(string: "com.momja.exhibit://setup")
+        case .binding(let id, let destination):
+            guard UUID(uuidString: id)?.uuidString.lowercased() == id else { return nil }
+            return URL(string: "com.momja.exhibit://" + destination.rawValue + "/" + id)
         }
     }
 }

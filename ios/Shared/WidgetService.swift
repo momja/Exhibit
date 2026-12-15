@@ -1,6 +1,6 @@
 import Foundation
 
-struct ActionClaim: Codable, Sendable {
+struct ActionClaim: Codable, Sendable, Equatable {
     let op: HomeOperation
     let reference: String
     let expires: Int64
@@ -175,12 +175,14 @@ struct WidgetService: Sendable {
         }) ?? false
     }
 
-    func perform(_ claim: ActionClaim, on placement: String) async {
+    /// Only a matching receipt and a protected cache update confirm a change.
+    @discardableResult
+    func perform(_ claim: ActionClaim, on placement: String) async -> Bool {
         guard let choice = try? catalog.choice(forPlacement: placement, in: enrollment),
-              choice.generation == claim.generation else { return }
+              choice.generation == claim.generation else { return false }
         do {
-            try await vault.serialized(choice.id) {
-                guard try !catalog.hideDetails else { return }
+            return try await vault.serialized(choice.id) {
+                guard try !catalog.hideDetails else { return false }
                 let pending = try vault.change(enrollment, choice) { record -> PendingChange? in
                     guard record.pending == nil, Date.now >= record.retryAfter else { return nil }
                     guard let value = record.confirmed(at: .now, zone: zone) else { throw MobileError.conflict }
@@ -191,16 +193,25 @@ struct WidgetService: Sendable {
                     record.notice = nil
                     return change
                 }
-                if let pending { await submit(pending, for: choice) }
+                guard let pending else { return false }
+                return await submit(pending, for: choice)
             }
-        } catch { handle(error, for: choice, attempted: true) }
+        } catch {
+            handle(error, for: choice, attempted: true)
+            return false
+        }
     }
 
-    private func submit(_ change: PendingChange, for choice: Choice) async {
+    @discardableResult
+    private func submit(_ change: PendingChange, for choice: Choice) async -> Bool {
         do {
             let reply = try await transport.send(.action(change.command), to: choice.id, zone: zone)
             try save(reply, for: choice, confirming: change)
-        } catch { handle(error, for: choice, attempted: true, submitted: change) }
+            return true
+        } catch {
+            handle(error, for: choice, attempted: true, submitted: change)
+            return false
+        }
     }
 
     private func reconcile(_ change: PendingChange, for choice: Choice) async {

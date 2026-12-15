@@ -110,12 +110,82 @@ private struct WidgetFixture: Sendable {
 
 @MainActor
 final class WidgetTests: XCTestCase {
+    func testConfirmedOnlyAfterReceivingAndSavingTheMatchingReceipt() async throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        try f.cache(f.original)
+        let changes = try WidgetChange.choices(in: f.read(), matching: f.original.freshness, at: .now, zone: "UTC")
+        XCTAssertEqual(changes.count, 4)
+        let change = try XCTUnwrap(changes[.small]?.first)
+        XCTAssertEqual(change.label, "+1 glass")
+        XCTAssertEqual(change.claim, f.claim)
+        let result = await f.service.perform(change.claim, on: f.placement)
+        XCTAssertTrue(result)
+        let saved = try f.read()
+        XCTAssertEqual(saved.projection, f.latest)
+        XCTAssertNil(saved.pending)
+        XCTAssertTrue(WidgetChange.choices(in: saved, matching: f.original.freshness, at: .now, zone: "UTC").isEmpty)
+    }
+
+    func testAppControlsRequireCurrentApprovedChoices() throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        try f.cache(f.original)
+        var record = try f.read()
+        let version = f.original.freshness
+        let stale = Date(epoch: f.original.staleAfter)
+        XCTAssertTrue(WidgetChange.choices(in: record, matching: version, at: stale, zone: "UTC").isEmpty)
+        XCTAssertTrue(WidgetChange.choices(in: record, matching: version, at: .now, zone: "Europe/Paris").isEmpty)
+        record.pending = try f.claim.change(in: f.original, now: .now)
+        XCTAssertTrue(WidgetChange.choices(in: record, matching: version, at: .now, zone: "UTC").isEmpty)
+        record.pending = nil
+        record.failed(.throttled, now: .now, wait: 60)
+        XCTAssertTrue(WidgetChange.choices(in: record, matching: version, at: .now, zone: "UTC").isEmpty)
+    }
+
+    func testAppChoicesRespectSizeRowsAndInertPreviews() throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        let now = Date.now.seconds
+        func row(_ name: String, _ checked: Bool, _ ref: String) -> HomeListRow {
+            let control = HomeControl(op: .setBoolean, label: checked ? "Set done off" : "Set done on",
+                                      checked: checked, actionRef: String(repeating: ref, count: 54), expires: now + 900)
+            return HomeListRow(id: ref, text: name, checked: checked, control: control)
+        }
+        let first = row("Walk", false, "b")
+        let second = row("Read", true, "c")
+        let list = HomeItem(kind: .list, rows: [second, first])
+        let inert = HomeItem(kind: .button, control: HomeControl(op: .increment, label: "+1", preview: 1))
+        let stack = HomeItem(kind: .stack, children: [list, inert], axis: "vertical")
+        let sizes: [String: [HomeItem]] = ["small": [.init(kind: .list, rows: [first])], "medium": [inert],
+                                           "large": [stack], "extraLarge": [list, list]]
+        let version = f.original.freshness
+        let projection = try HomeProjection(.init(title: "List", empty: "Empty", status: .ready,
+            headSeq: 5, accessGeneration: 4, dataGeneration: 12, stateUpdated: now, issuedAt: now,
+            refreshAfter: now + 600, staleAfter: now + 1800, validUntil: now + 7200,
+            zone: "UTC", freshness: version, layouts: sizes))
+        try f.cache(projection)
+        let record = try f.read()
+        let choices = WidgetChange.choices(in: record, matching: version, at: .now, zone: "UTC")
+        XCTAssertNil(choices[.medium])
+        let walk = try XCTUnwrap(first.control?.actionRef)
+        let read = try XCTUnwrap(second.control?.actionRef)
+        XCTAssertEqual(choices[.small]?.map(\.id), [walk])
+        XCTAssertEqual(choices[.large]?.map(\.id), [read, walk])
+        XCTAssertEqual(choices[.large], choices[.extraLarge])
+        let action = try XCTUnwrap(choices[.large]?.first)
+        XCTAssertTrue(action.label.contains("Read"))
+        XCTAssertEqual(action.claim.op, .setBoolean)
+        XCTAssertTrue(WidgetChange.choices(in: record, matching: version, at: Date(epoch: now + 900), zone: "UTC").isEmpty)
+    }
+
     func testRecoverySurvivesRestartAndUsesNewestValue() async throws {
         let f = try WidgetFixture()
         defer { f.cleanup() }
         try f.cache(f.original)
         await f.remote.fail(.uncertain)
-        await f.service.perform(f.claim, on: f.placement)
+        let confirmed = await f.service.perform(f.claim, on: f.placement)
+        XCTAssertFalse(confirmed)
         let record = try f.read()
         XCTAssertEqual(record.projection, f.original)
         XCTAssertEqual(record.status, .pending)

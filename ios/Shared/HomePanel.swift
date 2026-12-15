@@ -1,4 +1,3 @@
-import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -106,7 +105,7 @@ struct HomePanel: View {
             if size != .small || (notice == nil && !stale && value.source?.failed != true) {
                 let title = Text(verbatim: value.title).font(.subheadline.weight(.semibold))
                     .lineLimit(size.isTall ? 2 : 1)
-                if let binding, size != .small, let url = ExhibitRoute.binding(binding).url {
+                if let binding, size != .small, let url = ExhibitHome.route(binding).url {
                     Link(destination: url) { title }
                         .accessibilityHint("Open this tool in Exhibit")
                 } else { title }
@@ -248,18 +247,6 @@ private struct HomeElement: View {
     }
 }
 
-private extension View {
-    // Give the VoiceOver Actions rotor a named alternative to the default
-    // activation on the enclosing widget. Both paths use the same intent.
-    @ViewBuilder func widgetAction<I: AppIntent>(_ intent: I, named label: String) -> some View {
-        if #available(iOS 18, *) {
-            accessibilityAction(named: Text(verbatim: label), intent: intent)
-        } else {
-            self
-        }
-    }
-}
-
 private struct HomeAction: View {
     @Environment(\.widgetRenderingMode) private var mode
     let control: HomeControl
@@ -267,7 +254,16 @@ private struct HomeAction: View {
     var row: String?
 
     @ViewBuilder var body: some View {
-        if control.op == .setBoolean {
+        if let id = context.binding, ExhibitHome.useAppControls, let url = ExhibitRoute.binding(id, .tool).url {
+            Link(destination: url) {
+                HStack(spacing: 4) {
+                    if control.op == .setBoolean { rowLabel } else { title }
+                    Image(systemName: "arrow.up.forward.app").accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 44)
+            }
+            .accessibilityHint("Open Exhibit to choose and confirm a change.")
+        } else if control.op == .setBoolean {
             toggle.toggleStyle(.button).buttonStyle(.plain)
         } else if mode != .fullColor {
             button.buttonStyle(.plain)
@@ -280,7 +276,6 @@ private struct HomeAction: View {
         if let id = context.binding, let claim = ActionClaim(control, on: context.value) {
             let intent = SetWidgetFlag(id, claim)
             Toggle(isOn: control.checked == true, intent: intent) { rowLabel }
-                .widgetAction(intent, named: row ?? control.label)
         } else if let simulate = context.simulate {
             Button { simulate(control) } label: { rowLabel }
         } else {
@@ -304,10 +299,10 @@ private struct HomeAction: View {
         if let id = context.binding, let claim = ActionClaim(control, on: context.value) {
             if control.op == .append {
                 let intent = RecordWidgetEvent(id, claim)
-                Button(intent: intent) { label }.widgetAction(intent, named: control.label)
+                Button(intent: intent) { label }
             } else {
                 let intent = AddWidgetValue(id, claim)
-                Button(intent: intent) { label }.widgetAction(intent, named: control.label)
+                Button(intent: intent) { label }
             }
         } else if let simulate = context.simulate {
             Button { simulate(control) } label: { label }
