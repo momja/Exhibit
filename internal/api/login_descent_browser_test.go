@@ -58,7 +58,13 @@ func TestLoginDescentBrowser(t *testing.T) {
 				return ok
 			}
 			require.True(t, eval(`document.body.classList.contains('login-descend')`), "the first visit is marked to animate in both cases")
-			require.True(t, eval(`document.activeElement.id === 'username'`), "the form has focus on the first frame")
+			// Navigation and stylesheet parsing can complete before Chromium
+			// processes autofocus. Sample the first frame, never poll for focus.
+			focused, err := chromedp.Run(ctx, chromedp.Evaluate[bool](
+				`new Promise(resolve => requestAnimationFrame(() => resolve(document.activeElement.id === 'username')))`,
+				chromedp.EvalAwaitPromise))
+			require.NoError(t, err)
+			require.True(t, focused, "the form has focus on the first frame")
 			require.True(t, eval(`document.querySelector('.login-headline .sr-only').textContent === 'tools'`), "the accessible headline stays fixed")
 			if motion == "no-preference" {
 				require.True(t, eval(`(() => {
