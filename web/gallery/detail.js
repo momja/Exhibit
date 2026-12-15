@@ -56,6 +56,13 @@ function currentPreviewRequest(request) {
   return request?.frame === liveArtifactFrame() && request.generation === previewGeneration;
 }
 
+// Retire permission prompts before a host-initiated replacement can stall.
+// A navigation inside the frame itself gives us only the load event.
+function onPreviewReset(reset) {
+  document.addEventListener('exhibit:preview-replacing', reset);
+  document.addEventListener('exhibit:preview-reloaded', reset);
+}
+
 // Whether this visitor may grant this artifact anything (av-awr4).
 //
 // Five first-use prompts on this page write per-artifact authority — downloads,
@@ -478,7 +485,7 @@ let pendingDownload = null;
 const downloadDialog = document.getElementById('dl-modal');
 const downloadModal = modalFor(downloadDialog);
 for (const event of ['modal:closed', 'modal:disconnected']) downloadDialog.addEventListener(event, () => { pendingDownload = null; });
-document.addEventListener('exhibit:preview-reloaded', closeDownloadModal);
+onPreviewReset(closeDownloadModal);
 
 window.addEventListener('message', function(e) {
   const d = e.data;
@@ -583,7 +590,7 @@ function denyPendingClip() {
   if (req) replyClip(req, false, undefined, 'Clipboard access denied');
 }
 for (const event of ['modal:closed', 'modal:disconnected']) clipDialog.addEventListener(event, denyPendingClip);
-document.addEventListener('exhibit:preview-reloaded', () => {
+onPreviewReset(() => {
   pendingClip = null;
   clipModal.close();
 });
@@ -676,7 +683,7 @@ for (const event of ['modal:closed', 'modal:disconnected']) linkDialog.addEventL
   pendingLink?.tab?.close();
   pendingLink = null;
 });
-document.addEventListener('exhibit:preview-reloaded', () => {
+onPreviewReset(() => {
   linkRequestSequence++;
   linkModal.pending = false;
   closeLinkModal();
@@ -804,7 +811,7 @@ function denyPendingMedia() {
   if (req) replyMedia(req, false, 'Permission denied', 'NotAllowedError');
 }
 for (const event of ['modal:closed', 'modal:disconnected']) mediaDialog.addEventListener(event, denyPendingMedia);
-document.addEventListener('exhibit:preview-reloaded', () => {
+onPreviewReset(() => {
   pendingMedia = null;
   mediaModal.close();
 });
@@ -937,7 +944,7 @@ function denyPendingGeolocation() {
   if (req) replyGeolocation(req, false, 'User denied Geolocation');
 }
 for (const event of ['modal:closed', 'modal:disconnected']) geoDialog.addEventListener(event, denyPendingGeolocation);
-document.addEventListener('exhibit:preview-reloaded', () => {
+onPreviewReset(() => {
   pendingGeolocation = null;
   geoModal.close();
 });

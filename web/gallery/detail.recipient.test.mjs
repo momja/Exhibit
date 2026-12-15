@@ -115,6 +115,22 @@ const externalLink = () => ({ __avNavigate: true, artifactId: ID, url: "https://
 const cameraRequest = () => ({ __avMedia: true, artifactId: ID, id: "m1", video: true, audio: false });
 const locationRequest = () => ({ __avGeolocation: true, artifactId: ID, id: 1 });
 
+for (const [name, request] of [
+  ["dl", download], ["clip", clipboardRead], ["link", externalLink],
+  ["media", cameraRequest], ["geo", locationRequest]
+]) {
+  test(`retiring the preview immediately withdraws its ${name} permission request`, async () => {
+    const { document, byId, postFromFrame, api, opened } = await loadOwner();
+    await postFromFrame(request());
+    assert.equal(byId(name + "-modal").open, true);
+    document.dispatchEvent(new CustomEvent("exhibit:preview-replacing"));
+    assert.equal(byId(name + "-modal").open, false, "the replacement may never load");
+    await byId(name + "-allow").click();
+    assert.deepEqual(api.calls, []);
+    assert.deepEqual(opened, []);
+  });
+}
+
 // --- AC#4: explain, do not ask ----------------------------------------
 
 test("a blocked origin is explained by name, and never prompted for", async () => {

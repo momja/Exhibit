@@ -209,7 +209,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     frameStale = false;
     renderedSeq = null;
     showWhen(loadUpdateButton, false);
-    if (timed && result === lastResult) armDismiss(SUCCESS_NOTICE_MS);
+    if (timed && !undoOffer && result === lastResult) armDismiss(SUCCESS_NOTICE_MS);
   }
 
   // §0 item 3. Marking (or reading the conversation) means the person is not

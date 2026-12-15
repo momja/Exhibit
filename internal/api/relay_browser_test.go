@@ -39,6 +39,7 @@ func TestRelayBrowserBindsChannelsToDocumentsAndNeverRendersAPIBytes(t *testing.
 	var calls, evilCalls atomic.Int64
 	var heldStarted atomic.Bool
 	var badPolicy atomic.Bool
+	var requireConsent, readingConsent, consentCanceled atomic.Bool
 	var appURL string
 	held := make(chan struct{})
 	releaseHeld := sync.OnceFunc(func() { close(held) })
@@ -96,10 +97,19 @@ addEventListener('message',event=>{
 	mux.Handle("/assets/", assetsHandler())
 	mux.HandleFunc("/api/artifacts/app-1/relay", func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
+		if requireConsent.Swap(false) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"code": "relay_consent_required"})
+			return
+		}
 		if r.Header.Get("X-Exhibit-Relay-Policy") != "app-policy" {
 			badPolicy.Store(true)
 		}
 		writeJSON(w, 200, relayResponse{Status: 200, StatusText: "OK", Headers: map[string]string{"Content-Type": "text/html"}, BodyBase64: base64.StdEncoding.EncodeToString([]byte(payload)), URL: "https://api.example.test/data"})
+	})
+	mux.HandleFunc("/api/artifacts/app-1/relay-grant", func(w http.ResponseWriter, r *http.Request) {
+		readingConsent.Store(true)
+		<-r.Context().Done()
+		consentCanceled.Store(true)
 	})
 	mux.HandleFunc("/api/artifacts/app-1/connections", func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -139,6 +149,7 @@ addEventListener('message',event=>{
 	})
 	appServer := httptest.NewServer(mux)
 	defer appServer.Close()
+	defer appServer.CloseClientConnections()
 	appURL = appServer.URL
 	run := func(actions ...chromedp.Action[chromedp.Void]) {
 		t.Helper()
@@ -201,4 +212,12 @@ addEventListener('message',event=>{
 	run(chromedp.Evaluate[chromedp.Void](`document.getElementById('artifact-frame').contentWindow.postMessage({command:'navigate',url:`+string(evilJSON)+`},'*')`),
 		chromedp.Poll[chromedp.Void](`cspViolations.includes('frame-src')`))
 	assert.Zero(t, evilCalls.Load())
+
+	// A stalled consent read for the previous window must release its place
+	// in the host's consent queue as soon as replacement begins.
+	requireConsent.Store(true)
+	run(chromedp.Evaluate[chromedp.Void](`document.getElementById('artifact-frame').src=` + string(freshJSON)))
+	require.Eventually(t, readingConsent.Load, 5*time.Second, 10*time.Millisecond)
+	run(chromedp.Evaluate[chromedp.Void](`document.dispatchEvent(new CustomEvent('exhibit:preview-replacing'))`))
+	require.Eventually(t, consentCanceled.Load, 5*time.Second, 10*time.Millisecond)
 }

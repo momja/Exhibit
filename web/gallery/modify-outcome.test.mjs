@@ -605,6 +605,23 @@ test("a toast carrying Undo does not time out", async () => {
   assert.equal(byId("modify-undo").hidden, false);
 });
 
+test("Undo stays available when its version check finishes during a manual update", async () => {
+  let release;
+  const { outcome, byId, clock } = await mount({
+    adapter: () => new Promise(resolve => { release = resolve; }),
+    routes: [route(VERSIONS_URL, versionsOf({ seq: 7 }, { seq: 8, current: true }))]
+  });
+  const result = outcome.showResult(done({ artifactSaved: true }));
+  const loading = byId("modify-load-update").click();
+  await result;
+  assert.equal(byId("modify-undo").hidden, false);
+  release("requested");
+  await loading;
+  await clock.run();
+  assert.equal(byId("modify-notice").hidden, false);
+  assert.equal(byId("modify-undo").hidden, false);
+});
+
 test("a new turn takes the previous turn's Undo away", async () => {
   const { outcome, byId } = await mount({
     routes: [
@@ -889,6 +906,16 @@ test("a protected source update waits for the new window to confirm its version"
   await page.postFromFrame({ ...ready, version: 1, channel: "wrong" });
   await page.postFromFrame(ready);
   assert.equal(await answer, "requested");
+});
+
+test("a reply from the right window and channel still needs the requested version", async () => {
+  const page = await loadDetail();
+  const { ready } = mockPreview(page, { autoLoad: false });
+  const answer = previewRequest(page, { kind: "source" });
+  await new Promise(resolve => setImmediate(resolve));
+  await page.frame.dispatchEvent({ type: "load" });
+  await page.postFromFrame({ ...ready, version: 1 });
+  assert.equal(await answer, "failed");
 });
 
 test("a changed protected path never lends new permissions to an old preview", async () => {
