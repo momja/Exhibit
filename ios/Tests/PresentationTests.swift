@@ -42,6 +42,21 @@ final class PresentationTests: XCTestCase {
             layouts: empty ? [:] : layouts))
     }
 
+    func testMissingSymbolUsesVisibleFallback() throws {
+        func render(_ items: [HomeItem]) throws -> Data {
+            let card = HomePanel(value: try example(items: items), size: .small)
+                .frame(width: 155, height: 155)
+            let renderer = ImageRenderer(content: card)
+            renderer.scale = 2
+            return try XCTUnwrap(renderer.uiImage?.pngData())
+        }
+
+        let fallback = try render([HomeItem(kind: .symbol, symbol: "circle.fill")])
+        XCTAssertEqual(try render([HomeItem(kind: .symbol, symbol: "exhibit.missing.glyph")]), fallback)
+        XCTAssertNotEqual(try render([HomeItem(kind: .symbol, symbol: "drop.fill")]), fallback)
+        XCTAssertNotEqual(try render([HomeItem(kind: .space)]), fallback)
+    }
+
     func testLongRightToLeftLabelsAndEmptyStates() throws {
         for empty in [false, true] {
             let value = try example(empty: empty)

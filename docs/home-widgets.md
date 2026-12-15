@@ -105,6 +105,9 @@ authoritative for sizing, system appearances and accessibility.
   symbols, dates, countdowns, progress bars or rings, lists, bar or line
   charts, stacks, spacing, buttons and toggles. `if` names a boolean binding.
   A missing value hides the dependent component. An empty layout shows `empty`.
+  Pick SF Symbols from the schema and supply a `description` for meaningful
+  icons. If a system version lacks the symbol, the widget draws a filled
+  circle and keeps the description for VoiceOver.
   The server expands the tree and strips selectors, paths and unrelated values.
   The client rejects unfamiliar schemas, operations and invalid display trees.
   Keep one primary fact and one action in a small layout. Use separate list

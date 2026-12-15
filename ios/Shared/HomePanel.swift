@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WidgetKit
 
 extension HomeSize {
@@ -185,7 +186,9 @@ private struct HomeElement: View {
                 .lineLimit(tall ? 3 : 1)
         case .symbol:
             if let symbol = item.symbol {
-                Image(systemName: symbol).widgetAccentable()
+                // A server can learn a new SF Symbol before this OS ships it.
+                let name = UIImage(systemName: symbol) == nil ? "circle.fill" : symbol
+                Image(systemName: name).widgetAccentable()
                     .accessibilityLabel(Text(verbatim: item.description ?? ""))
                     .accessibilityHidden(item.description == nil)
             }
