@@ -163,8 +163,10 @@ struct ToolView: View {
             }
             Label("Allowed on this device", systemImage: "checkmark.circle")
                 .font(.subheadline.weight(.semibold))
-            Text("\(binding.title) · \(binding.id.prefix(6).uppercased())")
-                .font(.callout).foregroundStyle(.secondary)
+            if let enrollment = session.client?.enrollment {
+                let widget = ApprovedWidget(id: enrollment.placementID(for: binding.id))
+                Text("\(binding.title) · \(widget.code)").font(.callout).foregroundStyle(.secondary)
+            }
             DisclosureGroup("Add to Home Screen", isExpanded: $guide) { InstallationGuide() }
             Button("Refresh widget") {
                 Task {

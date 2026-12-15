@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 import XCTest
@@ -301,7 +302,7 @@ final class WidgetTests: XCTestCase {
         XCTAssertNil(ActionClaim.decode(f.claim.encoded, as: .append))
         XCTAssertNotNil(ActionClaim.decode(f.claim.encoded, as: .increment))
         try f.vault.update(f.enrollment) { $0.catalog.hideDetails = true }
-        let selected = ApprovedQuery.entries(try f.service.catalog, in: f.enrollment)
+        let selected = ApprovedQuery.entries(try f.service.catalog, in: f.enrollment).items
         XCTAssertFalse(try XCTUnwrap(selected.first).name.contains(f.choice.title))
         await f.service.perform(f.claim, on: f.placement)
         let commands = await f.remote.commands
@@ -313,7 +314,7 @@ final class WidgetTests: XCTestCase {
         defer { f.cleanup() }
         try f.cache(f.original)
         let catalog = try f.service.catalog
-        let current = ApprovedQuery.entries(catalog, in: f.enrollment)
+        let current = ApprovedQuery.entries(catalog, in: f.enrollment).items
         XCTAssertEqual(current.first?.id, f.placement)
         XCTAssertNotEqual(f.choice.id, f.placement)
         let others = [
@@ -321,13 +322,35 @@ final class WidgetTests: XCTestCase {
             Enrollment(generation: f.enrollment.generation, address: "https://other.test", device: f.enrollment.device)
         ]
         for other in others {
-            let id = try XCTUnwrap(ApprovedQuery.entries(catalog, in: other).first?.id)
+            let id = try XCTUnwrap(ApprovedQuery.entries(catalog, in: other).items.first?.id)
             XCTAssertNil(catalog.choice(forPlacement: id, in: f.enrollment))
             await f.service.perform(f.claim, on: id)
         }
         let sent = await f.remote.commands
         XCTAssertTrue(sent.isEmpty)
         XCTAssertEqual(try f.read().projection, f.original)
+    }
+
+    func testPickerNamesStayOutOfSavedSelectionsAndPrivateSearch() throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        var catalog = try f.service.catalog
+        let results = ApprovedQuery.entries(catalog, in: f.enrollment, matching: "priv")
+        let label = try XCTUnwrap(results.sections.first?.description)
+        XCTAssertEqual(String(localized: label.title), f.choice.title)
+        let widget = try XCTUnwrap(results.items.first)
+        XCTAssertEqual(widget.id, f.placement)
+        XCTAssertEqual(widget.code, f.placement.prefix(8).uppercased())
+        XCTAssertFalse(String(localized: widget.displayRepresentation.title).contains(f.choice.title))
+        let item = try XCTUnwrap(results.sections.first?.items.first)
+        XCTAssertEqual(item.description, widget.displayRepresentation)
+
+        catalog.hideDetails = true
+        XCTAssertTrue(ApprovedQuery.entries(catalog, in: f.enrollment, matching: "priv").items.isEmpty)
+        let hidden = ApprovedQuery.entries(catalog, in: f.enrollment, matching: widget.code.lowercased())
+        XCTAssertNil(hidden.sections.first?.description)
+        XCTAssertEqual(hidden.items.first?.id, f.placement)
+        XCTAssertEqual(hidden.items.first?.name, widget.name)
     }
 
     func testCatalogNeverReassignsOldPlacements() throws {
@@ -340,7 +363,7 @@ final class WidgetTests: XCTestCase {
         try f.cache(f.original)
         try f.vault.update(f.enrollment) { try $0.catalog.replace([first, second, paused], at: .now) }
         XCTAssertThrowsError(try f.cache(f.latest))
-        let names = ApprovedQuery.entries(try f.service.catalog, in: f.enrollment)
+        let names = ApprovedQuery.entries(try f.service.catalog, in: f.enrollment).items
         XCTAssertEqual(Set(names.map(\.name)).count, 2)
         XCTAssertEqual(names.map(\.id), [first.id, second.id].map(f.enrollment.placementID))
         try f.service.remove(old)

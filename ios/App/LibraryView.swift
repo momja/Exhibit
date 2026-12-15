@@ -85,7 +85,7 @@ struct InstallationGuide: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Open a tool and review access to allow its widget on this device.")
             Text("Touch and hold an empty spot on the Home Screen. Tap Edit, then Add Widget, or tap +. Search for Exhibit and choose a size.")
-            Text("Touch and hold the widget, choose Edit Widget, then select a tool. Each copy can show a different tool.")
+            Text("Touch and hold the widget and choose Edit Widget. Tap Tool, then choose the code under the tool’s name. Match it to the code in Exhibit. Each copy can show a different tool.")
             Text("To remove one copy, touch and hold it and choose Remove Widget. Other copies and schedules continue working.")
         }
         .font(.callout).padding(.vertical, 6)

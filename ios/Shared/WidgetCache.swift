@@ -19,8 +19,6 @@ struct WidgetCatalog: Codable, Sendable {
         let id: String
         let title: String
         let generation: Int64
-
-        var shortID: String { id.prefix(6).uppercased() }
     }
 
     private(set) var choices = [Choice]()
