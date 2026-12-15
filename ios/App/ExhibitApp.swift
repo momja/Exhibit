@@ -127,6 +127,9 @@ final class LibrarySession {
             address = ""
             busy = false
             await refresh()
+        } catch MobileError.invalid(let detail) {
+            pairingCode = ""
+            message = detail
         } catch MobileError.offline {
             message = String(localized: "Couldn’t reach Exhibit. Check the address and your connection. For a local server, allow Local Network access in Settings.")
         } catch { message = error.localizedDescription }

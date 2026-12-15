@@ -2,7 +2,8 @@ import SwiftUI
 
 struct ConnectView: View {
     @Environment(LibrarySession.self) private var session
-    @FocusState private var enteringAddress: Bool
+    private enum Field { case server, code }
+    @FocusState private var input: Field?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -37,21 +38,26 @@ struct ConnectView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .submitLabel(.go)
-                            .focused($enteringAddress)
+                            .focused($input, equals: .server)
                             .onSubmit(connect)
-                            .padding(14)
-                            .background(.panel, in: RoundedRectangle(cornerRadius: 12))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(enteringAddress ? .ink : .mutedInk, lineWidth: enteringAddress ? 2 : 1)
-                            }
+                            .connectionField(focused: input == .server)
                         if session.needsCode {
-                            Text("Enter the one-time pairing code from your server operator.")
-                            SecureField("Pairing code", text: $session.pairingCode)
-                                .textContentType(.oneTimeCode).textFieldStyle(.roundedBorder)
+                            Text("Enter the 16-character pairing code from your server operator.")
+                                .font(.callout).padding(.top, 8)
+                            SecureField("Pairing code", text: $session.pairingCode,
+                                        prompt: Text("Pairing code").foregroundStyle(.mutedInk))
+                                .accessibilityIdentifier("pairing-code")
+                                .disabled(session.busy)
+                                .textContentType(.oneTimeCode)
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .focused($input, equals: .code)
                                 .submitLabel(.go).onSubmit(connect)
-                        }
-                        if !session.needsCode {
+                                .onChange(of: session.pairingCode) { _, code in
+                                    if !code.isEmpty { session.message = nil }
+                                }
+                                .connectionField(focused: input == .code)
+                        } else {
                             Toggle(isOn: $session.privateSignIn) {
                                 Text("Use another account").font(.callout)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -80,9 +86,15 @@ struct ConnectView: View {
                     .buttonStyle(.borderedProminent)
                     .foregroundStyle(.panel)
                     .accessibilityIdentifier("connect")
-                    .disabled(session.busy)
-                    Text("You’ll sign in on your server. Choose which widgets to allow on this device after you connect.")
-                        .foregroundStyle(.mutedInk).font(.footnote)
+                    .disabled(session.busy || missingCode)
+                    Group {
+                        if session.needsCode {
+                            Text("This code connects you as the server owner. You choose which widgets to allow on this device.")
+                        } else {
+                            Text("You’ll sign in on your server. Choose which widgets to allow on this device after you connect.")
+                        }
+                    }
+                    .foregroundStyle(.mutedInk).font(.footnote)
                 }
                 .foregroundStyle(.ink)
                 // Let long translations and larger type grow into the scroll view.
@@ -96,8 +108,24 @@ struct ConnectView: View {
         }
     }
 
+    private var missingCode: Bool {
+        session.needsCode && session.pairingCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private func connect() {
-        enteringAddress = false
+        guard !missingCode else { input = .code; return }
+        input = nil
         Task { await session.connect() }
+    }
+}
+
+private extension View {
+    func connectionField(focused: Bool) -> some View {
+        padding(14)
+            .background(.panel, in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(focused ? .ink : .mutedInk, lineWidth: focused ? 2 : 1)
+            }
     }
 }
