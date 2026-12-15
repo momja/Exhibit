@@ -139,10 +139,18 @@ func TestScheduledHomeSnapshot(t *testing.T) {
 	other := f.review(f.pair(f.ownerOne))
 	require.Nil(t, other.Projection.Source)
 	require.Equal(t, 42.0, *other.Projection.Layouts["small"][0].Number)
+	// Removing a source must invalidate the warning on an installed widget
+	// even when the owner keeps the same tool and saved data.
+	beforeStop := f.review(owner).Projection
+	require.NotNil(t, beforeStop.Source)
+	require.True(t, beforeStop.Source.Failed)
 	require.Equal(t, 204, f.call(owner, "DELETE", app+"/"+job.ID, nil).Code)
 	tick()
 	require.EqualValues(t, 3, hits.Load())
 	remaining := f.review(owner).Projection
 	require.Nil(t, remaining.Source)
+	require.Equal(t, beforeStop.DataGeneration, remaining.DataGeneration)
+	require.Equal(t, beforeStop.HeadSeq, remaining.HeadSeq)
+	require.NotEqual(t, beforeStop.Freshness, remaining.Freshness)
 	require.Equal(t, 42.0, *remaining.Layouts["small"][0].Number)
 }

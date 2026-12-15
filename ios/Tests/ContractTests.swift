@@ -83,6 +83,25 @@ final class ContractTests: XCTestCase {
         XCTAssertThrowsError(try Wire.decode(HomeProjection.self, from: Data(bad.utf8)))
     }
 
+    func testStoppingScheduleCanClearWarningWithoutAStateWrite() throws {
+        let data = try fixture("scheduled-projection")
+        let denied = try Wire.decode(HomeProjection.self, from: data)
+        let choice = WidgetCatalog.Choice(id: UUID().uuidString, title: denied.title, generation: denied.accessGeneration)
+        let now = Date(epoch: denied.issuedAt)
+        var record = WidgetRecord()
+        try record.accept(denied, for: choice, now: now, zone: "UTC", locale: "en_US")
+
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object["source"] = nil
+        object["freshness"] = String(repeating: "e", count: 64)
+        let stopped = try Wire.decode(HomeProjection.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertTrue(record.shouldFetch(at: now, zone: "UTC", locale: "en_US", reason: .observed(stopped)))
+        try record.accept(stopped, for: choice, now: now, zone: "UTC", locale: "en_US")
+        XCTAssertNil(record.projection?.source)
+        XCTAssertEqual(record.projection?.layouts, denied.layouts)
+        XCTAssertFalse(record.shouldFetch(at: now, zone: "UTC", locale: "en_US", reason: .observed(stopped)))
+    }
+
     func testIncompatibleProjectionIsNeverActionable() throws {
         XCTAssertThrowsError(try Wire.decode(HomeProjection.self, from: fixture("invalid-projection")))
         let valid = String(decoding: try fixture("water-projection"), as: UTF8.self)

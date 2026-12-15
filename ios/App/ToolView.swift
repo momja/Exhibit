@@ -129,7 +129,12 @@ struct ToolView: View {
         .sheet(item: $chat) { start in
             if let client = session.client { ChatView(start, client: client, library: session) }
         }
-        .refreshable { await load() }
+        .refreshable {
+            await load()
+            if let client = session.client {
+                await schedules.update(live, using: client, library: session)
+            }
+        }
         .overlay {
             if (working || preview.loading) && preview.value != nil {
                 ProgressView().padding().background(.regularMaterial, in: Capsule())

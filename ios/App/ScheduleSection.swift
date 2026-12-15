@@ -26,6 +26,8 @@ final class ScheduleModel {
             if let stopping {
                 guard Origin.isIdentifier(stopping.id) else { throw MobileError.incompatible }
                 let _: EmptyResponse = try await client.request(path + "/" + stopping.id, method: "DELETE")
+                // Stopping changes freshness even when the saved value is identical.
+                await library.didEdit(tool.id, using: client)
             }
             struct Jobs: Decodable { let schedules: [ToolSchedule] }
             let result: Jobs = try await client.request(path)
