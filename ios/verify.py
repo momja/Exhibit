@@ -52,7 +52,11 @@ def destination(udid, family, version):
             # A device-specific runtime can lack support for the chosen type.
             types = [t for t in runtime["supportedDeviceTypes"] if t["name"].startswith(family)]
             if types:
-                chosen = next((t for t in types if t["name"] == "iPhone SE (3rd generation)"), types[0])
+                # Prefer compact displays for overflow and accessibility checks.
+                preferred = ("iPhone SE (3rd generation)", "iPad mini (5th generation)", "iPad mini (6th generation)")
+                by_name = {t["name"]: t for t in types}
+                chosen = next((by_name[model] for model in preferred if model in by_name), types[0])
+                print("Device type", chosen["name"], flush=True)
                 name = QA + family + " " + uuid.uuid4().hex[:8]
                 return output(*SIM, "create", name, chosen["identifier"], identifier)
     raise SystemExit("No matching available iOS runtime and dedicated device. See xcrun simctl list.")
