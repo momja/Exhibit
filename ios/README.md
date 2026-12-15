@@ -70,8 +70,9 @@ one binding and token rotation for one audience. A device change removes
 the old namespace. Catalog names expire after one hour without server
 contact or earlier credential expiry.
 
-An entry can reuse the confirmed value for up to 30 seconds across
-placements. The usual next requested refresh is in 30 minutes. A fallback
+Timeline providers share the confirmed value across placements until its
+next requested refresh, usually in 30 minutes. Returning to the app can
+check earlier, with a 30-second window for reusing recent results. A fallback
 marks the display out of date and disables controls at one hour. The final
 entry hides the value by 24 hours, earlier for credential expiry or a daily
 cutoff. WidgetKit controls delivery and can delay updates. There is no timer,

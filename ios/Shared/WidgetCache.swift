@@ -83,6 +83,10 @@ enum WidgetNotice: String, Codable, Sendable {
     }
 }
 
+enum RefreshReason: Sendable {
+    case timeline, foreground, manual
+}
+
 /// One bounded receipt per binding. A second gesture can never replace an
 /// uncertain operation or create a new ID for recovery.
 struct WidgetRecord: Codable, Sendable {
@@ -104,12 +108,19 @@ struct WidgetRecord: Codable, Sendable {
         return value
     }
 
-    func shouldFetch(at now: Date, zone: String, locale: String, force: Bool) -> Bool {
+    func shouldFetch(at now: Date, zone: String, locale: String, reason: RefreshReason) -> Bool {
         guard now >= retryAfter else { return false }
-        if force { return true }
+        if reason == .manual { return true }
         if now < nextAttempt { return false }
-        return pending != nil || self.locale != locale || confirmed(at: now, zone: zone) == nil ||
-            now.timeIntervalSince(fetched) >= 30
+        guard pending == nil, failures == 0, self.locale == locale,
+              let value = confirmed(at: now, zone: zone) else { return true }
+        // WidgetKit reloads the entire kind after an interaction. A sibling
+        // placement with fresh data should not spend a network request.
+        switch reason {
+        case .timeline: return now.seconds >= value.refreshAfter
+        case .foreground: return now.timeIntervalSince(fetched) >= 30
+        case .manual: return true
+        }
     }
 
     mutating func accept(_ new: HomeProjection, for choice: WidgetCatalog.Choice,

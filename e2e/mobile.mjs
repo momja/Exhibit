@@ -43,6 +43,9 @@ try {
   if (journey === 'water-watch' || journey === 'water-revised') {
     const { watchWater } = await import('./home-water.mjs');
     await watchWater(page, api, evidence, origin, browser, journey === 'water-revised');
+  } else if (['checklist-create', 'checklist-watch', 'checklist-rename', 'checklist-recovered'].includes(journey)) {
+    const { checklist } = await import('./home-checklist.mjs');
+    await checklist(page, api, evidence, journey);
   } else if (journey === 'savings-watch') {
     const tools = (await api('/api/artifacts/')).filter(tool => tool.title === 'Savings');
     expect(tools).toHaveLength(1);

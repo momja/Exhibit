@@ -115,7 +115,7 @@ final class WidgetTests: XCTestCase {
         await f.service.perform(f.claim, on: f.choice.id)
         let other = try DeviceVault(directory: f.directory)
         let restarted = WidgetService(vault: other, enrollment: f.enrollment, transport: f.remote, zone: "UTC")
-        await restarted.refresh(f.choice, force: true)
+        await restarted.refresh(f.choice, reason: .manual)
         let commands = await f.remote.commands
         let checks = await f.remote.checks
         XCTAssertEqual(commands, [pending.command])
@@ -139,7 +139,7 @@ final class WidgetTests: XCTestCase {
                     $0.pending = PendingChange(command: command, zone: "UTC", expires: Date.now.seconds - 1)
                 }
             }
-            await f.service.refresh(f.choice, force: true)
+            await f.service.refresh(f.choice, reason: .manual)
             let commands = await f.remote.commands
             XCTAssertEqual(commands, stale ? [command] : [command, command])
             XCTAssertEqual(try f.read().status, stale ? .unknown : nil)
@@ -159,13 +159,13 @@ final class WidgetTests: XCTestCase {
             XCTAssertEqual(record.status, status)
             XCTAssertNil(record.pending)
             XCTAssertEqual(record.projection, f.original)
-            XCTAssertFalse(record.shouldFetch(at: .now, zone: "UTC", locale: "en_US", force: false))
+            XCTAssertFalse(record.shouldFetch(at: .now, zone: "UTC", locale: "en_US", reason: .timeline))
             if status == .outOfDate {
-                await f.service.refresh(f.choice, force: true)
+                await f.service.refresh(f.choice, reason: .manual)
                 XCTAssertNil(try f.read().status, "new controls may be used after a confirmed refresh")
             }
             if status == .throttled {
-                XCTAssertFalse(record.shouldFetch(at: .now, zone: "UTC", locale: "en_US", force: true))
+                XCTAssertFalse(record.shouldFetch(at: .now, zone: "UTC", locale: "en_US", reason: .manual))
             }
         }
         for error in [MobileError.missing, .review, .denied] {
@@ -173,7 +173,7 @@ final class WidgetTests: XCTestCase {
             defer { f.cleanup() }
             try f.cache(f.original)
             await f.remote.fail(error)
-            await f.service.refresh(f.choice, force: true)
+            await f.service.refresh(f.choice, reason: .manual)
             XCTAssertThrowsError(try f.read())
             XCTAssertThrowsError(try f.cache(f.latest))
             XCTAssertTrue(try f.service.catalog.choices.isEmpty)
@@ -190,9 +190,24 @@ final class WidgetTests: XCTestCase {
         _ = await (first, second)
         let reads = await f.remote.reads
         XCTAssertEqual(reads, 1)
-        XCTAssertTrue(try f.read().shouldFetch(at: .now, zone: "UTC", locale: "ar", force: false))
-        XCTAssertTrue(try f.read().shouldFetch(at: .now, zone: "Asia/Tokyo", locale: "en_US", force: false))
+        XCTAssertTrue(try f.read().shouldFetch(at: .now, zone: "UTC", locale: "ar", reason: .timeline))
+        XCTAssertTrue(try f.read().shouldFetch(at: .now, zone: "Asia/Tokyo", locale: "en_US", reason: .timeline))
         XCTAssertEqual(try f.read().projection, f.original)
+    }
+
+    func testSiblingReloadsRespectTheRemoteSchedule() throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        try f.cache(f.original)
+        var record = try f.read()
+        let later = record.fetched.addingTimeInterval(120)
+        XCTAssertFalse(record.shouldFetch(at: later, zone: "UTC", locale: "en_US", reason: .timeline))
+        XCTAssertTrue(record.shouldFetch(at: later, zone: "UTC", locale: "en_US", reason: .foreground))
+        XCTAssertTrue(record.shouldFetch(at: record.fetched, zone: "UTC", locale: "en_US", reason: .manual))
+        let due = Date(epoch: f.original.refreshAfter)
+        XCTAssertTrue(record.shouldFetch(at: due, zone: "UTC", locale: "en_US", reason: .timeline))
+        record.failed(.offline, now: record.fetched)
+        XCTAssertTrue(record.shouldFetch(at: later, zone: "UTC", locale: "en_US", reason: .timeline))
     }
 
     func testTimeAndPrivacyFailClosed() async throws {

@@ -89,14 +89,14 @@ final class HomeManager {
     }
 
     @discardableResult
-    func sync() async throws -> Bool {
+    func sync(reloadChanges: Bool = true) async throws -> Bool {
         let old = bindings
         let client = self.client
         do {
             bindings = try await client.widgets.synchronize { try await client.request("/bindings") }
             syncError = nil
             readStatuses()
-            if bindings != old { ExhibitHome.reload() }
+            if reloadChanges && bindings != old { ExhibitHome.reload() }
             return true
         } catch MobileError.expired { throw MobileError.expired }
         catch {
@@ -116,7 +116,7 @@ final class HomeManager {
             for choice in choices.prefix(4) {
                 group.addTask {
                     let old = try? service.vault.record(service.enrollment, choice)
-                    await service.refresh(choice)
+                    await service.refresh(choice, reason: .foreground)
                     let new = try? service.vault.record(service.enrollment, choice)
                     return old?.projection?.freshness != new?.projection?.freshness || old?.status != new?.status
                 }
@@ -149,9 +149,9 @@ final class HomeManager {
             body: Wire.encode(["artifact_id": review.review.artifactId, "review_token": token]),
             query: ["zone": review.projection.zone])
         guard response.binding.active, response.binding.artifactId == review.review.artifactId,
-              try await sync(), let choice = try client.widgets.catalog.choice(response.binding.id)
+              try await sync(reloadChanges: false), let choice = try client.widgets.catalog.choice(response.binding.id)
         else { throw MobileError.review }
-        await client.widgets.refresh(choice, force: true)
+        await client.widgets.refresh(choice, reason: .manual)
         readStatuses()
         ExhibitHome.reload()
     }
@@ -166,7 +166,7 @@ final class HomeManager {
         bindings.removeAll { $0.id == binding.id }
         statuses[binding.id] = nil
         ExhibitHome.reload()
-        try await sync()
+        try await sync(reloadChanges: false)
     }
 
     func recover(_ binding: HomeBinding) async throws {
@@ -174,7 +174,7 @@ final class HomeManager {
         try client.vault.change(client.enrollment, choice) { record in
             if record.pending == nil && Date.now >= record.retryAfter { record.notice = nil }
         }
-        await client.widgets.refresh(choice, force: true)
+        await client.widgets.refresh(choice, reason: .manual)
         readStatuses()
         ExhibitHome.reload()
         guard try client.widgets.catalog.choice(binding.id) != nil else { throw MobileError.review }

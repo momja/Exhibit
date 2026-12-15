@@ -104,23 +104,29 @@ struct WidgetService: Sendable {
     }
 
     func synchronize(_ fetch: @Sendable () async throws -> BindingList) async throws -> [HomeBinding] {
-        try await vault.serialized("catalog") {
-            let version = try catalog.version
-            let bindings = try await fetch().bindings
-            try vault.update(enrollment) { doc in
-                guard doc.catalog.version == version else { throw MobileError.conflict }
-                try doc.catalog.replace(bindings, at: .now)
-            }
-            return bindings
+        try await vault.serialized("catalog") { try await replaceCatalog(fetch) }
+    }
+
+    private func replaceCatalog(_ fetch: @Sendable () async throws -> BindingList) async throws -> [HomeBinding] {
+        let version = try catalog.version
+        let bindings = try await fetch().bindings
+        try vault.update(enrollment) { doc in
+            guard doc.catalog.version == version else { throw MobileError.conflict }
+            try doc.catalog.replace(bindings, at: .now)
         }
+        return bindings
     }
 
     func choices() async throws -> WidgetCatalog {
         guard try vault.pickerAllowed(enrollment) else { throw MobileError.expired }
         let old = try catalog
         if !(0..<60).contains(Date.now.timeIntervalSince(old.fetched)) {
-            do { _ = try await synchronize { try await transport.picker() } }
-            catch {
+            do {
+                try await vault.serialized("catalog") {
+                    guard !(0..<60).contains(Date.now.timeIntervalSince(try catalog.fetched)) else { return }
+                    _ = try await replaceCatalog { try await transport.picker() }
+                }
+            } catch {
                 WidgetDiagnostics.failure(error)
                 // Re-read after any failure. A 401 will already have cleared
                 // the vault, and a network fault cannot extend the picker TTL.
@@ -136,10 +142,10 @@ struct WidgetService: Sendable {
 
     /// Fetches, writes and reconciliation for one binding share a bounded
     /// cross-process lock. Re-read after acquiring it to coalesce placements.
-    func refresh(_ choice: Choice, force: Bool = false) async {
+    func refresh(_ choice: Choice, reason: RefreshReason = .timeline) async {
         try? await vault.serialized(choice.id) {
             let record = try vault.record(enrollment, choice)
-            guard record.shouldFetch(at: .now, zone: zone, locale: locale, force: force) else {
+            guard record.shouldFetch(at: .now, zone: zone, locale: locale, reason: reason) else {
                 WidgetDiagnostics.report(.local, saved: record.projection == nil ? nil : record.fetched)
                 return
             }
