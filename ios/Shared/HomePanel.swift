@@ -45,6 +45,7 @@ struct WidgetMark: View {
 /// Rendering has no access to a client, a credential or a storage key.
 /// In-app previews have no binding. Their controls can only call simulate.
 struct HomePanel: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let value: HomeProjection
     let size: HomeSize
     var binding: String?
@@ -52,15 +53,45 @@ struct HomePanel: View {
     var stale = false
     var simulate: ((HomeControl) -> Void)?
 
+    // Reserve a second line for a localized save time on a small widget.
+    // Give the primary value and control first use of the larger text.
+    private var compactSource: Bool { size == .small && value.source != nil }
+    private var statusSize: DynamicTypeSize { compactSource ? .large : .accessibility5 }
+    private var spacing: CGFloat { compactSource ? 1 : (size.isTall ? 9 : 4) }
+
     private var canWrite: Bool {
         !stale && value.status == .ready &&
             ![.pending, .throttled, .outOfDate, .paused, .locked, .update].contains(notice)
     }
 
     var body: some View {
+        // A valid layout can still be too tall for a particular placement.
+        // Never show a clipped control or leave an invisible tap target.
+        ViewThatFits(in: .vertical) {
+            content
+            if typeSize > .large {
+                content.dynamicTypeSize(...DynamicTypeSize.large)
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                heading
+                Text("This layout doesn’t fit. Show fewer items in Exhibit.")
+                    .font(.caption)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .minimumScaleFactor(0.75)
+        .monospacedDigit()
+        // An intent updates every placement. Cross-fading overlapping
+        // reloads can leave the previous value blurred on SpringBoard.
+        .contentTransition(.identity)
+        .animation(nil, value: value.freshness)
+    }
+
+    private var content: some View {
         let items = value.layouts[size.rawValue] ?? []
-        VStack(alignment: .leading, spacing: size.isTall ? 9 : 4) {
-            heading
+        return VStack(alignment: .leading, spacing: spacing) {
+            heading.dynamicTypeSize(...statusSize)
             if value.status == .repair {
                 Label("Check saved data in Exhibit", systemImage: "wrench.and.screwdriver")
                     .font(.callout)
@@ -75,19 +106,16 @@ struct HomePanel: View {
             }
             if let source = value.source {
                 sourceTime(source)
-                    .font(.caption2).foregroundStyle(.mutedInk).lineLimit(1).layoutPriority(1)
+                    .font(.caption2).foregroundStyle(.mutedInk)
+                    .dynamicTypeSize(...statusSize)
+                    .lineLimit(size == .small ? 2 : 1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
             } else if size.isTall, value.stateUpdated > 0 {
                 Text("Updated \(savedTime(value.stateUpdated))")
                     .font(.caption2).foregroundStyle(.mutedInk).lineLimit(1)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .minimumScaleFactor(0.75)
-        .monospacedDigit()
-        // An intent updates every placement. Cross-fading overlapping
-        // reloads can leave the previous value blurred on SpringBoard.
-        .contentTransition(.identity)
-        .animation(nil, value: value.freshness)
     }
 
     // WidgetKit can keep a relative label frozen between redraws. An
@@ -100,17 +128,12 @@ struct HomePanel: View {
         return Text(date, format: .dateTime.year().month().day().hour().minute())
     }
 
-    @ViewBuilder private func sourceTime(_ source: HomeProjection.Source) -> some View {
-        if source.lastSuccess > 0 {
-            let date = savedTime(source.lastSuccess)
-            let label = source.multiple ? Text("Oldest · \(date)") : Text("Saved \(date)")
-            ViewThatFits(in: .horizontal) {
-                label
-                date.accessibilityLabel(label)
-            }
-        } else {
-            source.multiple ? Text("Waiting for sources") : Text("No refresh yet")
+    private func sourceTime(_ source: HomeProjection.Source) -> Text {
+        guard source.lastSuccess > 0 else {
+            return source.multiple ? Text("Waiting for sources") : Text("No refresh yet")
         }
+        let date = savedTime(source.lastSuccess)
+        return source.multiple ? Text("Oldest · \(date)") : Text("Saved \(date)")
     }
 
     @ViewBuilder private var heading: some View {
@@ -177,7 +200,9 @@ private struct HomeElement: View {
                     if let unit = item.unit { Text(verbatim: unit).font(.caption) }
                 }
             }
-            .lineLimit(1).frame(maxHeight: .infinity, alignment: .leading)
+            .lineLimit(1)
+            // Let flexible metrics share height with a button and a two-line save time.
+            .frame(idealHeight: 18, maxHeight: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: item.metricLabel ?? ""))
         case .date, .countdown:
@@ -186,7 +211,10 @@ private struct HomeElement: View {
                     .font(.headline).lineLimit(1)
             }
         case .progress:
+            // A ring is flexible. Measuring it as a square as wide as the whole
+            // panel would displace a neighboring metric or button.
             HomeProgress(number: item.number ?? 0, total: item.total ?? 1, ring: item.style == "ring", showAmount: showsAmount)
+                .frame(idealHeight: 22)
         case .chart:
             HistoryChart(points: item.points ?? [], line: item.style == "line",
                          unit: item.unit ?? "", description: item.description)

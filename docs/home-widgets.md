@@ -107,6 +107,10 @@ authoritative for sizing, system appearances and accessibility.
   A missing value hides the dependent component. An empty layout shows `empty`.
   The server expands the tree and strips selectors, paths and unrelated values.
   The client rejects unfamiliar schemas, operations and invalid display trees.
+  Keep one primary fact and one action in a small layout. Use separate list
+  limits for larger sizes. The native renderer measures the available height
+  and can compact larger text. If a stack is still too tall, it shows an
+  editing hint with no mutation controls. Test the actual placement too.
 
 ### Writing
 

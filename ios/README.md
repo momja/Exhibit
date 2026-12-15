@@ -137,6 +137,10 @@ send a message or make purchases. Use the full tool for external actions.
 - **Review no longer valid.** Tap **Back to preview**. Check the new
   preview and review the access rules again. If the tool disappeared,
   refresh the Library and check sharing with the owner.
+- **This layout doesn’t fit.** Try a larger widget or open the tool in
+  Exhibit. Use **Modify** to ask for fewer items in that size. For a
+  checklist, try showing just the next task in the small widget. Check
+  the new layout in the preview before returning to the Home Screen.
 - **The control or value looks wrong.** Open the tool, use **Refresh
   widget** and compare with the browser. Check that the saved data and
   definition match. Correct the definition or use **Fix with agent** when
