@@ -41,6 +41,7 @@ type Definition struct {
 	order        []string
 	daily        bool
 	access       Access
+	scope        string
 }
 
 type Binding struct {
@@ -74,9 +75,7 @@ type Access struct {
 }
 
 func (d *Definition) Access() Access { return d.access }
-func (d *Definition) Scope() string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(canonical(d.access))))
-}
+func (d *Definition) Scope() string  { return d.scope }
 func (d *Definition) Keys() []string { return slices.Clone(d.keys) }
 func (d *Definition) Daily() bool    { return d.daily }
 
@@ -98,15 +97,25 @@ func Parse(data []byte) (*Definition, error) {
 	if err := d.check(); err != nil {
 		return nil, err
 	}
-	obj := raw.(map[string]any)
+	d.describeAccess(raw.(map[string]any))
+	return &d, nil
+}
+
+func (d *Definition) describeAccess(obj map[string]any) {
 	d.access = Access{Reads: []string{}, Writes: []string{}}
 	for _, name := range slices.Sorted(maps.Keys(d.Bindings)) {
 		d.access.Reads = append(d.access.Reads, d.exposure(name)+" "+name+" = "+canonical(obj["bindings"].(map[string]any)[name]))
 	}
+	// Schema 1 includes the original field label in its approval digest.
+	// The review uses the same units as the rendered button. Both descriptions
+	// include every selector, bound and constant from the validated program.
+	scope := Access{Reads: d.access.Reads, Writes: []string{}}
 	for _, name := range slices.Sorted(maps.Keys(d.Actions)) {
-		d.access.Writes = append(d.access.Writes, d.Label(name)+" · "+canonical(obj["actions"].(map[string]any)[name]))
+		spec := " · " + canonical(obj["actions"].(map[string]any)[name])
+		scope.Writes = append(scope.Writes, d.fieldLabel(name)+spec)
+		d.access.Writes = append(d.access.Writes, d.controlLabel(name)+spec)
 	}
-	return &d, nil
+	d.scope = fmt.Sprintf("%x", sha256.Sum256([]byte(canonical(scope))))
 }
 
 // Moving an intermediate value onto the screen changes exposure even if
@@ -328,9 +337,8 @@ func (d *Definition) checkLayouts() error {
 	return nil
 }
 
-// The stable review description is part of the schema-1 scope digest.
 // A supplied label cannot replace the verb, step, or target.
-func (d *Definition) Label(id string) string {
+func (d *Definition) fieldLabel(id string) string {
 	a := d.Actions[id]
 	b := d.Bindings[a.Target]
 	target := b.Key
@@ -389,5 +397,5 @@ func (d *Definition) controlLabel(id string) string {
 		unit := strings.ReplaceAll(countedField(limit.Field, a.By), "_", " ")
 		return fmt.Sprintf("%+d %s %s", a.By, unit, strings.ReplaceAll(b.Field, "_", " "))
 	}
-	return d.Label(id)
+	return d.fieldLabel(id)
 }

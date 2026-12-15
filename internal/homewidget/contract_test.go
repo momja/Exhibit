@@ -288,8 +288,13 @@ func TestReadingList(t *testing.T) {
 	if *p.Layouts["small"][0].Number != 75 {
 		t.Fatal("142/190 should round to 75%")
 	}
-	if got := p.Layouts["small"][1].Control.Label; got != "+1 page read" || d.Label("next") != "+1 read" {
-		t.Fatalf("button should name the unit without changing the approval rule: %q", got)
+	label := p.Layouts["small"][1].Control.Label
+	if label != "+1 page read" || !strings.HasPrefix(d.Access().Writes[0], label+" · {") {
+		t.Fatalf("review and button must name the same operation: %q, %q", d.Access().Writes, label)
+	}
+	// An earlier schema-1 installation approved this exact sample.
+	if got := d.Scope(); got != "b3df88ee1b612a738ae399e35f41a22084750f1ef58423a1c4b3b73406ff3976" {
+		t.Fatalf("formatting the control changed an existing grant: %s", got)
 	}
 	ref := p.Layouts["small"][1].Control.ActionRef
 	key, updated, err := d.Apply(state, o, ref, "tap")
@@ -318,6 +323,24 @@ func TestReadingList(t *testing.T) {
 		t.Fatal("changed current book", err)
 	}
 }
+
+func TestReadingListLimitMustDescribeSameRecord(t *testing.T) {
+	original := example(t, "reading")
+	var spec map[string]any
+	if err := json.Unmarshal(read(t, "examples/reading.json"), &spec); err != nil {
+		t.Fatal(err)
+	}
+	limit := spec["bindings"].(map[string]any)["pages"].(map[string]any)
+	limit["where"] = map[string]any{"current": false}
+	changed, err := Parse([]byte(canonical(spec)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed.Scope() == original.Scope() || !strings.HasPrefix(changed.Access().Writes[0], "+1 read · {") {
+		t.Fatal("a different selector must require review and cannot supply the unit")
+	}
+}
+
 func TestRunLog(t *testing.T) {
 	d := example(t, "trend")
 	o := options()

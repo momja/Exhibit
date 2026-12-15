@@ -126,8 +126,10 @@ history. There are no callbacks, arbitrary key writes or user-supplied URLs.
 
 Access is derived from normalized binding and action specifications, including
 filters, selectors, constants, limits and whether the value itself is shown.
-The server generates verbs, quantities and targets. Presentation labels cannot
-rename an action. A change to the data program, a change in ownership or data
+The server generates verbs, quantities and targets. The review and button use
+the same operation label. For example, a page limit can supply the unit for
+**+1 page read** only when it selects the same book as the count. Presentation
+labels cannot rename an action. A change to the data program, a change in ownership or data
 mode, or a restore suspends approval. Cosmetic edits retain the binding.
 Changing HTML carries the old validated source pointer forward and suspends
 actions. Inspect the new contract. After validation, submit the same document
@@ -310,8 +312,8 @@ For a change to the vocabulary, work from these boundaries.
    Check types, dependency cycles, stable IDs, cost and access in
    `definition.go`. Account for every selector, including derived values and
    fields used only for an action. Show it in the access review. A widened
-   scope must invalidate prior approvals. Changing existing review strings
-   can also change the approval digest.
+   scope must invalidate prior approvals. Preserve the schema 1 field labels
+   in the approval digest when improving how the same rules are displayed.
 3. Implement the pure operation in `evaluate.go` and the minimal public
    result in `projection.go`. For a write, update `action.go` and exercise
    preview and real application against the same rules. Bind the reference
