@@ -23,9 +23,12 @@ function valid(data) {
     (!('goal' in data) || (Number.isInteger(data.goal) && data.goal >= 1 && data.goal <= 100));
 }
 let dirtyGoal = false;
+let displayedDay;
 function render(data) {
+  const now = new Date();
+  displayedDay = dayKey(now);
   const glasses = data.glasses ?? {};
-  const count = glasses[dayKey()] ?? 0;
+  const count = glasses[displayedDay] ?? 0;
   const goal = data.goal ?? defaultGoal;
   byID('count').textContent = count + ' of ' + goal;
   byID('progress').max = goal;
@@ -36,8 +39,8 @@ function render(data) {
   const week = byID('week');
   week.replaceChildren();
   for (let i = 0; i < 7; i++) {
-    const day = new Date();
-    day.setDate(day.getDate() - i);
+    const day = new Date(now);
+    day.setDate(now.getDate() - i);
     const row = node('li', day.toLocaleDateString(undefined, { weekday:'short', month:'short', day:'numeric' }));
     row.append(node('strong', String(glasses[dayKey(day)] ?? 0)));
     week.append(row);
@@ -45,8 +48,13 @@ function render(data) {
 }
 const tracker = start('water.v1', () => ({}), valid, render);
 function add(n) {
+  const today = dayKey();
+  if (today !== displayedDay) {
+    tracker.refresh();
+    message('The day changed. Check today’s count before trying again.');
+    return;
+  }
   tracker.save(data => {
-    const today = dayKey();
     data.glasses ??= {};
     data.glasses[today] = (data.glasses[today] ?? 0) + n;
   });

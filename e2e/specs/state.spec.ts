@@ -38,3 +38,39 @@ test('localStorage survives reload and a fresh owner browser context through ser
     await other.close();
   }
 });
+
+test.describe('Water at a skipped midnight', () => {
+  test.use({ timezoneId: 'America/Santiago' });
+
+  test('a stale button refreshes the displayed day before it can save', async ({ page, api, artifacts }) => {
+    const response = await api.post('/api/home-templates', { data: { kind: 'daily', title: 'Midnight test' } });
+    expect(response.status(), await response.text()).toBe(201);
+    const { id } = artifacts.track((await response.json()).tool);
+    const state = async () => {
+      const saved = await api.get(`/api/artifacts/${id}/state`);
+      expect(saved.ok()).toBeTruthy();
+      return JSON.parse((await saved.json())['water.v1'] || '{}');
+    };
+
+    // Jump the clock while the old count is still visible, before the
+    // background tab's delayed timer or visibility callback can fire.
+    await page.clock.setFixedTime(new Date('2025-09-07T03:59:00Z'));
+    await page.goto(`/artifacts/${id}`);
+    const tool = page.frameLocator('#live-artifact-frame');
+    const add = tool.getByRole('button', { name: '+1 glass' });
+    await add.click();
+    const first = { glasses: { '2025-09-06': 1 } };
+    await expect.poll(state).toEqual(first);
+    await tool.getByLabel('Glasses', { exact: true }).fill('9');
+    await page.clock.setFixedTime(new Date('2025-09-07T04:00:03Z'));
+    await expect(tool.locator('#count')).toHaveText('1 of 8');
+    await add.click();
+    await expect(tool.locator('#notice')).toContainText('day changed');
+    await expect(tool.locator('#count')).toHaveText('0 of 8');
+    await expect(tool.locator('#week strong').nth(1)).toHaveText('1');
+    await expect(tool.getByLabel('Glasses', { exact: true })).toHaveValue('9');
+    expect(await state()).toEqual(first);
+    await add.click();
+    await expect.poll(state).toEqual({ glasses: { '2025-09-06': 1, '2025-09-07': 1 } });
+  });
+});
