@@ -36,13 +36,14 @@ func main() {
 	port := flag.Int("port", 19443, "app HTTPS port (the render host uses the next port)")
 	udid := flag.String("udid", "", "trust this run's ephemeral CA on this dedicated Simulator")
 	mockModel := flag.Bool("mock-model", true, "configure the local model stub and a disposable platform key")
+	schedule := flag.Bool("scheduled-sample", false, "allow the optional scheduled reading sample from raw.githubusercontent.com")
 	flag.Parse()
-	if err := run(*port, *udid, *mockModel); err != nil {
+	if err := run(*port, *udid, *mockModel, *schedule); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(port int, udid string, mockModel bool) (err error) {
+func run(port int, udid string, mockModel, schedule bool) (err error) {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "exhibit-ios-")
@@ -83,6 +84,12 @@ exec pi "$@"
 			return err
 		}
 		settings = append(settings, "PI_BIN="+wrapper)
+	}
+	// This only enables the operator side. The test account still has
+	// to approve the origin, grant relay access and create a schedule.
+	if schedule {
+		settings = append(settings, "RELAY_ENABLED=true", "RELAY_SCHEDULES_ENABLED=true",
+			"RELAY_ALLOW_ORIGINS=https://raw.githubusercontent.com")
 	}
 	if mockModel {
 		mock, err := net.Listen("tcp", "127.0.0.1:0")

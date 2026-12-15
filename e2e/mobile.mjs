@@ -46,6 +46,9 @@ try {
   } else if (['checklist-create', 'checklist-watch', 'checklist-rename', 'checklist-recovered'].includes(journey)) {
     const { checklist } = await import('./home-checklist.mjs');
     await checklist(page, api, evidence, journey);
+  } else if (['schedule-create', 'schedule-deny', 'schedule-stopped'].includes(journey)) {
+    const { report } = await import('./home-schedule.mjs');
+    await report(page, api, evidence, directory, journey);
   } else if (journey === 'review-change') {
     // An access sheet is already open on the phone. Change a real operation
     // limit behind it without touching today's count or the tool source.
