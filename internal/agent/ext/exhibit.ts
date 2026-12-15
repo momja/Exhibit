@@ -2,11 +2,12 @@
  * Exhibit tools extension for Pi (Exh-hvaf, av-lvi1).
  *
  * Loaded by the exhibit service into every agent session it spawns
- * (`pi --mode rpc --no-builtin-tools -e exhibit.ts`). It gives the model these
+ * (`pi --mode rpc --no-builtin-tools -e exhibit.ts`). It gives the model scoped
  * tools — create_artifact / write_artifact / edit_artifact / get_artifact for the document,
  * get_state plus list_actions / call_action on hosted-action instances,
  * or the legacy set_state / delete_state pair,
- * set_widget / edit_widget / get_widget for the artifact's gallery-card widget (av-fafu), and
+ * set_widget / edit_widget / get_widget for the artifact's gallery-card widget (av-fafu),
+ * get_home_widget / set_home_widget for its native definition,
  * get_selection for the elements the user picked in the preview, and ask_user
  * for interactive questions in the chat. Artifact operations go through the exhibit HTTP API, so agent output enters the
  * library through the same single write path as every other ingest (scan,
@@ -156,7 +157,7 @@ async function api(method: string, path: string, body?: unknown, signal?: AbortS
 		if (data?.code) throw Object.assign(new Error(JSON.stringify(data)), { status: resp.status, data });
 	}
 	if (resp.status === 409 || resp.status === 428) {
-		const resource = path.endsWith("/widget") ? "widget" : "artifact";
+		const resource = path.endsWith("/home-widget") ? "home_widget" : path.endsWith("/widget") ? "widget" : "artifact";
 		throw new Error(`The ${resource} changed or its read revision is missing. Nothing was saved. Read it again with get_${resource} and retry.`);
 	}
 	if (resp.status === 413) {
@@ -235,11 +236,18 @@ function requireBoundArtifact(): string {
 }
 
 export default function (pi: ExtensionAPI) {
-	const widgetOnly = process.env.EXHIBIT_WIDGET_ONLY === "1";
-	const hostedActions = !widgetOnly && process.env.EXHIBIT_HOSTED_ACTIONS === "1";
 	type Snapshot = { body: string | null; revision: string; missing?: boolean };
 	let sourceSnapshot: Snapshot | null = null;
 	let widgetSnapshot: Snapshot | null = null;
+	let homeSnapshot: { artifact: string; revision: string; source: string } | null = null;
+	// The server independently enforces this allowlist on the grant.
+	const oneShot = process.env.EXHIBIT_WIDGET_ONLY === "1";
+	const hostedActions = !oneShot && process.env.EXHIBIT_HOSTED_ACTIONS === "1";
+	const document = process.env.EXHIBIT_WIDGET_DOCUMENT === "home-widget" ? "home_widget" : "widget";
+	const permitted = new Set(["get_artifact", "get_state", "get_" + document, "set_" + document]);
+	const register: ExtensionAPI["registerTool"] = (tool) => {
+		if (!oneShot || permitted.has(tool.name)) pi.registerTool(tool);
+	};
 	let sourceMetadata: any = null;
 	let sourceAssets = "assets: unavailable";
 	function revision(value: unknown): string {
@@ -260,7 +268,7 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 	// The one-shot widget action has no chat surface to answer a dialog.
-	if (!widgetOnly) registerQuestions(pi);
+	if (!oneShot) registerQuestions(pi);
 	registerClock(pi);
 	pi.on("agent_settled", (_event, ctx) => {
 		// Pi has appended the settled messages and will emit its RPC
@@ -270,9 +278,9 @@ export default function (pi: ExtensionAPI) {
 		const info = file && statSync(file, { throwIfNoEntry: false });
 		if (info && info.size > 0) ctx.ui.notify(`exhibit_transcript_size:${info.size}`, "info");
 	});
-	if (process.env.EXHIBIT_CONNECTIONS_ENABLED === "1" && !widgetOnly) {
+	if (process.env.EXHIBIT_CONNECTIONS_ENABLED === "1" && !oneShot) {
 		registerAPIConnectors(pi, api, requireBoundArtifact);
-		pi.registerTool({
+		register({
 			name: "list_connections",
 			label: "List connections",
 			description: "Check this saved artifact before suggesting a connection and again after setup. Lists enabled and disabled providers, pending provider IDs and saved accounts with safe origins and endpoints. Only linked=true with status=active means an active link to this artifact. Never returns credentials.",
@@ -296,7 +304,7 @@ export default function (pi: ExtensionAPI) {
 				return ok(labeled("connection metadata for this session's artifact:", JSON.stringify({ connections, providers, pending })), { exhibit: "connections_listed", artifactId: target });
 			},
 		});
-		pi.registerTool({
+		register({
 			name: "request_connection",
 			label: "Request connection",
 			description: "Suggest linking, connecting or repairing an account in Modify. First call list_connections. Use only an enabled provider missing an active link, once, unless already pending. The person chooses the account and reviews access. This grants no access. Never include a key, password, setup token or access URL.",
@@ -339,7 +347,7 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
-	if (!widgetOnly) pi.registerTool({
+	register({
 		name: "create_artifact",
 		label: "Create artifact",
 		description:
@@ -442,7 +450,7 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
-	if (!widgetOnly) pi.registerTool({
+	register({
 		name: "write_artifact",
 		label: "Write artifact",
 		description:
@@ -459,7 +467,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	if (!widgetOnly) pi.registerTool({
+	register({
 		name: "edit_artifact",
 		label: "Edit artifact",
 		description:
@@ -563,7 +571,7 @@ export default function (pi: ExtensionAPI) {
 			: null,
 	});
 
-	pi.registerTool({
+	register({
 		name: "get_artifact",
 		label: "Read artifact",
 		description:
@@ -577,10 +585,10 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	register({
 		name: "get_state",
 		label: "Read artifact state",
-		description: widgetOnly
+		description: oneShot
 			? "Read the saved data to build this widget."
 			: hostedActions
 			? "Read saved data verbatim. Use list_actions before proposing a change and call_action for the approved operation."
@@ -604,7 +612,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	if (hostedActions) {
-		pi.registerTool({
+		register({
 			name: "list_actions",
 			label: "List app actions",
 			description: "Read available operations, inputs, version, revision and a fresh operation_id before each change.",
@@ -615,7 +623,7 @@ export default function (pi: ExtensionAPI) {
 				return ok(JSON.stringify(list), { exhibit: "actions_read", artifactId: target });
 			},
 		});
-		pi.registerTool({
+		register({
 			name: "call_action",
 			label: "Run approved app action",
 			description: "Run a listed action. Wait for confirmation. After state_conflict, re-read and reconsider. Never automatically retry.",
@@ -634,8 +642,8 @@ export default function (pi: ExtensionAPI) {
 				return ok(JSON.stringify(result), { exhibit: "state_changed", artifactId: target, action: name });
 			},
 		});
-	} else if (!widgetOnly) {
-		pi.registerTool({
+	} else if (!oneShot) {
+		register({
 			name: "set_state",
 			label: "Set state key",
 			description:
@@ -664,7 +672,7 @@ export default function (pi: ExtensionAPI) {
 			},
 		});
 
-		pi.registerTool({
+		register({
 			name: "delete_state",
 			label: "Delete artifact state",
 			description:
@@ -745,14 +753,14 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
-	pi.registerTool({
+	register({
 		name: "set_widget",
 		label: "Set widget",
 		description:
 			"Save (or replace) this session's artifact gallery widget — the small, glanceable tile its card " +
-			"shows in the library, like an iOS home-screen widget. body must be a complete " +
+			"shows in the library. body must be a complete " +
 			"HTML document. " +
-			(widgetOnly ? "" : "Prefer edit_widget for targeted changes to an existing tile. ") +
+			(oneShot ? "" : "Prefer edit_widget for targeted changes to a tile. For native phone widgets use set_home_widget. ") +
 			"The widget reads the SAME localStorage keys the artifact " +
 			"writes (state is inlined before its scripts run, so synchronous getItem at startup is " +
 			"correct), but it CANNOT write state, download files, or use the clipboard, and it is " +
@@ -768,7 +776,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	if (!widgetOnly) pi.registerTool({
+	register({
 		name: "edit_widget",
 		label: "Edit widget",
 		description:
@@ -801,7 +809,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	register({
 		name: "get_widget",
 		label: "Read widget",
 		description:
@@ -838,7 +846,56 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	if (!widgetOnly) pi.registerTool({
+	register({
+		name: "get_home_widget",
+		label: "Read Home Screen widget",
+		description: "Read this tool's native schema 1 Home Screen JSON and pin both revisions. Use get_artifact and get_state to understand the stored data.",
+		parameters: Type.Object({}),
+		async execute() {
+			const target = requireBoundArtifact();
+			homeSnapshot = null;
+			const doc = await api("GET", "/api/artifacts/" + encodeURIComponent(target) + "/home-widget");
+			const source = revision(doc.source_revision);
+			if (sourceSnapshot && sourceSnapshot.revision !== source) {
+				throw new Error("The tool changed. Read it with get_artifact, then call get_home_widget again.");
+			}
+			homeSnapshot = { artifact: target, revision: revision(doc.home_widget_revision), source };
+			const note = doc.compatible ? "" : "The tool's source changed. Check storage compatibility with the owner.\n";
+			return ok(note + (doc.body ? labeled("current Home Screen JSON:", doc.body) : "This artifact has no Home Screen widget yet."),
+				{ exhibit: "home_widget_read", artifactId: target });
+		},
+	});
+
+	register({
+		name: "set_home_widget",
+		label: "Save Home Screen widget",
+		description: "Save complete native Home Screen JSON for this tool after get_home_widget. Use its exact saved-data format. No HTML, scripts or device approvals.",
+		parameters: Type.Object({ body: Type.String({ description: "Complete schema 1 definition as a JSON string" }) }),
+		async execute(_id, params) {
+			const target = requireBoundArtifact();
+			const before = homeSnapshot;
+			if (!before || before.artifact !== target || (sourceSnapshot && sourceSnapshot.revision !== before.source)) {
+				throw new Error("Read the current definition with get_home_widget before changing it.");
+			}
+			if (!params.body.trim()) throw new Error("Provide a complete Home Screen JSON document.");
+			// Consume the read before awaiting. On conflict or a lost response
+			// the model must inspect the actual current document again.
+			homeSnapshot = null;
+			const saved = await api("PUT", "/api/artifacts/" + encodeURIComponent(target) + "/home-widget", {
+				body: params.body, expected_home_widget_revision: before.revision, expected_source_revision: before.source,
+			});
+			if (!homeSnapshot) {
+				homeSnapshot = { artifact: target, revision: revision(saved.home_widget_revision), source: revision(saved.source_revision) };
+			}
+			return ok(saved.compatible
+				? "Saved the Home Screen definition. The user reviews access in Exhibit on their device."
+				: "The saved definition still needs an owner compatibility review.", {
+				exhibit: "home_widget_saved", artifactId: target,
+			});
+		},
+	});
+
+	register({
 		name: "get_selection",
 		label: "Read selection",
 		description:

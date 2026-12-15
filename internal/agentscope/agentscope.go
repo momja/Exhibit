@@ -28,9 +28,15 @@ type Scope struct {
 	ArtifactID string
 	// Library distinguishes whole-library access from Pi create mode.
 	Library bool
-	// WidgetOnly limits a background session to reading the app and saving its tile.
-	WidgetOnly bool
+	// Document is non-empty for a server-started one-shot job. The grant
+	// can only write this artifact's selected widget document.
+	Document string
 }
+
+const (
+	Gallery = "widget"
+	Home    = "home-widget"
+)
 
 // Grant is one issued credential: an opaque token and the scope it resolves
 // to. Safe for concurrent use — the API middleware reads the scope on every
@@ -112,23 +118,18 @@ func NewRegistry() *Registry {
 // Issue mints a credential scoped to one owner and, when artifactID is
 // non-empty, one artifact, for the chat session named by sessionID.
 func (r *Registry) Issue(ownerID int64, artifactID, sessionID string) (*Grant, error) {
-	return r.issue(Scope{OwnerID: ownerID, ArtifactID: artifactID}, sessionID)
+	return r.IssueDocument(ownerID, artifactID, sessionID, "")
 }
 
-// IssueWidget mints a credential for one background widget generation.
-func (r *Registry) IssueWidget(ownerID int64, artifactID, sessionID string) (*Grant, error) {
-	if artifactID == "" {
-		return nil, fmt.Errorf("widget generation requires an artifact")
+func (r *Registry) IssueDocument(ownerID int64, artifactID, sessionID, document string) (*Grant, error) {
+	if document != "" && (artifactID == "" || document != Gallery && document != Home) {
+		return nil, fmt.Errorf("invalid one-shot widget scope")
 	}
-	return r.issue(Scope{OwnerID: ownerID, ArtifactID: artifactID, WidgetOnly: true}, sessionID)
-}
-
-func (r *Registry) issue(scope Scope, sessionID string) (*Grant, error) {
 	tok, err := newToken()
 	if err != nil {
 		return nil, err
 	}
-	g := &Grant{token: tok, sessionID: sessionID, scope: scope}
+	g := &Grant{token: tok, sessionID: sessionID, scope: Scope{OwnerID: ownerID, ArtifactID: artifactID, Document: document}}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.grants[tok] = g

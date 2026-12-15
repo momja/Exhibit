@@ -268,6 +268,8 @@ type CreateOpts struct {
 	// write_artifact, which is exactly the wrong thing here: the artifact's
 	// own source must not change.
 	WidgetOnly bool
+	// HomeOnly narrows a one-shot job to the native Home Screen definition.
+	HomeOnly bool
 	// PlatformPaid marks a session running on the instance's own credential
 	// (av-siqf) rather than a BYO key: it is who the provider bills, and so
 	// the one question av-99f4's enforcement keys off (a BYO-key session
@@ -293,6 +295,9 @@ var ErrSessionLive = errors.New("that conversation is already running")
 
 // Create decrypted-key session: spawns the pi subprocess and starts its reader.
 func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error) {
+	if opts.WidgetOnly && opts.HomeOnly || (opts.WidgetOnly || opts.HomeOnly) && (opts.ArtifactID == "" || opts.ResumeSessionID != "") {
+		return nil, fmt.Errorf("one-shot generation needs a single existing document and a new session")
+	}
 	envKey, ok := providerEnv[opts.Provider]
 	if !ok {
 		return nil, fmt.Errorf("unsupported provider %q", opts.Provider)
@@ -366,11 +371,14 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	// The credential is what actually confines this session: it resolves to
 	// (owner, artifact) and the API refuses everything else. The subprocess
 	// never sees the operator's service token (av-e0yj).
-	issue := m.cfg.Credentials.Issue
+	var document string
 	if opts.WidgetOnly {
-		issue = m.cfg.Credentials.IssueWidget
+		document = agentscope.Gallery
 	}
-	grant, err := issue(opts.OwnerID, opts.ArtifactID, id)
+	if opts.HomeOnly {
+		document = agentscope.Home
+	}
+	grant, err := m.cfg.Credentials.IssueDocument(opts.OwnerID, opts.ArtifactID, id, document)
 	if err != nil {
 		return nil, err
 	}
@@ -465,12 +473,12 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if m.cfg.MockLLMURL != "" {
 		cmd.Env = append(cmd.Env, "EXHIBIT_MOCK_LLM_URL="+m.cfg.MockLLMURL)
 	}
-	if opts.WidgetOnly {
-		cmd.Env = append(cmd.Env, "EXHIBIT_WIDGET_ONLY=1")
+	if document != "" {
+		cmd.Env = append(cmd.Env, "EXHIBIT_WIDGET_ONLY=1", "EXHIBIT_WIDGET_DOCUMENT="+document)
 	} else if opts.HostedActions {
 		cmd.Env = append(cmd.Env, "EXHIBIT_HOSTED_ACTIONS=1")
 	}
-	if opts.ConnectionsEnabled && opts.NetworkRelayEnabled && !opts.WidgetOnly {
+	if opts.ConnectionsEnabled && opts.NetworkRelayEnabled && document == "" {
 		cmd.Env = append(cmd.Env, "EXHIBIT_CONNECTIONS_ENABLED=1")
 	}
 	if m.cfg.MaxRequestBodyBytes > 0 {
@@ -1063,6 +1071,15 @@ func (s *Session) PromptIdle(ctx context.Context, message string, images []Image
 func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool) error {
 	s.promptMu.Lock()
 	defer s.promptMu.Unlock()
+	if s.grant != nil && s.grant.Scope().Document != "" {
+		expected := GenerateWidgetPrompt
+		if s.grant.Scope().Document == agentscope.Home {
+			expected = GenerateHomePrompt
+		}
+		if message != expected || len(images) != 0 || len(selection) != 0 || s.grant.Prompt() != "" {
+			return errors.New("this one-shot session only accepts its server-generated prompt")
+		}
+	}
 	s.mu.Lock()
 	if idleOnly && s.streaming {
 		s.mu.Unlock()
@@ -1498,6 +1515,11 @@ func (s *Session) handleLine(line []byte) {
 				s.noteStateChanged(res.Details)
 			case "widget_saved":
 				s.noteWidgetSaved(res.Details)
+			case "home_widget_saved":
+				if id := s.ArtifactID(); id != "" && res.Details["artifactId"] == id {
+					event, _ := json.Marshal(map[string]any{"type": "exhibit_home_widget_saved", "artifactId": id})
+					s.broadcast(event)
+				}
 			case "connection_requested":
 				s.noteConnectionRequested(res.Details)
 			}

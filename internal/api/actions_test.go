@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/momja/Exhibit/internal/actionworker"
+	"github.com/momja/Exhibit/internal/agentscope"
 	"github.com/momja/Exhibit/internal/mcpserver"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -242,7 +243,12 @@ func TestHostedActionRefusesWidgetSession(t *testing.T) {
 	r, reg := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
 	approveTracker(t, r, id)
-	widget, err := reg.IssueWidget(defaultOwnerID, id, "background")
+	home, err := reg.IssueDocument(defaultOwnerID, id, "native", agentscope.Home)
+	require.NoError(t, err)
+	homeCredential := doWithToken(t, r, "GET", "/api/agent/credential", home.Token(), nil)
+	require.Equal(t, 200, homeCredential.Code)
+	require.JSONEq(t, `{"scope":"artifact","artifact_id":"`+id+`","widget_only":true}`, homeCredential.Body.String())
+	widget, err := reg.IssueDocument(defaultOwnerID, id, "background", agentscope.Gallery)
 	require.NoError(t, err)
 	credential := doWithToken(t, r, "GET", "/api/agent/credential", widget.Token(), nil)
 	require.Equal(t, 200, credential.Code)
@@ -257,8 +263,10 @@ func TestHostedActionRefusesWidgetSession(t *testing.T) {
 		{"GET", "/actions", 403}, {"POST", "/actions", 403},
 		{"PUT", "/state", 403}, {"DELETE", "/state", 403}, {"PATCH", "", 403}, {"DELETE", "/widget", 403},
 	} {
-		w := doWithToken(t, r, tc.method, path+tc.sub, widget.Token(), input)
-		require.Equal(t, tc.status, w.Code, "%s %s: %s", tc.method, tc.sub, w.Body.String())
+		for _, grant := range []*agentscope.Grant{widget, home} {
+			w := doWithToken(t, r, tc.method, path+tc.sub, grant.Token(), input)
+			require.Equal(t, tc.status, w.Code, "%s %s: %s", tc.method, tc.sub, w.Body.String())
+		}
 	}
 	a, err := r.cfg.Store.GetArtifact(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)

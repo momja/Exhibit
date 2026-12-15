@@ -735,6 +735,7 @@ func (ro *Router) setupRoutes() {
 				r.Put("/home-widget", ro.changeHomeWidget)
 				r.Delete("/home-widget", ro.changeHomeWidget)
 				r.Post("/home-widget/preview", ro.previewHomeWidget)
+				r.Post("/home-widget/generate", ro.generateHomeWidget)
 				// The artifact's gallery-card widget (av-fafu) — a second
 				// document under the artifact's own security envelope, so it
 				// hangs off the artifact rather than being a resource of its

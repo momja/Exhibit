@@ -197,6 +197,14 @@ func (ro *Router) putWidget(w http.ResponseWriter, r *http.Request) {
 // route, not a second streaming mechanism, and the edit page's preview swap is
 // driven by the same event the chat surface uses.
 func (ro *Router) generateWidget(w http.ResponseWriter, r *http.Request) {
+	ro.generateDocument(w, r, false)
+}
+
+func (ro *Router) generateHomeWidget(w http.ResponseWriter, r *http.Request) {
+	ro.generateDocument(w, r, true)
+}
+
+func (ro *Router) generateDocument(w http.ResponseWriter, r *http.Request, home bool) {
 	id := urlParamID(r, "artifactID")
 	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
 	if err != nil {
@@ -213,14 +221,18 @@ func (ro *Router) generateWidget(w http.ResponseWriter, r *http.Request) {
 		return // agentSessionOpts wrote the reason (no pi binary, no key, …)
 	}
 	opts.ArtifactID = id
-	opts.WidgetOnly = true
+	opts.WidgetOnly, opts.HomeOnly = !home, home
+	prompt := agent.GenerateWidgetPrompt
+	if home {
+		prompt = agent.GenerateHomePrompt
+	}
 
 	s, err := ro.cfg.Agent.Create(r.Context(), opts)
 	if err != nil {
 		writeAgentCreateError(w, r, "create widget agent session", err)
 		return
 	}
-	if err := s.Prompt(r.Context(), agent.GenerateWidgetPrompt, nil, nil, ""); err != nil {
+	if err := s.Prompt(r.Context(), prompt, nil, nil, ""); err != nil {
 		// The session is useless without its prompt; don't leave the
 		// subprocess running until the idle reaper notices.
 		ro.cfg.Agent.Close(s.OwnerID, s.ID)

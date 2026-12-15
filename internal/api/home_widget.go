@@ -110,6 +110,10 @@ func (ro *Router) changeHomeWidget(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictJSON(w, r, &draft) {
 		return
 	}
+	if draft.ConfirmSource && agentGrantFromCtx(r.Context()) != nil {
+		writeError(w, 403, "only the owner can confirm compatibility in Exhibit")
+		return
+	}
 	deleting := r.Method == http.MethodDelete
 	doc, err := ro.saveHome(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID"), draft, deleting, versionProvenance(r, store.VersionEdit))
 	if err != nil {
