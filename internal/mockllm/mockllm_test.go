@@ -26,6 +26,16 @@ func TestBodyFromSourceResult(t *testing.T) {
 	assert.Equal(t, "no structure", bodyFromSourceResult("no structure"))
 }
 
+func TestSelectionNoticeDoesNotRequestRed(t *testing.T) {
+	const body = "<style>#submit-btn{background:#f7d51d}</style><button>Count!</button>"
+	const notice = "\n\n(The user selected 1 element in the artifact preview — read it with get_selection. The marks are numbered, so make small targeted edits.)"
+	unchanged, _ := transform(body, "Leave the color alone."+notice)
+	assert.Contains(t, unchanged, body)
+
+	changed, _ := transform(body, "Make this GREEN, please, instead of yellow."+notice)
+	assert.Equal(t, "<style>#submit-btn{background:#22a15c}</style><button>Count!</button>", changed)
+}
+
 func msg(role, content string) chatMessage {
 	raw, _ := json.Marshal(content)
 	return chatMessage{Role: role, Content: raw}
