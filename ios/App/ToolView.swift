@@ -9,6 +9,7 @@ struct ToolView: View {
     @State private var reviewing = false
     @State private var removing = false
     @State private var guide = false
+    @State private var chat: ChatStart?
 
     private var binding: HomeBinding? { session.home?.binding(for: tool.id) }
     private var live: Tool { session.tools.first { $0.id == tool.id } ?? tool }
@@ -59,6 +60,18 @@ struct ToolView: View {
                     Link(destination: url) { Label("Open tool in browser", systemImage: "safari") }
                 }
             }
+            if live.owned {
+                Section("Make changes") {
+                    Button { chat = ChatStart(tool: live) } label: {
+                        Label(live.hasHomeWidget ? "Modify" : "Ask for a widget", systemImage: "bubble.left")
+                    }
+                    if live.hasHomeWidget {
+                        Button { chat = ChatStart(tool: live, repair: true) } label: {
+                            Label("Fix with agent", systemImage: "wrench.and.screwdriver")
+                        }
+                    }
+                }
+            }
             if let binding {
                 Section {
                     if binding.active {
@@ -81,7 +94,10 @@ struct ToolView: View {
         .navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden)
         .background(.paper)
-        .task(id: live) { await load() }
+        .task(id: session.edits[live.id]) { await load() }
+        .sheet(item: $chat) { start in
+            if let client = session.client { ChatView(start, client: client, library: session) }
+        }
         .refreshable { await load() }
         .overlay { if working && review != nil { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
         .sheet(isPresented: $reviewing) {
@@ -122,8 +138,14 @@ struct ToolView: View {
     }
 
     private func load() async {
-        guard live.hasHomeWidget, let client = session.client else { return }
-        await run { review = try await client.review(live) }
+        guard live.hasHomeWidget, let client = session.client else { review = nil; return }
+        await run {
+            do { review = try await client.review(live) }
+            catch {
+                review = nil
+                throw error
+            }
+        }
     }
 
     private func run(_ body: () async throws -> Void) async {

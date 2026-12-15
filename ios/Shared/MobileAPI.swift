@@ -57,6 +57,8 @@ enum Wire {
     }
 }
 
+private struct Refusal: Decodable { let error: String }
+
 private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
@@ -112,9 +114,25 @@ struct MobileAPI: Sendable {
             case 403: throw MobileError.denied
             case 404: throw MobileError.missing
             case 409 where http.value(forHTTPHeaderField: "Exhibit-Widget-Status") == "review": throw MobileError.review
+            case 412 where path == "/sessions":
+                throw MobileError.invalid(String(localized: "Add an agent key in Exhibit’s web Settings to use chat. Templates work without a key."))
+            case 429 where path.hasPrefix("/sessions"):
+                throw MobileError.invalid(String(localized: "The agent has reached its allowance or session limit. Check Usage in Exhibit or try again later."))
+            case 503 where path.hasPrefix("/sessions"):
+                throw MobileError.invalid(String(localized: "Your server’s agent is unavailable. You can still use a template or edit the widget."))
             case 409, 410, 412, 428: throw MobileError.conflict
             case 429: throw MobileError.throttled(max(1, Int(http.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 60))
             case 300...399: throw MobileError.incompatible
+            case 422 where path.contains("/home-widget") || path == "/templates":
+                var reason = Data()
+                for try await byte in bytes {
+                    guard reason.count < 8192 else { break }
+                    reason.append(byte)
+                }
+                if let refusal = try? Wire.decode(Refusal.self, from: reason), !refusal.error.isEmpty {
+                    throw MobileError.invalid(String(refusal.error.prefix(600)))
+                }
+                throw MobileError.invalid(String(localized: "Check the widget definition and try again."))
             case 400, 422: throw MobileError.invalid(String(localized: "Check your request and try again."))
             default: throw MobileError.unavailable
             }
