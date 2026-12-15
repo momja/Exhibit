@@ -9,7 +9,7 @@ async function setup(responses = []) {
   const calls = [], approvals = [], confirmations = [], changes = [];
   let confirm = true;
   const page = loadPageScript([], {
-    CustomEvent, Headers, URL,
+    CustomEvent, Headers, URL, URLSearchParams, AbortController, TextEncoder,
     FormData: class {
       constructor(fields) { this.fields = fields.formDataFields || fields; }
       [Symbol.iterator]() { return Object.entries(this.fields)[Symbol.iterator](); }
@@ -30,6 +30,7 @@ async function setup(responses = []) {
   const { default: Connections } = await page.loadModule(script);
   page.document.body.addEventListener('exhibit:connections-changed', () => changes.push('connections-changed'));
   const controller = Object.create(Connections.prototype);
+  controller.connect();
   controller.artifactIdValue = 'connected-app';
   controller.returnUrlValue = '/connections?artifact=connected-app';
   page.window.location.href = 'https://app.example.test/connections';
@@ -69,7 +70,7 @@ async function setupCreate(responses = []) {
   const queue = [...responses];
   let currentAction;
   const page = loadPageScript([], {
-    CustomEvent, Headers, URL,
+    CustomEvent, Headers, URL, URLSearchParams, AbortController, TextEncoder,
     FormData: class {
       constructor(form) { this.fields = form.formDataFields || form; }
       [Symbol.iterator]() { return Object.entries(this.fields)[Symbol.iterator](); }
@@ -86,6 +87,7 @@ async function setupCreate(responses = []) {
     confirm: () => true,
   });
   const { default: Connections } = await page.loadModule(script);
+  page.window.location.href = 'https://app.example.test/connections';
   const provider = page.byId('connection-kind');
   const elements = {
     name: page.byId('connection-name'),
@@ -108,6 +110,7 @@ async function setupCreate(responses = []) {
     },
   };
   const controller = Object.create(Connections.prototype);
+  controller.connect();
   Object.assign(controller, {
     artifactIdValue: 'connected-app',
     returnUrlValue: '/connections',
@@ -162,14 +165,24 @@ test('custom setup keeps the reviewed suggestion through sign-in and resolves it
 test('optional origin approval adds only the selected connector API without replacing other approvals', async () => {
   const page = await setup();
   await page.grant({ connection: 'selected-connection', approve_origins: 'on', origin: ['https://accounts.example.test'] });
-  assert.deepEqual(page.approvals, [{
-    path: '/api/artifacts/connected-app/origins',
-    data: { origin: 'https://accounts.example.test', decision: 'allow', source: 'connection-consent' },
-  }]);
+  assert.deepEqual(page.approvals, []);
   assert.deepEqual(page.calls, [{
     path: '/api/artifacts/connected-app/connections', method: 'POST',
-    data: { connection_id: 'selected-connection' },
+    data: { connection_id: 'selected-connection', approve_origins: ['https://accounts.example.test'] },
   }]);
+});
+
+test('deferred site approval requires the original link and stays put on failure', async () => {
+  const page = await setup([Response.json({ error: 'Account unlinked' }, { status: 404 })]);
+  const original = page.window.location.href;
+  await assert.rejects(page.grant({ connection: 'stale', linked: '1', approve_origins: 'on',
+    origin: ['https://service.test'] }), /Account unlinked/);
+  assert.deepEqual(page.calls, [{
+    path: '/api/artifacts/connected-app/connections', method: 'POST',
+    data: { connection_id: 'stale', linked_only: true, approve_origins: ['https://service.test'] },
+  }]);
+  assert.deepEqual(page.approvals, []);
+  assert.equal(page.window.location.href, original);
 });
 
 test('saved-data cleanup is optional and does not change connection grants or origin approvals', async () => {
@@ -292,4 +305,40 @@ test('a mismatch answer that arrives after an edit cannot restore the warning', 
   assert.equal(page.controller.pendingCreate, null);
   await page.confirm();
   assert.equal(page.calls.length, 1, 'the obsolete answer never lights a confirm button');
+});
+
+test('disconnecting during a save prevents the old response from redirecting a reconnected page', async () => {
+  let finish;
+  const page = await setupCreate([() => new Promise(resolve => { finish = resolve; })]);
+  page.provider.value = 'bearer';
+  page.elements.name.value = 'Work';
+  const saving = page.create();
+  page.controller.disconnect();
+  page.controller.connect();
+  finish(Response.json({ id: 'saved-elsewhere' }));
+  await assert.rejects(saving, { name: 'AbortError' });
+  assert.deepEqual(page.finished, []);
+  assert.equal(page.controller.createErrorTarget.textContent, '');
+});
+
+test('an overlong multibyte name is refused before sign-in', async () => {
+  const page = await setupCreate();
+  page.provider.value = 'vendor:calendar';
+  page.elements.name.value = '日'.repeat(34);
+  await page.create();
+  assert.match(page.controller.createErrorTarget.textContent, /shorter account name/);
+  assert.deepEqual(page.calls, []);
+});
+
+test('a suggestion handoff follows account setup and grant but is absent in the directory', async () => {
+  const page = await setup();
+  const handoff = '1b1782ec-d288-4b68-b322-ac1ca7a53c27';
+  page.window.location.href += '?provider=vendor%3Acalendar&handoff=' + handoff;
+  page.controller.setupFinished('work');
+  assert.equal(new URL(page.window.location.href).searchParams.get('handoff'), handoff);
+  await page.grant({ connection: 'work' });
+  assert.equal(new URL(page.window.location.href).searchParams.get('handoff'), handoff);
+  page.window.location.href = 'https://app.example.test/connections?artifact=connected-app';
+  await page.grant({ connection: 'home' });
+  assert.equal(new URL(page.window.location.href).searchParams.has('handoff'), false);
 });

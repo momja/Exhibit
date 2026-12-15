@@ -34,9 +34,68 @@ type ConnectionRequestStore interface {
 	DeleteArtifactConnectionRequest(context.Context, int64, string, string) error
 }
 
+// A request can be satisfied only by the service the provider key identifies
+// today. The connector service supplies this pure comparison. Store tests and
+// consumers without an operator catalog use the named provider key alone.
+type connectionRequests struct {
+	*SQLiteStore
+	matches func(*ConnectionRecord) bool
+}
+
+func (s *SQLiteStore) ConnectionRequests(matches func(*ConnectionRecord) bool) ConnectionRequestStore {
+	return connectionRequests{SQLiteStore: s, matches: matches}
+}
+
+// Reconcile a request with the owner's active, named grants in the same
+// transaction that inserts it and counts the remaining eight slots. Retire
+// legacy requests left by old repairs, so unlinking never revives them.
+// No credential material is read. Unrelated services can use the same native
+// recipe and must always be resolved by a specific, reviewed grant.
+func (s connectionRequests) reconcile(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID, provider string) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT c.provider,c.kind,c.engine,c.recipe_json
+ FROM artifact_connection_grants g
+ JOIN connections c ON c.id=g.connection_id AND c.owner_id=g.viewer_id
+ JOIN artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
+ WHERE g.artifact_id=? AND g.viewer_id=? AND c.status='active' AND c.kind!='native'
+   AND (c.provider=? OR c.provider IN (
+     SELECT provider FROM artifact_connection_requests WHERE artifact_id=g.artifact_id AND owner_id=g.viewer_id
+   ))`, artifactID, ownerID, provider)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	var resolved []string
+	linked := false
+	for rows.Next() {
+		var c ConnectionRecord
+		if err := rows.Scan(&c.Provider, &c.Kind, &c.Engine, &c.RecipeJSON); err != nil {
+			return false, err
+		}
+		if s.matches == nil || s.matches(&c) {
+			resolved = append(resolved, c.Provider)
+			linked = linked || c.Provider == provider
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	for _, id := range resolved {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM artifact_connection_requests
+ WHERE artifact_id=? AND owner_id=? AND provider=?`, artifactID, ownerID, id); err != nil {
+			return false, err
+		}
+	}
+	return linked, nil
+}
+
 var connectionProviderPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,79}$`)
 
 func (s *SQLiteStore) RequestArtifactConnection(ctx context.Context, ownerID int64, artifactID, provider, reason string) (*ArtifactConnectionRequest, error) {
+	return s.ConnectionRequests(nil).RequestArtifactConnection(ctx, ownerID, artifactID, provider, reason)
+}
+
+// A nil request with a nil error means the service is already linked.
+func (s connectionRequests) RequestArtifactConnection(ctx context.Context, ownerID int64, artifactID, provider, reason string) (*ArtifactConnectionRequest, error) {
 	reason = strings.TrimSpace(reason)
 	if !connectionProviderPattern.MatchString(provider) || reason == "" || utf8.RuneCountInString(reason) > 1000 {
 		return nil, fmt.Errorf("provider and a reason of at most 1000 characters are required")
@@ -52,6 +111,13 @@ func (s *SQLiteStore) RequestArtifactConnection(ctx context.Context, ownerID int
 	}
 	if !owned {
 		return nil, ErrNotFound
+	}
+	linked, err := s.reconcile(ctx, tx, ownerID, artifactID, provider)
+	if err != nil {
+		return nil, err
+	}
+	if linked {
+		return nil, tx.Commit()
 	}
 	request, err := scanConnectionRequest(tx.QueryRowContext(ctx,
 		`SELECT id,owner_id,artifact_id,provider,reason,created_at FROM artifact_connection_requests WHERE artifact_id=? AND owner_id=? AND provider=?`,
@@ -90,7 +156,22 @@ func scanConnectionRequest(row interface{ Scan(...any) error }) (*ArtifactConnec
 }
 
 func (s *SQLiteStore) ListArtifactConnectionRequests(ctx context.Context, ownerID int64, artifactID string) ([]ArtifactConnectionRequest, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.id,r.owner_id,r.artifact_id,r.provider,r.reason,r.created_at
+	return s.ConnectionRequests(nil).ListArtifactConnectionRequests(ctx, ownerID, artifactID)
+}
+
+func (s connectionRequests) ListArtifactConnectionRequests(ctx context.Context, ownerID int64, artifactID string) ([]ArtifactConnectionRequest, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	// A raw store read cannot establish compatibility with today's provider.
+	if s.matches != nil {
+		if _, err := s.reconcile(ctx, tx, ownerID, artifactID, ""); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.owner_id,r.artifact_id,r.provider,r.reason,r.created_at
 		FROM artifact_connection_requests r JOIN artifacts a ON a.id=r.artifact_id AND a.owner_id=r.owner_id
 		WHERE r.owner_id=? AND r.artifact_id=? ORDER BY r.created_at,r.id`, ownerID, artifactID)
 	if err != nil {
@@ -105,7 +186,10 @@ func (s *SQLiteStore) ListArtifactConnectionRequests(ctx context.Context, ownerI
 		}
 		requests = append(requests, *request)
 	}
-	return requests, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return requests, tx.Commit()
 }
 
 func (s *SQLiteStore) DeleteArtifactConnectionRequest(ctx context.Context, ownerID int64, artifactID, requestID string) error {

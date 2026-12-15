@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -62,10 +60,8 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer func() { cancel(); closeTab(); app.CloseClientConnections(); app.Close() }()
-	run := func(actions ...chromedp.Action[chromedp.Void]) {
-		t.Helper()
-		require.NoError(t, chromedp.Do(ctx, actions...))
-	}
+	journey := connectionBrowser{t, ctx}
+	run := journey.run
 	wait := func(expression string) {
 		t.Helper()
 		if err := chromedp.Do(ctx, chromedp.Poll[chromedp.Void](expression)); err != nil {
@@ -100,12 +96,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 			return box.height >= 44 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight &&
 				el.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2));
 		})`)
-		if dir := os.Getenv("EXHIBIT_REVIEW_DIR"); dir != "" {
-			require.NoError(t, os.MkdirAll(dir, 0755))
-			shot, err := chromedp.Run(ctx, chromedp.CaptureScreenshot())
-			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("suggestion-%d.png", width)), shot, 0644))
-		}
+		journey.capture("suggestion", width)
 	}
 
 	// Reload gets the durable suggestion without another prompt. Dismiss with
@@ -120,6 +111,8 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 		document.querySelector('[aria-label="Review Work"]').href.endsWith('connection=account-work#connection-access')`)
 	run(chromedp.Evaluate[chromedp.Void](`(() => {
 			const reply = document.querySelector('#modify-reply-text');
+			// The delete alone must remove the row, even without an htmx refresh.
+			document.body.addEventListener('exhibit:connections-changed', e => e.stopImmediatePropagation(), { capture: true, once: true });
 			reply.value = 'Keep my draft';
 			reply.dispatchEvent(new Event('input', { bubbles: true }));
 		})()`),
@@ -147,7 +140,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 		followConnectionStep(t, ctx, selector)
 	}
 	wait(`document.querySelector('#modify-mode')?.dataset.surface === 'conversation' && document.querySelector('#messages').innerText.includes('Add meetings to my weekly planner')`)
-	wait(`document.querySelector('#modify-reply-text').value === 'Keep my draft' && !sessionStorage.getItem('exhibit:connection-return')`)
+	wait(`document.querySelector('#modify-reply-text').value === 'Keep my draft' && !sessionStorage.getItem('exhibit:connection-return') && !new URLSearchParams(location.search).has('handoff')`)
 	wait(`!document.querySelector('.connection-suggestion') && new URLSearchParams(location.search).get('saved_session') === '` + session + `'`)
 	grants, err = s.ListConnectionGrants(ctx, 1, id)
 	require.NoError(t, err)
@@ -159,7 +152,16 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	// between writing and sending must keep both the words and the pill.
 	run(chromedp.Navigate(app.URL + "/connections?artifact=" + id))
 	followConnectionStep(t, ctx, `[aria-label="Build with Work"]`)
-	wait(`document.querySelector('#modify-compose #modify-connection')?.getAttribute('aria-label') === 'Remove Google Calendar from this message' && !document.querySelector('#modify-request').value`)
+	wait(`document.querySelector('#modify-compose #modify-connection')?.getAttribute('aria-label') === 'Remove Google Calendar · Work from this message' && !document.querySelector('#modify-request').value`)
+	for _, width := range []int64{320, 1280, 390} {
+		run(chromedp.EmulateViewport(width, 844))
+		wait(`(() => {
+			const account = document.querySelector('.modify-connection-account');
+			return account?.textContent.trim() === '· Work' && account.offsetWidth >= account.scrollWidth &&
+				document.getAnimations().length === 0 && document.documentElement.scrollWidth <= innerWidth;
+		})()`)
+		journey.capture("account", width)
+	}
 	run(chromedp.SendKeys(chromedp.CSS("#modify-request"), "Show my next three meetings"))
 	require.NoError(t, s.DeleteConnectionGrant(ctx, 1, id, "account-work"))
 	run(chromedp.Click(chromedp.CSS("#modify-send")))

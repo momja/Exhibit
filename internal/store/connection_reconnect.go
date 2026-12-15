@@ -6,6 +6,12 @@ import "context"
 // schedules and quota counters survive. A flow begun before deletion, a policy
 // change or another credential replacement cannot resurrect or overwrite it.
 func (s *SQLiteStore) RepairConnection(ctx context.Context, expected *ConnectionRecord, encrypted, externalRef string) error {
+	return s.RepairConnectionForProvider(ctx, expected, encrypted, externalRef, expected.Provider)
+}
+
+// An old grant can be repaired under its pinned policy even if its provider
+// key now identifies a different app. Only a compatible repair resolves a request.
+func (s *SQLiteStore) RepairConnectionForProvider(ctx context.Context, expected *ConnectionRecord, encrypted, externalRef, provider string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -29,7 +35,7 @@ func (s *SQLiteStore) RepairConnection(ctx context.Context, expected *Connection
 	// Restoring a named service also restores use of its existing grants.
 	// A recipient's accounts must never clear another person's suggestions.
 	// Native recipes identify authentication methods, not specific services.
-	if expected.Kind != "native" {
+	if expected.Kind != "native" && provider == expected.Provider {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM artifact_connection_requests
  WHERE owner_id=? AND provider=? AND artifact_id IN (
    SELECT artifact_id FROM artifact_connection_grants WHERE viewer_id=? AND connection_id=?

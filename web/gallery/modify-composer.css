@@ -94,7 +94,10 @@
 
 .modify-connection-pill .connection-icon { font-size: 1rem; }
 .modify-connection-pill .ph-x { font-size: .875rem; color: var(--color-muted); }
-#modify-connection-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#modify-connection-name { display: flex; min-width: 0; }
+.modify-connection-app, .modify-connection-account { overflow: hidden; white-space: pre; text-overflow: ellipsis; }
+/* Preserve the account distinction even on the narrowest phone. */
+.modify-connection-account { flex-shrink: 0; max-width: 60%; }
 
 #modify-connection:not([hidden]) + textarea {
 	/* Let a short prompt sit beside the app. Longer drafts take a full

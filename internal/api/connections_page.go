@@ -19,6 +19,7 @@ import (
 
 type connectionCard struct {
 	connectors.Connection
+	Label          string
 	LastUsed       string
 	Usage          []store.ConnectionUsageArtifact
 	App            connectionSetupOption
@@ -129,7 +130,8 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		if err != nil {
 			return v, err
 		}
-		for _, c := range connections {
+		v.Connections = connectionCards(connections)
+		for i, c := range connections {
 			used := "Never used"
 			if c.LastUsedAt != nil {
 				used = c.LastUsedAt.Local().Format("2 Jan, 15:04")
@@ -138,7 +140,8 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 			if err != nil {
 				return v, err
 			}
-			v.Connections = append(v.Connections, connectionCard{Connection: c, LastUsed: used, Usage: usage})
+			v.Connections[i].LastUsed = used
+			v.Connections[i].Usage = usage
 		}
 	}
 	if id := r.URL.Query().Get("artifact"); id != "" {
@@ -189,7 +192,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 				return v, err
 			}
 		}
-		if s, ok := ro.cfg.Store.(store.ConnectionRequestStore); ok && v.IsOwner {
+		if s := ro.cfg.Connections.Requests(); s != nil && v.IsOwner {
 			requests, requestErr := s.ListArtifactConnectionRequests(r.Context(), viewer, id)
 			if requestErr != nil {
 				return v, requestErr
@@ -211,7 +214,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	q = r.URL.Query()
 	v.prepareDirectory(q)
 	for _, req := range v.Requests {
-		if req.ID != q.Get("request") || req.Unavailable {
+		if req.ID != q.Get("request") || req.Unavailable || req.CustomSetupURL == "" {
 			continue
 		}
 		if (v.Preview != nil && v.Preview.Kind == "native" && v.Preview.Provider == req.Provider && !v.Preview.Linked) ||
@@ -234,45 +237,6 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	return v, nil
 }
 
-// Keep the sign-in directory, the saved account labels and the chat
-// starter on the same service identity. A managed GitHub integration and
-// direct GitHub sign-in can both be configured on the same instance.
-type connectionApps map[string]connectionSetupOption
-
-func namedConnectionApps(providers []connectors.Provider, managed []connectors.VendorProviderInfo) connectionApps {
-	apps := make(connectionApps)
-	for _, p := range providers {
-		if p.Enabled && p.Kind == "oauth" {
-			apps[p.ID] = connectionSetupOption{ID: p.ID, Name: p.Name, Icon: p.ID}
-		}
-	}
-	for _, p := range managed {
-		id := "vendor:" + p.ID
-		apps[id] = connectionSetupOption{ID: id, Name: p.Name, Icon: p.Toolkit, Engine: p.Engine, DeliveryMode: p.DeliveryMode}
-		if direct, ok := apps[p.ID]; ok && direct.Name == p.Name {
-			direct.Name += " (direct)"
-			apps[p.ID] = direct
-		}
-	}
-	return apps
-}
-
-func (apps connectionApps) forAccount(c connectors.Connection) connectionSetupOption {
-	if c.Kind == "native" {
-		return connectionSetupOption{Name: "Custom connection"}
-	}
-	id := c.Provider
-	if c.Kind == "vendor" {
-		id = "vendor:" + id
-	}
-	// Do not label a saved grant as a newly configured service when its
-	// original engine and permissions are still pinned to the old service.
-	if app, ok := apps[id]; ok && (c.Kind != "vendor" || c.Engine == app.Engine) {
-		return app
-	}
-	return connectionSetupOption{Name: c.Provider, Icon: c.Provider}
-}
-
 func missingConnectionOrigins(c connectors.Connection, a *store.Artifact) []string {
 	var missing []string
 	for _, o := range c.Origins {
@@ -291,26 +255,21 @@ func (c connectionCard) CanChat() bool {
 // Derive every action (including a deep link after sign-in) from the viewer's
 // current accounts, grants and configured services, never from the URL alone.
 func (v *connectionPageView) prepareDirectory(q url.Values) {
-	apps := namedConnectionApps(v.Providers, v.VendorProviders)
-	if app, ok := apps[v.SelectedProvider]; ok {
+	directory := connectionApps(v.Providers, v.VendorProviders)
+	if app, ok := directory.apps[v.SelectedProvider]; ok {
 		v.Setup = &app
-		v.SetupName = app.Name
-		for n := 2; slices.ContainsFunc(v.Connections, func(c connectionCard) bool {
-			return strings.EqualFold(c.Name, v.SetupName)
-		}); n++ {
-			v.SetupName = fmt.Sprintf("%s %d", app.Name, n)
-		}
+		v.SetupName = suggestedAccountName(app.Name, v.Connections)
 	}
 	connected := make(map[string]bool)
 	for i, c := range v.Connections {
-		c.App = apps.forAccount(c.Connection)
+		c.App = directory.forAccount(c.Connection)
 		connected[c.App.ID] = true
 		if v.Artifact != nil {
 			for _, grant := range v.Grants {
 				if grant.Connection.ID == c.ID {
 					c.Linked = true
 				} else if slices.ContainsFunc(c.Origins, func(o string) bool { return slices.Contains(grant.Connection.Origins, o) }) {
-					c.Conflict = grant.Connection.Name
+					c.Conflict = v.accountLabel(grant.Connection)
 				}
 			}
 			c.MissingOrigins = missingConnectionOrigins(c.Connection, v.Artifact)
@@ -331,7 +290,7 @@ func (v *connectionPageView) prepareDirectory(q url.Values) {
 		}
 		return 1
 	})
-	for _, app := range apps {
+	for _, app := range directory.apps {
 		if !connected[app.ID] {
 			v.AvailableApps = append(v.AvailableApps, app)
 		}
@@ -347,7 +306,7 @@ func (v *connectionPageView) prepareDirectory(q url.Values) {
 func (v connectionPageView) AppCount() int { return len(v.Connections) + len(v.AvailableApps) }
 
 func (v connectionPageView) requestView(request store.ArtifactConnectionRequest) connectionRequestView {
-	provider := connectionRequestProviders(v.Providers, v.VendorProviders).find(request.Provider)
+	provider := connectionApps(v.Providers, v.VendorProviders).providers.find(request.Provider)
 	result := connectionRequestView{
 		ArtifactConnectionRequest: request, ServiceName: provider.Name, Icon: provider.icon, Unavailable: !provider.Enabled,
 		Action: "Review connections", URL: v.BaseURL,
@@ -364,7 +323,7 @@ func (v connectionPageView) requestView(request store.ArtifactConnectionRequest)
 		result.ServiceName = "Custom connection"
 		result.CustomSetupURL = provider.setupURL(request)
 	}
-	if hasActiveNamedConnection(v.Grants, request.Provider) {
+	if provider.linked(v.Grants) {
 		result.Linked, result.Action, result.URL = true, "Review access", v.BaseURL+"#connection-access"
 		return result
 	}
@@ -372,13 +331,13 @@ func (v connectionPageView) requestView(request store.ArtifactConnectionRequest)
 	// A broken link still reserves its destination. Repair that account instead
 	// of suggesting a different one that would conflict with the existing grant.
 	for _, grant := range v.Grants {
-		if grant.Connection.Kind != "native" && grant.Connection.Provider == request.Provider {
+		if provider.kind != "native" && provider.matches(grant.Connection) {
 			result.Accounts = append(result.Accounts, v.reviewAccount(grant.Connection))
 		}
 	}
 	if len(result.Accounts) == 0 {
 		for _, c := range v.Connections {
-			if c.Provider != request.Provider {
+			if !provider.matches(c.Connection) {
 				continue
 			}
 			if c.Kind == "native" && slices.ContainsFunc(v.Grants, func(g connectors.Grant) bool {
@@ -405,17 +364,6 @@ func (v connectionPageView) requestView(request store.ArtifactConnectionRequest)
 		}
 	default:
 		result.Action, result.URL = "Choose an account", v.BaseURL+"#connection-access"
-		// Saved names need not be unique. Distinguish repeated names in both
-		// visible text and accessible link labels without exposing account IDs.
-		counts := make(map[string]int)
-		for _, account := range result.Accounts {
-			counts[account.Name]++
-		}
-		for i, account := range result.Accounts {
-			if counts[account.Name] > 1 {
-				result.Accounts[i].Name = fmt.Sprintf("%s (%d)", account.Name, i+1)
-			}
-		}
 	}
 	return result
 }

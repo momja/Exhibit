@@ -190,6 +190,7 @@
     <p id="modify-history-feedback" class="modify-history-feedback" role="status" hidden><span id="modify-history-message"></span> <button type="button" class="modify-history-retry" id="modify-history-retry" hidden>Try again</button></p>
   </div>
   <div class="modify-conversation-foot">
+    <div id="modify-return-draft" class="modify-build-status" role="status" hidden><span id="modify-return-message"></span> <button type="button" class="btn btn-sm btn-sec" id="modify-return-restore">Restore earlier reply</button></div>
     {{/* A build handed over from New (Exh-xj41, package A) reports here: what
          it refused, and the way to review the request that would not send.
          The words are the build's; nothing here starts anything. */}}
@@ -209,10 +210,13 @@
         {{with .ModifyConnection}}
         {{/* A single removable attachment follows the draft between both fields. */}}
         <button id="modify-connection" type="button" data-connection-id="{{.ID}}"
-                aria-label="Remove {{.App}} from this message" title="Remove {{.App}}{{if ne .App .Account}} ({{.Account}}){{end}} from this message">
+                aria-label="Remove {{.App}}{{if .ShowAccount}} · {{.Account}}{{end}} from this message" title="Remove {{.App}}{{if ne .App .Account}} ({{.Account}}){{end}} from this message">
           <span class="modify-connection-pill">
             {{template "connectionIcon" .Icon}}
-            <span id="modify-connection-name">{{.App}}<span class="sr-only">{{if ne .App .Account}} ({{.Account}}){{end}} is attached to this message.</span></span>
+            <span id="modify-connection-name">
+              <span class="modify-connection-app">{{.App}}</span>{{if .ShowAccount}}<span class="modify-connection-account"> · {{.Account}}</span>{{end}}
+              <span class="sr-only">{{if and (not .ShowAccount) (ne .App .Account)}}({{.Account}}) {{end}}is attached to this message.</span>
+            </span>
             <i class="ph ph-x" aria-hidden="true"></i>
           </span>
         </button>

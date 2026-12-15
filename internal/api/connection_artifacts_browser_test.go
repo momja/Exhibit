@@ -4,12 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/momja/Exhibit/internal/chromium"
@@ -35,33 +32,16 @@ func TestConnectionArtifactPickerBrowser(t *testing.T) {
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	run := func(actions ...chromedp.Action[chromedp.Void]) {
-		t.Helper()
-		require.NoError(t, chromedp.Do(ctx, actions...))
-	}
-	wait := func(js string) {
-		t.Helper()
-		require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](js, chromedp.WithPollingTimeout(5*time.Second))), js)
-	}
+	journey := connectionBrowser{t, ctx}
+	run, wait := journey.run, journey.wait
 	for _, width := range []int64{1280, 390, 320} {
-		theme := "light"
-		if width == 390 {
-			theme = "dark"
-		}
-		_, err = chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: theme}}})
-		require.NoError(t, err)
-		run(chromedp.EmulateViewport(width, 900), chromedp.Navigate(app.URL+"/connections"))
+		journey.viewport(width)
+		run(chromedp.Navigate(app.URL + "/connections"))
 		wait(`document.querySelector('[aria-label="Link to artifact using Reading list"]')?.innerText.trim() === 'Link to artifact'`)
 		followConnectionStep(t, ctx, `[aria-label="Link to artifact using Reading list"]`)
 		wait(`document.querySelectorAll('#connection-artifacts a').length === 10 && document.activeElement.type === 'search'`)
 		wait(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.connection-picker :is(a, button, input[type=search])')].every(e => e.offsetHeight >= 44)`)
-		if dir := os.Getenv("EXHIBIT_REVIEW_DIR"); dir != "" {
-			require.NoError(t, os.MkdirAll(dir, 0755))
-			run(chromedp.Evaluate[chromedp.Void](`document.fonts.ready`, chromedp.EvalAwaitPromise))
-			shot, err := chromedp.Run(ctx, chromedp.CaptureScreenshot())
-			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("picker-%d.png", width)), shot, 0644))
-		}
+		journey.capture("picker", width)
 		run(chromedp.Focus(chromedp.CSS("#connection-artifacts button")), chromedp.KeyEvent(kb.Enter))
 		wait(`document.querySelectorAll('#connection-artifacts a').length === 11 && document.activeElement === document.querySelector('#connection-artifacts li:last-child a')`)
 		search := chromedp.CSS(".connection-picker input[type=search]")

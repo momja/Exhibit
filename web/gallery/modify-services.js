@@ -61,6 +61,7 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     onRun: run => shell.setRun(run),
     onFinished: result => outcome.showResult(result),
     onRestoreDraft: draft => composer?.restoreDraft(draft),
+    hasConnection: () => composer?.hasConnection(),
     // Bring a new suggestion into view only while the person is modifying
     // this artifact. Keep History and the person's current reply undisturbed.
     onConnectionReady() {

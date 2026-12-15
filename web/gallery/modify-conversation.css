@@ -540,7 +540,7 @@
 	line-height:var(--line-helper);
 }
 #modify-conversation .modify-build-status[hidden]{display:none}
-#modify-conversation .modify-build-status :is(#modify-build-review){min-height:36px}
+#modify-conversation .modify-build-status .btn{min-height:var(--modify-hit)}
 /* Offered when an observed conversation's stream ends: what it watched is now
    the saved transcript. */
 #modify-conversation .modify-view-saved{

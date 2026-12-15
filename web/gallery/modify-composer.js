@@ -611,5 +611,5 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (caption) caption.hidden = true;
   }
 
-  return { setLayout, setMarks, setRun, restoreDraft, sendDraft, dispose };
+  return { setLayout, setMarks, setRun, restoreDraft, sendDraft, hasConnection: () => !!connectionId, dispose };
 }

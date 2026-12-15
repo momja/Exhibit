@@ -199,6 +199,9 @@ providers may require cleanup in the provider's own settings.
 1. Open **Connections** from an artifact’s menu or choose **Manage
    connections** in Settings. Choose an app and select **Connect**. Give the account a name you’ll recognize and sign in.
    Signing in saves the account privately. No artifact has access yet.
+   Use **Add another account** under a saved account to sign in again.
+   Give each account a distinct name, such as Work or Personal. Exhibit
+   numbers repeated names to help you check your selection before linking.
 2. For an account you’ve already connected, choose **Link to artifact**.
    Search for the artifact and select it. If you started inside an artifact,
    choose **Link** beside the account.
@@ -206,8 +209,13 @@ providers may require cleanup in the provider's own settings.
    data goes**. Only link an artifact you trust. Choose **Link account** if
    you agree. If you leave site access unchecked, you can allow it later
    under **Review**. Only the owner can approve sites for the artifact.
+   If linking fails, the selected sites stay unchanged. When **Any site**
+   is on, the artifact can send your results to any website without
+   asking. The service credential remains restricted to its approved sites.
 4. As the owner, choose **Build with connection**. The artifact opens with
-   the app beside the message field. Tell the agent what to build, such as
+   the app beside the message field. If you have several accounts for
+   the same service, the pill also helps identify the selected account.
+   Tell the agent what to build, such as
    “Show my next three meetings.” The app is attached to this message only.
    Choose **×** on its name to remove it without unlinking the account.
    You can also choose **Build** beside an account already linked to the artifact.

@@ -67,7 +67,7 @@ func TestPersonalGrantResolvesOnlyMatchingOwnerRequest(t *testing.T) {
 		id    string
 	}{{2, "recipient"}, {1, "owner"}} {
 		putPolicyConnection(t, s, account.owner, account.id, "https://api.example.test")
-		require.NoError(t, s.PutConnectionGrantForRequest(ctx, ConnectionGrantRecord{ArtifactID: "app", ConnectionID: account.id, ViewerID: account.owner}, request.ID))
+		require.NoError(t, s.SaveConnectionConsent(ctx, ConnectionGrantRecord{ArtifactID: "app", ConnectionID: account.id, ViewerID: account.owner}, ConnectionConsent{RequestID: request.ID, ResolveProvider: "bearer"}))
 		requests, err := s.ListArtifactConnectionRequests(ctx, 1, "app")
 		require.NoError(t, err)
 		if account.owner == 2 {

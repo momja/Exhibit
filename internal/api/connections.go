@@ -159,6 +159,9 @@ func connectionSetupURL(setup connectors.SetupContext, connectionID, outcome str
 	q := url.Values{}
 	if setup.ArtifactID != "" {
 		q.Set("artifact", setup.ArtifactID)
+		if setup.Handoff != "" && outcome == "" {
+			q.Set("handoff", setup.Handoff)
+		}
 	}
 	if connectionID == "" {
 		connectionID = setup.ConnectionID
@@ -231,6 +234,9 @@ func (ro *Router) grantArtifactConnection(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		connectionError(w, err)
 		return
+	}
+	for _, site := range in.ApproveOrigins {
+		logOriginDecision(r, a.ID, site, store.DecisionAllow, "connection-consent")
 	}
 	writeJSON(w, 201, g)
 }

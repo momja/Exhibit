@@ -2,15 +2,11 @@ package api
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/chromium"
@@ -100,33 +96,16 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 	defer closeTab()
 	ctx, cancel := context.WithTimeout(tab, 80*time.Second)
 	defer cancel()
-	run := func(actions ...chromedp.Action[chromedp.Void]) {
-		t.Helper()
-		require.NoError(t, chromedp.Do(ctx, actions...))
-	}
-	wait := func(js string) {
-		t.Helper()
-		require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](js, chromedp.WithPollingTimeout(8*time.Second))), js)
-	}
+	journey := connectionBrowser{t, ctx}
+	run, wait := journey.run, journey.wait
 	for _, width := range []int64{1280, 390, 320} {
-		scheme := "light"
-		if width == 390 {
-			scheme = "dark"
-		}
-		_, err = chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}}})
-		require.NoError(t, err)
+		journey.viewport(width)
 		capture := func(step string) {
 			t.Helper()
 			wait(`document.documentElement.scrollWidth <= innerWidth && document.getAnimations().length === 0 && [...document.querySelectorAll('.connection-icon img')].every(i=>i.naturalWidth>0)`)
-			if dir := os.Getenv("EXHIBIT_REVIEW_DIR"); dir != "" {
-				require.NoError(t, os.MkdirAll(dir, 0755))
-				run(chromedp.Evaluate[chromedp.Void](`document.fonts.ready`, chromedp.EvalAwaitPromise))
-				shot, err := chromedp.Run(ctx, chromedp.CaptureScreenshot())
-				require.NoError(t, err)
-				require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("%s-%d.png", step, width)), shot, 0644))
-			}
+			journey.capture(step, width)
 		}
-		run(chromedp.EmulateViewport(width, 900), chromedp.Navigate(app.URL+"/connections"))
+		run(chromedp.Navigate(app.URL + "/connections"))
 		wait(`document.querySelectorAll('.connect-row').length === 9 && document.querySelector('.connection-details img').src.includes('linear-icon.svg')`)
 		capture("apps")
 		run(chromedp.SendKeys(chromedp.CSS(`.connect-search input`), "slack"))
@@ -137,8 +116,12 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 		run(chromedp.Navigate(app.URL + "/connections?artifact=" + id))
 		wait(`!!document.querySelector('[aria-label="Link Linear to Team planner"]')`)
 		capture("artifact")
+		require.NoError(t, ro.cfg.Store.UpdateArtifact(ctx, 1, id, map[string]any{"network_unrestricted": width == 390}))
 		followConnectionStep(t, ctx, `[aria-label="Link Linear to Team planner"]`)
 		wait(`!!document.querySelector('.grant-form')`)
+		if width == 390 {
+			wait(`document.querySelector('.connect-network-warning')?.innerText.includes('any site')`)
+		}
 		capture("review")
 		grants, err := ro.cfg.Connections.Grants(ctx, 1, id)
 		require.NoError(t, err)

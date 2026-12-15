@@ -231,9 +231,10 @@ func TestAgentConnectionSuggestionEscapesNamesAndSeparatesAccounts(t *testing.T)
 	}
 	for _, id := range []string{"first", "second"} {
 		page.Connections = append(page.Connections, connectionCard{Connection: connectors.Connection{
-			ID: id, Name: "Personal", Provider: "notes", Status: "active",
+			ID: id, Name: "Personal", Provider: "notes", Kind: "vendor", Status: "active",
 		}})
 	}
+	labelAccounts(page.Connections)
 	suggestion := page.requestView(store.ArtifactConnectionRequest{Provider: "notes", ArtifactID: "mine", Reason: "Show my notes."})
 	assert.Equal(t, "/connections?artifact=mine#connection-access", suggestion.URL)
 	html, err := renderPage("agentConnectionRequests", []connectionRequestView{suggestion})

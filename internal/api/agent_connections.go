@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -34,8 +33,8 @@ type agentConnectionProvider struct {
 }
 
 func (ro *Router) connectionRequestStore(w http.ResponseWriter) store.ConnectionRequestStore {
-	requests, ok := ro.cfg.Store.(store.ConnectionRequestStore)
-	if ro.cfg.Connections == nil || !ro.cfg.Relay.Enabled || !ok {
+	requests := ro.cfg.Connections.Requests()
+	if requests == nil || !ro.cfg.Relay.Enabled {
 		writeError(w, http.StatusNotFound, "experimental connections are not enabled")
 		return nil
 	}
@@ -64,14 +63,6 @@ func (ro *Router) agentConnectionGrants(w http.ResponseWriter, r *http.Request) 
 	return grants, true
 }
 
-// A native recipe (e.g. bearer) describes how to sign in, not which
-// service is linked. It cannot satisfy a request for another site.
-func hasActiveNamedConnection(grants []connectors.Grant, provider string) bool {
-	return slices.ContainsFunc(grants, func(g connectors.Grant) bool {
-		return g.Connection.Kind != "native" && g.Connection.Provider == provider && g.Connection.Status == "active"
-	})
-}
-
 func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
 	requests := ro.connectionRequestStore(w)
 	if requests == nil {
@@ -92,10 +83,16 @@ func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "list agent connection metadata", err)
 		return
 	}
+	providers := connectionApps(ro.cfg.Connections.Providers(), ro.cfg.Connections.VendorProviders()).providers
 	metadata := make([]agentConnectionMetadata, 0, len(connections))
 	for _, connection := range connections {
+		provider := providers.find(connection.Provider)
+		key := ""
+		if provider.matches(connection) {
+			key = provider.ID
+		}
 		metadata = append(metadata, agentConnectionMetadata{
-			Name: connection.Name, Provider: connection.Provider, Origins: connection.Origins,
+			Name: connection.Name, Provider: key, Origins: connection.Origins,
 			Status: connection.Status, Linked: linked[connection.ID],
 			Endpoint: connection.Endpoint,
 		})
@@ -105,14 +102,10 @@ func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "list connection requests", err)
 		return
 	}
-	// Older repairs may have left a pending request behind.
-	pending = slices.DeleteFunc(pending, func(req store.ArtifactConnectionRequest) bool {
-		return hasActiveNamedConnection(grants, req.Provider)
-	})
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"connections": metadata, "pending_requests": pending,
-		"providers": connectionRequestProviders(ro.cfg.Connections.Providers(), ro.cfg.Connections.VendorProviders()),
+		"providers": providers,
 	})
 }
 
@@ -133,21 +126,13 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "a reason of at most 1000 characters is required; never include credentials")
 		return
 	}
-	providers := connectionRequestProviders(ro.cfg.Connections.Providers(), ro.cfg.Connections.VendorProviders())
+	providers := connectionApps(ro.cfg.Connections.Providers(), ro.cfg.Connections.VendorProviders()).providers
 	provider := providers.find(req.Provider)
 	if !provider.Enabled {
 		writeError(w, http.StatusBadRequest, "choose an enabled provider from list_connections")
 		return
 	}
-	grants, ok := ro.agentConnectionGrants(w, r)
-	if !ok {
-		return
-	}
 	w.Header().Set("Cache-Control", "no-store")
-	if hasActiveNamedConnection(grants, req.Provider) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "already_linked"})
-		return
-	}
 	artifactID := urlParamID(r, "artifactID")
 	request, err := requests.RequestArtifactConnection(r.Context(), ownerIDFromCtx(r.Context()), artifactID, req.Provider, req.Reason)
 	if err != nil {
@@ -159,6 +144,10 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 		default:
 			serverError(w, r, "queue connection request", err)
 		}
+		return
+	}
+	if request == nil {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "already_linked"})
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{
@@ -183,21 +172,6 @@ func (ro *Router) dismissConnectionRequest(w http.ResponseWriter, r *http.Reques
 // A managed app can share a built-in ID (e.g. GitHub). Offer it once.
 type requestProviders []agentConnectionProvider
 
-func connectionRequestProviders(builtins []connectors.Provider, managed []connectors.VendorProviderInfo) requestProviders {
-	providers := make(requestProviders, 0, len(builtins)+len(managed))
-	for _, p := range managed {
-		if p.ID != "vendor" {
-			providers = append(providers, agentConnectionProvider{ID: p.ID, Name: p.Name, Enabled: true, Origins: p.Origins, kind: "vendor", icon: p.Toolkit})
-		}
-	}
-	for _, p := range builtins {
-		if p.Kind != "vendor" && providers.find(p.ID).ID == "" {
-			providers = append(providers, agentConnectionProvider{ID: p.ID, Name: p.Name, Enabled: p.Enabled, kind: p.Kind, icon: p.ID})
-		}
-	}
-	return providers
-}
-
 func (providers requestProviders) find(id string) agentConnectionProvider {
 	for _, p := range providers {
 		if p.ID == id {
@@ -209,12 +183,9 @@ func (providers requestProviders) find(id string) agentConnectionProvider {
 
 func (p agentConnectionProvider) setupURL(request store.ArtifactConnectionRequest) string {
 	base := "/connections?artifact=" + url.QueryEscape(request.ArtifactID)
-	id := p.ID
-	switch p.kind {
-	case "native":
+	id := connectionSetupID(p.kind, p.ID)
+	if p.kind == "native" {
 		base += "&request=" + url.QueryEscape(request.ID) + "&advanced=1"
-	case "vendor":
-		id = "vendor:" + id
 	}
 	return base + "&provider=" + url.QueryEscape(id) + "#connection-setup"
 }

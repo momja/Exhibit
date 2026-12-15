@@ -40,7 +40,7 @@
  * else. That ownership is stated in every `onRun` payload (`observing`), so the
  * shell's chrome and this module cannot disagree about who is driving.
  */
-import { rememberConnectionChat, takeConnectionDraft } from './connection-return.js';
+import { rememberConnectionChat, returningConnectionChat, finishConnectionReview } from './connection-return.js';
 import { apiFetch, apiEventSource } from './api-module.js';
 import { createSessionPreparation } from './session-preparation.js';
 import { createTranscript, messageTextOf } from './modify-conversation.js';
@@ -316,12 +316,15 @@ function browserTimeZone() {
 }
 
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
-  onRestoreDraft, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onConnectionReady }) {
+  onRestoreDraft, hasConnection, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onConnectionReady }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
   const artifact = String(artifactId || '');
   const transcript = createTranscript({ messages: find('messages') });
   const ui = {
     connections: find('agent-connection-requests'),
+    returnDraft: find('modify-return-draft'),
+    returnMessage: find('modify-return-message'),
+    returnRestore: find('modify-return-restore'),
     reply: find('modify-reply'),
     stop: find('modify-stop'),
     workspace: find('modify-workspace'),
@@ -345,6 +348,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let observerEnded = null;      // the session id onObserverEnded has already named
   let reloadedOwn = false;       // watching this page's own conversation after a reload
   let remembered = null;         // the session the address names (saved_session)
+  let departingReview = null;    // the review this document left for
+  let earlierReply = null;       // a reply the composer could not accept yet
   let watchedEnded = null;       // the conversation last watched, for its kept transcript
   let switching = null;          // a pending attach or resume owns this token
   const preparedCandidates = new Map(); // saved conversation ID -> process this page started
@@ -390,6 +395,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function publishRun() {
     if (disposed) return;
+    if (ui.returnDraft) ui.returnDraft.hidden = !earlierReply || earlierReply.sessionId !== sessionId;
     const label = stageLabel;
     stageLabel = '';
     if (typeof onRun !== 'function') return;
@@ -946,6 +952,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     beginStream(attached);
     installObservedTranscript(attached, reloaded ? RELOADED_NOTICE : OBSERVING_NOTICE);
     if (reloaded) rememberSession(id);
+    else if (remembered) rememberSession(null);
     document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
       { detail: { sessionId, previousSessionId: previous } }));
     releasePrevious(previous, owned);
@@ -1338,17 +1345,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // this page's own conversation with no turn running is not watching: it
     // takes the conversation back here, because a trimmed replay may never
     // deliver the settle that would have done it (Exh-f6ok).
+    const attached = entry.draft.connectionId || entry.draft.marks?.length;
     if (observing && !reclaimReloaded()) {
-      if (pendingQuestions.size && !(Array.isArray(entry.draft?.marks) && entry.draft.marks.length)) {
+      if (pendingQuestions.size && !attached) {
         return answerQuestion(entry);
       }
       return { kind: 'rejected', message: OBSERVING_READ_ONLY };
     }
     // A question is answered, not queued behind. Asking for a change while the
     // agent waits for an answer would answer the question with the request and
-    // drop the marks on the floor, so that case is held instead.
+    // lose any marks or linked app attached to the draft.
     if (pendingQuestions.size) {
-      if (Array.isArray(entry.draft?.marks) && entry.draft.marks.length) {
+      if (attached) {
         return { kind: 'held', message: ASKING_HELD };
       }
       return answerQuestion(entry);
@@ -1637,8 +1645,35 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // If the live process expired during sign-in, History can still resume
   // the saved transcript. Both paths restore text only after attachment.
   function restoreConnectionDraft(id) {
-    const text = takeConnectionDraft(artifact, id);
-    if (text) onRestoreDraft?.({ text, marks: [] });
+    const saved = returningConnectionChat(artifact, id);
+    if (!saved) return;
+    // Continuing a transcript may give it a new session ID. Keep the earlier
+    // reply available in that session even if the review marker later expires.
+    earlierReply = { sessionId, handoff: saved.handoff, text: saved.draft };
+    tryEarlierReply();
+  }
+
+  function tryEarlierReply() {
+    if (!earlierReply || earlierReply.sessionId !== sessionId) return;
+    const { text, handoff } = earlierReply;
+    if (text && !onRestoreDraft?.({ text, marks: [] })) {
+      ui.returnMessage.textContent = 'Your earlier reply is saved. Send or clear this draft to restore it.';
+      ui.returnDraft.hidden = false;
+      return;
+    }
+    earlierReply = null;
+    ui.returnDraft.hidden = true;
+    finishConnectionReview(artifact, handoff);
+  }
+
+  function confirmReview() {
+    const losses = [];
+    if (hasConnection?.()) losses.push('your app attachment');
+    if (slot) losses.push('the queued change');
+    if (find('modify-notes')?.hidden === false) losses.push('your marks');
+    if (earlierReply) losses.push('your earlier reply');
+    if (!losses.length) return true;
+    return window.confirm('Leaving will discard ' + new Intl.ListFormat('en').format(losses) + '. Continue to review access?');
   }
 
   async function connectionAction(event) {
@@ -1649,13 +1684,19 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // Only plain text can survive leaving this live preview. Never discard
       // a queued change, a mark, or a draft we couldn't save without asking.
       const draft = find('modify-request')?.value || '';
-      const unsaved = slot || find('modify-notes')?.hidden === false;
-      if (unsaved && !window.confirm('Leaving will discard queued changes or marks. Continue to review access?')) {
+      if (!confirmReview()) {
         event.preventDefault();
         return;
       }
-      const saved = rememberConnectionChat(artifact, row.dataset.provider, remembered, draft);
-      if (draft && !saved && !window.confirm('Your unsent reply will be lost. Continue to review access?')) event.preventDefault();
+      const ownSession = remembered === sessionId ? sessionId : null;
+      departingReview = rememberConnectionChat(artifact, row.dataset.provider, ownSession, draft);
+      if (departingReview) {
+        const destination = new URL(review.href);
+        destination.searchParams.set('handoff', departingReview);
+        review.href = destination.href;
+      } else if (draft && !window.confirm('Your unsent reply will be lost. Continue to review access?')) {
+        event.preventDefault();
+      }
       return;
     }
     const button = event.target.closest('[data-dismiss-connection]');
@@ -1670,7 +1711,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         '/connection-requests/' + encodeURIComponent(id), { method: 'DELETE' });
       if (!response.ok) throw new Error();
       if (disposed || leaving) return;
-      if (button.isConnected && document.activeElement === document.body) ui.reply?.querySelector('textarea')?.focus();
+      // Dismissal is complete even if the reconciliation request goes offline.
+      if (button.isConnected) {
+        const section = row.parentElement;
+        row.remove();
+        if (!section.childElementCount) section.remove();
+        if (document.activeElement === document.body) ui.reply?.querySelector('textarea')?.focus();
+      }
       notifyPage('exhibit:connections-changed');
     } catch {
       if (disposed || leaving || !button.isConnected) return;
@@ -1762,6 +1809,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     leaving = false;
     suspended = false;
     if (!event?.persisted) return;
+    // Browser Back restores this document and its live draft together.
+    // Retire only the copy left by this particular review.
+    finishConnectionReview(artifact, departingReview);
+    departingReview = null;
     notifyPage('exhibit:connections-changed');
     if (!sessionId) return;
     retryMs = EVENTS_RETRY_MS;
@@ -1781,6 +1832,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     reportObservationEnded(ended, true);
   }
 
+  listen(ui.returnRestore, 'click', tryEarlierReply);
   listen(ui.connections, 'click', connectionAction);
   listen(ui.connections, 'htmx:after:swap', revealConnection);
   listen(ui.stop, 'click', event => { event.preventDefault?.(); return stop(); });

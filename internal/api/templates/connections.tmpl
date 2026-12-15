@@ -24,7 +24,7 @@
   {{else if .Setup}}
     {{template "connectionSignIn" .}}
   {{else if and .Preview (ne .Preview.Status "active")}}
-    <div class="lede"><h2 class="font-headline">Reconnect {{.Preview.Name}}</h2>
+    <div class="lede"><h2 class="font-headline">Reconnect {{.Preview.Label}}</h2>
       <p>Sign in again to use this account. Your existing links will stay in place.</p>
     </div>
     <a class="btn" href="{{if eq .Preview.Kind "native"}}{{.AdvancedURL}}{{else}}{{.BaseURL}}{{end}}&amp;reconnect={{.Preview.ID}}">Reconnect</a>
@@ -90,14 +90,14 @@
       <h3>{{if .Artifact}}Your accounts{{else}}Connected apps{{end}}</h3>
       {{range .Connections}}
       {{$account := .}}
-      <article class="connect-row{{if .Linked}} connection-grant{{end}}" data-search="{{.App.Name}} {{.Name}}">
+      <article class="connect-row{{if .Linked}} connection-grant{{end}}" data-search="{{.App.Name}} {{.Label}}">
         <details class="connection-details">
           <summary>
             {{template "connectionIcon" .App.Icon}}
             <span class="connect-copy">
-              <strong>{{.Name}} <i class="ph ph-caret-down" aria-hidden="true"></i></strong>
+              <strong>{{.Label}} <i class="ph ph-caret-down" aria-hidden="true"></i></strong>
               <span>
-                {{if ne .App.Name .Name}}{{.App.Name}} · {{end}}
+                {{if ne .App.Name .Label}}{{.App.Name}} · {{end}}
                 {{if ne .Status "active"}}Reconnect needed
                 {{else if and .Linked .MissingOrigins}}Needs permission
                 {{else if .Linked}}<span class="connect-linked"><i class="ph ph-check" aria-hidden="true"></i> Linked</span>
@@ -108,7 +108,7 @@
             </span>
           </summary>
           <div class="connect-details-body">
-            {{if .Usage}}<p>Linked to {{range $i, $u := .Usage}}{{if $i}}, {{end}}<a href="/connections?artifact={{$u.ArtifactID}}&amp;connection={{$account.ID}}">{{$u.Title}}</a>{{end}}</p>{{end}}
+            {{if .Usage}}<p>Linked to {{range $i, $u := .Usage}}{{if $i}}, {{end}}<a class="connect-text" href="/connections?artifact={{$u.ArtifactID}}&amp;connection={{$account.ID}}">{{$u.Title}}</a>{{end}}</p>{{end}}
             {{if and .ReconnectRecommended (eq .Status "active")}}<p>Sign-in settings have changed. This account still uses its original settings.</p>{{end}}
             <p>{{.LastUsed}}{{if .DailyLimit}} · {{.RequestsToday}} of {{.DailyLimit}} requests today{{end}}</p>
             {{if .CacheMinutes}}<p>Reuse responses for {{.CacheMinutes}} minutes.</p>{{end}}
@@ -118,7 +118,7 @@
               {{if .Linked}}<button type="button" class="connect-text" data-action="connections#ungrant" data-connection-id="{{.ID}}">Unlink from artifact</button>{{end}}
               {{if .App.ID}}<a class="connect-text" href="{{$.BaseURL}}&amp;provider={{.App.ID}}">Add another account</a>{{end}}
               {{if eq .Status "active"}}<a class="connect-text" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">Reconnect</a>{{end}}
-              <button type="button" class="connect-text connect-danger" data-action="connections#revoke" data-connection-id="{{.ID}}" data-connection-name="{{.Name}}" aria-label="Disconnect {{.Name}}">Disconnect</button>
+              <button type="button" class="connect-text connect-danger" data-action="connections#revoke" data-connection-id="{{.ID}}" data-connection-name="{{.Label}}" aria-label="Disconnect {{.Label}}">Disconnect</button>
             </div>
           </div>
         </details>
@@ -126,13 +126,13 @@
           <a class="btn btn-sec" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">Reconnect</a>
         {{else if .Linked}}
           {{if and $.AgentEnabled $.IsOwner .CanChat}}
-            <a class="btn btn-sec" href="/artifacts/{{$.Artifact.ID}}?modify=1&amp;connection={{.ID}}" aria-label="Build with {{.Name}}"><i class="ph ph-sparkle" aria-hidden="true"></i> Build</a>
+            <a class="btn btn-sec" href="/artifacts/{{$.Artifact.ID}}?modify=1&amp;connection={{.ID}}" aria-label="Build with {{.Label}}"><i class="ph ph-sparkle" aria-hidden="true"></i> Build</a>
           {{else}}
-            <a class="btn btn-sec" href="{{$.BaseURL}}&amp;connection={{.ID}}#connection-access" aria-label="Review {{.Name}}">Review</a>
+            <a class="btn btn-sec" href="{{$.BaseURL}}&amp;connection={{.ID}}#connection-access" aria-label="Review {{.Label}}">Review</a>
           {{end}}
         {{else}}
           <a class="btn" href="{{$.BaseURL}}&amp;connection={{.ID}}{{if $.Artifact}}#connection-access{{end}}"
-             aria-label="{{if $.Artifact}}Link {{.Name}} to {{$.Artifact.Title}}{{else}}Link to artifact using {{.Name}}{{end}}">{{if $.Artifact}}Link{{else}}Link to artifact{{end}}</a>
+             aria-label="{{if $.Artifact}}Link {{.Label}} to {{$.Artifact.Title}}{{else}}Link to artifact using {{.Label}}{{end}}">{{if $.Artifact}}Link{{else}}Link to artifact{{end}}</a>
         {{end}}
       </article>
       {{end}}
@@ -150,7 +150,7 @@
     </section>
   {{else if not .Connections}}
     <p class="connect-empty">{{if .Artifact}}No accounts are available for this artifact.{{else}}No apps are available yet.{{end}}
-      {{if .CustomEnabled}}<a href="{{.AdvancedURL}}">Add a custom connection</a>{{else}}The person running Exhibit chooses which apps are available.{{end}}
+      {{if .CustomEnabled}}<a class="connect-text" href="{{.AdvancedURL}}">Add a custom connection</a>{{else}}The person running Exhibit chooses which apps are available.{{end}}
     </p>
   {{end}}
   <footer class="connect-foot">
@@ -167,13 +167,13 @@
     {{template "connectionIcon" $c.App.Icon}}
     {{if $c.Linked}}
       <div class="lede connection-grant">
-        <h2 class="font-headline">{{$c.Name}} is linked</h2>
+        <h2 class="font-headline">{{$c.Label}} is linked</h2>
         <p>{{if $c.MissingOrigins}}<strong>{{.Artifact.Title}}</strong> needs one more permission to use this account.{{else if and .IsOwner .AgentEnabled $c.CanChat}}Tell the agent what you’d like to add to <strong>{{.Artifact.Title}}</strong>.{{else}}Only you can use this account in <strong>{{.Artifact.Title}}</strong>.{{end}}</p>
       </div>
     {{else}}
       <div class="lede">
-        <h2 class="font-headline">Link {{$c.Name}} to {{.Artifact.Title}}?</h2>
-        {{if ne $c.App.Name $c.Name}}<p>{{$c.App.Name}}</p>{{end}}
+        <h2 class="font-headline">Link {{$c.Label}} to {{.Artifact.Title}}?</h2>
+        {{if ne $c.App.Name $c.Label}}<p>{{$c.App.Name}}</p>{{end}}
       </div>
     {{end}}
     {{template "connectionOwner" .}}
@@ -188,10 +188,13 @@
         {{template "networkWarnings" .Warnings}}
       {{end}}
       {{if or (not $c.Linked) $c.MissingOrigins}}
+        {{if .Artifact.NetworkUnrestricted}}
+          <p class="connect-network-warning"><i class="ph ph-warning" aria-hidden="true"></i> <strong>This artifact can contact any site.</strong> It can send data from your account to any website without asking again.</p>
+        {{end}}
         <details class="connect-disclosure">
           <summary>Where your data goes</summary>
           {{range $c.Origins}}<code>{{.}}</code>{{end}}
-          <p>The artifact can send results to its other approved sites.</p>
+          {{if not .Artifact.NetworkUnrestricted}}<p>The artifact can send results to its other approved sites.</p>{{end}}
           {{template "connectionDelivery" $c.Connection}}
         </details>
         {{if and $c.MissingOrigins (not .IsOwner)}}
@@ -266,7 +269,7 @@
 {{define "connectionRepair"}}
 <section id="connection-setup" class="connect-step">
   {{template "connectionIcon" .Reconnect.App.Icon}}
-  <div class="lede"><h2 class="font-headline">Reconnect {{.Reconnect.Name}}</h2></div>
+  <div class="lede"><h2 class="font-headline">Reconnect {{.Reconnect.Label}}</h2></div>
 <p class="connect-section-intro">Sign in again to restore this account. Your existing links will stay in place.</p>
 {{if eq .Reconnect.Kind "native"}}
 {{if and .CustomEnabled .Advanced}}<p class="experimental-label">Advanced · Custom connection</p><form method="post" class="connect-form" data-action="submit->connections#repair" data-connection-id="{{.Reconnect.ID}}">
@@ -320,7 +323,7 @@
   {{if .Artifact}}
 <section class="connect-section"><div class="connect-section-head"><h3>Server requests</h3><span class="badge">For your account</span></div><p class="connect-section-intro">Let this artifact call approved APIs through the Exhibit server.</p>
 <form method="post" class="connect-form relay-form" data-action="submit->connections#saveRelay"><label class="connect-check"><input type="checkbox" name="allowed" {{if .Relay.Allowed}}checked{{end}}> <span><strong>Allow server requests</strong><small>Requests can read or change data within the API’s and connected account’s permissions.</small></span></label><button class="btn btn-sec" type="submit">Save permissions</button></form>
-<div class="connect-origins"><span>Allowed sites</span>{{range .Artifact.NetworkAllowlist}}<code>{{.}}</code>{{else}}<p class="muted">No sites allowed yet.</p>{{end}}{{if .IsOwner}}<a href="/artifacts/{{.Artifact.ID}}/edit#security-panel">Edit network permissions <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>{{end}}</div>
+<div class="connect-origins"><span>Allowed sites</span>{{range .Artifact.NetworkAllowlist}}<code>{{.}}</code>{{else}}<p class="muted">No sites allowed yet.</p>{{end}}{{if .IsOwner}}<a class="connect-text" href="/artifacts/{{.Artifact.ID}}/edit#security-panel">Edit network permissions <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>{{end}}</div>
 <p class="field-help">Widgets read saved data and never use the relay. Public links and standalone render tabs cannot use your connection.</p>
 </section>
 
@@ -353,7 +356,7 @@
     {{else}}
       <p class="muted">No managed connection activity this month.</p>
     {{end}}
-    <p class="field-help">Cached responses use no provider calls. <a href="/api/admin/connector-usage">View monthly counters as JSON</a>.</p>
+    <p class="field-help">Cached responses use no provider calls. <a class="connect-text" href="/api/admin/connector-usage">View monthly counters as JSON</a>.</p>
   </section>
 {{end}}
 

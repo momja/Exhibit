@@ -888,6 +888,14 @@ credential at the provider. Connection metadata carries no `capabilities`
 field, and `allow_writes` is not accepted.
 
 A grant accepts `connection_id` for a connection owned by the current viewer.
+The artifact owner may include `approve_origins`, an array of the exact sites
+reviewed for this account. The grant and site decisions commit together.
+Omitting the array leaves existing site decisions unchanged. To approve sites
+later, send `linked_only: true` with the reviewed sites. This requires an active
+link and never creates or replaces a grant. A removed account or link returns
+404, a conflicting account returns 409, and an unrelated site returns 400.
+None of these failures changes access.
+
 V1 has no shared-account grants: `share_with_recipients=true` is rejected,
 legacy shared flags are cleared by migration 051, and recipients connect their
 own accounts. The current viewer must own the selected connection even on a
@@ -947,6 +955,10 @@ artifact access remains separate. See [agent-api-connectors.md](agent-api-connec
 `GET /api/artifacts/:id/agent-connections` returns owner-scoped `connections`,
 `providers` and `pending_requests`. The `linked` flag is specific to the current
 artifact. Check it separately from account `status` and site permission.
+An empty `provider` means the saved account cannot be addressed through
+the current catalog. This can happen when the configured service changes
+or a managed app takes over the same ID as a built-in service. The account
+retains its original destinations and its actual `linked` state.
 The agent tool `list_connections` exposes only the provider IDs of pending
 requests. Use an enabled provider ID with `request_connection`. A generic
 `vendor` destination is unavailable. The POST accepts `provider` and `reason`.

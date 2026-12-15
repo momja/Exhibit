@@ -96,6 +96,8 @@ func TestCustomConnectionSuggestionBrowser(t *testing.T) {
 	followConnectionStep(t, ctx, `.connect-request a[href*="advanced=1"]`)
 	require.NoError(t, chromedp.Do(ctx,
 		chromedp.Poll[chromedp.Void](`document.querySelector('#connection-kind')?.value === 'bearer' && document.querySelector('#connection-setup').innerText.includes('Show upcoming events.')`),
+		chromedp.Poll[chromedp.Void](`[...document.querySelectorAll('[data-recipes]')].every(section =>
+			section.dataset.recipes.split(' ').includes('bearer') ? section.offsetHeight > 0 : section.offsetHeight === 0)`),
 		chromedp.SendKeys(chromedp.CSS("#connection-name"), "Event listings"),
 		chromedp.SendKeys(chromedp.CSS("#connection-origin"), "https://events.example.test"),
 		chromedp.SendKeys(chromedp.CSS("#connection-secret"), "fixture-only")))
@@ -161,7 +163,7 @@ func TestPersonalConnectionsBrowser(t *testing.T) {
 			require.NoError(t, chromedp.Do(ctx,
 				chromedp.WaitVisible(chromedp.CSS(`#repair-secret`)),
 				chromedp.Evaluate[chromedp.Void](fmt.Sprintf(`import(%q).then(({application}) => { window.connectionsApplication = application; })`, assetURL("gallery/controllers.js"))),
-				chromedp.Poll[chromedp.Void](`window.connectionsApplication?.getControllerForElementAndIdentifier(document.querySelector('.connect-page'), 'connections')?.active && document.getAnimations().length === 0`),
+				chromedp.Poll[chromedp.Void](`window.connectionsApplication?.getControllerForElementAndIdentifier(document.querySelector('.connect-page'), 'connections')?.lifetime?.signal.aborted === false && document.getAnimations().length === 0`),
 				chromedp.SendKeys(chromedp.CSS(`#repair-secret`), "fixture-replacement")))
 			check(`!document.querySelector('[data-connections-target="createForm"]') && document.querySelector('#repair-secret').value === 'fixture-replacement' && document.documentElement.scrollWidth <= innerWidth`, "reconnect is a repair form and fits the viewport")
 			followConnectionStep(t, ctx, `[data-action="submit->connections#repair"] button`)

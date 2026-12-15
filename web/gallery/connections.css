@@ -57,7 +57,10 @@
 .connect-request { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
 .connect-actions { flex-wrap: wrap; gap: .375rem 1.125rem; }
 .connect-details-body .connect-actions { margin-top: .375rem; }
+.connect-network-warning { border-inline-start: 3px solid var(--color-danger); padding-inline-start: .875rem; }
 .connect-text {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   min-height: 44px;
   display: inline-flex;
   align-items: center;
@@ -85,7 +88,7 @@
 .connect-step > .connection-icon { font-size: 3rem; }
 .connect-step .connect-disclosure { border-block: 1px solid var(--color-hairline-strong); }
 .connect-provider-note { font-size: .875rem; color: var(--color-ink-mid); }
-.connect-form, .connect-form [data-recipes], .connect-field-row > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+.connect-form, .connect-form [data-recipes]:not([hidden]), .connect-field-row > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
 .connect-form label { font-size: .875rem; font-weight: 600; }
 .connect-form label:not(:first-child), .connect-form [data-recipes], .connect-form .connect-actions, .connect-submit { margin-top: .5rem; }
 .connect-form :is(input:not([type=checkbox]), select), .connect-search {

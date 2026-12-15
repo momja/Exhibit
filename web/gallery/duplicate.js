@@ -1,16 +1,7 @@
+import { requestID } from './request-id.js';
 import { eventScope } from './event-scope.js';
 import { apiFetch } from './api-module.js';
 import { modalFor } from './modal.js';
-
-// getRandomValues also works on self-hosted HTTP installations where browsers
-// withhold randomUUID. Keep one identity for every retry of a modal submission.
-function requestID() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 15) | 64;
-  bytes[8] = (bytes[8] & 63) | 128;
-  const hex = [...bytes].map(value => value.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 
 export function initializeDuplication(root) {
   const dialog = root.querySelector('[data-duplicate-dialog]');

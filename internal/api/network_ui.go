@@ -101,12 +101,11 @@ type connectionReview struct {
 }
 
 func (v connectionPageView) reviewAccount(c connectors.Connection) connectionReview {
+	c.Name = v.accountLabel(c)
 	// A custom recipe can cover unrelated apps. Show its destination before
 	// the user chooses an account, even if there is only one match.
-	if c.Kind == "native" && len(c.Origins) > 0 {
-		if site, err := url.Parse(c.Origins[0]); err == nil && site.Host != "" {
-			c.Name += " · " + site.Host
-		}
+	if host := connectionHost(c); c.Kind == "native" && host != "" {
+		c.Name += " · " + host
 	}
 	if c.Status == "active" {
 		return connectionReview{Name: c.Name, URL: v.BaseURL + "&connection=" + url.QueryEscape(c.ID) + "#connection-access"}
@@ -121,8 +120,8 @@ func (v connectionPageView) reviewAccount(c connectors.Connection) connectionRev
 func (ro *Router) agentConnectionRequestsPartial(w http.ResponseWriter, r *http.Request) {
 	var view []connectionRequestView
 	artifactID := r.URL.Query().Get("artifact")
-	requests, ok := ro.cfg.Store.(store.ConnectionRequestStore)
-	if artifactID == "" || !ok || ro.cfg.Connections == nil || !ro.cfg.Relay.Enabled {
+	requests := ro.cfg.Connections.Requests()
+	if artifactID == "" || requests == nil || !ro.cfg.Relay.Enabled {
 		writeNetworkFragment(w, r, "agentConnectionRequests", view)
 		return
 	}
@@ -163,9 +162,7 @@ func (ro *Router) agentConnectionRequestsPartial(w http.ResponseWriter, r *http.
 		BaseURL: base, AdvancedURL: base + "&advanced=1", Grants: grants,
 		Providers: ro.cfg.Connections.Providers(), VendorProviders: ro.cfg.Connections.VendorProviders(),
 	}
-	for _, account := range accounts {
-		page.Connections = append(page.Connections, connectionCard{Connection: account})
-	}
+	page.Connections = connectionCards(accounts)
 	for _, request := range pending {
 		if suggestion := page.requestView(request); !suggestion.Linked {
 			view = append(view, suggestion)

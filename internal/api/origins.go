@@ -75,14 +75,18 @@ func (ro *Router) setOriginDecision(w http.ResponseWriter, r *http.Request) {
 		writeArtifactError(w, r, "set origin decision", err)
 		return
 	}
-	slog.InfoContext(r.Context(), "origin decision set",
-		slog.String("artifact_id", artifactID),
-		slog.String("origin", normalized),
-		slog.String("decision", req.Decision),
-		slog.String("source", source))
+	logOriginDecision(r, artifactID, normalized, req.Decision, source)
 	writeJSON(w, http.StatusOK, originDecisionResponse{
 		Origin: normalized, Decision: req.Decision, Source: source,
 	})
+}
+
+func logOriginDecision(r *http.Request, artifactID, site, decision, source string) {
+	slog.InfoContext(r.Context(), "origin decision set",
+		slog.String("artifact_id", artifactID),
+		slog.String("origin", site),
+		slog.String("decision", decision),
+		slog.String("source", source))
 }
 
 // deleteOriginDecision drops one origin's decision, returning it to undecided.

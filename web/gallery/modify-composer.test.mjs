@@ -313,6 +313,8 @@ async function fixture({ secure = true, recognition = FakeRecognition, connectio
 
 test("the linked app follows a queued draft, survives a refusal and leaves with the accepted request", async () => {
   const f = await fixture({ connectionId: "calendar" });
+  assert.equal(f.composer.hasConnection(), true);
+  assert.equal(f.composer.restoreDraft({ text: "An earlier reply" }), false);
   await f.pressSend();
   assert.equal(f.submissions.length, 0);
   assert.equal(f.sendButton.disabled, true);
@@ -331,6 +333,7 @@ test("the linked app follows a queued draft, survives a refusal and leaves with 
   await f.pressSend();
   assert.equal(f.submissions[2].connectionId, "calendar");
   assert.equal(f.connection.hidden, true);
+  assert.equal(f.composer.hasConnection(), false);
   await f.cue("Change the heading");
   await f.pressSend();
   assert.equal(f.submissions[3].connectionId, undefined);

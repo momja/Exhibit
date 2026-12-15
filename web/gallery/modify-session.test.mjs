@@ -7,6 +7,7 @@
  * copy of its logic. Nothing here waits on a real timer: the module's
  * setTimeout is a clock the test advances. */
 import { test } from 'node:test';
+import { webcrypto } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { loadPageScript } from './testdom.mjs';
@@ -150,6 +151,7 @@ async function harness(options = {}) {
 
   const page = loadPageScript([], {
     sessionStorage: options.sessionStorage,
+    crypto: { getRandomValues: bytes => webcrypto.getRandomValues(bytes) },
     apiFetch: api.apiFetch,
     apiEventSource: streams.apiEventSource,
     AbortController,
@@ -158,6 +160,8 @@ async function harness(options = {}) {
     htmx: { swap(args) { swaps.push(args); } }
   }, {
     'interaction-load-error': { hidden: true },
+    'modify-notes': { hidden: true },
+    'modify-return-draft': { hidden: true },
     'modify-queue': { hidden: true },
     'modify-workspace': { hidden: true },
     'modify-view-saved-conversation': { hidden: true }
@@ -177,7 +181,8 @@ async function harness(options = {}) {
       finished.push(result);
       return finishedGate ? finishedGate.promise : undefined;
     },
-    onRestoreDraft: draft => { restored.push(draft); },
+    onRestoreDraft: draft => { restored.push(draft); return options.restore?.(draft) ?? true; },
+    hasConnection: options.hasConnection,
     onQuestionReady: question => ready.push(question),
     onAdmitted: draft => admitted.push(draft),
     onObserverEnded: id => observerEnds.push(id),
@@ -606,6 +611,8 @@ test('a marked request waits while the agent is asking rather than answering for
     rect: { x: 0, y: 0, width: 10, height: 10 }, elements: [], detached: false, note: 'Rename this' };
   const marked = await h.session.submit(draft('Rename this', [mark]));
 
+  const attached = await h.session.submit({ ...draft('Show the meetings'), connectionId: 'calendar' });
+  assert.equal(attached.kind, 'held');
   assert.equal(marked.kind, 'held');
   assert.match(marked.message, /waiting for your answer/);
   assert.equal(asked.length, 0, 'the question is not answered with a change request');
@@ -998,6 +1005,8 @@ test('the agent’s question is answerable while watching, through the question 
     rect: { x: 0, y: 0, width: 10, height: 10 }, elements: [], detached: false, note: '' };
   h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q2', pending: true });
   await h.settle();
+  const attached = await h.session.submit({ ...draft('Show the meetings'), connectionId: 'calendar' });
+  assert.equal(attached.kind, 'rejected');
   const refused = await h.session.submit(draft('Rename it', [mark]));
   assert.equal(refused.kind, 'rejected');
   assert.equal(asked.length, 1);
@@ -1077,21 +1086,151 @@ test('View saved conversation still reaches the shell after the stream already e
 
 // --- continuing a kept conversation (Exh-xj41) -----------------------------
 
-test('continuing a saved connection conversation returns only that draft, without a prompt', async () => {
-  const saved = { artifact: 'art-1', provider: 'slack', session: 'original', time: Date.now(), draft: 'Include the team' };
-  const sessionStorage = {
-    getItem(key) { if (key === 'exhibit:connection-return') return JSON.stringify(saved); },
-    removeItem(key) { if (key === 'exhibit:connection-return') this.removed = true; },
+function reviewStorage() {
+  const values = new Map();
+  return {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
+    saved: () => JSON.parse(values.get('exhibit:connection-return') ?? null)
   };
-  for (const id of ['other', 'original']) {
+}
+
+async function reviewConnection(h, text, confirm = () => true) {
+  h.page.byId('modify-request').value = text;
+  h.page.window.confirm = confirm;
+  const row = { dataset: { provider: 'bearer', connectionRequest: 'request-events' } };
+  const link = {
+    href: 'https://app.test/connections?artifact=art-1&request=request-events&connection=events#connection-access',
+    closest: selector => selector === 'a' ? link : row
+  };
+  let prevented = false;
+  await h.page.byId('agent-connection-requests').dispatchEvent({
+    type: 'click', target: link, preventDefault() { prevented = true; }
+  });
+  return { url: new URL(link.href), prevented };
+}
+
+async function enterReview(sessionStorage) {
+  const h = await harness({ sessionStorage });
+  h.page.window.location.href = 'https://app.test/artifacts/art-1';
+  await h.session.resume({ conversationId: 'original', historyMessages: historyBox(['Earlier']) });
+  const visit = await reviewConnection(h, 'Include the team');
+  return { h, visit };
+}
+
+test('only the selected review can return to the conversation, even if another site uses the same sign-in method', async () => {
+  const sessionStorage = reviewStorage();
+  const { h, visit } = await enterReview(sessionStorage);
+  const saved = sessionStorage.saved();
+  assert.equal(visit.prevented, false);
+  assert.match(saved.handoff, /^[0-9a-f-]{36}$/);
+  assert.equal(visit.url.searchParams.get('handoff'), saved.handoff);
+  assert.equal(visit.url.hash, '#connection-access');
+  assert.equal(visit.url.searchParams.get('connection'), 'events');
+  assert.doesNotMatch(visit.url.href, /Include|session-1/);
+  const destination = loadPageScript([], { sessionStorage });
+  const { connectionChatFor } = await destination.loadModule(fileURLToPath(new URL('./connection-return.js', import.meta.url)));
+  assert.equal(connectionChatFor('art-1', 'bearer', saved.handoff), 'session-1');
+  assert.equal(connectionChatFor('art-1', 'bearer', 'different-review'), null);
+  assert.equal(connectionChatFor('art-1', 'bearer', ''), null);
+  assert.equal(connectionChatFor('art-2', 'bearer', saved.handoff), null);
+  assert.equal(connectionChatFor('art-1', 'github', saved.handoff), null);
+  h.dispose();
+});
+
+test('leaving for review warns before losing an attached app, even when the question UI hides the pill', async () => {
+  const sessionStorage = reviewStorage();
+  const h = await harness({ sessionStorage, hasConnection: () => true });
+  h.page.window.location.href = 'https://app.test/artifacts/art-1';
+  await h.session.resume({ conversationId: 'original' });
+  const declined = await reviewConnection(h, 'Include the team', message => {
+    assert.match(message, /attachment/);
+    assert.doesNotMatch(message, /queued|marks/);
+    return false;
+  });
+  assert.ok(declined.prevented);
+  assert.equal(sessionStorage.saved(), null);
+  const accepted = await reviewConnection(h, 'Include the team');
+  assert.equal(accepted.prevented, false);
+  assert.equal(sessionStorage.saved().draft, 'Include the team');
+  h.dispose();
+});
+
+test('review cannot put an observed conversation’s draft into the previous one', async () => {
+  const sessionStorage = reviewStorage();
+  const h = await harness({ sessionStorage });
+  h.page.window.location.href = 'https://app.test/artifacts/art-1';
+  await h.session.resume({ conversationId: 'original' });
+  assert.match(h.page.window.location.href, /saved_session=session-1/);
+  h.api.set('create', () => json(200, { id: 'session-2', sse_ticket: 'ticket-new', running: true }));
+  assert.equal((await h.session.resume({ conversationId: 'session-2' })).kind, 'observing');
+  assert.doesNotMatch(h.page.window.location.href, /saved_session=session-1/);
+  assert.ok((await reviewConnection(h, 'Reply to the second chat', () => false)).prevented);
+  assert.equal(sessionStorage.saved(), null);
+  h.dispose();
+});
+
+test('a cached review page keeps its own reply and consumes only its own saved copy', async () => {
+  for (const superseded of [false, true]) {
+    const sessionStorage = reviewStorage();
+    const { h } = await enterReview(sessionStorage);
+    const saved = sessionStorage.saved();
+    assert.ok(saved.handoff);
+    await h.page.dispatchOnWindow('pagehide', { persisted: true });
+    if (superseded) sessionStorage.setItem('exhibit:connection-return', JSON.stringify({ ...saved, handoff: 'other' }));
+    await h.page.dispatchOnWindow('pageshow', { persisted: true });
+    assert.equal(h.page.byId('modify-request').value, saved.draft);
+    assert.equal(sessionStorage.saved()?.handoff, superseded ? 'other' : undefined);
+    h.dispose();
+  }
+});
+
+test('returning through History restores only the matching review and never sends the reply', async () => {
+  for (const [handoff, id, restored] of [['other', 'session-1', false], ['match', 'other', false], ['match', 'session-1', true]]) {
+    const sessionStorage = reviewStorage();
+    const { h: original } = await enterReview(sessionStorage);
+    const saved = sessionStorage.saved();
+    original.dispose();
     const h = await harness({ sessionStorage });
+    const token = handoff === 'match' ? saved.handoff : handoff;
+    h.page.window.location.href = 'https://app.test/artifacts/art-1?conversation=session-1&handoff=' + token;
     const result = await h.session.resume({ conversationId: id, historyMessages: historyBox(['Earlier']) });
     assert.equal(result.kind, 'continued');
-    assert.equal(h.restored[0]?.text, id === 'original' ? saved.draft : undefined);
-    assert.equal(!!sessionStorage.removed, id === 'original');
+    assert.equal(h.restored[0]?.text, restored ? saved.draft : undefined);
+    assert.equal(!sessionStorage.saved(), restored);
+    if (restored) assert.doesNotMatch(h.page.window.location.href, /handoff=/);
     assert.equal(h.api.prompts().length, 0);
     h.dispose();
   }
+});
+
+test('a refused reply restore stays recoverable while the person finishes a newer draft', async () => {
+  const sessionStorage = reviewStorage();
+  const { h: original } = await enterReview(sessionStorage);
+  const saved = sessionStorage.saved();
+  original.dispose();
+  let busy = true;
+  const h = await harness({ sessionStorage, restore: () => !busy });
+  h.page.window.location.href = 'https://app.test/artifacts/art-1?saved_session=session-1&handoff=' + saved.handoff;
+  await h.session.attachExisting('session-1', { reloaded: true });
+  const banner = h.page.byId('modify-return-draft');
+  assert.equal(banner.hidden, false);
+  assert.equal(sessionStorage.saved().draft, 'Include the team');
+  await h.page.byId('modify-return-restore').click();
+  assert.equal(banner.hidden, false, 'a second refusal keeps the earlier reply');
+  const attempts = h.restored.length;
+  // The original link expires, but the open session can still recover its text.
+  sessionStorage.setItem('exhibit:connection-return', JSON.stringify({ ...saved, time: 0 }));
+  busy = false;
+  await h.page.byId('modify-return-restore').click();
+  assert.equal(h.restored.length, attempts + 1);
+  assert.equal(h.restored.at(-1).text, saved.draft);
+  assert.equal(banner.hidden, true);
+  assert.equal(sessionStorage.saved(), null);
+  assert.doesNotMatch(h.page.window.location.href, /handoff=/);
+  assert.equal(h.api.prompts().length, 0);
+  h.dispose();
 });
 
 test('continuing creates the resumed session, seeds History’s transcript and sends no prompt', async () => {

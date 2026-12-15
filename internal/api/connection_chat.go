@@ -2,16 +2,16 @@ package api
 
 import (
 	"context"
-	"net/url"
 
 	"github.com/momja/Exhibit/internal/store"
 )
 
 type connectionChatStart struct {
-	ID      string
-	App     string
-	Account string
-	Icon    string
+	ID          string
+	App         string
+	Account     string
+	Icon        string
+	ShowAccount bool
 }
 
 func (ro *Router) promptConnection(ctx context.Context, ownerID int64, artifactID, connectionID string) (string, error) {
@@ -19,17 +19,45 @@ func (ro *Router) promptConnection(ctx context.Context, ownerID int64, artifactI
 	if err != nil || a == nil {
 		return "", err
 	}
-	link, err := ro.connectionChat(ctx, a, connectionID)
+	link, err := ro.verifiedConnection(ctx, a, connectionID)
 	if err != nil || link == nil {
 		return "", err
 	}
 	return link.App, nil
 }
 
+// Account labels are for the user choosing between sign-ins. Keep that
+// lookup and the account name out of the service notice sent to the model.
+func (ro *Router) connectionChat(ctx context.Context, a *store.Artifact, id string) (*connectionChatStart, error) {
+	start, err := ro.verifiedConnection(ctx, a, id)
+	if err != nil || start == nil {
+		return start, err
+	}
+	accounts, err := ro.cfg.Connections.List(ctx, a.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	cards := connectionCards(accounts)
+	for _, selected := range cards {
+		if selected.ID != id {
+			continue
+		}
+		start.Account = selected.Label
+		for _, other := range cards {
+			if other.ID != id && other.Provider == selected.Provider && other.Kind == selected.Kind {
+				start.ShowAccount = start.Account != start.App
+				break
+			}
+		}
+		return start, nil
+	}
+	return nil, nil
+}
+
 // A URL can point to a link, never supply words for the composer. Recheck the
 // owner's grant and service destinations in case they changed since review.
 // Account labels and agent-supplied reasons are display data, not instructions.
-func (ro *Router) connectionChat(ctx context.Context, a *store.Artifact, id string) (*connectionChatStart, error) {
+func (ro *Router) verifiedConnection(ctx context.Context, a *store.Artifact, id string) (*connectionChatStart, error) {
 	service := ro.cfg.Connections
 	if id == "" || service == nil || !ro.cfg.Relay.Enabled {
 		return nil, nil
@@ -44,20 +72,17 @@ func (ro *Router) connectionChat(ctx context.Context, a *store.Artifact, id stri
 			continue
 		}
 		card := connectionCard{Connection: c, Linked: true,
-			App:            namedConnectionApps(service.Providers(), service.VendorProviders()).forAccount(c),
+			App:            connectionApps(service.Providers(), service.VendorProviders()).forAccount(c),
 			MissingOrigins: missingConnectionOrigins(c, a)}
 		if !card.CanChat() {
 			return nil, nil
 		}
 		start := &connectionChatStart{ID: id, App: card.App.Name, Account: c.Name, Icon: card.App.Icon}
 		if c.Kind == "native" {
-			// Custom accounts have no reviewed service name. The approved
-			// hostname distinguishes multiple accounts without including a path.
-			u, err := url.Parse(c.Origins[0])
-			if err != nil || u.Hostname() == "" {
+			start.App = connectionHost(c)
+			if start.App == "" {
 				return nil, nil
 			}
-			start.App = u.Hostname()
 		}
 		return start, nil
 	}

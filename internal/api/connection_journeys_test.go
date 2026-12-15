@@ -57,14 +57,16 @@ func TestConnectionOAuthReturnsToBoundToolOnSuccessAndCancellation(t *testing.T)
 	defer provider.Close()
 	ro.cfg.Connections = connectors.New(connectors.Config{Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets, OAuthEnabled: true, GitHub: connectors.OAuthProvider{ClientID: "client", ClientSecret: "secret", AuthURL: provider.URL + "/auth", TokenURL: provider.URL + "/token", APIOrigin: provider.URL}, GateFactory: func(origins []string) (*egress.Gate, error) { return egress.NewForTests(origins, egress.Limits{}) }})
 	id := createOwnArtifact(t, ro)
+	const handoff = "71aacdf0-9c94-49a9-9b81-3ea06fe2c16e"
 	for _, cancelled := range []bool{false, true} {
-		begin := doJSON(t, ro, http.MethodPost, "/api/connections/oauth/github/begin", map[string]any{"name": "Account", "artifact_id": id})
+		begin := doJSON(t, ro, http.MethodPost, "/api/connections/oauth/github/begin", map[string]any{"name": "Account", "artifact_id": id, "handoff": handoff})
 		require.Equal(t, http.StatusOK, begin.Code, begin.Body.String())
 		var payload map[string]string
 		require.NoError(t, json.Unmarshal(begin.Body.Bytes(), &payload))
 		destination, err := url.Parse(payload["url"])
 		require.NoError(t, err)
-		query := url.Values{"state": {destination.Query().Get("state")}, "code": {"code"}, "artifact": {"https://evil.example.test/"}, "return_to": {"https://evil.example.test/"}}
+		assert.NotContains(t, destination.String(), handoff)
+		query := url.Values{"handoff": {"untrusted"}, "state": {destination.Query().Get("state")}, "code": {"code"}, "artifact": {"https://evil.example.test/"}, "return_to": {"https://evil.example.test/"}}
 		if cancelled {
 			query.Del("code")
 			query.Set("error", "access_denied")
@@ -85,6 +87,7 @@ func TestConnectionOAuthReturnsToBoundToolOnSuccessAndCancellation(t *testing.T)
 		if cancelled {
 			assert.Equal(t, "cancelled", target.Query().Get("connection_error"))
 		} else {
+			assert.Equal(t, handoff, target.Query().Get("handoff"))
 			assert.Equal(t, "github", target.Query().Get("connected"))
 			assert.NotEmpty(t, target.Query().Get("connection"))
 		}
