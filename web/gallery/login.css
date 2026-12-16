@@ -49,8 +49,11 @@
 .mobile-connection{margin-top:var(--space-2);font-size:14px}
 .mobile-connection summary{cursor:pointer;font-weight:600;min-height:44px;padding-block:12px}
 @media (max-height:700px){
-  .mobile-authorization .login-content{align-items:flex-start;padding-block:var(--space-6)}
-  .mobile-authorization .login{padding-block:var(--space-6)}
+  .mobile-authorization .login-content{align-items:flex-start;padding-block:var(--space-3)}
+  .mobile-authorization .login{padding-block:var(--space-3) var(--space-6)}
+  /* The form's gap already separates the two decisions. Without the extra
+     margins, Cancel stays above the toolbar even if a sentence wraps once more. */
+  .mobile-authorization .login-submit{margin-top:0}
 }
 
 /* A public link opened after sign-in lapsed (mct-r8if) shares the card too. */
