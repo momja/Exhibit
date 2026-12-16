@@ -444,6 +444,7 @@ type ArtifactSnapshot struct {
 // their doc comments.
 type Store interface {
 	ArtifactStore
+	MobileStore
 	VersionStore
 	AssetStore
 	BlobQueueStore

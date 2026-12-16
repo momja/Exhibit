@@ -1,0 +1,45 @@
+{{define "mobileConsent"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connect a device — Exhibit</title>
+{{template "pwaHead"}}
+{{template "fontsHead"}}
+{{template "clerkScripts" .Clerk}}
+<link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/components.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/login.css"}}">
+</head>
+<body class="login-page">
+{{template "appHeader" .Header}}
+<div class="login-content">
+<main class="login oauth-consent">
+  <p class="login-sub">Connect Exhibit for {{.Device}} to <strong><bdi>{{.Account}}</bdi></strong> on <bdi>{{.Issuer}}</bdi>?</p>
+  <p class="login-sub">The app can browse your library, create and edit tools and widgets, and run the agent when you ask. Agent use may cost money.</p>
+  <p class="login-sub">Home Screen widgets can only read and change the data you approve separately. Revoke this device at any time in Settings.</p>
+  <form class="login-form" method="post" action="/mobile/authorize">
+    <input type="hidden" name="request" value="{{.Request}}">
+    <input type="hidden" name="expires" value="{{.Expires}}">
+    <input type="hidden" name="proof" value="{{.Proof}}">
+    <button class="btn login-submit" type="submit" name="decision" value="allow">Connect {{.Device}}</button>
+    <button class="btn btn-sec login-submit" type="submit" name="decision" value="deny">Cancel</button>
+  </form>
+</main>
+</div>
+</body>
+</html>{{end}}
+
+{{define "mobileDevices"}}
+{{range .}}
+<div class="settings-foot">
+  <div><strong>{{.Label}}</strong><br><span class="muted text-sm">Last used {{.LastUse}}</span></div>
+  <button type="button" class="btn btn-sec" hx-delete="/api/devices/{{.ID}}"
+          hx-target="#mobile-devices" hx-swap="innerHTML"
+          hx-confirm="Revoke this device and its widgets?" aria-label="Revoke {{.Label}} last used {{.LastUse}}">Revoke</button>
+</div>
+{{else}}
+<p class="settings-note muted text-sm">No devices connected.</p>
+{{end}}
+{{end}}

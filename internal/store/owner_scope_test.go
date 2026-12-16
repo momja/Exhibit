@@ -479,6 +479,9 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 	// Each exemption carries its reason. Adding to this list is the
 	// deliberate act; forgetting the parameter is not.
 	exempt := map[string]string{
+		"AuthenticateMobile":        "derives the signed-in viewer from the presented issuer and access token",
+		"EnrollDevice":              "the account accompanies the verified grant in MobileEnrollment.OwnerID",
+		"RefreshMobile":             "rotation scopes to the device and viewer of the one-use refresh digest",
 		"Close":                     "no data in its signature at all",
 		"PutArtifact":               "carries the owner in Artifact.OwnerID",
 		"ListArtifacts":             "carries the owner in ListOptions.OwnerID",

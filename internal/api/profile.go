@@ -104,6 +104,7 @@ type profilePageData struct {
 	Favicon     template.URL
 	Account     profileAccount
 	AgentGrants *agentGrantsPanelView
+	Devices     []store.MobileDevice
 	AI          *aiSettingsView
 	// Agent is the BYOK agent setup section (Exh-mwgn), nil in platform mode
 	// and on an instance with no agent at all.
@@ -176,6 +177,14 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 			"Its Gallery belongs to whoever can reach the origin; removing it is the operator's to do on the host."
 	}
 
+	var devices []store.MobileDevice
+	if acct.CanSignOut {
+		devices, err = ro.cfg.Store.MobileDevices(ctx, ownerIDFromCtx(ctx))
+		if err != nil {
+			serverError(w, r, "profile devices", err)
+			return
+		}
+	}
 	agentGrants, err := ro.agentGrantsPanel(r)
 	if err != nil {
 		serverError(w, r, "profile agent grants", err)
@@ -203,6 +212,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		Favicon:         template.URL(exhibitLogoDataURI),
 		Account:         acct,
 		AgentGrants:     agentGrants,
+		Devices:         devices,
 		AI:              aiSettings,
 		Agent:           ro.agentSettings(),
 		Connections:     connectionAllowance,

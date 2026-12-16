@@ -20,6 +20,7 @@ import (
 	"context"
 
 	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Exhibit/internal/store"
 )
 
 // PrincipalKind names which credential, if any, resolved a request.
@@ -47,6 +48,8 @@ const (
 	// PrincipalPublic is an anonymous visitor admitted only because this
 	// instance publishes its library (av-wmp6). ReadOnly is always true.
 	PrincipalPublic
+	// PrincipalMobile is never admitted by the ordinary API or page gate.
+	PrincipalMobile
 )
 
 // Principal is the request's resolved identity and reach.
@@ -64,7 +67,8 @@ type Principal struct {
 	ReadOnly bool
 	// Grant is the scoped credential this request authenticated with, non-nil
 	// only when Kind is PrincipalAgentGrant.
-	Grant *agentscope.Grant
+	Grant  *agentscope.Grant
+	Mobile *store.MobileIdentity
 }
 
 const principalKey contextKey = "principal"

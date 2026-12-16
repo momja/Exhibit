@@ -15,7 +15,7 @@
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/settings.css"}}">
-{{if or .AgentGrants .AI}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
+{{if or .AgentGrants .AI .Account.CanSignOut}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
 </head>
 <body>
 {{template "appHeader" .Header}}
@@ -75,6 +75,13 @@
 {{with .AI}}{{template "aiSettingsPanel" .}}{{end}}
 {{with .Agent}}{{template "agentSettingsPanel" .}}{{end}}
 {{with .AgentGrants}}{{template "agentGrantsPanel" .}}{{end}}
+{{if .Account.CanSignOut}}
+<section class="card" aria-labelledby="mobile-devices-heading">
+  <h3 class="settings-h3" id="mobile-devices-heading">Connected devices</h3>
+  <p class="settings-copy">Revoking a device stops app and widget access. A widget may keep its last view until iOS refreshes it.</p>
+  <div id="mobile-devices" aria-live="polite">{{template "mobileDevices" .Devices}}</div>
+</section>
+{{end}}
 {{if .Connections.Enabled}}
 <div class="card">
   <h3 class="settings-h3">Connected accounts <span class="muted text-sm">Experimental</span></h3>

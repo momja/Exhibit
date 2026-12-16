@@ -77,6 +77,10 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/partials/gallery-grid/activity"},
 	{route: "/.well-known/oauth-authorization-server"},
 	// Consent GET only displays authority; approval is a protected POST.
+	{route: "/mobile/authorize"},
+	{route: "/api/mobile/v1/capabilities"},
+	{route: "/api/mobile/v1/library"},
+	{route: "/api/devices"},
 	{route: "/oauth/authorize"},
 	{route: "/search"},
 	{route: "/partials/gallery-grid/search"},

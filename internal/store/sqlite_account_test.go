@@ -64,6 +64,9 @@ var accountTables = map[string]accountTable{
 	"artifact_action_receipts": {reachCascade, "receipts cascade from the principal's revision row", "SELECT COUNT(*) FROM artifact_action_receipts WHERE user_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
 	"connector_proposals":      {reachCascade, "public API setup proposals and decisions cascade from the owner's artifacts", "SELECT COUNT(*) FROM connector_proposals WHERE artifact_id = '" + deletedArtifact + "' OR owner_id = ?1"},
 	"artifact_preferences":     {reachTrigger, "the user-delete trigger erases viewer preferences, including on received files; preferences for a deleted artifact also cascade from artifacts(id)", "SELECT COUNT(*) FROM artifact_preferences WHERE viewer_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
+	"mobile_devices":           {reachTrigger, "mobile_account_delete revokes every device", "SELECT count(*) FROM mobile_devices WHERE owner_id=?1"},
+	"mobile_tokens":            {reachCascade, "each credential belongs to a device", "SELECT count(*) FROM mobile_tokens WHERE device_id='deleted-device' AND ?1>0"},
+	"mobile_pairing":           {reachNone, "operator-only digest for an unclaimed legacy instance, cleared at first account creation", ""},
 	"pending_vendor_connections": {reachRetained,
 		"durable remote revocation work survives unexpected erasure; API deletion drains it first, and maintenance retries without retaining library payloads", ""},
 	"hosted_account_deletions": {reachRetained,
@@ -352,6 +355,9 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	_, err = s.CommitVersion(ctx, member.ID, deletedArtifact, VersionChange{})
 	require.NoError(t, err)
 
+	_, err = s.db.ExecContext(ctx, `INSERT INTO mobile_devices VALUES ('deleted-device',?, 'https://test',0,'iPhone',0,0,100);
+ INSERT INTO mobile_tokens VALUES (X'01',X'02','deleted-device','app',10,20)`, member.ID)
+	require.NoError(t, err)
 	return accountFixture{s: s, admin: admin, member: member}
 }
 

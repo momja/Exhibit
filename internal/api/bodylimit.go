@@ -109,6 +109,11 @@ func limitRequestBody(limit int64) func(http.Handler) http.Handler {
 	}
 }
 
+// narrowBody adds a route-specific budget without relaxing the global cap.
+func narrowBody(w http.ResponseWriter, r *http.Request, n int64) {
+	r.Body = http.MaxBytesReader(w, r.Body, n)
+}
+
 // decodeJSON reads the request body into v. When it cannot, it answers the
 // request itself and returns false: 413 when the body ran past the limit, 400
 // for anything else. Every JSON handler in this package reads its body through

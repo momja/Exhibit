@@ -296,7 +296,7 @@ func main() {
 	}
 	// An instance with no way in at all gets one (av-jviu), so a fresh
 	// deployment is usable without a CLI round-trip and a restart.
-	if hostedLogin == nil && localUsers == 0 && identity == nil && localCredential == nil {
+	if hostedLogin == nil && localUsers == 0 && identity == nil && localCredential == nil && !legacyNoLogin() {
 		if err := seedDefaultAdmin(context.Background(), st); err != nil {
 			fatal("create the default admin account", err)
 		}
@@ -332,6 +332,7 @@ func main() {
 		AppOrigin:               appOrigin,
 		RenderOrigin:            renderOrigin,
 		MCPURL:                  os.Getenv("MCP_URL"),
+		Mobile:                  api.MobileConfigFromEnv(),
 		AuthToken:               authToken,
 		Agent:                   agentMgr,
 		AgentCredentials:        agentCreds,
@@ -586,6 +587,8 @@ func runSubcommand(args []string) {
 		hashPassword()
 	case "user":
 		userCommand(args[1:])
+	case "mobile":
+		mobileCommand(args[1:])
 	case "storage":
 		storageCommand(args[1:])
 	default:
