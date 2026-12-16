@@ -4,7 +4,7 @@ import WidgetKit
 @main
 struct ExhibitApp: App {
     @UIApplicationDelegateAdaptor(ExhibitDelegate.self) private var delegate
-    @State private var session = LibrarySession()
+    @State private var session = LibrarySession.forLaunch()
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
 
@@ -71,10 +71,29 @@ final class LibrarySession {
     private(set) var tools: [Tool] = []
     var path: [Tool] = []
     private(set) var edits: [String: UUID] = [:]
-    var address = ""
+    // Server entry is opt-in, including on builds without hosted sign-in.
+    enum SignIn: Equatable {
+        case standard, advanced, selfHosted(String)
+    }
+    let defaultWebsite: Origin?
+    private var reconnectWebsite: Origin?
+    private(set) var signIn = SignIn.standard {
+        didSet {
+            needsCode = false
+            pairingCode = ""
+            message = nil
+        }
+    }
+    var hostedWebsite: Origin? { reconnectWebsite ?? defaultWebsite }
+    var customAddress: String? {
+        guard case .selfHosted(let value) = signIn else { return nil }
+        return value
+    }
+    var canSignIn: Bool { customAddress != nil || hostedWebsite != nil }
+    var accountServer: String? { client?.enrollment.customServer(defaultWebsite: defaultWebsite) }
     var message: String?
     var busy = false
-    var ready = false
+    private(set) var ready: Bool
     var privateSignIn = false
     var needsCode = false
     var pairingCode = ""
@@ -82,9 +101,46 @@ final class LibrarySession {
     private var generation = UUID()
     private var active: Task<Void, Never>?
 
-    init(home: HomeManager? = nil) {
+    static func forLaunch() -> LibrarySession {
+        #if DEBUG
+        // Tests must neither restore an enrollment nor capture a real website.
+        let process = ProcessInfo.processInfo
+        if process.environment["XCTestConfigurationFilePath"] != nil ||
+            process.arguments.contains("-ExhibitUITestOnboarding") {
+            let configured = process.arguments.contains("-ExhibitUITestWebsite")
+            let session = LibrarySession(defaultWebsite: configured ? Origin("https://exhibit.example.org") : nil)
+            session.ready = true
+            return session
+        }
+        #endif
+        let website = Bundle.main.object(forInfoDictionaryKey: "ExhibitWebsiteURL") as? String
+        return LibrarySession(defaultWebsite: website.flatMap(Origin.init))
+    }
+
+    init(home: HomeManager? = nil, defaultWebsite: Origin? = nil) {
         self.home = home
+        self.defaultWebsite = defaultWebsite
         ready = home != nil
+    }
+
+    func openAdvanced() {
+        signIn = hostedWebsite == nil ? .selfHosted("") : .advanced
+    }
+
+    func setSelfHosted(_ enabled: Bool) {
+        signIn = enabled || hostedWebsite == nil ? .selfHosted("") : .advanced
+    }
+
+    func updateServerAddress(_ value: String) {
+        // A field losing focus can send a final edit after the user has
+        // already left Advanced. It must not reopen the field.
+        guard let customAddress, value != customAddress else { return }
+        signIn = .selfHosted(value)
+    }
+
+    func closeAdvanced() {
+        signIn = .standard
+        privateSignIn = false
     }
 
     private func resume(_ enrollment: Enrollment?, in vault: DeviceVault) {
@@ -94,15 +150,6 @@ final class LibrarySession {
 
     func start() async {
         guard !ready else { return }
-        #if DEBUG
-        // Hosted unit tests and the signed-out UI test must not touch an
-        // existing enrollment, including by starting a real network request.
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil ||
-            ProcessInfo.processInfo.arguments.contains("-ExhibitUITestOnboarding") {
-            ready = true
-            return
-        }
-        #endif
         do {
             let vault = try DeviceVault()
             try resume(vault.restore(), in: vault)
@@ -113,9 +160,16 @@ final class LibrarySession {
 
     func connect() async {
         guard !busy, client == nil else { return }
-        guard let origin = Origin(address) else {
-            message = String(localized: "Enter an HTTPS address without a path, like https://exhibit.example.com.")
-            return
+        let origin: Origin
+        if let customAddress {
+            guard let server = Origin(customAddress) else {
+                message = String(localized: "Enter an HTTPS address without a path, like https://exhibit.example.com.")
+                return
+            }
+            origin = server
+        } else {
+            guard let hostedWebsite else { return }
+            origin = hostedWebsite
         }
         message = nil
         busy = true
@@ -126,18 +180,18 @@ final class LibrarySession {
                 return
             }
             let vault = try DeviceVault()
-            let enrollment = try vault.install(origin: origin, grant: grant)
+            let enrollment = try vault.install(origin: origin, grant: grant, selfHosted: customAddress != nil)
             resume(enrollment, in: vault)
-            needsCode = false
-            pairingCode = ""
-            privateSignIn = false
-            address = ""
+            reconnectWebsite = nil
+            closeAdvanced()
             busy = false
             await refresh()
         } catch MobileError.invalid(let detail) {
             pairingCode = ""
             message = detail
-        } catch MobileError.offline {
+        } catch MobileError.incompatible where customAddress != nil {
+            message = String(localized: "This website doesn’t support sign-in with this app. Check the address or ask the server owner to update Exhibit.")
+        } catch MobileError.offline where customAddress != nil {
             message = String(localized: "Couldn’t reach Exhibit. Check the address and your connection. For a local server, allow Local Network access in Settings.")
         } catch { message = error.localizedDescription }
     }
@@ -205,8 +259,8 @@ final class LibrarySession {
         tools = []
         edits = [:]
         busy = false
-        needsCode = false
-        pairingCode = ""
+        reconnectWebsite = nil
+        closeAdvanced()
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -219,7 +273,7 @@ final class LibrarySession {
         catch { message = error.localizedDescription; return }
         reset()
         let expected = generation
-        message = String(localized: "Signed out on this device. If offline, revoke it in Settings on your server.")
+        message = String(localized: "Signed out on this device. If you’re offline, revoke access in Settings on the web.")
         do {
             guard let token else { return }
             try await enrollment.api.revoke(token)
@@ -243,8 +297,14 @@ final class LibrarySession {
     // Only the enrollment that made the request can end its own session.
     func handleExpiration(_ error: Error, from source: DeviceClient) {
         guard error as? MobileError == .expired, client?.enrollment == source.enrollment else { return }
-        address = source.enrollment.address
         reset()
+        // Reconnect to the original account without turning a hosted user
+        // into a self-hoster when the build setting changes.
+        if let address = source.enrollment.customServer(defaultWebsite: defaultWebsite) {
+            signIn = .selfHosted(address)
+        } else {
+            reconnectWebsite = Origin(source.enrollment.address)
+        }
         message = error.localizedDescription
     }
 

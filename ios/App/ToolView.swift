@@ -118,7 +118,7 @@ struct ToolView: View {
                     }
                     Button("Remove device access", role: .destructive) { removing = true }
                 } footer: {
-                    Text("Pausing keeps the selection for a later review. Removing access disconnects every copy on this device. Your tool and saved data stay on the server.")
+                    Text("Pausing keeps the selection for a later review. Removing access disconnects every copy on this device. Your tool and saved data stay in Exhibit.")
                 }
                 .confirmationDialog("Remove access for all copies on this device?", isPresented: $removing) {
                     Button("Remove access", role: .destructive) {

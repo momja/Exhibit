@@ -16,6 +16,39 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestMobileConsentBrowser(t *testing.T) {
+	in := newTwoOwnerInstance(t)
+	in.ro.cfg.AppOrigin = "https://exhibit.example.org"
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.AddCookie(in.cookieTwo)
+		in.ro.ServeHTTP(w, r)
+	}))
+	defer app.Close()
+
+	// In the compact iPhone sign-in sheet, the floating toolbar covers
+	// the bottom of the page. Keep both actions reachable above it.
+	b := newModalBrowser(t, 375)
+	_, err := chromedp.Call(b.ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
+		Width: 375, Height: 577, DeviceScaleFactor: 1,
+	})
+	require.NoError(t, err)
+	b.run(chromedp.Navigate(app.URL + mobileConsentPath + "?" + mobileRequest(in.ro).Encode()))
+	b.wait(`document.querySelector('summary') && document.fonts.status === 'loaded'`)
+	b.check(`document.body.innerText.includes('two@example.test') &&
+		document.body.innerText.includes('Connect iPhone') &&
+		document.body.innerText.includes('Agent use may cost money.') &&
+		!document.body.innerText.includes('exhibit.example.org')`)
+	b.check(`document.querySelector('summary').getBoundingClientRect().height >= 44`)
+	b.eval(`document.querySelector('summary').focus()`)
+	b.run(chromedp.KeyEvent(kb.Enter))
+	b.wait(`document.body.innerText.includes('https://exhibit.example.org')`)
+	b.check(`document.querySelector('[value=deny]').getBoundingClientRect().bottom <= innerHeight - 76`)
+	b.run(chromedp.KeyEvent(" "), chromedp.KeyEvent(kb.Tab))
+	b.check(`!document.body.innerText.includes('exhibit.example.org') && document.activeElement.value === 'allow'`)
+	b.run(chromedp.KeyEvent(kb.Tab))
+	b.check(`document.activeElement.value === 'deny'`)
+}
+
 // Check the real clickable boxes, not just their glyphs. A click near an edge
 // must open the intended control rather than the card's delegated navigation.
 func TestMobileTargetsBrowser(t *testing.T) {

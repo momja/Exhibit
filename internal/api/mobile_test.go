@@ -45,6 +45,7 @@ func TestMobileConsentAndRevocation(t *testing.T) {
 	w := in.get(t, mobileConsentPath+"?"+q.Encode(), in.cookieTwo)
 	require.Equal(t, 200, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "two@example.test")
+	require.Contains(t, w.Body.String(), "<bdi>"+ro.cfg.AppOrigin+"</bdi>")
 	require.Equal(t, "DENY", w.Header().Get("X-Frame-Options"))
 	require.Equal(t, "origin", w.Header().Get("Referrer-Policy"))
 	form := consentForm(t, w.Body.String())

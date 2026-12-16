@@ -59,7 +59,7 @@ struct ScheduleSection: View {
                         Text(verbatim: job.key).font(.headline)
                         if job.enabled {
                             Text("Every \(job.interval / 3600) h").font(.caption)
-                        } else { Text("Paused by server").font(.caption) }
+                        } else { Text("Paused by Exhibit").font(.caption) }
                         if job.failed && job.lastAttempt > 0 {
                             let time = Date(epoch: job.lastAttempt).formatted(date: .abbreviated, time: .shortened)
                             Label("Refresh failed · \(time)", systemImage: "exclamationmark.triangle")
@@ -87,7 +87,7 @@ struct ScheduleSection: View {
             if model.problem != nil || model.schedules?.isEmpty == false { Text("Your scheduled sources") }
         } footer: {
             if model.schedules?.isEmpty == false {
-                Text("The server updates this tool’s saved data. Removing a widget or disconnecting this device leaves these schedules running.")
+                Text("Exhibit updates this tool’s saved data. Removing a widget or disconnecting this device leaves these schedules running.")
             }
         }
         .confirmationDialog("Stop future refreshes?", isPresented: Binding(

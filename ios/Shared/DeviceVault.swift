@@ -13,6 +13,21 @@ struct Enrollment: Codable, Equatable, Sendable {
     let generation: UUID
     let address: String
     let device: String
+    // Remember how the account was added even if a new build changes its
+    // website. Older enrollments have no preference recorded.
+    let selfHosted: Bool?
+
+    init(generation: UUID, address: String, device: String, selfHosted: Bool? = nil) {
+        self.generation = generation
+        self.address = address
+        self.device = device
+        self.selfHosted = selfHosted
+    }
+
+    func customServer(defaultWebsite: Origin?) -> String? {
+        let showAddress = selfHosted ?? (address != defaultWebsite?.address)
+        return showAddress ? address : nil
+    }
 
     // WidgetKit persists its selection beyond sign-out. Scope configuration,
     // intents and deep links to this installation even when two servers use
@@ -278,9 +293,10 @@ struct DeviceVault: Sendable {
         }
     }
 
-    func install(origin: Origin, grant: MobileGrant) throws -> Enrollment {
+    func install(origin: Origin, grant: MobileGrant, selfHosted: Bool) throws -> Enrollment {
         try locked {
-            let enrollment = Enrollment(generation: UUID(), address: origin.address, device: grant.device.id)
+            let enrollment = Enrollment(generation: UUID(), address: origin.address, device: grant.device.id,
+                                        selfHosted: selfHosted)
             guard try load() == nil else { throw MobileError.conflict }
             do {
                 try Keychain.write(grant.app, .app)

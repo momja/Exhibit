@@ -9,7 +9,14 @@ struct AuthorDrafts: Sendable {
     private let file: URL
 
     static var root: URL {
-        URL.applicationSupportDirectory.appending(path: "Author drafts", directoryHint: .isDirectory)
+        #if DEBUG
+        // Hosted tests can expire a synthetic session in an installed app.
+        // Keep both writes and sign-out cleanup away from its saved drafts.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            return URL.temporaryDirectory.appending(path: "Test author drafts", directoryHint: .isDirectory)
+        }
+        #endif
+        return URL.applicationSupportDirectory.appending(path: "Author drafts", directoryHint: .isDirectory)
     }
 
     init(_ client: DeviceClient, key: String, root: URL = Self.root) {

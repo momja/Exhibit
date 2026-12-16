@@ -2,6 +2,120 @@ import XCTest
 @testable import Exhibit
 
 final class AuthorizationTests: XCTestCase {
+    @MainActor
+    func testOnlyExplicitSelfHostingOpensAnEmptyAddressField() async throws {
+        let website = try XCTUnwrap(Origin("https://EXAMPLE.org:8443/"))
+        let session = LibrarySession(defaultWebsite: website)
+        XCTAssertEqual(session.signIn, .standard)
+        XCTAssertTrue(session.canSignIn)
+        XCTAssertEqual(session.hostedWebsite, website)
+        XCTAssertNil(session.customAddress)
+
+        session.needsCode = true
+        session.pairingCode = "first"
+        session.message = "Try again"
+        session.openAdvanced()
+        XCTAssertEqual(session.signIn, .advanced)
+        XCTAssertNil(session.customAddress)
+        XCTAssertFalse(session.needsCode)
+        XCTAssertTrue(session.pairingCode.isEmpty)
+        XCTAssertNil(session.message)
+
+        session.privateSignIn = true
+        session.setSelfHosted(true)
+        XCTAssertEqual(session.customAddress, "")
+        await session.connect()
+        XCTAssertNotNil(session.message)
+        session.needsCode = true
+        session.pairingCode = "second"
+        session.updateServerAddress("https://another.example.org")
+        XCTAssertEqual(session.customAddress, "https://another.example.org")
+        XCTAssertFalse(session.needsCode)
+        XCTAssertTrue(session.pairingCode.isEmpty)
+        XCTAssertNil(session.message)
+        session.needsCode = true
+        session.pairingCode = "third"
+        session.setSelfHosted(false)
+        XCTAssertTrue(session.privateSignIn)
+        XCTAssertNil(session.customAddress)
+        XCTAssertFalse(session.needsCode)
+        XCTAssertTrue(session.pairingCode.isEmpty)
+
+        session.setSelfHosted(true)
+        XCTAssertEqual(session.customAddress, "")
+        session.closeAdvanced()
+        session.updateServerAddress("https://late-edit.example.org")
+        XCTAssertFalse(session.privateSignIn)
+        XCTAssertEqual(session.signIn, .standard)
+        XCTAssertNil(session.customAddress)
+        XCTAssertEqual(session.hostedWebsite, website)
+    }
+
+    @MainActor
+    func testUnsetWebsiteOffersSelfHostingOnlyUnderAdvanced() async {
+        let session = LibrarySession()
+        XCTAssertNil(session.customAddress)
+        XCTAssertFalse(session.canSignIn)
+        await session.connect()
+        XCTAssertNil(session.message)
+        session.openAdvanced()
+        XCTAssertTrue(session.canSignIn)
+        XCTAssertEqual(session.customAddress, "")
+        session.updateServerAddress("https://example.org/path")
+        await session.connect()
+        XCTAssertNotNil(session.message)
+        session.closeAdvanced()
+        XCTAssertNil(session.message)
+        XCTAssertNil(session.customAddress)
+        XCTAssertFalse(session.canSignIn)
+    }
+
+    func testLegacyEnrollmentDecodesWithoutChangingItsWidgetIdentity() throws {
+        let id = UUID()
+        let address = "https://previous.example.org"
+        let json = try JSONEncoder().encode(["generation": id.uuidString, "address": address, "device": "phone"])
+        let legacy = try JSONDecoder().decode(Enrollment.self, from: json)
+        XCTAssertNil(legacy.selfHosted)
+        XCTAssertNil(legacy.customServer(defaultWebsite: Origin(address)))
+        XCTAssertEqual(legacy.customServer(defaultWebsite: nil), address)
+        for selfHosted in [false, true] {
+            let new = Enrollment(generation: id, address: address, device: "phone", selfHosted: selfHosted)
+            let data = try JSONEncoder().encode(new)
+            XCTAssertEqual(try JSONDecoder().decode(Enrollment.self, from: data), new)
+            XCTAssertEqual(legacy.placementID(for: "widget"), new.placementID(for: "widget"))
+        }
+    }
+
+    @MainActor
+    func testChangingTheBuildDefaultPreservesTheEnrolledServerEvenAfterExpiry() throws {
+        let draftParent = AuthorDrafts.root.deletingLastPathComponent().standardizedFileURL
+        guard draftParent == URL.temporaryDirectory.standardizedFileURL else {
+            return XCTFail("Expiration tests require an isolated draft directory")
+        }
+        let directory = URL.temporaryDirectory.appending(component: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let vault = try DeviceVault(directory: directory)
+        let original = try XCTUnwrap(Origin("https://previous.example.org"))
+        for selfHosted in [false, true, nil] {
+            let account = Enrollment(generation: UUID(), address: original.address, device: "phone", selfHosted: selfHosted)
+            let client = DeviceClient(enrollment: account, audience: .app, vault: vault)
+            for website in [Origin("https://new.example.org"), nil, original] {
+                let session = LibrarySession(home: HomeManager(client), defaultWebsite: website)
+                let custom = selfHosted ?? (website != original)
+                XCTAssertEqual(session.client?.enrollment, account)
+                XCTAssertEqual(session.accountServer, custom ? original.address : nil)
+                let chat = ChatModel(ChatStart(), client: client, library: session)
+                XCTAssertEqual(chat.serviceName, custom ? original.address : "Exhibit")
+                session.handleExpiration(MobileError.expired, from: client)
+                XCTAssertNil(session.client)
+                XCTAssertEqual(session.customAddress, custom ? original.address : nil)
+                XCTAssertEqual(session.hostedWebsite, custom ? website : original)
+                XCTAssertTrue(session.canSignIn)
+                XCTAssertNotNil(session.message)
+            }
+        }
+    }
+
     func testDiscoveryRequiresTheSelectedServerAndBothProtocolVersions() throws {
         let api = MobileAPI(origin: try XCTUnwrap(Origin("https://example.org:8484")))
         let valid: [String: Any] = [

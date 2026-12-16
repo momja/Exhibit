@@ -109,6 +109,10 @@ def simulator_entitlements(executable):
 def inspect(app, simulator):
     extension = app / "PlugIns/ExhibitWidgets.appex"
     foreground, widget = product(app), product(extension)
+    website = "ExhibitWebsiteURL"
+    source = plistlib.loads((ROOT / "ios/Config/App.plist").read_bytes())
+    check(foreground.get(website) == source.get(website) and website not in widget,
+          "The sign-in website must match the build configuration and belong only to the app")
     bundle_id = foreground["CFBundleIdentifier"]
     check(widget["CFBundleIdentifier"] == bundle_id + ".Widgets", "Unexpected extension ID")
     check(widget["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.widgetkit-extension",

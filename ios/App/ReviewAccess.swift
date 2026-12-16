@@ -46,7 +46,9 @@ struct ReviewAccess: View {
                 Text(verbatim: review.projection.title).font(.title2.bold())
                 if let account = session.account {
                     Text(account.name)
-                    Text(account.origin.address).font(.callout).foregroundStyle(.secondary)
+                    if let server = session.accountServer {
+                        Text(verbatim: server).font(.callout).foregroundStyle(.secondary)
+                    }
                 }
                 if review.review.mode == "shared" {
                     Label("Everyone using this shared data can see changes you make.", systemImage: "person.2")
