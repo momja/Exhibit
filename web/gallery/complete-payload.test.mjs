@@ -73,6 +73,20 @@ test('every refusal the host gives is one the corpus holds the server to', () =>
 
 const b64 = name => file(name).toString('base64');
 
+test('the preflight leaves line-wrapped image data to the image decoder', () => {
+  // Four valid images can carry more line breaks than the normal text
+  // budget. Exercise the preflight alone to avoid writing all the padding.
+  const data = '\n'.repeat(8 << 20) + b64('jpeg-all-metadata.in.jpg');
+  const image = { type: 'image', mimeType: 'image/jpeg', data };
+  const payload = { messages: [{ role: 'user', content: Array(4).fill(image) }] };
+  assert.equal(withinPayloadBudget(payload, 'complete'), true);
+  assert.equal(withinPayloadBudget(payload, 'decide'), false);
+  assert.equal(withinPayloadBudget({ schema: Array(4).fill(image) }, 'complete'), false);
+  assert.equal(withinPayloadBudget({ ...payload, schema: Array(4).fill(image) }, 'complete'), false);
+  const boxed = { ...image, type: Object('image'), data: Object(data) };
+  assert.equal(withinPayloadBudget({ messages: [{ content: Array(4).fill(boxed) }] }, 'complete'), true);
+});
+
 test('everything but the images is sent as given', () => {
   const payload = {
     system: 'Read receipts.', maxTokens: 200, schema: { type: 'object' },
@@ -136,14 +150,14 @@ const nested = (depth, leaf, wrap) => { let v = leaf; for (let k = 0; k < depth;
 test('the preflight counts repeated keys and strings each time they are written', () => {
   const text = 'x'.repeat(4096);
   const shared = { [text]: text };
-  assert.equal(withinPayloadBudget([shared, shared]), true);
-  // Either the keys or the values alone fit in the budget, together they exceed it.
-  assert.equal(withinPayloadBudget(Array(5000).fill(shared)), false);
+  assert.equal(withinPayloadBudget([shared, shared], 'decide'), true);
+  // The keys and values each fit separately and exceed the budget together.
+  assert.equal(withinPayloadBudget(Array(5000).fill(shared), 'decide'), false);
 });
 
 test('the preflight charges sparse slots and typed array entries', () => {
-  assert.equal(withinPayloadBudget(new Array(1 << 19)), false);
-  assert.equal(withinPayloadBudget(new Uint8Array(1 << 19)), false);
+  assert.equal(withinPayloadBudget(new Array(1 << 19), 'decide'), false);
+  assert.equal(withinPayloadBudget(new Uint8Array(1 << 19), 'decide'), false);
 });
 
 test('a schema thousands of levels deep is forwarded when it can be written, for the server to refuse', () => {

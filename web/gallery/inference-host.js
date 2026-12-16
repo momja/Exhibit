@@ -179,7 +179,7 @@ export function connectInferenceHost({ artifactId, title }) {
     try {
       // complete() checks the budget before it normalizes the payload.
       // For decide(), this is the first time we write the cloned data.
-      if (d.op === 'decide' && !withinPayloadBudget(payload)) {
+      if (d.op === 'decide' && !withinPayloadBudget(payload, d.op)) {
         fail('invalid_request', UNREADABLE);
         return;
       }

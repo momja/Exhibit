@@ -34,9 +34,9 @@ const MAX_IMAGE_TOTAL_BYTES = 4 << 20;
 const ACCEPTED = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const MAX_SCHEMA_BYTES = 8 << 10;
 
-// Local work limits, including room for the normal deep-schema diagnostics.
-// Count UTF-16 code units cheaply before writing any JSON. The server still
-// checks encoded bytes, with a default request limit of 32 MiB.
+// Limit expansion of shared references, leaving room for the normal deep
+// schema diagnostics. Count UTF-16 units cheaply before writing any JSON.
+// The server still checks encoded bytes, with a default limit of 32 MiB.
 const MAX_PAYLOAD_ENTRIES = 1 << 18;
 const MAX_PAYLOAD_TEXT_UNITS = 32 << 20;
 
@@ -74,22 +74,48 @@ export const MESSAGES = {
 class Refusal extends Error {}
 const refuse = message => { throw new Refusal(message); };
 
-// A structured clone preserves sharing, but JSON repeats each occurrence.
-// Charge entries as we queue them, so even cycles and wide arrays have
-// bounded work and storage. Each caller catches unreadable values.
-export function withinPayloadBudget(payload) {
+// Structured clone keeps a String wrapper that JSON will unwrap.
+const unboxString = value => value instanceof String ? value.valueOf() : value;
+
+// Image data can shrink before sending: the decoder ignores line breaks,
+// and parseImage trims the MIME type. Allow those original strings only
+// in the bounded message and image slots that complete() already supports.
+function imageInputUnits(payload) {
+  const messages = payload?.messages;
+  if (!Array.isArray(messages) || messages.length > MAX_MESSAGES) return 0;
+  let units = 0;
+  let images = 0;
+  for (const message of messages) {
+    const parts = message?.content;
+    if (!Array.isArray(parts) || parts.length > MAX_PARTS) continue;
+    for (const part of parts) {
+      if (unboxString(part?.type) !== 'image') continue;
+      const data = unboxString(part.data);
+      const mimeType = unboxString(part.mimeType);
+      if (isString(data)) units += data.length;
+      if (isString(mimeType)) units += mimeType.length;
+      if (++images === MAX_IMAGES) return units;
+    }
+  }
+  return units;
+}
+
+// Structured clone preserves sharing, but JSON repeats each occurrence.
+// Charge entries as we queue them. This bounds expansion, including wide
+// arrays. Enumerating a plain object's own keys can still cost its input size.
+export function withinPayloadBudget(payload, kind) {
   let entriesLeft = MAX_PAYLOAD_ENTRIES;
-  let textLeft = MAX_PAYLOAD_TEXT_UNITS;
+  let textLeft = MAX_PAYLOAD_TEXT_UNITS + (kind === 'complete' ? imageInputUnits(payload) : 0);
   const ancestors = new WeakSet();
   const end = Symbol('end of container');
   const pending = [payload];
   while (pending.length) {
-    const value = pending.pop();
+    const value = unboxString(pending.pop());
     if (value === end) {
       ancestors.delete(pending.pop());
       continue;
     }
-    if (typeof value === 'string' || value instanceof String) {
+    if (typeof value === 'string') {
       textLeft -= value.length;
       if (textLeft < 0) return false;
       continue;
@@ -127,7 +153,7 @@ export function withinPayloadBudget(payload) {
  */
 export function prepareCompletePayload(payload) {
   try {
-    if (!withinPayloadBudget(payload)) refuse(UNREADABLE);
+    if (!withinPayloadBudget(payload, 'complete')) refuse(UNREADABLE);
     const { value, schemaRefusal } = asSent(payload);
     const prepared = prepare(value);
     if (schemaRefusal) refuse(schemaRefusal);
