@@ -437,10 +437,10 @@ func TestRefetchFailedRepointLeavesThePreviousBody(t *testing.T) {
 	filesBefore := blobFileNames(t, blobDir)
 
 	real := r.cfg.Store
-	r.cfg.Store = failingRepointStore{Store: real}
+	r.setTestStore(failingRepointStore{Store: real})
 	u.serves(upstreamV2)
 	w := doRefetch(t, r, id)
-	r.cfg.Store = real
+	r.setTestStore(real)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
 	assert.Equal(t, before, getArtifactBody(t, r, id))
@@ -485,10 +485,11 @@ func TestRefetchMarkupAssetsCommitWithBody(t *testing.T) {
 			case "blob write":
 				r.cfg.Blob = failingAssetBlob{Store: realBlob}
 			case "transaction":
-				r.cfg.Store = failingRepointStore{Store: realStore}
+				r.setTestStore(failingRepointStore{Store: realStore})
 			}
 			w := doRefetch(t, r, id)
-			r.cfg.Store, r.cfg.Blob = realStore, realBlob
+			r.setTestStore(realStore)
+			r.cfg.Blob = realBlob
 			after := getArtifactBody(t, r, id)
 			if failure != "none" {
 				require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())

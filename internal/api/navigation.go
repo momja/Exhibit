@@ -36,7 +36,7 @@ func (ro *Router) renderDocumentPolicy(ctx context.Context, viewer int64, artifa
 	if err != nil || !protected {
 		return "", protected, err
 	}
-	a, err := ro.cfg.Store.GetArtifactReadableBy(ctx, store.ViewerID(viewer), artifact)
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(ctx, store.ViewerID(viewer), artifact)
 	if err != nil {
 		return "", true, err
 	}
@@ -83,7 +83,7 @@ func (ro *Router) artifactPreview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "Reopen the artifact as the signed-in viewer.")
 		return
 	}
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(urls.viewerID), id)
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(r.Context(), store.ViewerID(urls.viewerID), id)
 	if err != nil {
 		serverError(w, r, "artifact preview lookup", err)
 		return
@@ -102,7 +102,7 @@ func (ro *Router) artifactPreview(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "preview API policy", err)
 		return
 	}
-	theme := ro.sourceThemes.Look(r.Context(), ro.cfg.Store, ro.cfg.Blob, a)
+	theme := ro.sourceThemes.Look(r.Context(), ro.stores.artifacts, ro.cfg.Blob, a)
 	chrome := portableui.Chrome(theme)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"theme":           theme,
@@ -132,7 +132,7 @@ func (ro *Router) checkArtifactNavigation(w http.ResponseWriter, r *http.Request
 		return
 	}
 	viewer := ownerIDFromCtx(r.Context())
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(viewer), urlParamID(r, "artifactID"))
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(r.Context(), store.ViewerID(viewer), urlParamID(r, "artifactID"))
 	if err != nil {
 		serverError(w, r, "navigation artifact", err)
 		return

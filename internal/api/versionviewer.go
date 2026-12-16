@@ -55,7 +55,7 @@ func (ro *Router) versionViewerPartial(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	id := q.Get("artifact")
 
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		fragmentServerError(w, r, "version viewer artifact lookup", err)
 		return
@@ -69,7 +69,7 @@ func (ro *Router) versionViewerPartial(w http.ResponseWriter, r *http.Request) {
 		writeFragmentMessage(w, http.StatusNotFound, "That version was not found.")
 		return
 	}
-	v, err := ro.cfg.Store.GetVersion(r.Context(), ownerID, id, seq)
+	v, err := ro.stores.versions.GetVersion(r.Context(), ownerID, id, seq)
 	if err != nil {
 		fragmentServerError(w, r, "version viewer version lookup", err)
 		return

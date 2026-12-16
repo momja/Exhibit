@@ -41,7 +41,7 @@ func (ro *Router) loadActivity(r *http.Request, grid galleryGridData, offset int
 			if session.ArtifactID == "" {
 				continue
 			}
-			a, err := ro.cfg.Store.GetArtifact(r.Context(), owner, session.ArtifactID)
+			a, err := ro.stores.artifacts.GetArtifact(r.Context(), owner, session.ArtifactID)
 			if err != nil {
 				return grid, err
 			}
@@ -51,7 +51,7 @@ func (ro *Router) loadActivity(r *http.Request, grid galleryGridData, offset int
 			grid.Activity.Running = append(grid.Activity.Running, activityItem{Title: a.Title, Description: session.Title, Label: "Agent running", Icon: "ph-robot", Version: a.VersionSeq, URL: artifactConversationURL(session.ArtifactID, session.ID, true), Conversation: true})
 		}
 	}
-	records, err := ro.cfg.Store.ListArtifactActivity(r.Context(), owner, galleryPageSize+1, offset)
+	records, err := ro.stores.artifacts.ListArtifactActivity(r.Context(), owner, galleryPageSize+1, offset)
 	if err != nil {
 		return grid, err
 	}

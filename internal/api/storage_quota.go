@@ -56,13 +56,13 @@ func (ro *Router) beginStorageWrite(ctx context.Context, ownerID int64, blobs ma
 // the content while we waited is rejected before any quota refusal.
 func (ro *Router) beginStorageWriteChecked(ctx context.Context, ownerID int64, blobs map[string]int64, preflight func() error) (func(), error) {
 	return ro.beginStorageWriteProjected(ctx, ownerID, blobs, preflight, func() (int64, int64, error) {
-		return ro.cfg.Store.ProjectStorageUsage(ctx, ownerID, blobs)
+		return ro.stores.storage.ProjectStorageUsage(ctx, ownerID, blobs)
 	})
 }
 
 func (ro *Router) beginAssetReplacementStorageWrite(ctx context.Context, ownerID int64, artifactID string, blobs map[string]int64) (func(), error) {
 	return ro.beginStorageWriteProjected(ctx, ownerID, blobs, nil, func() (int64, int64, error) {
-		return ro.cfg.Store.ProjectAssetReplacementUsage(ctx, ownerID, artifactID, blobs)
+		return ro.stores.storage.ProjectAssetReplacementUsage(ctx, ownerID, artifactID, blobs)
 	})
 }
 
@@ -71,7 +71,7 @@ func (ro *Router) beginStorageWriteProjected(ctx context.Context, ownerID int64,
 	if !ro.cfg.Entitlements.Enforced {
 		return noop, nil
 	}
-	unlock := ro.cfg.Store.LockStorage(ownerID)
+	unlock := ro.stores.storage.LockStorage(ownerID)
 	if preflight != nil {
 		if err := preflight(); err != nil {
 			unlock()

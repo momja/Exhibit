@@ -9,7 +9,7 @@ import (
 func TestConnectionCacheMaintenanceRunsWithConnectorsDisabled(t *testing.T) {
 	ro := newTestRouter(t)
 	pruned := make(chan time.Time, 1)
-	ro.cfg.Store = &recordingConnectionCachePruner{Store: ro.cfg.Store, pruned: pruned}
+	ro.setTestStore(&recordingConnectionCachePruner{Store: ro.cfg.Store, pruned: pruned})
 	ro.cfg.Connections = nil
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

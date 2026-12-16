@@ -38,7 +38,7 @@ func (ro *Router) getState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	state, err := ro.stateStore.GetStateAsViewer(r.Context(), stateViewer(r), artifactID)
+	state, err := ro.stores.state.GetStateAsViewer(r.Context(), stateViewer(r), artifactID)
 	if err != nil {
 		serverError(w, r, "get state", err)
 		return
@@ -58,7 +58,7 @@ func (ro *Router) stateFramePolicy(w http.ResponseWriter, r *http.Request, artif
 	if len(r.Header.Values("X-Exhibit-Relay-Policy")) == 0 {
 		return true
 	}
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), stateViewer(r), artifactID)
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(r.Context(), stateViewer(r), artifactID)
 	if err != nil {
 		serverError(w, r, "state frame policy", err)
 		return false
@@ -131,7 +131,7 @@ func (ro *Router) setState(w http.ResponseWriter, r *http.Request) {
 		ro.compareState(w, r, artifactID, req, version)
 		return
 	}
-	if err := ro.stateStore.SetStateAsViewer(r.Context(), stateViewer(r), artifactID, key, req.Value, version...); err != nil {
+	if err := ro.stores.state.SetStateAsViewer(r.Context(), stateViewer(r), artifactID, key, req.Value, version...); err != nil {
 		writeArtifactError(w, r, "set state", err)
 		return
 	}
@@ -217,7 +217,7 @@ func (ro *Router) deleteState(w http.ResponseWriter, r *http.Request) {
 	// origin decisions, capability approvals all survive), and no other
 	// viewer's rows.
 	if !query.Has("key") {
-		if err := ro.stateStore.ClearStateAsViewer(r.Context(), viewer, artifactID, version...); err != nil {
+		if err := ro.stores.state.ClearStateAsViewer(r.Context(), viewer, artifactID, version...); err != nil {
 			writeArtifactError(w, r, "clear state", err)
 			return
 		}
@@ -227,7 +227,7 @@ func (ro *Router) deleteState(w http.ResponseWriter, r *http.Request) {
 	}
 
 	key := query.Get("key")
-	if err := ro.stateStore.DeleteStateAsViewer(r.Context(), viewer, artifactID, key, version...); err != nil {
+	if err := ro.stores.state.DeleteStateAsViewer(r.Context(), viewer, artifactID, key, version...); err != nil {
 		writeArtifactError(w, r, "delete state", err)
 		return
 	}
@@ -248,9 +248,9 @@ func (ro *Router) artifactExists(w http.ResponseWriter, r *http.Request, artifac
 	var err error
 	if agentGrantFromCtx(r.Context()) != nil {
 		// Sharing with a person does not delegate that artifact to their agent.
-		a, err = ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), artifactID)
+		a, err = ro.stores.artifacts.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), artifactID)
 	} else {
-		a, err = ro.cfg.Store.GetArtifactReadableBy(r.Context(), stateViewer(r), artifactID)
+		a, err = ro.stores.artifacts.GetArtifactReadableBy(r.Context(), stateViewer(r), artifactID)
 	}
 	if err != nil {
 		serverError(w, r, op+" artifact lookup", err)
@@ -271,7 +271,7 @@ func (ro *Router) compareState(w http.ResponseWriter, r *http.Request, id string
 	if r.Method == http.MethodPut {
 		change.Value = &req.Value
 	}
-	if err := ro.stateStore.CompareStateAsViewer(r.Context(), stateViewer(r), id, change); err != nil {
+	if err := ro.stores.state.CompareStateAsViewer(r.Context(), stateViewer(r), id, change); err != nil {
 		writeArtifactError(w, r, "conditional state edit", err)
 		return
 	}

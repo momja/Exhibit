@@ -17,7 +17,7 @@ var sharedGallery = galleryDefinition{
 
 func selectAllShared(ro *Router, r *http.Request, offset, limit int, query string) ([]galleryCard, url.Values, error) {
 	viewer := ownerIDFromCtx(r.Context())
-	artifacts, err := ro.cfg.Store.ListViewerGallery(r.Context(), store.ViewerID(viewer), store.ViewerGalleryOptions{Query: query, SharedOnly: true, Limit: limit, Offset: offset})
+	artifacts, err := ro.stores.artifacts.ListViewerGallery(r.Context(), store.ViewerID(viewer), store.ViewerGalleryOptions{Query: query, SharedOnly: true, Limit: limit, Offset: offset})
 	return readableGalleryCards(artifacts, viewer, ro.renderURLs(r)), url.Values{}, err
 }
 

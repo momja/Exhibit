@@ -155,7 +155,7 @@ func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, of
 		for i := range cards {
 			ids[i] = cards[i].ArtifactID
 		}
-		preferences, err := ro.cfg.Store.ArtifactPreferences(r.Context(), store.ViewerID(ownerIDFromCtx(r.Context())), ids)
+		preferences, err := ro.stores.artifacts.ArtifactPreferences(r.Context(), store.ViewerID(ownerIDFromCtx(r.Context())), ids)
 		if err != nil {
 			return grid, err
 		}
@@ -180,7 +180,7 @@ func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, of
 func (ro *Router) selectOwnedGallery(r *http.Request, options store.ListOptions, offset, limit int, query string) ([]galleryCard, error) {
 	options.OwnerID = ownerIDFromCtx(r.Context())
 	options.Query, options.Offset, options.Limit = query, offset, limit
-	artifacts, err := ro.cfg.Store.ListArtifacts(r.Context(), options)
+	artifacts, err := ro.stores.artifacts.ListArtifacts(r.Context(), options)
 	if err != nil {
 		return nil, err
 	}

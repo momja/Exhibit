@@ -112,7 +112,7 @@ func (ro *Router) mobileAccess(audience string) func(http.Handler) http.Handler 
 				writeError(w, 401, "device authorization required")
 				return
 			}
-			id, err := ro.cfg.Store.AuthenticateMobile(r.Context(), ro.cfg.AppOrigin, token, !ro.loginEnabled())
+			id, err := ro.stores.mobile.AuthenticateMobile(r.Context(), ro.cfg.AppOrigin, token, !ro.loginEnabled())
 			if err != nil {
 				mobileError(w, err)
 				return
@@ -144,7 +144,7 @@ func (ro *Router) mobileName(r *http.Request, owner int64) (string, error) {
 	if !ro.loginEnabled() {
 		return "Server owner", nil
 	}
-	user, err := ro.cfg.Store.GetUser(r.Context(), owner)
+	user, err := ro.stores.identities.GetUser(r.Context(), owner)
 	if err != nil {
 		return "", err
 	}
@@ -168,7 +168,7 @@ func (ro *Router) mobileLibrary(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid cursor")
 		return
 	}
-	tools, err := ro.cfg.Store.MobileLibrary(r.Context(), viewer, after, page+1)
+	tools, err := ro.stores.mobile.MobileLibrary(r.Context(), viewer, after, page+1)
 	if err != nil {
 		mobileError(w, err)
 		return
@@ -183,7 +183,7 @@ func (ro *Router) mobileLibrary(w http.ResponseWriter, r *http.Request) {
 
 func (ro *Router) mobileLogout(w http.ResponseWriter, r *http.Request) {
 	p := principalFromCtx(r.Context())
-	if err := ro.cfg.Store.RevokeDevice(r.Context(), p.OwnerID, p.Mobile.DeviceID); err != nil {
+	if err := ro.stores.mobile.RevokeDevice(r.Context(), p.OwnerID, p.Mobile.DeviceID); err != nil {
 		mobileError(w, err)
 		return
 	}
@@ -198,7 +198,7 @@ func (ro *Router) listDevices(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "sign in to manage devices")
 		return
 	}
-	devices, err := ro.cfg.Store.MobileDevices(r.Context(), ownerIDFromCtx(r.Context()))
+	devices, err := ro.stores.mobile.MobileDevices(r.Context(), ownerIDFromCtx(r.Context()))
 	if err != nil {
 		mobileError(w, err)
 		return
@@ -211,7 +211,7 @@ func (ro *Router) revokeDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "sign in to manage devices")
 		return
 	}
-	if err := ro.cfg.Store.RevokeDevice(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "deviceID")); err != nil {
+	if err := ro.stores.mobile.RevokeDevice(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "deviceID")); err != nil {
 		mobileError(w, err)
 		return
 	}
@@ -219,7 +219,7 @@ func (ro *Router) revokeDevice(w http.ResponseWriter, r *http.Request) {
 		ro.cfg.Agent.CloseDevice(ownerIDFromCtx(r.Context()), urlParamID(r, "deviceID"))
 	}
 	if r.Header.Get("HX-Request") != "" {
-		devices, err := ro.cfg.Store.MobileDevices(r.Context(), ownerIDFromCtx(r.Context()))
+		devices, err := ro.stores.mobile.MobileDevices(r.Context(), ownerIDFromCtx(r.Context()))
 		if err != nil {
 			fragmentServerError(w, r, "load devices", err)
 			return
@@ -270,7 +270,7 @@ func (ro *Router) mobileToken(w http.ResponseWriter, r *http.Request) {
 			mobileError(w, store.ErrMobileDenied)
 			return
 		}
-		token, err := ro.cfg.Store.RefreshMobile(r.Context(), req.Issuer, req.Refresh, !ro.loginEnabled())
+		token, err := ro.stores.mobile.RefreshMobile(r.Context(), req.Issuer, req.Refresh, !ro.loginEnabled())
 		if err != nil {
 			mobileError(w, err)
 			return
@@ -302,7 +302,7 @@ func (ro *Router) mobileToken(w http.ResponseWriter, r *http.Request) {
 		mobileError(w, store.ErrMobileDenied)
 		return
 	}
-	grant, err := ro.cfg.Store.EnrollDevice(r.Context(), enrollment)
+	grant, err := ro.stores.mobile.EnrollDevice(r.Context(), enrollment)
 	if err != nil {
 		mobileError(w, err)
 		return

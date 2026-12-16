@@ -27,7 +27,7 @@ func (ro *Router) exportArtifact(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
 
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "export: load artifact", err)
 		return
@@ -42,7 +42,7 @@ func (ro *Router) exportArtifact(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "export: read body", err)
 		return
 	}
-	assets, err := ro.cfg.Store.ListArtifactAssets(r.Context(), ownerID, id)
+	assets, err := ro.stores.assets.ListArtifactAssets(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "export: list assets", err)
 		return
@@ -67,7 +67,7 @@ func (ro *Router) exportArtifact(w http.ResponseWriter, r *http.Request) {
 	// the presentation it was exported with. Unmarked bodies pass through
 	// byte-identical. The style element is inert markup, not script, so the
 	// relay note and the AI stand-in keep their head order around it.
-	doc = portableui.Materialize(r.Context(), ro.cfg.Store, a, doc)
+	doc = portableui.Materialize(r.Context(), ro.stores.artifacts, a, doc)
 	if ro.cfg.Relay.Enabled {
 		doc = export.RelayNote(doc, scanner.FetchOrigins(body))
 	}

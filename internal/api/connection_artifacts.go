@@ -50,7 +50,7 @@ func (ro *Router) connectionArtifactsPartial(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
-	view.Artifacts, err = ro.cfg.Store.SearchArtifactsReadableBy(r.Context(), store.ViewerID(view.ViewerID), view.Query, connectionArtifactPageSize+1, view.Offset)
+	view.Artifacts, err = ro.stores.artifacts.SearchArtifactsReadableBy(r.Context(), store.ViewerID(view.ViewerID), view.Query, connectionArtifactPageSize+1, view.Offset)
 	if err != nil {
 		fragmentServerError(w, r, "connection artifact search", err)
 		return

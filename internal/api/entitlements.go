@@ -313,7 +313,7 @@ func (ro *Router) resolveAllowance(ctx context.Context, ownerID int64) (Allowanc
 		return unlimitedAllowance(cfg.DefaultPlan), nil
 	}
 
-	u, err := ro.cfg.Store.GetUser(ctx, ownerID)
+	u, err := ro.stores.identities.GetUser(ctx, ownerID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return ro.unresolved(ctx, ownerID, err)
 	}

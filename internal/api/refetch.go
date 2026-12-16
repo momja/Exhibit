@@ -32,9 +32,9 @@ func (ro *Router) storeRefetchedSnapshot(ctx context.Context, ownerID int64, id,
 	}
 	defer unlockStorage()
 	queued, err := func() ([]string, error) {
-		unlock := ro.cfg.Store.LockBlobs(staged...)
+		unlock := ro.stores.blobQueue.LockBlobs(staged...)
 		defer unlock()
-		if _, err := ro.cfg.Store.QueueUnreferencedBlobs(ctx, staged); err != nil {
+		if _, err := ro.stores.blobQueue.QueueUnreferencedBlobs(ctx, staged); err != nil {
 			return nil, err
 		}
 		if bodyChanged {
@@ -53,11 +53,11 @@ func (ro *Router) storeRefetchedSnapshot(ctx context.Context, ownerID int64, id,
 				return nil, err
 			}
 		}
-		return ro.cfg.Store.ReplaceArtifactSnapshot(ctx, ownerID, id, replacement)
+		return ro.stores.artifacts.ReplaceArtifactSnapshot(ctx, ownerID, id, replacement)
 	}()
 	if err != nil {
 		var queueErr error
-		queued, queueErr = ro.cfg.Store.QueueUnreferencedBlobs(context.WithoutCancel(ctx), staged)
+		queued, queueErr = ro.stores.blobQueue.QueueUnreferencedBlobs(context.WithoutCancel(ctx), staged)
 		if queueErr != nil {
 			slog.WarnContext(ctx, "queue unused refetch blobs", slog.String("err", queueErr.Error()))
 		}

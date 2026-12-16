@@ -122,7 +122,7 @@ func (ro *Router) adminRequest(r *http.Request) bool {
 	case PrincipalServiceToken:
 		return true
 	case PrincipalSession:
-		u, err := ro.cfg.Store.GetUser(ctx, p.OwnerID)
+		u, err := ro.stores.identities.GetUser(ctx, p.OwnerID)
 		if err != nil || u == nil {
 			return false
 		}
@@ -248,9 +248,9 @@ func (ro *Router) listAdminUsers(w http.ResponseWriter, r *http.Request) {
 	var users []*store.User
 	var err error
 	if r.URL.Query().Get("entitlement") == "custom" {
-		users, err = ro.cfg.Store.ListEntitlementOverrides(r.Context())
+		users, err = ro.stores.entitlements.ListEntitlementOverrides(r.Context())
 	} else {
-		users, err = ro.cfg.Store.ListUsers(r.Context())
+		users, err = ro.stores.credentials.ListUsers(r.Context())
 	}
 	if err != nil {
 		serverError(w, r, "admin list users", err)
@@ -305,7 +305,7 @@ func (ro *Router) createAdminUser(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "admin hash password", err)
 		return
 	}
-	user, err := ro.cfg.Store.CreateLocalUser(r.Context(), store.NewLocalUser{
+	user, err := ro.stores.credentials.CreateLocalUser(r.Context(), store.NewLocalUser{
 		ExternalID: auth.LocalExternalID(name), Email: name, PasswordHash: hash,
 	})
 	if errors.Is(err, store.ErrDuplicateName) {
@@ -322,7 +322,7 @@ func (ro *Router) createAdminUser(w http.ResponseWriter, r *http.Request) {
 	// therefore created first and promoted after, which is also the order that
 	// fails safe if the second write does not land.
 	if req.IsAdmin && !user.IsAdmin {
-		if err := ro.cfg.Store.SetUserAdmin(r.Context(), user.ID, true); err != nil {
+		if err := ro.stores.admin.SetUserAdmin(r.Context(), user.ID, true); err != nil {
 			serverError(w, r, "admin promote new user", err)
 			return
 		}
@@ -431,7 +431,7 @@ func (ro *Router) updateAdminUser(w http.ResponseWriter, r *http.Request) {
 	}
 	// Resolved once, up front: every branch below needs the account to exist,
 	// and a missing one must answer exactly as adminOnly's refusal does.
-	target, err := ro.cfg.Store.GetUser(r.Context(), id)
+	target, err := ro.stores.identities.GetUser(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && target == nil) {
 		ro.notFound(w, r)
 		return
@@ -469,9 +469,9 @@ func (ro *Router) updateAdminUser(w http.ResponseWriter, r *http.Request) {
 	// nothing else half-applied — a request that fails, fails before it has
 	// changed anything.
 	if req.IsAdmin != nil && *req.IsAdmin != target.IsAdmin {
-		setAdmin := ro.cfg.Store.SetUserAdmin
+		setAdmin := ro.stores.admin.SetUserAdmin
 		if ro.cfg.Clerk != nil {
-			setAdmin = ro.cfg.Store.SetHostedUserAdmin
+			setAdmin = ro.stores.identities.SetHostedUserAdmin
 		}
 		if err := setAdmin(r.Context(), id, *req.IsAdmin); err != nil {
 			ro.writeAdminChangeError(w, r, "admin set role", err)
@@ -481,9 +481,9 @@ func (ro *Router) updateAdminUser(w http.ResponseWriter, r *http.Request) {
 			slog.Int64("user_id", id), slog.Bool("is_admin", *req.IsAdmin))
 	}
 	if req.Disabled != nil && *req.Disabled != target.Disabled {
-		setDisabled := ro.cfg.Store.SetUserDisabled
+		setDisabled := ro.stores.admin.SetUserDisabled
 		if ro.cfg.Clerk != nil {
-			setDisabled = ro.cfg.Store.SetHostedUserDisabled
+			setDisabled = ro.stores.identities.SetHostedUserDisabled
 		}
 		if err := setDisabled(r.Context(), id, *req.Disabled); err != nil {
 			ro.writeAdminChangeError(w, r, "admin set disabled", err)
@@ -497,7 +497,7 @@ func (ro *Router) updateAdminUser(w http.ResponseWriter, r *http.Request) {
 	// moment later, and an irreversible password write should be the last
 	// thing a request does.
 	if patch := req.entitlementPatch(); !patch.Empty() {
-		if err := ro.cfg.Store.SetEntitlement(r.Context(), id, patch); err != nil {
+		if err := ro.stores.entitlements.SetEntitlement(r.Context(), id, patch); err != nil {
 			if errors.Is(err, store.ErrInvalidEntitlement) {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
@@ -529,14 +529,14 @@ func (ro *Router) updateAdminUser(w http.ResponseWriter, r *http.Request) {
 			serverError(w, r, "admin hash password", err)
 			return
 		}
-		if err := ro.cfg.Store.SetLocalPassword(r.Context(), id, hash); err != nil {
+		if err := ro.stores.credentials.SetLocalPassword(r.Context(), id, hash); err != nil {
 			serverError(w, r, "admin set password", err)
 			return
 		}
 		slog.InfoContext(r.Context(), "admin reset an account password", slog.Int64("user_id", id))
 	}
 
-	updated, err := ro.cfg.Store.GetUser(r.Context(), id)
+	updated, err := ro.stores.identities.GetUser(r.Context(), id)
 	if err == nil && updated == nil {
 		err = fmt.Errorf("user %d vanished after update", id)
 	}
@@ -600,7 +600,7 @@ type adminPageData struct {
 // is the cheapest way to keep "acting on the instance" from drifting into
 // "acting on yourself".
 func (ro *Router) adminUsersPage(w http.ResponseWriter, r *http.Request) {
-	users, err := ro.cfg.Store.ListUsers(r.Context())
+	users, err := ro.stores.credentials.ListUsers(r.Context())
 	if err != nil {
 		serverError(w, r, "admin users page", err)
 		return
@@ -609,7 +609,7 @@ func (ro *Router) adminUsersPage(w http.ResponseWriter, r *http.Request) {
 	for _, u := range users {
 		views = append(views, ro.adminUserView(u))
 	}
-	custom, err := ro.cfg.Store.ListEntitlementOverrides(r.Context())
+	custom, err := ro.stores.entitlements.ListEntitlementOverrides(r.Context())
 	if err != nil {
 		serverError(w, r, "admin entitlement overrides", err)
 		return

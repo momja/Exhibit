@@ -136,17 +136,15 @@ func (ro *Router) StartRelaySchedules(ctx context.Context) {
 }
 
 func (ro *Router) StartConnectorMaintenance(ctx context.Context) {
-	cache, canPruneCache := ro.cfg.Store.(interface {
-		PruneConnectionCache(context.Context, time.Time) error
-	})
-	if ro.cfg.Connections == nil && !canPruneCache {
+	cache := ro.stores.connectionCache
+	if ro.cfg.Connections == nil && cache == nil {
 		return
 	}
 	go func() {
 		ticker := time.NewTicker(6 * time.Hour)
 		defer ticker.Stop()
 		for {
-			if canPruneCache {
+			if cache != nil {
 				if err := cache.PruneConnectionCache(ctx, time.Now()); err != nil {
 					slog.WarnContext(ctx, "prune connection response cache failed")
 				}
@@ -195,7 +193,7 @@ func (ro *Router) refreshSchedule(ctx context.Context, job store.RelaySchedule) 
 	if enabled, err := ro.scheduledAccountEnabled(ctx, job.ViewerID); err != nil || !enabled {
 		return 0, "Account access is no longer available or could not be verified."
 	}
-	a, err := ro.cfg.Store.GetArtifactReadableBy(ctx, store.ViewerID(job.ViewerID), job.ArtifactID)
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(ctx, store.ViewerID(job.ViewerID), job.ArtifactID)
 	if err != nil || a == nil {
 		return 0, "Access to this artifact is no longer available."
 	}
@@ -235,7 +233,7 @@ func (ro *Router) refreshSchedule(ctx context.Context, job store.RelaySchedule) 
 	if enabled, err := ro.scheduledAccountEnabled(ctx, job.ViewerID); err != nil || !enabled {
 		return response.Status, "Account access changed during the refresh. The response was not saved."
 	}
-	current, err := ro.cfg.Store.GetArtifactReadableBy(ctx, store.ViewerID(job.ViewerID), a.ID)
+	current, err := ro.stores.artifacts.GetArtifactReadableBy(ctx, store.ViewerID(job.ViewerID), a.ID)
 	if err != nil || current == nil {
 		return response.Status, "Access changed before the response could be saved."
 	}
@@ -257,7 +255,7 @@ func (ro *Router) refreshSchedule(ctx context.Context, job store.RelaySchedule) 
 // Only the default owner of a single-user instance can operate without a user
 // row; a missing account elsewhere, or a failed read, grants no access.
 func (ro *Router) scheduledAccountEnabled(ctx context.Context, viewerID int64) (bool, error) {
-	user, err := ro.cfg.Store.GetUser(ctx, viewerID)
+	user, err := ro.stores.identities.GetUser(ctx, viewerID)
 	if errors.Is(err, store.ErrNotFound) {
 		return viewerID == defaultOwnerID && !ro.loginEnabled(), nil
 	}

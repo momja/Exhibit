@@ -45,7 +45,7 @@ func (ro *Router) duplicateArtifact(w http.ResponseWriter, r *http.Request) {
 	id := duplicateArtifactID(ownerID, sourceID, requestID.String())
 	// A replay returns the saved result, even if the original was deleted or
 	// changed after success. No quotas or source reads can turn it into a copy.
-	existing, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	existing, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "lookup duplicate receipt", err)
 		return
@@ -54,7 +54,7 @@ func (ro *Router) duplicateArtifact(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, existing)
 		return
 	}
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, sourceID)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, sourceID)
 	if err != nil {
 		serverError(w, r, "duplicate source lookup", err)
 		return
@@ -63,7 +63,7 @@ func (ro *Router) duplicateArtifact(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
-	assets, err := ro.cfg.Store.ListArtifactAssets(r.Context(), ownerID, sourceID)
+	assets, err := ro.stores.assets.ListArtifactAssets(r.Context(), ownerID, sourceID)
 	if err != nil {
 		serverError(w, r, "duplicate asset lookup", err)
 		return
@@ -87,7 +87,7 @@ func (ro *Router) duplicateArtifact(w http.ResponseWriter, r *http.Request) {
 		// A simultaneous retry can lose a quota race after the first request
 		// committed. Its existing receipt is success, regardless of the later
 		// staging failure, and must not invite creation with another identity.
-		if saved, lookupErr := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id); lookupErr == nil && saved != nil {
+		if saved, lookupErr := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id); lookupErr == nil && saved != nil {
 			writeJSON(w, http.StatusOK, saved)
 			return
 		}
@@ -98,7 +98,7 @@ func (ro *Router) duplicateArtifact(w http.ResponseWriter, r *http.Request) {
 		writeArtifactError(w, r, "duplicate artifact", err)
 		return
 	}
-	result, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	result, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "read duplicate result", err)
 		return
@@ -130,9 +130,9 @@ func (ro *Router) storeDuplicate(ctx context.Context, ownerID int64, sourceID st
 	// Queue before writing, in all deployment modes: a failure cannot leave
 	// either a partial artifact or bytes that no future cleanup knows about.
 	created, err := func() (bool, error) {
-		unlock := ro.cfg.Store.LockBlobs(ids...)
+		unlock := ro.stores.blobQueue.LockBlobs(ids...)
 		defer unlock()
-		if _, err := ro.cfg.Store.QueueUnreferencedBlobs(ctx, ids); err != nil {
+		if _, err := ro.stores.blobQueue.QueueUnreferencedBlobs(ctx, ids); err != nil {
 			return false, err
 		}
 		for id, body := range content {
@@ -140,7 +140,7 @@ func (ro *Router) storeDuplicate(ctx context.Context, ownerID int64, sourceID st
 				return false, err
 			}
 		}
-		return ro.cfg.Store.DuplicateArtifact(ctx, ownerID, sourceID, d)
+		return ro.stores.artifacts.DuplicateArtifact(ctx, ownerID, sourceID, d)
 	}()
 	// Cleanup errors after commit cannot turn success into a failed mutation.
 	// The durable queue and reference check make this safe for shared assets.

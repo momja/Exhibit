@@ -123,7 +123,7 @@ func (c *countingStore) GetUser(ctx context.Context, id int64) (*store.User, err
 func TestLimitsOffResolveUnlimitedWithoutReadingARow(t *testing.T) {
 	r := newTestRouter(t)
 	counting := &countingStore{Store: r.cfg.Store}
-	r.cfg.Store = counting
+	r.setTestStore(counting)
 
 	allowance, err := r.resolveAllowance(context.Background(), 1)
 	require.NoError(t, err)
@@ -213,7 +213,7 @@ func TestAnUnresolvableEntitlementRefusesRatherThanAllows(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := newTestRouter(t)
 			r.cfg.Entitlements = enforcing(1000)
-			r.cfg.Store = broken
+			r.setTestStore(broken)
 
 			allowance, err := r.resolveAllowance(context.Background(), 7)
 			require.Error(t, err, "an entitlement that cannot be resolved is an error, not a default")
@@ -235,7 +235,7 @@ func TestAnUnresolvableEntitlementRefusesRatherThanAllows(t *testing.T) {
 // doing.
 func TestLimitsOffAreUnaffectedByAFailingStore(t *testing.T) {
 	r := newTestRouter(t)
-	r.cfg.Store = brokenUserStore{}
+	r.setTestStore(brokenUserStore{})
 
 	allowance, err := r.resolveAllowance(context.Background(), 7)
 	require.NoError(t, err)

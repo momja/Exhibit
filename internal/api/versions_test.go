@@ -353,14 +353,14 @@ func TestFailedVersionCommitReclaimsStagedContent(t *testing.T) {
 			id := createArtifact(t, r, map[string]any{"title": "T", "body": "<html>one</html>"})
 			before := blobFileNames(t, blobDir)
 			healthy := r.cfg.Store
-			r.cfg.Store = failedVersionStore{Store: healthy}
+			r.setTestStore(failedVersionStore{Store: healthy})
 			var w *httptest.ResponseRecorder
 			if widget {
 				w = putWidgetReq(t, r, id, "<b>tile</b>")
 			} else {
 				w = doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]any{"body": "<html>two</html>"})
 			}
-			r.cfg.Store = healthy
+			r.setTestStore(healthy)
 			require.Equal(t, http.StatusInternalServerError, w.Code)
 			assert.Equal(t, before, blobFileNames(t, blobDir))
 			assert.Equal(t, 1, versionCount(t, r, id))

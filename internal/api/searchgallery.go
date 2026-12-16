@@ -24,7 +24,7 @@ func selectSearchResults(ro *Router, r *http.Request, offset, limit int, query s
 		}
 	}
 	viewer := ownerIDFromCtx(r.Context())
-	artifacts, err := ro.cfg.Store.ListViewerGallery(r.Context(), store.ViewerID(viewer), store.ViewerGalleryOptions{Query: query, Tags: params["tag"], CollectionIDs: params["collection"], Limit: limit, Offset: offset})
+	artifacts, err := ro.stores.artifacts.ListViewerGallery(r.Context(), store.ViewerID(viewer), store.ViewerGalleryOptions{Query: query, Tags: params["tag"], CollectionIDs: params["collection"], Limit: limit, Offset: offset})
 	if err != nil {
 		return nil, params, err
 	}

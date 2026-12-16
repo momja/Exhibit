@@ -91,9 +91,9 @@ func (ro *Router) createAgentGrant(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "mint agent grant token", err)
 		return
 	}
-	createGrant := ro.cfg.Store.CreateAgentGrant
+	createGrant := ro.stores.agentGrants.CreateAgentGrant
 	if principalFromCtx(r.Context()).Kind == PrincipalSession {
-		createGrant = ro.cfg.Store.CreateAgentGrantForUser
+		createGrant = ro.stores.agentGrants.CreateAgentGrantForUser
 	}
 	g, err := createGrant(r.Context(), ownerIDFromCtx(r.Context()),
 		normalizeAgentGrantLabel(req.Label), "", digest)
@@ -114,7 +114,7 @@ func (ro *Router) listAgentGrants(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "agent grants require a signed-in session")
 		return
 	}
-	grants, err := ro.cfg.Store.ListAgentGrants(r.Context(), ownerIDFromCtx(r.Context()))
+	grants, err := ro.stores.agentGrants.ListAgentGrants(r.Context(), ownerIDFromCtx(r.Context()))
 	if err != nil {
 		serverError(w, r, "list agent grants", err)
 		return
@@ -129,7 +129,7 @@ func (ro *Router) deleteAgentGrant(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "read-only visitor may not mutate")
 		return
 	}
-	err := ro.cfg.Store.DeleteAgentGrant(r.Context(), ownerIDFromCtx(r.Context()),
+	err := ro.stores.agentGrants.DeleteAgentGrant(r.Context(), ownerIDFromCtx(r.Context()),
 		urlParamID(r, "grantID"))
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "not found", http.StatusNotFound)

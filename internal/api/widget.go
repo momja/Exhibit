@@ -48,7 +48,7 @@ type putWidgetRequest struct {
 // need to tell "no widget" apart from "an empty one".
 func (ro *Router) getWidget(w http.ResponseWriter, r *http.Request) {
 	id := urlParamID(r, "artifactID")
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
 	if err != nil {
 		serverError(w, r, "get widget artifact lookup", err)
 		return
@@ -105,7 +105,7 @@ func (ro *Router) putWidget(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ownerID := ownerIDFromCtx(r.Context())
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "put widget artifact lookup", err)
 		return
@@ -192,7 +192,7 @@ func (ro *Router) putWidget(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) deleteWidget(w http.ResponseWriter, r *http.Request) {
 	id := urlParamID(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "delete widget artifact lookup", err)
 		return
@@ -210,7 +210,7 @@ func (ro *Router) deleteWidget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	none := ""
-	if _, err := ro.cfg.Store.CommitVersion(r.Context(), ownerID, id, store.VersionChange{
+	if _, err := ro.stores.versions.CommitVersion(r.Context(), ownerID, id, store.VersionChange{
 		Provenance: versionProvenance(r, store.VersionEdit), WidgetBlobID: &none,
 		ExpectedWidgetRevision: expected, CheckOnly: a.WidgetBlobID == "",
 	}); err != nil {

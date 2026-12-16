@@ -128,7 +128,7 @@ func (ro *Router) listArtifacts(w http.ResponseWriter, r *http.Request) {
 		opts.Collections = strings.Split(cols, ",")
 	}
 
-	artifacts, err := ro.cfg.Store.ListArtifacts(r.Context(), opts)
+	artifacts, err := ro.stores.artifacts.ListArtifacts(r.Context(), opts)
 	if err != nil {
 		serverError(w, r, "list artifacts", err)
 		return
@@ -306,10 +306,10 @@ func (ro *Router) persistRuntimeAssets(ctx context.Context, ownerID int64, artif
 	// row names (store/bloblock.go). The reclaim below is deliberately outside
 	// it — that is the drain, and it takes the same locks.
 	queued, err := func() ([]string, error) {
-		unlock := ro.cfg.Store.LockBlobs(blobIDs...)
+		unlock := ro.stores.blobQueue.LockBlobs(blobIDs...)
 		defer unlock()
 		if ro.cfg.Entitlements.Enforced {
-			if _, err := ro.cfg.Store.QueueUnreferencedBlobs(ctx, blobIDs); err != nil {
+			if _, err := ro.stores.blobQueue.QueueUnreferencedBlobs(ctx, blobIDs); err != nil {
 				return nil, err
 			}
 		}
@@ -318,7 +318,7 @@ func (ro *Router) persistRuntimeAssets(ctx context.Context, ownerID int64, artif
 		if err != nil {
 			return nil, err
 		}
-		return ro.cfg.Store.ReplaceArtifactAssets(ctx, ownerID, artifactID, generationID, rows)
+		return ro.stores.assets.ReplaceArtifactAssets(ctx, ownerID, artifactID, generationID, rows)
 	}()
 	if err != nil {
 		return err
@@ -544,7 +544,7 @@ func (ro *Router) createArtifact(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) getArtifact(w http.ResponseWriter, r *http.Request) {
 	id := urlParamID(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "get artifact", err)
 		return
@@ -720,7 +720,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	// Verify the artifact exists *in this owner's library*. Another owner's
 	// id reads back as nil here, exactly like an unknown one, so the 404
 	// below reveals nothing about which ids exist (av-ep8k).
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "get artifact for update", err)
 		return
@@ -800,7 +800,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		if bodyPresent || preconditionPresent {
 			// Empty bodies retain the legacy "leave source alone" behavior, but a
 			// supplied precondition still guards this no-op and bundled metadata.
-			version, err := ro.cfg.Store.CommitVersion(r.Context(), ownerID, id, store.VersionChange{
+			version, err := ro.stores.versions.CommitVersion(r.Context(), ownerID, id, store.VersionChange{
 				ExpectedSourceRevision: expected, CheckOnly: true, Updates: updates,
 			})
 			if err != nil {
@@ -808,13 +808,13 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			savedBodyBlobID = version.BodyBlobID
-		} else if err := ro.cfg.Store.UpdateArtifact(r.Context(), ownerID, id, updates); err != nil {
+		} else if err := ro.stores.artifacts.UpdateArtifact(r.Context(), ownerID, id, updates); err != nil {
 			writeArtifactError(w, r, "update artifact", err)
 			return
 		}
 	}
 
-	a, err = ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err = ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "reload artifact after update", err)
 		return
@@ -969,7 +969,7 @@ func (ro *Router) refetchArtifact(w http.ResponseWriter, r *http.Request) {
 	id := urlParamID(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
 
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "get artifact for refetch", err)
 		return
@@ -1068,7 +1068,7 @@ func (ro *Router) refetchArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	// Read before anything is written, like the old body: a refetch never
 	// changes a decision, so this is also what holds after it.
-	decisions, err := ro.cfg.Store.ListOriginDecisions(r.Context(), ownerID, id)
+	decisions, err := ro.stores.origins.ListOriginDecisions(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "list origin decisions for refetch", err)
 		return
@@ -1083,7 +1083,7 @@ func (ro *Router) refetchArtifact(w http.ResponseWriter, r *http.Request) {
 	// in both body and assets and always takes the write path. Runtime
 	// payloads are compared by content, and are what can change on their own.
 	collected := collector.merge(runtimeAssets)
-	current, err := ro.cfg.Store.ListArtifactAssets(r.Context(), ownerID, id)
+	current, err := ro.stores.assets.ListArtifactAssets(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "list assets for refetch", err)
 		return
@@ -1123,7 +1123,7 @@ func (ro *Router) refetchArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !bodyChanged && !assetsChanged {
-		if _, err := ro.cfg.Store.CommitVersion(r.Context(), ownerID, id, store.VersionChange{
+		if _, err := ro.stores.versions.CommitVersion(r.Context(), ownerID, id, store.VersionChange{
 			ExpectedSourceRevision: expected, CheckOnly: true,
 		}); err != nil {
 			writeArtifactError(w, r, "check unchanged refetch", err)
@@ -1162,7 +1162,7 @@ func (ro *Router) refetchArtifact(w http.ResponseWriter, r *http.Request) {
 		slog.Bool("body_changed", bodyChanged), slog.Bool("assets_changed", assetsChanged),
 		slog.Int("body_bytes", len(newBody)))
 
-	a, err = ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err = ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "reload artifact after refetch", err)
 		return
@@ -1212,7 +1212,7 @@ func (ro *Router) deleteArtifact(w http.ResponseWriter, r *http.Request) {
 	// blob ids the handler needs come back from the same call rather than from
 	// a row it looked up beforehand — which is also what keeps them consistent
 	// with what the transaction actually removed.
-	queued, err := ro.cfg.Store.DeleteArtifact(r.Context(), ownerID, id)
+	queued, err := ro.stores.artifacts.DeleteArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		writeArtifactError(w, r, "delete artifact", err)
 		return
@@ -1260,7 +1260,7 @@ func (ro *Router) reclaimBlobs(ctx context.Context, queued []string) error {
 	if len(queued) == 0 {
 		return nil
 	}
-	_, err := ro.cfg.Store.DrainBlobDeletions(ctx, ro.cfg.Blob, queued)
+	_, err := ro.stores.blobQueue.DrainBlobDeletions(ctx, ro.cfg.Blob, queued)
 	return err
 }
 

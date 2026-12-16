@@ -16,7 +16,7 @@ import (
 // look handling.
 
 func (ro *Router) getLibraryLook(w http.ResponseWriter, r *http.Request) {
-	look, err := ro.cfg.Store.GetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())))
+	look, err := ro.stores.artifacts.GetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())))
 	if err != nil {
 		serverError(w, r, "get library look", err)
 		return
@@ -55,7 +55,7 @@ func (ro *Router) setLibraryLook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "look must be a supported theme or empty to inherit")
 		return
 	}
-	if err := ro.cfg.Store.SetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())), *req.Look); err != nil {
+	if err := ro.stores.artifacts.SetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())), *req.Look); err != nil {
 		serverError(w, r, "set library look", err)
 		return
 	}
@@ -75,7 +75,7 @@ func (ro *Router) setLibraryLook(w http.ResponseWriter, r *http.Request) {
 // fragment, no markup rebuilt in page JS, and a scoped event so unrelated
 // saves never trigger a refresh.
 func (ro *Router) libraryLookPartial(w http.ResponseWriter, r *http.Request) {
-	look, err := ro.cfg.Store.GetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())))
+	look, err := ro.stores.artifacts.GetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())))
 	if err != nil {
 		fragmentServerError(w, r, "library look partial lookup", err)
 		return

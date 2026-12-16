@@ -55,7 +55,7 @@ func (ro *Router) listAssets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	assets, err := ro.cfg.Store.ListArtifactAssets(r.Context(), ownerID, id)
+	assets, err := ro.stores.assets.ListArtifactAssets(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "list artifact assets", err)
 		return
@@ -76,7 +76,7 @@ func (ro *Router) deleteAsset(w http.ResponseWriter, r *http.Request) {
 	assetID := chi.URLParam(r, "assetID")
 	ownerID := ownerIDFromCtx(r.Context())
 
-	queued, err := ro.cfg.Store.DeleteArtifactAsset(r.Context(), ownerID, id, assetID)
+	queued, err := ro.stores.assets.DeleteArtifactAsset(r.Context(), ownerID, id, assetID)
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return

@@ -37,7 +37,7 @@ func (ro *Router) serveShare(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if ro.loginEnabled() {
 		if viewerID, ok := ro.sessionUser(r); ok {
-			artifactID, err := ro.cfg.Store.ArtifactIDForShareLinkReadableBy(r.Context(), store.ViewerID(viewerID), shareID)
+			artifactID, err := ro.stores.shares.ArtifactIDForShareLinkReadableBy(r.Context(), store.ViewerID(viewerID), shareID)
 			if err != nil {
 				serverError(w, r, "resolve share link", err)
 				return
@@ -94,7 +94,7 @@ func (ro *Router) renderShareSignIn(w http.ResponseWriter, r *http.Request, shar
 	// cookies are Clerk's to manage.
 	if ro.cfg.Clerk == nil {
 		if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
-			if _, err := ro.cfg.Store.GetSession(r.Context(), c.Value); errors.Is(err, store.ErrNotFound) {
+			if _, err := ro.stores.identities.GetSession(r.Context(), c.Value); errors.Is(err, store.ErrNotFound) {
 				ro.clearCookie(w, sessionCookieName)
 			}
 		}

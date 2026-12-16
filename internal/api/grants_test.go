@@ -59,7 +59,7 @@ func TestCreateGrantInvalidRecipientIsABadRequest(t *testing.T) {
 	ro := newTestRouter(t)
 	seedLocalAccount(t, ro, "alice")
 	artifactID := seedShareableArtifact(t, ro, "Tool")
-	ro.cfg.Store = invalidRecipientStore{ro.cfg.Store}
+	ro.setTestStore(invalidRecipientStore{ro.cfg.Store})
 	w := do(t, ro, http.MethodPost, "/api/shares",
 		[]byte(fmt.Sprintf(`{"artifact_id":%q,"recipients":["alice"]}`, artifactID)))
 	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())

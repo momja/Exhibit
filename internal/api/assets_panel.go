@@ -14,7 +14,7 @@ type assetPanelView struct {
 func (ro *Router) assetPanelPartial(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("artifact")
 	ownerID := ownerIDFromCtx(r.Context())
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		fragmentServerError(w, r, "asset panel lookup", err)
 		return
@@ -23,7 +23,7 @@ func (ro *Router) assetPanelPartial(w http.ResponseWriter, r *http.Request) {
 		fragmentNotFound(w)
 		return
 	}
-	assets, err := ro.cfg.Store.ListArtifactAssets(r.Context(), ownerID, id)
+	assets, err := ro.stores.assets.ListArtifactAssets(r.Context(), ownerID, id)
 	if err != nil {
 		fragmentServerError(w, r, "asset panel list", err)
 		return

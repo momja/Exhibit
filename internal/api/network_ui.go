@@ -24,7 +24,7 @@ type networkApprovalView struct {
 }
 
 func (ro *Router) networkUIArtifact(w http.ResponseWriter, r *http.Request) (*store.Artifact, string) {
-	artifact, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), r.URL.Query().Get("artifact"))
+	artifact, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), r.URL.Query().Get("artifact"))
 	if err != nil {
 		fragmentServerError(w, r, "load network review artifact", err)
 		return nil, ""
@@ -68,7 +68,7 @@ func (ro *Router) networkApprovalPartial(w http.ResponseWriter, r *http.Request)
 	if artifact == nil {
 		return
 	}
-	decisions, err := ro.cfg.Store.ListOriginDecisions(r.Context(), ownerIDFromCtx(r.Context()), artifact.ID)
+	decisions, err := ro.stores.origins.ListOriginDecisions(r.Context(), ownerIDFromCtx(r.Context()), artifact.ID)
 	if err != nil {
 		fragmentServerError(w, r, "load network review decisions", err)
 		return
@@ -125,7 +125,7 @@ func (ro *Router) agentConnectionRequestsPartial(w http.ResponseWriter, r *http.
 		writeNetworkFragment(w, r, "agentConnectionRequests", view)
 		return
 	}
-	artifact, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), artifactID)
+	artifact, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), artifactID)
 	if err != nil {
 		fragmentServerError(w, r, "load connection request artifact", err)
 		return

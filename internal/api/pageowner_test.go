@@ -501,7 +501,7 @@ func seedProtectedPage(t *testing.T, ro *Router, owner int64, id string) {
 	ro.cfg.Actions = testActionRunner(t)
 	a, err := ro.cfg.Store.GetArtifact(t.Context(), owner, id)
 	require.NoError(t, err)
-	require.NoError(t, ro.stateStore.SetActionPolicy(t.Context(), owner, id, a.SourceRevision, store.ActionPolicy{SourceRevision: a.SourceRevision}))
+	require.NoError(t, ro.stores.state.SetActionPolicy(t.Context(), owner, id, a.SourceRevision, store.ActionPolicy{SourceRevision: a.SourceRevision}))
 }
 
 // AC#1 and AC#2, over every owner-scoped route at once: a logged-in owner sees

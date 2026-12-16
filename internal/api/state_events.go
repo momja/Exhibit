@@ -44,7 +44,7 @@ var stateEventsLifetime = 5 * time.Minute
 func (ro *Router) stateEvents(w http.ResponseWriter, r *http.Request) {
 	artifactID := urlParamID(r, "artifactID")
 	viewer := stateViewer(r)
-	principal, isOwner, err := ro.stateStore.StatePrincipalAsViewer(r.Context(), viewer, artifactID)
+	principal, isOwner, err := ro.stores.state.StatePrincipalAsViewer(r.Context(), viewer, artifactID)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "artifact not found")
 		return
@@ -87,7 +87,7 @@ func (ro *Router) stateEvents(w http.ResponseWriter, r *http.Request) {
 				fmt.Fprint(w, ": ping\n\n")
 				break
 			}
-			current, _, err := ro.stateStore.StatePrincipalAsViewer(r.Context(), viewer, artifactID)
+			current, _, err := ro.stores.state.StatePrincipalAsViewer(r.Context(), viewer, artifactID)
 			if errors.Is(err, store.ErrNotFound) {
 				// Access was revoked or the artifact deleted. Say so, so the
 				// page stops reconnecting to a stream that will only 404.

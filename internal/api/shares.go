@@ -140,7 +140,7 @@ func (ro *Router) createShare(w http.ResponseWriter, r *http.Request) {
 	// someone else's artifact would publish it through the deliberately
 	// unauthenticated /s/:id path, so this is the sharpest of the ownership
 	// checks — and both creation methods re-assert it in SQL besides.
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, req.ArtifactID)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, req.ArtifactID)
 	if err != nil {
 		serverError(w, r, "create share artifact lookup", err)
 		return
@@ -167,9 +167,9 @@ func (ro *Router) createShare(w http.ResponseWriter, r *http.Request) {
 
 	var sh *store.Share
 	if req.Replace {
-		sh, err = ro.cfg.Store.ReplaceAnonymousLink(r.Context(), ownerID, req.ArtifactID, uuid.New().String())
+		sh, err = ro.stores.shares.ReplaceAnonymousLink(r.Context(), ownerID, req.ArtifactID, uuid.New().String())
 	} else {
-		sh, err = ro.cfg.Store.CreateAnonymousLink(r.Context(), ownerID, req.ArtifactID)
+		sh, err = ro.stores.shares.CreateAnonymousLink(r.Context(), ownerID, req.ArtifactID)
 	}
 	if err != nil {
 		if errors.Is(err, store.ErrDuplicateShare) {
@@ -245,7 +245,7 @@ func (ro *Router) grantShares(w http.ResponseWriter, r *http.Request, ownerID in
 			// self-grant is visible instead of looking like it worked.
 			res.Status = grantStatusSelf
 		default:
-			_, err := ro.cfg.Store.CreateGrant(r.Context(), ownerID, artifactID, u.ID)
+			_, err := ro.stores.shares.CreateGrant(r.Context(), ownerID, artifactID, u.ID)
 			switch {
 			case err == nil:
 				res.Status = grantStatusGranted
@@ -293,17 +293,17 @@ func (ro *Router) resolveRecipient(ctx context.Context, name string) (*store.Use
 		if subject == "" {
 			return nil, store.ErrNotFound
 		}
-		return ro.cfg.Store.GetUserByExternalID(ctx, subject)
+		return ro.stores.identities.GetUserByExternalID(ctx, subject)
 	}
 
-	u, err := ro.cfg.Store.GetUserByExternalID(ctx, auth.LocalExternalID(name))
+	u, err := ro.stores.identities.GetUserByExternalID(ctx, auth.LocalExternalID(name))
 	if err == nil {
 		return u, nil
 	}
 	if !errors.Is(err, store.ErrNotFound) {
 		return nil, err
 	}
-	return ro.cfg.Store.GetUserByEmail(ctx, auth.NormalizeLoginName(name))
+	return ro.stores.identities.GetUserByEmail(ctx, auth.NormalizeLoginName(name))
 }
 
 // listArtifactShares enumerates who can open an artifact — the audit half of
@@ -315,7 +315,7 @@ func (ro *Router) resolveRecipient(ctx context.Context, name string) (*store.Use
 func (ro *Router) listArtifactShares(w http.ResponseWriter, r *http.Request) {
 	ownerID := ownerIDFromCtx(r.Context())
 	id := urlParamID(r, "artifactID")
-	shares, err := ro.cfg.Store.ListArtifactShares(r.Context(), ownerID, id)
+	shares, err := ro.stores.shares.ListArtifactShares(r.Context(), ownerID, id)
 	if err != nil {
 		writeArtifactError(w, r, "list artifact shares", err)
 		return
@@ -419,7 +419,7 @@ func (ro *Router) deleteShare(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "shareID")
 
 	ownerID := ownerIDFromCtx(r.Context())
-	sh, err := ro.cfg.Store.GetShare(r.Context(), ownerID, id)
+	sh, err := ro.stores.shares.GetShare(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "delete share lookup", err)
 		return
@@ -429,7 +429,7 @@ func (ro *Router) deleteShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := ro.cfg.Store.DeleteShare(r.Context(), ownerID, id); err != nil {
+	if err := ro.stores.shares.DeleteShare(r.Context(), ownerID, id); err != nil {
 		writeArtifactError(w, r, "delete share", err)
 		return
 	}
@@ -455,7 +455,7 @@ func (ro *Router) deleteGrant(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "recipient must be a positive user id")
 		return
 	}
-	if err := ro.cfg.Store.DeleteGrant(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID"), recipientID); err != nil {
+	if err := ro.stores.shares.DeleteGrant(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID"), recipientID); err != nil {
 		writeArtifactError(w, r, "delete grant", err)
 		return
 	}

@@ -224,7 +224,7 @@ func (ro *Router) authCallback(w http.ResponseWriter, r *http.Request) {
 	// login, its email refreshed on every later one. A local account is the
 	// same row with a password column filled in, which is what puts both
 	// kinds of user in one owner_id space (av-rzvf).
-	user, err := ro.cfg.Store.UpsertUser(r.Context(), identity.ExternalID, identity.Email)
+	user, err := ro.stores.identities.UpsertUser(r.Context(), identity.ExternalID, identity.Email)
 	if err != nil {
 		ro.failLogin(w, "could not resolve identity", slog.String("err", err.Error()))
 		return
@@ -336,13 +336,13 @@ func (ro *Router) authLocal(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) resolveLocalLogin(ctx context.Context, name, password string) (*store.User, error) {
 	if cred := ro.cfg.LocalCredential; cred != nil && cred.Names(name) && cred.VerifyPassword(password) {
 		identity := cred.Identity()
-		user, err := ro.cfg.Store.UpsertUser(ctx, identity.ExternalID, identity.Email)
+		user, err := ro.stores.identities.UpsertUser(ctx, identity.ExternalID, identity.Email)
 		if err != nil {
 			return nil, err
 		}
 		return enabledOrNil(user), nil
 	}
-	user, hash, err := ro.cfg.Store.LookupLocalCredential(ctx, auth.LocalExternalID(name))
+	user, hash, err := ro.stores.credentials.LookupLocalCredential(ctx, auth.LocalExternalID(name))
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, err
 	}
@@ -386,7 +386,7 @@ func (ro *Router) startSession(w http.ResponseWriter, r *http.Request, user *sto
 		UserID:    user.ID,
 		ExpiresAt: time.Now().Add(ro.sessionTTL()),
 	}
-	if err := ro.cfg.Store.CreateSession(r.Context(), sess); err != nil {
+	if err := ro.stores.identities.CreateSession(r.Context(), sess); err != nil {
 		return err
 	}
 	ro.setCookie(w, sessionCookieName, sid, ro.sessionTTL())
@@ -403,7 +403,7 @@ func (ro *Router) authLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
-		if err := ro.cfg.Store.DeleteSession(r.Context(), c.Value); err != nil {
+		if err := ro.stores.identities.DeleteSession(r.Context(), c.Value); err != nil {
 			slog.Warn("revoke session", slog.String("err", err.Error()))
 		}
 	}
@@ -505,7 +505,7 @@ func (ro *Router) sessionUser(r *http.Request) (int64, bool) {
 	if err != nil || c.Value == "" {
 		return 0, false
 	}
-	sess, err := ro.cfg.Store.GetSession(r.Context(), c.Value)
+	sess, err := ro.stores.identities.GetSession(r.Context(), c.Value)
 	if err != nil || sess == nil {
 		return 0, false
 	}

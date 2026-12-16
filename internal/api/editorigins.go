@@ -35,7 +35,7 @@ func newEditOriginsView(footprint []string, decisions []store.OriginDecision) ed
 func (ro *Router) editOriginsPartial(w http.ResponseWriter, r *http.Request) {
 	ownerID := ownerIDFromCtx(r.Context())
 	id := r.URL.Query().Get("artifact")
-	artifact, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	artifact, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "edit origins lookup", err)
 		return
@@ -51,7 +51,7 @@ func (ro *Router) editOriginsPartial(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		decisions, err := ro.cfg.Store.ListOriginDecisions(r.Context(), ownerID, id)
+		decisions, err := ro.stores.origins.ListOriginDecisions(r.Context(), ownerID, id)
 		if err != nil {
 			serverError(w, r, "edit origins decisions", err)
 			return

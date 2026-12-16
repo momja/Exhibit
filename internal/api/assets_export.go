@@ -34,7 +34,7 @@ type assetsManifest struct {
 func (ro *Router) exportAssets(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "export assets: load artifact", err)
 		return
@@ -43,7 +43,7 @@ func (ro *Router) exportAssets(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	assets, err := ro.cfg.Store.ListArtifactAssets(r.Context(), ownerID, id)
+	assets, err := ro.stores.assets.ListArtifactAssets(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "export assets: list assets", err)
 		return

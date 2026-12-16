@@ -141,7 +141,7 @@ func (ro *Router) runInference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	viewer := stateViewer(r)
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), viewer, artifactID)
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(r.Context(), viewer, artifactID)
 	if err != nil {
 		serverError(w, r, "inference artifact lookup", err)
 		return
@@ -190,7 +190,7 @@ func (ro *Router) inferenceGate(ctx context.Context, a *store.Artifact, viewer s
 	if int64(viewer) == a.OwnerID {
 		return nil
 	}
-	ok, err := ro.cfg.Store.HasInferenceConsent(ctx, viewer, a.ID)
+	ok, err := ro.stores.inference.HasInferenceConsent(ctx, viewer, a.ID)
 	if err != nil {
 		slog.ErrorContext(ctx, "inference consent lookup failed: refusing", slog.String("err", err.Error()))
 		return &inferenceErrorBody{Code: inference.CodeUnavailable, Message: "AI is not available right now."}
@@ -222,7 +222,7 @@ func (ro *Router) setInferenceConsent(w http.ResponseWriter, r *http.Request) {
 	}
 	allowed := r.Method == http.MethodPut
 	if allowed {
-		a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), viewer, artifactID)
+		a, err := ro.stores.artifacts.GetArtifactReadableBy(r.Context(), viewer, artifactID)
 		if err != nil {
 			serverError(w, r, "inference consent lookup", err)
 			return
@@ -236,7 +236,7 @@ func (ro *Router) setInferenceConsent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	err := ro.cfg.Store.SetInferenceConsent(r.Context(), viewer, artifactID, allowed)
+	err := ro.stores.inference.SetInferenceConsent(r.Context(), viewer, artifactID, allowed)
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
@@ -279,7 +279,7 @@ func (ro *Router) inferenceStateFor(ctx context.Context, a *store.Artifact, view
 		Owner: a.OwnerID == viewer, Approved: a.InferenceApproved}
 	if st.Owner {
 		st.Consented = a.InferenceApproved
-	} else if ok, err := ro.cfg.Store.HasInferenceConsent(ctx, store.ViewerID(viewer), a.ID); err == nil {
+	} else if ok, err := ro.stores.inference.HasInferenceConsent(ctx, store.ViewerID(viewer), a.ID); err == nil {
 		st.Consented = ok
 	}
 	return st
@@ -301,7 +301,7 @@ func (ro *Router) getInferenceState(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "Reload the artifact to use AI as the signed-in viewer")
 		return
 	}
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), viewer, artifactID)
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(r.Context(), viewer, artifactID)
 	if err != nil {
 		serverError(w, r, "inference state lookup", err)
 		return

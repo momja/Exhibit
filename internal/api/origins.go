@@ -71,7 +71,7 @@ func (ro *Router) setOriginDecision(w http.ResponseWriter, r *http.Request) {
 	if !ro.artifactExists(w, r, artifactID, "set origin decision") {
 		return
 	}
-	if err := ro.cfg.Store.SetOriginDecision(r.Context(), ownerID, artifactID, normalized, req.Decision, source); err != nil {
+	if err := ro.stores.origins.SetOriginDecision(r.Context(), ownerID, artifactID, normalized, req.Decision, source); err != nil {
 		writeArtifactError(w, r, "set origin decision", err)
 		return
 	}
@@ -115,7 +115,7 @@ func (ro *Router) deleteOriginDecision(w http.ResponseWriter, r *http.Request) {
 	// Deliberately not normalized here: the store normalizes what it can and
 	// passes the rest through verbatim, which is the only way a row written
 	// before av-i7hd's validation existed can be deleted at all.
-	if err := ro.cfg.Store.DeleteOriginDecision(r.Context(), ownerID, artifactID, q.Get("origin")); err != nil {
+	if err := ro.stores.origins.DeleteOriginDecision(r.Context(), ownerID, artifactID, q.Get("origin")); err != nil {
 		writeArtifactError(w, r, "delete origin decision", err)
 		return
 	}
@@ -132,7 +132,7 @@ func (ro *Router) listOriginDecisions(w http.ResponseWriter, r *http.Request) {
 	if !ro.artifactExists(w, r, artifactID, "list origin decisions") {
 		return
 	}
-	decisions, err := ro.cfg.Store.ListOriginDecisions(r.Context(), ownerID, artifactID)
+	decisions, err := ro.stores.origins.ListOriginDecisions(r.Context(), ownerID, artifactID)
 	if err != nil {
 		serverError(w, r, "list origin decisions", err)
 		return

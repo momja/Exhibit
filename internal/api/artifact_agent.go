@@ -30,7 +30,7 @@ const (
 
 func (ro *Router) startArtifactAgent(w http.ResponseWriter, r *http.Request, action artifactAgentAction) {
 	id := urlParamID(r, "artifactID")
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
 	if err != nil {
 		serverError(w, r, "artifact agent lookup", err)
 		return
@@ -110,7 +110,7 @@ func (ro *Router) artifactAgentAvailability(r *http.Request) (bool, string) {
 	if ro.platformMode() {
 		return true, ""
 	}
-	k, err := ro.cfg.Store.GetAgentKey(r.Context(), ownerIDFromCtx(r.Context()))
+	k, err := ro.stores.agent.GetAgentKey(r.Context(), ownerIDFromCtx(r.Context()))
 	if err != nil || k == nil {
 		return false, "Add an agent API key in Settings."
 	}

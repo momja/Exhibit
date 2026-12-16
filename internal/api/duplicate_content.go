@@ -46,7 +46,7 @@ func (ro *Router) duplicateContent(ctx context.Context, ownerID int64, source *s
 				continue
 			}
 			seen[id] = true
-			asset, err := ro.cfg.Store.GetArtifactAsset(ctx, ownerID, source.ID, id)
+			asset, err := ro.stores.assets.GetArtifactAsset(ctx, ownerID, source.ID, id)
 			if err != nil {
 				return fmt.Errorf("lookup referenced asset %s: %w", id, err)
 			}
@@ -96,7 +96,7 @@ func (ro *Router) duplicateContent(ctx context.Context, ownerID int64, source *s
 	body = rewrite(body)
 	d.SourceText = store.ExtractSearchText(body)
 	blobs := map[string]string{d.BodyBlobID: body}
-	version, err := ro.cfg.Store.GetVersion(ctx, ownerID, source.ID, d.SourceVersion)
+	version, err := ro.stores.versions.GetVersion(ctx, ownerID, source.ID, d.SourceVersion)
 	if err != nil {
 		return nil, err
 	}

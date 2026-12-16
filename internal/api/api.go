@@ -46,7 +46,8 @@ type HostedLogin interface {
 	SessionExpiresIn(*http.Request) time.Duration
 }
 
-// Store is the API persistence composite pending further handler separation.
+// Store supplies NewRouter with the API subsystems. Only the renderer needs
+// unscoped reads, so store.RenderReader is deliberately absent.
 type Store interface {
 	store.ArtifactStore
 	store.MobileStore
@@ -188,7 +189,7 @@ type Router struct {
 	*chi.Mux
 	sourceThemes portableui.SourceThemes
 	cfg          Config
-	stateStore   store.StateStore
+	stores       routerStores
 	actionQueue  actionQueue
 	// stateFeed fans committed state writes out to open pages (Exh-1axc).
 	stateFeed *statefeed.Broker
@@ -430,7 +431,7 @@ func NewRouter(cfg Config) *Router {
 	}
 	r := &Router{
 		stateFeed:    cfg.StateFeed,
-		stateStore:   cfg.Store,
+		stores:       newRouterStores(cfg.Store),
 		actionQueue:  newActionQueue(16),
 		Mux:          chi.NewRouter(),
 		cfg:          cfg,

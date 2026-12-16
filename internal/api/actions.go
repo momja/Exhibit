@@ -86,11 +86,11 @@ func (ro *Router) actionDocument(w http.ResponseWriter, r *http.Request) (*actio
 		default:
 			t.Modify = true
 		}
-		a, err = ro.cfg.Store.GetArtifact(r.Context(), int64(t.Viewer), t.ArtifactID)
+		a, err = ro.stores.artifacts.GetArtifact(r.Context(), int64(t.Viewer), t.ArtifactID)
 	} else if r.Method == http.MethodPut {
-		a, err = ro.cfg.Store.GetArtifact(r.Context(), int64(t.Viewer), t.ArtifactID)
+		a, err = ro.stores.artifacts.GetArtifact(r.Context(), int64(t.Viewer), t.ArtifactID)
 	} else {
-		a, err = ro.cfg.Store.GetArtifactReadableBy(r.Context(), t.Viewer, t.ArtifactID)
+		a, err = ro.stores.artifacts.GetArtifactReadableBy(r.Context(), t.Viewer, t.ArtifactID)
 	}
 	if err == nil && a == nil {
 		err = store.ErrNotFound
@@ -143,7 +143,7 @@ func (ro *Router) listActions(w http.ResponseWriter, r *http.Request) {
 				available[name] = d
 			}
 		}
-		snapshot, err := ro.stateStore.ReadAction(r.Context(), t, "")
+		snapshot, err := ro.stores.state.ReadAction(r.Context(), t, "")
 		switch {
 		case err != nil && !errors.Is(err, store.ErrActionApproval):
 			actionError(w, r, err)
@@ -193,7 +193,7 @@ func (ro *Router) approveActions(w http.ResponseWriter, r *http.Request) {
 		policy.Modify = req.Modify
 		policy.Grants = req.Grants
 	}
-	err := ro.stateStore.SetActionPolicy(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID"), req.SourceRevision, policy)
+	err := ro.stores.state.SetActionPolicy(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID"), req.SourceRevision, policy)
 	if err != nil {
 		actionError(w, r, err)
 		return
@@ -275,7 +275,7 @@ func (ro *Router) callAction(w http.ResponseWriter, r *http.Request) {
 	}
 	identity, _ := json.Marshal([]any{t.Viewer, t.Modify, t.GrantID, req.Version, *req.Revision, req.Name, args})
 	c := store.ActionCommit{Version: req.Version, Revision: *req.Revision, OperationID: req.OperationID, Fingerprint: fmt.Sprintf("%x", sha256.Sum256(identity))}
-	snapshot, err := ro.stateStore.ReadAction(r.Context(), t, req.OperationID)
+	snapshot, err := ro.stores.state.ReadAction(r.Context(), t, req.OperationID)
 	if err == nil {
 		err = snapshot.Check(c)
 	}
@@ -312,7 +312,7 @@ func (ro *Router) callAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	result, err := ro.stateStore.CommitAction(r.Context(), t, c)
+	result, err := ro.stores.state.CommitAction(r.Context(), t, c)
 	if err != nil {
 		actionError(w, r, err)
 		return
@@ -330,6 +330,6 @@ func (ro *Router) useActions(ctx context.Context, owner int64, id string) bool {
 	if ro.cfg.Actions != nil {
 		return true
 	}
-	policy, err := ro.stateStore.GetActionPolicy(ctx, owner, id)
+	policy, err := ro.stores.state.GetActionPolicy(ctx, owner, id)
 	return err != nil || policy.Approval != ""
 }

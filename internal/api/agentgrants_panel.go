@@ -51,7 +51,7 @@ func (ro *Router) agentGrantsPanel(r *http.Request) (*agentGrantsPanelView, erro
 	if !ro.mayManageAgentGrants(r) {
 		return nil, nil
 	}
-	grants, err := ro.cfg.Store.ListAgentGrants(r.Context(), ownerIDFromCtx(r.Context()))
+	grants, err := ro.stores.agentGrants.ListAgentGrants(r.Context(), ownerIDFromCtx(r.Context()))
 	if err != nil {
 		return nil, err
 	}

@@ -47,7 +47,7 @@ func (ro *Router) mobileOpen(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	id, err := ro.cfg.Store.ResolveHomeLink(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "bindingID"), ro.cfg.AppOrigin, !ro.loginEnabled())
+	id, err := ro.stores.home.ResolveHomeLink(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "bindingID"), ro.cfg.AppOrigin, !ro.loginEnabled())
 	if errors.Is(err, store.ErrNotFound) {
 		// Do not disclose whether the binding exists, who owns it or its target.
 		page, err := renderPage("mobilePage", map[string]any{
@@ -71,7 +71,7 @@ func (ro *Router) mobileOpen(w http.ResponseWriter, r *http.Request) {
 
 func (ro *Router) listHomeBindings(w http.ResponseWriter, r *http.Request) {
 	id := *principalFromCtx(r.Context()).Mobile
-	bindings, err := ro.cfg.Store.HomeBindings(r.Context(), id)
+	bindings, err := ro.stores.home.HomeBindings(r.Context(), id)
 	if err != nil {
 		homeError(w, r, err)
 		return
@@ -81,7 +81,7 @@ func (ro *Router) listHomeBindings(w http.ResponseWriter, r *http.Request) {
 
 func (ro *Router) pauseHome(w http.ResponseWriter, r *http.Request) {
 	id := *principalFromCtx(r.Context()).Mobile
-	err := ro.cfg.Store.StopHome(r.Context(), id, urlParamID(r, "bindingID"), r.Method == http.MethodPost)
+	err := ro.stores.home.StopHome(r.Context(), id, urlParamID(r, "bindingID"), r.Method == http.MethodPost)
 	if err != nil {
 		homeError(w, r, err)
 		return
@@ -144,7 +144,7 @@ func (ro *Router) useHome(w http.ResponseWriter, r *http.Request, request store.
 		key = ro.cfg.Secrets.DeriveKey("exhibit-home-references-v1")
 	}
 	request.Key = key[:]
-	request.Pointer, err = ro.cfg.Store.HomePointer(ctx, request.HomeTarget)
+	request.Pointer, err = ro.stores.home.HomePointer(ctx, request.HomeTarget)
 	if err != nil {
 		homeError(w, r, err)
 		return
@@ -162,7 +162,7 @@ func (ro *Router) useHome(w http.ResponseWriter, r *http.Request, request store.
 	result, err := func() (store.HomeResult, error) {
 		ro.connectionDataMu.Lock()
 		defer ro.connectionDataMu.Unlock()
-		return ro.cfg.Store.UseHome(ctx, request)
+		return ro.stores.home.UseHome(ctx, request)
 	}()
 	if err != nil {
 		homeError(w, r, err)

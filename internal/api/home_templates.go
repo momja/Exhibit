@@ -62,6 +62,6 @@ func (ro *Router) saveStarter(ctx context.Context, owner int64, draft homewidget
 		return tool, err
 	}
 	defer release()
-	err = ro.storeBlobSet(ctx, map[string]string{source: draft.Source, home: draft.Document}, func() error { return ro.cfg.Store.PutArtifact(ctx, a) })
+	err = ro.storeBlobSet(ctx, map[string]string{source: draft.Source, home: draft.Document}, func() error { return ro.stores.artifacts.PutArtifact(ctx, a) })
 	return tool, err
 }

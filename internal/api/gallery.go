@@ -229,7 +229,7 @@ func (ro *Router) serveGalleryPage(w http.ResponseWriter, r *http.Request, galle
 		serverError(w, r, "gallery index list artifacts", err)
 		return
 	}
-	sharedWith, sharedBy, err := ro.cfg.Store.SpaceCounts(r.Context(), store.ViewerID(ownerIDFromCtx(r.Context())))
+	sharedWith, sharedBy, err := ro.stores.artifacts.SpaceCounts(r.Context(), store.ViewerID(ownerIDFromCtx(r.Context())))
 	if err != nil {
 		serverError(w, r, "gallery space counts", err)
 		return
@@ -296,7 +296,7 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	id := urlParamID(r, "artifactID")
 	viewerID := ownerIDFromCtx(r.Context())
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(viewerID), id)
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(r.Context(), store.ViewerID(viewerID), id)
 	if err != nil {
 		serverError(w, r, "gallery detail lookup", err)
 		return
@@ -380,7 +380,7 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 	// hydrate a definition, preview or device selection in the web viewer.
 	hasHome := false
 	if creds.StateWritable && a.VersionSeq > 0 {
-		v, err := ro.cfg.Store.GetVersion(r.Context(), a.OwnerID, a.ID, a.VersionSeq)
+		v, err := ro.stores.versions.GetVersion(r.Context(), a.OwnerID, a.ID, a.VersionSeq)
 		if err != nil {
 			serverError(w, r, "read widget availability", err)
 			return
@@ -390,7 +390,7 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
 		Connection:    start,
 		HasHome:       hasHome,
-		Theme:         ro.sourceThemes.Look(r.Context(), ro.cfg.Store, ro.cfg.Blob, a),
+		Theme:         ro.sourceThemes.Look(r.Context(), ro.stores.artifacts, ro.cfg.Blob, a),
 		LiveSession:   liveSession,
 		ReloadSession: reloadSession && liveSession != "",
 		HistoryOnly:   historyOnly,
@@ -410,7 +410,7 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 	id := urlParamID(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "gallery edit lookup", err)
 		return
@@ -444,19 +444,19 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	decisions, err := ro.cfg.Store.ListOriginDecisions(r.Context(), ownerID, id)
+	decisions, err := ro.stores.origins.ListOriginDecisions(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "gallery edit origin decisions", err)
 		return
 	}
 
-	library, err := ro.cfg.Store.ListTags(r.Context(), ownerID)
+	library, err := ro.stores.tags.ListTags(r.Context(), ownerID)
 	if err != nil {
 		serverError(w, r, "gallery edit list tags", err)
 		return
 	}
 
-	versions, err := ro.cfg.Store.ListVersions(r.Context(), ownerID, id)
+	versions, err := ro.stores.versions.ListVersions(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "gallery edit versions", err)
 		return
@@ -535,7 +535,7 @@ func (ro *Router) openArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	id := urlParamID(r, "artifactID")
 	urls := ro.renderURLs(r)
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(urls.viewerID), id)
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(r.Context(), store.ViewerID(urls.viewerID), id)
 	if err != nil {
 		serverError(w, r, "open artifact lookup", err)
 		return
@@ -641,7 +641,7 @@ func fragmentServerError(w http.ResponseWriter, r *http.Request, label string, e
 // The frame URL carries a cache-busting stamp because the browser only
 // re-requests a frame whose src changed, no-store or not.
 func (ro *Router) cardWidgetPartial(w http.ResponseWriter, r *http.Request) {
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), r.URL.Query().Get("artifact"))
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), r.URL.Query().Get("artifact"))
 	if err != nil {
 		fragmentServerError(w, r, "card widget partial lookup", err)
 		return
@@ -669,7 +669,7 @@ func (ro *Router) cardWidgetPartial(w http.ResponseWriter, r *http.Request) {
 // change, so the page's editors keep their unsaved buffers.
 func (ro *Router) tagPanelPartial(w http.ResponseWriter, r *http.Request) {
 	ownerID := ownerIDFromCtx(r.Context())
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, r.URL.Query().Get("artifact"))
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, r.URL.Query().Get("artifact"))
 	if err != nil {
 		fragmentServerError(w, r, "tag panel partial lookup", err)
 		return
@@ -678,7 +678,7 @@ func (ro *Router) tagPanelPartial(w http.ResponseWriter, r *http.Request) {
 		fragmentNotFound(w)
 		return
 	}
-	library, err := ro.cfg.Store.ListTags(r.Context(), ownerID)
+	library, err := ro.stores.tags.ListTags(r.Context(), ownerID)
 	if err != nil {
 		fragmentServerError(w, r, "tag panel partial list tags", err)
 		return
@@ -706,7 +706,7 @@ func (ro *Router) tagPanelPartial(w http.ResponseWriter, r *http.Request) {
 // recipient asking for it gets the 404 a nonexistent artifact gets.
 func (ro *Router) sharePanelPartial(w http.ResponseWriter, r *http.Request) {
 	ownerID := ownerIDFromCtx(r.Context())
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, r.URL.Query().Get("artifact"))
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, r.URL.Query().Get("artifact"))
 	if err != nil {
 		fragmentServerError(w, r, "share panel partial lookup", err)
 		return
@@ -754,7 +754,7 @@ func (ro *Router) sharePanelPartial(w http.ResponseWriter, r *http.Request) {
 // the same 404 the page gives them.
 func (ro *Router) capabilityClusterPartial(w http.ResponseWriter, r *http.Request) {
 	viewerID := ownerIDFromCtx(r.Context())
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(viewerID), r.URL.Query().Get("artifact"))
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(r.Context(), store.ViewerID(viewerID), r.URL.Query().Get("artifact"))
 	if err != nil {
 		fragmentServerError(w, r, "capability cluster partial lookup", err)
 		return
@@ -777,7 +777,7 @@ func (ro *Router) capabilityClusterPartial(w http.ResponseWriter, r *http.Reques
 
 // sharePanel reads one artifact's sharing state for the owner's panel.
 func (ro *Router) sharePanel(r *http.Request, a *store.Artifact) (sharePanelView, error) {
-	shares, err := ro.cfg.Store.ListArtifactShares(r.Context(), a.OwnerID, a.ID)
+	shares, err := ro.stores.shares.ListArtifactShares(r.Context(), a.OwnerID, a.ID)
 	if err != nil {
 		return sharePanelView{}, err
 	}

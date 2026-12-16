@@ -206,9 +206,9 @@ func TestDuplicateArtifactFailurePublishesNothingAndReclaimsStaging(t *testing.T
 			realStore, realBlob := ro.cfg.Store, ro.cfg.Blob
 			switch failure {
 			case "transaction":
-				ro.cfg.Store = failingDuplicateStore{Store: realStore}
+				ro.setTestStore(failingDuplicateStore{Store: realStore})
 			case "lost acknowledgement":
-				ro.cfg.Store = failingDuplicateStore{Store: realStore, afterCommit: true}
+				ro.setTestStore(failingDuplicateStore{Store: realStore, afterCommit: true})
 			case "blob":
 				ro.cfg.Blob = failingDuplicateBlob{Store: realBlob}
 			case "missing body":
@@ -219,7 +219,8 @@ func TestDuplicateArtifactFailurePublishesNothingAndReclaimsStaging(t *testing.T
 			before := quotaBlobContents(t, dir)
 			req := duplicateRequest("Copy")
 			w := doJSON(t, ro, "POST", "/api/artifacts/"+id+"/duplicate", req)
-			ro.cfg.Store, ro.cfg.Blob = realStore, realBlob
+			ro.setTestStore(realStore)
+			ro.cfg.Blob = realBlob
 			arts, err := ro.cfg.Store.ListArtifacts(context.Background(), store.ListOptions{OwnerID: 1})
 			require.NoError(t, err)
 			if failure == "lost acknowledgement" {

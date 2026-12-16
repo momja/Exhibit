@@ -12,7 +12,7 @@ import (
 
 func (ro *Router) listCollections(w http.ResponseWriter, r *http.Request) {
 	ownerID := ownerIDFromCtx(r.Context())
-	collections, err := ro.cfg.Store.ListCollections(r.Context(), ownerID)
+	collections, err := ro.stores.collections.ListCollections(r.Context(), ownerID)
 	if err != nil {
 		serverError(w, r, "list collections", err)
 		return
@@ -44,7 +44,7 @@ func (ro *Router) createCollection(w http.ResponseWriter, r *http.Request) {
 		Name:    req.Name,
 	}
 
-	if err := ro.cfg.Store.CreateCollection(r.Context(), c); err != nil {
+	if err := ro.stores.collections.CreateCollection(r.Context(), c); err != nil {
 		serverError(w, r, "create collection", err)
 		return
 	}
@@ -57,7 +57,7 @@ func (ro *Router) addArtifactToCollection(w http.ResponseWriter, r *http.Request
 	artifactID := urlParamID(r, "artifactID")
 
 	ownerID := ownerIDFromCtx(r.Context())
-	if err := ro.cfg.Store.AddArtifactToCollection(r.Context(), ownerID, artifactID, collectionID); err != nil {
+	if err := ro.stores.collections.AddArtifactToCollection(r.Context(), ownerID, artifactID, collectionID); err != nil {
 		writeArtifactError(w, r, "add artifact to collection", err)
 		return
 	}
@@ -72,7 +72,7 @@ func (ro *Router) removeArtifactFromCollection(w http.ResponseWriter, r *http.Re
 	artifactID := urlParamID(r, "artifactID")
 
 	ownerID := ownerIDFromCtx(r.Context())
-	if err := ro.cfg.Store.RemoveArtifactFromCollection(r.Context(), ownerID, artifactID, collectionID); err != nil {
+	if err := ro.stores.collections.RemoveArtifactFromCollection(r.Context(), ownerID, artifactID, collectionID); err != nil {
 		writeArtifactError(w, r, "remove artifact from collection", err)
 		return
 	}
@@ -84,7 +84,7 @@ func (ro *Router) removeArtifactFromCollection(w http.ResponseWriter, r *http.Re
 
 func (ro *Router) listTags(w http.ResponseWriter, r *http.Request) {
 	ownerID := ownerIDFromCtx(r.Context())
-	tags, err := ro.cfg.Store.ListTags(r.Context(), ownerID)
+	tags, err := ro.stores.tags.ListTags(r.Context(), ownerID)
 	if err != nil {
 		serverError(w, r, "list tags", err)
 		return
@@ -138,7 +138,7 @@ func (ro *Router) createTag(w http.ResponseWriter, r *http.Request) {
 		Color:   color,
 	}
 
-	if err := ro.cfg.Store.CreateTag(r.Context(), t); err != nil {
+	if err := ro.stores.tags.CreateTag(r.Context(), t); err != nil {
 		writeTagError(w, r, err)
 		return
 	}
@@ -165,7 +165,7 @@ func (ro *Router) updateTag(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ownerID := ownerIDFromCtx(r.Context())
-	t, err := ro.cfg.Store.UpdateTag(r.Context(), ownerID, chi.URLParam(r, "tagID"), req.Name, req.Color)
+	t, err := ro.stores.tags.UpdateTag(r.Context(), ownerID, chi.URLParam(r, "tagID"), req.Name, req.Color)
 	if err != nil {
 		writeTagError(w, r, err)
 		return
@@ -176,7 +176,7 @@ func (ro *Router) updateTag(w http.ResponseWriter, r *http.Request) {
 
 func (ro *Router) deleteTag(w http.ResponseWriter, r *http.Request) {
 	ownerID := ownerIDFromCtx(r.Context())
-	if err := ro.cfg.Store.DeleteTag(r.Context(), ownerID, chi.URLParam(r, "tagID")); err != nil {
+	if err := ro.stores.tags.DeleteTag(r.Context(), ownerID, chi.URLParam(r, "tagID")); err != nil {
 		writeTagError(w, r, err)
 		return
 	}
@@ -190,7 +190,7 @@ func (ro *Router) addArtifactTag(w http.ResponseWriter, r *http.Request) {
 	artifactID := urlParamID(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
 
-	if err := ro.cfg.Store.AddArtifactTag(r.Context(), ownerID, artifactID, tagID); err != nil {
+	if err := ro.stores.tags.AddArtifactTag(r.Context(), ownerID, artifactID, tagID); err != nil {
 		writeTagError(w, r, err)
 		return
 	}
@@ -205,7 +205,7 @@ func (ro *Router) removeArtifactTag(w http.ResponseWriter, r *http.Request) {
 	artifactID := urlParamID(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
 
-	if err := ro.cfg.Store.RemoveArtifactTag(r.Context(), ownerID, artifactID, tagID); err != nil {
+	if err := ro.stores.tags.RemoveArtifactTag(r.Context(), ownerID, artifactID, tagID); err != nil {
 		writeTagError(w, r, err)
 		return
 	}

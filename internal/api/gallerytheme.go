@@ -32,6 +32,6 @@ func themeName(id string) string {
 
 // libraryTheme returns the signed-in viewer's theme for account pages.
 func (ro *Router) libraryTheme(r *http.Request) (string, error) {
-	look, err := ro.cfg.Store.GetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())))
+	look, err := ro.stores.artifacts.GetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())))
 	return store.ResolveLook("", look), err
 }

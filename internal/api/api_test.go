@@ -16,6 +16,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func (ro *Router) setTestStore(st Store) {
+	ro.cfg.Store = st
+	ro.stores = newRouterStores(st)
+}
+
 func newTestRouter(t *testing.T) *Router {
 	t.Helper()
 	ro, _ := newTestRouterWithBlobDir(t)

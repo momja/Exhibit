@@ -101,7 +101,7 @@ func (s unavailableSpaceCountsStore) SpaceCounts(context.Context, store.ViewerID
 
 func TestGallerySpaceCountsFailure(t *testing.T) {
 	in := newGrantedInstance(t)
-	in.ro.cfg.Store = unavailableSpaceCountsStore{in.ro.cfg.Store}
+	in.ro.setTestStore(unavailableSpaceCountsStore{in.ro.cfg.Store})
 	for _, path := range []string{"/", "/search", "/shared", "/activity"} {
 		page := in.get(t, path, in.cookieTwo)
 		assert.Equal(t, http.StatusInternalServerError, page.Code)

@@ -30,7 +30,7 @@ func (ro *Router) settingsForActions(r *http.Request, a *store.Artifact, source 
 		return nil, nil
 	}
 	owner := ownerIDFromCtx(r.Context())
-	policy, err := ro.stateStore.GetActionPolicy(r.Context(), owner, a.ID)
+	policy, err := ro.stores.state.GetActionPolicy(r.Context(), owner, a.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +63,7 @@ func (ro *Router) settingsForActions(r *http.Request, a *store.Artifact, source 
 	}
 	if view.HasAgentActions {
 		view.Modify = view.Active && policy.Modify
-		grants, err := ro.cfg.Store.ListAgentGrants(r.Context(), owner)
+		grants, err := ro.stores.agentGrants.ListAgentGrants(r.Context(), owner)
 		if err != nil {
 			return nil, err
 		}
@@ -83,7 +83,7 @@ func (ro *Router) editActionsPartial(w http.ResponseWriter, r *http.Request) {
 		fragmentNotFound(w)
 		return
 	}
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), r.URL.Query().Get("artifact"))
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), r.URL.Query().Get("artifact"))
 	if err != nil {
 		fragmentServerError(w, r, "lookup app actions", err)
 		return

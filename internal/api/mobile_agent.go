@@ -34,7 +34,7 @@ func (ro *Router) mobileAgentStatus(w http.ResponseWriter, r *http.Request) {
 			status = "allowance"
 		}
 	default:
-		key, err := ro.cfg.Store.GetAgentKey(r.Context(), owner)
+		key, err := ro.stores.agent.GetAgentKey(r.Context(), owner)
 		if err != nil {
 			mobileError(w, err)
 			return
@@ -97,7 +97,7 @@ func (ro *Router) sendMobileChat(w http.ResponseWriter, r *http.Request, s *agen
 	}
 	// A device may be revoked while the request is waiting. Check the token
 	// again at delivery and the owner of the actual, grant-bound artifact.
-	id, err := ro.cfg.Store.AuthenticateMobile(r.Context(), ro.cfg.AppOrigin, bearerToken(r), !ro.loginEnabled())
+	id, err := ro.stores.mobile.AuthenticateMobile(r.Context(), ro.cfg.AppOrigin, bearerToken(r), !ro.loginEnabled())
 	if err != nil {
 		mobileError(w, err)
 		return false
@@ -107,7 +107,7 @@ func (ro *Router) sendMobileChat(w http.ResponseWriter, r *http.Request, s *agen
 		return false
 	}
 	if chat.ArtifactID != "" {
-		tool, err := ro.cfg.Store.GetArtifact(r.Context(), s.OwnerID, chat.ArtifactID)
+		tool, err := ro.stores.artifacts.GetArtifact(r.Context(), s.OwnerID, chat.ArtifactID)
 		if err != nil {
 			mobileError(w, err)
 			return false
