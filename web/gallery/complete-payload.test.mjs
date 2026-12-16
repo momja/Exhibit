@@ -87,6 +87,21 @@ test('the preflight leaves line-wrapped image data to the image decoder', () => 
   assert.equal(withinPayloadBudget({ messages: [{ content: Array(4).fill(boxed) }] }, 'complete'), true);
 });
 
+test('named array properties that JSON skips cannot increase the image allowance', () => {
+  const text = 'x'.repeat(8192);
+  const overBudget = Array(4097).fill(text);
+  const image = { type: 'image', data: text + text };
+  const message = { content: [image] };
+  const asArray = fields => Object.assign([], fields);
+  for (const payload of [
+    Object.assign([...overBudget], { messages: [message] }),
+    { schema: overBudget, messages: [asArray(message)] },
+    { schema: overBudget, messages: [{ content: [asArray(image)] }] },
+  ]) {
+    assert.equal(withinPayloadBudget(payload, 'complete'), false);
+  }
+});
+
 test('everything but the images is sent as given', () => {
   const payload = {
     system: 'Read receipts.', maxTokens: 200, schema: { type: 'object' },

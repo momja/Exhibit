@@ -28,3 +28,7 @@ Revalidated on 797c1949 after the schema-size update. With serialization disable
 **2026-12-16T09:46:23Z**
 
 Both complete and decide now check expansion before their first JSON write. The iterative check counts up to 262,144 expanded entries plus a text budget for repeated keys and strings. It allows raw input for at most four image parts before normalization. It bounds amplification from sharing, while initial clone and own-key enumeration still depend on the original input. An oversized request gets one fixed invalid_request and no inference POST. Guarded depth-40 Node cases failed on 797c1949 and passed here in well under a second. All 103 focused tests pass, including existing schema, message and image cases.
+
+**2026-12-16T09:51:05Z**
+
+Follow-up from review: only plain JSON payload, message and part objects can contribute original image lengths. A regression test for named array properties failed before this adjustment and passes now. All 104 focused tests and 1,006 gallery tests passed with the repository's Node flags.

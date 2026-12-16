@@ -81,15 +81,18 @@ const unboxString = value => value instanceof String ? value.valueOf() : value;
 // and parseImage trims the MIME type. Allow those original strings only
 // in the bounded message and image slots that complete() already supports.
 function imageInputUnits(payload) {
-  const messages = payload?.messages;
+  // Arrays can carry named properties that JSON never writes.
+  if (!isPlainObject(payload)) return 0;
+  const messages = payload.messages;
   if (!Array.isArray(messages) || messages.length > MAX_MESSAGES) return 0;
   let units = 0;
   let images = 0;
   for (const message of messages) {
-    const parts = message?.content;
+    if (!isPlainObject(message)) continue;
+    const parts = message.content;
     if (!Array.isArray(parts) || parts.length > MAX_PARTS) continue;
     for (const part of parts) {
-      if (unboxString(part?.type) !== 'image') continue;
+      if (!isPlainObject(part) || unboxString(part.type) !== 'image') continue;
       const data = unboxString(part.data);
       const mimeType = unboxString(part.mimeType);
       if (isString(data)) units += data.length;
