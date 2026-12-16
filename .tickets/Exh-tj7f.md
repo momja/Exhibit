@@ -1,6 +1,6 @@
 ---
 id: Exh-tj7f
-status: open
+status: in_progress
 deps: []
 links: []
 created: 2026-11-28T17:34:18Z
@@ -18,3 +18,9 @@ A tool that bypasses its own callAI bridge can post {__avInference, artifactId, 
 
 A payload with shared references expanding beyond a fixed node or byte budget is refused promptly (well under a second) with invalid_request, the call is answered exactly once, and a Node test covers depth 40.
 
+
+## Notes
+
+**2026-12-16T09:32:35Z**
+
+Revalidated on 797c1949 after the schema-size update. With serialization disabled in a local Node fixture, complete and decide each reached the serializer on an over-budget shared payload before any preflight check. No request left the fixture. Keep the approval and consent order, existing schema diagnostics, message validation and image behavior. Return one fixed invalid_request without serializing the over-budget input.
