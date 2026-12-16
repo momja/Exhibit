@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"sort"
 
+	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/scanner"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -93,16 +94,34 @@ func (ro *Router) networkApprovalPartial(w http.ResponseWriter, r *http.Request)
 	writeNetworkFragment(w, r, "networkApproval", view)
 }
 
-type agentConnectionRequestsView struct {
-	Requests  []connectionRequestView
-	ManageURL string
+type connectionReview struct {
+	Name      string
+	URL       string
+	Reconnect bool
+}
+
+func (v connectionPageView) reviewAccount(c connectors.Connection) connectionReview {
+	c.Name = v.accountLabel(c)
+	// A custom recipe can cover unrelated apps. Show its destination before
+	// the user chooses an account, even if there is only one match.
+	if host := connectionHost(c.Origins); c.Kind == "native" && host != "" {
+		c.Name += " · " + host
+	}
+	if c.Status == "active" {
+		return connectionReview{Name: c.Name, URL: v.BaseURL + "&connection=" + url.QueryEscape(c.ID) + "#connection-access"}
+	}
+	base := v.BaseURL
+	if c.Kind == "native" {
+		base = v.AdvancedURL
+	}
+	return connectionReview{Name: c.Name, Reconnect: true, URL: base + "&reconnect=" + url.QueryEscape(c.ID) + "#connection-setup"}
 }
 
 func (ro *Router) agentConnectionRequestsPartial(w http.ResponseWriter, r *http.Request) {
-	view := agentConnectionRequestsView{}
+	var view []connectionRequestView
 	artifactID := r.URL.Query().Get("artifact")
-	requests, ok := ro.cfg.Store.(store.ConnectionRequestStore)
-	if artifactID == "" || !ok || ro.cfg.Connections == nil || !ro.cfg.Relay.Enabled {
+	requests := ro.cfg.Connections.Requests()
+	if artifactID == "" || requests == nil || !ro.cfg.Relay.Enabled {
 		writeNetworkFragment(w, r, "agentConnectionRequests", view)
 		return
 	}
@@ -120,14 +139,34 @@ func (ro *Router) agentConnectionRequestsPartial(w http.ResponseWriter, r *http.
 		fragmentServerError(w, r, "load connection requests", err)
 		return
 	}
-	page, err := ro.connectionPageView(r)
-	if err != nil {
-		fragmentServerError(w, r, "load connection request actions", err)
+	if len(pending) == 0 {
+		writeNetworkFragment(w, r, "agentConnectionRequests", view)
 		return
 	}
-	for _, request := range pending {
-		view.Requests = append(view.Requests, page.requestView(request))
+
+	// Modify needs only the saved accounts and this artifact's grants. Avoid
+	// loading the full Connections page (usage, activity, schedules and source).
+	viewer := ownerIDFromCtx(r.Context())
+	accounts, err := ro.cfg.Connections.List(r.Context(), viewer)
+	if err != nil {
+		fragmentServerError(w, r, "load connection request accounts", err)
+		return
 	}
-	view.ManageURL = "/connections?artifact=" + url.QueryEscape(artifactID)
+	grants, err := ro.cfg.Connections.Grants(r.Context(), viewer, artifactID)
+	if err != nil {
+		fragmentServerError(w, r, "load connection request grants", err)
+		return
+	}
+	base := "/connections?artifact=" + url.QueryEscape(artifactID)
+	page := connectionPageView{
+		BaseURL: base, AdvancedURL: base + "&advanced=1", Grants: grants,
+		Providers: ro.cfg.Connections.Providers(), VendorProviders: ro.cfg.Connections.VendorProviders(),
+	}
+	page.Connections = connectionCards(accounts)
+	for _, request := range pending {
+		if suggestion := page.requestView(request); !suggestion.Linked {
+			view = append(view, suggestion)
+		}
+	}
 	writeNetworkFragment(w, r, "agentConnectionRequests", view)
 }

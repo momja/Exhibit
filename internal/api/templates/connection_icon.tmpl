@@ -1,0 +1,9 @@
+{{define "connectionIcon" -}}
+<span class="connection-icon" aria-hidden="true">
+  {{- with connectionIconAsset . -}}
+    <img src="{{asset .}}" alt="">
+  {{- else -}}
+    <i class="ph ph-plugs"></i>
+  {{- end -}}
+</span>
+{{- end}}

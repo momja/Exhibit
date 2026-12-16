@@ -61,7 +61,7 @@ export default class extends Controller {
       reloadSession: this.element.dataset.modifyReloadSession === 'true'
     });
     if (entry.kind === 'none') return;
-    window.history?.replaceState?.(null, '', modifyEntryURL(location, entry));
+    window.history?.replaceState?.(window.history.state, '', modifyEntryURL(location, entry));
     try {
       await enterModifyFromEntry({
         root: this.element,

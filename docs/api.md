@@ -576,13 +576,20 @@ GET    /api/agent/key                        Key status (masked hint only — th
 DELETE /api/agent/key                        Remove the stored key
 POST   /api/agent/sessions                   Start a session {"artifact_id"?: scope it to an existing artifact, "resume_session_id"?: continue a kept conversation of that artifact; omitted, the session is a new conversation} -> {"id","sse_ticket",…}
 POST   /api/agent/sessions/:id/ticket        Mint a fresh SSE ticket for this session (the reconnect path)
-POST   /api/agent/sessions/:id/prompt        Send a prompt {"message", "images"?: [{data, mime_type}], "snippets"?: [descriptor], "time_zone"?: IANA zone name for get_current_time}
+POST   /api/agent/sessions/:id/prompt        Send a prompt {"message", "connection_id"?: string, "images"?: [{data, mime_type}], "snippets"?: [descriptor], "time_zone"?: IANA zone name for get_current_time}
 POST   /api/agent/sessions/:id/abort         Abort the current run
 DELETE /api/agent/sessions/:id               End the session (and drops its tickets)
 GET    /api/agent/sessions/:id/events        SSE event stream (?ticket= auth — EventSource can't set headers)
 GET    /api/artifacts/:id/transcripts        Conversations kept with an artifact -> {"head_seq", "transcripts": [{session_id, title, version_seq, resumable, updated_at}]}
 GET    /api/artifacts/:id/transcripts/:sid   One conversation as what was said in it -> {…summary, "head_seq", "messages": [{role, text}]}
 ```
+
+An optional `connection_id` attaches a linked app to one message. The server
+checks the owner's active grant and the artifact's approved sites at send
+time. An unavailable connection returns `400` before the prompt reaches the
+agent. The attachment identifies the configured app or approved custom
+hostname. It grants no access and leaves the person's words unchanged in
+conversation titles and transcripts. A nonblank `message` is still required.
 
 `thinking_level` accepts `off`, `minimal`, `low`, `medium`, `high`, `xhigh`,
 or `max`. Empty uses the environment baseline (`AGENT_THINKING_LEVEL`, default
@@ -820,6 +827,7 @@ DELETE /api/artifacts/:id/relay-schedules/:id    Remove a refresh
 GET    /api/artifacts/:id/relay-bundle           Download an owner-scoped runnable ZIP
 GET    /api/artifacts/:id/agent-connections     Agent-safe connection metadata
 POST   /api/artifacts/:id/agent-connections     Ask the person to connect a provider
+DELETE /api/artifacts/:id/connection-requests/:requestID   Dismiss a suggestion in the app
 POST   /api/artifacts/:id/agent-api-proposals   Propose public advanced API setup metadata
 ```
 
@@ -887,6 +895,14 @@ credential at the provider. Connection metadata carries no `capabilities`
 field, and `allow_writes` is not accepted.
 
 A grant accepts `connection_id` for a connection owned by the current viewer.
+The artifact owner may include `approve_origins`, an array of the exact sites
+reviewed for this account. The grant and site decisions commit together.
+Omitting the array leaves existing site decisions unchanged. To approve sites
+later, send `linked_only: true` with the reviewed sites. This requires an active
+link and never creates or replaces a grant. A removed account or link returns
+404, a conflicting account returns 409, and an unrelated site returns 400.
+None of these failures changes access.
+
 V1 has no shared-account grants: `share_with_recipients=true` is rejected,
 legacy shared flags are cleared by migration 051, and recipients connect their
 own accounts. The current viewer must own the selected connection even on a
@@ -917,6 +933,15 @@ Recipients cannot clear a shared board; the owner must do that. Cleanup remains
 available with acquisition disabled. Previously open pages may retain copies of
 data they already read.
 
+The Connections UI may include an opaque `handoff` UUID with an artifact
+when starting sign-in. Only the verified setup state can return that marker
+to the app, including on GitHub cancellation or failure. The draft and
+conversation ID stay in the originating tab during sign-in.
+When signing in from an agent suggestion, the UI also sends the opaque
+`request_id`. The app checks the pending request and service before
+showing sign-in and again before contacting a provider. A stale request
+at sign-in returns 409 and leaves accounts and grants unchanged.
+
 Managed OAuth begins with `{provider, artifact_id?, connection_id?}` and returns
 `{session_id,url,expires_at}`. Open the provider URL, then submit `{session_id,name}`
 to `vendor/complete`. It returns 202 while pending or 201 with connected metadata
@@ -943,9 +968,33 @@ connection creation commit together. Only a safe decision returns to the agent;
 artifact access remains separate. See [agent-api-connectors.md](agent-api-connectors.md).
 
 
-Agent connection requests use a provider ID returned by `list_connections`;
-there is no generic `vendor` request destination. Operator-reviewed provider
-settings select Nango (`inject`) or
+`GET /api/artifacts/:id/agent-connections` returns owner-scoped `connections`,
+`providers` and `pending_requests`. The `linked` flag is specific to the current
+artifact. Check it separately from account `status` and site permission.
+An empty `provider` means the saved account cannot be addressed through
+the current catalog. This can happen when the configured service changes
+or a managed app takes over the same ID as a built-in service. The account
+retains its original destinations and its actual `linked` state.
+The agent tool `list_connections` exposes only the provider IDs of pending
+requests. Use an enabled provider ID with `request_connection`. A generic
+`vendor` destination is unavailable. The POST accepts `provider` and `reason`.
+It returns 202 for a pending request or 200 with `status` set to
+`already_linked` for an existing active named service. It cannot approve
+access. Only the app user can dismiss a suggestion. For custom accounts,
+Connections passes the optional `request_id` with the reviewed grant.
+This resolves that suggestion only for the matching person, artifact and
+provider. Linking an unrelated account with the same authentication method
+leaves the suggestion pending.
+
+Treat request IDs as opaque. Each new request records which service the
+provider ID referred to, including its sign-in method, engine, toolkit and
+destinations. Changing a display name or reordering sites preserves a
+request. Reassigning the provider ID to another service retires the old
+request. Older suggestions with no recorded service identity also expire
+when the app next reconciles the list. The agent can suggest the app again.
+These changes do not alter saved accounts or grants.
+
+Operator-reviewed provider settings select Nango (`inject`) or
 Composio (`forward`). Safe connection metadata includes `engine`,
 `delivery_mode` and `reconnect_recommended`; external vendor references remain
 server-only. The begin/complete API keeps its browser-bound session contract.

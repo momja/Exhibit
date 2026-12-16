@@ -485,7 +485,41 @@
 	padding:0 var(--space-6) var(--space-4);
 }
 #modify-conversation .modify-notice-slot:empty{display:none}
-#modify-conversation .modify-notices :is(.network-warnings,.connection-request-notice){margin:0}
+#modify-conversation .modify-notices .network-warnings{margin:0}
+#modify-conversation #agent-connection-requests{order:-1}
+#modify-conversation .connection-suggestion{
+	display:grid;
+	grid-template-columns:auto minmax(0,1fr);
+	gap:var(--space-3);
+	border-top:1px solid var(--color-hairline);
+	padding-top:var(--space-4);
+	font-size:var(--text-secondary);
+	line-height:var(--line-helper);
+	overflow-wrap:anywhere;
+}
+#modify-conversation .connection-suggestion > .connection-icon{font-size:1.75rem}
+#modify-conversation .connection-suggestion p{margin:var(--space-1) 0 0;color:var(--color-ink-soft)}
+#modify-conversation .connection-suggestion [role="alert"]{color:var(--color-danger-ink)}
+#modify-conversation .connection-suggestion p:empty{display:none}
+#modify-conversation :is(.connection-choice,.connection-actions){
+	display:flex;
+	align-items:center;
+	flex-wrap:wrap;
+	gap:var(--space-2);
+	margin-top:var(--space-3);
+}
+#modify-conversation :is(.connection-choice,.connection-actions) span{flex:1 1 7rem;color:var(--color-ink-mid)}
+#modify-conversation .connection-suggestion .btn{min-height:var(--modify-hit)}
+#modify-conversation [data-dismiss-connection]{
+	min-height:var(--modify-hit);
+	padding:0 var(--space-3);
+	border:0;
+	background:none;
+	color:var(--color-ink-mid);
+	font:inherit;
+	cursor:pointer;
+}
+#modify-conversation [data-dismiss-connection]:hover{color:var(--color-ink);text-decoration:underline}
 
 /* --- the conversation's own footer additions ---------------------------- */
 /* A build handed over from New reports where the reply control is, because that
@@ -504,7 +538,7 @@
 	line-height:var(--line-helper);
 }
 #modify-conversation .modify-build-status[hidden]{display:none}
-#modify-conversation .modify-build-status :is(#modify-build-review){min-height:36px}
+#modify-conversation .modify-build-status .btn{min-height:var(--modify-hit)}
 /* Offered when an observed conversation's stream ends: what it watched is now
    the saved transcript. */
 #modify-conversation .modify-view-saved{

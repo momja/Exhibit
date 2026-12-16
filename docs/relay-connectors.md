@@ -3,10 +3,10 @@
 Artifacts keep executing in the browser. An optional relay performs bounded
 HTTPS requests, and reviewed connector engines inject credentials outside the
 artifact. The runnable examples are in
-[examples/connectors](../examples/connectors/README.md). This is experimental
-groundwork for personal account access. Custom API setup is an advanced option,
-not the general-audience connection experience. A broad named-service catalog
-and its provider integration belong to a future epic; this change does not add one.
+[examples/connectors](../examples/connectors/README.md). The Connections page
+shows the apps enabled by the operator. The account directory uses locally
+packaged [app icons](../web/icons/connections/README.md), with a generic
+icon for other services. Custom API setup is an advanced option.
 
 ## Operator setup
 
@@ -152,7 +152,7 @@ remains. These pending authorizations are separate from the saved-connection
 count in Vendor usage. Live vendor reconciliation remains part of staging
 validation; this epic adds no provider catalog.
 
-Operators can inspect **Vendor usage** on the Connections page or
+Operators can inspect **Vendor usage** under **Advanced connections** or
 `GET /api/admin/connector-usage`. It reports the current UTC month's management,
 injected-provider and forwarded-provider attempts per engine/provider, plus
 currently stored connections. Counts persist across restarts and failed
@@ -196,10 +196,52 @@ providers may require cleanup in the provider's own settings.
 
 ## Using a connection
 
-Open **Connections** from a tool, or visit `/connections`. Existing configured
-named accounts use their account-specific setup. Custom credentials live under
-advanced setup and appear only when `CONNECTORS_CUSTOM_ENABLED=true`. Custom
-connections choose an exact HTTPS origin and a reviewed credential position; API key headers cannot control
+1. Open **Connections** from an artifact’s menu or choose **Manage
+   connections** in Settings. Choose an app and select **Connect**. Give the account a name you’ll recognize and sign in.
+   Signing in saves the account privately. No artifact has access yet.
+   Use **Add another account** under a saved account to sign in again.
+   Give each account a distinct name, such as Work or Personal. Exhibit
+   numbers repeated names to help you check your selection before linking.
+2. For an account you’ve already connected, choose **Link to artifact**.
+   Search for the artifact and select it. If you started inside an artifact,
+   choose **Link** beside the account.
+3. Check the account, the artifact and who shared it. Review **Where your
+   data goes**. Only link an artifact you trust. Choose **Link account** if
+   you agree. If you leave site access unchecked, you can allow it later
+   under **Review**. A linked account can work right away on sites
+   the owner has already approved, even if you leave new sites unchecked.
+   Only the owner can approve sites for the artifact.
+   If linking fails, the selected sites stay unchanged. When **Any site**
+   is on, the artifact can send your results to any website without
+   asking. The service credential remains restricted to its approved sites.
+4. As the owner, choose **Build with connection**. The artifact opens with
+   the app beside the message field. If you have several accounts for
+   the same service, the pill also helps identify the selected account.
+   Tell the agent what to build, such as
+   “Show my next three meetings.” The app is attached to this message only.
+   Choose **×** on its name to remove it without unlinking the account.
+   You can also choose **Build** beside an account already linked to the artifact.
+   The first request through Exhibit may ask for separate permission.
+   People using a shared artifact can link their own accounts and open the
+   artifact without editing it.
+
+The agent can also suggest a connection in a conversation. Choose **Review**
+to sign in or select a saved account, then review access as above. **Dismiss**
+leaves access unchanged. **Continue conversation** takes you back to the
+original chat when available in the same tab. Linking never sends a message.
+Use **Back to chat** if you cancel sign-in. This tab keeps an unsent text
+reply for up to 15 minutes during review. If leaving would discard an
+attachment, marks or a queued change, Exhibit asks you first.
+
+Expand an account to see which artifacts use it, add another account,
+reconnect, or disconnect it. To remove access for one artifact, open its
+connection and choose **Unlink from artifact**. Saved results remain.
+
+### Custom accounts
+
+Custom credentials live under **Advanced connections** and appear only when
+`CONNECTORS_CUSTOM_ENABLED=true`. Custom connections choose an exact HTTPS
+origin and a reviewed credential position. API key headers cannot control
 Host, cookies, browser identity or transport framing. Basic accepts either an
 origin, username and password or a pasted HTTPS URL with embedded credentials.
 The latter is split into origin, credentials and a private base path. Credentials
@@ -223,9 +265,6 @@ with a Basic authorization recipe by their stored shape. It retains their IDs,
 encrypted credentials, private endpoint mapping, quota/cache settings, grants
 and saved-data provenance. Existing artifacts continue using their public
 paths; no reconnect is required.
-
-Grant the saved connection to the artifact, review its credential destinations,
-approve its API origin, then allow relay requests.
 
 **There is no read-only connection** (Exh-cxzb). Exhibit once split reads from
 writes by HTTP method, and that boundary was wrong in both directions: a GET can

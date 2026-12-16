@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/momja/Exhibit/internal/connectors"
@@ -43,7 +44,7 @@ func TestConnectionRequestActionsKeepToolAndSelectExistingAccount(t *testing.T) 
 	st := ro.cfg.Store.(*store.SQLiteStore)
 	ro.cfg.Connections = connectors.New(connectors.Config{CustomEnabled: true, Store: st, Box: ro.cfg.Secrets})
 	id := createOwnArtifact(t, ro)
-	request, err := st.RequestArtifactConnection(context.Background(), 1, id, "bearer", "Show my saved reading list")
+	request, err := ro.cfg.Connections.Requests().RequestArtifactConnection(context.Background(), 1, id, "bearer", "Show my saved reading list")
 	require.NoError(t, err)
 	w := doJSON(t, ro, http.MethodGet, "/connections?artifact="+id, nil)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -55,7 +56,7 @@ func TestConnectionRequestActionsKeepToolAndSelectExistingAccount(t *testing.T) 
 	w = doJSON(t, ro, http.MethodGet, "/connections?artifact="+id, nil)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "connection="+connection.ID+"#connection-access")
-	assert.Contains(t, w.Body.String(), "Allow this artifact")
+	assert.Contains(t, w.Body.String(), "Review access")
 	assert.NotContains(t, w.Body.String(), `name="sharing"`)
 	assert.Contains(t, w.Body.String(), "Saved data")
 	w = doJSON(t, ro, http.MethodGet, "/partials/agent-connection-requests?artifact="+id, nil)
@@ -91,18 +92,16 @@ func TestArtifactConnectionsOnlySuggestAvailableNextSteps(t *testing.T) {
 				w := doJSON(t, ro, http.MethodGet, path, nil)
 				require.Equal(t, http.StatusOK, w.Code)
 				body := w.Body.String()
-				if tc.account {
-					assert.Contains(t, body, "Choose an account to review")
-					assert.Contains(t, body, `data-action="submit->connections#grant"`)
-				} else {
-					assert.NotContains(t, body, "Choose an account to review")
-					assert.NotContains(t, body, `data-action="submit->connections#grant"`)
-					if tc.custom && tc.advanced {
-						assert.Contains(t, body, "Connect your own account first")
-					} else {
-						assert.Contains(t, body, "No accounts are available for this artifact.")
-						assert.NotContains(t, body, "Connect your own account first")
-					}
+				assert.NotContains(t, body, `data-action="submit->connections#grant"`, "access can be granted only after review")
+				switch {
+				case tc.account:
+					assert.Contains(t, body, "Link My account to")
+					assert.Contains(t, body, "#connection-access")
+				case tc.advanced:
+					assert.Contains(t, body, "Server requests")
+				default:
+					assert.Contains(t, body, "No accounts are available for this artifact.")
+					assert.Equal(t, tc.custom, strings.Contains(body, "Add a custom connection"))
 				}
 			}
 		})

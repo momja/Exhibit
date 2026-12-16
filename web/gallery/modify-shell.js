@@ -126,6 +126,7 @@ export function modifyEntryURL(location, entry) {
   const params = new URLSearchParams(location?.search || '');
   params.delete('modify');
   params.delete('build');
+  params.delete('connection');
   // A saved_session that is now only a transcript is named as one, so the
   // address keeps reading it and stops asking to reattach.
   if (entry?.kind === 'conversation' && params.get('saved_session') === entry.sessionId) {

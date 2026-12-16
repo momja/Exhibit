@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,20 +19,29 @@ import (
 
 type connectionCard struct {
 	connectors.Connection
-	LastUsed string
-	Usage    []store.ConnectionUsageArtifact
-}
-type connectionGrantPreview struct {
-	Connection connectors.Connection
+	Label          string
+	LastUsed       string
+	Usage          []store.ConnectionUsageArtifact
+	App            connectionSetupOption
+	Linked         bool
+	MissingOrigins []string
+	Conflict       string
 }
 type connectionSetupOption struct {
-	ID   string
-	Name string
+	ID, Name, Icon       string
+	Engine, DeliveryMode string
 }
 type connectionRequestView struct {
 	store.ArtifactConnectionRequest
-	Action string
-	URL    string
+	service        agentConnectionProvider
+	ServiceName    string
+	Icon           string
+	Accounts       []connectionReview
+	CustomSetupURL string
+	Unavailable    bool
+	Linked         bool
+	Action         string
+	URL            string
 }
 type connectionPageView struct {
 	Header           appHeaderView
@@ -41,14 +51,18 @@ type connectionPageView struct {
 	AdvancedURL      string
 	WorkspaceURL     string
 	SelectedProvider string
-	SetupProviders   []connectionSetupOption
-	Reconnect        *connectors.Connection
+	Setup            *connectionSetupOption
+	SetupName        string
+	AvailableApps    []connectionSetupOption
+	Reconnect        *connectionCard
+	AgentEnabled     bool
 	Notice           string
 	SetupFailed      bool
 	Favicon          template.URL
 	Enabled          bool
 	Artifact         *store.Artifact
 	IsOwner          bool
+	OwnerName        string
 	Connections      []connectionCard
 	Providers        []connectors.Provider
 	VendorProviders  []connectors.VendorProviderInfo
@@ -58,10 +72,11 @@ type connectionPageView struct {
 	Activity         []store.RelayActivity
 	Schedules        []store.RelaySchedule
 	SchedulesEnabled bool
-	Allowance        Allowance
 	Requests         []connectionRequestView
+	ReviewRequest    *connectionRequestView
+	ExpiredRequest   bool
 	Warnings         []scanner.Warning
-	Preview          *connectionGrantPreview
+	Preview          *connectionCard
 	Operator         bool
 	VendorUsage      []store.VendorUsage
 	UsagePeriod      string
@@ -83,6 +98,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	v := connectionPageView{Header: subpageHeader("Connections"), Favicon: template.URL(exhibitLogoDataURI), Enabled: ro.cfg.Relay.Enabled, Connections: []connectionCard{}, Grants: []connectors.Grant{}, pageCredentials: ro.pageCredentials(r), SchedulesEnabled: ro.cfg.Relay.SchedulesEnabled}
 	v.Advanced = r.URL.Query().Get("advanced") == "1"
 	v.SelectedProvider = r.URL.Query().Get("provider")
+	v.AgentEnabled = ro.cfg.Agent != nil
 	q := url.Values{"artifact": {r.URL.Query().Get("artifact")}}
 	v.BaseURL = "/connections?" + q.Encode()
 	q.Set("advanced", "1")
@@ -91,23 +107,13 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	if v.Advanced {
 		v.WorkspaceURL += "&advanced=1"
 	}
-	if r.URL.Query().Get("connected") != "" {
-		v.Notice = "Account connected. Existing artifact permissions are unchanged."
-		if r.URL.Query().Get("artifact") != "" {
-			v.Notice += " Review access for this artifact below."
-		}
-	}
 	if r.URL.Query().Get("connection_error") != "" {
 		v.SetupFailed = true
 		v.Notice = "The account was not connected. Your existing access has not changed. You can try again."
 	}
 	viewer := ownerIDFromCtx(r.Context())
 	var err error
-	v.Allowance, err = ro.resolveAllowance(r.Context(), viewer)
-	if err != nil {
-		return v, err
-	}
-	if ro.adminRequest(r) {
+	if v.Advanced && ro.adminRequest(r) {
 		v.Operator = true
 		if s, ok := ro.cfg.Store.(vendorUsageStore); ok {
 			now := time.Now().UTC()
@@ -121,20 +127,13 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	if v.Enabled && ro.cfg.Connections != nil {
 		v.CustomEnabled = ro.cfg.Connections.CustomEnabled()
 		v.Providers = ro.cfg.Connections.Providers()
-		for _, p := range v.Providers {
-			if p.Enabled && p.Kind != "vendor" && (p.Kind != "native" || v.Advanced) {
-				v.SetupProviders = append(v.SetupProviders, connectionSetupOption{p.ID, p.Name})
-			}
-		}
 		v.VendorProviders = ro.cfg.Connections.VendorProviders()
-		for _, p := range v.VendorProviders {
-			v.SetupProviders = append(v.SetupProviders, connectionSetupOption{"vendor:" + p.ID, p.Name})
-		}
 		connections, err := ro.cfg.Connections.List(r.Context(), viewer)
 		if err != nil {
 			return v, err
 		}
-		for _, c := range connections {
+		v.Connections = connectionCards(connections)
+		for i, c := range connections {
 			used := "Never used"
 			if c.LastUsedAt != nil {
 				used = c.LastUsedAt.Local().Format("2 Jan, 15:04")
@@ -143,15 +142,9 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 			if err != nil {
 				return v, err
 			}
-			v.Connections = append(v.Connections, connectionCard{Connection: c, LastUsed: used, Usage: usage})
-			if c.ID == r.URL.Query().Get("reconnect") {
-				copy := c
-				v.Reconnect = &copy
-			}
+			v.Connections[i].LastUsed = used
+			v.Connections[i].Usage = usage
 		}
-	}
-	if r.URL.Query().Get("reconnect") != "" && v.Reconnect == nil {
-		return v, store.ErrNotFound
 	}
 	if id := r.URL.Query().Get("artifact"); id != "" {
 		v.Artifact, err = ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(viewer), id)
@@ -163,26 +156,37 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		}
 		v.Header.Back = &appHeaderBack{URL: "/artifacts/" + v.Artifact.ID, Label: "Return to artifact", CollapseLabel: true}
 		v.IsOwner = v.Artifact.OwnerID == viewer
+		if !v.IsOwner {
+			owner, err := ro.cfg.Store.GetUser(r.Context(), v.Artifact.OwnerID)
+			if err != nil {
+				return v, err
+			}
+			if owner != nil {
+				v.OwnerName, _ = owner.DisplayName()
+			}
+		}
 		v.CanClearData = v.IsOwner || v.Artifact.ShareStateMode != store.ShareStateShared
 		// Optional saved-data cleanup remains available with the engines off.
 		if !v.Enabled {
 			return v, nil
 		}
-		s, ok := ro.relayStore()
-		if !ok {
-			return v, fmt.Errorf("relay storage unavailable")
-		}
-		v.Relay, err = s.GetRelayGrant(r.Context(), viewer, id)
-		if err != nil {
-			return v, err
-		}
-		v.Activity, err = s.ListRelayActivity(r.Context(), viewer, id)
-		if err != nil {
-			return v, err
-		}
-		v.Schedules, err = s.ListRelaySchedules(r.Context(), viewer, id)
-		if err != nil {
-			return v, err
+		if v.Advanced {
+			s, ok := ro.relayStore()
+			if !ok {
+				return v, fmt.Errorf("relay storage unavailable")
+			}
+			v.Relay, err = s.GetRelayGrant(r.Context(), viewer, id)
+			if err != nil {
+				return v, err
+			}
+			v.Activity, err = s.ListRelayActivity(r.Context(), viewer, id)
+			if err != nil {
+				return v, err
+			}
+			v.Schedules, err = s.ListRelaySchedules(r.Context(), viewer, id)
+			if err != nil {
+				return v, err
+			}
 		}
 		if ro.cfg.Connections != nil {
 			v.Grants, err = ro.cfg.Connections.Grants(r.Context(), viewer, id)
@@ -190,68 +194,221 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 				return v, err
 			}
 		}
-		if s, ok := ro.cfg.Store.(store.ConnectionRequestStore); ok && v.IsOwner {
+		if s := ro.cfg.Connections.Requests(); s != nil && v.IsOwner {
 			requests, requestErr := s.ListArtifactConnectionRequests(r.Context(), viewer, id)
 			if requestErr != nil {
 				return v, requestErr
 			}
 			for _, request := range requests {
-				v.Requests = append(v.Requests, v.requestView(request))
+				if suggestion := v.requestView(request); !suggestion.Linked {
+					v.Requests = append(v.Requests, suggestion)
+				}
 			}
 		}
-		if v.IsOwner {
+		if v.IsOwner && r.URL.Query().Get("connection") != "" {
 			body, err := ro.readBlobString(r.Context(), v.Artifact.SourceBlobID)
 			if err != nil {
 				return v, err
 			}
 			v.Warnings = scanner.Warnings(body, v.Artifact.SourceURL)
 		}
-		selected := r.URL.Query().Get("connection")
-		for _, c := range v.Connections {
-			if c.ID == selected {
-				v.Preview = &connectionGrantPreview{Connection: c.Connection}
-			}
+	}
+	q = r.URL.Query()
+	v.prepareDirectory(q)
+	// Older Review links may have a return marker but no service binding.
+	fromChat := q.Get("handoff") != "" && v.Setup != nil && !v.SetupFailed && v.Reconnect == nil
+	if id := q.Get("request"); id != "" || fromChat {
+		v.ReviewRequest = v.reviewRequest(id)
+		if v.ReviewRequest == nil {
+			v.ExpiredRequest = true
+			return v, nil
 		}
+	}
+	if q.Get("reconnect") != "" && v.Reconnect == nil {
+		if !v.SetupFailed || v.Setup == nil {
+			return v, store.ErrNotFound
+		}
+		v.Notice = "This account was disconnected. You can sign in again to add a new account."
+	}
+	if q.Get("connection") != "" && v.Preview == nil {
+		v.SetupFailed = true
+		v.Notice = "This account is no longer available. Choose another account."
+	} else if q.Get("connected") != "" && v.Preview != nil {
+		v.Notice = "Account connected."
+	}
+	if v.Setup != nil || v.Reconnect != nil || v.Preview != nil || v.Advanced {
+		v.Header.Back = &appHeaderBack{URL: v.BaseURL, Label: "Connections"}
 	}
 	return v, nil
 }
 
-func (v connectionPageView) requestView(request store.ArtifactConnectionRequest) connectionRequestView {
-	result := connectionRequestView{ArtifactConnectionRequest: request, Action: "Review connection options", URL: v.BaseURL + "#connection-setup"}
-	for _, c := range v.Connections {
-		if c.Provider == request.Provider || (request.Provider == "vendor" && c.Kind == "vendor") {
-			if c.Status == "active" {
-				result.Action = "Allow this artifact"
-				result.URL = v.BaseURL + "&connection=" + url.QueryEscape(c.ID) + "#connection-access"
-			} else {
-				result.Action = "Reconnect account"
-				base := v.BaseURL
-				if c.Kind == "native" {
-					base = v.AdvancedURL
+// A suggestion link can outlive a catalog change. Check the actual pending
+// request and the service currently shown, including after returning from setup.
+func (v connectionPageView) reviewRequest(id string) *connectionRequestView {
+	for i := range v.Requests {
+		req := &v.Requests[i]
+		if req.ID != id || req.Unavailable {
+			continue
+		}
+		switch {
+		case v.Reconnect != nil:
+			if req.service.matches(v.Reconnect.Connection) {
+				return req
+			}
+		case v.Setup != nil:
+			if v.Setup.ID == connectionSetupID(req.service.kind, req.Provider) {
+				return req
+			}
+		case v.Preview != nil:
+			if req.service.matches(v.Preview.Connection) {
+				return req
+			}
+		case v.Advanced && req.service.kind == "native" && v.SelectedProvider == req.Provider:
+			return req
+		}
+	}
+	return nil
+}
+
+func missingConnectionOrigins(c connectors.Connection, a *store.Artifact) []string {
+	var missing []string
+	for _, o := range c.Origins {
+		if !slices.Contains(a.NetworkAllowlist, o) {
+			missing = append(missing, o)
+		}
+	}
+	return missing
+}
+
+// An individual site can already be used even while Build requires the
+// complete set. Make that access visible before the user links the account.
+func (c connectionCard) ApprovedOrigins() []string {
+	var approved []string
+	for _, site := range c.Origins {
+		if !slices.Contains(c.MissingOrigins, site) {
+			approved = append(approved, site)
+		}
+	}
+	return approved
+}
+
+func (c connectionCard) CanChat() bool {
+	return c.Linked && c.Status == "active" && len(c.Origins) != 0 && len(c.MissingOrigins) == 0 && (c.Kind == "native" || c.App.ID != "")
+}
+
+// A saved account and a grant to a particular artifact are independent.
+// Derive every action (including a deep link after sign-in) from the viewer's
+// current accounts, grants and configured services, never from the URL alone.
+func (v *connectionPageView) prepareDirectory(q url.Values) {
+	directory := connectionApps(v.Providers, v.VendorProviders)
+	if app, ok := directory.apps[v.SelectedProvider]; ok {
+		v.Setup = &app
+		v.SetupName = suggestedAccountName(app.Name, v.Connections)
+	}
+	connected := make(map[string]bool)
+	for i, c := range v.Connections {
+		c.App = directory.forAccount(c.Connection)
+		connected[c.App.ID] = true
+		if v.Artifact != nil {
+			for _, grant := range v.Grants {
+				if grant.Connection.ID == c.ID {
+					c.Linked = true
+				} else if slices.ContainsFunc(c.Origins, func(o string) bool { return slices.Contains(grant.Connection.Origins, o) }) {
+					c.Conflict = v.accountLabel(grant.Connection)
 				}
-				result.URL = base + "&reconnect=" + url.QueryEscape(c.ID) + "#connection-setup"
 			}
-			return result
+			c.MissingOrigins = missingConnectionOrigins(c.Connection, v.Artifact)
+		}
+		v.Connections[i] = c
+		if c.ID == q.Get("reconnect") {
+			v.Reconnect = &c
+		} else if c.ID == q.Get("connection") {
+			v.Preview = &c
 		}
 	}
-	for _, p := range v.Providers {
-		if p.ID == request.Provider && p.Enabled {
-			result.Action = "Connect account"
-			base := v.BaseURL
-			if p.Kind == "native" {
-				base = v.AdvancedURL
-				result.Action = "Set up custom connection"
-			}
-			result.URL = base + "&provider=" + url.QueryEscape(p.ID) + "#connection-setup"
-			return result
+	slices.SortStableFunc(v.Connections, func(a, b connectionCard) int {
+		if a.Linked == b.Linked {
+			return 0
+		}
+		if a.Linked {
+			return -1
+		}
+		return 1
+	})
+	for _, app := range directory.apps {
+		if !connected[app.ID] {
+			v.AvailableApps = append(v.AvailableApps, app)
 		}
 	}
-	for _, p := range v.VendorProviders {
-		if p.ID == request.Provider {
-			result.Action = "Connect " + p.Name
-			result.URL = v.BaseURL + "&provider=" + url.QueryEscape("vendor:"+p.ID) + "#connection-setup"
-			return result
+	slices.SortFunc(v.AvailableApps, func(a, b connectionSetupOption) int {
+		if order := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); order != 0 {
+			return order
 		}
+		return strings.Compare(a.ID, b.ID)
+	})
+}
+
+func (v connectionPageView) AppCount() int { return len(v.Connections) + len(v.AvailableApps) }
+
+func (v connectionPageView) requestView(request store.ArtifactConnectionRequest) connectionRequestView {
+	provider := connectionApps(v.Providers, v.VendorProviders).providers.find(request.Provider)
+	result := connectionRequestView{
+		ArtifactConnectionRequest: request, service: provider, ServiceName: provider.Name, Icon: provider.icon, Unavailable: !provider.Enabled,
+		Action: "Review connections", URL: v.BaseURL,
+	}
+	if result.Unavailable {
+		return result
+	}
+	if provider.kind == "native" {
+		// Keep the exact suggestion through account selection and setup.
+		v.BaseURL += "&request=" + url.QueryEscape(request.ID)
+		v.AdvancedURL += "&request=" + url.QueryEscape(request.ID)
+		// A matching sign-in method doesn't mean the user has an account
+		// for this site. Always offer setup alongside any saved choices.
+		result.ServiceName = "Custom connection"
+		result.CustomSetupURL = provider.setupURL(request)
+	}
+	if provider.linked(v.Grants) {
+		result.Linked, result.Action, result.URL = true, "Review access", v.BaseURL+"#connection-access"
+		return result
+	}
+
+	// A broken link still reserves its destination. Repair that account instead
+	// of suggesting a different one that would conflict with the existing grant.
+	for _, grant := range v.Grants {
+		if provider.kind != "native" && provider.matches(grant.Connection) {
+			result.Accounts = append(result.Accounts, v.reviewAccount(grant.Connection))
+		}
+	}
+	if len(result.Accounts) == 0 {
+		for _, c := range v.Connections {
+			if !provider.matches(c.Connection) {
+				continue
+			}
+			if c.Kind == "native" && slices.ContainsFunc(v.Grants, func(g connectors.Grant) bool {
+				return g.Connection.ID == c.ID && g.Connection.Status == "active"
+			}) {
+				continue
+			}
+			result.Accounts = append(result.Accounts, v.reviewAccount(c.Connection))
+		}
+	}
+	switch len(result.Accounts) {
+	case 0:
+		result.URL, result.Action = provider.setupURL(request), "Connect account"
+		switch provider.kind {
+		case "native":
+			result.Action = "Set up custom connection"
+		case "vendor":
+			result.Action = "Connect " + provider.Name
+		}
+	case 1:
+		result.URL, result.Action = result.Accounts[0].URL, "Review access"
+		if result.Accounts[0].Reconnect {
+			result.Action = "Reconnect account"
+		}
+	default:
+		result.Action, result.URL = "Choose an account", v.BaseURL+"#connection-access"
 	}
 	return result
 }

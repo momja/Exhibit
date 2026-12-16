@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/google/uuid"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -14,11 +15,17 @@ import (
 // It travels inside the browser-bound authentication flow, never in a callback
 // redirect URL supplied by the provider.
 type SetupContext struct {
+	RequestID string `json:"request_id,omitempty"`
+	// Handoff identifies a tab-local draft. It conveys no authorization.
+	Handoff      string `json:"handoff,omitempty"`
 	ArtifactID   string `json:"artifact_id,omitempty"`
 	ConnectionID string `json:"connection_id,omitempty"`
 }
 
 func (s *Service) validateSetup(ctx context.Context, ownerID int64, setup SetupContext) error {
+	if setup.Handoff != "" && (setup.ArtifactID == "" || len(setup.Handoff) != 36 || uuid.Validate(setup.Handoff) != nil) {
+		return ErrInvalid
+	}
 	if setup.ArtifactID == "" {
 		return nil
 	}
@@ -108,7 +115,11 @@ func (s *Service) repairCredential(ctx context.Context, rec *store.ConnectionRec
 	if err != nil {
 		return nil, err
 	}
-	if err := s.cfg.Store.RepairConnection(ctx, rec, sealed, externalRef); err != nil {
+	var policy recipe
+	if err := json.Unmarshal([]byte(rec.RecipeJSON), &policy); err != nil {
+		return nil, err
+	}
+	if err := s.cfg.Store.RepairConnectionForProvider(ctx, rec, sealed, externalRef, s.requestProvider(rec, policy)); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()

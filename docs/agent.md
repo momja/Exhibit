@@ -88,9 +88,7 @@ about who decides. Where the connector tools are registered — an instance with
 Connections enabled — a script calls them exactly as the model does:
 `propose_api_connector` opens the person's private approval card and, if
 approved, creates an account connection (artifact access is granted separately
-in Connections); `request_connection` only queues a setup request the person
-completes there; `list_connections` reads the provider metadata behind both.
-The agent credential cannot approve on its own: a script can ask, never grant.
+in Connections). The agent credential cannot approve access.
 
 Two kinds of data leave the sandbox by design. Pi spills oversized output, and
 an image a script produced, to `os.tmpdir()`; the sidecar pins `TMPDIR` inside
@@ -99,6 +97,32 @@ the scratch instead of persisting in the server's temp directory. Pi's
 `store()`/`load()` values are written into the session file as custom entries:
 Exhibit keeps that file as the conversation and never projects those entries
 into the transcript.
+
+## Suggesting a connection
+
+Save the artifact with a disconnected state first. Call `list_connections()`
+before requesting setup and again when the person returns. The tool returns
+the configured providers, pending provider IDs and saved account metadata.
+Match the provider and API origin. A saved account needs review when
+`linked` is false. A linked account with `status: "needs_reconnect"` needs
+repair. An active link needs neither suggestion.
+
+For an enabled app missing an active link, call `request_connection` once
+with the provider ID and a reason such as “Show upcoming meetings on your
+dashboard.” Skip pending requests and respect dismissal. Modify shows the
+reason and lets the person dismiss the suggestion or choose Review to
+continue in Connections. No credential, recipe or account ID goes into the tool call.
+The suggestion grants no access and sends no reply. After linking, the
+person can continue the original conversation in the same tab. Wait for
+their next message and check the link again before assuming access.
+
+In the artifact, `await window.exhibit.connections.list()` returns the
+current viewer’s granted accounts as an array. Match `provider`,
+`status === "active"` and the exact API origin in `origins`. Use the
+reviewed endpoint if present and fetch without credentials. Origin and
+relay approvals still apply. Handle a missing bridge, missing match or
+refused request in the interface, and recheck on retry. Never embed the
+owner’s account details in a shared artifact.
 
 ## External agents (MCP)
 

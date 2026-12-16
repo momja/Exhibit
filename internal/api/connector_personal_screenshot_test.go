@@ -67,7 +67,7 @@ func TestCapturePersonalConnections(t *testing.T) {
 	}
 	base := app.URL + "/connections?artifact=" + id
 	viewport(1280, 1000, false)
-	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(base+"&connection="+connectionID), chromedp.Poll[chromedp.Void](`document.querySelector('.connect-submit')?.textContent === 'Continue to GitHub'`)))
+	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(base), chromedp.Poll[chromedp.Void](`!!document.querySelector('.connect-request a')`)))
 	capture("01-personal-connections-desktop.png", "body", "Exh-g2vv/01-connections-desktop.png", "Exh-s47o/02-additive-connection-access-desktop.png")
 	viewport(390, 844, true)
 	capture("02-personal-connections-mobile-dark.png", "body", "Exh-g2vv/02-connections-mobile-dark.png", "Exh-s47o/03-additive-connection-access-mobile.png")

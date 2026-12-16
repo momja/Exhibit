@@ -61,6 +61,14 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     onRun: run => shell.setRun(run),
     onFinished: result => outcome.showResult(result),
     onRestoreDraft: draft => composer?.restoreDraft(draft),
+    hasConnection: () => composer?.hasConnection(),
+    // Bring a new suggestion into view only while the person is modifying
+    // this artifact. Keep History and the person's current reply undisturbed.
+    onConnectionReady() {
+      if (root.dataset.intent === 'modify' && root.dataset.surface === 'artifact') {
+        shell.openConversation({ source: 'connection' });
+      }
+    },
     // A question brings the current conversation forward first, even out of
     // History, so its focus lands on something visible.
     onQuestionReady: ready => {
@@ -153,6 +161,12 @@ export async function enterModifyFromEntry({ root, artifactId, shell, services, 
     // The brief's own send is what claims a session, so nothing prepares here.
     shell.enter({ prepare: false });
     await build?.({ root, artifactId, shell, composer: services.composer, build: true });
+    return;
+  }
+  // A linked app is context for the next change. Keep the artifact in view
+  // and wait for the person to write before starting a session.
+  if (root?.querySelector?.('#modify-connection')) {
+    shell.enter({ prepare: false, focusTarget: root.querySelector('#modify-request') });
     return;
   }
   // Bare ?modify=1 keeps its one bounded preparation: the person came to write.

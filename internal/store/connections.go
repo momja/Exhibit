@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/momja/Exhibit/internal/origin"
 )
 
 var ErrConnectionLimit = errors.New("connection limit reached")
@@ -365,18 +368,80 @@ func (s *SQLiteStore) DeleteConnection(ctx context.Context, ownerID int64, id st
 }
 
 func (s *SQLiteStore) PutConnectionGrant(ctx context.Context, g ConnectionGrantRecord) error {
+	return s.SaveConnectionConsent(ctx, g, ConnectionConsent{})
+}
+
+// ConnectionConsent records what the viewer reviewed. Only a compatible
+// service selected by the server may resolve a suggestion.
+type ConnectionConsent struct {
+	RequestID       string
+	ResolveProvider string
+	ApproveOrigins  []string
+	LinkedOnly      bool
+}
+
+// SaveConnectionConsent commits the grant, suggestion and any site approvals
+// together. A later site-only decision must never recreate a removed grant.
+func (s *SQLiteStore) SaveConnectionConsent(ctx context.Context, g ConnectionGrantRecord, consent ConnectionConsent) error {
 	if g.ShareWithRecipients {
 		return ErrConnectionSharing
-	}
-	raw, err := jsonMarshalStrings(g.PermittedEgress)
-	if err != nil {
-		return err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
+	if !consent.LinkedOnly {
+		if err := putConnectionGrantTx(ctx, tx, g, consent); err != nil {
+			return err
+		}
+	}
+	if consent.LinkedOnly || len(consent.ApproveOrigins) > 0 {
+		if err := approveConnectionOriginsTx(ctx, tx, g, consent.ApproveOrigins); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func approveConnectionOriginsTx(ctx context.Context, tx *sql.Tx, g ConnectionGrantRecord, sites []string) error {
+	// A recipient may grant a personal account, but only the artifact owner
+	// can allow sites. Check the active grant and its pinned destinations
+	// inside this transaction, including when a stale page asks to finish setup.
+	var raw string
+	err := tx.QueryRowContext(ctx, `SELECT json_extract(c.recipe_json,'$.origins')
+ FROM artifact_connection_grants g
+ JOIN artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
+ JOIN connections c ON c.id=g.connection_id AND c.owner_id=g.viewer_id AND c.status='active'
+ WHERE g.artifact_id=? AND g.connection_id=? AND g.viewer_id=?`, g.ArtifactID, g.ConnectionID, g.ViewerID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	var destinations []string
+	if err := jsonUnmarshalStrings(raw, &destinations); err != nil {
+		return err
+	}
+	for _, site := range sites {
+		o, err := origin.NormalizeOrigin(site)
+		if err != nil || !strings.HasPrefix(o, "https://") || !slices.Contains(destinations, o) {
+			return ErrNotFound
+		}
+		// Preserve the provenance of an origin already approved elsewhere.
+		if _, err := tx.ExecContext(ctx, upsertOriginDecisionSQL+` WHERE decision != excluded.decision`, g.ArtifactID, o, DecisionAllow, "connection-consent"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func putConnectionGrantTx(ctx context.Context, tx *sql.Tx, g ConnectionGrantRecord, consent ConnectionConsent) error {
+	raw, err := jsonMarshalStrings(g.PermittedEgress)
+	if err != nil {
+		return err
+	}
 	// Each viewer chooses their own account for an origin. A disconnected
 	// account keeps its binding reserved until repaired or explicitly removed.
 	var overlap bool
@@ -394,17 +459,10 @@ func (s *SQLiteStore) PutConnectionGrant(ctx context.Context, g ConnectionGrantR
 		return ErrConnectionOverlap
 	}
 	// An account is usable only by its owner, including on shared tools.
-	res, err := tx.ExecContext(ctx, `INSERT INTO artifact_connection_grants(artifact_id,connection_id,viewer_id,permitted_egress_json,share_with_recipients)
+	err = execOwnedTx(ctx, tx, `INSERT INTO artifact_connection_grants(artifact_id,connection_id,viewer_id,permitted_egress_json,share_with_recipients)
  SELECT ?,c.id,?,?,0 FROM connections c JOIN artifacts a ON a.id=?
  WHERE c.id=? AND c.owner_id=? AND c.status='active'
  ON CONFLICT(artifact_id,connection_id,viewer_id) DO UPDATE SET permitted_egress_json=excluded.permitted_egress_json,share_with_recipients=0`, g.ArtifactID, g.ViewerID, raw, g.ArtifactID, g.ConnectionID, g.ViewerID)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err == nil && n == 0 {
-		return ErrNotFound
-	}
 	if err != nil {
 		return err
 	}
@@ -417,14 +475,18 @@ func (s *SQLiteStore) PutConnectionGrant(ctx context.Context, g ConnectionGrantR
 	if err := retainSharedConnectionDataPoliciesTx(ctx, tx, g.ViewerID, g.ArtifactID); err != nil {
 		return err
 	}
-	// Completing the owner's requested connection resolves that prompt. A
-	// recipient's personal grant cannot dismiss an owner's request.
+	// A named service identifies the requested app. Custom accounts for
+	// unrelated sites can use the same recipe, so only resolve a custom
+	// suggestion when the person followed its own Review link.
 	if _, err = tx.ExecContext(ctx, `DELETE FROM artifact_connection_requests
- WHERE artifact_id=? AND owner_id=?
- AND provider=(SELECT provider FROM connections WHERE id=? AND owner_id=?)`, g.ArtifactID, g.ViewerID, g.ConnectionID, g.ViewerID); err != nil {
+ WHERE artifact_id=? AND owner_id=? AND provider=? AND EXISTS (
+   SELECT 1 FROM connections c WHERE c.id=? AND c.owner_id=?
+     AND c.provider=artifact_connection_requests.provider
+     AND (c.kind!='native' OR artifact_connection_requests.id=?)
+ )`, g.ArtifactID, g.ViewerID, consent.ResolveProvider, g.ConnectionID, g.ViewerID, consent.RequestID); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *SQLiteStore) ListConnectionGrants(ctx context.Context, viewerID int64, artifactID string) ([]ConnectionGrantRecord, error) {

@@ -39,6 +39,10 @@ const nextDraftId = () => 'draft-' + (++draftSerial);
 export function connectModifyComposer({ root, marks, setPen, submit, openComposer, pulseMark }) {
   const composer = document.getElementById('modify-compose');
   const request = document.getElementById('modify-request');
+  const requestHint = request?.placeholder;
+  const reply = document.getElementById('modify-reply-text');
+  const replySend = root?.querySelector?.('#modify-reply button[type="submit"]');
+  const connection = document.getElementById('modify-connection');
   const notesRegion = document.getElementById('modify-notes');
   const chipTemplate = document.getElementById('modify-mark-chip');
   const micButton = document.getElementById('modify-mic');
@@ -67,6 +71,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   // The draft: the words and the run's identity. The marks themselves belong to
   // the mark service; this module only shows them.
   let draftId = nextDraftId();
+  let connectionId = connection?.dataset.connectionId;
+  let connectionField = null;
   let markState = { generation: null, versionSeq: null, resolving: false, marks: [] };
   let run = { phase: 'idle', queued: false, pending: [] };
   let layout = { intent: 'use', surface: 'artifact', pen: 'off' };
@@ -108,6 +114,17 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     paint();
   });
   listen(request, 'keydown', event => enterSends(event));
+  if (connection) {
+    listen(connection, 'click', removeConnection);
+    for (const field of [request, reply]) {
+      listen(field, 'keydown', event => {
+        if (field !== connectionField || event.key !== 'Backspace' || event.isComposing || event.keyCode === 229) return;
+        if (field.selectionStart !== 0 || field.selectionEnd !== 0) return;
+        event.preventDefault();
+        removeConnection();
+      });
+    }
+  }
   listen(micButton, 'click', () => toggleDictation());
   // A backgrounded visit must not keep a microphone open, and Chrome ends a
   // continuous session when the tab is hidden.
@@ -142,6 +159,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     return {
       id: draftId,
       text: request ? request.value.trim() : '',
+      ...(connectionId && { connectionId }),
       // A mark travels as context for the agent; it has no note of its own any
       // more, and the draft keeps the field the prompt contract expects.
       marks: currentMarks().map(mark => ({ ...mark, note: '' })),
@@ -155,7 +173,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   function draftIsEmpty() {
-    return draft().text === '';
+    return !connectionId && draft().text === '';
   }
 
   // Words are the request. Marks are optional context, so their presence never
@@ -238,6 +256,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   function clearWords(submitted) {
+    if (submitted.connectionId === connectionId) connectionId = undefined;
     if (request && request.value.trim() === submitted.text) {
       request.value = '';
       autoGrow();
@@ -247,6 +266,34 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   // ---------------------------------------------------------------- chips
+
+  // Move one pill with the shared draft. A question uses the reply field for
+  // its own answer, so the attachment stays with the pending change.
+  function syncConnection() {
+    if (!connection) return;
+    // The request already has its copy while admission is in flight.
+    connection.disabled = sending;
+    const inChat = layout.surface === 'conversation';
+    const visible = connectionId && !(inChat && run.phase === 'asking');
+    const field = visible ? (inChat ? reply : request) : null;
+    if (field === connectionField) return;
+    connectionField?.removeAttribute('aria-describedby');
+    connectionField = field;
+    connection.hidden = !field;
+    request.placeholder = field === request ? 'Ask Exhibit…' : requestHint;
+    if (!field) return;
+    if (connection.parentNode !== field.parentNode) field.before(connection);
+    field.setAttribute('aria-describedby', 'modify-connection-name');
+  }
+
+  function removeConnection() {
+    const field = connectionField;
+    if (!field || sending) return;
+    connectionId = undefined;
+    paint();
+    field.focus();
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
 
   function syncChips() {
     const marksNow = currentMarks();
@@ -462,8 +509,10 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   function paint() {
     if (disposed) return;
+    syncConnection();
     const snapshot = draft();
     const ready = sendable(snapshot);
+    if (replySend) replySend.disabled = run.phase !== 'asking' && !ready;
     const working = run.phase === 'working' || run.phase === 'asking';
     if (sendButton) {
       // Send has no visible word, so the label lives where an icon-only control
@@ -496,6 +545,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       sendWindowCancelQuietly();
     }
     paint();
+    if (inModifyArtifact && connectionId) autoGrow();
   }
 
   function setMarks(state) {
@@ -530,6 +580,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     // The draft is the person's again, and so are the marks it was holding.
     marks.release?.((Array.isArray(incoming.marks) ? incoming.marks : []).map(mark => mark?.id));
     if (request) request.value = incoming.text ?? '';
+    connectionId = incoming.connectionId;
     draftId = incoming.id ?? nextDraftId();
     notice = '';
     voiceNotice = '';
@@ -560,5 +611,5 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (caption) caption.hidden = true;
   }
 
-  return { setLayout, setMarks, setRun, restoreDraft, sendDraft, dispose };
+  return { setLayout, setMarks, setRun, restoreDraft, sendDraft, hasConnection: () => !!connectionId, dispose };
 }

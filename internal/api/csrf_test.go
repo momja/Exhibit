@@ -113,6 +113,7 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/settings"},
 	{route: "/connections"},
 	{route: "/partials/connections"},
+	{route: "/partials/connection-artifacts"},
 	{route: "/partials/network-warnings"},
 	{route: "/partials/network-approval"},
 	{route: "/partials/agent-connection-requests"},

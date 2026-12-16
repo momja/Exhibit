@@ -710,6 +710,13 @@ func (s *SQLiteStore) AllowedOrigins(ctx context.Context, ownerID int64, artifac
 	return out, rows.Err()
 }
 
+// The primary key keeps one decision per origin. Callers verify ownership
+// and normalize the origin before binding the four values.
+const upsertOriginDecisionSQL = `INSERT INTO artifact_network_origins (artifact_id, origin, decision, source)
+ VALUES (?, ?, ?, ?)
+ ON CONFLICT(artifact_id, origin) DO UPDATE SET
+ decision=excluded.decision, source=excluded.source, updated_at=datetime('now')`
+
 // SetOriginDecision widens or narrows what an artifact may reach, so it is
 // the sharpest thing in this file to leave unscoped: the owner check runs
 // before the upsert, and a foreign artifact gets ErrNotFound rather than a
@@ -727,16 +734,7 @@ func (s *SQLiteStore) SetOriginDecision(ctx context.Context, ownerID int64, arti
 	if err != nil {
 		return fmt.Errorf("invalid origin %q: %w", o, err)
 	}
-	o = normalized
-	// The (artifact_id, origin) primary key is what makes one decision per
-	// origin an invariant; the upsert flips an existing decision in place
-	// rather than creating a second, contradictory row.
-	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO artifact_network_origins (artifact_id, origin, decision, source)
-		 VALUES (?, ?, ?, ?)
-		 ON CONFLICT(artifact_id, origin) DO UPDATE SET
-		   decision=excluded.decision, source=excluded.source, updated_at=datetime('now')`,
-		artifactID, o, decision, source)
+	_, err = s.db.ExecContext(ctx, upsertOriginDecisionSQL, artifactID, normalized, decision, source)
 	return err
 }
 

@@ -1,0 +1,80 @@
+.connection-picker {
+	max-width: 700px;
+	margin-inline: auto;
+	overflow-wrap: anywhere;
+}
+.connection-picker h2 {
+	margin: var(--space-3) 0 var(--space-2);
+	font-size: clamp(1.75rem, 4vw, 2.25rem);
+	letter-spacing: -.03em;
+}
+.connection-picker p {
+	color: var(--color-ink-mid);
+	font-size: var(--text-secondary);
+	line-height: 1.5;
+}
+.connection-picker form {
+	position: relative;
+	margin: var(--space-7) 0 var(--space-5);
+}
+.connection-picker form i {
+	position: absolute;
+	left: var(--space-5);
+	top: 50%;
+	transform: translateY(-50%);
+	font-size: 19px;
+	pointer-events: none;
+}
+.connection-picker input {
+	width: 100%;
+	min-height: var(--control-height);
+	padding: var(--space-3) var(--space-5) var(--space-3) 40px;
+	font: inherit;
+	font-size: var(--field-font-size);
+	color: var(--color-ink);
+	background: var(--color-field);
+	border: 1px solid var(--color-field-border);
+	border-radius: var(--radius-lg);
+}
+.connection-picker input::placeholder { color: var(--color-placeholder); }
+.connection-picker ul { list-style: none; padding: 0; }
+.connection-picker :is(a, button) {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: var(--control-height);
+	color: var(--color-ink-mid);
+	font: inherit;
+	font-size: var(--text-secondary);
+	text-decoration: none;
+	cursor: pointer;
+	background: none;
+	border: 0;
+}
+.connection-picker :is(a, button):hover { text-decoration: underline; }
+.connection-picker li + li { border-top: 1px solid var(--color-hairline); }
+.connection-picker li a {
+	display: flex;
+	justify-content: space-between;
+	min-height: 52px;
+	padding: var(--space-4) var(--space-3);
+	border-radius: var(--radius-md);
+	color: var(--color-ink);
+	font-size: var(--text-primary);
+	font-weight: 500;
+}
+.connection-picker li a:hover {
+	background: var(--color-hover-fill);
+	text-decoration: none;
+}
+.connection-picker small {
+	display: block;
+	font-size: var(--text-label);
+	font-weight: 400;
+	margin-top: var(--space-1);
+}
+.connection-picker :is(small, i) { color: var(--color-muted); }
+.connection-picker :focus-visible {
+	outline: 2px solid var(--brand-blue);
+	outline-offset: 2px;
+}

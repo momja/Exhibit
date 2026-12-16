@@ -174,6 +174,7 @@ type vendorFlow struct {
 }
 
 type VendorProviderInfo struct {
+	Toolkit      string   `json:"-"` // Display the right app even for an operator-defined provider ID.
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
 	Origins      []string `json:"origins"`
@@ -191,7 +192,7 @@ func (s *Service) VendorProviders() []VendorProviderInfo {
 		if !s.cfg.Vendor.engineConfigured(p.Engine) {
 			continue
 		}
-		out = append(out, VendorProviderInfo{ID: id, Name: p.Name, Origins: p.Origins, Engine: p.Engine, DeliveryMode: p.DeliveryMode})
+		out = append(out, VendorProviderInfo{ID: id, Toolkit: p.Toolkit, Name: p.Name, Origins: p.Origins, Engine: p.Engine, DeliveryMode: p.DeliveryMode})
 	}
 	slices.SortFunc(out, func(a, b VendorProviderInfo) int { return strings.Compare(a.ID, b.ID) })
 	return out

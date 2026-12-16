@@ -119,6 +119,11 @@ type Connection struct {
 	Engine               string     `json:"engine"`
 	DeliveryMode         string     `json:"delivery_mode"`
 	ReconnectRecommended bool       `json:"reconnect_recommended"`
+	// The original display identity is only for the connection UI. The
+	// caller cannot use these fields as authorization or as prompt text.
+	ProviderChanged bool   `json:"-"`
+	SavedAppName    string `json:"-"`
+	SavedToolkit    string `json:"-"`
 }
 
 type Provider struct {
@@ -374,26 +379,20 @@ func (s *Service) metadata(ctx context.Context, rec *store.ConnectionRecord) (*C
 		connection.Status = VendorNeedsReconnect
 		connection.ReconnectRecommended = true
 	}
+	connection.ProviderChanged = !s.matchesProvider(rec, r)
+	connection.ReconnectRecommended = connection.ReconnectRecommended || connection.ProviderChanged
 	if rec.Kind == "vendor" {
-		connection.Engine = rec.Engine
-		if connection.Engine == "" {
-			connection.Engine = r.VendorEngine
-		}
-		if connection.Engine == "" {
-			connection.Engine = "nango"
-		}
+		connection.Engine = savedEngine(rec, r)
 		if connection.Engine == "composio" {
 			connection.DeliveryMode = VendorForward
 		}
 		if r.VendorSpec != nil && r.VendorSpec.DeliveryMode != "" {
 			connection.DeliveryMode = r.VendorSpec.DeliveryMode
 		}
-		provider := r.VendorProvider
-		if provider == "" {
-			provider = rec.Provider
+		if r.VendorSpec != nil {
+			connection.SavedAppName = r.VendorSpec.Name
+			connection.SavedToolkit = r.VendorSpec.Toolkit
 		}
-		configured, ok := s.cfg.Vendor.Providers[provider]
-		connection.ReconnectRecommended = connection.ReconnectRecommended || !ok || configured.defaults(provider).Engine != connection.Engine
 	}
 	return connection, nil
 }
@@ -540,7 +539,10 @@ func withinPrivateBase(u *url.URL, base string) bool {
 }
 
 type GrantRequest struct {
-	ConnectionID string `json:"connection_id"`
+	ConnectionID   string   `json:"connection_id"`
+	RequestID      string   `json:"request_id,omitempty"`
+	ApproveOrigins []string `json:"approve_origins,omitempty"`
+	LinkedOnly     bool     `json:"linked_only,omitempty"`
 	// PermittedEgress is legacy consent metadata, not network authorization.
 	PermittedEgress     []string `json:"permitted_egress"`
 	ShareWithRecipients bool     `json:"share_with_recipients"`
@@ -565,7 +567,7 @@ func (s *Service) Grant(ctx context.Context, viewerID int64, artifactID string, 
 	if err != nil {
 		return nil, err
 	}
-	if artifact == nil {
+	if artifact == nil || (len(in.ApproveOrigins) > 0 && artifact.OwnerID != viewerID) {
 		return nil, store.ErrNotFound
 	}
 	permitted, err := origin.NormalizeOrigins(in.PermittedEgress)
@@ -581,36 +583,57 @@ func (s *Service) Grant(ctx context.Context, viewerID int64, artifactID string, 
 	if err != nil {
 		return nil, err
 	}
-	existing, err := s.Grants(ctx, viewerID, artifactID)
-	if err != nil {
-		return nil, err
+	if in.LinkedOnly && len(in.ApproveOrigins) == 0 {
+		return nil, fmt.Errorf("%w: select a site to allow for the linked account", ErrInvalid)
 	}
-	for _, g := range existing {
-		if g.Connection.ID == in.ConnectionID {
-			continue
-		}
-		for _, o := range g.Connection.Origins {
-			if slices.Contains(policy.Origins, o) {
-				return nil, store.ErrConnectionOverlap
-			}
+	for i, site := range in.ApproveOrigins {
+		if !slices.Contains(policy.Origins, site) || slices.Contains(in.ApproveOrigins[:i], site) {
+			return nil, fmt.Errorf("%w: review the sites for this account before allowing access", ErrInvalid)
 		}
 	}
 	g := store.ConnectionGrantRecord{ArtifactID: artifactID, ConnectionID: in.ConnectionID, ViewerID: viewerID, PermittedEgress: permitted, ShareWithRecipients: in.ShareWithRecipients}
-	if err = s.cfg.Store.PutConnectionGrant(ctx, g); err != nil {
+	if in.LinkedOnly {
+		// Keep the original grant's legacy metadata in the response, too.
+		existing, err := s.cfg.Store.ListConnectionGrants(ctx, viewerID, artifactID)
+		if err != nil {
+			return nil, err
+		}
+		for _, grant := range existing {
+			if grant.ConnectionID == in.ConnectionID {
+				g = grant
+				break
+			}
+		}
+	}
+	// Prepare the response before committing, so a failed metadata lookup
+	// cannot report a failed link after changing site access.
+	result, err := s.describeGrant(ctx, g, rec)
+	if err != nil {
 		return nil, err
 	}
-	return s.grantMetadata(ctx, g)
+	consent := store.ConnectionConsent{
+		RequestID: in.RequestID, ResolveProvider: s.requestProvider(rec, policy),
+		ApproveOrigins: in.ApproveOrigins, LinkedOnly: in.LinkedOnly,
+	}
+	if err := s.cfg.Store.SaveConnectionConsent(ctx, g, consent); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 func (s *Service) grantMetadata(ctx context.Context, g store.ConnectionGrantRecord) (*Grant, error) {
 	rec, err := s.cfg.Store.GetGrantedConnection(ctx, g.ViewerID, g.ArtifactID, g.ConnectionID)
 	if err != nil {
 		return nil, err
 	}
+	return s.describeGrant(ctx, g, rec)
+}
+
+func (s *Service) describeGrant(ctx context.Context, g store.ConnectionGrantRecord, rec *store.ConnectionRecord) (*Grant, error) {
 	meta, err := s.metadata(ctx, rec)
 	if err != nil {
 		return nil, err
 	}
-	consent := "Uses " + meta.Name + ". The provider's permissions for this credential decide what it can read or change. Credentials are sent only to: " + strings.Join(meta.Origins, ", ") + ". Other network access follows this artifact's independently approved origins."
+	consent := "Uses " + meta.Name + ". The provider's permissions for this credential decide what it can read or change. Credentials are sent only to: " + strings.Join(meta.Origins, ", ") + ". Server requests require independently approved origins. If Any site is enabled, the artifact can send results to any site from your browser."
 	if meta.DeliveryMode == VendorForward {
 		consent += " Requests and responses pass through " + meta.Engine + " in forward mode."
 	}

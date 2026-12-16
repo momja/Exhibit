@@ -745,6 +745,7 @@ test('the transient entry flags are dropped and the conversation stays bookmarka
   const { modifyEntryURL } = (await loadShell()).module;
   const at = (search, hash = '') => ({ pathname: '/artifacts/one', search, hash });
   assert.equal(modifyEntryURL(at('?modify=1'), {}), '/artifacts/one', 'a reload in Use stays in Use');
+  assert.equal(modifyEntryURL(at('?modify=1&connection=one'), {}), '/artifacts/one', 'a linked account starts only one draft');
   assert.equal(modifyEntryURL(at('?modify=1&build=1'), {}), '/artifacts/one', 'a build sends once');
   assert.equal(modifyEntryURL(at('?modify=1&live=s'), {}), '/artifacts/one?live=s', 'a live link is bookmarkable');
   assert.equal(modifyEntryURL(at('?conversation=s'), {}), '/artifacts/one?conversation=s');
@@ -817,6 +818,18 @@ test('each entry address calls exactly the module that owns it', async () => {
     await enterModifyFromEntry({ root: 'root', artifactId: 'art-1', entry: test.entry, ...s });
     test.expect(s);
   }
+
+  const linked = stubs();
+  const focusTarget = {};
+  const root = {
+    querySelector: selector => ({ '#modify-connection': {}, '#modify-request': focusTarget })[selector]
+  };
+  linked.services.composer.restoreDraft = () => assert.fail('a connection must not replace the draft');
+  await enterModifyFromEntry({ root, artifactId: 'art-1', entry: { kind: 'modify' }, ...linked });
+  assert.equal(linked.calls.enter[0].prepare, false);
+  assert.equal(linked.calls.enter[0].focusTarget, focusTarget);
+  assert.deepEqual(linked.calls.open, [], 'the normal artifact stays in view');
+  assert.deepEqual(linked.calls.build, [], 'linking must never auto-send a build');
 
   // A live link whose run is gone — settled, expired, or never there — reads
   // the transcript instead of starting anything.

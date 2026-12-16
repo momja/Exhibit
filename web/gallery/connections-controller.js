@@ -1,13 +1,61 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { apiFetch, viewerFetch } from './api-module.js';
+import { connectionChatFor } from './connection-return.js';
+import { viewerFetch } from './api-module.js';
 
 export default class extends Controller {
-  static values = { artifactId: String, returnUrl: String };
-  static targets = ['provider', 'fields', 'createForm', 'createError', 'createButton', 'feedback', 'destination', 'destinationHost', 'createWarning', 'createWarningText', 'confirmButton'];
+  static values = { artifactId: String, returnUrl: String, requestId: String };
+  static targets = ['provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'cancel', 'createWarning', 'createWarningText', 'confirmButton'];
 
-  connect() { this.active = true; if (this.hasProviderTarget) this.providerChanged(); }
+  connect() { this.lifetime = new AbortController(); }
 
-  disconnect() { this.active = false; this.vendorAbort?.abort(); }
+  disconnect() {
+    this.lifetime.abort();
+    this.clearCreateWarning();
+  }
+
+  // Only carry the current suggestion through setup and approval. Leaving
+  // through the normal directory links deliberately ends this handoff.
+  get handoff() {
+    return new URL(window.location.href).searchParams.get('handoff') || undefined;
+  }
+
+  accountURL(id) {
+    const destination = new URL(this.returnUrlValue, window.location.href);
+    destination.searchParams.set('connection', id);
+    if (this.handoff) destination.searchParams.set('handoff', this.handoff);
+    return destination;
+  }
+
+  providerTargetConnected() { this.providerChanged(); }
+
+  chatTargetConnected(link) {
+    if (!this.returnToChat(link)) return;
+    link.querySelector('i').classList.replace('ph-sparkle', 'ph-chat-circle');
+    link.querySelector('span').textContent = 'Continue conversation';
+  }
+
+  cancelTargetConnected(link) {
+    if (this.returnToChat(link)) link.textContent = 'Back to chat';
+  }
+
+  returnToChat(link) {
+    const provider = link.dataset.provider.replace(/^vendor:/, '');
+    const handoff = this.handoff;
+    const session = connectionChatFor(this.artifactIdValue, provider, handoff);
+    if (!session) return false;
+    link.href = '/artifacts/' + encodeURIComponent(this.artifactIdValue) + '?' + new URLSearchParams({ saved_session: session, handoff });
+    return true;
+  }
+
+  filter(event) {
+    const query = event.currentTarget.value.trim().toLowerCase();
+    for (const group of this.groupTargets) {
+      const rows = [...group.querySelectorAll('[data-search]')];
+      for (const row of rows) row.hidden = !row.dataset.search.toLowerCase().includes(query);
+      group.hidden = rows.every(row => row.hidden);
+    }
+    this.noMatchesTarget.hidden = this.groupTargets.some(group => !group.hidden);
+  }
 
   providerChanged() {
     const provider = this.providerTarget.value.split(':')[0];
@@ -17,8 +65,6 @@ export default class extends Controller {
       for (const input of section.querySelectorAll('input,select,textarea,button')) input.disabled = !active;
     }
     this.basicURLChanged();
-    // Text is interaction state, not a replacement for server-rendered UI.
-    this.createButtonTarget.textContent = provider === 'github' ? 'Continue to GitHub' : provider === 'vendor' ? 'Continue to provider' : 'Save connection';
   }
 
   basicURLChanged() {
@@ -56,8 +102,11 @@ export default class extends Controller {
   }
 
   async request(path, options = {}) {
-    const response = await viewerFetch(path, options);
+    const { signal } = this.lifetime;
+    const response = await viewerFetch(path, { ...options, signal });
     const data = response.status === 204 ? null : await response.json().catch(() => null);
+    // Disconnect can also happen after fetch resolves, during JSON parsing.
+    signal.throwIfAborted();
     if (!response.ok) {
       const error = new Error(data?.error || 'The change could not be saved.');
       // Answerable refusals carry a code and the details the copy needs; the
@@ -78,9 +127,15 @@ export default class extends Controller {
     event.preventDefault();
     const trigger = event.submitter || event.currentTarget;
     if (trigger.disabled) return;
+    const { signal } = this.lifetime;
     trigger.disabled = true;
     try { await work(); }
-    catch (error) { this.feedbackTarget.textContent = error.message; this.feedbackTarget.classList.add('is-error'); this.feedbackTarget.scrollIntoView({ block: 'nearest' }); }
+    catch (error) {
+      if (signal.aborted) return;
+      this.feedbackTarget.textContent = error.message;
+      this.feedbackTarget.classList.add('is-error');
+      this.feedbackTarget.scrollIntoView({ block: 'nearest' });
+    }
     finally { trigger.disabled = false; }
   }
 
@@ -97,11 +152,19 @@ export default class extends Controller {
       for (const field of ['daily_limit', 'cache_minutes']) {
         if (field in data) data[field] = Number(data[field] || 0);
       }
+      if (!data.name.trim() || new TextEncoder().encode(data.name.trim()).length > 100) {
+        this.createErrorTarget.textContent = data.name.trim() ? 'Choose a shorter account name.' : 'Enter an account name.';
+        return;
+      }
       const vendorWindow = data.recipe === 'vendor' ? window.open('about:blank', '_blank') : null;
       if (vendorWindow) vendorWindow.opener = null;
       try {
         if (data.recipe === 'github') {
-          const result = await this.request('/api/connections/oauth/github/begin', { method: 'POST', body: JSON.stringify({ name: data.name, artifact_id: this.artifactIdValue }) });
+          const result = await this.request('/api/connections/oauth/github/begin', {
+            method: 'POST',
+            body: JSON.stringify({ name: data.name, artifact_id: this.artifactIdValue,
+              handoff: this.handoff, request_id: this.requestIdValue || undefined }),
+          });
           window.location.assign(result.url);
           return;
         }
@@ -112,7 +175,12 @@ export default class extends Controller {
         } else {
           await this.saveNative(data, { revision });
         }
-      } catch (error) { vendorWindow?.close(); this.createErrorTarget.textContent = error.message; }
+      } catch (error) {
+        vendorWindow?.close();
+        if (error.name === 'AbortError' || !this.hasCreateErrorTarget) throw error;
+        this.feedbackTarget.textContent = '';
+        this.createErrorTarget.textContent = error.message;
+      }
     });
   }
 
@@ -161,7 +229,7 @@ export default class extends Controller {
       const context = { artifact_id: this.artifactIdValue, connection_id: connectionId };
       if (connectionKind === 'oauth') {
         const result = await this.request('/api/connections/oauth/github/begin', {
-          method: 'POST', body: JSON.stringify({ ...context, name: connectionName }),
+          method: 'POST', body: JSON.stringify({ ...context, name: connectionName, handoff: this.handoff }),
         });
         window.location.assign(result.url);
       } else if (connectionKind === 'vendor') {
@@ -190,9 +258,8 @@ export default class extends Controller {
   }
 
   setupFinished(connectionId) {
-    // The base URL is rendered by Exhibit, never supplied by an artifact.
-    const destination = new URL(this.returnUrlValue, window.location.href);
-    destination.searchParams.set('connection', connectionId);
+    const destination = this.accountURL(connectionId);
+    if (this.requestIdValue) destination.searchParams.set('request', this.requestIdValue);
     destination.searchParams.set('connected', '1');
     destination.hash = this.artifactIdValue ? 'connection-access' : '';
     window.location.assign(destination.href);
@@ -211,24 +278,28 @@ export default class extends Controller {
     this.action(event, async () => {
       const data = new FormData(event.currentTarget);
       const connectionId = data.get('connection');
-      if (data.get('approve_origins') === 'on') {
-        const result = await this.request('/api/connections');
-        const connection = result.connections.find(item => item.id === connectionId);
-        if (!connection) throw new Error('Choose a current connection.');
-        for (const origin of connection.origins) {
-          const response = await apiFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/origins', { method: 'POST', body: JSON.stringify({ origin, decision: 'allow', source: 'connection-consent' }) });
-          if (!response.ok) throw new Error('Could not allow the account’s service.');
-        }
-      }
-      await this.request(this.artifactPath('/connections'), { method: 'POST', body: JSON.stringify({ connection_id: connectionId }) });
-      this.changed('Connection access granted.');
+      // The server validates the reviewed sites and the account together.
+      // A deferred site approval must never recreate an unlinked account.
+      const grant = { connection_id: connectionId };
+      if (data.get('approve_origins') === 'on') grant.approve_origins = data.getAll('origin');
+      if (data.has('linked')) grant.linked_only = true;
+      if (this.requestIdValue) grant.request_id = this.requestIdValue;
+      await this.request(this.artifactPath('/connections'), { method: 'POST', body: JSON.stringify(grant) });
+      window.location.replace(this.accountURL(connectionId).href);
     });
   }
 
   ungrant(event) {
     this.action(event, async () => {
-      await this.request(this.artifactPath('/connections/' + encodeURIComponent(event.currentTarget.dataset.connectionId)), { method: 'DELETE' });
-      this.changed('Connection access removed.');
+      const { connectionId } = event.currentTarget.dataset;
+      await this.request(this.artifactPath('/connections/' + encodeURIComponent(connectionId)), { method: 'DELETE' });
+      if (new URL(window.location.href).searchParams.get('connection') === connectionId) {
+        // Leaving the focused review also restores the directory's header
+        // and its link back to the artifact.
+        window.location.replace(this.returnUrlValue);
+        return;
+      }
+      this.changed('Account unlinked. Your saved results remain.');
     });
   }
 
@@ -272,13 +343,18 @@ export default class extends Controller {
   }
 
   async connectVendor(data, popup) {
-    this.vendorAbort = new AbortController();
-    const result = await this.request('/api/connections/vendor/begin', { method: 'POST', body: JSON.stringify({ provider: data.vendor_provider, artifact_id: this.artifactIdValue, connection_id: data.connection_id }), signal: this.vendorAbort.signal });
+    const { signal } = this.lifetime;
+    const result = await this.request('/api/connections/vendor/begin', {
+      method: 'POST',
+      body: JSON.stringify({ provider: data.vendor_provider, artifact_id: this.artifactIdValue,
+        connection_id: data.connection_id, request_id: this.requestIdValue || undefined }),
+    });
     popup.location.replace(result.url);
-    this.feedbackTarget.textContent = 'Complete consent in the provider window. This page will update when your account is connected.';
+    this.feedbackTarget.textContent = 'Sign in using the new window. This page will update automatically.';
     const deadline = Date.now() + 10 * 60 * 1000;
-    while (this.active && Date.now() < deadline) {
-      const response = await this.request('/api/connections/vendor/complete', { method: 'POST', body: JSON.stringify({ session_id: result.session_id, name: data.name }), signal: this.vendorAbort.signal });
+    while (Date.now() < deadline) {
+      signal.throwIfAborted();
+      const response = await this.request('/api/connections/vendor/complete', { method: 'POST', body: JSON.stringify({ session_id: result.session_id, name: data.name }) });
       if (response.status === 'connected') { popup.close(); return response; }
       if (popup.closed) throw new Error('The provider window was closed before connecting. Try again when ready.');
       await new Promise(resolve => setTimeout(resolve, 2000));

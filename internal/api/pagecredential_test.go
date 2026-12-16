@@ -90,6 +90,7 @@ var appOriginGETRoutePaths = []pageRoute{
 	{route: "/api/agent-grants", path: "/api/agent-grants"},
 	{route: "/api/agent/credential", path: "/api/agent/credential"},
 	{route: "/connections", path: "/connections?artifact={id}"},
+	{route: "/partials/connection-artifacts", path: "/partials/connection-artifacts?connection={connection}"},
 	{route: "/partials/connections", path: "/partials/connections?artifact={id}"},
 	{route: "/partials/network-warnings", path: "/partials/network-warnings?artifact={id}"},
 	{route: "/partials/network-approval", path: "/partials/network-approval?artifact={id}&mode=new"},
@@ -300,10 +301,12 @@ func walkAppOriginGETRoutes(t *testing.T, routers ...*Router) []pageRoute {
 func TestNoPageHandsASessionVisitorTheServiceToken(t *testing.T) {
 	idp := &stubProvider{identities: []auth.Identity{{ExternalID: "sub-1", Email: "a@example.test"}}}
 	ro, artifactID := newPageCredentialRouter(t, idp)
+	account := enablePickerAccount(t, ro)
+	paths := strings.NewReplacer("{id}", artifactID, "{connection}", account.ID)
 
 	rendered := 0
 	for _, row := range walkAppOriginGETRoutes(t, ro) {
-		path := strings.ReplaceAll(row.path, "{id}", artifactID)
+		path := paths.Replace(row.path)
 		// A fresh session per request: /auth/logout is one of the routes
 		// being walked, and it revokes the cookie it is given.
 		req := httptest.NewRequest("GET", path, nil)

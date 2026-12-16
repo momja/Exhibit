@@ -17,9 +17,25 @@
 </div>{{end}}
 {{end}}
 
-{{define "agentConnectionRequests"}}{{if .Requests}}<section class="connection-request-notice" role="status" aria-label="Connection setup requested">
-  <strong><i class="ph ph-plugs-connected" aria-hidden="true"></i> Connection setup requested</strong>
-  {{range .Requests}}<p><b>{{.Provider}}</b> — {{.Reason}}</p><a class="btn btn-sm btn-sec" href="{{.URL}}">{{.Action}}</a>{{end}}
-  <a class="btn btn-sm btn-sec" href="{{.ManageURL}}">Review accounts <i class="ph ph-arrow-square-out" aria-hidden="true"></i></a>
-  <p class="text-sm muted">Your account access stays personal. Only you can approve it for this artifact.</p>
+{{define "agentConnectionRequests"}}{{if .}}<section class="connection-suggestions" aria-label="Suggested connections" aria-live="polite">
+  {{range .}}<div class="connection-suggestion" data-connection-request="{{.ID}}"{{if not .Unavailable}} data-provider="{{.Provider}}"{{end}}>
+    {{template "connectionIcon" .Icon}}
+    <div>
+      <strong>{{if .Unavailable}}{{.ServiceName}} is unavailable{{else if .CustomSetupURL}}Use a custom connection?{{else if and (eq (len .Accounts) 1) (index .Accounts 0).Reconnect}}Reconnect {{.ServiceName}}?{{else}}Connect {{.ServiceName}}?{{end}}</strong>
+      <p>{{.Reason}}</p>
+      {{if gt (len .Accounts) 1}}{{range .Accounts}}
+      <div class="connection-choice"><span>{{.Name}}{{if .Reconnect}} · Reconnect{{end}}</span>
+        <a class="btn btn-sm btn-sec" href="{{.URL}}" aria-label="Review {{.Name}}">Review</a>
+      </div>{{end}}{{end}}
+      <div class="connection-actions">
+        {{if and (not .Unavailable) (le (len .Accounts) 1)}}
+        {{range .Accounts}}<span>{{.Name}}</span>{{end}}
+        <a class="btn btn-sm" href="{{.URL}}" aria-label="Review {{.ServiceName}}">Review</a>
+        {{end}}
+        {{if and .CustomSetupURL .Accounts}}<a class="btn btn-sm btn-sec" href="{{.CustomSetupURL}}">Use a different site</a>{{end}}
+        <button type="button" data-dismiss-connection aria-label="Dismiss {{.ServiceName}}">Dismiss</button>
+      </div>
+      <p role="alert"></p>
+    </div>
+  </div>{{end}}
 </section>{{end}}{{end}}
