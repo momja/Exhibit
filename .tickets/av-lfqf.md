@@ -1,6 +1,6 @@
 ---
 id: av-lfqf
-status: open
+status: in_progress
 deps: []
 links: [Exh-uelg]
 created: 2026-08-11T06:21:13Z
@@ -30,3 +30,7 @@ The escape hatches are a tell that the interface has grown past its original sco
 **2026-11-29T05:31:51Z**
 
 Split Store into subsystem interfaces, retaining the composed Store for full-store callers. Render uses RenderStore and its unscoped RenderReader; the agent and blob/inference helpers use narrower dependencies. API uses an explicit composite and a separate StateStore field; further handler-by-handler separation is tracked in Exh-uelg. No persistence or behavior changes.
+
+**2026-12-16T09:05:51Z**
+
+The handler split left after #322 is being finished on feature/Exh-uelg/narrow-api-stores. Rechecking GitHub main at 797c1949 found 256 direct composite reads outside NewRouter. The existing scoped interface split and separate render store are intact.
