@@ -44,7 +44,7 @@ func (ro *Router) importState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	err = ro.stateStore.ImportState(r.Context(), ownerIDFromCtx(r.Context()), id, state, r.URL.Query().Get("replace") == "true")
+	err = ro.stores.state.ImportState(r.Context(), ownerIDFromCtx(r.Context()), id, state, r.URL.Query().Get("replace") == "true")
 	if writeImportError(w, r, err) {
 		return
 	}
@@ -94,7 +94,7 @@ func readStateImport(body []byte) (map[string]string, error) {
 }
 
 func (ro *Router) importTargetExists(w http.ResponseWriter, r *http.Request, id string) bool {
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
 	if err != nil {
 		serverError(w, r, "import target lookup", err)
 		return false
@@ -143,7 +143,7 @@ func (ro *Router) importAssets(w http.ResponseWriter, r *http.Request) {
 	// Avoid staging bytes before showing the prompt. The store repeats this
 	// check in the replacement transaction, covering a concurrent first write.
 	if !confirmed {
-		current, err := ro.cfg.Store.ListArtifactAssets(r.Context(), ownerIDFromCtx(r.Context()), id)
+		current, err := ro.stores.assets.ListArtifactAssets(r.Context(), ownerIDFromCtx(r.Context()), id)
 		if err != nil {
 			serverError(w, r, "import assets lookup", err)
 			return
@@ -280,16 +280,16 @@ func (ro *Router) storeImportedAssets(ctx context.Context, ownerID int64, id str
 		staged = append(staged, blobID)
 	}
 	queued, err := func() ([]string, error) {
-		unlock := ro.cfg.Store.LockBlobs(staged...)
+		unlock := ro.stores.blobQueue.LockBlobs(staged...)
 		defer unlock()
-		if _, err := ro.cfg.Store.QueueUnreferencedBlobs(ctx, staged); err != nil {
+		if _, err := ro.stores.blobQueue.QueueUnreferencedBlobs(ctx, staged); err != nil {
 			return nil, err
 		}
 		rows, err := ro.writeRuntimeAssets(ctx, ownerID, assets)
 		if err != nil {
 			return nil, err
 		}
-		return ro.cfg.Store.ImportArtifactAssets(ctx, ownerID, id, generation, rows, confirmed)
+		return ro.stores.assets.ImportArtifactAssets(ctx, ownerID, id, generation, rows, confirmed)
 	}()
 	if cleanupErr := ro.reclaimBlobs(context.WithoutCancel(ctx), append(queued, staged...)); cleanupErr != nil {
 		slog.WarnContext(ctx, "reclaim imported asset blobs", slog.String("err", cleanupErr.Error()))

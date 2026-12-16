@@ -51,7 +51,7 @@ func editorReturn(r *http.Request, artifact *store.Artifact) editNavigation {
 
 func (ro *Router) editVersionsPartial(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("artifact")
-	artifact, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
+	artifact, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
 	if err != nil {
 		serverError(w, r, "edit versions lookup", err)
 		return
@@ -60,7 +60,7 @@ func (ro *Router) editVersionsPartial(w http.ResponseWriter, r *http.Request) {
 		ro.notFound(w, r)
 		return
 	}
-	versions, err := ro.cfg.Store.ListVersions(r.Context(), ownerIDFromCtx(r.Context()), id)
+	versions, err := ro.stores.versions.ListVersions(r.Context(), ownerIDFromCtx(r.Context()), id)
 	if err != nil {
 		serverError(w, r, "edit versions", err)
 		return

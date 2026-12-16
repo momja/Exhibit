@@ -60,9 +60,9 @@ func (ro *Router) homeDocument(ctx context.Context, owner int64, id string, seq 
 	var v *store.Version
 	var err error
 	if seq > 0 {
-		v, err = ro.cfg.Store.GetVersion(ctx, owner, id, seq)
+		v, err = ro.stores.versions.GetVersion(ctx, owner, id, seq)
 	} else {
-		v, err = ro.cfg.Store.CommitVersion(ctx, owner, id, store.VersionChange{CheckOnly: true})
+		v, err = ro.stores.versions.CommitVersion(ctx, owner, id, store.VersionChange{CheckOnly: true})
 	}
 	if err != nil {
 		return homeDocument{}, err
@@ -126,7 +126,7 @@ func (ro *Router) changeHomeWidget(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) saveHome(ctx context.Context, owner int64, id string, draft homeDraft, deleting bool, p store.Provenance) (homeDocument, error) {
 	var result homeDocument
 	change := store.VersionChange{ExpectedHomeRevision: draft.ExpectedHome, ExpectedSourceRevision: draft.ExpectedSource, CheckOnly: true, Provenance: p}
-	current, err := ro.cfg.Store.CommitVersion(ctx, owner, id, change)
+	current, err := ro.stores.versions.CommitVersion(ctx, owner, id, change)
 	if err != nil {
 		return result, err
 	}
@@ -139,7 +139,7 @@ func (ro *Router) saveHome(ctx context.Context, owner int64, id string, draft ho
 		}
 		change.CheckOnly = false
 		change.Home = &store.HomeContent{}
-		version, err := ro.cfg.Store.CommitVersion(ctx, owner, id, change)
+		version, err := ro.stores.versions.CommitVersion(ctx, owner, id, change)
 		if err != nil {
 			return result, err
 		}
@@ -155,7 +155,7 @@ func (ro *Router) saveHome(ctx context.Context, owner int64, id string, draft ho
 	}
 	if old == draft.Body {
 		change.ConfirmHomeSource = draft.ConfirmSource
-		version, err := ro.cfg.Store.CommitVersion(ctx, owner, id, change)
+		version, err := ro.stores.versions.CommitVersion(ctx, owner, id, change)
 		if err != nil {
 			return result, err
 		}
@@ -170,7 +170,7 @@ func (ro *Router) saveHome(ctx context.Context, owner int64, id string, draft ho
 	}
 	defer unlock()
 	err = ro.storeBlobContent(ctx, blob, draft.Body, func() error {
-		v, err := ro.cfg.Store.CommitVersion(ctx, owner, id, change)
+		v, err := ro.stores.versions.CommitVersion(ctx, owner, id, change)
 		if err == nil {
 			result = documentFor(v, draft.Body)
 		}
@@ -213,7 +213,7 @@ func (ro *Router) previewHomeWidget(w http.ResponseWriter, r *http.Request) {
 	}
 	id := urlParamID(r, "artifactID")
 	owner := ownerIDFromCtx(r.Context())
-	v, err := ro.cfg.Store.CommitVersion(r.Context(), owner, id, store.VersionChange{CheckOnly: true, ExpectedSourceRevision: draft.ExpectedSource})
+	v, err := ro.stores.versions.CommitVersion(r.Context(), owner, id, store.VersionChange{CheckOnly: true, ExpectedSourceRevision: draft.ExpectedSource})
 	if err != nil {
 		homeError(w, r, err)
 		return
@@ -223,7 +223,7 @@ func (ro *Router) previewHomeWidget(w http.ResponseWriter, r *http.Request) {
 		homeError(w, r, invalidHome{err})
 		return
 	}
-	p, err := ro.cfg.Store.PreviewHome(r.Context(), owner, id, d, zone, homeSimulation(r))
+	p, err := ro.stores.home.PreviewHome(r.Context(), owner, id, d, zone, homeSimulation(r))
 	if err != nil {
 		homeError(w, r, err)
 		return

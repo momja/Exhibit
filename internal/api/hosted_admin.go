@@ -17,7 +17,7 @@ func (ro *Router) isLastEnabledHostedAdmin(ctx context.Context, user *store.User
 	if !isHostedUser(user) || !user.IsAdmin || user.Disabled {
 		return false, nil
 	}
-	users, err := ro.cfg.Store.ListUsers(ctx)
+	users, err := ro.stores.credentials.ListUsers(ctx)
 	if err != nil {
 		return false, err
 	}

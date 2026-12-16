@@ -33,7 +33,7 @@ func (ro *Router) clerkSessionUser(r *http.Request) (int64, bool) {
 	if err != nil || identity.Subject != subject {
 		return 0, false
 	}
-	u, err := ro.cfg.Store.UpsertHostedUser(r.Context(), subject, identity.Email, identity.SessionCreatedAt)
+	u, err := ro.stores.identities.UpsertHostedUser(r.Context(), subject, identity.Email, identity.SessionCreatedAt)
 	if err != nil || u == nil || u.Disabled {
 		return 0, false
 	}

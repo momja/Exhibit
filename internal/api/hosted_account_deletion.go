@@ -10,7 +10,7 @@ func (ro *Router) deleteHostedIdentity(ctx context.Context, subject string) erro
 	if err := ro.cfg.Clerk.DeleteUser(ctx, subject); err != nil {
 		return err
 	}
-	return ro.cfg.Store.CompleteHostedIdentityDeletion(ctx, subject)
+	return ro.stores.identities.CompleteHostedIdentityDeletion(ctx, subject)
 }
 
 // RetryHostedAccountDeletions finishes durable provider work after failures or
@@ -35,7 +35,7 @@ func (ro *Router) RetryHostedAccountDeletions(ctx context.Context) {
 }
 
 func (ro *Router) drainHostedAccountDeletions(ctx context.Context) error {
-	subjects, err := ro.cfg.Store.PendingHostedIdentityDeletions(ctx)
+	subjects, err := ro.stores.identities.PendingHostedIdentityDeletions(ctx)
 	if err != nil {
 		return err
 	}

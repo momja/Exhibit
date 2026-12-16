@@ -46,7 +46,7 @@ func (ro *Router) putAgentKey(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ownerID := ownerIDFromCtx(r.Context())
-	existing, err := ro.cfg.Store.GetAgentKey(r.Context(), ownerID)
+	existing, err := ro.stores.agent.GetAgentKey(r.Context(), ownerID)
 	if err != nil {
 		serverError(w, r, "get agent key", err)
 		return
@@ -89,7 +89,7 @@ func (ro *Router) putAgentKey(w http.ResponseWriter, r *http.Request) {
 		OwnerID: ownerID, Provider: req.Provider, Model: req.Model,
 		ThinkingLevel: thinkingLevel, KeyCiphertext: sealed,
 	}
-	if err := ro.cfg.Store.SetAgentKey(r.Context(), row); err != nil {
+	if err := ro.stores.agent.SetAgentKey(r.Context(), row); err != nil {
 		serverError(w, r, "store agent key", err)
 		return
 	}
@@ -100,7 +100,7 @@ func (ro *Router) putAgentKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ro *Router) getAgentKey(w http.ResponseWriter, r *http.Request) {
-	k, err := ro.cfg.Store.GetAgentKey(r.Context(), ownerIDFromCtx(r.Context()))
+	k, err := ro.stores.agent.GetAgentKey(r.Context(), ownerIDFromCtx(r.Context()))
 	if err != nil {
 		serverError(w, r, "get agent key", err)
 		return
@@ -121,7 +121,7 @@ func (ro *Router) getAgentKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ro *Router) deleteAgentKey(w http.ResponseWriter, r *http.Request) {
-	if err := ro.cfg.Store.DeleteAgentKey(r.Context(), ownerIDFromCtx(r.Context())); err != nil {
+	if err := ro.stores.agent.DeleteAgentKey(r.Context(), ownerIDFromCtx(r.Context())); err != nil {
 		serverError(w, r, "delete agent key", err)
 		return
 	}
@@ -188,7 +188,7 @@ func (ro *Router) agentSessionOpts(w http.ResponseWriter, r *http.Request) (agen
 		return agent.CreateOpts{OwnerID: ownerID, Provider: pk.Provider, Model: pk.Model, APIKey: pk.APIKey, PlatformPaid: true,
 			HostedActions: ro.cfg.Actions != nil, NetworkRelayEnabled: ro.cfg.Relay.Enabled, ConnectionsEnabled: ro.cfg.Connections != nil && ro.cfg.Relay.Enabled}, true
 	}
-	k, err := ro.cfg.Store.GetAgentKey(r.Context(), ownerID)
+	k, err := ro.stores.agent.GetAgentKey(r.Context(), ownerID)
 	if err != nil {
 		serverError(w, r, "get agent key", err)
 		return agent.CreateOpts{}, false
@@ -243,7 +243,7 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 		opts.ConnectionsEnabled = false
 	}
 	if req.ArtifactID != "" {
-		a, err := ro.cfg.Store.GetArtifact(r.Context(), opts.OwnerID, req.ArtifactID)
+		a, err := ro.stores.artifacts.GetArtifact(r.Context(), opts.OwnerID, req.ArtifactID)
 		if err != nil {
 			serverError(w, r, "get artifact for agent session", err)
 			return
@@ -259,7 +259,7 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "resume_session_id needs artifact_id")
 			return
 		}
-		t, err := ro.cfg.Store.GetTranscript(r.Context(), opts.OwnerID, req.ArtifactID, req.ResumeSessionID)
+		t, err := ro.stores.agent.GetTranscript(r.Context(), opts.OwnerID, req.ArtifactID, req.ResumeSessionID)
 		if err != nil {
 			serverError(w, r, "get conversation to resume", err)
 			return

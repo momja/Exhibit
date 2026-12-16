@@ -35,7 +35,7 @@ func TestHostedActionsBrowser(t *testing.T) {
 	var conflict atomic.Bool
 	r.cfg.Actions = actionFunc(func(ctx context.Context, in actionworker.Invocation) (json.RawMessage, error) {
 		if conflict.Swap(false) {
-			state, err := r.stateStore.GetStateAsViewer(ctx, store.ViewerID(defaultOwnerID), id)
+			state, err := r.stores.state.GetStateAsViewer(ctx, store.ViewerID(defaultOwnerID), id)
 			if err != nil {
 				return nil, err
 			}
@@ -79,7 +79,7 @@ func TestHostedActionsBrowser(t *testing.T) {
 		chromedp.Poll[chromedp.Void](`!!document.querySelector('#action-protected') && document.querySelector('#actions-panel').open &&
 			document.querySelector('#actions-panel [role=status]').textContent === 'Actions approved.' &&
 			document.activeElement === document.querySelector('#actions-panel summary')`, chromedp.WithPollingTimeout(5*time.Second))))
-	p, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
+	p, err := r.stores.state.GetActionPolicy(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.True(t, p.Modify)
 	require.Equal(t, []string{issued.Grant.ID}, p.Grants)

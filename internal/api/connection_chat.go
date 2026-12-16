@@ -15,7 +15,7 @@ type connectionChatStart struct {
 }
 
 func (ro *Router) promptConnection(ctx context.Context, ownerID int64, artifactID, connectionID string) (string, error) {
-	a, err := ro.cfg.Store.GetArtifact(ctx, ownerID, artifactID)
+	a, err := ro.stores.artifacts.GetArtifact(ctx, ownerID, artifactID)
 	if err != nil || a == nil {
 		return "", err
 	}

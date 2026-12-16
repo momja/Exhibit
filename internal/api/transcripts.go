@@ -65,20 +65,20 @@ func (ro *Router) getTranscript(w http.ResponseWriter, r *http.Request) {
 // and the fragments. Each pairs conversations with the artifact's head version,
 // because a conversation's version means nothing without it.
 func (ro *Router) transcriptList(r *http.Request, ownerID int64, artifactID string) ([]store.Transcript, int, error) {
-	ts, err := ro.cfg.Store.ListTranscripts(r.Context(), ownerID, artifactID)
+	ts, err := ro.stores.agent.ListTranscripts(r.Context(), ownerID, artifactID)
 	if err != nil {
 		return nil, 0, err
 	}
-	head, err := ro.cfg.Store.HeadVersionSeq(r.Context(), ownerID, artifactID)
+	head, err := ro.stores.versions.HeadVersionSeq(r.Context(), ownerID, artifactID)
 	return ts, head, err
 }
 
 func (ro *Router) transcript(r *http.Request, ownerID int64, artifactID, sessionID string) (*store.Transcript, int, error) {
-	t, err := ro.cfg.Store.GetTranscript(r.Context(), ownerID, artifactID, sessionID)
+	t, err := ro.stores.agent.GetTranscript(r.Context(), ownerID, artifactID, sessionID)
 	if err != nil || t == nil {
 		return nil, 0, err
 	}
-	head, err := ro.cfg.Store.HeadVersionSeq(r.Context(), ownerID, artifactID)
+	head, err := ro.stores.versions.HeadVersionSeq(r.Context(), ownerID, artifactID)
 	return t, head, err
 }
 
@@ -147,7 +147,7 @@ type agentTranscriptData struct {
 // JSON route; an artifact that is not the owner's is the 404 a missing one is.
 func (ro *Router) agentHistoryPartial(w http.ResponseWriter, r *http.Request) {
 	ownerID, id := ownerIDFromCtx(r.Context()), r.URL.Query().Get("artifact")
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		fragmentServerError(w, r, "agent history lookup", err)
 		return

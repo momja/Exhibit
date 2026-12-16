@@ -206,7 +206,7 @@ func (s unavailableSharedGalleryStore) SharedWithOwners(ctx context.Context, vie
 func TestSharedGalleryRetryPreservesSelection(t *testing.T) {
 	for _, ownersFail := range []bool{false, true} {
 		in := newGrantedInstance(t)
-		in.ro.cfg.Store = unavailableSharedGalleryStore{in.ro.cfg.Store, ownersFail}
+		in.ro.setTestStore(unavailableSharedGalleryStore{in.ro.cfg.Store, ownersFail})
 		path := "/partials/gallery-grid/shared?offset=24&q=chart"
 		page := in.get(t, path, in.cookieTwo)
 		require.Equal(t, http.StatusInternalServerError, page.Code)

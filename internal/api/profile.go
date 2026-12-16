@@ -151,7 +151,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	var acct profileAccount
-	u, err := ro.cfg.Store.GetUser(ctx, ownerIDFromCtx(ctx))
+	u, err := ro.stores.identities.GetUser(ctx, ownerIDFromCtx(ctx))
 	switch {
 	case errors.Is(err, store.ErrNotFound) || (err == nil && u == nil):
 		// The self-hoster's default shape: no login, so no row. Left as the
@@ -181,7 +181,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 
 	var devices []store.MobileDevice
 	if acct.CanSignOut {
-		devices, err = ro.cfg.Store.MobileDevices(ctx, ownerIDFromCtx(ctx))
+		devices, err = ro.stores.mobile.MobileDevices(ctx, ownerIDFromCtx(ctx))
 		if err != nil {
 			serverError(w, r, "profile devices", err)
 			return
@@ -306,7 +306,7 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	// Revoke remote credentials only after the same last-admin refusal the
 	// final store transaction enforces. Otherwise a refused deletion would
 	// needlessly disconnect the only administrator's external accounts.
-	u, err := ro.cfg.Store.GetUser(ctx, ownerID)
+	u, err := ro.stores.identities.GetUser(ctx, ownerID)
 	if errors.Is(err, store.ErrNotFound) || err == nil && u == nil {
 		writeError(w, 404, "no such account")
 		return
@@ -345,10 +345,10 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 			serverError(w, r, "revoke hosted sessions", revokeErr)
 			return
 		}
-		queued, err = ro.cfg.Store.DeleteHostedAccount(ctx, ownerID, sessionCutoff)
+		queued, err = ro.stores.identities.DeleteHostedAccount(ctx, ownerID, sessionCutoff)
 		hostedSubject = u.ExternalID
 	} else {
-		queued, err = ro.cfg.Store.DeleteAccount(ctx, ownerID)
+		queued, err = ro.stores.accounts.DeleteAccount(ctx, ownerID)
 	}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -408,9 +408,7 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 // account intact and retrying finishes any remaining external cleanup.
 func (ro *Router) revokeAccountConnections(ctx context.Context, ownerID int64) error {
 	if ro.cfg.Connections == nil {
-		if pending, ok := ro.cfg.Store.(interface {
-			ListPendingVendorConnections(context.Context, int64, time.Time) ([]store.PendingVendorConnection, error)
-		}); ok {
+		if pending := ro.stores.pendingConnections; pending != nil {
 			rows, err := pending.ListPendingVendorConnections(ctx, ownerID, time.Time{})
 			if err != nil {
 				return err
@@ -419,9 +417,7 @@ func (ro *Router) revokeAccountConnections(ctx context.Context, ownerID int64) e
 				return errors.New("pending remote connector revocation requires its operator configuration")
 			}
 		}
-		if registry, ok := ro.cfg.Store.(interface {
-			ListConnections(context.Context, int64) ([]*store.ConnectionRecord, error)
-		}); ok {
+		if registry := ro.stores.connections; registry != nil {
 			records, err := registry.ListConnections(ctx, ownerID)
 			if err != nil {
 				return err
@@ -457,7 +453,7 @@ func (ro *Router) revokeAccountConnections(ctx context.Context, ownerID int64) e
 // the storage figure the Account section shows, which is the same summary read
 // and so is not worth a second query.
 func (ro *Router) fillDeleteSection(ctx context.Context, u *store.User, acct *profileAccount) error {
-	sum, err := ro.cfg.Store.GetAccountSummary(ctx, u.ID)
+	sum, err := ro.stores.accounts.GetAccountSummary(ctx, u.ID)
 	if err != nil {
 		return err
 	}
@@ -497,7 +493,7 @@ func (ro *Router) isLastEnabledAdmin(ctx context.Context, u *store.User) (bool, 
 	if !u.IsAdmin || u.Disabled {
 		return false, nil
 	}
-	users, err := ro.cfg.Store.ListUsers(ctx)
+	users, err := ro.stores.credentials.ListUsers(ctx)
 	if err != nil {
 		return false, err
 	}

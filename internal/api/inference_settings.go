@@ -104,7 +104,7 @@ func (ro *Router) aiPermissions(r *http.Request) (aiPermissionsView, error) {
 		return aiPermissionsView{}, err
 	}
 	viewer := stateViewer(r)
-	perms, err := ro.cfg.Store.ListInferencePermissions(r.Context(), viewer)
+	perms, err := ro.stores.inference.ListInferencePermissions(r.Context(), viewer)
 	if err != nil {
 		return aiPermissionsView{}, err
 	}
@@ -134,7 +134,7 @@ func (ro *Router) aiSettings(r *http.Request) (*aiSettingsView, error) {
 	since := ro.cfg.Inference.MonthStart()
 	view := &aiSettingsView{Payer: av.Payer, Reason: av.Reason, Complete: av.Complete, Decide: av.Decide,
 		Images: av.Images, Pending: av.Pending, MonthName: since.Format("January"), Permissions: perms}
-	usage, err := ro.cfg.Store.InferenceUsageByArtifact(ctx, viewer, since)
+	usage, err := ro.stores.inference.InferenceUsageByArtifact(ctx, viewer, since)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +143,7 @@ func (ro *Router) aiSettings(r *http.Request) (*aiSettingsView, error) {
 			Tokens: u.InputTokens + u.OutputTokens + u.CacheReadTokens + u.CacheWriteTokens, Readable: u.Title != ""})
 	}
 	if ro.cfg.Inference.PlatformMode() {
-		spent, err := ro.cfg.Store.OwnerInferenceSpend(ctx, viewer, since)
+		spent, err := ro.stores.inference.OwnerInferenceSpend(ctx, viewer, since)
 		if err != nil {
 			return nil, err
 		}

@@ -23,7 +23,7 @@ func (ro *Router) mobileSchedules(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	viewer, id := ownerIDFromCtx(ctx), urlParamID(r, "artifactID")
 	w.Header().Set("Cache-Control", "private, no-store")
-	a, err := ro.cfg.Store.GetArtifactReadableBy(ctx, store.ViewerID(viewer), id)
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(ctx, store.ViewerID(viewer), id)
 	if err != nil {
 		mobileError(w, err)
 		return

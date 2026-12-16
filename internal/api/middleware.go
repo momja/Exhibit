@@ -227,7 +227,7 @@ func (ro *Router) resolvePersistedGrant(r *http.Request, token string) (*agentsc
 	if !agentscope.IsPersistedToken(token) {
 		return nil, nil
 	}
-	row, err := ro.cfg.Store.ResolveAgentGrant(r.Context(), agentscope.PersistedTokenDigest(token))
+	row, err := ro.stores.agentGrants.ResolveAgentGrant(r.Context(), agentscope.PersistedTokenDigest(token))
 	if err != nil || row == nil {
 		return nil, err
 	}
@@ -239,7 +239,7 @@ func (ro *Router) resolvePersistedGrant(r *http.Request, token string) (*agentsc
 func (ro *Router) serveAgentGrant(w http.ResponseWriter, r *http.Request, g *agentscope.Grant, next http.Handler) {
 	scope := g.Scope()
 	if scope.DeviceID != "" {
-		if err := ro.cfg.Store.CheckMobileDevice(r.Context(), scope.OwnerID, scope.DeviceID, ro.cfg.AppOrigin, !ro.loginEnabled()); err != nil {
+		if err := ro.stores.mobile.CheckMobileDevice(r.Context(), scope.OwnerID, scope.DeviceID, ro.cfg.AppOrigin, !ro.loginEnabled()); err != nil {
 			mobileError(w, err)
 			return
 		}

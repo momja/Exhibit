@@ -41,7 +41,7 @@ func (ro *Router) loadGalleryFilters(r *http.Request, gallery galleryDefinition,
 	owner := ownerIDFromCtx(r.Context())
 	var sections []galleryFilterSection
 	if gallery.ReadOnly {
-		owners, err := ro.cfg.Store.SharedWithOwners(r.Context(), store.ViewerID(owner))
+		owners, err := ro.stores.artifacts.SharedWithOwners(r.Context(), store.ViewerID(owner))
 		if err != nil {
 			return err
 		}
@@ -51,11 +51,11 @@ func (ro *Router) loadGalleryFilters(r *http.Request, gallery galleryDefinition,
 		}
 		sections = append(sections, section)
 	} else {
-		collections, err := ro.cfg.Store.ListCollections(r.Context(), owner)
+		collections, err := ro.stores.collections.ListCollections(r.Context(), owner)
 		if err != nil {
 			return err
 		}
-		tags, err := ro.cfg.Store.ListTags(r.Context(), owner)
+		tags, err := ro.stores.tags.ListTags(r.Context(), owner)
 		if err != nil {
 			return err
 		}

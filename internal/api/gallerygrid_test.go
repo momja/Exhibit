@@ -147,7 +147,7 @@ func (s unavailableGalleryStore) ListArtifacts(context.Context, store.ListOption
 
 func TestGalleryFailedPageHasAnExplicitRetryAtTheSameOffset(t *testing.T) {
 	ro := newTestRouter(t)
-	ro.cfg.Store = unavailableGalleryStore{ro.cfg.Store}
+	ro.setTestStore(unavailableGalleryStore{ro.cfg.Store})
 	w := httptest.NewRecorder()
 	ro.ServeHTTP(w, httptest.NewRequest("GET", "/partials/gallery-grid/search?offset=48&q=chart", nil))
 	require.Equal(t, http.StatusInternalServerError, w.Code)

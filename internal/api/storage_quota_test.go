@@ -235,9 +235,9 @@ func TestStorageQuotaFailsClosedOnUnknownAccounting(t *testing.T) {
 			case "missing size":
 				require.NoError(t, r.cfg.Store.PutArtifact(context.Background(), &store.Artifact{ID: "legacy", OwnerID: 1, SourceBlobID: "unmeasured", Tier: store.Tier1}))
 			case "record failure":
-				r.cfg.Store = brokenSizeStore{Store: r.cfg.Store}
+				r.setTestStore(brokenSizeStore{Store: r.cfg.Store})
 			case "entitlement failure":
-				r.cfg.Store = failingQuotaEntitlement{Store: r.cfg.Store}
+				r.setTestStore(failingQuotaEntitlement{Store: r.cfg.Store})
 			}
 			w := doJSON(t, r, "POST", "/api/artifacts", map[string]any{"body": "new"})
 			require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
@@ -259,7 +259,7 @@ func (failingQuotaEntitlement) GetUser(context.Context, int64) (*store.User, err
 
 func TestStorageQuotaOffIgnoresEntitlementAndAccountingFailures(t *testing.T) {
 	r := newTestRouter(t)
-	r.cfg.Store = failingQuotaEntitlement{Store: brokenSizeStore{Store: r.cfg.Store}}
+	r.setTestStore(failingQuotaEntitlement{Store: brokenSizeStore{Store: r.cfg.Store}})
 	id := createArtifact(t, r, map[string]any{"body": "initial"})
 	patchArtifact(t, r, id, map[string]any{"body": "more bytes"})
 	require.Equal(t, http.StatusOK, putWidgetReq(t, r, id, "tile").Code)

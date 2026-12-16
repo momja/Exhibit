@@ -11,7 +11,7 @@ import (
 )
 
 func (ro *Router) storeInitialArtifact(ctx context.Context, a *store.Artifact, body string) error {
-	commit := func() error { return ro.cfg.Store.PutArtifact(ctx, a) }
+	commit := func() error { return ro.stores.artifacts.PutArtifact(ctx, a) }
 	if ro.cfg.Entitlements.Enforced {
 		return ro.storeBlobContent(ctx, a.SourceBlobID, body, commit)
 	}
@@ -58,7 +58,7 @@ func (ro *Router) storeInitialArtifact(ctx context.Context, a *store.Artifact, b
 // length would let later writes spend space that is already occupied. The
 // caller stages bytes and only commits their references after this succeeds.
 func (ro *Router) putBlob(ctx context.Context, blobID string, r io.Reader) error {
-	return putMeasuredBlob(ctx, ro.cfg.Store, ro.cfg.Blob, blobID, r, ro.cfg.Entitlements.Enforced)
+	return putMeasuredBlob(ctx, ro.stores.storage, ro.cfg.Blob, blobID, r, ro.cfg.Entitlements.Enforced)
 }
 
 type blobSizeRecorder interface {

@@ -124,7 +124,7 @@ func TestDeleteAccountTakesStorageToZero(t *testing.T) {
 func TestIngestSucceedsWhenTheSizeCannotBeRecorded(t *testing.T) {
 	r := newTestRouter(t)
 	real := r.cfg.Store
-	r.cfg.Store = brokenSizeStore{Store: real}
+	r.setTestStore(brokenSizeStore{Store: real})
 
 	const body = "<html><body>stored anyway</body></html>"
 	id := createArtifact(t, r, map[string]any{
@@ -133,7 +133,7 @@ func TestIngestSucceedsWhenTheSizeCannotBeRecorded(t *testing.T) {
 
 	// The artifact is real and its bytes are readable, which is the half that
 	// matters to whoever pressed the button.
-	r.cfg.Store = real
+	r.setTestStore(real)
 	a, err := real.GetArtifact(context.Background(), 1, id)
 	require.NoError(t, err)
 	require.NotNil(t, a)

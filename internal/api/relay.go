@@ -106,8 +106,7 @@ func (ro *Router) relayHumanRequest(w http.ResponseWriter, r *http.Request) bool
 }
 
 func (ro *Router) relayStore() (store.RelayStore, bool) {
-	s, ok := ro.cfg.Store.(store.RelayStore)
-	return s, ok
+	return ro.stores.relay, ro.stores.relay != nil
 }
 
 func (ro *Router) relayArtifact(w http.ResponseWriter, r *http.Request) (*store.Artifact, store.RelayStore) {
@@ -123,7 +122,7 @@ func (ro *Router) relayArtifact(w http.ResponseWriter, r *http.Request) (*store.
 		writeError(w, 503, "relay storage is unavailable")
 		return nil, nil
 	}
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(ownerIDFromCtx(r.Context())), urlParamID(r, "artifactID"))
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(r.Context(), store.ViewerID(ownerIDFromCtx(r.Context())), urlParamID(r, "artifactID"))
 	if err != nil {
 		serverError(w, r, "relay artifact", err)
 		return nil, nil

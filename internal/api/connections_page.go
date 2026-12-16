@@ -117,7 +117,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	var err error
 	if v.Advanced && ro.adminRequest(r) {
 		v.Operator = true
-		if s, ok := ro.cfg.Store.(vendorUsageStore); ok {
+		if s := ro.stores.vendorUsage; s != nil {
 			now := time.Now().UTC()
 			v.UsagePeriod = now.Format("January 2006") + " · UTC"
 			v.VendorUsage, err = s.VendorUsage(r.Context(), now)
@@ -149,7 +149,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		}
 	}
 	if id := r.URL.Query().Get("artifact"); id != "" {
-		v.Artifact, err = ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(viewer), id)
+		v.Artifact, err = ro.stores.artifacts.GetArtifactReadableBy(r.Context(), store.ViewerID(viewer), id)
 		if err != nil {
 			return v, err
 		}
@@ -159,7 +159,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		v.Header.Back = &appHeaderBack{URL: "/artifacts/" + v.Artifact.ID, Label: "Return to artifact", CollapseLabel: true}
 		v.IsOwner = v.Artifact.OwnerID == viewer
 		if !v.IsOwner {
-			owner, err := ro.cfg.Store.GetUser(r.Context(), v.Artifact.OwnerID)
+			owner, err := ro.stores.identities.GetUser(r.Context(), v.Artifact.OwnerID)
 			if err != nil {
 				return v, err
 			}
@@ -464,7 +464,7 @@ func (ro *Router) exportRelayBundle(w http.ResponseWriter, r *http.Request) {
 	}
 	viewer := ownerIDFromCtx(r.Context())
 	id := urlParamID(r, "artifactID")
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), viewer, id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), viewer, id)
 	if err != nil {
 		serverError(w, r, "bundle artifact", err)
 		return
@@ -478,7 +478,7 @@ func (ro *Router) exportRelayBundle(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "bundle source", err)
 		return
 	}
-	assets, err := ro.cfg.Store.ListArtifactAssets(r.Context(), viewer, id)
+	assets, err := ro.stores.assets.ListArtifactAssets(r.Context(), viewer, id)
 	if err != nil {
 		serverError(w, r, "bundle assets", err)
 		return
@@ -491,7 +491,7 @@ func (ro *Router) exportRelayBundle(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "bundle materialize", err)
 		return
 	}
-	state, err := ro.cfg.Store.GetStateAsViewer(r.Context(), store.ViewerID(viewer), id)
+	state, err := ro.stores.state.GetStateAsViewer(r.Context(), store.ViewerID(viewer), id)
 	if err != nil {
 		serverError(w, r, "bundle state", err)
 		return
@@ -538,7 +538,7 @@ func (ro *Router) exportRelayBundle(w http.ResponseWriter, r *http.Request) {
 	// presentation the owner exported. The resolved look is also recorded on
 	// the manifest, so the runner's own toolbar and Connections form wear the
 	// same look from the styles each runner already ships.
-	page, look := portableui.MaterializeWithChrome(r.Context(), ro.cfg.Store, a, page)
+	page, look := portableui.MaterializeWithChrome(r.Context(), ro.stores.artifacts, a, page)
 	app := bundle.New(a.Title, export.DisableAI(page), state, allowed, requirements)
 	app.Manifest.Look = look
 	data, err := app.Bytes(strings.TrimSuffix(exportFilename(a.Title), ".html"))

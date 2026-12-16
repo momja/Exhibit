@@ -97,7 +97,7 @@ func TestHostedActionsWithoutOpenBrowser(t *testing.T) {
 	replay, failed := h.call(t, "call_action", args)
 	require.False(t, failed, replay)
 	require.JSONEq(t, saved, replay)
-	state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
+	state, err := r.stores.state.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
 	require.NoError(t, err)
 	require.Contains(t, state[trackerKey], `"km":8.05`)
 	require.Contains(t, state[trackerKey], `"note":"trail"`)
@@ -139,7 +139,7 @@ func TestHostedActionsWithoutOpenBrowser(t *testing.T) {
 	rejected := doWithToken(t, r, "POST", path, pi.Token(), args)
 	require.Equal(t, 422, rejected.Code, rejected.Body.String())
 	require.Contains(t, rejected.Body.String(), "action_rejected")
-	after, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
+	after, err := r.stores.state.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
 	require.NoError(t, err)
 	require.Equal(t, state, after)
 }
@@ -168,7 +168,7 @@ func TestHostedActionConflictWhileRunning(t *testing.T) {
 	require.Equal(t, 409, resp.Code, resp.Body.String())
 	require.Contains(t, resp.Body.String(), "state_conflict")
 	require.Equal(t, 1, calls)
-	state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
+	state, err := r.stores.state.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"runs":[],"imported":true}`, state[trackerKey])
 }
@@ -184,7 +184,7 @@ func TestHostedActionAuthorCannotEscalate(t *testing.T) {
 	path := "/api/artifacts/" + id
 	old := logRunRequest(t, doWithToken(t, r, "GET", path+"/actions", pi.Token(), nil).Body.String())
 	original := contentRevisionForTest(t, r, id)
-	policy, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
+	policy, err := r.stores.state.GetActionPolicy(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 
 	// Another editor cannot broaden the grant from a stale settings view.
@@ -234,7 +234,7 @@ func TestHostedActionRejectsWorkerOverreachAndRevocation(t *testing.T) {
 	w = doWithToken(t, r, "POST", path, pi.Token(), args)
 	require.Equal(t, 403, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "revoked")
-	state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
+	state, err := r.stores.state.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
 	require.NoError(t, err)
 	require.Empty(t, state)
 }

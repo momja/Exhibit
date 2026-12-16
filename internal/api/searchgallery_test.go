@@ -91,7 +91,7 @@ func (s unavailableSearchStore) ListViewerGallery(context.Context, store.ViewerI
 
 func TestSearchGalleryRetry(t *testing.T) {
 	in := newGrantedInstance(t)
-	in.ro.cfg.Store = unavailableSearchStore{in.ro.cfg.Store}
+	in.ro.setTestStore(unavailableSearchStore{in.ro.cfg.Store})
 	path := "/partials/gallery-grid/search?offset=24&q=chart"
 	page := in.get(t, path, in.cookieTwo)
 	require.Equal(t, http.StatusInternalServerError, page.Code)

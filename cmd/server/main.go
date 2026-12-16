@@ -324,10 +324,9 @@ func main() {
 		connectionService = connectors.New(*connectionConfig)
 	}
 	routerConfig := api.Config{
-		Relay:       relayConfig,
-		Connections: connectionService,
-		Store:       st,
-
+		Relay:                   relayConfig,
+		Connections:             connectionService,
+		Store:                   st,
 		Blob:                    bl,
 		AppOrigin:               appOrigin,
 		RenderOrigin:            renderOrigin,

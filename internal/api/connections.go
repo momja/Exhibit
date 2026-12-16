@@ -143,7 +143,7 @@ func (ro *Router) validConnectionSetup(w http.ResponseWriter, r *http.Request, o
 	if artifactID == "" {
 		return true
 	}
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(owner), artifactID)
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(r.Context(), store.ViewerID(owner), artifactID)
 	if err != nil {
 		connectionError(w, err)
 		return false
@@ -213,7 +213,7 @@ func (ro *Router) connectionArtifact(w http.ResponseWriter, r *http.Request) (*c
 	if s == nil {
 		return nil, nil
 	}
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(ownerIDFromCtx(r.Context())), urlParamID(r, "artifactID"))
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(r.Context(), store.ViewerID(ownerIDFromCtx(r.Context())), urlParamID(r, "artifactID"))
 	if err != nil {
 		serverError(w, r, "connection artifact", err)
 		return nil, nil

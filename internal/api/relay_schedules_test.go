@@ -51,7 +51,7 @@ func TestRelayScheduledRefreshChecksAccountAccess(t *testing.T) {
 			job := store.RelaySchedule{ID: "refresh", ArtifactID: id, ViewerID: 1, URL: upstream.URL, StateKey: "accounts", IntervalSeconds: 3600, NextRunAt: now.Unix(), Enabled: true}
 			require.NoError(t, s.PutRelaySchedule(ctx, job, 10))
 			if test.lookupFails {
-				ro.cfg.Store = &failedScheduledAccountStore{Store: ro.cfg.Store, RelayStore: s}
+				ro.setTestStore(&failedScheduledAccountStore{Store: ro.cfg.Store, RelayStore: s})
 			}
 
 			ro.runRelaySchedules(ctx, now)

@@ -46,7 +46,7 @@ func (ro *Router) connectionRequestStore(w http.ResponseWriter) store.Connection
 func (ro *Router) agentConnectionGrants(w http.ResponseWriter, r *http.Request) ([]connectors.Grant, bool) {
 	artifactID := urlParamID(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
-	artifact, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, artifactID)
+	artifact, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, artifactID)
 	if err != nil {
 		serverError(w, r, "load connection request artifact", err)
 		return nil, false

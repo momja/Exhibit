@@ -242,7 +242,7 @@ func TestArtifactThemePreservesHostedActionApprovalBrowser(t *testing.T) {
 	source := strings.Replace(runTrackerSource(t), "<html ", `<html class="exhibit-ui-v1" `, 1)
 	id := createArtifact(t, ro, map[string]any{"title": "Run log", "body": source})
 	approveTracker(t, ro, id)
-	before, err := ro.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
+	before, err := ro.stores.state.GetActionPolicy(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.True(t, before.Modify)
 
@@ -259,7 +259,7 @@ func TestArtifactThemePreservesHostedActionApprovalBrowser(t *testing.T) {
 	b.wait(`document.documentElement.dataset.galleryTheme === 'nightshade' && document.querySelector('[data-save-editor]').disabled`)
 	b.run(chromedp.Reload())
 	b.wait(`document.querySelector('#actions-panel #action-protected') && document.querySelector('#artifact-themes input[value=nightshade]:checked')`)
-	after, err := ro.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
+	after, err := ro.stores.state.GetActionPolicy(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.Equal(t, before, after)
 	require.Equal(t, source, artifactBody(t, ro, id))

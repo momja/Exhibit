@@ -15,7 +15,7 @@ func (ro *Router) openGalleryWidget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := urlParamID(r, "artifactID")
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
 	if err != nil {
 		serverError(w, r, "gallery widget reload lookup", err)
 		return
@@ -42,7 +42,7 @@ func (ro *Router) openReadableGalleryWidget(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	urls := ro.renderURLs(r)
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(urls.viewerID), urlParamID(r, "artifactID"))
+	a, err := ro.stores.artifacts.GetArtifactReadableBy(r.Context(), store.ViewerID(urls.viewerID), urlParamID(r, "artifactID"))
 	if err != nil {
 		serverError(w, r, "readable gallery widget lookup", err)
 		return

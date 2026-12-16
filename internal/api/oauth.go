@@ -571,12 +571,12 @@ func (ro *Router) exchangeOAuthCode(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "mint oauth agent grant", err)
 		return
 	}
-	createGrant := ro.cfg.Store.CreateAgentGrant
+	createGrant := ro.stores.agentGrants.CreateAgentGrant
 	if code.sessionOwner {
 		// Account deletion may have happened since approval. The store checks the
 		// live owner in the insertion, so a pending code cannot recreate an orphan
 		// grant after account cleanup. No-login instances need no users row.
-		createGrant = ro.cfg.Store.CreateAgentGrantForUser
+		createGrant = ro.stores.agentGrants.CreateAgentGrantForUser
 	}
 	if _, err := createGrant(r.Context(), code.ownerID,
 		normalizeAgentGrantLabel(code.label), code.label, digest); err != nil {

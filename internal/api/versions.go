@@ -71,7 +71,7 @@ type versionsResponse struct {
 func (ro *Router) listVersions(w http.ResponseWriter, r *http.Request) {
 	id := urlParamID(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
+	a, err := ro.stores.artifacts.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "list versions artifact lookup", err)
 		return
@@ -80,7 +80,7 @@ func (ro *Router) listVersions(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	versions, err := ro.cfg.Store.ListVersions(r.Context(), ownerID, id)
+	versions, err := ro.stores.versions.ListVersions(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "list versions", err)
 		return
@@ -104,7 +104,7 @@ func (ro *Router) restoreVersion(w http.ResponseWriter, r *http.Request) {
 	}
 	ownerID := ownerIDFromCtx(r.Context())
 
-	target, err := ro.cfg.Store.GetVersion(r.Context(), ownerID, id, seq)
+	target, err := ro.stores.versions.GetVersion(r.Context(), ownerID, id, seq)
 	if err != nil {
 		serverError(w, r, "restore version lookup", err)
 		return
@@ -136,7 +136,7 @@ func (ro *Router) restoreVersion(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	v, err := ro.cfg.Store.RestoreVersion(r.Context(), ownerID, id, seq, expected, store.Provenance{
+	v, err := ro.stores.versions.RestoreVersion(r.Context(), ownerID, id, seq, expected, store.Provenance{
 		Origin:  store.VersionRestore,
 		Message: fmt.Sprintf("Restored v%d", seq),
 	}, store.ExtractSearchText(body))
@@ -160,7 +160,7 @@ func (ro *Router) restoreVersion(w http.ResponseWriter, r *http.Request) {
 // A failed commit or a process interruption therefore cannot orphan a save.
 func (ro *Router) storeVersionContent(ctx context.Context, ownerID int64, id, content string, widget bool, change store.VersionChange) (*store.Version, error) {
 	if change.CheckOnly {
-		return ro.cfg.Store.CommitVersion(ctx, ownerID, id, change)
+		return ro.stores.versions.CommitVersion(ctx, ownerID, id, change)
 	}
 	blobID := uuid.New().String()
 	unlockStorage, err := ro.beginVersionStorageWrite(ctx, ownerID, id, map[string]int64{blobID: int64(len(content))}, change)
@@ -177,7 +177,7 @@ func (ro *Router) storeVersionContent(ctx context.Context, ownerID int64, id, co
 			change.BodyBlobID, change.SourceText = &blobID, &text
 		}
 		var err error
-		version, err = ro.cfg.Store.CommitVersion(ctx, ownerID, id, change)
+		version, err = ro.stores.versions.CommitVersion(ctx, ownerID, id, change)
 		return err
 	})
 	return version, err
@@ -188,7 +188,7 @@ func (ro *Router) storeVersionContent(ctx context.Context, ownerID int64, id, co
 // revisions atomically, including when quota enforcement is disabled.
 func (ro *Router) beginVersionStorageWrite(ctx context.Context, ownerID int64, id string, blobs map[string]int64, change store.VersionChange) (func(), error) {
 	return ro.beginStorageWriteChecked(ctx, ownerID, blobs, func() error {
-		_, err := ro.cfg.Store.CommitVersion(ctx, ownerID, id, store.VersionChange{
+		_, err := ro.stores.versions.CommitVersion(ctx, ownerID, id, store.VersionChange{
 			ExpectedSourceRevision: change.ExpectedSourceRevision,
 			ExpectedWidgetRevision: change.ExpectedWidgetRevision,
 			ExpectedHomeRevision:   change.ExpectedHomeRevision,
@@ -207,9 +207,9 @@ func (ro *Router) storeBlobContent(ctx context.Context, blobID, content string, 
 func (ro *Router) storeBlobSet(ctx context.Context, content map[string]string, commit func() error) error {
 	ids := slices.Sorted(maps.Keys(content))
 	err := func() error {
-		unlock := ro.cfg.Store.LockBlobs(ids...)
+		unlock := ro.stores.blobQueue.LockBlobs(ids...)
 		defer unlock()
-		if _, err := ro.cfg.Store.QueueUnreferencedBlobs(ctx, ids); err != nil {
+		if _, err := ro.stores.blobQueue.QueueUnreferencedBlobs(ctx, ids); err != nil {
 			return err
 		}
 		for _, id := range ids {
@@ -233,7 +233,7 @@ func (ro *Router) readVersionBody(ctx context.Context, ownerID int64, id string,
 	if err != nil {
 		return "", err
 	}
-	assets, err := ro.cfg.Store.VersionAssets(ctx, ownerID, id, target.Seq)
+	assets, err := ro.stores.versions.VersionAssets(ctx, ownerID, id, target.Seq)
 	if err != nil {
 		return "", err
 	}

@@ -132,7 +132,7 @@ func TestGalleryFiltersAndEmptyLibrary(t *testing.T) {
 func TestGalleryFilterRetryAndHTMXControls(t *testing.T) {
 	ro := newTestRouter(t)
 	seedGalleryFilters(t, ro, defaultOwnerID)
-	ro.cfg.Store = unavailableGalleryStore{ro.cfg.Store}
+	ro.setTestStore(unavailableGalleryStore{ro.cfg.Store})
 	for _, fragment := range []string{"/partials/gallery-grid/search"} {
 		path := fragment + "?collection=collection-1-0&offset=24&q=chart&tag=Work"
 		req := httptest.NewRequest("GET", path, nil)
@@ -142,7 +142,7 @@ func TestGalleryFilterRetryAndHTMXControls(t *testing.T) {
 		_, retry := galleryCardsAndNext(page.Body.String())
 		assert.Equal(t, path, retry)
 	}
-	ro.cfg.Store = ro.cfg.Store.(unavailableGalleryStore).Store
+	ro.setTestStore(ro.cfg.Store.(unavailableGalleryStore).Store)
 	req := httptest.NewRequest("GET", "/partials/gallery-grid/search?tag=Work", nil)
 	req.Header.Set("HX-Request", "true")
 	page := httptest.NewRecorder()

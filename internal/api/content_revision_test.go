@@ -314,7 +314,7 @@ func TestSourceSuccessRevisionBelongsToSubmittedBytes(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		_, laterRevision = sourceSnapshot(t, r, id)
 	}
-	r.cfg.Store = wrapped
+	r.setTestStore(wrapped)
 	w := doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]any{"body": "<p>submitted</p>", "expected_source_revision": initial})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var response updateArtifactResponse
@@ -343,7 +343,7 @@ func TestSourceReadKeepsBytesAndRevisionTogether(t *testing.T) {
 		w := doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]any{"body": "<p>new</p>", "expected_source_revision": original})
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	}
-	r.cfg.Store = wrapped
+	r.setTestStore(wrapped)
 	body, revision := sourceSnapshot(t, r, id)
 	assert.Equal(t, "<p>old</p>", body)
 	assert.Equal(t, original, revision)
@@ -410,7 +410,7 @@ func TestContentNoopRejectsDifferentComparisonRevision(t *testing.T) {
 				_, err := wrapped.RestoreVersion(context.Background(), 1, id, restoreSeq, 0, store.Provenance{}, "")
 				require.NoError(t, err)
 			}
-			r.cfg.Store = wrapped
+			r.setTestStore(wrapped)
 			var w *httptest.ResponseRecorder
 			if operation == "delete" {
 				req := httptest.NewRequest(method, path, nil)
@@ -471,10 +471,10 @@ func TestStaleContentRevisionPrecedesQuotaRefusal(t *testing.T) {
 				case "already-stale":
 					advance()
 				case "advances-after-read":
-					r.cfg.Store = &advanceBeforeReloadStore{Store: r.cfg.Store, afterRead: advance}
+					r.setTestStore(&advanceBeforeReloadStore{Store: r.cfg.Store, afterRead: advance})
 				case "advances-while-locking":
 					r.cfg.Entitlements = enforcing(storageUsed(t, r) + 1<<20)
-					r.cfg.Store = &contentMutationHookStore{Store: r.cfg.Store, beforeLock: advance}
+					r.setTestStore(&contentMutationHookStore{Store: r.cfg.Store, beforeLock: advance})
 				}
 				payload := map[string]any{"expected_" + resource + "_revision": revision}
 				if operation != "refetch" {
@@ -570,7 +570,7 @@ func TestContentRevisionRecheckedAfterQuotaApproval(t *testing.T) {
 				_, err := wrapped.RestoreVersion(context.Background(), 1, id, restoreSeq, 0, store.Provenance{}, "")
 				require.NoError(t, err)
 			}
-			r.cfg.Store = wrapped
+			r.setTestStore(wrapped)
 			w := doJSON(t, r, method, path, payload)
 			require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 			assert.Contains(t, w.Body.String(), resource+"_conflict")

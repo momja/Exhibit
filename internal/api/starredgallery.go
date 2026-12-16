@@ -16,7 +16,7 @@ var starredGallery = galleryDefinition{
 
 func selectStarred(ro *Router, r *http.Request, offset, limit int, _ string) ([]galleryCard, url.Values, error) {
 	viewer := ownerIDFromCtx(r.Context())
-	artifacts, err := ro.cfg.Store.ListViewerGallery(r.Context(), store.ViewerID(viewer), store.ViewerGalleryOptions{StarredOnly: true, Limit: limit, Offset: offset})
+	artifacts, err := ro.stores.artifacts.ListViewerGallery(r.Context(), store.ViewerID(viewer), store.ViewerGalleryOptions{StarredOnly: true, Limit: limit, Offset: offset})
 	return readableGalleryCards(artifacts, viewer, ro.renderURLs(r)), url.Values{}, err
 }
 
@@ -44,13 +44,13 @@ func (ro *Router) starArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ro.writePreference(w, r, func(viewer store.ViewerID, id string) error {
-		return ro.cfg.Store.SetArtifactStarred(r.Context(), viewer, id, *body.Starred)
+		return ro.stores.artifacts.SetArtifactStarred(r.Context(), viewer, id, *body.Starred)
 	})
 }
 
 func (ro *Router) artifactOpened(w http.ResponseWriter, r *http.Request) {
 	ro.writePreference(w, r, func(viewer store.ViewerID, id string) error {
-		return ro.cfg.Store.RecordArtifactOpened(r.Context(), viewer, id)
+		return ro.stores.artifacts.RecordArtifactOpened(r.Context(), viewer, id)
 	})
 }
 

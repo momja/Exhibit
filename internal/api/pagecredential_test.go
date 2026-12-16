@@ -236,8 +236,7 @@ func newPageCredentialRouter(t *testing.T, idp auth.IdentityProvider, opts ...fu
 	require.NoError(t, err)
 
 	cfg := Config{
-		Store: st,
-
+		Store:        st,
 		Blob:         bl,
 		AppOrigin:    "https://app.test",
 		RenderOrigin: "https://render.test",

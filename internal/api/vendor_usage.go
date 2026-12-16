@@ -15,8 +15,8 @@ type vendorUsageStore interface {
 // The ledger contains aggregate attempt counts, not provider payloads or
 // credentials. It remains visible to the operator after an engine is disabled.
 func (ro *Router) connectorUsage(w http.ResponseWriter, r *http.Request) {
-	s, ok := ro.cfg.Store.(vendorUsageStore)
-	if !ok {
+	s := ro.stores.vendorUsage
+	if s == nil {
 		writeError(w, http.StatusServiceUnavailable, "connector accounting is unavailable")
 		return
 	}
