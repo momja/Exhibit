@@ -28,7 +28,7 @@
 
 import { applyPageTheme } from './page-theme.js';
 import { connectInferenceHost } from './inference-host.js';
-import { apiFetch, apiEventSource } from './api-module.js';
+import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
 import { registerEditorSection, editorChanged, saveEditorChanges } from './editor-session.js';
 import { modalFor } from './modal.js';
 
@@ -121,9 +121,23 @@ function chooseTheme(event) {
 themeChoices?.addEventListener('change', chooseTheme);
 renderPresentationPanel();
 
+// A theme can be saved while a previous source save is refreshing the
+// picker. An older response may already be buffered when hx-sync aborts it.
+const themeControls = document.getElementById('theme-update-controls');
+let pendingThemeRefresh;
+themeControls.addEventListener('htmx:before:request', event => {
+  pendingThemeRefresh = event.detail.ctx;
+});
+themeControls.addEventListener('htmx:before:swap', event => {
+  if (event.detail.ctx !== pendingThemeRefresh) event.preventDefault();
+});
+themeControls.addEventListener('htmx:finally:request', event => {
+  if (event.detail.ctx === pendingThemeRefresh) pendingThemeRefresh = null;
+});
+
 // Saving source can add or remove the opt-in. Keep a newer selection made
 // during the request if the refreshed document still offers themes.
-document.getElementById('theme-update-controls').addEventListener('htmx:after:swap', () => {
+themeControls.addEventListener('htmx:after:swap', () => {
   themeChoices = document.getElementById('artifact-themes');
   themeChoices?.addEventListener('change', chooseTheme);
   libraryLook = themeChoices?.dataset.libraryLook || 'folio';
@@ -423,7 +437,12 @@ async function save() {
     if (savedOption) applyPageTheme(savedLook, savedOption.dataset);
     document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
   }
-  if (sourceChanged) document.body.dispatchEvent(new CustomEvent('exhibit:source-changed'));
+  if (sourceChanged || ('look' in payload && pendingThemeRefresh)) {
+    // Replace the in-flight panel so a change in source compatibility is
+    // still reflected, using the newly saved theme.
+    pendingThemeRefresh = null;
+    document.body.dispatchEvent(new CustomEvent('exhibit:source-changed'));
+  }
   document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));
   if (data.footprint_changed) pendingSourceFootprint = data.network_footprint || [];
   pendingSourceWarnings = data.network_warnings || [];
@@ -672,16 +691,14 @@ const widgetPanel = (function() {
           return;
         }
         const started = await r.json();
-        const sessionId = started.session_id;
+        const job = artifactJobURLs(started);
 
         // EventSource cannot set headers, so the credential (when this page was
         // given one) travels in the query string: the single-use, session-bound
         // ticket this response carried, never the service token (av-rgp1).
         // api.js owns that, and omits it entirely when the session cookie is
         // what authenticates.
-        events = apiEventSource(
-          '/api/agent/sessions/' + encodeURIComponent(sessionId) + '/events',
-          started.sse_ticket);
+        events = apiEventSource(job.events, started.sse_ticket);
         timer = setTimeout(function() {
           finish('✗ Timed out waiting for the agent. Try again, or write the widget by hand.');
         }, GENERATE_TIMEOUT_MS);
@@ -712,9 +729,7 @@ const widgetPanel = (function() {
               : 'Widget generated');
             // One-shot session: the work is done, so don't leave a subprocess
             // alive until the idle reaper gets to it.
-            apiFetch('/api/agent/sessions/' + encodeURIComponent(sessionId), {
-              method: 'DELETE'
-            }).catch(function(){});
+            apiFetch(job.close, { method: 'DELETE' }).catch(function(){});
             return;
           }
           // The usage-policy guardrail (av-gust) refused the request.

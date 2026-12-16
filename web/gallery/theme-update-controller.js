@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { apiFetch, apiEventSource } from './api-module.js';
+import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
 import { hasEditorChanges } from './editor-session.js';
 
 export default class extends Controller {
@@ -47,16 +47,15 @@ export default class extends Controller {
         throw new Error(result.error || response.statusText);
       }
       if (!this.element.isConnected) return;
-      if (!result.session_id) throw new Error('The agent could not start. Try again.');
-      const session = '/api/agent/sessions/' + encodeURIComponent(result.session_id);
-      this.events = apiEventSource(session + '/events', result.sse_ticket);
+      const job = artifactJobURLs(result);
+      this.events = apiEventSource(job.events, result.sse_ticket);
       this.events.onmessage = ({ data }) => {
         const event = JSON.parse(data);
         if (event.type === 'agent_settled' || event.type === 'exhibit_session_closed') {
-          this.complete(session);
+          this.complete(job);
         } else if (event.type === 'exhibit_guard_blocked') {
           this.finish(event.message || 'The agent could not complete the update.');
-          apiFetch(session, { method: 'DELETE' }).catch(() => {});
+          apiFetch(job.close, { method: 'DELETE' }).catch(() => {});
         }
       };
       this.events.onerror = () => this.stopWatching('Lost contact with the agent. Reload to check the artifact before trying again.');
@@ -66,10 +65,10 @@ export default class extends Controller {
     }
   }
 
-  complete(session) {
+  complete(job) {
     this.events.close();
     clearTimeout(this.timer);
-    apiFetch(session, { method: 'DELETE' }).catch(() => {});
+    apiFetch(job.close, { method: 'DELETE' }).catch(() => {});
     this.awaitingResult = true;
     this.refreshControls();
   }

@@ -63,14 +63,18 @@ and `security.md` §5.
 `GET /api/agent/credential` returns
 `{"scope":"library","grant_id":"…","label":"…"}` for a library grant, or
 `{"scope":"artifact","artifact_id":"…"}` for a Pi credential (empty artifact id
-while creating). Background widget credentials also include `"widget_only":true`.
-Theme updates include `"theme_update_only":true`. The job can read its
-artifact and asset inventory and submit targeted source edits with the
-expected revision. It cannot change settings, saved state or widgets.
-They can read the app and save its widget. They cannot call actions or
-change saved data. Ordinary owner credentials receive 403. Pi retains its
-one-artifact scope and process lifetime; a library grant survives a core restart
-until the owner revokes it (Exh-l2xj).
+while creating). Ordinary owner credentials receive 403. Pi retains its
+one-artifact scope and process lifetime. A library grant survives a core
+restart until the owner revokes it (Exh-l2xj).
+
+Background jobs cannot call actions or change saved data. Credentials identify
+which document the job can update.
+
+- `"widget_only":true` permits reading the app and saving only the requested
+  gallery or Home Screen widget.
+- `"theme_update_only":true` permits reading the source and asset inventory
+  and submitting targeted source edits with the expected revision. It does
+  not permit changing settings or widgets.
 
 ### Built-in OAuth authorization server
 
@@ -355,6 +359,11 @@ Opt in to the shared stylesheet with the HTML class `exhibit-ui-v1` on a documen
 
 The editor offers a theme override only when the saved HTML opts in. Otherwise, Appearance offers **Update Artifact** to add support through a background agent. An existing override stays saved but inactive until the HTML opts in again. In the meantime the viewer, editor, public share toolbar and bundle toolbar follow the owner's library theme.
 
+`POST /api/artifacts/:id/themes/update` starts **Update Artifact** with no request body.
+The server returns `409` if the saved HTML already supports themes. A `202`
+response starts a [background job](#background-agent-jobs). After `agent_settled`,
+check the saved source for the opt-in. Finishing a turn does not guarantee a change.
+
 Shared artifacts resolve the owner's look. HTML downloads embed the selected CSS at export time. The viewer’s library theme applies across browsers to the gallery and account pages. The artifact toolbar, editor and version viewer use the artifact’s resolved theme, including when a grant recipient opens it. The app, previews and exported artifacts follow the system light or dark preference.
 
 ## Personal artifact preferences
@@ -570,19 +579,24 @@ Each save is a new version of the artifact with a blob of its own (see
 edits. `DELETE` removes the widget as a new version, and saving a tile identical
 to the current one records nothing.
 
-`POST …/widget/generate` starts a one-shot agent session scoped to writing this
-artifact's tile and returns immediately:
+### Background agent jobs
+
+`POST …/widget/generate` writes a gallery tile. `POST …/home-widget/generate`
+writes a Home Screen definition. Both use the same session protocol as
+`POST …/themes/update`. Each endpoint takes no body and supplies its own
+prompt and credential scope. A successful start returns `202` with the job
+identifiers and a single-use ticket.
 
 ```json
-{ "session_id": "…", "sse_ticket": "…" }
+{ "session_id": "…", "stream_id": "…", "sse_ticket": "…" }
 ```
 
-It takes **no body** — the prompt is a server-side constant and the scoping is
-in the session's system prompt, so a caller cannot steer the model through this
-route. It does not wait for the result either: subscribe to the session's
-ordinary stream (`GET /api/agent/sessions/:id/events?ticket=<sse_ticket>`) and watch for
-`exhibit_widget_saved`, then `DELETE /api/agent/sessions/:id`. Returns `503`
-when the `pi` binary is absent and `412` when no provider key is configured.
+Subscribe to `GET /api/agent/sessions/:id/events?stream_id=<stream_id>&ticket=<sse_ticket>`.
+For widgets, watch for `exhibit_widget_saved` or `exhibit_home_widget_saved`.
+Close the finished job with `DELETE /api/agent/sessions/:id?stream_id=<stream_id>`.
+Use the original stream ID for both requests because a resumed conversation
+can reuse a session ID. Starting a job returns `503` when the `pi` binary is
+absent and `412` when no provider key is configured.
 
 ## Collections & Tags
 

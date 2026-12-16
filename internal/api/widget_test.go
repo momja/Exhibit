@@ -392,7 +392,8 @@ func TestWidgetGenerateTakesNoCallerPrompt(t *testing.T) {
 	assert.Contains(t, src, "started.sse_ticket")
 	assert.Contains(t, src, "'exhibit_widget_saved'")
 	// A one-shot session is closed once it has done its job.
-	assert.Contains(t, src, "apiFetch('/api/agent/sessions/' + encodeURIComponent(sessionId), {")
+	assert.Contains(t, src, "artifactJobURLs(started)")
+	assert.Contains(t, src, "apiFetch(job.close, { method: 'DELETE' })")
 }
 
 // A PATCH body may not set widget_blob_id. The id is minted server-side and

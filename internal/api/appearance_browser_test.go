@@ -190,6 +190,50 @@ func TestArtifactThemePickerFollowsSavedSourceBrowser(t *testing.T) {
 	require.Contains(t, exportGet(t, ro, id).Body.String(), `data-look="kiln"`)
 }
 
+// A source save requests a new Appearance panel. Its old selection must not
+// win over a theme saved while the response was in transit.
+func TestDelayedAppearanceRefreshBrowser(t *testing.T) {
+	ro := newTestRouter(t)
+	id := postMarkedArtifact(t, ro)
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(t.Context(), 1, id, map[string]any{"look": "iris"}))
+	app := httptest.NewServer(ro)
+	defer app.Close()
+	ro.cfg.AppOrigin = app.URL
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit#presentation-panel"))
+	b.wait(`document.querySelector('#artifact-themes input[value=iris]:checked')`)
+	// Hold the response after the body has arrived, when aborting fetch alone
+	// cannot prevent the old fragment from being applied.
+	b.eval(`(() => {
+		const panel = document.getElementById('theme-update-controls');
+		panel.addEventListener('htmx:before:request', ({ detail: { ctx } }) => {
+			const fetchPanel = ctx.fetch;
+			ctx.fetch = async (...args) => {
+				const response = await fetchPanel(...args);
+				const html = await response.text();
+				await new Promise(resolve => { window.releasePanel = resolve; });
+				return new Response(html, { headers: response.headers });
+			};
+			panel.addEventListener('htmx:finally:request', event => {
+				if (event.detail.ctx === ctx) window.oldPanelFinished = true;
+			});
+		}, { once:true });
+		document.body.dispatchEvent(new CustomEvent('exhibit:source-changed'));
+	})()`)
+	b.wait(`typeof window.releasePanel === 'function'`)
+	b.eval(`document.querySelector('#artifact-themes input[value=nightshade]').click()`)
+	b.wait(`!document.querySelector('[data-save-editor]').disabled`)
+	b.run(chromedp.Click(chromedp.CSS("[data-save-editor]")))
+	b.wait(`document.documentElement.dataset.galleryTheme === 'nightshade'`)
+	b.eval(`window.releasePanel()`)
+	b.wait(`window.oldPanelFinished && !document.querySelector('#theme-update-controls.htmx-request')`)
+	b.check(`document.documentElement.dataset.galleryTheme === 'nightshade' &&
+		document.querySelector('#artifact-themes input[value=nightshade]').checked &&
+		document.querySelector('#presentation-summary-text').textContent.includes('Nightshade') &&
+		document.querySelector('[data-save-editor]').disabled`)
+	require.Contains(t, exportGet(t, ro, id).Body.String(), `data-look="nightshade"`)
+}
+
 // An appearance-only save must not change the source revision that hosted
 // actions were approved against. Both panels must survive the editor refresh.
 func TestArtifactThemePreservesHostedActionApprovalBrowser(t *testing.T) {

@@ -107,8 +107,30 @@ func TestThemeUpdateWithoutSaveBrowser(t *testing.T) {
 	id := createArtifact(t, h.router, map[string]any{"title": "Notes", "body": "<main>Notes</main>"})
 	b := newModalBrowser(t, 390)
 	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit#presentation-panel"))
+	// Resuming a conversation reuses its session ID. Pin both the event
+	// subscription and cleanup to the original process returned by the POST.
+	b.eval(`(() => {
+		const request = window.apiFetch, subscribe = window.apiEventSource;
+		window.apiFetch = async (path, options) => {
+			if (options?.method === 'DELETE') window.cleanupPath = path;
+			const response = await request(path, options);
+			if (path.endsWith('/themes/update')) window.startedJob = await response.clone().json();
+			return response;
+		};
+		window.apiEventSource = (path, ticket) => {
+			window.subscriptionPath = path;
+			return subscribe(path, ticket);
+		};
+	})()`)
 	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
 	b.run(chromedp.Poll[chromedp.Void](`document.querySelector('[data-theme-update-target=status]').textContent.includes('without adding theme support')`, chromedp.WithPollingTimeout(35*time.Second)))
 	b.check(`!document.querySelector('[data-theme-update-target=button]').disabled && !document.getElementById('artifact-themes')`)
+	b.check(`(() => {
+		const job = window.startedJob;
+		const base = '/api/agent/sessions/' + encodeURIComponent(job.session_id);
+		const query = '?stream_id=' + encodeURIComponent(job.stream_id);
+		return !!job.stream_id && window.subscriptionPath === base + '/events' + query &&
+			window.cleanupPath === base + query;
+	})()`)
 	require.Equal(t, "<main>Notes</main>", artifactBody(t, h.router, id))
 }
