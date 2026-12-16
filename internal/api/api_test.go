@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Tests that wrap the store after construction must also refresh the
+// subsystem interfaces and optional capabilities captured by NewRouter.
 func (ro *Router) setTestStore(st Store) {
 	ro.cfg.Store = st
 	ro.stores = newRouterStores(st)
@@ -64,8 +66,7 @@ func newTestRouterAt(t *testing.T) (*Router, string, string) {
 	require.NoError(t, err)
 
 	return NewRouter(Config{
-		Store: st,
-
+		Store:        st,
 		Blob:         bl,
 		AppOrigin:    "http://app.test",
 		RenderOrigin: "http://render.test",

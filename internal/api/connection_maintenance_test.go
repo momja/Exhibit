@@ -7,10 +7,11 @@ import (
 )
 
 func TestConnectionCacheMaintenanceRunsWithConnectorsDisabled(t *testing.T) {
-	ro := newTestRouter(t)
 	pruned := make(chan time.Time, 1)
-	ro.setTestStore(&recordingConnectionCachePruner{Store: ro.cfg.Store, pruned: pruned})
-	ro.cfg.Connections = nil
+	ro := NewRouter(Config{Store: &recordingConnectionCachePruner{pruned: pruned}})
+	if ro.stores.connections != nil || ro.stores.pendingConnections != nil || ro.stores.vendorUsage != nil || ro.stores.relay != nil {
+		t.Fatal("a cache pruner alone must not enable other optional capabilities")
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	ro.StartConnectorMaintenance(ctx)

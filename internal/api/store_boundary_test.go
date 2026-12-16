@@ -43,27 +43,33 @@ func TestOnlyNewRouterReadsConfigStore(t *testing.T) {
 		}
 		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
 		require.NoError(t, err)
-		ast.Inspect(file, func(n ast.Node) bool {
-			if fn, ok := n.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "NewRouter" {
-				return false
-			}
+		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
 			field, ok := n.(*ast.SelectorExpr)
-			if !ok || field.Sel.Name != "Store" {
+			if !ok {
 				return true
 			}
-			switch cfg := ast.Unparen(field.X).(type) {
-			case *ast.Ident:
-				if cfg.Name != "cfg" {
+			parent := stack[len(stack)-1]
+			switch field.Sel.Name {
+			case "Store":
+				// The first declaration below the file is the enclosing function
+				// for selectors inside NewRouter.
+				if fn, ok := stack[1].(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "NewRouter" {
 					return true
 				}
-			case *ast.SelectorExpr:
-				if cfg.Sel.Name != "cfg" {
+				// Catch aliases of Config too. The blob.Store type and
+				// method calls such as atomic.Value.Store are unrelated.
+				if pkg, ok := ast.Unparen(field.X).(*ast.Ident); ok && pkg.Name == "blob" {
 					return true
 				}
-			default:
-				return true
+				if call, ok := parent.(*ast.CallExpr); ok && call.Fun == field {
+					return true
+				}
+				t.Errorf("%s: use the relevant subsystem in ro.stores instead of cfg.Store", fset.Position(field.Pos()))
+			case "RenderReader", "RenderStore":
+				if assertion, ok := parent.(*ast.TypeAssertExpr); ok && assertion.Type == field {
+					t.Errorf("%s: supply the render store explicitly to RenderHandler", fset.Position(field.Pos()))
+				}
 			}
-			t.Errorf("%s: use the relevant subsystem in ro.stores instead of cfg.Store", fset.Position(field.Pos()))
 			return true
 		})
 	}
