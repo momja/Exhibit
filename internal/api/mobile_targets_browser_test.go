@@ -42,6 +42,8 @@ func TestMobileConsentBrowser(t *testing.T) {
 	b.eval(`document.querySelector('summary').focus()`)
 	b.run(chromedp.KeyEvent(kb.Enter))
 	b.wait(`document.body.innerText.includes('https://exhibit.example.org')`)
+	diag, _ := chromedp.Run(b.ctx, chromedp.Evaluate[string](`JSON.stringify({ih:innerHeight,iw:innerWidth,sh:document.documentElement.scrollHeight,deny:document.querySelector('[value=deny]').getBoundingClientRect().toJSON(),allow:document.querySelector('[value=allow]').getBoundingClientRect().toJSON(),main:document.querySelector('main').getBoundingClientRect().toJSON(),content:document.querySelector('.login-content').getBoundingClientRect().toJSON(),header:document.querySelector('.app-header')?.getBoundingClientRect().toJSON(),font:getComputedStyle(document.body).fontFamily,pad:getComputedStyle(document.querySelector('.login-content')).paddingBlock,mainpad:getComputedStyle(document.querySelector('main')).paddingBlock,mq:matchMedia('(max-height:700px)').matches,dvh:CSS.supports('height','100dvh'),lines:[...document.querySelectorAll('main p, main h1, main details')].map(e=>[e.tagName,Math.round(e.getBoundingClientRect().height)])})`))
+	t.Logf("DIAG %s", diag)
 	b.check(`document.querySelector('[value=deny]').getBoundingClientRect().bottom <= innerHeight - 76`)
 	b.run(chromedp.KeyEvent(" "), chromedp.KeyEvent(kb.Tab))
 	b.check(`!document.body.innerText.includes('exhibit.example.org') && document.activeElement.value === 'allow'`)

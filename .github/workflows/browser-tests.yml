@@ -2,7 +2,7 @@ name: Browser regression
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'bug/Exh-ka6d/consent-diag']
   workflow_dispatch:
 
 permissions:
@@ -80,7 +80,7 @@ jobs:
         run: |
           mkdir -p e2e/artifacts
           status=0
-          go test -count=1 -json ./... > e2e/artifacts/go-tests.jsonl || status=$?
+          go test -count=1 -v -run 'TestMobileConsentBrowser' ./internal/api/ || true; exit 1
           if [ "$status" -ne 0 ]; then
             node e2e/report-go-failures.mjs e2e/artifacts/go-tests.jsonl
             exit "$status"
