@@ -89,6 +89,26 @@ func TestCombinedSharedGallery(t *testing.T) {
 	assert.Len(t, all, 3, "empty search browses the complete accessible set")
 }
 
+func TestViewerGalleryTagFilterIsAdditive(t *testing.T) {
+	s := newTestStore(t)
+	seedOwnerAccounts(t, s)
+	ctx := t.Context()
+	for _, id := range []string{"work-only", "reading-only", "neither"} {
+		require.NoError(t, s.PutArtifact(ctx, &Artifact{ID: id, OwnerID: alice, Title: id, SourceBlobID: "body", Tier: Tier1}))
+	}
+	for _, tag := range []Tag{
+		{ID: "tag-work", OwnerID: alice, Name: "Work"},
+		{ID: "tag-reading", OwnerID: alice, Name: "Read later"},
+	} {
+		require.NoError(t, s.CreateTag(ctx, &tag))
+	}
+	require.NoError(t, s.AddArtifactTag(ctx, alice, "work-only", "tag-work"))
+	require.NoError(t, s.AddArtifactTag(ctx, alice, "reading-only", "tag-reading"))
+	got, err := s.ListViewerGallery(ctx, ViewerID(alice), ViewerGalleryOptions{Tags: []string{"Work", "Read later"}, Limit: 24})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"work-only", "reading-only"}, sharedArtifactIDs(got))
+}
+
 func TestAccountDeletionErasesPersonalPreferencesOnReceivedArtifacts(t *testing.T) {
 	s := newTestStore(t)
 	seedOwnerAccounts(t, s)
