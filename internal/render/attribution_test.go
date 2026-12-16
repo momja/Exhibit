@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -79,6 +80,61 @@ func TestAttributedShareMetadataAndTitles(t *testing.T) {
 	require.Contains(t, body, `title="`+html.EscapeString(title)+`" sandbox=`)
 	require.Contains(t, body, html.EscapeString("<title>Tool title</title>"))
 	require.NotContains(t, body, "<script>alert('x')</script>")
+}
+
+// The public share shell is Exhibit's chrome around a shared artifact, so it
+// wears the same look as the frame it holds: the artifact's override, then its
+// owner's library default. The reported defect is a violet (Iris) tool under a
+// cream bar; the bar follows the same resolution the framed document does.
+func TestPublicShareShellFollowsTheArtifactLook(t *testing.T) {
+	rd, st := newTestRenderer(t, "shell", portableMarkedBody)
+	require.NoError(t, st.UpdateArtifact(context.Background(), 1, "shell", map[string]any{"share_attribution": "show"}))
+	link, err := st.CreateAnonymousLink(context.Background(), 1, "shell")
+	require.NoError(t, err)
+
+	// The owner's default paints the shell when the artifact declares none.
+	require.NoError(t, st.SetLibraryLook(context.Background(), 1, store.LookIris))
+	body := serveShare(t, rd, link.ID).Body.String()
+	require.Contains(t, body, `<html lang="en" class="exhibit-ui-v1" data-look="iris">`)
+	require.Contains(t, body, "--ex-surface:#f3f1fa")
+	require.Contains(t, body, "background:var(--ex-surface)")
+	require.NotContains(t, body, "--ex-surface:#faf5e9", "Folio's paper must not paint an Iris share")
+
+	// An artifact override wins over the owner default, exactly as in the frame.
+	require.NoError(t, st.UpdateArtifact(context.Background(), 1, "shell", map[string]any{"look": store.LookKiln}))
+	body = serveShare(t, rd, link.ID).Body.String()
+	require.Contains(t, body, `data-look="kiln"`)
+	require.Contains(t, body, "--ex-surface:#faf3ea")
+	require.NotContains(t, body, "--ex-surface:#f3f1fa")
+}
+
+// A marked widget may outlive the main document's opt-in. Neither the
+// public shell nor the widget should expose the inactive override.
+func TestPublicShareAndWidgetFollowCurrentThemeSupport(t *testing.T) {
+	rd, st, link := newPortableFixture(t, "iris", "grove")
+	rd.cfg.ShareAttributionEnabled = true
+	ctx := t.Context()
+	unmarked := "plain-body"
+	require.NoError(t, rd.cfg.Blob.Put(ctx, unmarked, strings.NewReader(`<style>.exhibit-ui-v1{}</style><main>Notes</main>`)))
+	for _, tc := range []struct{ source, look string }{
+		{"abc-body", "iris"}, {unmarked, "grove"}, {"abc-body", "iris"},
+	} {
+		_, err := st.CommitVersion(ctx, 1, "abc", store.VersionChange{BodyBlobID: &tc.source})
+		require.NoError(t, err)
+		want := `data-look="` + tc.look + `"`
+		require.Contains(t, serveShare(t, rd, link).Body.String(), `<html lang="en" class="exhibit-ui-v1" `+want)
+		require.Contains(t, serveShareWidgetRaw(t, rd, link).Body.String(), want)
+	}
+}
+
+func TestPublicShareShellFallsBackToFolio(t *testing.T) {
+	rd, st := newTestRenderer(t, "shell", "<p>Tool</p>")
+	require.NoError(t, st.UpdateArtifact(context.Background(), 1, "shell", map[string]any{"share_attribution": "show"}))
+	link, err := st.CreateAnonymousLink(context.Background(), 1, "shell")
+	require.NoError(t, err)
+	body := serveShare(t, rd, link.ID).Body.String()
+	require.Contains(t, body, `data-look="folio"`)
+	require.Contains(t, body, "--ex-surface:#faf5e9")
 }
 
 // Public navigation must not borrow a credentialed host's authority.

@@ -7,7 +7,6 @@
 package api
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"errors"
 	"fmt"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/momja/Exhibit/internal/artifacticon"
 	"github.com/momja/Exhibit/internal/color"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/scanner"
 	"github.com/momja/Exhibit/internal/store"
@@ -239,7 +239,12 @@ func (ro *Router) serveGalleryPage(w http.ResponseWriter, r *http.Request, galle
 	if gallery.ReadOnly {
 		creds.ReadOnly = true
 	}
-	page, err := renderGalleryRegion(galleryTemplate(r), grid, newGallerySpaces(gallery.PagePath, sharedWith, sharedBy), creds, ro.adminRequest(r))
+	look, err := ro.libraryTheme(r)
+	if err != nil {
+		serverError(w, r, "gallery library look", err)
+		return
+	}
+	page, err := renderGalleryRegion(galleryTemplate(r), grid, newGallerySpaces(gallery.PagePath, sharedWith, sharedBy), creds, ro.adminRequest(r), look)
 	if err != nil {
 		serverError(w, r, "gallery index render", err)
 		return
@@ -249,18 +254,23 @@ func (ro *Router) serveGalleryPage(w http.ResponseWriter, r *http.Request, galle
 	w.Header().Add("Vary", "HX-Request")
 	w.Header().Add("Vary", "HX-Target")
 	w.Header().Add("Vary", "HX-History-Restore-Request")
+	w.Header().Add("Vary", "Cookie")
 	fmt.Fprint(w, page)
 }
 
-// galleryNew serves the add-artifact page (av-qo0j). It reads nothing from the
-// store: ingest is entirely a client-side conversation with POST
-// /api/artifacts, so the page needs only the API token its script posts with.
+// galleryNew serves the add-artifact form in the viewer’s library theme.
 func (ro *Router) galleryNew(w http.ResponseWriter, r *http.Request) {
-	page, err := renderNewPage(ro.pageCredentials(r), ro.cfg.Agent == nil)
+	theme, err := ro.libraryTheme(r)
+	if err != nil {
+		serverError(w, r, "add artifact theme", err)
+		return
+	}
+	page, err := renderNewPage(ro.pageCredentials(r), ro.cfg.Agent == nil, theme)
 	if err != nil {
 		serverError(w, r, "gallery new render", err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprint(w, page)
 }
@@ -296,12 +306,9 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The artifact body is deliberately NOT read here (av-02xs): the detail
-	// page must never embed the source — for a multi-MB artifact that made
-	// this page itself multi-MB and Safari stalls on the response, so the
-	// artifact "never loads". The edit page is where the body is viewed and
-	// edited. For a recipient there is no such page at all: the source is one
-	// of the things a grant does not carry.
+	// Never embed source in the detail page (av-02xs). Large responses can
+	// stall Safari, and a grant does not include source access. Only a saved
+	// theme override requires a server-side check of the source's opt-in.
 	creds := ro.pageCredentials(r).forArtifactOwnedBy(viewerID, a.OwnerID)
 
 	// The share panel is read only for the owner, and the read is skipped
@@ -371,6 +378,7 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
 		Connection:    start,
+		Theme:         ro.sourceThemes.Look(r.Context(), ro.cfg.Store, ro.cfg.Blob, a),
 		LiveSession:   liveSession,
 		ReloadSession: reloadSession && liveSession != "",
 		HistoryOnly:   historyOnly,
@@ -379,6 +387,7 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "gallery detail render", err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if ro.cfg.Relay.Enabled || ro.connectionPolicy() != nil {
 		w.Header().Set("Content-Security-Policy", ro.renderURLs(r).framePolicy(a.ID))
@@ -398,13 +407,30 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		ro.notFound(w, r)
 		return
 	}
-	rc, err := ro.cfg.Blob.Get(r.Context(), a.SourceBlobID)
+	src, err := ro.readBlobString(r.Context(), a.SourceBlobID)
 	if err != nil {
 		serverError(w, r, "gallery edit blob", err)
 		return
 	}
-	defer rc.Close()
-	src, _ := io.ReadAll(rc)
+	canGenerate, generateHint := ro.artifactAgentAvailability(r)
+	libraryLook, err := ro.libraryTheme(r)
+	if err != nil {
+		serverError(w, r, "gallery edit library look", err)
+		return
+	}
+	w.Header().Add("Vary", "HX-Target")
+	target := r.Header.Get("HX-Target")
+	if target == "div#theme-update-controls" || target == "theme-update-controls" {
+		fragment, err := renderPage("themeUpdateControls", newThemeControls(src, a.Look, libraryLook, canGenerate, generateHint))
+		if err != nil {
+			fragmentServerError(w, r, "render theme update controls", err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprint(w, fragment)
+		return
+	}
 
 	decisions, err := ro.cfg.Store.ListOriginDecisions(r.Context(), ownerID, id)
 	if err != nil {
@@ -424,21 +450,22 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	actionView, err := ro.settingsForActions(r, a, bytes.NewReader(src))
+	actionView, err := ro.settingsForActions(r, a, strings.NewReader(src))
 	if err != nil {
 		serverError(w, r, "load action settings", err)
 		return
 	}
-	canGenerate, generateHint := ro.widgetGenerateAvailability(r)
-	page, err := renderEditPage(a, decisions, library, string(src), ro.widgetSource(r, a), ro.pageCredentials(r), ro.renderURLs(r), canGenerate, generateHint, versions, editorReturn(r, a), editPageInstance{
+	page, err := renderEditPage(a, decisions, library, src, ro.widgetSource(r, a), ro.pageCredentials(r), ro.renderURLs(r), canGenerate, generateHint, versions, editorReturn(r, a), editPageInstance{
 		InferenceEnabled: ro.cfg.Inference.Enabled(),
 		HostedActions:    ro.cfg.Actions != nil,
 		ActionSettings:   actionView,
+		LibraryLook:      libraryLook,
 	})
 	if err != nil {
 		serverError(w, r, "gallery edit render", err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprint(w, page)
 }
@@ -771,11 +798,21 @@ func (ro *Router) notFound(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	page, err := renderNotFoundPage(r.URL.Path)
+	// Use the viewer's theme even when the requested artifact belongs to someone else.
+	theme := store.LookFolio
+	if principalResolved(r.Context()) {
+		if look, err := ro.libraryTheme(r); err == nil {
+			theme = look
+		} else {
+			slog.WarnContext(r.Context(), "reading viewer theme for not found page", "error", err)
+		}
+	}
+	page, err := renderNotFoundPage(r.URL.Path, theme)
 	if err != nil {
 		serverError(w, r, "not found render", err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusNotFound)
 	fmt.Fprint(w, page)
@@ -788,14 +825,16 @@ func (ro *Router) notFound(w http.ResponseWriter, r *http.Request) {
 // inlines the flat mark in its header and draws the hero from this data URI,
 // so the two artworks never share a document (logo.go).
 type notFoundPageData struct {
+	GalleryTheme  string
 	Header        appHeaderView
 	Favicon       template.URL
 	LogoImage     template.URL
 	RequestedPath string
 }
 
-func renderNotFoundPage(requestedPath string) (string, error) {
+func renderNotFoundPage(requestedPath, theme string) (string, error) {
 	return renderPage("notfound", notFoundPageData{
+		GalleryTheme:  theme,
 		Header:        notFoundHeader(),
 		Favicon:       template.URL(exhibitLogoDataURI),
 		LogoImage:     template.URL(exhibitHangingLogoDataURI),
@@ -1150,9 +1189,10 @@ type galleryPageData struct {
 	Header appHeaderView
 	// Favicon is a data: URI (base64 SVG); typed template.URL because
 	// html/template rejects the data: scheme in URL contexts by default.
-	Favicon template.URL
-	Grid    galleryGridData
-	Spaces  []gallerySpace
+	Favicon      template.URL
+	Grid         galleryGridData
+	Spaces       []gallerySpace
+	GalleryTheme string
 	pageCredentials
 }
 
@@ -1166,23 +1206,22 @@ func galleryTemplate(r *http.Request) string {
 	return "gallery"
 }
 
-func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool) (string, error) {
+func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool, theme string) (string, error) {
 	return renderPage(name, galleryPageData{
 		Favicon:         template.URL(exhibitLogoDataURI),
 		Header:          galleryHeader(grid, isAdmin, creds.Clerk),
 		Grid:            grid,
 		Spaces:          spaces,
+		GalleryTheme:    theme,
 		pageCredentials: creds,
 	})
 }
 
-// newPageData feeds the add-artifact page. It is deliberately thin: the page
-// creates artifacts through the API like any other client, so the only
-// per-request values it needs are the credential its script posts with and
-// whether it is allowed to post at all.
+// newPageData feeds the add-artifact form, which creates artifacts through the API.
 type newPageData struct {
-	Header  appHeaderView
-	Favicon template.URL
+	GalleryTheme string
+	Header       appHeaderView
+	Favicon      template.URL
 	pageCredentials
 	// AgentUnavailable is whether this instance has no agent at all, in which
 	// case "Build with agent" cannot run and says so rather than leading to a
@@ -1192,8 +1231,9 @@ type newPageData struct {
 	AgentUnavailable bool
 }
 
-func renderNewPage(creds pageCredentials, agentUnavailable bool) (string, error) {
+func renderNewPage(creds pageCredentials, agentUnavailable bool, theme string) (string, error) {
 	return renderPage("new", newPageData{
+		GalleryTheme:     theme,
 		Header:           subpageHeader("Add artifact"),
 		Favicon:          template.URL(exhibitLogoDataURI),
 		AgentUnavailable: agentUnavailable,
@@ -1214,6 +1254,7 @@ type detailPageData struct {
 	Favicon template.URL
 	ID      string
 	Title   string
+	Theme   string
 	// VersionSeq is the artifact's head sequence at render time, which the
 	// Modify shell writes to #modify-mode as data-version-seq (Exh-64uv): the
 	// baseline a mark or a request is admitted against before any send re-reads
@@ -1289,11 +1330,10 @@ type detailNetworkPolicy struct {
 	Modify bool
 }
 
-// detailEntry is what a Modify or conversation deep link adds to a detail
-// render (Exh-xj41): a live session the server has already confirmed, and the
-// flag that asks for the read-only history shell on an instance with no agent.
+// detailEntry carries the artifact theme and any owner-only conversation to open.
 type detailEntry struct {
 	Connection    *connectionChatStart
+	Theme         string
 	LiveSession   string
 	ReloadSession bool
 	HistoryOnly   bool
@@ -1332,6 +1372,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 		PublicNavigation:    (urls.anonymous || urls.navigationWithoutCredential) && !policy.Protected,
 		ID:                  a.ID,
 		Title:               a.Title,
+		Theme:               entry.Theme,
 		VersionSeq:          a.VersionSeq,
 		Modify:              modify,
 		ModifyLiveSession:   entry.LiveSession,
@@ -1401,13 +1442,9 @@ type editPageData struct {
 	// tile view the library renders for the live preview beside it. WidgetSrc
 	// is "" when the artifact has no widget, which is also when Widget renders
 	// the default tile — so the two always agree without a third flag.
-	WidgetSrc string
-	Widget    widgetView
-	// Whether the "Generate widget" button can run an agent, and the reason it
-	// can't. Disabled-with-a-reason rather than hidden: a missing affordance is
-	// harder to diagnose than one that says what it needs.
-	CanGenerateWidget bool
-	GenerateHint      string
+	WidgetSrc     string
+	Widget        widgetView
+	ThemeControls themeControls
 	// TagPanel feeds the Tags panel; Presets feeds the edit-tag modal.
 	TagPanel tagPanelView
 	Presets  []string
@@ -1466,6 +1503,32 @@ type editPageInstance struct {
 	HostedActions    bool
 	ActionSettings   *actionSettings
 	InferenceEnabled bool
+	// LibraryLook is the owner's default presentation (mct-4egj), resolved
+	// by the caller via GetLibraryLook. Empty inherits to Folio.
+	LibraryLook string
+}
+
+type themeControls struct {
+	Look, LibraryLook, EffectiveLook string
+	SupportsThemes                   bool
+	CanRunAgent                      bool
+	GenerateHint                     string
+}
+
+func newThemeControls(src, look, libraryLook string, available bool, hint string) themeControls {
+	supported := portableui.SupportsThemes(src)
+	if !supported {
+		// Leave the stored preference alone in case the owner restores the markup.
+		look = ""
+	}
+	return themeControls{
+		Look:           look,
+		LibraryLook:    store.ResolveLook("", libraryLook),
+		EffectiveLook:  store.ResolveLook(look, libraryLook),
+		SupportsThemes: supported,
+		CanRunAgent:    available,
+		GenerateHint:   hint,
+	}
 }
 
 func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library []*store.Tag, src, widgetSrc string, creds pageCredentials, urls renderURLs, canGenerate bool, generateHint string, versions []store.Version, navigation editNavigation, instance ...editPageInstance) (string, error) {
@@ -1497,8 +1560,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		NetworkFootprint:    footprint,
 		WidgetSrc:           widgetSrc,
 		Widget:              newWidgetView(a, urls),
-		CanGenerateWidget:   canGenerate,
-		GenerateHint:        generateHint,
+		ThemeControls:       newThemeControls(src, a.Look, inst.LibraryLook, canGenerate, generateHint),
 		TagPanel:            newTagPanelView(a, library),
 		Versions:            newVersionViews(versions),
 		Presets:             color.Presets,

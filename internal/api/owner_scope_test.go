@@ -124,6 +124,7 @@ func TestArtifactRoutes404ForAnotherOwner(t *testing.T) {
 		{"PUT widget", "PUT", "/api/artifacts/%s/widget", widgetBody},
 		{"DELETE widget", "DELETE", "/api/artifacts/%s/widget", nil},
 		{"POST widget/generate", "POST", "/api/artifacts/%s/widget/generate", nil},
+		{"POST themes/update", "POST", "/api/artifacts/%s/themes/update", nil},
 		{"GET transcripts", "GET", "/api/artifacts/%s/transcripts", nil},
 		{"GET transcript", "GET", "/api/artifacts/%s/transcripts/some-session", nil},
 		{"GET versions", "GET", "/api/artifacts/%s/versions", nil},

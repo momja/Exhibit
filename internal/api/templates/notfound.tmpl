@@ -6,18 +6,19 @@
      beside it carry the museum conceit; the two buttons and the search box
      are the app's real controls, not props. */}}
 {{define "notfound"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-gallery-theme="{{.GalleryTheme}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Not found — Exhibit</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
-{{template "pwaHead"}}
+{{template "pwaHead" .GalleryTheme}}
 {{template "fontsHead"}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/notfound.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 </head>
 <body>
 {{template "appHeader" .Header}}

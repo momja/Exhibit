@@ -23,6 +23,7 @@ import (
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/logging"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/render"
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/secrets"
@@ -183,9 +184,10 @@ type Config struct {
 // Router wraps chi.Mux and holds the config.
 type Router struct {
 	*chi.Mux
-	cfg         Config
-	stateStore  store.StateStore
-	actionQueue actionQueue
+	sourceThemes portableui.SourceThemes
+	cfg          Config
+	stateStore   store.StateStore
+	actionQueue  actionQueue
 	// stateFeed fans committed state writes out to open pages (Exh-1axc).
 	stateFeed *statefeed.Broker
 	// tokens signs the render-origin credentials this surface mints for every
@@ -589,6 +591,11 @@ func (ro *Router) setupRoutes() {
 		r.Get("/partials/share-panel", ro.sharePanelPartial)
 		r.Get("/partials/agent-grants", ro.agentGrantsPanelPartial)
 		r.Get("/partials/ai-permissions", ro.aiPermissionsPartial)
+		// The Settings library-look choices (mct-4egj, owner slice),
+		// re-rendered after a successful PUT so the radios always show the
+		// persisted default. Scoped to exhibit:library-look-changed so
+		// unrelated saves never trigger a refresh.
+		r.Get("/partials/library-look", ro.libraryLookPartial)
 		// The capability badge + popover (av-isb3, av-41se), re-rendered
 		// after a runtime origin approval (av-mf1x). Same reason as the
 		// share panel: the frame reloads transparently under the widened
@@ -737,6 +744,7 @@ func (ro *Router) setupRoutes() {
 				// SSE stream for the result rather than holding this request
 				// open for a whole agent turn.
 				r.Post("/widget/generate", ro.generateWidget)
+				r.Post("/themes/update", ro.updateArtifactThemes)
 				// Artifact-centric collection membership routes
 				r.Post("/collections/{collectionID}", ro.addArtifactToCollection)
 				r.Delete("/collections/{collectionID}", ro.removeArtifactFromCollection)
@@ -759,6 +767,12 @@ func (ro *Router) setupRoutes() {
 		r.Get("/api/agent-grants", ro.listAgentGrants)
 		r.Post("/api/agent-grants", ro.createAgentGrant)
 		r.Delete("/api/agent-grants/{grantID}", ro.deleteAgentGrant)
+		// Owner library default look (mct-4egj): distinct routes so the
+		// per-artifact PATCH shape stays unchanged. Owner-only; denied to
+		// agent grants by scope and by the handler's explicit refusal.
+		r.Get("/api/library/look", ro.getLibraryLook)
+		r.Put("/api/library/look", ro.setLibraryLook)
+		r.Post("/api/library/look", ro.setLibraryLook)
 		r.Route("/api/agent", func(r chi.Router) {
 			r.Get("/credential", ro.agentCredential)
 			// The per-owner key, and only when the owner is the one who

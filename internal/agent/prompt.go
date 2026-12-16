@@ -42,6 +42,8 @@ func renderPrompt(name string, data any) string {
 // prompt (CreateOpts.WidgetOnly), not here.
 var GenerateWidgetPrompt = renderPrompt("generate_widget", nil)
 
+var UpdateThemesPrompt = renderPrompt("update_themes", nil)
+
 // This file assembles a session's context: what Exhibit says (the system
 // prompt), and how it tells the model to treat everything Exhibit did *not*
 // author. That material — an artifact's source, its title, its stored state, an
@@ -132,6 +134,11 @@ func inferenceGuidance(aiKinds []string, opts CreateOpts) string {
 // paragraph naming this session's mode, and the always-present contract on how
 // to read tool results.
 func buildSystemPrompt(override string, aiKinds []string, opts CreateOpts) string {
+	// An automatic theme edit has no chat or widget tools. Include the
+	// shared UI vocabulary without the interactive authoring workflow.
+	if opts.ThemeUpdate {
+		return renderPrompt("mode_theme_update", override)
+	}
 	role := override
 	if role == "" {
 		role = rolePrompt

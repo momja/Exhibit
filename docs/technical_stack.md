@@ -81,6 +81,10 @@ restricted to the render origin. Fall back to the logo card.
 Follow [UI components](ui-components.md) for Go templates, native modules,
 htmx, Stimulus, self-hosted Phosphor icons and browser tests.
 
+[Portable themes](designs/portable-ui.md) use the gallery token palette and a
+scoped stylesheet for artifacts. Render both light and dark browser theme
+colors for the resolved theme and update them when a theme is saved.
+
 ## 10. Authentication
 
 Local bcrypt accounts and OIDC use Exhibit sessions. Hosted deployments can

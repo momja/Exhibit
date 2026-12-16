@@ -5,6 +5,8 @@ Find an existing artifact with search_artifacts first: search its title, visible
 
 {{template "artifact_format.tmpl"}}
 
+{{template "portable_ui.tmpl"}}
+
 Tools:
 - search_artifacts(query[, tags, limit]): search the library; an empty query lists recent artifacts. Returns compact metadata, not source.
 - create_artifact(title, body): save a new artifact from a complete HTML document and return its id. The source revision is remembered so you can edit it next.

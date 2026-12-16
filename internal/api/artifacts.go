@@ -593,6 +593,19 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 			"share_state_mode is set by the artifact's owner, not by an agent session")
 		return
 	}
+	// Portable-UI look (mct-4egj): the owner's presentation decision, never an
+	// agent's. Presence is the refusal, as with share_state_mode.
+	if v, ok := updates["look"]; ok {
+		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
+			writeError(w, http.StatusBadRequest, "look is set by the artifact's owner, not by an agent")
+			return
+		}
+		mode, isString := v.(string)
+		if !isString || !store.ValidLook(mode) {
+			writeError(w, http.StatusBadRequest, "look must be a supported theme or empty to inherit")
+			return
+		}
+	}
 
 	// The capability-bridge approval flags are strict booleans; reject anything
 	// else up front so a bad PATCH is a 400, not a stored value that later
@@ -814,7 +827,17 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		footprint = []string{}
 	}
 
+	// The library default may have changed on another device while this
+	// editor was open. Return it with the owner's saved override.
+	var libraryLook string
+	if _, changed := updates["look"]; changed {
+		libraryLook, err = ro.libraryTheme(r)
+		if err != nil {
+			slog.WarnContext(r.Context(), "refresh library theme after save", "error", err)
+		}
+	}
 	writeJSON(w, http.StatusOK, updateArtifactResponse{
+		LibraryLook:      libraryLook,
 		Artifact:         a,
 		NetworkFootprint: footprint,
 		NetworkWarnings:  scanner.Warnings(newBody, a.SourceURL),
@@ -829,6 +852,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 // mirroring the two-step ingest scan→approval gate (spec §6.2) without ever
 // seeding the allowlist from a scan.
 type updateArtifactResponse struct {
+	LibraryLook      string            `json:"library_look,omitempty"`
 	Artifact         *store.Artifact   `json:"artifact"`
 	NetworkFootprint []string          `json:"network_footprint"`
 	NetworkWarnings  []scanner.Warning `json:"network_warnings"`

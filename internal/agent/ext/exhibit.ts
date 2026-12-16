@@ -236,7 +236,9 @@ function requireBoundArtifact(): string {
 
 export default function (pi: ExtensionAPI) {
 	const widgetOnly = process.env.EXHIBIT_WIDGET_ONLY === "1";
-	const hostedActions = !widgetOnly && process.env.EXHIBIT_HOSTED_ACTIONS === "1";
+	const themeUpdate = process.env.EXHIBIT_THEME_UPDATE === "1";
+	const interactive = !widgetOnly && !themeUpdate;
+	const hostedActions = interactive && process.env.EXHIBIT_HOSTED_ACTIONS === "1";
 	type Snapshot = { body: string | null; revision: string; missing?: boolean };
 	let sourceSnapshot: Snapshot | null = null;
 	let widgetSnapshot: Snapshot | null = null;
@@ -259,9 +261,9 @@ export default function (pi: ExtensionAPI) {
 			widgetSnapshot = { body: null, revision: a.widget_revision };
 		}
 	}
-	// The one-shot widget action has no chat surface to answer a dialog.
-	if (!widgetOnly) registerQuestions(pi);
-	registerClock(pi);
+	// Background jobs have no chat surface. Theme updates only need the source tools.
+	if (interactive) registerQuestions(pi);
+	if (!themeUpdate) registerClock(pi);
 	pi.on("agent_settled", (_event, ctx) => {
 		// Pi has appended the settled messages and will emit its RPC
 		// agent_settled next. Capture the file length here because a
@@ -270,7 +272,7 @@ export default function (pi: ExtensionAPI) {
 		const info = file && statSync(file, { throwIfNoEntry: false });
 		if (info && info.size > 0) ctx.ui.notify(`exhibit_transcript_size:${info.size}`, "info");
 	});
-	if (process.env.EXHIBIT_CONNECTIONS_ENABLED === "1" && !widgetOnly) {
+	if (interactive && process.env.EXHIBIT_CONNECTIONS_ENABLED === "1") {
 		registerAPIConnectors(pi, api, requireBoundArtifact);
 		pi.registerTool({
 			name: "list_connections",
@@ -339,7 +341,7 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
-	if (!widgetOnly) pi.registerTool({
+	if (interactive) pi.registerTool({
 		name: "create_artifact",
 		label: "Create artifact",
 		description:
@@ -442,7 +444,7 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
-	if (!widgetOnly) pi.registerTool({
+	if (interactive) pi.registerTool({
 		name: "write_artifact",
 		label: "Write artifact",
 		description:
@@ -576,6 +578,9 @@ export default function (pi: ExtensionAPI) {
 			return snapshot.result;
 		},
 	});
+
+	// Theme updates need only the bound artifact source.
+	if (themeUpdate) return;
 
 	pi.registerTool({
 		name: "get_state",

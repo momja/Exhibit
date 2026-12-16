@@ -6,6 +6,7 @@ import (
 	"html"
 
 	"github.com/momja/Exhibit/internal/artifacticon"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -16,7 +17,14 @@ const ExhibitProductOrigin = "https://exhibit.dizzard.net"
 // inherits the response CSP; the child also has an explicit opaque sandbox.
 // Artifact code never shares the bar's DOM. Eligible public shares may request
 // same-context navigation; the wrapper has no app credentials or capabilities.
-func (rd *Renderer) attributedShare(body string, a *store.Artifact, meta string, navigationAllowed bool) string {
+//
+// The bar is Exhibit's chrome, not the artifact's, so it wears the document's
+// resolved look — the artifact override, then its owner's library default.
+// Inlining the look's token block keeps one palette for the frame and the bar;
+// the artifact's structural vocabulary is deliberately absent, because no
+// artifact layout rule applies to this wrapper. The look class on <html> is
+// what scopes those tokens and nothing else.
+func (rd *Renderer) attributedShare(body string, a *store.Artifact, meta, look string, navigationAllowed bool) string {
 	navigation := ""
 	if navigationAllowed {
 		navigation = `<script>
@@ -114,16 +122,19 @@ func (rd *Renderer) attributedShare(body string, a *store.Artifact, meta string,
  });
  </script>`)
 	mark := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(rd.cfg.FaviconSVG))
-	return fmt.Sprintf(`<!doctype html><html lang="en"><head>%s<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title><link rel="icon" href="%s"><style>
- :root{color-scheme:light dark;font:12px/1.4 system-ui,sans-serif;background:#fff;color:#414751}
+	// The frame keeps its neutral backing for transparent author documents.
+	// Only Exhibit-owned chrome takes the artifact palette.
+	chrome := portableui.Chrome(look)
+	return fmt.Sprintf(`<!doctype html><html lang="en" class="%s" data-look="%s"><head>%s<meta charset="utf-8"><meta name="theme-color" media="(prefers-color-scheme: light)" content="%s"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="%s"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title><link rel="icon" href="%s"><style>%s
+ :root{color-scheme:light dark;font:12px/1.4 system-ui,sans-serif;background:var(--ex-surface);color:var(--ex-ink)}
  *{box-sizing:border-box}html,body{margin:0;width:100%%;height:100%%;overflow:hidden}
- body{display:grid;grid-template-rows:36px minmax(0,1fr)}
- header{display:flex;align-items:center;justify-content:center;border-bottom:1px solid #e2e5e9;background:#f8f9fb}
+ body{display:grid;grid-template-rows:36px minmax(0,1fr);background:var(--ex-surface)}
+ header{display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--ex-border);background:var(--ex-surface)}
  a{display:inline-flex;gap:7px;align-items:center;color:inherit;text-decoration:none;padding:4px 8px;border-radius:4px}
- a[href]{text-decoration:underline;text-underline-offset:2px}a:focus-visible{outline:2px solid #2463c5;outline-offset:1px}
- img{width:16px;height:20px;object-fit:contain}iframe{display:block;border:0;width:100%%;height:100%%;min-height:0}
- @media(prefers-color-scheme:dark){:root{background:#17191e;color:#c8cdd5}header{background:#202329;border-color:#363b44}a:focus-visible{outline-color:#8ab4f8}}
+ a[href]{text-decoration:underline;text-underline-offset:2px}a:focus-visible{outline:2px solid var(--ex-focus);outline-offset:1px}
+ img{width:16px;height:20px;object-fit:contain}iframe{display:block;border:0;width:100%%;height:100%%;min-height:0;background:#fff}
+ @media(prefers-color-scheme:dark){iframe{background:#17191e}}
  </style></head><body><header aria-label="Exhibit attribution"><a id="exhibit-attribution" href="%s" rel="noreferrer"><img src="%s" alt="">made with exhibit</a></header><iframe title="%s" sandbox="allow-scripts allow-forms" allow="fullscreen *; clipboard-write *" onload="if(window.top===window&&(document.activeElement===document.body||document.activeElement===this)){this.focus()}" srcdoc="%s"></iframe><script>
  if(window.self!==window.top){const a=document.getElementById('exhibit-attribution');a.removeAttribute('href');a.title='Exhibit attribution — open the share directly to visit Exhibit';}
- </script>%s</body></html>`, meta, html.EscapeString(a.Title), artifacticon.DataURI(a.Tags), ExhibitProductOrigin, mark, html.EscapeString(a.Title), html.EscapeString(body), navigation)
+ </script>%s</body></html>`, portableui.Class, html.EscapeString(look), meta, chrome.Light, chrome.Dark, html.EscapeString(a.Title), artifacticon.DataURI(a.Tags), portableui.LookTokens(look), ExhibitProductOrigin, mark, html.EscapeString(a.Title), html.EscapeString(body), navigation)
 }

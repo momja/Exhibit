@@ -20,16 +20,18 @@ func TestPromptsMatchGoldens(t *testing.T) {
 		"system-default.golden":     buildSystemPrompt("", nil, CreateOpts{}),
 		// Inference guidance (Exh-15tf): "neither" is system-default above,
 		// which must stay byte-identical to an instance without inference.
-		"system-ai-complete.golden": buildSystemPrompt("", []string{"complete"}, CreateOpts{}),
-		"system-ai-decide.golden":   buildSystemPrompt("", []string{"decide"}, CreateOpts{}),
-		"system-ai-both.golden":     buildSystemPrompt("", []string{"complete", "decide"}, CreateOpts{}),
-		"system-edit.golden":        buildSystemPrompt("", nil, CreateOpts{ArtifactID: "a"}),
-		"system-widget-only.golden": buildSystemPrompt("", nil, CreateOpts{ArtifactID: "a", WidgetOnly: true}),
-		"system-override.golden":    buildSystemPrompt("You are a haiku generator.", nil, CreateOpts{ArtifactID: "a"}),
-		"selection-1.golden":        selectionNotice(1),
-		"selection-3.golden":        selectionNotice(3),
-		"resumed.golden":            resumedNotice,
-		"generate-widget.golden":    GenerateWidgetPrompt,
+		"system-ai-complete.golden":  buildSystemPrompt("", []string{"complete"}, CreateOpts{}),
+		"system-ai-decide.golden":    buildSystemPrompt("", []string{"decide"}, CreateOpts{}),
+		"system-ai-both.golden":      buildSystemPrompt("", []string{"complete", "decide"}, CreateOpts{}),
+		"system-edit.golden":         buildSystemPrompt("", nil, CreateOpts{ArtifactID: "a"}),
+		"system-widget-only.golden":  buildSystemPrompt("", nil, CreateOpts{ArtifactID: "a", WidgetOnly: true}),
+		"system-override.golden":     buildSystemPrompt("You are a haiku generator.", nil, CreateOpts{ArtifactID: "a"}),
+		"selection-1.golden":         selectionNotice(1),
+		"selection-3.golden":         selectionNotice(3),
+		"resumed.golden":             resumedNotice,
+		"generate-widget.golden":     GenerateWidgetPrompt,
+		"system-theme-update.golden": buildSystemPrompt("", nil, CreateOpts{ArtifactID: "a", ThemeUpdate: true}),
+		"update-themes.golden":       UpdateThemesPrompt,
 	}
 	for name, got := range cases {
 		path := filepath.Join("testdata", "prompts", name)

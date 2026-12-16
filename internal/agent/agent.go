@@ -268,6 +268,8 @@ type CreateOpts struct {
 	// write_artifact, which is exactly the wrong thing here: the artifact's
 	// own source must not change.
 	WidgetOnly bool
+	// ThemeUpdate runs a background source edit without interactive tools.
+	ThemeUpdate bool
 	// PlatformPaid marks a session running on the instance's own credential
 	// (av-siqf) rather than a BYO key: it is who the provider bills, and so
 	// the one question av-99f4's enforcement keys off (a BYO-key session
@@ -402,19 +404,13 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		"--session", sessionFile,
 		"--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files",
 		"--no-builtin-tools",
-		// Computation (Exh-9sy8): codemode runs a JavaScript script in a QuickJS
-		// sandbox with no filesystem, network, or timers, so the agent can
-		// convert, hash, sum and parse exactly instead of in its head. The
-		// extension materialized above registers it with `models: false`, so a
-		// script cannot call a provider; --tools activates a tool registered
-		// inactive. Its scripts reach the artifact only through these same
-		// tools, so the single write path and the scoped credential are
-		// unchanged.
-		"-e", m.codemodePath,
-		"--tools", "+codemode",
-		"-e", m.extPath,
-		"--system-prompt", sysPrompt,
 	}
+	// Theme updates expose just get_artifact and edit_artifact. Other
+	// sessions can also compute in QuickJS with the model bridge disabled.
+	if !opts.ThemeUpdate {
+		args = append(args, "-e", m.codemodePath, "--tools", "+codemode")
+	}
+	args = append(args, "-e", m.extPath, "--system-prompt", sysPrompt)
 	// Since Pi 1.0, --provider requires --model. Without a model, omit both:
 	// Pi 0.99.1 ignored --provider in that case and selected its authenticated
 	// default. The isolated environment below still supplies only this key.
@@ -467,10 +463,12 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}
 	if opts.WidgetOnly {
 		cmd.Env = append(cmd.Env, "EXHIBIT_WIDGET_ONLY=1")
+	} else if opts.ThemeUpdate {
+		cmd.Env = append(cmd.Env, "EXHIBIT_THEME_UPDATE=1")
 	} else if opts.HostedActions {
 		cmd.Env = append(cmd.Env, "EXHIBIT_HOSTED_ACTIONS=1")
 	}
-	if opts.ConnectionsEnabled && opts.NetworkRelayEnabled && !opts.WidgetOnly {
+	if opts.ConnectionsEnabled && opts.NetworkRelayEnabled && !opts.WidgetOnly && !opts.ThemeUpdate {
 		cmd.Env = append(cmd.Env, "EXHIBIT_CONNECTIONS_ENABLED=1")
 	}
 	if m.cfg.MaxRequestBodyBytes > 0 {

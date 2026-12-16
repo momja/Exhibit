@@ -19,7 +19,7 @@ func renderDetailPage(a *store.Artifact, urls renderURLs, creds pageCredentials,
 	if len(policies) > 0 {
 		policy = policies[0]
 	}
-	return renderDetailPageEntry(a, urls, creds, share, detailEntry{}, policy)
+	return renderDetailPageEntry(a, urls, creds, share, detailEntry{Theme: store.ResolveLook(a.Look, "")}, policy)
 }
 
 // galleryAsset fetches one of the static gallery assets (stylesheet or page
