@@ -221,10 +221,10 @@ func artifactField(t *testing.T, r *Router, id, field string) string {
 	return string(raw[field])
 }
 
-// The edit page presents its sections — security, state, stored assets,
-// artifact source, gallery widget — as peer .details-panel sections sharing one
-// caret partial, with only the artifact source open (that being what "Edit"
-// means).
+// The edit page presents its sections — security, presentation, state,
+// stored assets, artifact source, gallery widget — as peer .details-panel
+// sections sharing one caret partial, with only the artifact source open
+// (that being what "Edit" means).
 func TestEditPageSectionsAreSymmetricPanels(t *testing.T) {
 	r := newTestRouter(t)
 	id := createTestArtifact(t, r, "Run Log")
@@ -239,6 +239,7 @@ func TestEditPageSectionsAreSymmetricPanels(t *testing.T) {
 	for _, panel := range []string{
 		`<details class="details-panel" id="tags-panel" data-artifact-id="` + id + `">`,
 		`<details class="details-panel" id="security-panel">`,
+		`<details class="details-panel" id="presentation-panel">`,
 		`<details class="details-panel" id="state-panel">`,
 		`<details class="details-panel" id="assets-panel">`,
 		`<details class="details-panel" id="source-panel" open>`,
@@ -249,9 +250,9 @@ func TestEditPageSectionsAreSymmetricPanels(t *testing.T) {
 		assert.Contains(t, page, panel)
 	}
 	// One caret definition, rendered by every summary (panelCaret partial) —
-	// tags, security, state, assets, source, card widget, Home Screen and
-	// versions.
-	assert.Equal(t, 8, strings.Count(page, `class="ph ph-caret-right details-caret details-caret-closed"`))
+	// tags, security, appearance, state, assets, source, card widget,
+	// Home Screen and versions.
+	assert.Equal(t, 9, strings.Count(page, `class="ph ph-caret-right details-caret details-caret-closed"`))
 	// Both source fields are real textareas the editor island mounts over, so
 	// the widget source is not a second-class field.
 	assert.Contains(t, page, `<textarea id="body" aria-label="Artifact source" data-revision="`)
@@ -391,7 +392,8 @@ func TestWidgetGenerateTakesNoCallerPrompt(t *testing.T) {
 	assert.Contains(t, src, "started.sse_ticket")
 	assert.Contains(t, src, "'exhibit_widget_saved'")
 	// A one-shot session is closed once it has done its job.
-	assert.Contains(t, src, "apiFetch('/api/agent/sessions/' + encodeURIComponent(sessionId), {")
+	assert.Contains(t, src, "artifactJobURLs(started)")
+	assert.Contains(t, src, "apiFetch(job.close, { method: 'DELETE' })")
 }
 
 // A PATCH body may not set widget_blob_id. The id is minted server-side and

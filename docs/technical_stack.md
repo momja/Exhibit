@@ -44,6 +44,9 @@ Mobile uses 066 for device grants, 067 for Home Screen history, consent,
 receipts and state generations, and 068 for the last successful scheduled
 refresh. See [deployment and recovery](mobile.md#rollout-and-rollback).
 
+[Portable themes](designs/portable-ui.md) use 069–071, after mobile.
+Keep 059–061 and 063–065 free for existing preview databases.
+
 [blob.Store](../internal/blob/blob.go) defaults to disk. `BLOB_S3_BUCKET`
 selects [S3 via minio-go](../internal/blob/s3.go). Keep buffering bounded
 to one 5 MiB part, report missing objects at `Get` with `fs.ErrNotExist`,
@@ -90,6 +93,10 @@ restricted to the render origin. Fall back to the logo card.
 
 Follow [UI components](ui-components.md) for Go templates, native modules,
 htmx, Stimulus, self-hosted Phosphor icons and browser tests.
+
+[Portable themes](designs/portable-ui.md) use the gallery token palette and a
+scoped stylesheet for artifacts. Render both light and dark browser theme
+colors for the resolved theme and update them when a theme is saved.
 
 ## 10. Authentication
 

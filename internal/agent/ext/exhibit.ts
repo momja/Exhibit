@@ -245,10 +245,13 @@ export default function (pi: ExtensionAPI) {
 	let stateSnapshot: Map<string, string> | null = null;
 	let homeSnapshot: { artifact: string; revision: string; source: string } | null = null;
 	// The server independently enforces this allowlist on the grant.
-	const oneShot = process.env.EXHIBIT_WIDGET_ONLY === "1";
+	const themeUpdate = process.env.EXHIBIT_THEME_UPDATE === "1";
+	const oneShot = themeUpdate || process.env.EXHIBIT_WIDGET_ONLY === "1";
 	const hostedActions = !oneShot && process.env.EXHIBIT_HOSTED_ACTIONS === "1";
 	const document = process.env.EXHIBIT_WIDGET_DOCUMENT === "home-widget" ? "home_widget" : "widget";
-	const permitted = new Set(["get_artifact", "get_state", "get_" + document, "set_" + document]);
+	const permitted = new Set(themeUpdate
+		? ["get_artifact", "edit_artifact"]
+		: ["get_artifact", "get_state", "get_" + document, "set_" + document]);
 	const register: ExtensionAPI["registerTool"] = (tool) => {
 		if (!oneShot || permitted.has(tool.name)) pi.registerTool(tool);
 	};
@@ -271,9 +274,9 @@ export default function (pi: ExtensionAPI) {
 			widgetSnapshot = { body: null, revision: a.widget_revision };
 		}
 	}
-	// The one-shot widget action has no chat surface to answer a dialog.
+	// A background action has no chat surface to answer a dialog.
 	if (!oneShot) registerQuestions(pi);
-	registerClock(pi);
+	if (!themeUpdate) registerClock(pi);
 	pi.on("agent_settled", (_event, ctx) => {
 		// Pi has appended the settled messages and will emit its RPC
 		// agent_settled next. Capture the file length here because a

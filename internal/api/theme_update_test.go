@@ -1,0 +1,136 @@
+package api
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
+	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/stretchr/testify/require"
+)
+
+func TestThemeUpdateRequiresAnUnmarkedArtifact(t *testing.T) {
+	ro := newTestRouter(t)
+	for _, tc := range []struct {
+		body       string
+		compatible bool
+		status     int
+	}{
+		{`<h1>Weather</h1><style>.exhibit-ui-v1{}</style>`, false, http.StatusServiceUnavailable},
+		{`<main class="custom exhibit-ui-v1">Weather</main>`, true, http.StatusConflict},
+	} {
+		id := createArtifact(t, ro, map[string]any{"title": "Weather", "body": tc.body})
+		page := getPage(t, ro, "/artifacts/"+id+"/edit")
+		if tc.compatible {
+			require.Contains(t, page, `id="artifact-themes"`)
+			require.NotContains(t, page, "> Update Artifact</button>")
+		} else {
+			require.NotContains(t, page, `name="artifact-look"`)
+			require.NotContains(t, page, `id="artifact-themes"`)
+			require.Contains(t, page, "> Update Artifact</button>")
+			require.Contains(t, page, `id="theme-agent-hint" data-theme-update-target="hint" role="status">The agent is unavailable.`)
+		}
+		require.Equal(t, tc.status, doJSON(t, ro, "POST", "/api/artifacts/"+id+"/themes/update", nil).Code)
+		require.Equal(t, tc.body, artifactBody(t, ro, id))
+	}
+	require.Equal(t, http.StatusNotFound, doJSON(t, ro, "POST", "/api/artifacts/missing/themes/update", nil).Code)
+}
+
+func TestThemeUpdateGrantOnlyEditsBoundSource(t *testing.T) {
+	ro, registry := newScopedTestRouter(t)
+	id := createArtifact(t, ro, map[string]any{"title": "Tool", "body": "<main>Tool</main>"})
+	other := createArtifact(t, ro, map[string]any{"title": "Other", "body": "<main>Other</main>"})
+	grant, err := registry.IssueDocument(defaultOwnerID, id, "theme", agentscope.ThemeSource)
+	require.NoError(t, err)
+	path := "/api/artifacts/" + id
+	for _, bad := range [][2]string{
+		{"GET", "/api/artifacts/" + other}, {"PATCH", "/api/artifacts/" + other},
+		{"POST", "/api/artifacts"}, {"DELETE", path}, {"GET", path + "/state"}, {"PUT", path + "/state"},
+		{"PUT", path + "/widget"}, {"PUT", path + "/home-widget"}, {"POST", path + "/themes/update"},
+		{"POST", path + "/assets"}, {"GET", path + "/agent-connections"}, {"PUT", "/api/library/look"},
+	} {
+		res := doWithToken(t, ro, bad[0], bad[1], grant.Token(), nil)
+		require.Contains(t, []int{401, 403}, res.Code, "%s %s", bad[0], bad[1])
+	}
+	for _, url := range []string{path + "?body=true", path + "/assets"} {
+		require.Equal(t, http.StatusOK, doWithToken(t, ro, "GET", url, grant.Token(), nil).Code)
+	}
+	credential := doWithToken(t, ro, "GET", "/api/agent/credential", grant.Token(), nil)
+	require.JSONEq(t, `{"scope":"artifact","artifact_id":"`+id+`","theme_update_only":true}`, credential.Body.String())
+	revision := contentRevisionForTest(t, ro, id)
+	edits := []map[string]string{{"oldText": "<main>", "newText": `<main class="exhibit-ui-v1">`}}
+	for _, payload := range []map[string]any{
+		{"body": "<main>Replaced</main>", "expected_source_revision": revision},
+		{"edits": edits, "expected_source_revision": revision, "title": "Renamed"},
+		{"edits": edits, "expected_source_revision": revision, "look": "iris"},
+		{"edits": edits},
+	} {
+		require.Equal(t, http.StatusForbidden, doWithToken(t, ro, "PATCH", path, grant.Token(), payload).Code)
+	}
+	patch := map[string]any{"edits": edits, "expected_source_revision": revision}
+	saved := doWithToken(t, ro, "PATCH", path, grant.Token(), patch)
+	require.Equal(t, http.StatusOK, saved.Code, saved.Body.String())
+	require.Equal(t, `<main class="exhibit-ui-v1">Tool</main>`, artifactBody(t, ro, id))
+	require.Equal(t, http.StatusConflict, doWithToken(t, ro, "PATCH", path, grant.Token(), patch).Code)
+}
+
+func TestThemeUpdateBrowser(t *testing.T) {
+	h := newPiHarness(t)
+	app := httptest.NewServer(h.router)
+	t.Cleanup(app.Close)
+	id := createArtifact(t, h.router, map[string]any{"title": "Reading list", "body": "<html><body><h1>Reading list</h1></body></html>"})
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit#presentation-panel"))
+	b.wait(`document.querySelector('#presentation-panel').open`)
+	b.check(`!document.getElementById('artifact-themes') && !document.querySelector('#presentation-summary-text').textContent`)
+	b.check(`document.querySelector('#presentation-summary').getBoundingClientRect().top >= document.querySelector('.app-header').getBoundingClientRect().bottom`)
+	b.eval(`document.querySelector('#title').value='My draft'; document.querySelector('[data-action="theme-update#start"]').click()`)
+	b.wait(`document.querySelector('[data-theme-update-target=status]').textContent.includes('Save or discard')`)
+	b.eval(`document.querySelector('#title').value='Reading list'; document.querySelector('#title').dispatchEvent(new Event('input', {bubbles:true}))`)
+	b.wait(`!document.querySelector('[data-theme-update-target=status]').textContent`)
+	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
+	b.wait(`document.querySelector('[data-theme-update-target=button]:disabled[aria-busy=true]') && document.querySelector('#theme-agent-hint').textContent.includes('Agent running')`)
+	require.Eventually(t, func() bool {
+		ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`document.querySelector('#presentation-panel')?.open && document.querySelector('#body').value.includes('class="exhibit-ui-v1"') && document.querySelector('#artifact-themes .library-choice input:checked') && !document.querySelector('[data-theme-update-target=button]')`))
+		return err == nil && ok
+	}, 35*time.Second, 100*time.Millisecond)
+	require.Equal(t, `<html><body class="exhibit-ui-v1"><h1>Reading list</h1></body></html>`, artifactBody(t, h.router, id))
+}
+
+// Even a successful agent turn can end without a usable theme marker.
+func TestThemeUpdateWithoutSaveBrowser(t *testing.T) {
+	h := newPiHarness(t)
+	app := httptest.NewServer(h.router)
+	t.Cleanup(app.Close)
+	id := createArtifact(t, h.router, map[string]any{"title": "Notes", "body": "<main>Notes</main>"})
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit#presentation-panel"))
+	// Resuming a conversation reuses its session ID. Pin both the event
+	// subscription and cleanup to the original process returned by the POST.
+	b.eval(`(() => {
+		const request = window.apiFetch, subscribe = window.apiEventSource;
+		window.apiFetch = async (path, options) => {
+			if (options?.method === 'DELETE') window.cleanupPath = path;
+			const response = await request(path, options);
+			if (path.endsWith('/themes/update')) window.startedJob = await response.clone().json();
+			return response;
+		};
+		window.apiEventSource = (path, ticket) => {
+			window.subscriptionPath = path;
+			return subscribe(path, ticket);
+		};
+	})()`)
+	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
+	b.run(chromedp.Poll[chromedp.Void](`document.querySelector('[data-theme-update-target=status]').textContent.includes('without adding theme support')`, chromedp.WithPollingTimeout(35*time.Second)))
+	b.check(`!document.querySelector('[data-theme-update-target=button]').disabled && !document.getElementById('artifact-themes')`)
+	b.check(`(() => {
+		const job = window.startedJob;
+		const base = '/api/agent/sessions/' + encodeURIComponent(job.session_id);
+		const query = '?stream_id=' + encodeURIComponent(job.stream_id);
+		return !!job.stream_id && window.subscriptionPath === base + '/events' + query &&
+			window.cleanupPath === base + query;
+	})()`)
+	require.Equal(t, "<main>Notes</main>", artifactBody(t, h.router, id))
+}

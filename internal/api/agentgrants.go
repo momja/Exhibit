@@ -159,8 +159,11 @@ func (ro *Router) agentCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	credential := map[string]any{"scope": "artifact", "artifact_id": scope.ArtifactID}
-	if scope.Document != "" {
+	switch scope.Document {
+	case agentscope.Gallery, agentscope.Home:
 		credential["widget_only"] = true
+	case agentscope.ThemeSource:
+		credential["theme_update_only"] = true
 	}
 	writeJSON(w, http.StatusOK, credential)
 }

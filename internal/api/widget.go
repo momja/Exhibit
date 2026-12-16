@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -184,98 +183,6 @@ func (ro *Router) putWidget(w http.ResponseWriter, r *http.Request) {
 		Unapproved:       unapproved,
 		WidgetURL:        ro.cfg.RenderOrigin + "/w/" + id,
 	})
-}
-
-// generateWidget starts a one-shot agent session that writes this artifact's
-// widget, and returns its session id immediately.
-//
-// It deliberately does not wait for the result. An agent turn runs for tens of
-// seconds, and holding the request open for it would turn every slow model into
-// an indistinguishable hang. Instead the caller subscribes to the session's
-// existing SSE stream (GET /api/agent/sessions/:id/events) and watches for the
-// exhibit_widget_saved event the set_widget tool already emits — so this adds a
-// route, not a second streaming mechanism, and the edit page's preview swap is
-// driven by the same event the chat surface uses.
-func (ro *Router) generateWidget(w http.ResponseWriter, r *http.Request) {
-	ro.generateDocument(w, r, false)
-}
-
-func (ro *Router) generateHomeWidget(w http.ResponseWriter, r *http.Request) {
-	ro.generateDocument(w, r, true)
-}
-
-func (ro *Router) generateDocument(w http.ResponseWriter, r *http.Request, home bool) {
-	id := urlParamID(r, "artifactID")
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
-	if err != nil {
-		serverError(w, r, "generate widget artifact lookup", err)
-		return
-	}
-	if a == nil {
-		writeError(w, http.StatusNotFound, "artifact not found")
-		return
-	}
-
-	opts, ok := ro.agentSessionOpts(w, r)
-	if !ok {
-		return // agentSessionOpts wrote the reason (no pi binary, no key, …)
-	}
-	opts.ArtifactID = id
-	opts.WidgetOnly, opts.HomeOnly = !home, home
-	prompt := agent.GenerateWidgetPrompt
-	if home {
-		prompt = agent.GenerateHomePrompt
-	}
-
-	s, err := ro.cfg.Agent.Create(r.Context(), opts)
-	if err != nil {
-		writeAgentCreateError(w, r, "create widget agent session", err)
-		return
-	}
-	if err := s.Prompt(r.Context(), prompt, nil, nil, ""); err != nil {
-		// The session is useless without its prompt; don't leave the
-		// subprocess running until the idle reaper notices.
-		ro.cfg.Agent.Close(s.OwnerID, s.ID)
-		writeError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-
-	// The caller watches this session's SSE stream, which authenticates with
-	// a ticket rather than the service token (av-rgp1), so mint the first
-	// one here — the button is one action, not two round trips.
-	ticket, err := ro.sseTickets.Issue(s.ID, opts.OwnerID)
-	if err != nil {
-		// The caller never learns this session's id, so leaving it running
-		// would strand a subprocess only the idle reaper could ever reclaim.
-		ro.cfg.Agent.Close(s.OwnerID, s.ID)
-		serverError(w, r, "issue sse ticket", err)
-		return
-	}
-
-	slog.InfoContext(r.Context(), "widget generation started",
-		slog.String("artifact_id", id), slog.String("session_id", s.ID))
-	writeJSON(w, http.StatusAccepted, map[string]any{"session_id": s.ID, "stream_id": s.StreamID, "sse_ticket": ticket})
-}
-
-// widgetGenerateAvailability reports whether the edit page's "Generate widget"
-// button can run, and why not when it can't. The button is rendered disabled
-// with the reason rather than hidden: a missing affordance is harder to
-// diagnose than a disabled one that says what it needs.
-func (ro *Router) widgetGenerateAvailability(r *http.Request) (bool, string) {
-	if ro.cfg.Agent == nil {
-		return false, "The agent is unavailable. You can still enter Widget HTML manually."
-	}
-	// Platform mode supplies the credential, so there is no key to be missing
-	// — and, more to the point, no way to add one: the reason below would
-	// point at a screen this instance does not render (av-siqf).
-	if ro.platformMode() {
-		return true, ""
-	}
-	k, err := ro.cfg.Store.GetAgentKey(r.Context(), ownerIDFromCtx(r.Context()))
-	if err != nil || k == nil {
-		return false, "Add an agent API key in Settings to generate widgets."
-	}
-	return true, ""
 }
 
 // deleteWidget removes the artifact's widget; the card falls back to the

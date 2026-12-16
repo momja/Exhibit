@@ -1,0 +1,19 @@
+@layer exhibit-ui{
+/* Tide: coastal blue-greens, clean sans throughout.
+   Pale sea-glass by day, deep water after dark. */
+:where(.exhibit-ui-v1){
+--ex-surface:#eef6f6;--ex-surface-2:#ffffff;
+--ex-ink:#123038;--ex-muted:#52717a;
+--ex-accent:#0c6f7e;--ex-on-accent:#f2fbfb;
+--ex-border:#cbe1e4;--ex-focus:#0c6f7e;
+--ex-font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+--ex-font-display:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+--ex-font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+@media (prefers-color-scheme:dark){
+:where(.exhibit-ui-v1){
+--ex-surface:#0e1c20;--ex-surface-2:#152a30;
+--ex-ink:#e3f0f2;--ex-muted:#93aeb6;
+--ex-accent:#62cfdb;--ex-on-accent:#062b31;
+--ex-border:#264349;--ex-focus:#7fdae3}
+}
+}

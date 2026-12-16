@@ -1,16 +1,17 @@
 {{define "oauthConsent"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-gallery-theme="{{.GalleryTheme}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Connect an agent — Exhibit</title>
-{{template "pwaHead"}}
+{{template "pwaHead" .GalleryTheme}}
 {{template "fontsHead"}}
 {{template "clerkScripts" .Clerk}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/login.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 </head>
 <body class="login-page">
 {{template "appHeader" .Header}}

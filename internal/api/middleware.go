@@ -340,8 +340,7 @@ func urlParamID(r *http.Request, key string) string {
 // artifacts; downstream owner checks exclude foreign and shared artifacts.
 // Both may inspect their credential. Every other route is refused.
 func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
-	if scope.Document != "" && (scope.Library || scope.ArtifactID == "" ||
-		scope.Document != agentscope.Gallery && scope.Document != agentscope.Home) {
+	if !scope.ValidDocument() {
 		return false
 	}
 	if escapedPath == "/api/agent/credential" {
@@ -368,6 +367,14 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 		return false
 	}
 
+	if scope.Document == agentscope.ThemeSource {
+		// get_artifact also reads the asset inventory. updateArtifact limits
+		// the PATCH payload to revision-checked source edits.
+		if hasSub {
+			return sub == "assets" && method == http.MethodGet
+		}
+		return method == http.MethodGet || method == http.MethodPatch
+	}
 	if scope.Document != "" {
 		if !hasSub {
 			return method == http.MethodGet

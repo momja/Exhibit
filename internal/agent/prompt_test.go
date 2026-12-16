@@ -171,6 +171,7 @@ func TestWidgetOnlySessionIsScopedToTheWidget(t *testing.T) {
 
 	assert.Contains(t, prompt, "set_widget")
 	assert.Contains(t, prompt, "exactly one job")
+	assert.Contains(t, prompt, "exhibit-ui-v1")
 	assert.Equal(t, prompt, buildSystemPrompt("", nil, CreateOpts{ArtifactID: "abc", WidgetOnly: true, HostedActions: true}))
 	for _, tool := range []string{"list_actions", "call_action", "set_state", "delete_state"} {
 		assert.NotContains(t, prompt, tool)
@@ -287,7 +288,8 @@ func TestSystemPromptAsksForLightAndDark(t *testing.T) {
 	assert.Contains(t, prompt, "color-scheme: light dark")
 	assert.Contains(t, prompt, "@media (prefers-color-scheme: dark)")
 	assert.Contains(t, prompt, "leave the background transparent so the card shows through")
-	assert.Contains(t, prompt, "Never hardcode a text color that only reads on one of them.")
+	assert.Contains(t, prompt, "html { color-scheme: light dark; } in every widget")
+	assert.Contains(t, prompt, "colors that read on the card in both light and dark mode")
 	assert.NotContains(t, prompt, "Style for a light card")
 	assert.NotContains(t, prompt, "paint your own background", "a widget that paints its own surface does not follow the card")
 }

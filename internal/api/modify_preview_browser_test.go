@@ -16,6 +16,7 @@ import (
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/require"
 )
@@ -41,11 +42,11 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 	ro.cfg.Agent = &agent.Manager{}
 	ro.cfg.Relay.Enabled = true
 	ro.cfg.Connections = connectors.New(connectors.Config{CustomEnabled: true, Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets})
-	body := func(title string) string {
+	body := func(title, class string) string {
 		return `<!doctype html><html><head><style>
 			body { background:#eff7f2; color:#183d31; padding:7vw; font:22px system-ui; }
 			h1 { font-size:7vw; margin:.3em 0 } strong { font-size:10vw }
-			</style></head><body>Activity<h1>` + title + `</h1><strong>42 km</strong><script>
+			</style></head><body class="` + class + `">Activity<h1>` + title + `</h1><strong>42 km</strong><script>
 			const prior = window.name;
 			window.name = 'private';
 			const title = document.querySelector('h1').textContent;
@@ -55,7 +56,11 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 			});
 			</script></body></html>`
 	}
-	id := createArtifact(t, ro, map[string]any{"title": "Activity", "body": body("Distance")})
+	// Source edits can remove and restore theme support without a top-level
+	// navigation. The saved override must only apply to compatible previews.
+	require.NoError(t, ro.cfg.Store.SetLibraryLook(t.Context(), 1, store.LookGrove))
+	id := createArtifact(t, ro, map[string]any{"title": "Activity", "body": body("Distance", "exhibit-ui-v1")})
+	patchArtifact(t, ro, id, map[string]any{"look": store.LookNightshade})
 	account, err := ro.cfg.Connections.Create(t.Context(), 1, connectors.CreateRequest{
 		Name: "Activity", Recipe: "bearer", Origin: "https://activity.example.test", Secret: "fixture",
 	}, connectors.UnlimitedLimits())
@@ -141,11 +146,18 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 		events <- []byte(fmt.Sprintf(`{"type":"message_end","message":{"role":"user","content":%q}}`, text))
 		events <- []byte(`{"type":"agent_start"}`)
 	}
-	save := func(title string) {
+	save := func(title, class string) {
 		t.Helper()
-		patchArtifact(t, ro, id, map[string]any{"body": body(title)})
+		patchArtifact(t, ro, id, map[string]any{"body": body(title, class)})
 		events <- []byte(fmt.Sprintf(`{"type":"exhibit_artifact_saved","artifactId":%q,"action":"updated"}`, id))
 		events <- []byte(`{"type":"agent_settled"}`)
+	}
+	checkTheme := func(look string) {
+		t.Helper()
+		chrome := portableui.Chrome(look)
+		wait(fmt.Sprintf(`document.documentElement.dataset.galleryTheme === %q &&
+			document.querySelector('meta[name="theme-color"][media*="light"]').content === %q &&
+			document.querySelector('meta[name="theme-color"][media*="dark"]').content === %q`, look, chrome.Light, chrome.Dark))
 	}
 	checkPreview := func(title string) {
 		t.Helper()
@@ -166,6 +178,7 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 
 	run(chromedp.EmulateViewport(width, height), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
 	wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
+	checkTheme(store.LookNightshade)
 	require.Eventually(t, func() bool {
 		state, err := ro.cfg.Store.GetStateAsViewer(ctx, 1, id)
 		return err == nil && state["loaded"] == "Distance"
@@ -197,8 +210,9 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 		before.input = document.querySelector('#modify-reply-text');
 		before.scroll = document.querySelector('.modify-transcript');
 		before.scroll.scrollTop = 180;`)
-	save("This week")
+	save("This week", "")
 	checkPreview("This week")
+	checkTheme(store.LookGrove)
 	wait(`before.scroll.scrollTop === 180 && document.activeElement === before.input &&
 		before.input.value === 'Add a date' && before.input.selectionStart === 10`)
 	// A late message queued by the previous document must not spend the new
@@ -210,7 +224,7 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 	run(chromedp.Click(chromedp.CSS("#modify-conversation-close")))
 	wait(`document.querySelector('#modify-mode').dataset.intent === 'use'`)
 	eval(`snapshot()`)
-	save("Week of May 4")
+	save("Week of May 4", "exhibit-ui-v1")
 	wait(`!document.querySelector('#modify-load-update').hidden && document.querySelector('#modify-load-update').textContent === 'Load update' &&
 		before.child === before.frame.contentWindow && window.result === null`)
 	// Even a slow render must leave the conversation usable. Open it again
@@ -218,12 +232,14 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 	holdNext.Store(true)
 	run(chromedp.Click(chromedp.CSS("#modify-load-update")))
 	wait(`before.child !== before.frame.contentWindow && window.result === null`)
+	checkTheme(store.LookGrove) // The replacement has not confirmed its version yet.
 	run(chromedp.Click(chromedp.CSS("#modify-view-changes")))
 	wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`)
 	run(chromedp.SendKeys(chromedp.CSS("#modify-reply-text"), "Show the daily average"), chromedp.KeyEvent(kb.Enter))
 	turn("Show the daily average")
 	close(release)
 	checkPreview("Week of May 4")
+	checkTheme(store.LookNightshade)
 	events <- []byte(`{"type":"agent_settled"}`)
 	state, err := ro.cfg.Store.GetStateAsViewer(ctx, 1, id)
 	require.NoError(t, err)

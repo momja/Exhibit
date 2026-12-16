@@ -272,6 +272,8 @@ type CreateOpts struct {
 	WidgetOnly bool
 	// HomeOnly narrows a one-shot job to the native Home Screen definition.
 	HomeOnly bool
+	// ThemeUpdate runs a background source edit without interactive tools.
+	ThemeUpdate bool
 	// PlatformPaid marks a session running on the instance's own credential
 	// (av-siqf) rather than a BYO key: it is who the provider bills, and so
 	// the one question av-99f4's enforcement keys off (a BYO-key session
@@ -297,7 +299,11 @@ var ErrSessionLive = errors.New("that conversation is already running")
 
 // Create decrypted-key session: spawns the pi subprocess and starts its reader.
 func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error) {
-	if opts.WidgetOnly && opts.HomeOnly || (opts.WidgetOnly || opts.HomeOnly) && (opts.ArtifactID == "" || opts.ResumeSessionID != "") {
+	widget := opts.WidgetOnly || opts.HomeOnly
+	if (opts.WidgetOnly && opts.HomeOnly) || (widget && opts.ThemeUpdate) {
+		return nil, fmt.Errorf("a one-shot session can only target one document")
+	}
+	if (widget || opts.ThemeUpdate) && (opts.ArtifactID == "" || opts.ResumeSessionID != "") {
 		return nil, fmt.Errorf("one-shot generation needs a single existing document and a new session")
 	}
 	envKey, ok := providerEnv[opts.Provider]
@@ -379,6 +385,9 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}
 	if opts.HomeOnly {
 		document = agentscope.Home
+	}
+	if opts.ThemeUpdate {
+		document = agentscope.ThemeSource
 	}
 	grant, err := m.cfg.Credentials.IssueSession(opts.OwnerID, opts.ArtifactID, id, document, opts.MobileDeviceID)
 	if err != nil {
@@ -475,8 +484,10 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if m.cfg.MockLLMURL != "" {
 		cmd.Env = append(cmd.Env, "EXHIBIT_MOCK_LLM_URL="+m.cfg.MockLLMURL)
 	}
-	if document != "" {
+	if widget {
 		cmd.Env = append(cmd.Env, "EXHIBIT_WIDGET_ONLY=1", "EXHIBIT_WIDGET_DOCUMENT="+document)
+	} else if opts.ThemeUpdate {
+		cmd.Env = append(cmd.Env, "EXHIBIT_THEME_UPDATE=1")
 	} else if opts.HostedActions {
 		cmd.Env = append(cmd.Env, "EXHIBIT_HOSTED_ACTIONS=1")
 	}
@@ -1087,8 +1098,11 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	defer s.promptMu.Unlock()
 	if s.grant != nil && s.grant.Scope().Document != "" {
 		expected := GenerateWidgetPrompt
-		if s.grant.Scope().Document == agentscope.Home {
+		switch s.grant.Scope().Document {
+		case agentscope.Home:
 			expected = GenerateHomePrompt
+		case agentscope.ThemeSource:
+			expected = UpdateThemesPrompt
 		}
 		if message != expected || len(images) != 0 || len(selection) != 0 || s.grant.Prompt() != "" {
 			return errors.New("this one-shot session only accepts its server-generated prompt")

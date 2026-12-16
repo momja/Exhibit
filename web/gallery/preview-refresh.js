@@ -1,4 +1,5 @@
 import { apiFetch } from './api-module.js';
+import { applyPageTheme } from './page-theme.js';
 
 // The host CSP pins the render origin and document path. A code edit changes
 // only the host's API policy. A different private-data boundary needs a new
@@ -56,7 +57,12 @@ async function loadPreview(frame, artifactId, channel, controller, canReplace) {
     frame.loading = 'eager';
     const ready = waitForPreview(frame, artifactId, channel, preview.version_seq, signal);
     parent.insertBefore(frame, sibling);
-    return await ready;
+    const answer = await ready;
+    // Only the confirmed document can change the surrounding toolbar.
+    if (answer === 'requested' && !signal.aborted && preview.theme) {
+      applyPageTheme(preview.theme, { chromeLight: preview.chrome_light, chromeDark: preview.chrome_dark });
+    }
+    return answer;
   } catch {
     return 'failed';
   } finally {

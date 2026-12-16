@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/momja/Exhibit/internal/agentscope"
 	"github.com/momja/Exhibit/internal/logging"
 	"github.com/momja/Exhibit/internal/origin"
 	"github.com/momja/Exhibit/internal/scanner"
@@ -592,6 +593,15 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if grant := agentGrantFromCtx(r.Context()); grant != nil && grant.Scope().Document == agentscope.ThemeSource {
+		_, edits := updates["edits"]
+		_, revision := updates["expected_source_revision"]
+		if !edits || !revision || len(updates) != 2 {
+			writeError(w, http.StatusForbidden, "Theme updates can only apply edits to a specific source revision.")
+			return
+		}
+	}
+
 	// An agent session may rewrite its own artifact's body, but it may not
 	// decide whose state rows a recipient writes. That is a sharing-policy
 	// answer — one board or several — reserved for the owner, for the same
@@ -602,6 +612,19 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest,
 			"share_state_mode is set by the artifact's owner, not by an agent session")
 		return
+	}
+	// Portable-UI look (mct-4egj): the owner's presentation decision, never an
+	// agent's. Presence is the refusal, as with share_state_mode.
+	if v, ok := updates["look"]; ok {
+		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
+			writeError(w, http.StatusBadRequest, "look is set by the artifact's owner, not by an agent")
+			return
+		}
+		mode, isString := v.(string)
+		if !isString || !store.ValidLook(mode) {
+			writeError(w, http.StatusBadRequest, "look must be a supported theme or empty to inherit")
+			return
+		}
 	}
 
 	// The capability-bridge approval flags are strict booleans; reject anything
@@ -824,7 +847,17 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		footprint = []string{}
 	}
 
+	// The library default may have changed on another device while this
+	// editor was open. Return it with the owner's saved override.
+	var libraryLook string
+	if _, changed := updates["look"]; changed {
+		libraryLook, err = ro.libraryTheme(r)
+		if err != nil {
+			slog.WarnContext(r.Context(), "refresh library theme after save", "error", err)
+		}
+	}
 	writeJSON(w, http.StatusOK, updateArtifactResponse{
+		LibraryLook:      libraryLook,
 		Artifact:         a,
 		NetworkFootprint: footprint,
 		NetworkWarnings:  scanner.Warnings(newBody, a.SourceURL),
@@ -839,6 +872,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 // mirroring the two-step ingest scan→approval gate (spec §6.2) without ever
 // seeding the allowlist from a scan.
 type updateArtifactResponse struct {
+	LibraryLook      string            `json:"library_look,omitempty"`
 	Artifact         *store.Artifact   `json:"artifact"`
 	NetworkFootprint []string          `json:"network_footprint"`
 	NetworkWarnings  []scanner.Warning `json:"network_warnings"`

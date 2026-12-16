@@ -135,6 +135,7 @@ var writeRoutes = []struct {
 	{"DELETE", "/api/artifacts/{artifactID}/widget", false},
 	{"POST", "/api/artifacts/{artifactID}/widget/generate", false},
 	{"POST", "/api/artifacts/{artifactID}/home-widget/generate", false},
+	{"POST", "/api/artifacts/{artifactID}/themes/update", false},
 	{"POST", "/api/artifacts/{artifactID}/collections/{collectionID}", false},
 	{"DELETE", "/api/artifacts/{artifactID}/collections/{collectionID}", false},
 	{"POST", "/api/artifacts/{artifactID}/tags/{tagID}", false},
@@ -161,6 +162,8 @@ var writeRoutes = []struct {
 	{"DELETE", "/api/account", false},
 	{"POST", "/api/agent-grants", true},
 	{"DELETE", "/api/agent-grants/{grantID}", false},
+	{"PUT", "/api/library/look", true},
+	{"POST", "/api/library/look", true},
 	{"POST", "/api/shares/", true},
 	{"DELETE", "/api/shares/{shareID}", false},
 	// OAuth also applies a 64 KiB cap before JSON/form parsing. Consent
@@ -224,7 +227,7 @@ func TestEveryWriteRouteRefusesAnOversizedBody(t *testing.T) {
 			ro := bodyLimitRouter(t)
 			path := seedBodyLimitFixtures(t, ro).Replace(wr.route)
 			contentType := "application/json"
-			if wr.route == "/auth/local" || wr.route == "/oauth/token" {
+			if wr.route == "/auth/local" || wr.route == "/oauth/token" || (wr.route == "/api/library/look" && wr.method == http.MethodPost) {
 				// A form post: ParseForm reads no body of any other type.
 				contentType = "application/x-www-form-urlencoded"
 			}

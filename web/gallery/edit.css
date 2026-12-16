@@ -245,6 +245,19 @@ input.state-input{max-width:340px}
 
 .version-current{padding:4px 9px;border-radius:var(--radius-pill);background:var(--color-accent-tint);color:var(--color-accent);font-size:.8125rem;font-weight:600;line-height:1.5}
 
+/* Direct links and post-update reloads open the panel below the fixed header. */
+#presentation-panel{scroll-margin-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4))}
+#presentation-panel .appearance-strip{margin-inline:-3px;margin-bottom:var(--space-4)}
+#presentation-panel .form-help{margin:0;text-wrap:balance}
+.theme-update-action{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-5);margin-top:var(--space-5)}
+.theme-update-action .btn{min-height:44px}
+.theme-update-action .ph{font-size:1.125rem}
+#presentation-panel [data-theme-update-target=status]:not(:empty){margin-top:var(--space-4)}
+@media (prefers-reduced-motion:no-preference){
+  .theme-update-action [aria-busy=true] .ph{animation:theme-working 1.4s ease-in-out infinite alternate}
+  @keyframes theme-working{to{transform:rotate(90deg)}}
+}
+
 #actions-panel{scroll-margin-top:76px}
 #actions-panel:empty{display:none}
 #actions-panel .panel-body{display:grid;gap:var(--space-3);overflow-wrap:anywhere}
