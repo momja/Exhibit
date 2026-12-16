@@ -47,6 +47,18 @@
     "message": "\"{name}\" is the last admin who can still sign in — promote or enable another account first",
     "description": "Operator command error: the account cannot be demoted or disabled because it is the last administrator who can sign in. {name} is the login name."
   },
+  "cmd.server.legacyProxyNeedsToken": {
+    "message": "configure AUTH_TOKEN and protect all app-origin routes at the proxy",
+    "description": "exhibit server startup error when EXHIBIT_LEGACY_NO_LOGIN is set without a real AUTH_TOKEN. Keep AUTH_TOKEN as is."
+  },
+  "cmd.server.mobileCodeRequirements": {
+    "message": "requires an HTTPS legacy instance with MOBILE_LEGACY_PAIRING=1 and no accounts",
+    "description": "Error of ‘exhibit mobile code’ when the server cannot pair a device by code. Keep MOBILE_LEGACY_PAIRING=1 as is."
+  },
+  "cmd.server.mobileUsage": {
+    "message": "use code, cancel, list, or revoke DEVICE_ID",
+    "description": "Usage error of the ‘exhibit mobile’ subcommand. code, cancel, list and revoke are its subcommands and DEVICE_ID its argument; keep them as they are."
+  },
   "cmd.server.needsLoginName": {
     "message": "needs a login name",
     "description": "Operator command error: 'user add' was run without a login name."
@@ -67,6 +79,10 @@
     "message": "nothing stored",
     "description": "Printed by the storage report command when nothing is stored."
   },
+  "cmd.server.pairingCodeNote": {
+    "message": "Single use. Expires in five minutes. Keep private.",
+    "description": "Printed by ‘exhibit mobile code’ before the pairing code it issues."
+  },
   "cmd.server.passwordChanged": {
     "message": "password changed for {name}\n",
     "description": "Printed by 'user passwd' after changing an account's password. {name} is the login name."
@@ -82,6 +98,10 @@
   "cmd.server.restartForLogin": {
     "message": "restart the server so it starts requiring a login",
     "description": "Printed after creating the first local account: the server must be restarted before it requires sign-in."
+  },
+  "cmd.server.revokeNeedsDevice": {
+    "message": "provide a device ID",
+    "description": "Error of ‘exhibit mobile revoke’ when no device ID is given."
   },
   "cmd.server.setHashHint": {
     "message": "Set this as LOGIN_PASSWORD_HASH (with LOGIN_USERNAME):",

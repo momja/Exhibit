@@ -16,25 +16,25 @@
 
 {{define "connectionsBody"}}
   {{if not .Enabled}}
-    <div class="lede"><h2 class="font-headline">Connections are switched off.</h2>
-      <p>The person running Exhibit can enable connections. Your saved data stays in place.</p>
+    <div class="lede"><h2 class="font-headline">{{msg "templates.connections.offTitle"}}</h2>
+      <p>{{msg "templates.connections.offCopy"}}</p>
     </div>
     {{template "connectionSavedData" .}}
   {{else if .ExpiredRequest}}
     <div class="lede">
-      <h2 class="font-headline">This suggestion is no longer available</h2>
-      <p>The app may have changed or the request may already be resolved. You can ask the agent for a new suggestion.</p>
+      <h2 class="font-headline">{{msg "templates.connections.expiredTitle"}}</h2>
+      <p>{{msg "templates.connections.expiredCopy"}}</p>
     </div>
-    <a class="btn btn-sec" data-connections-target="cancel" data-provider="{{if .SelectedProvider}}{{.SelectedProvider}}{{else if .Preview}}{{.Preview.Provider}}{{end}}" href="{{.BaseURL}}">Open connections</a>
+    <a class="btn btn-sec" data-connections-target="cancel" data-provider="{{if .SelectedProvider}}{{.SelectedProvider}}{{else if .Preview}}{{.Preview.Provider}}{{end}}" href="{{.BaseURL}}">{{msg "templates.connections.openConnections"}}</a>
   {{else if .Reconnect}}
     {{template "connectionRepair" .}}
   {{else if .Setup}}
     {{template "connectionSignIn" .}}
   {{else if and .Preview (ne .Preview.Status "active")}}
-    <div class="lede"><h2 class="font-headline">Reconnect {{.Preview.Label}}</h2>
-      <p>Sign in again to use this account. Your existing links will stay in place.</p>
+    <div class="lede"><h2 class="font-headline">{{msg "templates.connections.reconnectName" "name" .Preview.Label}}</h2>
+      <p>{{msg "templates.connections.reconnectUse"}}</p>
     </div>
-    <a class="btn" href="{{if eq .Preview.Kind "native"}}{{.AdvancedURL}}{{else}}{{.BaseURL}}{{end}}&amp;reconnect={{.Preview.ID}}">Reconnect</a>
+    <a class="btn" href="{{if eq .Preview.Kind "native"}}{{.AdvancedURL}}{{else}}{{.BaseURL}}{{end}}&amp;reconnect={{.Preview.ID}}">{{msg "templates.connections.reconnect"}}</a>
   {{else if and .Preview .Artifact}}
     {{template "connectionGrantPreview" .}}
   {{else if .Preview}}
@@ -48,38 +48,38 @@
 {{end}}
 
 {{define "connectionOwner"}}
-  {{if and .Artifact (not .IsOwner)}}<p class="connect-owner">{{if .OwnerName}}Shared by {{.OwnerName}}{{else}}Shared with you{{end}}</p>{{end}}
+  {{if and .Artifact (not .IsOwner)}}<p class="connect-owner">{{if .OwnerName}}{{msg "templates.connections.sharedBy" "name" .OwnerName}}{{else}}{{msg "templates.connections.sharedWithYou"}}{{end}}</p>{{end}}
 {{end}}
 
 {{define "connectionDirectory"}}
   <div class="lede">
-    <h2 class="font-headline">Connections</h2>
+    <h2 class="font-headline">{{msg "templates.connections.heading"}}</h2>
     {{if .Artifact}}
       {{template "connectionOwner" .}}
-      <p>Choose which apps <strong>{{.Artifact.Title}}</strong> can use.{{if and .IsOwner .AgentEnabled}} Then tell the agent what to do with them.{{end}}</p>
+      <p>{{if and .IsOwner .AgentEnabled}}{{msgHTML "templates.connections.chooseAppsAgent" "artifact" (tag "strong" .Artifact.Title)}}{{else}}{{msgHTML "templates.connections.chooseApps" "artifact" (tag "strong" .Artifact.Title)}}{{end}}</p>
     {{else if or .Connections .AvailableApps}}
-      <p>{{if .AgentEnabled}}Connect an app, link it to an artifact, then tell the agent what to build.{{else}}Connect an app and choose which artifacts can use it.{{end}}</p>
+      <p>{{if .AgentEnabled}}{{msg "templates.connections.introAgent"}}{{else}}{{msg "templates.connections.intro"}}{{end}}</p>
     {{end}}
   </div>
   {{if .Requests}}
     <section class="connect-section">
-      <h3>Suggested by the agent</h3>
+      <h3>{{msg "templates.connections.suggestedByAgent"}}</h3>
       {{range .Requests}}
       <div class="connect-request">
         {{template "connectionIcon" .Icon}}
         <div>
-          <strong>{{.ServiceName}}{{if .Unavailable}} is unavailable{{end}}</strong>
+          <strong>{{if .Unavailable}}{{msg "templates.connections.serviceUnavailable" "service" .ServiceName}}{{else}}{{.ServiceName}}{{end}}</strong>
           <p>{{.Reason}}</p>
           {{if gt (len .Accounts) 1}}
-            {{range .Accounts}}<a class="connect-text" href="{{.URL}}">{{if .Reconnect}}Reconnect{{else}}Review{{end}} {{.Name}}</a> {{end}}
+            {{range .Accounts}}<a class="connect-text" href="{{.URL}}">{{if .Reconnect}}{{msg "templates.connections.reconnectName" "name" .Name}}{{else}}{{msg "templates.connections.reviewName" "name" .Name}}{{end}}</a> {{end}}
           {{else if .Accounts}}
             <p>{{(index .Accounts 0).Name}}</p>
           {{end}}
-          {{if and .CustomSetupURL .Accounts}}<a class="connect-text" href="{{.CustomSetupURL}}">Use a different site</a>{{end}}
+          {{if and .CustomSetupURL .Accounts}}<a class="connect-text" href="{{.CustomSetupURL}}">{{msg "templates.connections.useDifferentSite"}}</a>{{end}}
         </div>
         <div class="connect-actions">
           {{if and (not .Unavailable) (le (len .Accounts) 1)}}<a class="btn" href="{{.URL}}">{{.Action}}</a>{{end}}
-          <button class="connect-text" type="button" data-action="connections#dismissRequest" data-request-id="{{.ID}}">Dismiss</button>
+          <button class="connect-text" type="button" data-action="connections#dismissRequest" data-request-id="{{.ID}}">{{msg "templates.connections.dismiss"}}</button>
         </div>
       </div>
       {{end}}
@@ -88,13 +88,13 @@
   {{if gt .AppCount 6}}
     <label class="connect-search">
       <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
-      <input type="search" aria-label="Search apps and accounts" placeholder="Search apps and accounts" data-action="input->connections#filter">
+      <input type="search" aria-label="{{msg "templates.connections.searchApps"}}" placeholder="{{msg "templates.connections.searchApps"}}" data-action="input->connections#filter">
     </label>
-    <p class="connect-empty" data-connections-target="noMatches" role="status" hidden>No matching apps or accounts.</p>
+    <p class="connect-empty" data-connections-target="noMatches" role="status" hidden>{{msg "templates.connections.noMatches"}}</p>
   {{end}}
   {{if .Connections}}
     <section class="connect-section" data-connections-target="group">
-      <h3>{{if .Artifact}}Your accounts{{else}}Connected apps{{end}}</h3>
+      <h3>{{if .Artifact}}{{msg "templates.connections.yourAccounts"}}{{else}}{{msg "templates.connections.connectedApps"}}{{end}}</h3>
       {{range .Connections}}
       {{$account := .}}
       <article class="connect-row{{if .Linked}} connection-grant{{end}}" data-search="{{.App.Name}} {{.Label}}">
@@ -105,41 +105,41 @@
               <strong>{{.Label}} <i class="ph ph-caret-down" aria-hidden="true"></i></strong>
               <span>
                 {{if ne .App.Name .Label}}{{.App.Name}} · {{end}}
-                {{if ne .Status "active"}}Reconnect needed
-                {{else if and .Linked .MissingOrigins}}{{if .ApprovedOrigins}}Some sites allowed{{else}}Needs permission{{end}}
-                {{else if .Linked}}<span class="connect-linked"><i class="ph ph-check" aria-hidden="true"></i> Linked</span>
-                {{else if $.Artifact}}Not linked
-                {{else if .Usage}}Linked to {{len .Usage}} artifact{{if ne (len .Usage) 1}}s{{end}}
-                {{else}}No linked artifacts{{end}}
+                {{if ne .Status "active"}}{{msg "templates.connections.reconnectNeeded"}}
+                {{else if and .Linked .MissingOrigins}}{{if .ApprovedOrigins}}{{msg "templates.connections.someSitesAllowed"}}{{else}}{{msg "templates.connections.needsPermission"}}{{end}}
+                {{else if .Linked}}<span class="connect-linked"><i class="ph ph-check" aria-hidden="true"></i> {{msg "templates.connections.linked"}}</span>
+                {{else if $.Artifact}}{{msg "templates.connections.notLinked"}}
+                {{else if .Usage}}{{msg "templates.connections.linkedToCount" "count" (len .Usage)}}
+                {{else}}{{msg "templates.connections.noLinkedArtifacts"}}{{end}}
               </span>
             </span>
           </summary>
           <div class="connect-details-body">
-            {{if .Usage}}<p>Linked to {{range $i, $u := .Usage}}{{if $i}}, {{end}}<a class="connect-text" href="/connections?artifact={{$u.ArtifactID}}&amp;connection={{$account.ID}}">{{$u.Title}}</a>{{end}}</p>{{end}}
-            {{if and .ReconnectRecommended (eq .Status "active")}}<p>Sign-in settings have changed. This account still uses its original settings.</p>{{end}}
-            <p>{{.LastUsed}}{{if .DailyLimit}} · {{.RequestsToday}} of {{.DailyLimit}} requests today{{end}}</p>
-            {{if .CacheMinutes}}<p>Reuse responses for {{.CacheMinutes}} minutes.</p>{{end}}
+            {{if .Usage}}<p>{{msgHTML "templates.connections.linkedTo" "artifacts" (render "connectionUsageLinks" .)}}</p>{{end}}
+            {{if and .ReconnectRecommended (eq .Status "active")}}<p>{{msg "templates.connections.reconnectRecommended"}}</p>{{end}}
+            <p>{{.LastUsed}}{{if .DailyLimit}} · {{msg "templates.connections.requestsToday" "used" .RequestsToday "limit" .DailyLimit}}{{end}}</p>
+            {{if .CacheMinutes}}<p>{{msg "templates.connections.reuseFor" "count" .CacheMinutes}}</p>{{end}}
             {{range .Origins}}<code>{{.}}</code>{{end}}
             {{template "connectionDelivery" .Connection}}
             <div class="connect-actions">
-              {{if .Linked}}<button type="button" class="connect-text" data-action="connections#ungrant" data-connection-id="{{.ID}}">Unlink from artifact</button>{{end}}
-              {{if .App.ID}}<a class="connect-text" href="{{$.BaseURL}}&amp;provider={{.App.ID}}">Add another account</a>{{end}}
-              {{if eq .Status "active"}}<a class="connect-text" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">Reconnect</a>{{end}}
-              <button type="button" class="connect-text connect-danger" data-action="connections#revoke" data-connection-id="{{.ID}}" data-connection-name="{{.Label}}" aria-label="Disconnect {{.Label}}">Disconnect</button>
+              {{if .Linked}}<button type="button" class="connect-text" data-action="connections#ungrant" data-connection-id="{{.ID}}">{{msg "templates.connections.unlinkFromArtifact"}}</button>{{end}}
+              {{if .App.ID}}<a class="connect-text" href="{{$.BaseURL}}&amp;provider={{.App.ID}}">{{msg "templates.connections.addAnotherAccount"}}</a>{{end}}
+              {{if eq .Status "active"}}<a class="connect-text" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">{{msg "templates.connections.reconnect"}}</a>{{end}}
+              <button type="button" class="connect-text connect-danger" data-action="connections#revoke" data-connection-id="{{.ID}}" data-connection-name="{{.Label}}" aria-label="{{msg "templates.connections.disconnectAria" "name" .Label}}">{{msg "templates.connections.disconnect"}}</button>
             </div>
           </div>
         </details>
         {{if ne .Status "active"}}
-          <a class="btn btn-sec" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">Reconnect</a>
+          <a class="btn btn-sec" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">{{msg "templates.connections.reconnect"}}</a>
         {{else if .Linked}}
           {{if and $.AgentEnabled $.IsOwner .CanChat}}
-            <a class="btn btn-sec" href="/artifacts/{{$.Artifact.ID}}?modify=1&amp;connection={{.ID}}" aria-label="Build with {{.Label}}"><i class="ph ph-sparkle" aria-hidden="true"></i> Build</a>
+            <a class="btn btn-sec" href="/artifacts/{{$.Artifact.ID}}?modify=1&amp;connection={{.ID}}" aria-label="{{msg "templates.connections.buildWithAria" "name" .Label}}"><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.connections.build"}}</a>
           {{else}}
-            <a class="btn btn-sec" href="{{$.BaseURL}}&amp;connection={{.ID}}#connection-access" aria-label="Review {{.Label}}">Review</a>
+            <a class="btn btn-sec" href="{{$.BaseURL}}&amp;connection={{.ID}}#connection-access" aria-label="{{msg "templates.connections.reviewName" "name" .Label}}">{{msg "templates.connections.review"}}</a>
           {{end}}
         {{else}}
           <a class="btn" href="{{$.BaseURL}}&amp;connection={{.ID}}{{if $.Artifact}}#connection-access{{end}}"
-             aria-label="{{if $.Artifact}}Link {{.Label}} to {{$.Artifact.Title}}{{else}}Link to artifact using {{.Label}}{{end}}">{{if $.Artifact}}Link{{else}}Link to artifact{{end}}</a>
+             aria-label="{{if $.Artifact}}{{msg "templates.connections.linkToAria" "name" .Label "artifact" $.Artifact.Title}}{{else}}{{msg "templates.connections.linkToArtifactAria" "name" .Label}}{{end}}">{{if $.Artifact}}{{msg "templates.connections.link"}}{{else}}{{msg "templates.connections.linkToArtifact"}}{{end}}</a>
         {{end}}
       </article>
       {{end}}
@@ -147,30 +147,37 @@
   {{end}}
   {{if .AvailableApps}}
     <section class="connect-section" data-connections-target="group">
-      <h3>Available apps</h3>
+      <h3>{{msg "templates.connections.availableApps"}}</h3>
       {{range .AvailableApps}}
       <div class="connect-row" data-search="{{.Name}}">
         <div class="connect-label">{{template "connectionIcon" .Icon}}<strong>{{.Name}}</strong></div>
-        <a class="btn btn-sec" href="{{$.BaseURL}}&amp;provider={{.ID}}#connection-setup" aria-label="Connect {{.Name}}">Connect</a>
+        <a class="btn btn-sec" href="{{$.BaseURL}}&amp;provider={{.ID}}#connection-setup" aria-label="{{msg "templates.connections.connectAria" "name" .Name}}">{{msg "templates.connections.connect"}}</a>
       </div>
       {{end}}
     </section>
   {{else if not .Connections}}
-    <p class="connect-empty">{{if .Artifact}}No accounts are available for this artifact.{{else}}No apps are available yet.{{end}}
-      {{if .CustomEnabled}}<a class="connect-text" href="{{.AdvancedURL}}">Add a custom connection</a>{{else}}The person running Exhibit chooses which apps are available.{{end}}
+    <p class="connect-empty">{{if .Artifact}}{{msg "templates.connections.noAccountsAvailable"}}{{else}}{{msg "templates.connections.noApps"}}{{end}}
+      {{if .CustomEnabled}}<a class="connect-text" href="{{.AdvancedURL}}">{{msg "templates.connections.addCustomLink"}}</a>{{else}}{{msg "templates.connections.operatorChoosesApps"}}{{end}}
     </p>
   {{end}}
   <footer class="connect-foot">
-    {{if or .Connections .AvailableApps}}<p><i class="ph ph-lock-key" aria-hidden="true"></i> Only you can use your accounts, even when you share an artifact.</p>{{end}}
+    {{if or .Connections .AvailableApps}}<p><i class="ph ph-lock-key" aria-hidden="true"></i> {{msg "templates.connections.onlyYouUse"}}</p>{{end}}
     {{template "connectionSavedData" .}}
-    <a class="connect-text" href="{{.AdvancedURL}}"><i class="ph ph-gear" aria-hidden="true"></i> Advanced connections</a>
+    <a class="connect-text" href="{{.AdvancedURL}}"><i class="ph ph-gear" aria-hidden="true"></i> {{msg "templates.connections.advancedLink"}}</a>
   </footer>
 {{end}}
 
 {{define "connectionSitePrompt" -}}
   {{$c := .Preview -}}
-  {{if $c.ApprovedOrigins}}Also allow{{else}}Allow{{end}} {{.Artifact.Title}} to contact {{if and $c.App.ID (not $c.ApprovedOrigins)}}{{$c.App.Name}}{{else}}the following site{{if gt (len $c.MissingOrigins) 1}}s{{end}}{{end}}
+  {{if $c.ApprovedOrigins}}{{msg "templates.connections.alsoAllowSites" "artifact" .Artifact.Title "count" (len $c.MissingOrigins)}}{{else if $c.App.ID}}{{msg "templates.connections.allowApp" "artifact" .Artifact.Title "app" $c.App.Name}}{{else}}{{msg "templates.connections.allowSites" "artifact" .Artifact.Title "count" (len $c.MissingOrigins)}}{{end}}
 {{- end}}
+
+{{define "connectionSiteQuestion" -}}
+  {{$c := .Preview -}}
+  {{if $c.ApprovedOrigins}}{{msg "templates.connections.alsoAllowSitesQuestion" "artifact" .Artifact.Title "count" (len $c.MissingOrigins)}}{{else if $c.App.ID}}{{msg "templates.connections.allowAppQuestion" "artifact" .Artifact.Title "app" $c.App.Name}}{{else}}{{msg "templates.connections.allowSitesQuestion" "artifact" .Artifact.Title "count" (len $c.MissingOrigins)}}{{end}}
+{{- end}}
+
+{{define "connectionUsageLinks"}}{{$account := .}}{{range $i, $u := .Usage}}{{if $i}}, {{end}}<a class="connect-text" href="/connections?artifact={{$u.ArtifactID}}&amp;connection={{$account.ID}}">{{$u.Title}}</a>{{end}}{{end}}
 
 {{define "connectionGrantPreview"}}
 {{if and .Preview .Artifact}}
@@ -180,45 +187,45 @@
     {{template "connectionIcon" $c.App.Icon}}
     {{if $c.Linked}}
       <div class="lede connection-grant">
-        <h2 class="font-headline">{{$c.Label}} is linked</h2>
-        {{if not $partial}}<p>{{if $c.MissingOrigins}}<strong>{{.Artifact.Title}}</strong> needs permission to use this account.{{else if and .IsOwner .AgentEnabled $c.CanChat}}Tell the agent what you’d like to add to <strong>{{.Artifact.Title}}</strong>.{{else}}Only you can use this account in <strong>{{.Artifact.Title}}</strong>.{{end}}</p>{{end}}
+        <h2 class="font-headline">{{msg "templates.connections.isLinked" "name" $c.Label}}</h2>
+        {{if not $partial}}<p>{{if $c.MissingOrigins}}{{msgHTML "templates.connections.artifactNeedsPermission" "artifact" (tag "strong" .Artifact.Title)}}{{else if and .IsOwner .AgentEnabled $c.CanChat}}{{msgHTML "templates.connections.tellAgentAdd" "artifact" (tag "strong" .Artifact.Title)}}{{else}}{{msgHTML "templates.connections.onlyYouIn" "artifact" (tag "strong" .Artifact.Title)}}{{end}}</p>{{end}}
       </div>
     {{else}}
       <div class="lede">
-        <h2 class="font-headline">Link {{$c.Label}} to {{.Artifact.Title}}?</h2>
+        <h2 class="font-headline">{{msg "templates.connections.linkQuestion" "name" $c.Label "artifact" .Artifact.Title}}</h2>
         {{if ne $c.App.Name $c.Label}}<p>{{$c.App.Name}}</p>{{end}}
       </div>
     {{end}}
     {{template "connectionOwner" .}}
     {{if $c.Conflict}}
-      <p>This artifact already uses <strong>{{$c.Conflict}}</strong> for the same service. Unlink that account first if you want to switch.</p>
-      <a class="btn btn-sec" href="{{.BaseURL}}">Review linked accounts</a>
+      <p>{{msgHTML "templates.connections.conflict" "account" (tag "strong" $c.Conflict)}}</p>
+      <a class="btn btn-sec" href="{{.BaseURL}}">{{msg "templates.connections.reviewLinked"}}</a>
     {{else}}
       {{if not $c.Linked}}
-        {{with .ReviewRequest}}<p><strong>Suggested by the agent</strong><br>{{.Reason}}</p>{{end}}
-        <p>Only link an artifact you trust. It can read or change anything your account allows.</p>
-        <p>Only you can use this account. {{if and (not .IsOwner) (not .CanClearData)}}Anyone with access to this artifact may see the results it saves.{{else}}Others may see results saved in a shared or exported artifact.{{end}}</p>
+        {{with .ReviewRequest}}<p><strong>{{msg "templates.connections.suggestedByAgent"}}</strong><br>{{.Reason}}</p>{{end}}
+        <p>{{msg "templates.connections.trustWarning"}}</p>
+        <p>{{if and (not .IsOwner) (not .CanClearData)}}{{msg "templates.connections.onlyYouRecipients"}}{{else}}{{msg "templates.connections.onlyYouShared"}}{{end}}</p>
         {{template "networkWarnings" .Warnings}}
       {{end}}
       {{if or (not $c.Linked) $c.MissingOrigins}}
         {{if .Artifact.NetworkUnrestricted}}
-          <p class="connect-network-warning"><i class="ph ph-warning" aria-hidden="true"></i> <strong>This artifact can contact any site.</strong> It can send data from your account to any website without asking again.</p>
+          <p class="connect-network-warning"><i class="ph ph-warning" aria-hidden="true"></i> <strong>{{msg "templates.connections.anySiteTitle"}}</strong> {{msg "templates.connections.anySiteCopy"}}</p>
         {{end}}
         <details class="connect-disclosure">
-          <summary>Where your data goes</summary>
+          <summary>{{msg "templates.connections.whereDataGoes"}}</summary>
           {{range $c.Origins}}<code>{{.}}</code>{{end}}
-          {{if not .Artifact.NetworkUnrestricted}}<p>The artifact can send results to its other approved sites.</p>{{end}}
+          {{if not .Artifact.NetworkUnrestricted}}<p>{{msg "templates.connections.otherDestinations"}}</p>{{end}}
           {{template "connectionDelivery" $c.Connection}}
         </details>
         {{if $partial}}
           <div>
-            <p>{{if $c.Linked}}This artifact can already use your account{{else}}Once linked, this artifact can use your account right away{{end}} on {{if eq (len $partial) 1}}this approved site{{else}}these approved sites{{end}}.</p>
+            <p>{{if $c.Linked}}{{msg "templates.connections.alreadyUsesSites" "count" (len $partial)}}{{else}}{{msg "templates.connections.onceLinkedSites" "count" (len $partial)}}{{end}}</p>
             {{range $partial}}<code>{{.}}</code>{{end}}
           </div>
         {{end}}
         {{if and $c.MissingOrigins (not .IsOwner)}}
-          {{if $partial}}<p>Only the owner can allow the remaining site{{if gt (len $c.MissingOrigins) 1}}s{{end}}.</p>
-          {{else}}<p>The owner needs to allow this artifact to contact the service before it can use your account.</p>{{end}}
+          {{if $partial}}<p>{{msg "templates.connections.ownerAllowsRemaining" "count" (len $c.MissingOrigins)}}</p>
+          {{else}}<p>{{msg "templates.connections.ownerMustAllow"}}</p>{{end}}
         {{end}}
         {{if or (not $c.Linked) .IsOwner}}
           <form method="post" class="connect-form grant-form" data-action="submit->connections#grant">
@@ -228,35 +235,35 @@
               {{if $c.Linked}}
                 <input type="hidden" name="linked" value="1">
                 <input type="hidden" name="approve_origins" value="on">
-                <p>{{template "connectionSitePrompt" .}}?</p>
+                <p>{{template "connectionSiteQuestion" .}}</p>
                 {{range $c.MissingOrigins}}<code>{{.}}</code>{{end}}
               {{else}}
                 <label class="connect-check"><input type="checkbox" name="approve_origins" checked>
                   <span>{{template "connectionSitePrompt" .}}
                     {{range $c.MissingOrigins}}<code>{{.}}</code>{{end}}
-                    <small>{{if not $partial}}Required to use this account. {{end}}You can give permission later.</small>
+                    <small>{{if $partial}}{{msg "templates.connections.permissionLater"}}{{else}}{{msg "templates.connections.requiredPermissionLater"}}{{end}}</small>
                   </span>
                 </label>
               {{end}}
             {{end}}
             <div class="connect-actions">
-              <button type="submit" class="btn">{{if $c.Linked}}Allow access{{else}}Link account{{end}}</button>
-              <a class="connect-text" data-connections-target="cancel" data-provider="{{$c.Provider}}" href="{{.BaseURL}}">Cancel</a>
+              <button type="submit" class="btn">{{if $c.Linked}}{{msg "templates.connections.allowAccess"}}{{else}}{{msg "templates.connections.linkAccount"}}{{end}}</button>
+              <a class="connect-text" data-connections-target="cancel" data-provider="{{$c.Provider}}" href="{{.BaseURL}}">{{msg "templates.connections.cancel"}}</a>
             </div>
           </form>
         {{end}}
       {{else}}
         <div class="connect-actions">
           {{if and .AgentEnabled .IsOwner $c.CanChat}}
-            <a class="btn" data-connections-target="chat" data-provider="{{$c.Provider}}" href="/artifacts/{{.Artifact.ID}}?modify=1&amp;connection={{$c.ID}}"><i class="ph ph-sparkle" aria-hidden="true"></i> <span>Build with connection</span></a>
-            <a class="connect-text" href="/artifacts/{{.Artifact.ID}}">Open artifact</a>
+            <a class="btn" data-connections-target="chat" data-provider="{{$c.Provider}}" href="/artifacts/{{.Artifact.ID}}?modify=1&amp;connection={{$c.ID}}"><i class="ph ph-sparkle" aria-hidden="true"></i> <span>{{msg "templates.connections.buildWithConnection"}}</span></a>
+            <a class="connect-text" href="/artifacts/{{.Artifact.ID}}">{{msg "templates.connections.openArtifact"}}</a>
           {{else}}
-            <a class="btn" href="/artifacts/{{.Artifact.ID}}">Open artifact</a>
+            <a class="btn" href="/artifacts/{{.Artifact.ID}}">{{msg "templates.connections.openArtifact"}}</a>
           {{end}}
         </div>
       {{end}}
       {{if $c.Linked}}
-        <button type="button" class="connect-text" data-action="connections#ungrant" data-connection-id="{{$c.ID}}">Unlink from artifact</button>
+        <button type="button" class="connect-text" data-action="connections#ungrant" data-connection-id="{{$c.ID}}">{{msg "templates.connections.unlinkFromArtifact"}}</button>
       {{end}}
     {{end}}
   </section>
@@ -267,21 +274,21 @@
   <section id="connection-setup" class="connect-step">
     {{template "connectionIcon" .Setup.Icon}}
     <div class="lede">
-      <h2 class="font-headline">Connect {{.Setup.Name}}</h2>
-      <p>Sign in to {{.Setup.Name}} and review the permissions. {{if .Artifact}}Then choose whether to link this account to <strong>{{.Artifact.Title}}</strong>.{{else}}You’ll choose which artifacts can use it next.{{end}}</p>
+      <h2 class="font-headline">{{msg "templates.connections.connectHeading" "name" .Setup.Name}}</h2>
+      <p>{{if .Artifact}}{{msgHTML "templates.connections.signInReviewArtifact" "service" .Setup.Name "artifact" (tag "strong" .Artifact.Title)}}{{else}}{{msg "templates.connections.signInReview" "service" .Setup.Name}}{{end}}</p>
     </div>
     {{template "connectionOwner" .}}
-    {{with .ReviewRequest}}<p><strong>Suggested by the agent</strong><br>{{.Reason}}</p>{{end}}
+    {{with .ReviewRequest}}<p><strong>{{msg "templates.connections.suggestedByAgent"}}</strong><br>{{.Reason}}</p>{{end}}
     {{template "connectionDelivery" .Setup}}
     <form method="post" class="connect-form" data-connections-target="createForm" data-action="submit->connections#create">
       <input type="hidden" name="recipe" value="{{.Setup.ID}}">
-      <label for="connection-name">Account name in Exhibit</label>
+      <label for="connection-name">{{msg "templates.connections.accountNameLabel"}}</label>
       <input id="connection-name" name="name" value="{{.SetupName}}" required maxlength="100" autocomplete="off" aria-describedby="account-name-help">
-      <p class="field-help" id="account-name-help">Choose a name you’ll recognize, like “Work” or “Personal”.</p>
+      <p class="field-help" id="account-name-help">{{msg "templates.connections.accountNameHelp"}}</p>
       <p class="connect-inline-error" role="alert" data-connections-target="createError"></p>
       <div class="connect-actions">
-        <button class="btn connect-submit" type="submit">Continue to {{.Setup.Name}} <i class="ph ph-arrow-up-right" aria-hidden="true"></i></button>
-        <a class="connect-text" data-connections-target="cancel" data-provider="{{.Setup.ID}}" href="{{.BaseURL}}">Cancel</a>
+        <button class="btn connect-submit" type="submit">{{msg "templates.connections.continueProvider" "provider" .Setup.Name}} <i class="ph ph-arrow-up-right" aria-hidden="true"></i></button>
+        <a class="connect-text" data-connections-target="cancel" data-provider="{{.Setup.ID}}" href="{{.BaseURL}}">{{msg "templates.connections.cancel"}}</a>
       </div>
     </form>
   </section>
@@ -290,70 +297,70 @@
 {{define "connectionRepair"}}
 <section id="connection-setup" class="connect-step">
   {{template "connectionIcon" .Reconnect.App.Icon}}
-  <div class="lede"><h2 class="font-headline">Reconnect {{.Reconnect.Label}}</h2></div>
-<p class="connect-section-intro">Sign in again to restore this account. Your existing links will stay in place.</p>
+  <div class="lede"><h2 class="font-headline">{{msg "templates.connections.reconnectName" "name" .Reconnect.Label}}</h2></div>
+<p class="connect-section-intro">{{msg "templates.connections.reconnectRestore"}}</p>
 {{if eq .Reconnect.Kind "native"}}
-{{if and .CustomEnabled .Advanced}}<p class="experimental-label">Advanced · Custom connection</p><form method="post" class="connect-form" data-action="submit->connections#repair" data-connection-id="{{.Reconnect.ID}}">
-{{range .Reconnect.Origins}}<p class="field-help">Credential destination: <code>{{.}}</code></p>{{end}}
-{{if eq .Reconnect.Provider "basic"}}<label for="repair-user">Username</label><input id="repair-user" name="username" autocomplete="off"><label for="repair-password">Password</label><input id="repair-password" name="password" type="password" autocomplete="new-password"><label for="repair-url">Credential URL (if originally used)</label><input id="repair-url" name="access_url" type="password" autocomplete="new-password"><p class="field-help">Use the same service and base path as the original connection.</p>{{else}}<label for="repair-secret">Replacement credential</label><input id="repair-secret" name="secret" type="password" required autocomplete="new-password">{{end}}
-<button class="btn" type="submit">Save replacement credential</button></form>{{else if .CustomEnabled}}<a class="btn btn-sec" href="{{.AdvancedURL}}&amp;reconnect={{.Reconnect.ID}}#connection-setup">Open advanced reconnect</a>{{else}}<p class="muted">Custom connection setup is disabled. Ask the person running this instance to enable advanced custom connections before reconnecting.</p>{{end}}
-{{else}}<button class="btn" type="button" data-action="connections#reconnect" data-connection-id="{{.Reconnect.ID}}" data-connection-kind="{{.Reconnect.Kind}}" data-provider="{{.Reconnect.Provider}}" data-connection-name="{{.Reconnect.Name}}">Continue to {{.Reconnect.App.Name}}</button>{{end}}
-<a class="connect-text" data-connections-target="cancel" data-provider="{{.Reconnect.Provider}}" href="{{.BaseURL}}">Cancel</a>
+{{if and .CustomEnabled .Advanced}}<p class="experimental-label">{{msg "templates.connections.advancedCustom"}}</p><form method="post" class="connect-form" data-action="submit->connections#repair" data-connection-id="{{.Reconnect.ID}}">
+{{range .Reconnect.Origins}}<p class="field-help">{{msgHTML "templates.connections.credentialDestination" "origin" (tag "code" .)}}</p>{{end}}
+{{if eq .Reconnect.Provider "basic"}}<label for="repair-user">{{msg "templates.connections.username"}}</label><input id="repair-user" name="username" autocomplete="off"><label for="repair-password">{{msg "templates.connections.password"}}</label><input id="repair-password" name="password" type="password" autocomplete="new-password"><label for="repair-url">{{msg "templates.connections.credentialUrlUsed"}}</label><input id="repair-url" name="access_url" type="password" autocomplete="new-password"><p class="field-help">{{msg "templates.connections.sameService"}}</p>{{else}}<label for="repair-secret">{{msg "templates.connections.replacement"}}</label><input id="repair-secret" name="secret" type="password" required autocomplete="new-password">{{end}}
+<button class="btn" type="submit">{{msg "templates.connections.saveReplacement"}}</button></form>{{else if .CustomEnabled}}<a class="btn btn-sec" href="{{.AdvancedURL}}&amp;reconnect={{.Reconnect.ID}}#connection-setup">{{msg "templates.connections.openAdvancedReconnect"}}</a>{{else}}<p class="muted">{{msg "templates.connections.customDisabled"}}</p>{{end}}
+{{else}}<button class="btn" type="button" data-action="connections#reconnect" data-connection-id="{{.Reconnect.ID}}" data-connection-kind="{{.Reconnect.Kind}}" data-provider="{{.Reconnect.Provider}}" data-connection-name="{{.Reconnect.Name}}">{{msg "templates.connections.continueProvider" "provider" .Reconnect.App.Name}}</button>{{end}}
+<a class="connect-text" data-connections-target="cancel" data-provider="{{.Reconnect.Provider}}" href="{{.BaseURL}}">{{msg "templates.connections.cancel"}}</a>
 </section>
 {{end}}
 
 {{define "connectionSavedData"}}
 {{if .Artifact}}
 <details class="connect-disclosure">
-  <summary>Saved data</summary>
-<p>Disconnecting stops future account access. Previously saved results remain.</p>
-<p class="field-help">Public links and “Shared data” show the owner’s saved results. “Separate data” keeps signed-in people’s results separate. Data exports and app bundles include saved results; an HTML-only download does not.</p>
-<p class="field-help">Review saved data before sharing or exporting. Clearing it does not change account permissions. Open pages may still hold copies.</p>{{if .CanClearData}}<button type="button" class="btn btn-sec" data-action="connections#clearData">Clear saved data</button>{{else}}<p class="muted">The artifact’s owner can clear shared saved data.</p>{{end}}
+  <summary>{{msg "templates.connections.savedData"}}</summary>
+<p>{{msg "templates.connections.disconnectSaved"}}</p>
+<p class="field-help">{{msg "templates.connections.savedScope"}}</p>
+<p class="field-help">{{msg "templates.connections.savedReview"}}</p>{{if .CanClearData}}<button type="button" class="btn btn-sec" data-action="connections#clearData">{{msg "templates.connections.clearSaved"}}</button>{{else}}<p class="muted">{{msg "templates.connections.ownerClear"}}</p>{{end}}
 </details>
 {{end}}
 {{end}}
 
 {{define "connectionAdvancedSetup"}}
   <div class="lede">
-    <h2 class="font-headline">Advanced connections</h2>
-    {{if .Artifact}}<p>Settings for <strong>{{.Artifact.Title}}</strong></p>{{end}}
+    <h2 class="font-headline">{{msg "templates.connections.advanced"}}</h2>
+    {{if .Artifact}}<p>{{msgHTML "templates.connections.settingsFor" "artifact" (tag "strong" .Artifact.Title)}}</p>{{end}}
   </div>
   {{if .CustomEnabled}}
   <section id="connection-setup" class="connect-section">
-    <h3>Add a custom connection</h3>
+    <h3>{{msg "templates.connections.addCustomHeading"}}</h3>
     {{with .ReviewRequest}}
-      <p><strong>Suggested by the agent</strong><br>{{.Reason}}</p>
-      <a class="connect-text" data-connections-target="cancel" data-provider="{{.Provider}}" href="{{$.BaseURL}}">Cancel</a>
+      <p><strong>{{msg "templates.connections.suggestedByAgent"}}</strong><br>{{.Reason}}</p>
+      <a class="connect-text" data-connections-target="cancel" data-provider="{{.Provider}}" href="{{$.BaseURL}}">{{msg "templates.connections.cancel"}}</a>
     {{end}}
 <form method="post" class="connect-form" data-connections-target="createForm" data-action="submit->connections#create input->connections#formEdited change->connections#formEdited">
-<label for="connection-kind">Connection type</label><select id="connection-kind" name="recipe" data-action="change->connections#providerChanged" data-connections-target="provider">{{range .Providers}}{{if eq .Kind "native"}}<option value="{{.ID}}"{{if eq $.SelectedProvider .ID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}</select>
-<label for="connection-name">Account label</label><input id="connection-name" name="name" placeholder="My account" required maxlength="100" autocomplete="off">
-<div data-connections-target="fields" data-recipes="api-key bearer basic"><label for="connection-origin">API origin (scheme and host)</label><input type="url" id="connection-origin" name="origin" placeholder="https://api.example.com" data-action="input->connections#destinationChanged"><p class="connect-destination" data-connections-target="destination" hidden>Credential is sent only to <strong data-connections-target="destinationHost"></strong></p><p class="field-help">A scheme and host only — no path, query or credentials.</p></div>
-<div data-connections-target="fields" data-recipes="api-key"><label for="connection-header">Credential header</label><input id="connection-header" name="header" value="X-API-Key" placeholder="X-API-Key"></div>
-<div data-connections-target="fields" data-recipes="api-key bearer"><label for="connection-secret">Secret</label><input type="password" id="connection-secret" name="secret" autocomplete="new-password" placeholder="Paste your API credential"></div>
-<div data-connections-target="fields" data-recipes="basic"><label for="connection-access-url">Credential URL <span class="muted">optional</span></label><input type="password" id="connection-access-url" name="access_url" data-action="input->connections#basicURLChanged" autocomplete="new-password" placeholder="https://username:password@api.example.com/base"><p class="field-help">Paste an HTTPS URL with embedded credentials, or fill in the API origin, username and password instead. The URL stays encrypted. Artifact request paths are relative to its saved base path. Redeem any setup token yourself before pasting the resulting URL here.</p><label for="connection-user">Username</label><input id="connection-user" name="username" autocomplete="off"><label for="connection-password">Password</label><input type="password" id="connection-password" name="password" autocomplete="new-password"></div>
-<div data-connections-target="fields" data-recipes="api-key bearer basic"><div class="connect-field-row"><div><label for="connection-daily-limit">Requests per UTC day</label><input type="number" id="connection-daily-limit" name="daily_limit" min="0" step="1" placeholder="Unlimited"></div><div><label for="connection-cache-minutes">Reuse responses for</label><input type="number" id="connection-cache-minutes" name="cache_minutes" min="0" max="525600" step="1" placeholder="Minutes"></div></div><p class="field-help">Limits apply across artifacts and devices. Reused GET responses do not count toward the limit. Leave blank or enter 0 for no limit or no reuse.</p></div>
-<p class="field-help">Custom credentials are sent only to the configured service. Choose narrower permissions at the provider to limit what artifacts can read or change.</p>
-<p class="connect-inline-error" role="alert" data-connections-target="createError"></p><div class="connect-warning" role="alert" data-connections-target="createWarning" hidden><i class="ph ph-warning" aria-hidden="true"></i><div><p data-connections-target="createWarningText"></p><button class="btn btn-sec" type="button" data-action="connections#confirmCreate" data-connections-target="confirmButton"></button></div></div><button class="btn connect-submit" type="submit" ><i class="ph ph-lock-key" aria-hidden="true"></i> Save connection</button>
+<label for="connection-kind">{{msg "templates.connections.connectionType"}}</label><select id="connection-kind" name="recipe" data-action="change->connections#providerChanged" data-connections-target="provider">{{range .Providers}}{{if eq .Kind "native"}}<option value="{{.ID}}"{{if eq $.SelectedProvider .ID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}</select>
+<label for="connection-name">{{msg "templates.connections.accountLabel"}}</label><input id="connection-name" name="name" placeholder="{{msg "templates.connections.myAccount"}}" required maxlength="100" autocomplete="off">
+<div data-connections-target="fields" data-recipes="api-key bearer basic"><label for="connection-origin">{{msg "templates.connections.apiOrigin"}}</label><input type="url" id="connection-origin" name="origin" placeholder="https://api.example.com" data-action="input->connections#destinationChanged"><p class="connect-destination" data-connections-target="destination" hidden>{{msgHTML "templates.connections.credentialOnly" "host" (tag "strong" "" "data-connections-target" "destinationHost")}}</p><p class="field-help">{{msg "templates.connections.originHelp"}}</p></div>
+<div data-connections-target="fields" data-recipes="api-key"><label for="connection-header">{{msg "templates.connections.credentialHeader"}}</label><input id="connection-header" name="header" value="X-API-Key" placeholder="X-API-Key"></div>
+<div data-connections-target="fields" data-recipes="api-key bearer"><label for="connection-secret">{{msg "templates.connections.secret"}}</label><input type="password" id="connection-secret" name="secret" autocomplete="new-password" placeholder="{{msg "templates.connections.pasteCredential"}}"></div>
+<div data-connections-target="fields" data-recipes="basic"><label for="connection-access-url">{{msg "templates.connections.credentialUrl"}} <span class="muted">{{msg "templates.connections.optional"}}</span></label><input type="password" id="connection-access-url" name="access_url" data-action="input->connections#basicURLChanged" autocomplete="new-password" placeholder="https://username:password@api.example.com/base"><p class="field-help">{{msg "templates.connections.credentialUrlHelp"}}</p><label for="connection-user">{{msg "templates.connections.username"}}</label><input id="connection-user" name="username" autocomplete="off"><label for="connection-password">{{msg "templates.connections.password"}}</label><input type="password" id="connection-password" name="password" autocomplete="new-password"></div>
+<div data-connections-target="fields" data-recipes="api-key bearer basic"><div class="connect-field-row"><div><label for="connection-daily-limit">{{msg "templates.connections.requestsDay"}}</label><input type="number" id="connection-daily-limit" name="daily_limit" min="0" step="1" placeholder="{{msg "templates.connections.unlimited"}}"></div><div><label for="connection-cache-minutes">{{msg "templates.connections.reuseResponses"}}</label><input type="number" id="connection-cache-minutes" name="cache_minutes" min="0" max="525600" step="1" placeholder="{{msg "templates.connections.minutes"}}"></div></div><p class="field-help">{{msg "templates.connections.limitsHelp"}}</p></div>
+<p class="field-help">{{msg "templates.connections.customCredentialsHelp"}}</p>
+<p class="connect-inline-error" role="alert" data-connections-target="createError"></p><div class="connect-warning" role="alert" data-connections-target="createWarning" hidden><i class="ph ph-warning" aria-hidden="true"></i><div><p data-connections-target="createWarningText"></p><button class="btn btn-sec" type="button" data-action="connections#confirmCreate" data-connections-target="confirmButton"></button></div></div><button class="btn connect-submit" type="submit" ><i class="ph ph-lock-key" aria-hidden="true"></i> {{msg "templates.connections.saveConnection"}}</button>
     </form>
   </section>
-  {{else}}<p class="field-help">Custom API connections are disabled by configuration.</p>{{end}}
+  {{else}}<p class="field-help">{{msg "templates.connections.customApiDisabled"}}</p>{{end}}
 {{end}}
 
 {{define "connectionAdvancedTools"}}
   {{if .Artifact}}
-<section class="connect-section"><div class="connect-section-head"><h3>Server requests</h3><span class="badge">For your account</span></div><p class="connect-section-intro">Let this artifact call approved APIs through the Exhibit server.</p>
-<form method="post" class="connect-form relay-form" data-action="submit->connections#saveRelay"><label class="connect-check"><input type="checkbox" name="allowed" {{if .Relay.Allowed}}checked{{end}}> <span><strong>Allow server requests</strong><small>Requests can read or change data within the API’s and connected account’s permissions.</small></span></label><button class="btn btn-sec" type="submit">Save permissions</button></form>
-<div class="connect-origins"><span>Allowed sites</span>{{range .Artifact.NetworkAllowlist}}<code>{{.}}</code>{{else}}<p class="muted">No sites allowed yet.</p>{{end}}{{if .IsOwner}}<a class="connect-text" href="/artifacts/{{.Artifact.ID}}/edit#security-panel">Edit network permissions <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>{{end}}</div>
-<p class="field-help">Widgets read saved data and never use the relay. Public links and standalone render tabs cannot use your connection.</p>
+<section class="connect-section"><div class="connect-section-head"><h3>{{msg "templates.connections.serverRequests"}}</h3><span class="badge">{{msg "templates.connections.forAccount"}}</span></div><p class="connect-section-intro">{{msg "templates.connections.relayIntro"}}</p>
+<form method="post" class="connect-form relay-form" data-action="submit->connections#saveRelay"><label class="connect-check"><input type="checkbox" name="allowed" {{if .Relay.Allowed}}checked{{end}}> <span><strong>{{msg "templates.connections.allowServer"}}</strong><small>{{msg "templates.connections.relayScope"}}</small></span></label><button class="btn btn-sec" type="submit">{{msg "templates.connections.savePermissions"}}</button></form>
+<div class="connect-origins"><span>{{msg "templates.connections.allowedSites"}}</span>{{range .Artifact.NetworkAllowlist}}<code>{{.}}</code>{{else}}<p class="muted">{{msg "templates.connections.noSites"}}</p>{{end}}{{if .IsOwner}}<a class="connect-text" href="/artifacts/{{.Artifact.ID}}/edit#security-panel">{{msg "templates.connections.editNetwork"}} <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>{{end}}</div>
+<p class="field-help">{{msg "templates.connections.relayNote"}}</p>
 </section>
 
-{{if .SchedulesEnabled}}<section class="connect-section"><div class="connect-section-head"><h3>Keep data fresh</h3><i class="ph ph-clock-clockwise" aria-hidden="true"></i></div><p class="connect-section-intro">Update saved data from an approved API on a schedule, even when the artifact is closed. Account permissions and service limits still apply.</p>
-{{range .Schedules}}<div class="schedule-item"><div><strong>{{.StateKey}}</strong><code>{{.URL}}</code><p>Every {{.IntervalSeconds}} seconds{{if .LastStatus}} · Last response {{.LastStatus}}{{end}}</p>{{if .LastError}}<p class="connect-inline-error">{{.LastError}}</p>{{end}}</div><button type="button" class="btn btn-sec" data-action="connections#deleteSchedule" data-schedule-id="{{.ID}}">Remove</button></div>{{end}}
-<form method="post" class="connect-form" data-action="submit->connections#schedule"><label for="schedule-url">API URL</label><input type="url" id="schedule-url" name="url" placeholder="https://api.example.com/data" required><div class="connect-field-row"><div><label for="schedule-key">Saved data key</label><input id="schedule-key" name="state_key" placeholder="accounts" required maxlength="1024"></div><div><label for="schedule-hours">Every</label><select id="schedule-hours" name="interval_hours"><option value="24">24 hours</option><option value="12">12 hours</option><option value="6">6 hours</option><option value="1">1 hour</option></select></div></div><p class="field-help">Refreshes start at a random minute within the interval. Failed requests keep the previous data.</p><button type="submit" class="btn btn-sec">Schedule refresh</button></form>
+{{if .SchedulesEnabled}}<section class="connect-section"><div class="connect-section-head"><h3>{{msg "templates.connections.keepFresh"}}</h3><i class="ph ph-clock-clockwise" aria-hidden="true"></i></div><p class="connect-section-intro">{{msg "templates.connections.scheduleIntro"}}</p>
+{{range .Schedules}}<div class="schedule-item"><div><strong>{{.StateKey}}</strong><code>{{.URL}}</code><p>{{if .LastStatus}}{{msg "templates.connections.everySecondsLastResponse" "count" .IntervalSeconds "status" .LastStatus}}{{else}}{{msg "templates.connections.everySeconds" "count" .IntervalSeconds}}{{end}}</p>{{if .LastError}}<p class="connect-inline-error">{{.LastError}}</p>{{end}}</div><button type="button" class="btn btn-sec" data-action="connections#deleteSchedule" data-schedule-id="{{.ID}}">{{msg "templates.connections.remove"}}</button></div>{{end}}
+<form method="post" class="connect-form" data-action="submit->connections#schedule"><label for="schedule-url">{{msg "templates.connections.apiUrl"}}</label><input type="url" id="schedule-url" name="url" placeholder="https://api.example.com/data" required><div class="connect-field-row"><div><label for="schedule-key">{{msg "templates.connections.savedKey"}}</label><input id="schedule-key" name="state_key" placeholder="accounts" required maxlength="1024"></div><div><label for="schedule-hours">{{msg "templates.connections.every"}}</label><select id="schedule-hours" name="interval_hours"><option value="24">{{msg "templates.connections.hours24"}}</option><option value="12">{{msg "templates.connections.hours12"}}</option><option value="6">{{msg "templates.connections.hours6"}}</option><option value="1">{{msg "templates.connections.hour1"}}</option></select></div></div><p class="field-help">{{msg "templates.connections.scheduleHelp"}}</p><button type="submit" class="btn btn-sec">{{msg "templates.connections.scheduleRefresh"}}</button></form>
 </section>{{end}}
-<section class="connect-section"><div class="connect-section-head"><h3>Recent relay activity</h3><span class="badge">Metadata only</span></div>{{if .Activity}}<div class="connect-activity"><table><thead><tr><th>Destination</th><th>Request</th><th>Result</th><th>Time</th></tr></thead><tbody>{{range .Activity}}<tr><td><code>{{.Origin}}</code></td><td>{{.Method}}</td><td>{{if eq .ErrorCode "credential_misuse_blocked"}}Credential misuse blocked{{else if eq .ErrorCode "needs_reconnect"}}Reconnect needed{{else if eq .ErrorCode "rate_limited"}}Rate limited{{else if eq .ErrorCode "refused"}}Refused{{else if eq .ErrorCode "upstream_error"}}Provider unavailable{{else if .Status}}{{.Status}}{{else}}Refused{{end}}{{if .Cached}} · cached{{end}}</td><td>{{.DurationMS}} ms</td></tr>{{end}}</tbody></table></div>{{else}}<p class="muted">No requests yet. Open the artifact to make its first request.</p>{{end}}<p class="field-help">Request bodies, responses, paths and query strings are never included in this activity log.</p></section>
-{{if .IsOwner}}<div class="connect-portable"><i class="ph ph-package" aria-hidden="true"></i><div><strong>Take the app with you.</strong><p>Includes this artifact’s saved data, which may contain connected account results. Account access is never included. Reconnect your own accounts on your machine. AI features are turned off in the downloaded app.</p></div><a class="btn btn-sec" href="/api/artifacts/{{.Artifact.ID}}/relay-bundle" download>Download app bundle (ZIP)</a></div>{{end}}
+<section class="connect-section"><div class="connect-section-head"><h3>{{msg "templates.connections.recentActivity"}}</h3><span class="badge">{{msg "templates.connections.metadataOnly"}}</span></div>{{if .Activity}}<div class="connect-activity"><table><thead><tr><th>{{msg "templates.connections.destination"}}</th><th>{{msg "templates.connections.request"}}</th><th>{{msg "templates.connections.result"}}</th><th>{{msg "templates.connections.time"}}</th></tr></thead><tbody>{{range .Activity}}<tr><td><code>{{.Origin}}</code></td><td>{{.Method}}</td><td>{{if eq .ErrorCode "credential_misuse_blocked"}}{{msg "templates.connections.credentialMisuse"}}{{else if eq .ErrorCode "needs_reconnect"}}{{msg "templates.connections.reconnectNeeded"}}{{else if eq .ErrorCode "rate_limited"}}{{msg "templates.connections.rateLimited"}}{{else if eq .ErrorCode "refused"}}{{msg "templates.connections.refused"}}{{else if eq .ErrorCode "upstream_error"}}{{msg "templates.connections.providerUnavailable"}}{{else if .Status}}{{.Status}}{{else}}{{msg "templates.connections.refused"}}{{end}}{{if .Cached}} · {{msg "templates.connections.cached"}}{{end}}</td><td>{{msg "templates.connections.durationMs" "duration" .DurationMS}}</td></tr>{{end}}</tbody></table></div>{{else}}<p class="muted">{{msg "templates.connections.noRequests"}}</p>{{end}}<p class="field-help">{{msg "templates.connections.activityNote"}}</p></section>
+{{if .IsOwner}}<div class="connect-portable"><i class="ph ph-package" aria-hidden="true"></i><div><strong>{{msg "templates.connections.portableTitle"}}</strong><p>{{msg "templates.connections.portableCopy"}}</p></div><a class="btn btn-sec" href="/api/artifacts/{{.Artifact.ID}}/relay-bundle" download>{{msg "templates.connections.downloadBundle"}}</a></div>{{end}}
 
 {{end}}
 
@@ -361,12 +368,12 @@
 
 {{define "connectionUsage"}}
   <section class="connect-section">
-    <div class="connect-section-head"><h3>Vendor usage</h3><span class="badge">Operator only</span></div>
-    <p class="connect-section-intro">{{.UsagePeriod}}. These counts show attempts and saved connections. Your provider sets the actual charges.</p>
+    <div class="connect-section-head"><h3>{{msg "templates.connections.vendorUsage"}}</h3><span class="badge">{{msg "templates.connections.operatorOnly"}}</span></div>
+    <p class="connect-section-intro">{{msg "templates.connections.vendorNote" "month" .UsagePeriod}}</p>
     {{if .VendorUsage}}
       <div class="connect-activity">
         <table>
-          <thead><tr><th>Engine</th><th>Provider</th><th>Stored</th><th>Management</th><th>Injected</th><th>Forwarded</th></tr></thead>
+          <thead><tr><th>{{msg "templates.connections.engine"}}</th><th>{{msg "templates.connections.provider"}}</th><th>{{msg "templates.connections.stored"}}</th><th>{{msg "templates.connections.management"}}</th><th>{{msg "templates.connections.injected"}}</th><th>{{msg "templates.connections.forwarded"}}</th></tr></thead>
           <tbody>
           {{range .VendorUsage}}
             <tr><td>{{.Engine}}</td><td>{{.Provider}}</td><td>{{.StoredConnections}}</td><td>{{.ManagementCalls}}</td><td>{{.InjectCalls}}</td><td>{{.ForwardCalls}}</td></tr>
@@ -375,16 +382,16 @@
         </table>
       </div>
     {{else}}
-      <p class="muted">No managed connection activity this month.</p>
+      <p class="muted">{{msg "templates.connections.noVendor"}}</p>
     {{end}}
-    <p class="field-help">Cached responses use no provider calls. <a class="connect-text" href="/api/admin/connector-usage">View monthly counters as JSON</a>.</p>
+    <p class="field-help">{{msgHTML "templates.connections.cachedNote" "link" (tag "a" (msg "templates.connections.viewCounters") "class" "connect-text" "href" "/api/admin/connector-usage")}}</p>
   </section>
 {{end}}
 
 {{define "connectionDelivery"}}
   {{if eq .DeliveryMode "forward"}}
-    <p class="connect-provider-note">{{if eq .Engine "composio"}}Composio handles requests and replies. It may keep this data for up to a year unless Zero Data Retention applies.{{else}}Nango handles requests and replies.{{end}} Exhibit can’t check where the service redirects requests or remove sign-in details it sends back.</p>
+    <p class="connect-provider-note">{{if eq .Engine "composio"}}{{msg "templates.connections.forwardComposio"}}{{else}}{{msg "templates.connections.forwardNango"}}{{end}}</p>
   {{else if eq .Engine "nango"}}
-    <p class="connect-provider-note">Nango manages sign-in. Exhibit sends requests directly to the service.</p>
+    <p class="connect-provider-note">{{msg "templates.connections.nangoManages"}}</p>
   {{end}}
 {{end}}

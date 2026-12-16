@@ -246,9 +246,9 @@ func (ro *Router) refreshSchedule(ctx context.Context, job store.RelaySchedule) 
 	}
 	if err = s.SaveRelaySnapshot(ctx, job, a, response.Status, string(response.Body)); err != nil {
 		if errors.Is(err, store.ErrStateChanged) {
-			return response.Status, "Schedule or access changed. The previous data was kept."
+			return response.Status, messages.Text(messages.EnglishUS, "server.api.relayschedules.changedKept")
 		}
-		return response.Status, "Could not save the response. The previous data was kept."
+		return response.Status, messages.Text(messages.EnglishUS, "server.api.relayschedules.saveFailed")
 	}
 	return response.Status, ""
 }

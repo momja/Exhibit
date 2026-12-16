@@ -33,10 +33,10 @@ type agentConnectionProvider struct {
 	icon    string
 }
 
-func (ro *Router) connectionRequestStore(w http.ResponseWriter) store.ConnectionRequestStore {
+func (ro *Router) connectionRequestStore(w http.ResponseWriter, r *http.Request) store.ConnectionRequestStore {
 	requests := ro.cfg.Connections.Requests()
 	if requests == nil || !ro.cfg.Relay.Enabled {
-		writeError(w, http.StatusNotFound, "experimental connections are not enabled")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agentconnections.experimentalConnectionsNotEnabled"))
 		return nil
 	}
 	return requests
@@ -53,7 +53,7 @@ func (ro *Router) agentConnectionGrants(w http.ResponseWriter, r *http.Request) 
 		return nil, false
 	}
 	if artifact == nil {
-		writeError(w, http.StatusNotFound, "artifact not found")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		return nil, false
 	}
 	grants, err := ro.cfg.Connections.Grants(r.Context(), ownerID, artifactID)
@@ -65,7 +65,7 @@ func (ro *Router) agentConnectionGrants(w http.ResponseWriter, r *http.Request) 
 }
 
 func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
-	requests := ro.connectionRequestStore(w)
+	requests := ro.connectionRequestStore(w, r)
 	if requests == nil {
 		return
 	}
@@ -111,7 +111,7 @@ func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request) {
-	requests := ro.connectionRequestStore(w)
+	requests := ro.connectionRequestStore(w, r)
 	if requests == nil {
 		return
 	}
@@ -130,7 +130,7 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 	providers := connectionApps(ro.cfg.Connections.Providers(), ro.cfg.Connections.VendorProviders()).providers
 	provider := providers.find(req.Provider)
 	if !provider.Enabled {
-		writeError(w, http.StatusBadRequest, "choose an enabled provider from list_connections")
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentconnections.chooseEnabledProviderListConnections"))
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -158,7 +158,7 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 
 // Dismissal belongs to the app UI, never the agent credential's allowlist.
 func (ro *Router) dismissConnectionRequest(w http.ResponseWriter, r *http.Request) {
-	requests := ro.connectionRequestStore(w)
+	requests := ro.connectionRequestStore(w, r)
 	if requests == nil {
 		return
 	}
@@ -179,7 +179,7 @@ func (providers requestProviders) find(id string) agentConnectionProvider {
 			return p
 		}
 	}
-	return agentConnectionProvider{Name: "This app"}
+	return agentConnectionProvider{Name: messages.Text(messages.EnglishUS, "server.api.agentconnections.thisApp")}
 }
 
 func (p agentConnectionProvider) setupURL(request store.ArtifactConnectionRequest) string {

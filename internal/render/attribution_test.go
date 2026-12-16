@@ -20,7 +20,7 @@ func TestShareAttributionOwnerChoiceAndLegacyBytes(t *testing.T) {
 	// The legacy body hash includes the English messages embedded in the
 	// runtime scripts as JSON string literals.
 	baselineBody := strings.ReplaceAll(baseline.Body.String(), link.ID, "public")
-	require.Equal(t, "9db2b31309215076d726f4e15d8662462f6b2103eac0a253d96fb9486c53e354", fmt.Sprintf("%x", sha256.Sum256([]byte(baselineBody))), "re-measured with original-value checks in the storage shim (Exh-y6or)")
+	require.Equal(t, "a11f668edf6f84db729c7fe9f70e102df0925318b523835524ad3d94f5926dc2", fmt.Sprintf("%x", sha256.Sum256([]byte(baselineBody))), "re-measured with JSON-encoded catalog messages in the runtime scripts (mct-r71q)")
 	require.Equal(t, "31b51fb4673416e2c321dae18b3e0f5e9a456a4df42f02d0ada2e094dc5198f9", fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(baseline.Header())))))
 	private := serve(t, rd, "attribution")
 	for _, instance := range []bool{false, true} {

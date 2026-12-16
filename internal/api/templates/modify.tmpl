@@ -52,7 +52,7 @@
     <div id="modify-notes" class="modify-notes"></div>
     <div class="modify-field-row">
       <div class="modify-prompt">
-        <textarea id="modify-request" class="modify-request" rows="1" placeholder="Describe the change…" aria-label="Describe the change"></textarea>
+        <textarea id="modify-request" class="modify-request" rows="1" placeholder="{{msg "templates.modify.describePlaceholder"}}" aria-label="{{msg "templates.modify.describeAria"}}"></textarea>
       </div>
       <div class="modify-field-actions">
         <button type="button" class="modify-field-btn" id="modify-mic" aria-pressed="false" aria-label="{{msg "templates.modify.sayChange"}}" title="{{msg "templates.modify.sayChange"}}" hidden><i class="ph ph-microphone" aria-hidden="true"></i></button>
@@ -190,7 +190,7 @@
     <p id="modify-history-feedback" class="modify-history-feedback" role="status" hidden><span id="modify-history-message"></span> <button type="button" class="modify-history-retry" id="modify-history-retry" hidden>{{msg "templates.modify.tryAgain"}}</button></p>
   </div>
   <div class="modify-conversation-foot">
-    <div id="modify-return-draft" class="modify-build-status" role="status" hidden><span id="modify-return-message"></span> <button type="button" class="btn btn-sm btn-sec" id="modify-return-restore">Restore earlier reply</button></div>
+    <div id="modify-return-draft" class="modify-build-status" role="status" hidden><span id="modify-return-message"></span> <button type="button" class="btn btn-sm btn-sec" id="modify-return-restore">{{msg "templates.modify.restoreReply"}}</button></div>
     {{/* A build handed over from New (Exh-xj41, package A) reports here: what
          it refused, and the way to review the request that would not send.
          The words are the build's; nothing here starts anything. */}}
@@ -205,25 +205,26 @@
     <p id="modify-draft-carry" class="modify-draft-carry" hidden><i class="ph ph-paint-brush-household" aria-hidden="true"></i><span id="modify-draft-carry-text"></span> <button type="button" class="modify-draft-carry-return" id="modify-draft-carry-return">{{msg "templates.modify.reviewMarks"}}</button></p>
     <p id="modify-reply-status" class="modify-reply-status" role="status"></p>
     <form id="modify-reply" class="modify-reply" autocomplete="off">
-      <label class="modify-reply-label" id="modify-reply-label" for="modify-reply-text">Reply to Exhibit</label>
+      <label class="modify-reply-label" id="modify-reply-label" for="modify-reply-text">{{msg "templates.modify.replyLabel"}}</label>
       <div class="modify-prompt">
         {{with .ModifyConnection}}
         {{/* A single removable attachment follows the draft between both fields. */}}
         <button id="modify-connection" type="button" data-connection-id="{{.ID}}"
-                aria-label="Remove {{.App}}{{if .ShowAccount}} · {{.Account}}{{end}} from this message" title="Remove {{.App}}{{if ne .App .Account}} ({{.Account}}){{end}} from this message">
+                aria-label="{{if .ShowAccount}}{{msg "templates.modify.removeConnectionShown" "app" .App "account" .Account}}{{else}}{{msg "templates.modify.removeConnection" "app" .App}}{{end}}" title="{{if ne .App .Account}}{{msg "templates.modify.removeConnectionAccount" "app" .App "account" .Account}}{{else}}{{msg "templates.modify.removeConnection" "app" .App}}{{end}}">
           <span class="modify-connection-pill">
             {{template "connectionIcon" .Icon}}
             <span id="modify-connection-name">
-              <span class="modify-connection-app">{{.App}}</span>{{if .ShowAccount}}<span class="modify-connection-account"> · {{.Account}}</span>{{end}}
-              <span class="sr-only">{{if and (not .ShowAccount) (ne .App .Account)}}({{.Account}}) {{end}}is attached to this message.</span>
+              {{/* The visible name is hidden from the description, which reads one whole sentence. */}}
+              <span class="modify-connection-app" aria-hidden="true">{{.App}}</span>{{if .ShowAccount}}<span class="modify-connection-account" aria-hidden="true"> · {{.Account}}</span>{{end}}
+              <span class="sr-only">{{if ne .App .Account}}{{msg "templates.modify.connectionAttachedAccount" "app" .App "account" .Account}}{{else}}{{msg "templates.modify.connectionAttached" "app" .App}}{{end}}</span>
             </span>
             <i class="ph ph-x" aria-hidden="true"></i>
           </span>
         </button>
         {{end}}
-        <textarea id="modify-reply-text" rows="1" placeholder="Describe the change…"></textarea>
+        <textarea id="modify-reply-text" rows="1" placeholder="{{msg "templates.modify.describePlaceholder"}}"></textarea>
       </div>
-      <button type="submit" class="btn" aria-label="Send reply" title="Send reply"><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
+      <button type="submit" class="btn" aria-label="{{msg "templates.modify.sendReply"}}" title="{{msg "templates.modify.sendReply"}}"><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
     </form>
     {{/* Shown only when the agent cannot start for want of an API key: the key
          is set up in Settings (Exh-mwgn). The conversation itself lives here. */}}
@@ -238,7 +239,7 @@
      corner, a release against a side edge tucks it away with a sliver left
      showing, and the arrow keys do the same. It sits outside the conversation
      because the picture is drawn above the conversation, and so must it be. */}}
-{{define "modifyFloat"}}<button type="button" id="modify-float" class="modify-float" aria-label="Back to {{.Title}}" aria-describedby="modify-float-hint" aria-controls="modify-conversation" data-label-open="Back to {{.Title}}" data-label-tucked="Show {{.Title}}"><span class="modify-float-badge" aria-hidden="true"><i class="ph ph-arrows-out-simple"></i></span><span class="modify-float-tab" aria-hidden="true"><img class="modify-float-tab-icon" src="{{.Favicon}}" alt="" width="16" height="16" draggable="false"><i class="ph ph-caret-left"></i></span></button><span id="modify-float-hint" hidden>Drag or use the arrow keys to move it to another corner, or against a side to tuck it away.</span>{{end}}
+{{define "modifyFloat"}}<button type="button" id="modify-float" class="modify-float" aria-label="{{msg "templates.modify.backTo" "title" .Title}}" aria-describedby="modify-float-hint" aria-controls="modify-conversation" data-label-open="{{msg "templates.modify.backTo" "title" .Title}}" data-label-tucked="{{msg "templates.modify.show" "title" .Title}}"><span class="modify-float-badge" aria-hidden="true"><i class="ph ph-arrows-out-simple"></i></span><span class="modify-float-tab" aria-hidden="true"><img class="modify-float-tab-icon" src="{{.Favicon}}" alt="" width="16" height="16" draggable="false"><i class="ph ph-caret-left"></i></span></button><span id="modify-float-hint" hidden>{{msg "templates.modify.floatHint"}}</span>{{end}}
 
 {{/* The conversation's handle, in the host's chrome at the bottom left, aligned
      with the artifact bar and clear of the home indicator (design §1, "Phone

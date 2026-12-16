@@ -4,6 +4,7 @@ import { editorChanged, hasEditorChanges, registerEditorSection } from './editor
 import { modalFor } from './modal.js';
 import { drawPreview, drawAccess } from './home-preview.js';
 import { generateHome } from './home-generation.js';
+import { msg } from './messages.js';
 
 class SaveConflict extends Error {}
 
@@ -41,7 +42,7 @@ export default class extends Controller {
     document.body.addEventListener('exhibit:artifact-saved', () => {
       if (this.base && this.base.source_revision !== document.getElementById('body')?.dataset.revision) {
         this.clearPreview();
-        this.statusTarget.textContent = 'The source changed. Check the server version and compare your draft before saving.';
+        this.statusTarget.textContent = msg('home.editor.sourceChanged');
         if (!this.dirty() && !this.busy) this.refresh();
       }
     }, { signal: this.lifetime.signal });
@@ -97,7 +98,7 @@ export default class extends Controller {
   edit() {
     this.clearPreview();
     this.statusTarget.textContent = this.sourceTarget.value.trim()
-      ? 'Draft changed. Check the preview before saving.' : 'Use Delete definition to remove a saved widget.';
+      ? msg('home.editor.draftChanged') : msg('home.editor.useDelete');
     this.confirmationChanged();
   }
 
@@ -116,10 +117,10 @@ export default class extends Controller {
     const data = await response.json().catch(() => null);
     signal.throwIfAborted();
     if (!response.ok) {
-      const message = data?.error || 'Check the server and try again.';
+      const message = data?.error || msg('home.editor.requestFailed');
       throw response.status === 409 ? new SaveConflict(message) : new Error(message);
     }
-    if (!data) throw new Error('Could not read the server response. Check the server version.');
+    if (!data) throw new Error(msg('home.editor.unreadable'));
     return data;
   }
 
@@ -155,7 +156,7 @@ export default class extends Controller {
 
   refresh() {
     return this.run(async () => {
-      this.statusTarget.textContent = 'Checking the saved widget…';
+      this.statusTarget.textContent = msg('home.editor.checking');
       const current = await this.request(this.url);
       if (this.dirty() && revisionsDiffer(this.base, current)) return this.compareNewer(current);
       this.adopt(current, this.dirty());
@@ -165,7 +166,7 @@ export default class extends Controller {
         this.starterTarget.replaceChildren(...templates.map(item => new Option(item.title, item.kind)));
       }
       if (this.sourceTarget.value) await this.preview();
-      else this.statusTarget.textContent = 'Start with a layout, write a definition or ask the agent.';
+      else this.statusTarget.textContent = msg('home.editor.empty');
     });
   }
 
@@ -182,8 +183,8 @@ export default class extends Controller {
     this.previous = null;
     this.comparisonTarget.hidden = true;
     this.confirmTarget.checked = false;
-    this.summaryTarget.textContent = current.body ? 'Available' : 'No widget';
-    this.generateLabelTarget.textContent = current.body ? 'Fix with agent' : 'Generate with agent';
+    this.summaryTarget.textContent = current.body ? msg('home.editor.available') : msg('home.editor.noWidget');
+    this.generateLabelTarget.textContent = current.body ? msg('home.editor.fix') : msg('home.editor.generate');
     if (!keepText) this.sourceTarget.value = current.body;
     this.clearPreview();
     this.update();
@@ -195,10 +196,11 @@ export default class extends Controller {
     this.clearPreview();
     const source = this.base.source_revision !== current.source_revision;
     const changed = this.base.home_widget_revision !== current.home_widget_revision;
-    this.differenceTarget.textContent = 'Version ' + current.head_seq + ' changed ' +
-      (source && changed ? 'the tool source and widget.' : source ? 'the tool source.' : 'the widget.');
-    this.remoteTarget.textContent = current.body || 'No Home Screen widget';
-    this.statusTarget.textContent = 'Your draft is still here. Compare it with the server before saving.';
+    const version = current.head_seq;
+    this.differenceTarget.textContent = source && changed ? msg('home.editor.newerBoth', { version })
+      : source ? msg('home.editor.newerSource', { version }) : msg('home.editor.newerWidget', { version });
+    this.remoteTarget.textContent = current.body || msg('home.editor.none');
+    this.statusTarget.textContent = msg('home.editor.draftKept');
   }
 
   keep() {
@@ -210,27 +212,27 @@ export default class extends Controller {
   discard() {
     if (!this.base) return;
     this.adopt(this.newer ?? this.base);
-    this.statusTarget.textContent = 'Discarded local changes.';
+    this.statusTarget.textContent = msg('home.editor.discarded');
   }
 
   async save() {
     if (!this.base || this.busy || this.newer) return false;
     if (this.needsCheck && !this.confirmTarget.checked) {
-      this.statusTarget.textContent = 'Check the new source and confirm compatibility before saving.';
+      this.statusTarget.textContent = msg('home.editor.confirmFirst');
       return false;
     }
     const body = this.sourceTarget.value;
     if (!body.trim()) {
-      this.statusTarget.textContent = 'Use Delete definition to remove a saved widget.';
+      this.statusTarget.textContent = msg('home.editor.useDelete');
       return false;
     }
     const draft = basedOn(this.base, body, this.confirmTarget.checked);
     const saved = await this.run(async () => {
-      this.statusTarget.textContent = 'Saving…';
+      this.statusTarget.textContent = msg('home.editor.saving');
       const current = await this.request(this.url, { method: 'PUT', body: JSON.stringify(draft) });
       this.adopt(current, this.sourceTarget.value !== body);
       this.published();
-      this.statusTarget.textContent = this.dirty() ? 'Saved. Newer edits are still in your draft.' : 'Home Screen saved.';
+      this.statusTarget.textContent = this.dirty() ? msg('home.editor.savedWithEdits') : msg('home.editor.saved');
     });
     if (saved && !this.dirty()) await this.validate();
     return saved && !this.dirty();
@@ -254,7 +256,7 @@ export default class extends Controller {
       const draft = basedOn(this.base, '');
       this.adopt(await this.request(this.url, { method: 'DELETE', body: JSON.stringify(draft) }));
       this.published();
-      this.statusTarget.textContent = 'Deleted the Home Screen definition. The tool and its saved data remain.';
+      this.statusTarget.textContent = msg('home.editor.deleted');
     }));
     if (signal.aborted) return;
     if (saved || this.newer) modal.close();
@@ -273,7 +275,7 @@ export default class extends Controller {
       query.set('simulate', control);
       query.set('freshness', this.value.freshness);
     }
-    this.statusTarget.textContent = 'Checking the preview…';
+    this.statusTarget.textContent = msg('home.editor.checkingPreview');
     const result = await this.request(this.url + '/preview?' + query, {
       method: 'POST', body: JSON.stringify(basedOn(this.base, body))
     });
@@ -283,9 +285,9 @@ export default class extends Controller {
     this.draw();
     this.accessPanelTarget.hidden = false;
     drawAccess(this.accessTarget, result.access);
-    this.statusTarget.textContent = control ? 'Preview only. Check again to reset.'
-      : this.value.status === 'repair' ? 'Saved data does not match the definition. Check the keys and field types.'
-      : this.dirty() ? 'Valid draft. Review the preview and save when ready.' : 'Showing the saved widget and live data.';
+    this.statusTarget.textContent = control ? msg('home.editor.previewOnly')
+      : this.value.status === 'repair' ? msg('home.editor.repair')
+      : this.dirty() ? msg('home.editor.valid') : msg('home.editor.showingSaved');
   }
 
   clearPreview() {
@@ -309,13 +311,13 @@ export default class extends Controller {
   async generate() {
     if (!this.generateValue || this.busy || this.newer) return;
     if (hasEditorChanges()) {
-      this.statusTarget.textContent = 'Save or discard your edits first. Generation uses the saved tool.';
+      this.statusTarget.textContent = msg('home.editor.saveFirst');
       return;
     }
     await this.run(async signal => {
       this.generation = new AbortController();
       this.update();
-      this.statusTarget.textContent = 'The agent is checking the saved tool…';
+      this.statusTarget.textContent = msg('home.editor.agentChecking');
       try {
         await generateHome(this.idValue, this.generation.signal);
         signal.throwIfAborted();
@@ -340,8 +342,8 @@ export default class extends Controller {
     if (!open || this.pendingHistory) return;
     return this.run(async () => {
       const { versions } = await this.request(this.path + '/versions');
-      this.versionsTarget.replaceChildren(new Option('Choose a version', ''),
-        ...versions.filter(entry => !entry.current).map(entry => new Option('Version ' + entry.seq, String(entry.seq))));
+      this.versionsTarget.replaceChildren(new Option(msg('home.editor.chooseVersion'), ''),
+        ...versions.filter(entry => !entry.current).map(entry => new Option(msg('home.editor.version', { version: entry.seq }), String(entry.seq))));
       this.comparisonTarget.hidden = true;
     });
   }
@@ -355,10 +357,13 @@ export default class extends Controller {
       if (this.versionsTarget.value !== seq) return;
       if (this.base && revisionsDiffer(this.base, now)) this.compareNewer(now);
       this.previous = past;
-      this.earlierTarget.textContent = past.body || 'No Home Screen widget';
-      this.currentTarget.textContent = now.body || 'No Home Screen widget';
-      this.comparisonNoteTarget.textContent = (past.body === now.body ? 'Same definition.' : 'Different definitions.') +
-        (past.source_revision === now.source_revision ? ' Same source.' : ' The source has also changed. Check compatibility.');
+      this.earlierTarget.textContent = past.body || msg('home.editor.none');
+      this.currentTarget.textContent = now.body || msg('home.editor.none');
+      const sameDefinition = past.body === now.body;
+      const sameSource = past.source_revision === now.source_revision;
+      this.comparisonNoteTarget.textContent = sameDefinition
+        ? (sameSource ? msg('home.editor.sameBoth') : msg('home.editor.sameDefinition'))
+        : (sameSource ? msg('home.editor.sameSource') : msg('home.editor.differentBoth'));
       this.comparisonTarget.hidden = false;
     });
   }

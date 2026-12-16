@@ -10,6 +10,7 @@ import (
 
 	"github.com/momja/Exhibit/internal/api"
 	"github.com/momja/Exhibit/internal/logging"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -20,7 +21,7 @@ func legacyNoLogin() bool {
 		return false
 	}
 	if token := os.Getenv("AUTH_TOKEN"); token == "" || token == "dev-token" {
-		fatal("legacy proxy mode", errors.New("configure AUTH_TOKEN and protect all app-origin routes at the proxy"))
+		fatal("legacy proxy mode", errors.New(messages.Text(messages.EnglishUS, "cmd.server.legacyProxyNeedsToken")))
 	}
 	slog.Warn("legacy proxy mode enabled, browser access requires protection at the reverse proxy")
 	return true
@@ -30,7 +31,7 @@ func legacyNoLogin() bool {
 // principal, even with the server's service bearer, cannot issue a code.
 func mobileCommand(args []string) {
 	if len(args) < 1 {
-		fatal("mobile", errors.New("use code, cancel, list, or revoke DEVICE_ID"))
+		fatal("mobile", errors.New(messages.Text(messages.EnglishUS, "cmd.server.mobileUsage")))
 	}
 	logging.Configure(slog.LevelWarn)
 	st, err := store.OpenSQLite(getenv("DATA_DIR", "./data") + "/app.db")
@@ -48,13 +49,13 @@ func mobileCommand(args []string) {
 			fatal("list users", err)
 		}
 		if config.StopEnrollment || !config.LegacyPairing || !strings.HasPrefix(issuer, "https://") || len(users) > 0 {
-			fatal("mobile code", errors.New("requires an HTTPS legacy instance with MOBILE_LEGACY_PAIRING=1 and no accounts"))
+			fatal("mobile code", errors.New(messages.Text(messages.EnglishUS, "cmd.server.mobileCodeRequirements")))
 		}
 		code, err := st.CreatePairingCode(ctx, issuer)
 		if err != nil {
 			fatal("mobile code", err)
 		}
-		fmt.Fprintln(os.Stderr, "Single use. Expires in five minutes. Keep private.")
+		fmt.Fprintln(os.Stderr, messages.Text(messages.EnglishUS, "cmd.server.pairingCodeNote"))
 		fmt.Println(code)
 	case "cancel":
 		if err := st.CancelPairing(ctx); err != nil {
@@ -70,12 +71,12 @@ func mobileCommand(args []string) {
 		}
 	case "revoke":
 		if len(args) != 2 {
-			fatal("revoke", errors.New("provide a device ID"))
+			fatal("revoke", errors.New(messages.Text(messages.EnglishUS, "cmd.server.revokeNeedsDevice")))
 		}
 		if err := st.RevokeDevice(ctx, 1, args[1]); err != nil {
 			fatal("revoke", err)
 		}
 	default:
-		fatal("mobile", errors.New("use code, cancel, list, or revoke DEVICE_ID"))
+		fatal("mobile", errors.New(messages.Text(messages.EnglishUS, "cmd.server.mobileUsage")))
 	}
 }

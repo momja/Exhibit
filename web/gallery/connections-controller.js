@@ -32,11 +32,11 @@ export default class extends Controller {
   chatTargetConnected(link) {
     if (!this.returnToChat(link)) return;
     link.querySelector('i').classList.replace('ph-sparkle', 'ph-chat-circle');
-    link.querySelector('span').textContent = 'Continue conversation';
+    link.querySelector('span').textContent = msg('connections.continueConversation');
   }
 
   cancelTargetConnected(link) {
-    if (this.returnToChat(link)) link.textContent = 'Back to chat';
+    if (this.returnToChat(link)) link.textContent = msg('connections.backToChat');
   }
 
   returnToChat(link) {
@@ -154,7 +154,7 @@ export default class extends Controller {
         if (field in data) data[field] = Number(data[field] || 0);
       }
       if (!data.name.trim() || new TextEncoder().encode(data.name.trim()).length > 100) {
-        this.createErrorTarget.textContent = data.name.trim() ? 'Choose a shorter account name.' : 'Enter an account name.';
+        this.createErrorTarget.textContent = data.name.trim() ? msg('connections.nameTooLong') : msg('connections.nameMissing');
         return;
       }
       const vendorWindow = data.recipe === 'vendor' ? window.open('about:blank', '_blank') : null;
@@ -303,7 +303,7 @@ export default class extends Controller {
         window.location.replace(this.returnUrlValue);
         return;
       }
-      this.changed('Account unlinked. Your saved results remain.');
+      this.changed(msg('connections.unlinked'));
     });
   }
 
@@ -354,7 +354,7 @@ export default class extends Controller {
         connection_id: data.connection_id, request_id: this.requestIdValue || undefined }),
     });
     popup.location.replace(result.url);
-    this.feedbackTarget.textContent = 'Sign in using the new window. This page will update automatically.';
+    this.feedbackTarget.textContent = msg('connections.consentPending');
     const deadline = Date.now() + 10 * 60 * 1000;
     while (Date.now() < deadline) {
       signal.throwIfAborted();

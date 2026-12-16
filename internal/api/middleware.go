@@ -242,7 +242,7 @@ func (ro *Router) serveAgentGrant(w http.ResponseWriter, r *http.Request, g *age
 	scope := g.Scope()
 	if scope.DeviceID != "" {
 		if err := ro.cfg.Store.CheckMobileDevice(r.Context(), scope.OwnerID, scope.DeviceID, ro.cfg.AppOrigin, !ro.loginEnabled()); err != nil {
-			mobileError(w, err)
+			mobileError(w, r, err)
 			return
 		}
 	}
@@ -256,8 +256,7 @@ func (ro *Router) serveAgentGrant(w http.ResponseWriter, r *http.Request, g *age
 				slog.String("scoped_artifact_id", scope.ArtifactID),
 			)
 		}
-		writeError(w, http.StatusForbidden,
-			"this agent credential cannot access that route")
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.middleware.agentCredentialCannotAccessRoute"))
 		return
 	}
 	// The grant knows whose credential this is, and every owner-scoped

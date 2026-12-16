@@ -96,7 +96,7 @@ type setStateRequest struct {
 
 func (ro *Router) setState(w http.ResponseWriter, r *http.Request) {
 	if ro.cfg.Actions != nil && agentGrantFromCtx(r.Context()) != nil {
-		writeError(w, http.StatusForbidden, "Use list_actions and call_action. Agents cannot write raw state on this instance.")
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.state.useActions"))
 		return
 	}
 	artifactID := urlParamID(r, "artifactID")
@@ -125,7 +125,7 @@ func (ro *Router) setState(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 
 	if req.Expected == nil && r.Header.Get("X-Exhibit-State-Match") == "1" {
-		writeError(w, 400, "expected value required")
+		writeError(w, 400, messages.Text(requestLocale(r), "server.api.state.expectedRequired"))
 		return
 	}
 	if req.Expected != nil {
@@ -168,7 +168,7 @@ func (ro *Router) setState(w http.ResponseWriter, r *http.Request) {
 // for "" would conflate them.
 func (ro *Router) deleteState(w http.ResponseWriter, r *http.Request) {
 	if ro.cfg.Actions != nil && agentGrantFromCtx(r.Context()) != nil {
-		writeError(w, http.StatusForbidden, "Use list_actions and call_action. Agents cannot write raw state on this instance.")
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.state.useActions"))
 		return
 	}
 	artifactID := urlParamID(r, "artifactID")
@@ -200,7 +200,7 @@ func (ro *Router) deleteState(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if req.Expected == nil {
-			writeError(w, 400, "expected value required")
+			writeError(w, 400, messages.Text(requestLocale(r), "server.api.state.expectedRequired"))
 			return
 		}
 		req.Key = nil

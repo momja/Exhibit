@@ -159,7 +159,7 @@ func (ro *Router) agentConnectionRequestsPartial(w http.ResponseWriter, r *http.
 	}
 	base := "/connections?artifact=" + url.QueryEscape(artifactID)
 	page := connectionPageView{
-		BaseURL: base, AdvancedURL: base + "&advanced=1", Grants: grants,
+		BaseURL: base, AdvancedURL: base + "&advanced=1", Grants: grants, loc: requestLocale(r),
 		Providers: ro.cfg.Connections.Providers(), VendorProviders: ro.cfg.Connections.VendorProviders(),
 	}
 	page.Connections = connectionCards(accounts)

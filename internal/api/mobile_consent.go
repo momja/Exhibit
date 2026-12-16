@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 const (
@@ -56,7 +58,7 @@ func (ro *Router) mobileConsent(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'")
 	if ro.mobileMode() != "browser" || !sessionAuthed(r.Context()) || r.Header.Get("Authorization") != "" {
-		writeError(w, 403, "sign in to pair a device")
+		writeError(w, 403, messages.Text(requestLocale(r), "server.api.mobileconsent.signIn"))
 		return
 	}
 	owner := ownerIDFromCtx(r.Context())
@@ -64,31 +66,31 @@ func (ro *Router) mobileConsent(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		narrowBody(w, r, 4096)
 		if !ro.sameMobileOrigin(r) || r.ParseForm() != nil {
-			writeError(w, 403, "invalid consent origin")
+			writeError(w, 403, messages.Text(requestLocale(r), "server.api.mobileconsent.invalidOrigin"))
 			return
 		}
 		request = r.PostForm.Get("request")
 		expires, err := strconv.ParseInt(r.PostForm.Get("expires"), 10, 64)
 		if err != nil || expires <= time.Now().Unix() || !hmac.Equal([]byte(r.PostForm.Get("proof")), []byte(ro.mobileForm(owner, expires, request))) {
-			writeError(w, 403, "consent expired, start again")
+			writeError(w, 403, messages.Text(requestLocale(r), "server.api.mobileconsent.expired"))
 			return
 		}
 	}
 	q, err := url.ParseQuery(request)
 	if err != nil || len(request) > 2048 || !ro.validMobileRequest(q) {
-		writeError(w, 400, "invalid device request")
+		writeError(w, 400, messages.Text(requestLocale(r), "server.api.mobileconsent.invalidRequest"))
 		return
 	}
 	if r.Method == http.MethodGet {
 		name, err := ro.mobileName(r, owner)
 		if err != nil {
-			mobileError(w, err)
+			mobileError(w, r, err)
 			return
 		}
 		expires := time.Now().Add(5 * time.Minute).Unix()
 		html, err := renderPage(requestLocale(r), "mobilePage", map[string]any{
 			"Unavailable": false,
-			"Header":      authPageHeader("Connect a device"), "Clerk": ro.clerkView(r), "Issuer": ro.cfg.AppOrigin, "Account": name,
+			"Header":      authPageHeader(messages.Text(requestLocale(r), "server.api.mobileconsent.title")), "Clerk": ro.clerkView(r), "Issuer": ro.cfg.AppOrigin, "Account": name,
 			"Device": q.Get("device"), "Request": request, "Expires": expires, "Proof": ro.mobileForm(owner, expires, request),
 		})
 		if err != nil {
@@ -104,7 +106,7 @@ func (ro *Router) mobileConsent(w http.ResponseWriter, r *http.Request) {
 		code, err := ro.mobile.codes.issue(oauthCode{ownerID: owner, clientID: mobileClient, label: q.Get("device"),
 			redirectURI: mobileCallback, challenge: q.Get("code_challenge"), resource: q.Get("resource")})
 		if err != nil {
-			writeError(w, 429, "wait before requesting another code")
+			writeError(w, 429, messages.Text(requestLocale(r), "server.api.mobileconsent.wait"))
 			return
 		}
 		response.Set("code", code)

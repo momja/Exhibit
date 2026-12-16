@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/momja/Exhibit/internal/homewidget"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -82,12 +83,12 @@ func (ro *Router) getHomeWidget(w http.ResponseWriter, r *http.Request) {
 	seq := 0
 	if raw := r.URL.Query().Get("version"); raw != "" {
 		if agentGrantFromCtx(r.Context()) != nil {
-			writeError(w, 403, "history is owner-only")
+			writeError(w, 403, messages.Text(requestLocale(r), "server.api.homewidget.historyOwnerOnly"))
 			return
 		}
 		seq, _ = strconv.Atoi(raw)
 		if seq <= 0 {
-			writeError(w, 400, "choose a positive version")
+			writeError(w, 400, messages.Text(requestLocale(r), "server.api.homewidget.positiveVersion"))
 			return
 		}
 	}
@@ -111,7 +112,7 @@ func (ro *Router) changeHomeWidget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if draft.ConfirmSource && agentGrantFromCtx(r.Context()) != nil {
-		writeError(w, 403, "only the owner can confirm compatibility in Exhibit")
+		writeError(w, 403, messages.Text(requestLocale(r), "server.api.homewidget.ownerConfirms"))
 		return
 	}
 	deleting := r.Method == http.MethodDelete
@@ -208,7 +209,7 @@ func (ro *Router) previewHomeWidget(w http.ResponseWriter, r *http.Request) {
 	}
 	zone, err := homeZone(r)
 	if err != nil {
-		writeError(w, 400, "use an IANA time zone")
+		writeError(w, 400, messages.Text(requestLocale(r), "server.api.homewidget.timeZone"))
 		return
 	}
 	id := urlParamID(r, "artifactID")
@@ -251,9 +252,9 @@ func homeError(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Exhibit-Widget-Status", "paused")
 		writeError(w, 403, err.Error())
 	case errors.Is(err, fs.ErrNotExist):
-		writeError(w, 409, "the saved definition is missing, restore a complete version")
+		writeError(w, 409, messages.Text(requestLocale(r), "server.api.homewidget.definitionMissing"))
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrMobileDenied):
-		mobileError(w, err)
+		mobileError(w, r, err)
 	default:
 		writeArtifactError(w, r, "Home Screen", err)
 	}

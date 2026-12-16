@@ -82,10 +82,10 @@
     <input class="field" type="text" id="agent-title" name="title" placeholder="{{msg "templates.new.titlePlaceholder"}}">
   </div>
   <div class="ingest-field">
-    <label class="ingest-label" for="agent-description">What should it do?</label>
-    <textarea id="agent-description" name="description" required aria-describedby="agent-description-help agent-description-error" placeholder="A timer with work and break sessions…"></textarea>
-    <p class="text-sm muted" id="agent-description-help">Describe what it should remember. Ask for a Home Screen widget to use it on iPhone or iPad.</p>
-    <p class="field-error" id="agent-description-error" role="alert" hidden>Describe what you want the artifact to do.</p>
+    <label class="ingest-label" for="agent-description">{{msg "templates.new.descriptionLabel"}}</label>
+    <textarea id="agent-description" name="description" required aria-describedby="agent-description-help agent-description-error" placeholder="{{msg "templates.new.descriptionPlaceholder"}}"></textarea>
+    <p class="text-sm muted" id="agent-description-help">{{msg "templates.new.descriptionHelp"}}</p>
+    <p class="field-error" id="agent-description-error" role="alert" hidden>{{msg "templates.new.descriptionError"}}</p>
   </div>
 
   {{/* Create, then hand off: the artifact exists before anything is built, so

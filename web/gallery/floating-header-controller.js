@@ -1,6 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { connectFloatingHeader } from './pip.js';
 import { modalFor } from './modal.js';
+import { msg } from './messages.js';
 
 export default class extends Controller {
   connect() {
@@ -9,7 +10,7 @@ export default class extends Controller {
     document.body.addEventListener('exhibit:home-widget-saved', () => {
       const status = this.element.querySelector('[data-home-status]');
       if (!status) return;
-      status.textContent = 'Available on iPhone and iPad';
+      status.textContent = msg('header.homeAvailable');
       this.element.querySelector('[data-home-missing]').hidden = true;
       this.element.querySelector('[data-home-available]').hidden = false;
     }, { signal: this.events.signal });

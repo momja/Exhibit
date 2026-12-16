@@ -41,7 +41,7 @@
  * shell's chrome and this module cannot disagree about who is driving.
  */
 import { rememberConnectionChat, returningConnectionChat, finishConnectionReview } from './connection-return.js';
-import { msg } from './messages.js';
+import { formatList, msg } from './messages.js';
 import { apiFetch, apiEventSource } from './api-module.js';
 import { createSessionPreparation } from './session-preparation.js';
 import { createTranscript, messageTextOf } from './modify-conversation.js';
@@ -1665,7 +1665,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!earlierReply || earlierReply.sessionId !== sessionId) return;
     const { text, handoff } = earlierReply;
     if (text && !onRestoreDraft?.({ text, marks: [] })) {
-      ui.returnMessage.textContent = 'Your earlier reply is saved. Send or clear this draft to restore it.';
+      ui.returnMessage.textContent = msg('modify.session.earlierReplySaved');
       ui.returnDraft.hidden = false;
       return;
     }
@@ -1676,12 +1676,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function confirmReview() {
     const losses = [];
-    if (hasConnection?.()) losses.push('your app attachment');
-    if (slot) losses.push('the queued change');
-    if (find('modify-notes')?.hidden === false) losses.push('your marks');
-    if (earlierReply) losses.push('your earlier reply');
+    if (hasConnection?.()) losses.push(msg('modify.session.lossAttachment'));
+    if (slot) losses.push(msg('modify.session.lossQueued'));
+    if (find('modify-notes')?.hidden === false) losses.push(msg('modify.session.lossMarks'));
+    if (earlierReply) losses.push(msg('modify.session.lossEarlierReply'));
     if (!losses.length) return true;
-    return window.confirm('Leaving will discard ' + new Intl.ListFormat('en').format(losses) + '. Continue to review access?');
+    return window.confirm(msg('modify.session.confirmReview', { losses: formatList(losses) }));
   }
 
   async function connectionAction(event) {
@@ -1702,7 +1702,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         const destination = new URL(review.href);
         destination.searchParams.set('handoff', departingReview);
         review.href = destination.href;
-      } else if (draft && !window.confirm('Your unsent reply will be lost. Continue to review access?')) {
+      } else if (draft && !window.confirm(msg('modify.session.confirmUnsent'))) {
         event.preventDefault();
       }
       return;
@@ -1730,7 +1730,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     } catch {
       if (disposed || leaving || !button.isConnected) return;
       button.disabled = false;
-      feedback.textContent = 'Couldn’t dismiss this suggestion. Try again.';
+      feedback.textContent = msg('modify.session.dismissFailed');
     }
   }
 

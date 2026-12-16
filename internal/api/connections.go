@@ -170,7 +170,7 @@ func (ro *Router) validSetupRequest(w http.ResponseWriter, r *http.Request, setu
 	if setup.RequestID == "" {
 		return true
 	}
-	requests := ro.connectionRequestStore(w)
+	requests := ro.connectionRequestStore(w, r)
 	if requests == nil {
 		return false
 	}
@@ -186,7 +186,7 @@ func (ro *Router) validSetupRequest(w http.ResponseWriter, r *http.Request, setu
 			return true
 		}
 	}
-	writeError(w, http.StatusConflict, "This suggestion is no longer available. Ask the agent for a new suggestion.")
+	writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.connections.suggestionExpired"))
 	return false
 }
 

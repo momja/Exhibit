@@ -301,7 +301,7 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, status int, s *agent.Session, opts agent.CreateOpts, attached bool) {
 	if opts.MobileDeviceID != "" {
 		if !s.OnDevice(opts.MobileDeviceID) {
-			writeError(w, 409, "this conversation is active on another device, start a new chat or wait for it to close")
+			writeError(w, 409, messages.Text(requestLocale(r), "server.api.agent.activeElsewhere"))
 			return
 		}
 		if !ro.sendMobileChat(w, r, s, status, 0) && !attached {
@@ -445,7 +445,7 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if app == "" {
-			writeError(w, http.StatusBadRequest, "This connection is no longer available. Remove it from your message or review it in Connections.")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentprompt.connectionUnavailable"))
 			return
 		}
 		req.Message = agent.WithConnectionNotice(req.Message, app)

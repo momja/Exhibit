@@ -167,9 +167,9 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   }
 
   function updateLabel() {
-    if (lastRefresh === 'new-tab-required') return 'Open in a new tab';
-    if (lastRefresh === 'failed') return 'Retry update';
-    return 'Load update';
+    if (lastRefresh === 'new-tab-required') return msg('modify.outcome.openNewTab');
+    if (lastRefresh === 'failed') return msg('modify.outcome.retryUpdate');
+    return msg('modify.outcome.loadUpdate');
   }
 
   // Load update is the deliberate tap §0 item 3 asks for in Use, and the only
@@ -322,7 +322,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     // A text-only follow-up needs the stored head, even if the iframe is
     // still loading. Coordinates must wait for a stable document.
     if (restoring || (pendingRefresh && draft?.marks?.length)) {
-      throw new Error('Finish the current restore or refresh first.');
+      throw new Error(msg('modify.outcome.finishTheCurrentRestoreOrRefresh'));
     }
     const headSeq = await readHead();
     if (headSeq === null) throw new Error(msg("modify.outcome.checkLatestFailed"));

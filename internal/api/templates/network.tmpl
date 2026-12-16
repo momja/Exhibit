@@ -17,23 +17,23 @@
 </div>{{end}}
 {{end}}
 
-{{define "agentConnectionRequests"}}{{if .}}<section class="connection-suggestions" aria-label="Suggested connections" aria-live="polite">
+{{define "agentConnectionRequests"}}{{if .}}<section class="connection-suggestions" aria-label="{{msg "templates.network.suggestions"}}" aria-live="polite">
   {{range .}}<div class="connection-suggestion" data-connection-request="{{.ID}}"{{if not .Unavailable}} data-provider="{{.Provider}}"{{end}}>
     {{template "connectionIcon" .Icon}}
     <div>
-      <strong>{{if .Unavailable}}{{.ServiceName}} is unavailable{{else if .CustomSetupURL}}Use a custom connection?{{else if and (eq (len .Accounts) 1) (index .Accounts 0).Reconnect}}Reconnect {{.ServiceName}}?{{else}}Connect {{.ServiceName}}?{{end}}</strong>
+      <strong>{{if .Unavailable}}{{msg "templates.connections.serviceUnavailable" "service" .ServiceName}}{{else if .CustomSetupURL}}{{msg "templates.network.useCustom"}}{{else if and (eq (len .Accounts) 1) (index .Accounts 0).Reconnect}}{{msg "templates.network.reconnectQuestion" "service" .ServiceName}}{{else}}{{msg "templates.network.connectQuestion" "service" .ServiceName}}{{end}}</strong>
       <p>{{.Reason}}</p>
       {{if gt (len .Accounts) 1}}{{range .Accounts}}
-      <div class="connection-choice"><span>{{.Name}}{{if .Reconnect}} · Reconnect{{end}}</span>
-        <a class="btn btn-sm btn-sec" href="{{.URL}}" aria-label="Review {{.Name}}">Review</a>
+      <div class="connection-choice"><span>{{if .Reconnect}}{{msg "templates.network.accountReconnect" "name" .Name}}{{else}}{{.Name}}{{end}}</span>
+        <a class="btn btn-sm btn-sec" href="{{.URL}}" aria-label="{{msg "templates.connections.reviewName" "name" .Name}}">{{msg "templates.connections.review"}}</a>
       </div>{{end}}{{end}}
       <div class="connection-actions">
         {{if and (not .Unavailable) (le (len .Accounts) 1)}}
         {{range .Accounts}}<span>{{.Name}}</span>{{end}}
-        <a class="btn btn-sm" href="{{.URL}}" aria-label="Review {{.ServiceName}}">Review</a>
+        <a class="btn btn-sm" href="{{.URL}}" aria-label="{{msg "templates.network.reviewService" "service" .ServiceName}}">{{msg "templates.connections.review"}}</a>
         {{end}}
-        {{if and .CustomSetupURL .Accounts}}<a class="btn btn-sm btn-sec" href="{{.CustomSetupURL}}">Use a different site</a>{{end}}
-        <button type="button" data-dismiss-connection aria-label="Dismiss {{.ServiceName}}">Dismiss</button>
+        {{if and .CustomSetupURL .Accounts}}<a class="btn btn-sm btn-sec" href="{{.CustomSetupURL}}">{{msg "templates.connections.useDifferentSite"}}</a>{{end}}
+        <button type="button" data-dismiss-connection aria-label="{{msg "templates.network.dismissAria" "service" .ServiceName}}">{{msg "templates.network.dismiss"}}</button>
       </div>
       <p role="alert"></p>
     </div>

@@ -81,7 +81,7 @@ func (ro *Router) artifactPreview(w http.ResponseWriter, r *http.Request) {
 	if urls.anonymous || principalFromCtx(r.Context()).Kind == PrincipalAgentGrant ||
 		(site != "" && site != "same-origin") || (origin != "" && origin != ro.cfg.AppOrigin) ||
 		!ro.artifactChannelMatches(r, id, r.Header.Get("X-Exhibit-State-Channel")) {
-		writeError(w, http.StatusForbidden, "Reopen the artifact as the signed-in viewer.")
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.navigation.reopenAsViewer"))
 		return
 	}
 	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(urls.viewerID), id)
@@ -90,7 +90,7 @@ func (ro *Router) artifactPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		writeError(w, http.StatusNotFound, "artifact not found")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		return
 	}
 	path, err := urls.policyPath(id)

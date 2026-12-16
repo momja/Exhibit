@@ -224,21 +224,24 @@ func toolLabel(name string, args map[string]any) string {
 	case "edit_artifact":
 		return messages.Text(loc, "server.agent.tool.editingArtifact")
 	case "get_artifact":
-		return "Reading artifact source"
+		return messages.Text(loc, "server.agent.tool.readingArtifact")
 	case "get_home_widget":
-		return "Reading Home Screen widget"
+		return messages.Text(loc, "server.agent.tool.readingHomeWidget")
 	case "set_home_widget":
-		return "Saving Home Screen widget"
+		return messages.Text(loc, "server.agent.tool.savingHomeWidget")
 	case "set_widget":
 		return messages.Text(loc, "server.agent.tool.savingWidget")
 	case "edit_widget":
 		return messages.Text(loc, "server.agent.tool.editingWidget")
 	case "get_widget":
-		return "Reading widget"
+		return messages.Text(loc, "server.agent.tool.readingWidget")
 	case "list_actions":
-		return "Reading app actions"
+		return messages.Text(loc, "server.agent.tool.readingActions")
 	case "call_action":
-		return "Running " + str("name", "app action")
+		if action := str("name", ""); action != "" {
+			return messages.Text(loc, "server.agent.tool.runningAction", "name", action)
+		}
+		return messages.Text(loc, "server.agent.tool.runningAppAction")
 	case "get_state":
 		return messages.Text(loc, "server.agent.tool.readingState")
 	case "set_state":

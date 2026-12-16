@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -36,7 +37,7 @@ func (ro *Router) mobileAgentStatus(w http.ResponseWriter, r *http.Request) {
 	default:
 		key, err := ro.cfg.Store.GetAgentKey(r.Context(), owner)
 		if err != nil {
-			mobileError(w, err)
+			mobileError(w, r, err)
 			return
 		}
 		if key == nil || ro.cfg.Secrets == nil {
@@ -51,11 +52,11 @@ func (ro *Router) mobileAgentStatus(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) mobileTranscripts(w http.ResponseWriter, r *http.Request) {
 	rows, head, err := ro.transcriptList(r, ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID"))
 	if err != nil {
-		mobileError(w, err)
+		mobileError(w, r, err)
 		return
 	}
 	if head == 0 {
-		mobileError(w, store.ErrNotFound)
+		mobileError(w, r, store.ErrNotFound)
 		return
 	}
 	writeJSON(w, 200, transcriptListResponse{HeadSeq: head, Transcripts: rows})
@@ -67,7 +68,7 @@ func (ro *Router) mobileSession(w http.ResponseWriter, r *http.Request) *agent.S
 		return nil
 	}
 	if !s.OnDevice(principalFromCtx(r.Context()).Mobile.DeviceID) || r.URL.Query().Get("stream_id") != s.StreamID {
-		writeError(w, 404, "conversation is no longer active on this device")
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.mobileagent.notActive"))
 		return nil
 	}
 	return s
@@ -91,7 +92,7 @@ func (ro *Router) sendMobileChat(w http.ResponseWriter, r *http.Request, s *agen
 	chat, err := s.MobileUpdates(r.Context(), since)
 	if err != nil {
 		if r.Context().Err() == nil {
-			writeError(w, 404, "conversation ended")
+			writeError(w, 404, messages.Text(requestLocale(r), "server.api.mobileagent.ended"))
 		}
 		return false
 	}
@@ -99,21 +100,21 @@ func (ro *Router) sendMobileChat(w http.ResponseWriter, r *http.Request, s *agen
 	// again at delivery and the owner of the actual, grant-bound artifact.
 	id, err := ro.cfg.Store.AuthenticateMobile(r.Context(), ro.cfg.AppOrigin, bearerToken(r), !ro.loginEnabled())
 	if err != nil {
-		mobileError(w, err)
+		mobileError(w, r, err)
 		return false
 	}
 	if !s.OnDevice(id.DeviceID) || id.OwnerID != s.OwnerID || id.Audience != store.MobileApp {
-		mobileError(w, store.ErrMobileDenied)
+		mobileError(w, r, store.ErrMobileDenied)
 		return false
 	}
 	if chat.ArtifactID != "" {
 		tool, err := ro.cfg.Store.GetArtifact(r.Context(), s.OwnerID, chat.ArtifactID)
 		if err != nil {
-			mobileError(w, err)
+			mobileError(w, r, err)
 			return false
 		}
 		if tool == nil {
-			mobileError(w, store.ErrNotFound)
+			mobileError(w, r, store.ErrNotFound)
 			return false
 		}
 	}
@@ -136,7 +137,7 @@ func (ro *Router) mobilePrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id, err := uuid.Parse(in.RequestID); err != nil || id.String() != in.RequestID {
-		writeError(w, 400, "use a unique request identifier")
+		writeError(w, 400, messages.Text(requestLocale(r), "server.api.mobileagent.uniqueRequest"))
 		return
 	}
 	if _, err := (agentPromptRequest{Message: in.Message, TimeZone: in.Zone}).validate(); err != nil {
@@ -151,9 +152,9 @@ func (ro *Router) mobilePrompt(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &limit):
 		writeError(w, 429, limit.Message())
 	case errors.Is(err, agent.ErrMobilePrompt), errors.Is(err, agent.ErrQuestionPending), errors.Is(err, agent.ErrPromptWhileRunning), errors.Is(err, agent.ErrInteractionStopping):
-		writeError(w, 409, "check this chat before sending another message")
+		writeError(w, 409, messages.Text(requestLocale(r), "server.api.mobileagent.checkChat"))
 	default:
-		writeError(w, 502, "could not confirm the message, check the conversation before trying again")
+		writeError(w, 502, messages.Text(requestLocale(r), "server.api.mobileagent.unconfirmed"))
 	}
 }
 
@@ -176,7 +177,7 @@ func (ro *Router) mobileAnswer(w http.ResponseWriter, r *http.Request) {
 	action := agent.QuestionAction{Revision: in.Revision, Action: in.Action, Response: agent.QuestionResponse{Answers: in.Answers, Message: in.Message}}
 	err := s.RespondQuestions(r.Context(), in.ID, action)
 	if !writeInteractionResult(w, r, err) {
-		writeError(w, 502, "check the question before trying again")
+		writeError(w, 502, messages.Text(requestLocale(r), "server.api.mobileagent.checkQuestion"))
 	}
 }
 
@@ -186,7 +187,7 @@ func (ro *Router) mobileAbort(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Abort(r.Context()); err != nil {
-		writeError(w, 502, "check this conversation before stopping again")
+		writeError(w, 502, messages.Text(requestLocale(r), "server.api.mobileagent.checkStop"))
 		return
 	}
 	w.WriteHeader(204)

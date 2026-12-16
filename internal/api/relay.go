@@ -488,7 +488,7 @@ func (ro *Router) requireRelayPolicy(w http.ResponseWriter, r *http.Request, a *
 		return false
 	}
 	if !hmac.Equal([]byte(policy), []byte(r.Header.Get("X-Exhibit-Relay-Policy"))) {
-		writeJSON(w, 409, map[string]any{"code": "relay_policy_changed", "error": "Artifact access changed. Reload the app to continue.", "committed": false})
+		writeJSON(w, 409, map[string]any{"code": "relay_policy_changed", "error": messages.Text(requestLocale(r), "server.api.relay.accessChanged"), "committed": false})
 		return false
 	}
 	return true

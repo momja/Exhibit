@@ -281,7 +281,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     connectionField?.removeAttribute('aria-describedby');
     connectionField = field;
     connection.hidden = !field;
-    request.placeholder = field === request ? 'Ask Exhibit…' : requestHint;
+    request.placeholder = field === request ? msg('modify.composer.askConnection') : requestHint;
     if (!field) return;
     if (connection.parentNode !== field.parentNode) field.before(connection);
     field.setAttribute('aria-describedby', 'modify-connection-name');

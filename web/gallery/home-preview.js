@@ -1,3 +1,5 @@
+import { msg } from './messages.js';
+
 // A semantic approximation of an inert server projection. Never render raw
 // source, bind a URL, or pass through a write reference from this page.
 function node(tag, text, className) {
@@ -73,7 +75,7 @@ function component(item, simulated, repeated = false) {
     }
     case 'chart': return chart(item);
     case 'progress': {
-      const amount = item.number.toLocaleString() + ' of ' + item.total.toLocaleString();
+      const amount = msg('home.preview.progress', { number: item.number.toLocaleString(), total: item.total.toLocaleString() });
       const progress = node('progress');
       progress.max = item.total;
       progress.value = item.number;
@@ -103,7 +105,7 @@ function component(item, simulated, repeated = false) {
     }
     case 'toggle':
     case 'button': return control(item.control, simulated);
-    default: throw new Error('Update Exhibit to preview this component.');
+    default: throw new Error(msg('home.preview.unknownComponent'));
   }
 }
 
@@ -111,32 +113,32 @@ export function drawPreview(target, value, size, simulated = false) {
   target.dataset.size = size;
   target.replaceChildren();
   if (!value) {
-    target.textContent = 'Check the definition to preview it here.';
+    target.textContent = msg('home.preview.empty');
     return;
   }
-  if (value.schema !== 1 || (value.status !== 'repair' && !Array.isArray(value.layouts?.[size]))) throw new Error('This preview needs a newer version of Exhibit.');
+  if (value.schema !== 1 || (value.status !== 'repair' && !Array.isArray(value.layouts?.[size]))) throw new Error(msg('home.preview.newerSchema'));
   const content = [node('strong', value.title, 'home-tile-title')];
-  if (value.status === 'repair') content.push(node('p', 'Check the format of the saved data in this tool.'));
+  if (value.status === 'repair') content.push(node('p', msg('home.preview.repair')));
   else if (!value.layouts[size].length) content.push(node('p', value.empty));
   else for (const item of value.layouts[size]) content.push(component(item, simulated));
   if (value.source) {
     const { failed, last_success, multiple } = value.source;
-    if (failed) content.push(node('strong', 'Refresh failed'));
-    const label = multiple ? 'Oldest successful refresh' : 'Last successful refresh';
-    const when = last_success ? label + ' · ' + new Date(last_success * 1000).toLocaleString() :
-      multiple ? 'Waiting for all sources' : 'No successful refresh yet';
+    if (failed) content.push(node('strong', msg('home.preview.refreshFailed')));
+    const time = last_success ? new Date(last_success * 1000).toLocaleString() : '';
+    const when = last_success ? msg(multiple ? 'home.preview.oldestRefresh' : 'home.preview.lastRefresh', { time }) :
+      msg(multiple ? 'home.preview.waitingSources' : 'home.preview.noRefresh');
     content.push(node('small', when, 'muted'));
   } else if (value.state_updated > 0) {
-    content.push(node('small', 'Data saved ' + new Date(value.state_updated * 1000).toLocaleString(), 'muted'));
+    content.push(node('small', msg('home.preview.dataSaved', { time: new Date(value.state_updated * 1000).toLocaleString() }), 'muted'));
   }
   target.replaceChildren(...content);
 }
 
 export function drawAccess(target, access) {
   target.replaceChildren();
-  for (const [label, rules] of [['Visible or used in calculations', access.reads], ['Changes', access.writes]]) {
+  for (const [label, rules] of [[msg('home.preview.reads'), access.reads], [msg('home.preview.writes'), access.writes]]) {
     target.append(node('h4', label));
-    if (!rules.length) target.append(node('p', 'None'));
+    if (!rules.length) target.append(node('p', msg('home.preview.noRules')));
     for (const rule of rules) target.append(node('code', rule));
   }
 }

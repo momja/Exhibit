@@ -37,10 +37,10 @@ func newAgentGrantRow(grant store.AgentGrant) agentGrantRowView {
 	row := agentGrantRowView{
 		ID: grant.ID, ShortID: grant.ID[:min(8, len(grant.ID))],
 		Label: grant.Label, Client: grant.Client,
-		Created: grant.CreatedAt.UTC().Format(stamp), LastUsed: "Never used",
+		Created: grant.CreatedAt.UTC().Format(stamp), LastUsed: messages.Text(messages.EnglishUS, "server.api.agentgrants.panel.neverUsed"),
 	}
 	if row.Client == "" {
-		row.Client = "Pasted token"
+		row.Client = messages.Text(messages.EnglishUS, "server.api.agentgrants.panel.pastedToken")
 	}
 	if grant.LastUsedAt != nil {
 		row.LastUsed = grant.LastUsedAt.UTC().Format(stamp)

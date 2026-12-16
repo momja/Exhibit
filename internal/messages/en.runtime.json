@@ -662,5 +662,13 @@
   "runtime.render.shareUnavailable": {
     "message": "This link is unavailable. Ask the sender for a new link.",
     "description": "Page shown for a share link that no longer works."
+  },
+  "runtime.actions.timedOut": {
+    "message": "Save unconfirmed. Check your data before trying again.",
+    "description": "Error a tool’s code receives when an approved action (a change to its saved data) got no answer in time, so it is unknown whether the change was saved."
+  },
+  "runtime.actions.unconfirmed": {
+    "message": "Save unconfirmed.",
+    "description": "Error a tool’s code receives when an approved action (a change to its saved data) was not confirmed and the server gave no reason."
   }
 }

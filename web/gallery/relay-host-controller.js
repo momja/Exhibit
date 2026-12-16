@@ -162,7 +162,7 @@ export default class extends Controller {
   async askConsent(input, signal) {
     // Another request may have obtained the needed consent while queued.
     const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant', { signal });
-    if (!response.ok) throw new Error('Could not read relay permissions.');
+    if (!response.ok) throw new Error(msg('relay.readPermissionsFailed'));
     const grant = await response.json();
     if (!this.active || signal.aborted) return false;
     if (grant.allowed) return true;

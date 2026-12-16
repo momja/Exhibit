@@ -125,7 +125,7 @@ function holdLocalEdits(generation) {
   stateWriteBlocked = true;
   stateResyncQueued = false;
   if (stateBanner) stateBanner.hidden = false;
-  if (stateMessage) stateMessage.textContent = 'Changes couldn’t be saved. Copy your edits before reloading the latest data.';
+  if (stateMessage) stateMessage.textContent = msg('detail.state.heldEdits');
 }
 
 onPreviewReset(() => {
@@ -247,7 +247,7 @@ window.addEventListener('message', async function (event) {
     // The page and frame load separately. The signed page policy also
     // binds the original state principal on both server requests.
     if (d.shared !== SHARED_STATE || !Number.isSafeInteger(d.deadline)) {
-      port.postMessage({ committed: false, code: 'version_changed', error: 'Reload the app before saving.' });
+      port.postMessage({ committed: false, code: 'version_changed', error: msg('detail.actions.reloadFirst') });
       return;
     }
     const remaining = d.deadline - Date.now();
@@ -265,7 +265,7 @@ window.addEventListener('message', async function (event) {
     cancelDiscovery = () => {
       retired = true;
       controller.abort();
-      port.postMessage({ committed: false, code: 'version_changed', error: 'The preview changed. Check your form and try again.' });
+      port.postMessage({ committed: false, code: 'version_changed', error: msg('detail.actions.previewChanged') });
     };
     pendingActionDiscoveries.add(cancelDiscovery);
     const list = await apiFetch(path, { headers, signal });
@@ -276,8 +276,8 @@ window.addEventListener('message', async function (event) {
     if (!list.ok) return port.postMessage(info);
     if (info.status !== 'ready') {
       port.postMessage({ committed: false, code: info.status, error: info.status === 'approval_required'
-        ? 'The owner needs to approve actions in Edit before changes can be saved.'
-        : 'Saving is unavailable for this app.' });
+        ? msg('detail.actions.approvalRequired')
+        : msg('detail.actions.unavailable') });
       return;
     }
     const body = JSON.stringify({
@@ -292,7 +292,7 @@ window.addEventListener('message', async function (event) {
     if (saved.ok || result.code === 'state_conflict') resyncState();
     port.postMessage(result);
   } catch {
-    if (!retired) port.postMessage({ error: 'Save unconfirmed. Check your data before trying again.' });
+    if (!retired) port.postMessage({ error: msg('detail.actions.unconfirmed') });
   } finally {
     pendingActionDiscoveries.delete(cancelDiscovery);
     clearTimeout(timer);
@@ -451,21 +451,21 @@ function refreshArtifact(discardConflict = false) {
 // as a saved Modify turn. Only the latter already has its own action notice.
 async function reloadArtifact({ discardConflict = false } = {}) {
   const status = document.getElementById('al-status');
-  status.textContent = 'Reloading artifact…';
+  status.textContent = msg('detail.reload.reloading');
   const answer = await refreshArtifact(discardConflict);
   if (answer === 'requested') {
     if (stateBanner && !stateWriteBlocked) stateBanner.hidden = true;
     status.textContent = '';
   } else if (answer === 'new-tab-required') {
-    status.textContent = 'Artifact permissions changed. ';
+    status.textContent = msg('detail.reload.permissionsChanged') + ' ';
     const link = document.createElement('a');
     link.href = '/artifacts/' + encodeURIComponent(ID);
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    link.textContent = 'Open in a new tab';
+    link.textContent = msg('detail.reload.openNewTab');
     status.appendChild(link);
   } else {
-    offerReload(status, 'Couldn’t load the artifact.');
+    offerReload(status, msg('detail.reload.failed'));
   }
 }
 
@@ -473,7 +473,7 @@ function offerReload(status, message) {
   status.textContent = message + ' ';
   const reload = document.createElement('button');
   reload.type = 'button';
-  reload.textContent = 'Reload artifact';
+  reload.textContent = msg('detail.reload.button');
   reload.addEventListener('click', reloadArtifact);
   status.appendChild(reload);
 }
@@ -1211,7 +1211,7 @@ async function refetchSource() {
     }
     liveArtifactFrame().dataset.sourceRevision = data.artifact.source_revision;
     const note = refetchNote(data);
-    if (note) offerReload(st, 'Updated. ' + note);
+    if (note) offerReload(st, note);
     else await reloadArtifact();
   } catch (e) {
     st.textContent = msg('detail.refetch.failed', { error: e.message });

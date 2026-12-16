@@ -97,18 +97,18 @@
 {{with .AgentGrants}}{{template "agentGrantsPanel" .}}{{end}}
 {{if .Account.CanSignOut}}
 <section class="card" aria-labelledby="mobile-devices-heading">
-  <h3 class="settings-h3" id="mobile-devices-heading">Connected devices</h3>
-  <p class="settings-copy">Revoking a device stops app and widget access. A widget may keep its last view until iOS refreshes it.</p>
+  <h3 class="settings-h3" id="mobile-devices-heading">{{msg "templates.profile.connectedDevices"}}</h3>
+  <p class="settings-copy">{{msg "templates.profile.devicesCopy"}}</p>
   <div id="mobile-devices" aria-live="polite">{{template "mobileDevices" .Devices}}</div>
 </section>
 {{end}}
 {{if .Connections.Enabled}}
 <div class="card">
-  <h3 class="settings-h3">Connected accounts <span class="muted text-sm">Experimental</span></h3>
-  <p class="settings-copy">Choose which artifacts can use your accounts. Account access stays personal when you share an artifact.</p>
-  <div class="settings-foot"><a class="btn btn-sec" href="/connections"><i class="ph ph-plugs-connected" aria-hidden="true"></i> Manage connections</a></div>
-  <details class="settings-note"><summary>Connection limits</summary>
-    <dl class="settings-facts"><dt>Custom connections</dt><dd>{{.Connections.Native}}</dd><dt>Service accounts</dt><dd>{{.Connections.OAuth}}</dd><dt>Managed accounts</dt><dd>{{.Connections.Vendor}}</dd><dt>Scheduled fetches</dt><dd>{{.Connections.Schedules}}</dd></dl>
+  <h3 class="settings-h3">{{msg "templates.profile.connectedAccounts"}} <span class="muted text-sm">{{msg "templates.profile.experimental"}}</span></h3>
+  <p class="settings-copy">{{msg "templates.profile.connectionsCopy"}}</p>
+  <div class="settings-foot"><a class="btn btn-sec" href="/connections"><i class="ph ph-plugs-connected" aria-hidden="true"></i> {{msg "templates.profile.manageConnections"}}</a></div>
+  <details class="settings-note"><summary>{{msg "templates.profile.connectionLimits"}}</summary>
+    <dl class="settings-facts"><dt>{{msg "templates.profile.customConnections"}}</dt><dd>{{.Connections.Native}}</dd><dt>{{msg "templates.profile.serviceAccounts"}}</dt><dd>{{.Connections.OAuth}}</dd><dt>{{msg "templates.profile.managedAccounts"}}</dt><dd>{{.Connections.Vendor}}</dd><dt>{{msg "templates.profile.scheduledFetches"}}</dt><dd>{{.Connections.Schedules}}</dd></dl>
   </details>
 </div>
 {{end}}
@@ -243,9 +243,9 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
        hx-trigger="exhibit:agent-grants-changed from:body"
        hx-swap="innerHTML">{{template "agentGrantsPanelBody" .}}</div>
   {{if .MCPURL}}<form id="agent-grant-form" class="settings-form agent-grant-form" aria-describedby="agent-token-scope">
-    <h4 class="settings-h4">Use a token instead</h4>
-    <p class="settings-copy" id="agent-token-scope">Anyone with this token can search, create, read, and edit artifacts and widgets throughout your Gallery, and read saved data. They cannot share or delete artifacts. Changing saved data requires a separate approval for actions in each app. Access lasts until you revoke it.</p>
-    <label class="settings-label" for="agent-grant-label">Connection label</label>
+    <h4 class="settings-h4">{{msg "templates.profile.useToken"}}</h4>
+    <p class="settings-copy" id="agent-token-scope">{{msg "templates.profile.tokenScope"}}</p>
+    <label class="settings-label" for="agent-grant-label">{{msg "templates.profile.connectionLabel"}}</label>
     <div class="agent-grant-create">
       <input class="field" id="agent-grant-label" name="label" maxlength="100" placeholder="{{msg "templates.profile.externalAgent"}}" autocomplete="off">
       <button class="btn" id="agent-grant-issue" type="submit"><i class="ph ph-plus" aria-hidden="true"></i> {{msg "templates.profile.issueToken"}}</button>
@@ -273,7 +273,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
     <thead><tr><th scope="col">{{msg "templates.profile.label"}}</th><th scope="col">{{msg "templates.profile.client"}}</th><th scope="col">{{msg "templates.profile.created"}}</th><th scope="col">{{msg "templates.profile.lastUsed"}}</th><th scope="col"><span class="sr-only">{{msg "templates.common.actions"}}</span></th></tr></thead>
     <tbody>{{range .Grants}}<tr>
       <td class="settings-name"><bdi>{{.Label}}</bdi> <code class="muted">{{.ShortID}}</code></td><td><bdi>{{.Client}}</bdi></td><td>{{.Created}}</td><td>{{.LastUsed}}</td>
-      <td class="settings-actions"><button class="btn btn-sec icon-btn" type="button" data-action="revoke-agent-grant" data-grant-id="{{.ID}}" aria-label="Revoke {{.Label}} ({{.ShortID}})" title="Revoke agent access"><i class="ph ph-x" aria-hidden="true"></i></button></td>
+      <td class="settings-actions"><button class="btn btn-sec icon-btn" type="button" data-action="revoke-agent-grant" data-grant-id="{{.ID}}" aria-label="{{msg "templates.profile.revokeAria" "label" .Label "id" .ShortID}}" title="{{msg "templates.profile.revokeTitle"}}"><i class="ph ph-x" aria-hidden="true"></i></button></td>
     </tr>{{end}}</tbody>
   </table>
 </div>

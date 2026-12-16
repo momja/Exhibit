@@ -52,9 +52,17 @@
     "message": "Erasing saved data",
     "description": "Status line while the agent erases the tool's saved data."
   },
+  "server.agent.tool.readingActions": {
+    "message": "Reading app actions",
+    "description": "Status line in the AI agent conversation while the agent reads the tool’s approved actions (changes to its saved data)."
+  },
   "server.agent.tool.readingArtifact": {
     "message": "Reading artifact source",
-    "description": "Status line while the agent reads the tool's source code."
+    "description": "Status line in the AI agent conversation while the agent reads the tool’s source code."
+  },
+  "server.agent.tool.readingHomeWidget": {
+    "message": "Reading Home Screen widget",
+    "description": "Status line in the AI agent conversation while the agent reads the tool’s iPhone and iPad Home Screen widget."
   },
   "server.agent.tool.readingSelection": {
     "message": "Reading selected elements",
@@ -74,7 +82,19 @@
   },
   "server.agent.tool.readingWidget": {
     "message": "Reading widget",
-    "description": "Status line while the agent reads the tool's widget."
+    "description": "Status line in the AI agent conversation while the agent reads the tool’s gallery card widget."
+  },
+  "server.agent.tool.runningAction": {
+    "message": "Running {name}",
+    "description": "Status line in the AI agent conversation while the agent runs one of the tool’s approved actions. {name} is the action’s name, as the tool’s author wrote it."
+  },
+  "server.agent.tool.runningAppAction": {
+    "message": "Running app action",
+    "description": "Status line in the AI agent conversation while the agent runs one of the tool’s approved actions, when the action has no name."
+  },
+  "server.agent.tool.savingHomeWidget": {
+    "message": "Saving Home Screen widget",
+    "description": "Status line in the AI agent conversation while the agent saves the tool’s iPhone and iPad Home Screen widget."
   },
   "server.agent.tool.savingWidget": {
     "message": "Saving widget",
@@ -170,6 +190,10 @@
     "message": "Unresolved",
     "description": "Shown in the admin page's storage limit column when the account's limit could not be determined."
   },
+  "server.api.agent.activeElsewhere": {
+    "message": "this conversation is active on another device, start a new chat or wait for it to close",
+    "description": "API error when an AI agent conversation is already open on another device."
+  },
   "server.api.agent.agentStreamHasEnded": {
     "message": "the agent stream has ended",
     "description": "API error when the page reconnects to an agent conversation whose live stream has already ended."
@@ -238,6 +262,10 @@
     "message": "a reason of at most 1000 characters is required; never include credentials",
     "description": "Error returned to the agent when it proposes a connection without a reason, or with one over 1000 characters."
   },
+  "server.api.agentconnections.thisApp": {
+    "message": "This app",
+    "description": "Name shown on an AI agent’s connection suggestion for a service this instance does not recognise."
+  },
   "server.api.agentgrants.agentCredentialRequired": {
     "message": "an agent credential is required",
     "description": "API error when a request that only connected agents may make comes without an agent credential."
@@ -285,6 +313,10 @@
   "server.api.agentgrants.panel.token": {
     "message": "Token",
     "description": "Label of the field showing a newly issued agent access token (shown once)."
+  },
+  "server.api.agentprompt.connectionUnavailable": {
+    "message": "This connection is no longer available. Remove it from your message or review it in Connections.",
+    "description": "Error when a message to the AI agent has an attached account the tool may no longer use. ‘Connections’ is the name of a page."
   },
   "server.api.agentprompt.imageDoesMatchDeclaredMIMEType": {
     "message": "image {index} does not match its declared MIME type",
@@ -531,9 +563,9 @@
     "message": "Sign-in failed",
     "description": "Heading of the sign-in error page."
   },
-  "server.api.bodylimit.couldNotReadImportFile": {
-    "message": "could not read import file",
-    "description": "API error when an uploaded import file could not be read."
+  "server.api.bodylimit.couldNotReadBody": {
+    "message": "could not read request body",
+    "description": "API error when a request’s body could not be read."
   },
   "server.api.bodylimit.positiveNumberBytes": {
     "message": "{name} must be a positive number of bytes, got \"{value}\"",
@@ -615,25 +647,41 @@
     "message": "sign in again before completing this connection",
     "description": "Error when the person's sign-in expired while connecting an account."
   },
-  "server.api.connectionsPage.allowArtifact": {
-    "message": "Allow this artifact",
-    "description": "Button on the Connections page that lets this tool use the connected account."
+  "server.api.connections.suggestionExpired": {
+    "message": "This suggestion is no longer available. Ask the agent for a new suggestion.",
+    "description": "Error when someone acts on a connection the AI agent suggested after it expired or was handled."
+  },
+  "server.api.connectionsPage.accountUnavailable": {
+    "message": "This account is no longer available. Choose another account.",
+    "description": "Notice on the Connections page when the chosen account no longer exists."
+  },
+  "server.api.connectionsPage.back": {
+    "message": "Connections",
+    "description": "Label of the back link from a step of the Connections page to its main list."
+  },
+  "server.api.connectionsPage.chooseAccount": {
+    "message": "Choose an account",
+    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion when several accounts match."
   },
   "server.api.connectionsPage.connect": {
     "message": "Connect account",
-    "description": "Button on the Connections page that connects an account."
+    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion that connects a new account."
   },
   "server.api.connectionsPage.connectProvider": {
     "message": "Connect {provider}",
-    "description": "Button on the Connections page that connects an account at a named service. {provider} is the service name, e.g. GitHub."
+    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion that connects an account at a named service. {provider} is the service name, e.g. GitHub."
   },
   "server.api.connectionsPage.connected": {
-    "message": "Account connected. Existing artifact permissions are unchanged.",
-    "description": "Notice after an account was connected."
+    "message": "Account connected.",
+    "description": "Notice on the Connections page after an account was connected."
   },
-  "server.api.connectionsPage.connectedReview": {
-    "message": "Account connected. Existing artifact permissions are unchanged. Review access for this artifact below.",
-    "description": "Notice after an account was connected from a tool's page; the person can now choose whether this tool may use it."
+  "server.api.connectionsPage.customConnection": {
+    "message": "Custom connection",
+    "description": "On the Connections page (connected accounts and API access for tools). Name shown for a connection set up by hand (API key, token or password) instead of a named service."
+  },
+  "server.api.connectionsPage.disconnected": {
+    "message": "This account was disconnected. You can sign in again to add a new account.",
+    "description": "Notice on the Connections page when the account being reconnected no longer exists."
   },
   "server.api.connectionsPage.neverUsed": {
     "message": "Never used",
@@ -645,27 +693,27 @@
   },
   "server.api.connectionsPage.reconnect": {
     "message": "Reconnect account",
-    "description": "Button on the Connections page that connects an account again after its access expired."
+    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion when the matching account must sign in again."
   },
   "server.api.connectionsPage.returnToArtifact": {
     "message": "Return to artifact",
     "description": "Link on the Connections page back to the tool it was opened from."
   },
-  "server.api.connectionsPage.reviewOptions": {
-    "message": "Review connection options",
-    "description": "Button on the Connections page that shows the ways an account can be connected."
+  "server.api.connectionsPage.reviewAccess": {
+    "message": "Review access",
+    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion that opens the access review for the account."
+  },
+  "server.api.connectionsPage.reviewConnections": {
+    "message": "Review connections",
+    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion when the service is unavailable; opens the list of connections."
   },
   "server.api.connectionsPage.setUpCustom": {
     "message": "Set up custom connection",
-    "description": "Button on the Connections page for setting up a connection by hand (API key, token or password)."
+    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion for setting up a connection by hand (API key, token or password)."
   },
   "server.api.connectionsPage.title": {
     "message": "Connections",
     "description": "Heading of the Connections page, where connected accounts are managed."
-  },
-  "server.api.connectionspage.relayStorageUnavailable": {
-    "message": "relay storage unavailable",
-    "description": "Error when the Connections page cannot read its stored settings."
   },
   "server.api.contentRevision.nameNonEmptyString": {
     "message": "{name} must be a non-empty string",
@@ -970,6 +1018,10 @@
     "message": "Reopen the artifact through Exhibit to refresh its access.",
     "description": "Error page when a tool's access expired; open it again from Exhibit."
   },
+  "server.api.navigation.reopenAsViewer": {
+    "message": "Reopen the artifact as the signed-in viewer.",
+    "description": "API error when a tool’s preview was opened by a different account than the one now signed in."
+  },
   "server.api.oauth.chooseApproveOrDeny": {
     "message": "Choose Approve or Deny.",
     "description": "Error on the agent connection consent page when neither button was chosen. 'Approve' and 'Deny' are the button names."
@@ -1089,8 +1141,8 @@
     "description": "Shown on Settings for a limit that does not apply."
   },
   "server.api.relay.accessChanged": {
-    "message": "Artifact access changed. Reopen the artifact before making API requests.",
-    "description": "Error a tool receives when its access changed; it must be reopened before making API requests."
+    "message": "Artifact access changed. Reload the app to continue.",
+    "description": "Error a tool receives when its access changed; it must be reloaded before making API requests."
   },
   "server.api.relay.apiRequestFailed": {
     "message": "The API request failed. Try again later.",
@@ -1208,6 +1260,10 @@
   "server.api.relayschedules.artifactUnavailable": {
     "message": "Access to this artifact is no longer available.",
     "description": "Status of a scheduled refresh: the tool can no longer be accessed."
+  },
+  "server.api.relayschedules.changedKept": {
+    "message": "Schedule or access changed. The previous data was kept.",
+    "description": "Status of a scheduled refresh: the schedule or the tool’s access changed while it ran, so the previous data was kept."
   },
   "server.api.relayschedules.chooseIntervalBetween1Hour1": {
     "message": "choose an interval between 1 hour and 1 year",
@@ -1389,6 +1445,10 @@
     "message": "Starred",
     "description": "Heading of the Starred tab of the library."
   },
+  "server.api.state.expectedRequired": {
+    "message": "expected value required",
+    "description": "API error when a change to saved data does not say what value it expects to replace."
+  },
   "server.api.state.invalidQueryEncoding": {
     "message": "invalid query encoding",
     "description": "API error when the saved data request's query string cannot be decoded."
@@ -1404,6 +1464,10 @@
   "server.api.state.reloadArtifactSyncSavedDataSigned": {
     "message": "Reload the artifact to sync saved data as the signed-in viewer",
     "description": "API error when the page's sign-in changed: reload the tool before its saved data can sync."
+  },
+  "server.api.state.useActions": {
+    "message": "Use list_actions and call_action. Agents cannot write raw state on this instance.",
+    "description": "API error when an AI agent writes a tool’s saved data directly on a server that requires approved actions. list_actions and call_action are tool names; keep them as they are."
   },
   "server.api.status.artifactNotFound": {
     "message": "artifact not found",
@@ -1456,6 +1520,14 @@
   "server.api.versions.alreadyCurrent": {
     "message": "that version is already the current one",
     "description": "API error when restoring the version the tool already shows."
+  },
+  "server.api.versions.changed": {
+    "message": "the tool changed, compare again before restoring",
+    "description": "API error when the tool changed while a version was being compared for restoring."
+  },
+  "server.api.versions.checkCurrent": {
+    "message": "check the current version before restoring",
+    "description": "API error when a version is restored without first comparing it with the current one."
   },
   "server.api.versions.invalidVersionNumber": {
     "message": "invalid version number",
@@ -1868,5 +1940,233 @@
   "server.scanner.warning.sourceSiteApi": {
     "message": "This copy still calls its original site's server. Approving these requests can make this saved copy a live client of the original site.",
     "description": "Warning shown when saving a copy of a web page whose code still calls the original site's server."
+  },
+  "server.api.connectionArtifacts.accountUnavailable": {
+    "message": "Account unavailable. Choose another account.",
+    "description": "Shown in place of the artifact list, while choosing a tool for an account, when the account no longer exists."
+  },
+  "server.api.connectionArtifacts.invalidPage": {
+    "message": "Invalid page. Search again.",
+    "description": "Shown in place of the artifact list, while choosing a tool for an account, when the next page of results cannot be read."
+  },
+  "server.api.actions.backgroundSession": {
+    "message": "Background sessions cannot run app actions.",
+    "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). Sent when the request comes from a background agent session scoped to one document, such as one writing a widget or updating a theme."
+  },
+  "server.api.actions.busy": {
+    "message": "action worker busy",
+    "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). Sent when the server is running too many actions at once; the caller may retry."
+  },
+  "server.api.actions.disabled": {
+    "message": "Hosted actions are disabled.",
+    "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). Sent when this server has actions turned off."
+  },
+  "server.api.actions.invalidArguments": {
+    "message": "Invalid arguments.",
+    "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). Sent when the values passed to the action do not match its declaration."
+  },
+  "server.api.actions.invalidRequest": {
+    "message": "Use the version, revision and operation_id from list_actions and supply name and arguments.",
+    "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). Sent when the request is malformed. list_actions, version, revision, operation_id, name and arguments are field and tool names; keep them as they are."
+  },
+  "server.api.actions.modifyEnded": {
+    "message": "The Modify session ended.",
+    "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). Sent when the AI agent’s Modify session that asked for the action has closed. Modify is the name of Exhibit’s built-in agent."
+  },
+  "server.api.actions.noActions": {
+    "message": "This artifact has no declared actions.",
+    "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once)."
+  },
+  "server.api.actions.notAllowed": {
+    "message": "This action is unavailable to this caller.",
+    "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). Sent when the caller is not among those the owner approved."
+  },
+  "server.api.actions.unconfirmed": {
+    "message": "Action could not be confirmed. Check saved data before retrying.",
+    "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). The server cannot tell whether the change was saved."
+  },
+  "server.api.homewidget.definitionMissing": {
+    "message": "the saved definition is missing, restore a complete version",
+    "description": "API error when a tool’s Home Screen widget definition is missing."
+  },
+  "server.api.homewidget.historyOwnerOnly": {
+    "message": "history is owner-only",
+    "description": "API error when someone other than the owner asks for a tool’s earlier Home Screen widget versions."
+  },
+  "server.api.homewidget.ownerConfirms": {
+    "message": "only the owner can confirm compatibility in Exhibit",
+    "description": "API error when someone other than the owner confirms that a Home Screen widget still fits the changed tool."
+  },
+  "server.api.homewidget.positiveVersion": {
+    "message": "choose a positive version",
+    "description": "API error when a requested Home Screen widget version number is zero or negative."
+  },
+  "server.api.homewidget.timeZone": {
+    "message": "use an IANA time zone",
+    "description": "API error when a Home Screen widget request names an unknown time zone. IANA time zones are names like Europe/Oslo."
+  },
+  "server.api.mobile.authorizationExpired": {
+    "message": "device authorization expired or revoked",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the device was disconnected or its sign-in expired."
+  },
+  "server.api.mobile.authorizationRequired": {
+    "message": "device authorization required",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when a request has no device credential."
+  },
+  "server.api.mobile.invalidCursor": {
+    "message": "invalid cursor",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the app asks for a page of the library that cannot be read."
+  },
+  "server.api.mobile.nativeTokenRequired": {
+    "message": "native token request required",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the sign-in request did not come from the app itself."
+  },
+  "server.api.mobile.needsOrigin": {
+    "message": "mobile sign-in requires a configured HTTPS app origin",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the server operator has not set up an HTTPS address."
+  },
+  "server.api.mobile.pairLater": {
+    "message": "try pairing later",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when too many pairing attempts were made."
+  },
+  "server.api.mobile.scopeDenied": {
+    "message": "credential scope denied",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the device credential does not cover the request."
+  },
+  "server.api.mobile.serverOwner": {
+    "message": "Server owner",
+    "description": "Name shown for the account when an Exhibit server has no sign-in, so its single owner has no account name; e.g. on the page connecting the iPhone app."
+  },
+  "server.api.mobile.signInDevices": {
+    "message": "sign in to manage devices",
+    "description": "API error when someone not signed in lists or disconnects devices."
+  },
+  "server.api.mobile.unavailable": {
+    "message": "service temporarily unavailable",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent on an unexpected server problem."
+  },
+  "server.api.mobile.wrongClient": {
+    "message": "incorrect client or server",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the sign-in request is for a different app or server."
+  },
+  "server.api.mobile.wrongRoute": {
+    "message": "credential not valid on this route",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when an app credential is used on a route it may not use."
+  },
+  "server.api.mobileagent.checkChat": {
+    "message": "check this chat before sending another message",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the previous message may still be in progress."
+  },
+  "server.api.mobileagent.checkQuestion": {
+    "message": "check the question before trying again",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the server cannot tell whether an answer to the AI agent’s question was received."
+  },
+  "server.api.mobileagent.checkStop": {
+    "message": "check this conversation before stopping again",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the server cannot tell whether the AI agent stopped."
+  },
+  "server.api.mobileagent.ended": {
+    "message": "conversation ended",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the AI agent conversation ended while sending."
+  },
+  "server.api.mobileagent.notActive": {
+    "message": "conversation is no longer active on this device",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the app’s AI agent conversation was closed."
+  },
+  "server.api.mobileagent.unconfirmed": {
+    "message": "could not confirm the message, check the conversation before trying again",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the server cannot tell whether the message reached the AI agent."
+  },
+  "server.api.mobileagent.uniqueRequest": {
+    "message": "use a unique request identifier",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when a message reuses an identifier."
+  },
+  "server.api.mobileconsent.expired": {
+    "message": "consent expired, start again",
+    "description": "Error on the page connecting the iPhone or iPad app, when the approval took too long."
+  },
+  "server.api.mobileconsent.invalidOrigin": {
+    "message": "invalid consent origin",
+    "description": "Error on the page connecting the iPhone or iPad app, when the approval came from another site."
+  },
+  "server.api.mobileconsent.invalidRequest": {
+    "message": "invalid device request",
+    "description": "Error on the page connecting the iPhone or iPad app, when the app’s request cannot be read."
+  },
+  "server.api.mobileconsent.signIn": {
+    "message": "sign in to pair a device",
+    "description": "Error on the page connecting the iPhone or iPad app, when the person is not signed in."
+  },
+  "server.api.mobileconsent.title": {
+    "message": "Connect a device",
+    "description": "Heading of the page where the Exhibit iPhone or iPad app asks to connect to the account."
+  },
+  "server.api.mobileconsent.wait": {
+    "message": "wait before requesting another code",
+    "description": "Error on the page connecting the iPhone or iPad app, when codes are requested too often."
+  },
+  "server.api.mobilehome.needsRepair": {
+    "message": "this widget needs repair or a newer server",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when a Home Screen widget’s definition cannot be used."
+  },
+  "server.api.mobilehome.reviewFirst": {
+    "message": "review this widget before approving it",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when a Home Screen widget is approved before its review was shown."
+  },
+  "server.api.mobilehome.tooManyActions": {
+    "message": "too many actions, refresh shortly",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when a Home Screen widget makes changes too quickly."
+  },
+  "server.api.mobilehome.unavailableTitle": {
+    "message": "Widget unavailable",
+    "description": "Heading of the page shown when a Home Screen widget opens a tool the browser’s account cannot see."
+  },
+  "server.api.mobileschedules.unavailable": {
+    "message": "schedules unavailable",
+    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when scheduled data refreshes are turned off on this server."
+  },
+  "server.homewidget.starter.checklist": {
+    "message": "Checklist",
+    "description": "Name of a ready-made Home Screen template for a task checklist; also the new tool’s default title."
+  },
+  "server.homewidget.starter.checklistSummary": {
+    "message": "Check off individual tasks by name.",
+    "description": "Summary of the Checklist Home Screen template."
+  },
+  "server.homewidget.starter.goalRange": {
+    "message": "use a goal from 1 through 100 on a daily tracker",
+    "description": "Error when the daily goal for a Home Screen template is out of range, or the template has no goal."
+  },
+  "server.homewidget.starter.reading": {
+    "message": "Reading",
+    "description": "Name of a ready-made Home Screen template that tracks the book being read; also the new tool’s default title. A noun, as in a reading log."
+  },
+  "server.homewidget.starter.readingSummary": {
+    "message": "Follow a current book and advance one page.",
+    "description": "Summary of the Reading Home Screen template."
+  },
+  "server.homewidget.starter.runLog": {
+    "message": "Run Log",
+    "description": "Name of a ready-made Home Screen template that logs running distance; also the new tool’s default title."
+  },
+  "server.homewidget.starter.runLogSummary": {
+    "message": "Track distance over 30 days and eight rolling weeks.",
+    "description": "Summary of the Run Log Home Screen template."
+  },
+  "server.homewidget.starter.unknownStyle": {
+    "message": "choose an available style",
+    "description": "Error when creating a tool from a Home Screen template with a style it does not offer."
+  },
+  "server.homewidget.starter.unknownTemplate": {
+    "message": "choose an available template",
+    "description": "Error when creating a tool from a Home Screen template that does not exist."
+  },
+  "server.homewidget.starter.water": {
+    "message": "Water",
+    "description": "Name of a ready-made Home Screen template that counts glasses of water; also the new tool’s default title."
+  },
+  "server.homewidget.starter.waterSummary": {
+    "message": "Count glasses today and see the last seven days.",
+    "description": "Summary of the Water Home Screen template."
   }
 }

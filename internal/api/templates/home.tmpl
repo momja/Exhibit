@@ -1,30 +1,30 @@
 {{define "homeGuide"}}
-<p>In Exhibit on your iPhone or iPad, open this tool, check the preview and choose Review access. Allow it on that device.</p>
-<p>Touch and hold the Home Screen, then choose Edit → Add Widget or tap +. Find Exhibit, add a size, then hold the widget and choose Edit Widget to select this tool.</p>
+<p>{{msg "templates.home.guideApp"}}</p>
+<p>{{msg "templates.home.guideHomeScreen"}}</p>
 {{end}}
 
 {{define "homeInstall"}}<dialog id="home-install-dialog" class="modal-dialog" data-controller="modal" aria-labelledby="home-install-title">
-  <h2 id="home-install-title">Home Screen</h2>
-  <p data-home-missing{{if .HasHome}} hidden{{end}}>This tool has no Home Screen widget yet. Add a layout in the editor or ask the agent for one.</p>
+  <h2 id="home-install-title">{{msg "templates.home.installTitle"}}</h2>
+  <p data-home-missing{{if .HasHome}} hidden{{end}}>{{msg "templates.home.missing"}}</p>
   <div data-home-available{{if not .HasHome}} hidden{{end}}>{{template "homeGuide"}}</div>
   <div class="modal-actions">
-    <button type="button" class="btn btn-sec" autofocus data-modal-dismiss>Close</button>
-    {{if not .ReadOnly}}<a class="btn" href="/artifacts/{{.ID}}/edit#home-screen">Open widget editor</a>{{end}}
+    <button type="button" class="btn btn-sec" autofocus data-modal-dismiss>{{msg "templates.home.close"}}</button>
+    {{if not .ReadOnly}}<a class="btn" href="/artifacts/{{.ID}}/edit#home-screen">{{msg "templates.home.openEditor"}}</a>{{end}}
   </div>
 </dialog>{{end}}
 
 {{define "homeTemplates"}}{{if not .ReadOnly}}
 <details class="details-panel home-starters" data-controller="home-templates" data-action="toggle->home-templates#load">
-  <summary>{{template "panelCaret"}} Start with a Home Screen template</summary>
+  <summary>{{template "panelCaret"}} {{msg "templates.home.templatesTitle"}}</summary>
   <form class="panel-body" data-action="submit->home-templates#create">
-    <p class="form-help">Create a working tool and an iPhone or iPad widget without using the agent.</p>
+    <p class="form-help">{{msg "templates.home.templatesIntro"}}</p>
     <fieldset disabled data-home-templates-target="form">
-      <label class="ingest-field">Template<select class="field" data-home-templates-target="kind" data-action="home-templates#change"></select></label>
+      <label class="ingest-field">{{msg "templates.home.template"}}<select class="field" data-home-templates-target="kind" data-action="home-templates#change"></select></label>
       <p class="text-sm muted" data-home-templates-target="summary"></p>
-      <label class="ingest-field">Title<input class="field" required maxlength="56" data-home-templates-target="title"></label>
-      <label class="ingest-field" hidden>Daily goal<input class="field" type="number" min="1" max="100" step="1" required data-home-templates-target="goal"></label>
-      <label class="ingest-field" hidden>Style<select class="field" data-home-templates-target="style"></select></label>
-      <button type="submit" class="btn">Create tool and widget</button>
+      <label class="ingest-field">{{msg "templates.home.title"}}<input class="field" required maxlength="56" data-home-templates-target="title"></label>
+      <label class="ingest-field" hidden>{{msg "templates.home.dailyGoal"}}<input class="field" type="number" min="1" max="100" step="1" required data-home-templates-target="goal"></label>
+      <label class="ingest-field" hidden>{{msg "templates.home.style"}}<select class="field" data-home-templates-target="style"></select></label>
+      <button type="submit" class="btn">{{msg "templates.home.createTool"}}</button>
     </fieldset>
     <p class="text-sm" role="status" data-home-templates-target="status"></p>
   </form>
@@ -34,84 +34,84 @@
 {{define "homeEditor"}}
 <details class="details-panel" id="home-screen" data-controller="home-editor" data-home-editor-id-value="{{.ID}}"
   data-home-editor-generate-value="{{.ThemeControls.CanRunAgent}}" data-action="toggle->home-editor#open hashchange@window->home-editor#navigate">
-  <summary>{{template "panelCaret"}} Home Screen · <span data-home-editor-target="summary">{{if .HasHome}}Available{{else}}No widget{{end}}</span></summary>
+  <summary>{{template "panelCaret"}} {{msg "templates.home.editorTitle"}} · <span data-home-editor-target="summary">{{if .HasHome}}{{msg "templates.home.available"}}{{else}}{{msg "templates.home.noWidget"}}{{end}}</span></summary>
   <div class="panel-body home-editor">
-    <p>Design an interactive widget for iPhone and iPad. This uses the tool’s saved data. The gallery card stays separate.</p>
+    <p>{{msg "templates.home.editorIntro"}}</p>
     <div class="home-actions">
-      <button class="btn btn-sec" type="button" data-home-editor-target="generate" disabled data-action="home-editor#generate"><i class="ph ph-sparkle" aria-hidden="true"></i> <span data-home-editor-target="generateLabel">Generate with agent</span></button>
-      <button class="btn btn-sec" type="button" data-home-editor-target="cancel" data-action="home-editor#cancel" hidden>Stop</button>
-      <button class="btn btn-sec" type="button" data-action="home-editor#refresh">Check server version</button>
+      <button class="btn btn-sec" type="button" data-home-editor-target="generate" disabled data-action="home-editor#generate"><i class="ph ph-sparkle" aria-hidden="true"></i> <span data-home-editor-target="generateLabel">{{msg "templates.home.generate"}}</span></button>
+      <button class="btn btn-sec" type="button" data-home-editor-target="cancel" data-action="home-editor#cancel" hidden>{{msg "templates.home.stop"}}</button>
+      <button class="btn btn-sec" type="button" data-action="home-editor#refresh">{{msg "templates.home.checkServer"}}</button>
     </div>
-    <p class="form-help">{{if .ThemeControls.CanRunAgent}}Generation can use your agent allowance. It only edits the saved Home Screen definition.{{else}}{{if .ThemeControls.GenerateHint}}{{.ThemeControls.GenerateHint}}{{end}} You can still edit the definition or use a template.{{end}}</p>
+    <p class="form-help">{{if .ThemeControls.CanRunAgent}}{{msg "templates.home.generateNote"}}{{else}}{{if .ThemeControls.GenerateHint}}{{.ThemeControls.GenerateHint}} {{end}}{{msg "templates.home.editInstead"}}{{end}}</p>
     <fieldset data-home-editor-target="form" disabled>
       <div data-home-editor-target="starterRow" class="home-actions" hidden>
-        <label>Starting layout <select class="field" data-home-editor-target="starter"></select></label>
-        <button type="button" class="btn btn-sec" data-action="home-editor#insert">Use layout</button>
-        <p class="form-help">Match its keys and field names to this tool’s storage before saving.</p>
+        <label>{{msg "templates.home.startingLayout"}} <select class="field" data-home-editor-target="starter"></select></label>
+        <button type="button" class="btn btn-sec" data-action="home-editor#insert">{{msg "templates.home.useLayout"}}</button>
+        <p class="form-help">{{msg "templates.home.layoutHelp"}}</p>
       </div>
       <div class="home-grid">
         <div class="home-source">
-          <label class="field-label" for="home-definition">Definition JSON</label>
+          <label class="field-label" for="home-definition">{{msg "templates.home.definition"}}</label>
           <textarea id="home-definition" autocomplete="off" spellcheck="false" autocapitalize="off" data-home-editor-target="source" data-action="input->home-editor#edit" aria-describedby="home-help"></textarea>
-          <p class="form-help" id="home-help">Use schema 1 with a small, medium, large and extraLarge layout. Only approved changes to Exhibit data can run. Location, model calls and outside writes need the full tool.</p>
+          <p class="form-help" id="home-help">{{msg "templates.home.definitionHelp"}}</p>
         </div>
         <div class="home-preview">
-          <label class="field-label" for="home-size">Approximate preview</label>
+          <label class="field-label" for="home-size">{{msg "templates.home.preview"}}</label>
           <select class="field" id="home-size" data-home-editor-target="size" data-action="home-editor#draw">
-            <option value="small">Small</option><option value="medium" selected>Medium</option>
-            <option value="large">Large</option><option value="extraLarge">Extra large</option>
+            <option value="small">{{msg "templates.home.sizeSmall"}}</option><option value="medium" selected>{{msg "templates.home.sizeMedium"}}</option>
+            <option value="large">{{msg "templates.home.sizeLarge"}}</option><option value="extraLarge">{{msg "templates.home.sizeExtraLarge"}}</option>
           </select>
-          <div data-home-editor-target="tile" class="home-tile" role="group" aria-label="Widget preview" data-action="click->home-editor#simulate"></div>
-          <p class="form-help">Uses live data. Preview buttons never write. Check the final layout in the iOS app.</p>
-          <button class="btn btn-sec" type="button" data-action="home-editor#validate" data-home-editor-target="preview">Check and preview</button>
+          <div data-home-editor-target="tile" class="home-tile" role="group" aria-label="{{msg "templates.home.previewLabel"}}" data-action="click->home-editor#simulate"></div>
+          <p class="form-help">{{msg "templates.home.previewNote"}}</p>
+          <button class="btn btn-sec" type="button" data-action="home-editor#validate" data-home-editor-target="preview">{{msg "templates.home.check"}}</button>
         </div>
       </div>
       <div class="home-comparison" data-home-editor-target="conflict" hidden>
-        <h3>Review a newer save</h3>
+        <h3>{{msg "templates.home.conflictTitle"}}</h3>
         <p data-home-editor-target="difference"></p>
-        <details><summary>Server definition</summary><pre data-home-editor-target="remote"></pre></details>
+        <details><summary>{{msg "templates.home.serverDefinition"}}</summary><pre data-home-editor-target="remote"></pre></details>
         <div class="home-actions">
-          <button class="btn btn-sec" type="button" data-action="home-editor#keep">Keep editing my draft</button>
-          <button class="btn btn-sec" type="button" data-action="home-editor#discard">Discard mine and use server version</button>
+          <button class="btn btn-sec" type="button" data-action="home-editor#keep">{{msg "templates.home.keepDraft"}}</button>
+          <button class="btn btn-sec" type="button" data-action="home-editor#discard">{{msg "templates.home.useServer"}}</button>
         </div>
       </div>
       <label class="home-consent" data-home-editor-target="compatibility" hidden>
         <input type="checkbox" data-home-editor-target="confirm" data-action="home-editor#confirmationChanged">
-        I checked the changed tool. Its storage keys, fields and actions still have the same meaning. Each device must review access again.
+        {{msg "templates.home.compatibility"}}
       </label>
       <div class="home-actions">
-        <button class="btn" type="button" data-home-editor-target="save" data-action="home-editor#save">Save Home Screen</button>
-        <button class="btn btn-sec" type="button" data-home-editor-target="remove" data-action="home-editor#askRemove" hidden>Delete definition</button>
+        <button class="btn" type="button" data-home-editor-target="save" data-action="home-editor#save">{{msg "templates.home.save"}}</button>
+        <button class="btn btn-sec" type="button" data-home-editor-target="remove" data-action="home-editor#askRemove" hidden>{{msg "templates.home.delete"}}</button>
       </div>
     </fieldset>
     <p id="home-status" role="status" aria-live="polite" aria-atomic="true" data-home-editor-target="status"></p>
     <details data-home-editor-target="accessPanel" hidden>
-      <summary>What this widget can show and change</summary>
-      <p class="form-help">Review the exact selections and amounts. Each person approves access on their own device.</p>
+      <summary>{{msg "templates.home.accessTitle"}}</summary>
+      <p class="form-help">{{msg "templates.home.accessHelp"}}</p>
       <div data-home-editor-target="access" class="home-access"></div>
     </details>
     <details data-action="toggle->home-editor#history">
-      <summary>Compare versions</summary>
-      <label>Earlier version <select class="field" data-home-editor-target="versions" data-action="home-editor#compare"></select></label>
+      <summary>{{msg "templates.home.compare"}}</summary>
+      <label>{{msg "templates.home.earlierVersion"}} <select class="field" data-home-editor-target="versions" data-action="home-editor#compare"></select></label>
       <div data-home-editor-target="comparison" hidden>
         <p data-home-editor-target="comparisonNote"></p>
-        <div class="home-grid"><div><h4>Earlier definition</h4><pre data-home-editor-target="earlier"></pre></div>
-        <div><h4>Current saved definition</h4><pre data-home-editor-target="current"></pre></div></div>
-        <button type="button" class="btn btn-sec" data-home-editor-target="reuse" data-action="home-editor#reuse">Use earlier definition as draft</button>
+        <div class="home-grid"><div><h4>{{msg "templates.home.earlierDefinition"}}</h4><pre data-home-editor-target="earlier"></pre></div>
+        <div><h4>{{msg "templates.home.currentDefinition"}}</h4><pre data-home-editor-target="current"></pre></div></div>
+        <button type="button" class="btn btn-sec" data-home-editor-target="reuse" data-action="home-editor#reuse">{{msg "templates.home.reuse"}}</button>
       </div>
-      <p class="form-help">To restore source, gallery card and saved data together, use Versions below. Restoring never reinstates revoked access.</p>
+      <p class="form-help">{{msg "templates.home.restoreHelp"}}</p>
     </details>
-    <details><summary>Install or remove a widget</summary>
+    <details><summary>{{msg "templates.home.installRemove"}}</summary>
       {{template "homeGuide"}}
-      <p>Remove one copy from the Home Screen to leave the others in place. Manage access in the app. Deleting the definition disconnects every copy and leaves the tool, gallery tile, saved data and schedules intact.</p>
-      {{if .RelayEnabled}}<a href="/connections?advanced=1&amp;artifact={{.ID}}">Manage scheduled sources</a>{{end}}
+      <p>{{msg "templates.home.removeHelp"}}</p>
+      {{if .RelayEnabled}}<a href="/connections?advanced=1&amp;artifact={{.ID}}">{{msg "templates.home.manageSchedules"}}</a>{{end}}
     </details>
     <dialog class="modal-dialog" data-controller="modal" data-home-editor-target="dialog" aria-labelledby="home-remove-title">
-      <h2 id="home-remove-title">Delete the Home Screen definition?</h2>
-      <p>Every device loses access to this widget. The tool, gallery tile, saved data and scheduled refreshes remain.</p>
+      <h2 id="home-remove-title">{{msg "templates.home.deleteTitle"}}</h2>
+      <p>{{msg "templates.home.deleteCopy"}}</p>
       <p role="alert" data-home-editor-target="deleteIssue"></p>
-      <div class="modal-actions"><button class="btn btn-sec" type="button" data-modal-dismiss autofocus>Cancel</button>
-      <button class="btn" type="button" data-action="home-editor#remove">Delete definition</button></div>
+      <div class="modal-actions"><button class="btn btn-sec" type="button" data-modal-dismiss autofocus>{{msg "templates.home.cancel"}}</button>
+      <button class="btn" type="button" data-action="home-editor#remove">{{msg "templates.home.deleteConfirm"}}</button></div>
     </dialog>
   </div>
 </details>

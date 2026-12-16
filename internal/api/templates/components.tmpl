@@ -96,9 +96,9 @@
      Outside the bar rather than inside it: the bar is transformed and
      blurred, and either makes it the containing block of a fixed-position
      child, which would pin the card to the bar instead of the window. */}}
-<div class="pip-popup pip-info" id="pip-info" role="region" aria-label="About this artifact" tabindex="-1" hidden>
+<div class="pip-popup pip-info" id="pip-info" role="region" aria-label="{{msg "templates.common.aboutArtifact"}}" tabindex="-1" hidden>
   <h2 class="pip-info-title font-headline" id="pip-info-title">{{.Title}}</h2>
-  <div class="pip-info-meta">Created {{.Created}}</div>
+  <div class="pip-info-meta">{{msg "templates.common.created" "date" .Created}}</div>
   <div id="capability-cluster"
        hx-get="/partials/capability-cluster?artifact={{.ID}}"
        hx-trigger="exhibit:capabilities-changed from:body"
@@ -106,9 +106,9 @@
        hx-swap="innerHTML">{{template "capabilityPopover" .Capability}}</div>
 </div>
 <div class="pip-popup pip-menu action-menu" id="pip-menu" hidden>
-  {{if or .HasHome (not .ReadOnly)}}<button type="button" aria-haspopup="dialog" data-action="floating-header#home" id="home-install"><i class="ph ph-squares-four" aria-hidden="true"></i> <span>Home Screen<small class="action-menu-help" data-home-status>{{if .HasHome}}Available on iPhone and iPad{{else}}Create a widget{{end}}</small></span></button>{{end}}
-  <button type="button" id="direct-open-toolbar"{{if .ConnectionProtected}} disabled title="Connected data is available in the isolated Exhibit preview."{{end}}><i class="ph ph-arrow-square-out" aria-hidden="true"></i> {{if .ConnectionProtected}}Connected preview only{{else}}Open in new tab{{end}}</button>
-  {{if or .RelayEnabled .ConnectionProtected}}<a href="/connections?artifact={{.ID}}"><i class="ph ph-plugs-connected" aria-hidden="true"></i> {{if .RelayEnabled}}Connections{{else}}Saved data{{end}}</a>{{end}}
+  {{if or .HasHome (not .ReadOnly)}}<button type="button" aria-haspopup="dialog" data-action="floating-header#home" id="home-install"><i class="ph ph-squares-four" aria-hidden="true"></i> <span>{{msg "templates.common.homeScreen"}}<small class="action-menu-help" data-home-status>{{if .HasHome}}{{msg "templates.common.homeAvailable"}}{{else}}{{msg "templates.common.homeCreate"}}{{end}}</small></span></button>{{end}}
+  <button type="button" id="direct-open-toolbar"{{if .ConnectionProtected}} disabled title="{{msg "templates.common.connectedDataUnavailable"}}"{{end}}><i class="ph ph-arrow-square-out" aria-hidden="true"></i> {{if .ConnectionProtected}}{{msg "templates.common.connectedPreviewOnly"}}{{else}}{{msg "templates.common.openInNewTab"}}{{end}}</button>
+  {{if or .RelayEnabled .ConnectionProtected}}<a href="/connections?artifact={{.ID}}"><i class="ph ph-plugs-connected" aria-hidden="true"></i> {{if .RelayEnabled}}{{msg "templates.common.connections"}}{{else}}{{msg "templates.common.savedData"}}{{end}}</a>{{end}}
   {{/* Everything from here to the divider belongs to the artifact's OWNER
        (av-awr4). A recipient reached this page through a grant, which is read
        access to the artifact and nothing else, so each of these would answer

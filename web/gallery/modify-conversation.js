@@ -29,8 +29,8 @@ const SHELL_TEMPLATE_IDS = {
 // or artifact text into the transcript.
 const TOOL_LABELS = {
   codemode: msg('modify.conversation.computing'),
-  list_connections: 'Checking connections',
-  request_connection: 'Suggesting a connection',
+  list_connections: msg('modify.conversation.checkingConnections'),
+  request_connection: msg('modify.conversation.suggestingConnection'),
   get_selection: msg('modify.conversation.readingSelection'),
   get_current_time: msg('modify.conversation.checkingTime'),
   get_artifact: msg('modify.conversation.readingArtifactSource'),
@@ -39,8 +39,8 @@ const TOOL_LABELS = {
   create_artifact: msg('modify.conversation.creatingArtifact'),
   get_widget: msg('modify.conversation.readingCardWidget'),
   set_widget: msg('modify.conversation.savingCardWidget'),
-  get_home_widget: 'Reading Home Screen widget',
-  set_home_widget: 'Saving Home Screen widget',
+  get_home_widget: msg('modify.conversation.readingHomeWidget'),
+  set_home_widget: msg('modify.conversation.savingHomeWidget'),
   edit_widget: msg('modify.conversation.editingCardWidget'),
   get_state: msg('modify.conversation.readingSavedData'),
   set_state: args => args.key ? msg('modify.conversation.savingKey', { key: args.key }) : msg('modify.conversation.savingData'),
@@ -247,7 +247,7 @@ export function createTranscript({ messages }) {
         append('notice', msg("modify.conversation.savedTheCardWidget"));
         break;
       case 'exhibit_home_widget_saved':
-        append('notice', 'Saved the Home Screen widget. Open this tool in Exhibit on iPhone or iPad to review access.');
+        append('notice', msg('modify.conversation.savedHomeWidget'));
         break;
       case 'exhibit_state_changed':
         append('notice', msg("modify.conversation.changedTheArtifactSSavedData"));

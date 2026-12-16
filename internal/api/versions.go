@@ -132,7 +132,7 @@ func (ro *Router) restoreVersion(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Has("expected_head") || principalFromCtx(r.Context()).Mobile != nil {
 		expected, err = strconv.Atoi(r.URL.Query().Get("expected_head"))
 		if err != nil || expected <= 0 {
-			writeError(w, 428, "check the current version before restoring")
+			writeError(w, 428, messages.Text(requestLocale(r), "server.api.versions.checkCurrent"))
 			return
 		}
 	}
@@ -142,7 +142,7 @@ func (ro *Router) restoreVersion(w http.ResponseWriter, r *http.Request) {
 	}, store.ExtractSearchText(body))
 	switch {
 	case errors.Is(err, store.ErrVersionChanged):
-		writeError(w, 409, "the tool changed, compare again before restoring")
+		writeError(w, 409, messages.Text(requestLocale(r), "server.api.versions.changed"))
 		return
 	case errors.Is(err, store.ErrAlreadyCurrent):
 		writeJSON(w, http.StatusConflict, map[string]string{

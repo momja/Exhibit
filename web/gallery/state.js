@@ -416,7 +416,7 @@ import { msg } from './messages.js';
   function readOnlyView(value) {
     const box = el('div', 'state-readonly');
     const note = el('div', 'text-sm muted');
-    note.textContent = protectedData() ? 'Use the app to edit protected data.' : 'This value can be viewed or deleted, but not edited here.';
+    note.textContent = protectedData() ? msg('state.protectedNote') : msg('state.readOnlyNote');
     const pre = document.createElement('pre');
     pre.textContent = JSON.stringify(value, null, 2);
     box.append(note, pre);
@@ -479,7 +479,7 @@ import { msg } from './messages.js';
     const box = el('div', 'state-empty');
     box.appendChild(icon('ph-database'));
     const text = document.createElement('span');
-    text.textContent = protectedData() ? 'No saved data yet.' : 'No saved data yet. Add a key to enter data manually.';
+    text.textContent = protectedData() ? msg('state.protectedEmpty') : msg('state.empty');
     box.appendChild(text);
     return box;
   }
@@ -550,15 +550,15 @@ import { msg } from './messages.js';
       // keys per artifact makes batching cost more clarity than it saves.
       for (const entry of doomed) {
         const resp = await api('DELETE', stateDeleteURL(entry.key), { expected: { value: entry.raw } });
-        if (resp.status === 409) throw new Error('Saved data changed elsewhere. Copy your edits, then reload.');
-        if (!resp.ok) throw new Error('deleting "' + entry.key + '": ' + resp.statusText);
+        if (resp.status === 409) throw new Error(msg('state.conflictSave'));
+        if (!resp.ok) throw new Error(msg('state.deleteError', { key: entry.key, status: resp.statusText }));
         entry.saved = null; // A later conflict must not repeat this deletion.
       }
       for (const entry of changed) {
         const value = serialize(entry);
         const resp = await api('PUT', stateURL(), { key: entry.key, value, expected: { value: entry.raw ?? null } });
-        if (resp.status === 409) throw new Error('Saved data changed elsewhere. Copy your edits, then reload.');
-        if (!resp.ok) throw new Error('saving "' + entry.key + '": ' + resp.statusText);
+        if (resp.status === 409) throw new Error(msg('state.conflictSave'));
+        if (!resp.ok) throw new Error(msg('state.saveError', { key: entry.key, status: resp.statusText }));
         entry.raw = value;
         entry.saved = value; // a retry after a later failure re-sends only the rest
       }
@@ -591,7 +591,7 @@ import { msg } from './messages.js';
       const all = Object.fromEntries(entries.filter(e => e.saved !== null).map(e => [e.key, e.raw]));
       resp = await api('DELETE', stateDeleteURL(), { expected: { all } });
       if (resp.status === 409) {
-        setStatus('Saved data changed elsewhere. Reload before erasing.');
+        setStatus(msg('state.conflictErase'));
         return;
       }
     } catch (err) {

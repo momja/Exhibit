@@ -32,7 +32,7 @@ func (ro *Router) agentInteraction(w http.ResponseWriter, r *http.Request) {
 	}
 	data := agentInteractionData{Interaction: interaction, SessionID: s.ID}
 	if interaction.Kind == agent.InteractionAPIConnector {
-		if ro.connectionRequestStore(w) == nil {
+		if ro.connectionRequestStore(w, r) == nil {
 			return
 		}
 		proposal, err := ro.cfg.Connections.GetAPIProposal(r.Context(), s.OwnerID, s.ArtifactID(), interaction.ProposalID)

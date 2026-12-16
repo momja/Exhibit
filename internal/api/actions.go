@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/momja/Exhibit/internal/actions"
 	"github.com/momja/Exhibit/internal/actionworker"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -50,7 +51,7 @@ func actionError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, store.ErrVersionChanged), errors.Is(err, store.ErrSourceChanged), errors.Is(err, store.ErrApprovalChanged):
 		actionFailure(w, 409, "version_changed", err.Error())
 	case errors.Is(err, store.ErrNotFound):
-		actionFailure(w, 404, "not_found", "artifact not found")
+		actionFailure(w, 404, "not_found", messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 	case errors.Is(err, store.ErrActionApproval):
 		actionFailure(w, 403, "approval_required", err.Error())
 	case errors.Is(err, actions.ErrInvalid):
@@ -59,7 +60,7 @@ func actionError(w http.ResponseWriter, r *http.Request, err error) {
 		actionFailure(w, 422, "action_rejected", err.Error())
 	default:
 		slog.ErrorContext(r.Context(), "artifact action", slog.String("err", err.Error()))
-		writeError(w, 500, "Action could not be confirmed. Check saved data before retrying.")
+		writeError(w, 500, messages.Text(requestLocale(r), "server.api.actions.unconfirmed"))
 	}
 }
 
@@ -74,7 +75,7 @@ func (ro *Router) actionDocument(w http.ResponseWriter, r *http.Request) (*actio
 		scope := g.Scope()
 		switch {
 		case scope.Document != "":
-			actionFailure(w, http.StatusForbidden, "not_allowed", "Background sessions cannot run app actions.")
+			actionFailure(w, http.StatusForbidden, "not_allowed", messages.Text(requestLocale(r), "server.api.actions.backgroundSession"))
 			return nil, t, false
 		case scope.Library:
 			var ok bool
@@ -234,7 +235,7 @@ func (q actionQueue) enter(ctx context.Context) (release func(), ok bool) {
 
 func (ro *Router) callAction(w http.ResponseWriter, r *http.Request) {
 	if ro.cfg.Actions == nil {
-		actionFailure(w, 503, "disabled", "Hosted actions are disabled.")
+		actionFailure(w, 503, "disabled", messages.Text(requestLocale(r), "server.api.actions.disabled"))
 		return
 	}
 	payload, ok := readRequestBody(w, r)
@@ -243,13 +244,13 @@ func (ro *Router) callAction(w http.ResponseWriter, r *http.Request) {
 	}
 	release, ok := ro.actionQueue.enter(r.Context())
 	if !ok {
-		actionFailure(w, http.StatusServiceUnavailable, "busy", "action worker busy")
+		actionFailure(w, http.StatusServiceUnavailable, "busy", messages.Text(requestLocale(r), "server.api.actions.busy"))
 		return
 	}
 	defer release()
 	var req actionRequest
 	if jsonv2.Unmarshal(payload, &req, jsonv2.RejectUnknownMembers(true)) != nil || req.Revision == nil || *req.Revision < 0 || req.Version == "" || !operationIDPattern.MatchString(req.OperationID) {
-		actionFailure(w, 400, "invalid_request", "Use the version, revision and operation_id from list_actions and supply name and arguments.")
+		actionFailure(w, 400, "invalid_request", messages.Text(requestLocale(r), "server.api.actions.invalidRequest"))
 		return
 	}
 	m, t, ok := ro.actionDocument(w, r)
@@ -257,20 +258,20 @@ func (ro *Router) callAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if m == nil {
-		actionFailure(w, 400, "no_actions", "This artifact has no declared actions.")
+		actionFailure(w, 400, "no_actions", messages.Text(requestLocale(r), "server.api.actions.noActions"))
 		return
 	}
 	def, ok := m.Actions[req.Name]
 	grant := agentGrantFromCtx(r.Context())
 	if !ok || (grant != nil && !def.Agents) {
-		actionFailure(w, 403, "not_allowed", "This action is unavailable to this caller.")
+		actionFailure(w, 403, "not_allowed", messages.Text(requestLocale(r), "server.api.actions.notAllowed"))
 		return
 	}
 	// Bind a retry to the same viewer, credential, action and inputs. Include
 	// the expected revision so a new decision cannot reuse a stale operation.
 	var args map[string]json.RawMessage
 	if jsonv2.Unmarshal(req.Arguments, &args) != nil || args == nil {
-		actionFailure(w, 400, "invalid_request", "Invalid arguments.")
+		actionFailure(w, 400, "invalid_request", messages.Text(requestLocale(r), "server.api.actions.invalidArguments"))
 		return
 	}
 	identity, _ := json.Marshal([]any{t.Viewer, t.Modify, t.GrantID, req.Version, *req.Revision, req.Name, args})
@@ -304,7 +305,7 @@ func (ro *Router) callAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t.Modify && ro.resolveAgentGrant(grant.Token()) != grant {
-		actionFailure(w, 403, "revoked", "The Modify session ended.")
+		actionFailure(w, 403, "revoked", messages.Text(requestLocale(r), "server.api.actions.modifyEnded"))
 		return
 	}
 	unlock, allowed := ro.lockStateFramePolicy(w, r, t.ArtifactID)

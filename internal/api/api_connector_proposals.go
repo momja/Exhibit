@@ -12,7 +12,7 @@ import (
 )
 
 func (ro *Router) agentProposeAPIConnector(w http.ResponseWriter, r *http.Request) {
-	if ro.connectionRequestStore(w) == nil {
+	if ro.connectionRequestStore(w, r) == nil {
 		return
 	}
 	var spec connectors.APIProposalSpec
@@ -31,7 +31,7 @@ func (ro *Router) agentProposeAPIConnector(w http.ResponseWriter, r *http.Reques
 // Private action input stays in the HTTP/domain adapter. It is never a shared
 // interaction response or a model-facing result.
 func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request, s *agent.Session, interaction agent.Interaction) {
-	if ro.connectionRequestStore(w) == nil {
+	if ro.connectionRequestStore(w, r) == nil {
 		return
 	}
 	var req struct {

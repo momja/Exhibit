@@ -169,7 +169,7 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 		if errors.As(err, &tooLarge) {
 			writeBodyTooLarge(w, r, tooLarge.Limit)
 		} else {
-			writeError(w, http.StatusBadRequest, "could not read request body")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.bodylimit.couldNotReadBody"))
 		}
 		return nil, false
 	}

@@ -427,6 +427,10 @@
     "message": "Your brief is still here — review it and send when you are ready.",
     "description": "Notice in Modify when the build description is waiting to be sent."
   },
+  "modify.composer.askConnection": {
+    "message": "Ask Exhibit…",
+    "description": "Placeholder in the request box of Modify, Exhibit’s built-in agent chat, while a connected account is attached to the request. “Exhibit” is the product name."
+  },
   "modify.composer.heldUntilYouReviewItYour": {
     "message": "Held until you review it — your draft is still here.",
     "description": "Notice in Modify when a message was held back for review."
@@ -479,6 +483,10 @@
     "message": "Changed the artifact’s saved data.",
     "description": "Modify mode (the agent conversation on a tool's page). Notice after the agent changed the tool's saved data."
   },
+  "modify.conversation.checkingConnections": {
+    "message": "Checking connections",
+    "description": "Status line in the agent conversation while the agent uses a tool. The agent is looking at which accounts on other services are connected."
+  },
   "modify.conversation.couldNotFinishDetail": {
     "message": "Couldn’t finish: {detail}",
     "description": "Modify mode (the agent conversation on a tool's page). Error. {detail} is the reason."
@@ -523,6 +531,10 @@
     "message": "Reading card widget",
     "description": "Status line in the agent conversation while the agent uses a tool."
   },
+  "modify.conversation.readingHomeWidget": {
+    "message": "Reading Home Screen widget",
+    "description": "Status line in the agent conversation while the agent uses a tool. The Home Screen widget is the tool’s widget for the iPhone and iPad Home Screen."
+  },
   "modify.conversation.readingSavedData": {
     "message": "Reading saved data",
     "description": "Status line in the agent conversation while the agent uses a tool."
@@ -543,6 +555,10 @@
     "message": "Saved a change to the artifact.",
     "description": "Modify mode (the agent conversation on a tool's page). Notice after the agent saved a change."
   },
+  "modify.conversation.savedHomeWidget": {
+    "message": "Saved the Home Screen widget. Open this tool in Exhibit on iPhone or iPad to review access.",
+    "description": "Modify mode (the agent conversation on a tool’s page). Notice after the agent saved the tool’s iPhone and iPad Home Screen widget; the person approves what the widget may read and change in the Exhibit app."
+  },
   "modify.conversation.savedTheCardWidget": {
     "message": "Saved the card widget.",
     "description": "Modify mode (the agent conversation on a tool's page). Notice after the agent saved the widget."
@@ -555,9 +571,17 @@
     "message": "Saving data",
     "description": "Status line in the agent conversation while the agent uses a tool."
   },
+  "modify.conversation.savingHomeWidget": {
+    "message": "Saving Home Screen widget",
+    "description": "Status line in the agent conversation while the agent uses a tool. The Home Screen widget is the tool’s widget for the iPhone and iPad Home Screen."
+  },
   "modify.conversation.savingKey": {
     "message": "Saving “{key}”",
     "description": "Status line in the agent conversation while the agent uses a tool. {key} is a saved data entry's name."
+  },
+  "modify.conversation.suggestingConnection": {
+    "message": "Suggesting a connection",
+    "description": "Status line in the agent conversation while the agent uses a tool. The agent is suggesting an account on another service for the person to connect."
   },
   "modify.conversation.theAgentEncounteredAnErrorTry": {
     "message": "The agent encountered an error. Try again.",
@@ -635,9 +659,9 @@
     "message": "Mark it again: it no longer points at what is on screen. Your notes are kept.",
     "description": "Modify mode, the outcome notice after the agent's turn. Warning that a drawn mark is out of date."
   },
-  "modify.outcome.openUpdatedArtifact": {
-    "message": "Open updated artifact",
-    "description": "Modify mode, the outcome notice after the agent's turn. Button that opens the changed tool (when it must open in a new tab)."
+  "modify.outcome.openNewTab": {
+    "message": "Open in a new tab",
+    "description": "Modify mode, the outcome notice after the agent’s turn. Button that opens the changed tool in a new tab, when its permissions changed and it cannot reload in place."
   },
   "modify.outcome.remarkNumbered": {
     "message": "Mark {numbers} again: it no longer points at what is on screen. Your notes are kept.",
@@ -658,6 +682,10 @@
   "modify.outcome.restored": {
     "message": "Restored v{version}",
     "description": "Modify mode, the outcome notice after the agent's turn. Heading after undoing. {version} is a number."
+  },
+  "modify.outcome.retryUpdate": {
+    "message": "Retry update",
+    "description": "Modify mode, the outcome notice after the agent’s turn. Button that tries again to reload the preview with the change, after a failed attempt."
   },
   "modify.outcome.someChangesWereSaved": {
     "message": "Some changes were saved",
@@ -707,6 +735,14 @@
     "message": "Couldn’t check the artifact’s latest version. Try again.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
+  "modify.session.confirmReview": {
+    "message": "Leaving will discard {losses}. Continue to review access?",
+    "description": "Modify mode (the agent conversation on a tool’s page). Confirmation before opening the Connections page from an agent’s connection suggestion. {losses} is a list such as “your marks and the queued change”."
+  },
+  "modify.session.confirmUnsent": {
+    "message": "Your unsent reply will be lost. Continue to review access?",
+    "description": "Modify mode (the agent conversation on a tool’s page). Confirmation before opening the Connections page when the unsent reply cannot be saved for the return."
+  },
   "modify.session.couldNotCheckTheArtifactS": {
     "message": "Could not check the artifact’s current version. Try again.",
     "description": "Modify mode, a notice or refusal in the conversation."
@@ -735,6 +771,14 @@
     "message": "Could not tell whether that conversation started. Check before trying again.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
+  "modify.session.dismissFailed": {
+    "message": "Couldn’t dismiss this suggestion. Try again.",
+    "description": "Modify mode (the agent conversation on a tool’s page). Error when dismissing an agent’s connection suggestion failed."
+  },
+  "modify.session.earlierReplySaved": {
+    "message": "Your earlier reply is saved. Send or clear this draft to restore it.",
+    "description": "Modify mode (the agent conversation on a tool’s page). Shown after returning from the Connections page when the reply written before leaving could not be put back because the reply box already holds text."
+  },
   "modify.session.exhibitIsWaitingForYourAnswer": {
     "message": "Exhibit is waiting for your answer. Reply to the question first, then send this change.",
     "description": "Modify mode, a notice or refusal in the conversation. 'Exhibit' is the agent here."
@@ -750,6 +794,22 @@
   "modify.session.heldAfterDisconnect": {
     "message": "Held: the connection to the agent dropped.",
     "description": "Modify mode, a notice or refusal in the conversation. Reason a waiting message was held."
+  },
+  "modify.session.lossAttachment": {
+    "message": "your app attachment",
+    "description": "Modify mode (the agent conversation on a tool’s page). One item in the list of things {losses} names in “Leaving will discard {losses}. Continue to review access?”, written in lowercase to sit mid-sentence. The connected account attached to the request."
+  },
+  "modify.session.lossEarlierReply": {
+    "message": "your earlier reply",
+    "description": "Modify mode (the agent conversation on a tool’s page). One item in the list of things {losses} names in “Leaving will discard {losses}. Continue to review access?”, written in lowercase to sit mid-sentence. A reply saved from before the person last left for the Connections page."
+  },
+  "modify.session.lossMarks": {
+    "message": "your marks",
+    "description": "Modify mode (the agent conversation on a tool’s page). One item in the list of things {losses} names in “Leaving will discard {losses}. Continue to review access?”, written in lowercase to sit mid-sentence. Places the person marked on the preview for the agent."
+  },
+  "modify.session.lossQueued": {
+    "message": "the queued change",
+    "description": "Modify mode (the agent conversation on a tool’s page). One item in the list of things {losses} names in “Leaving will discard {losses}. Continue to review access?”, written in lowercase to sit mid-sentence. A request waiting to be sent to the agent."
   },
   "modify.session.lostTheConnectionToTheAgent": {
     "message": "Lost the connection to the agent. Reconnecting…",
@@ -1548,17 +1608,21 @@
     "message": "Save tag",
     "description": "In the tag dialog, status text. Button label."
   },
-  "connections.continueGitHub": {
-    "message": "Continue to GitHub",
-    "description": "On the Connections page. Submit button for a GitHub connection."
+  "connections.backToChat": {
+    "message": "Back to chat",
+    "description": "On the Connections page, where people connect accounts on other services for their tools to use. Cancel link that returns to the agent chat which asked for this connection."
   },
-  "connections.continueProvider": {
-    "message": "Continue to provider",
-    "description": "On the Connections page. Submit button for a managed connection."
+  "connections.continueConversation": {
+    "message": "Continue conversation",
+    "description": "On the Connections page, where people connect accounts on other services for their tools to use. Button label that returns to the agent chat which asked for this connection."
   },
-  "connections.saveButton": {
-    "message": "Save connection",
-    "description": "On the Connections page. Submit button for a custom connection."
+  "connections.nameMissing": {
+    "message": "Enter an account name.",
+    "description": "On the Connections page, where people connect accounts on other services for their tools to use. Form error when the account name is empty."
+  },
+  "connections.nameTooLong": {
+    "message": "Choose a shorter account name.",
+    "description": "On the Connections page, where people connect accounts on other services for their tools to use. Form error when the account name is over 100 bytes."
   },
   "connections.saveFailed": {
     "message": "The change could not be saved.",
@@ -1571,6 +1635,10 @@
   "connections.credentialFallback": {
     "message": "credential",
     "description": "On the Connections page. Inserted as {credential} in the credential warning when the kind of credential is not known. Lowercase."
+  },
+  "connections.unlinked": {
+    "message": "Account unlinked. Your saved results remain.",
+    "description": "On the Connections page, where people connect accounts on other services for their tools to use. Confirmation after the person unlinked an account from one tool; data the tool already saved is kept."
   },
   "connections.warning": {
     "message": "{credential} detected. It normally goes to {expected}. Saving it here sends it to {destination} instead.",
@@ -1590,22 +1658,6 @@
   },
   "connections.disconnected": {
     "message": "Account disconnected. Saved results remain.",
-    "description": "On the Connections page. Status."
-  },
-  "connections.chooseCurrent": {
-    "message": "Choose a current connection.",
-    "description": "On the Connections page. Error when no account is chosen."
-  },
-  "connections.allowFailed": {
-    "message": "Could not allow the account’s service.",
-    "description": "On the Connections page. Error."
-  },
-  "connections.accessGranted": {
-    "message": "Connection access granted.",
-    "description": "On the Connections page. Status."
-  },
-  "connections.accessRemoved": {
-    "message": "Connection access removed.",
     "description": "On the Connections page. Status."
   },
   "connections.clearDataConfirm": {
@@ -1633,8 +1685,8 @@
     "description": "On the Connections page. Status."
   },
   "connections.consentPending": {
-    "message": "Complete consent in the provider window. This page will update when your account is connected.",
-    "description": "On the Connections page. Status while the provider's window is open."
+    "message": "Sign in using the new window. This page will update automatically.",
+    "description": "On the Connections page, where people connect accounts on other services for their tools to use. Status while the person signs in to the other service in a popup window."
   },
   "connections.popupClosed": {
     "message": "The provider window was closed before connecting. Try again when ready.",
@@ -1789,10 +1841,6 @@
     "message": "Already up to date.",
     "description": "Status when nothing changed."
   },
-  "detail.refetch.updatedReloading": {
-    "message": "Updated. Reloading…",
-    "description": "Status after updating, before reloading."
-  },
   "detail.refetch.updatedOrigins": {
     "message": "Updated. It now contacts {origins}, which will ask for approval when used.",
     "description": "Status after downloading a tool again. {origins} is a list of web addresses."
@@ -1806,10 +1854,6 @@
     "one": "Updated. It now contacts {origins}, which will ask for approval when used. {count} asset could not be saved into the file and still load from the source site.",
     "other": "Updated. It now contacts {origins}, which will ask for approval when used. {count} assets could not be saved into the file and still load from the source site.",
     "description": "Status after downloading a tool again. {origins} is a list of web addresses; {count} is the number of files that could not be saved."
-  },
-  "detail.refetch.reload": {
-    "message": "Reload",
-    "description": "Button that reloads the tool after it was updated."
   },
   "inference.unavailable": {
     "message": "AI is not available here.",
@@ -1994,6 +2038,22 @@
   "state.select.object": {
     "message": "Object",
     "description": "Saved data editor on a tool's edit page. Value type option (a JSON object)."
+  },
+  "state.conflictErase": {
+    "message": "Saved data changed elsewhere. Reload before erasing.",
+    "description": "In the saved-data editor on a tool’s settings page. Error when the data changed on the server, so Erase did nothing."
+  },
+  "state.conflictSave": {
+    "message": "Saved data changed elsewhere. Copy your edits, then reload.",
+    "description": "In the saved-data editor on a tool’s settings page. Error when the data changed on the server while the person was editing it, so the edits were not saved."
+  },
+  "state.protectedEmpty": {
+    "message": "No saved data yet.",
+    "description": "In the saved-data editor on a tool’s settings page. Shown when a tool with protected data has saved nothing yet, so no keys can be added by hand."
+  },
+  "state.protectedNote": {
+    "message": "Use the app to edit protected data.",
+    "description": "In the saved-data editor on a tool’s settings page. Note under a value when the tool’s data is protected: only the tool’s own approved actions may change it. “The app” is the tool itself."
   },
   "state.unsaved": {
     "message": "Unsaved changes",
@@ -2195,5 +2255,345 @@
   "relay.savePermissionFailed": {
     "message": "Could not save relay permission.",
     "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer."
+  },
+  "home.editor.agentChecking": {
+    "message": "The agent is checking the saved tool…",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line while the AI agent starts."
+  },
+  "home.editor.available": {
+    "message": "Available",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status beside the panel title when the tool has a widget."
+  },
+  "home.editor.checking": {
+    "message": "Checking the saved widget…",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line while the saved widget loads."
+  },
+  "home.editor.checkingPreview": {
+    "message": "Checking the preview…",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line while the preview is drawn."
+  },
+  "home.editor.chooseVersion": {
+    "message": "Choose a version",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. First, empty option of the menu of earlier versions."
+  },
+  "home.editor.confirmFirst": {
+    "message": "Check the new source and confirm compatibility before saving.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the compatibility checkbox must be ticked first."
+  },
+  "home.editor.deleted": {
+    "message": "Deleted the Home Screen definition. The tool and its saved data remain.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line after the widget was deleted."
+  },
+  "home.editor.differentBoth": {
+    "message": "Different definitions. The source has also changed. Check compatibility.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Note comparing an earlier version with the current one: both the widget and the tool’s code changed."
+  },
+  "home.editor.discarded": {
+    "message": "Discarded local changes.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line after unsaved changes were thrown away."
+  },
+  "home.editor.draftChanged": {
+    "message": "Draft changed. Check the preview before saving.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line while the person edits the JSON."
+  },
+  "home.editor.draftKept": {
+    "message": "Your draft is still here. Compare it with the server before saving.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when someone saved while the person was editing."
+  },
+  "home.editor.empty": {
+    "message": "Start with a layout, write a definition or ask the agent.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the tool has no widget yet. The agent is the AI assistant."
+  },
+  "home.editor.fix": {
+    "message": "Fix with agent",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that asks the AI agent to repair the existing widget."
+  },
+  "home.editor.generate": {
+    "message": "Generate with agent",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that asks the AI agent to write the widget."
+  },
+  "home.editor.newerBoth": {
+    "message": "Version {version} changed the tool source and widget.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Shown when someone saved while the person was editing. {version} is a version number."
+  },
+  "home.editor.newerSource": {
+    "message": "Version {version} changed the tool source.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Shown when someone saved while the person was editing. {version} is a version number."
+  },
+  "home.editor.newerWidget": {
+    "message": "Version {version} changed the widget.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Shown when someone saved while the person was editing. {version} is a version number."
+  },
+  "home.editor.noWidget": {
+    "message": "No widget",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status beside the panel title when the tool has no widget."
+  },
+  "home.editor.none": {
+    "message": "No Home Screen widget",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Shown in place of the JSON when a version has no widget."
+  },
+  "home.editor.previewOnly": {
+    "message": "Preview only. Check again to reset.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line after a button was pressed in the preview, which never saves."
+  },
+  "home.editor.repair": {
+    "message": "Saved data does not match the definition. Check the keys and field types.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the tool’s saved data does not fit the widget."
+  },
+  "home.editor.requestFailed": {
+    "message": "Check the server and try again.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when a request failed without a reason."
+  },
+  "home.editor.sameBoth": {
+    "message": "Same definition. Same source.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Note comparing an earlier version with the current one: neither the widget nor the tool’s code changed."
+  },
+  "home.editor.sameDefinition": {
+    "message": "Same definition. The source has also changed. Check compatibility.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Note comparing an earlier version with the current one: the widget is the same but the tool’s code changed."
+  },
+  "home.editor.sameSource": {
+    "message": "Different definitions. Same source.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Note comparing an earlier version with the current one: the widget changed but the tool’s code did not."
+  },
+  "home.editor.saveFirst": {
+    "message": "Save or discard your edits first. Generation uses the saved tool.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the AI agent cannot start because the page has unsaved changes."
+  },
+  "home.editor.saved": {
+    "message": "Home Screen saved.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line after saving."
+  },
+  "home.editor.savedWithEdits": {
+    "message": "Saved. Newer edits are still in your draft.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line after saving while the person kept typing."
+  },
+  "home.editor.saving": {
+    "message": "Saving…",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line while saving."
+  },
+  "home.editor.showingSaved": {
+    "message": "Showing the saved widget and live data.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the preview shows the saved widget."
+  },
+  "home.editor.sourceChanged": {
+    "message": "The source changed. Check the server version and compare your draft before saving.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line after the tool’s code was saved elsewhere on the page."
+  },
+  "home.editor.unreadable": {
+    "message": "Could not read the server response. Check the server version.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the server’s answer could not be read."
+  },
+  "home.editor.useDelete": {
+    "message": "Use Delete definition to remove a saved widget.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the JSON is empty. “Delete definition” is a button’s label; use the same words."
+  },
+  "home.editor.valid": {
+    "message": "Valid draft. Review the preview and save when ready.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when unsaved JSON checks out."
+  },
+  "home.editor.version": {
+    "message": "Version {version}",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Option in the menu of earlier versions. {version} is a version number."
+  },
+  "home.generation.allowance": {
+    "message": "Agent allowance reached. Check Usage or edit by hand.",
+    "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the person’s spending limit for the agent is used up. “Usage” is the name of a settings page."
+  },
+  "home.generation.declined": {
+    "message": "The server declined this request.",
+    "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when a safety check refused the request without a reason."
+  },
+  "home.generation.ended": {
+    "message": "The session ended. Check the latest saved definition.",
+    "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the agent’s session closed while reconnecting."
+  },
+  "home.generation.incomplete": {
+    "message": "Check the server version before generating a widget.",
+    "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the server’s answer is incomplete, e.g. after an update."
+  },
+  "home.generation.lostContact": {
+    "message": "Lost contact with the agent. Check the server version before trying again.",
+    "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the connection to the agent kept failing."
+  },
+  "home.generation.startFailed": {
+    "message": "The server could not start the agent.",
+    "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the agent did not start and the server gave no reason."
+  },
+  "home.generation.stopped": {
+    "message": "Stopped. Check the server version for any changes already saved.",
+    "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Shown after the person stopped the agent."
+  },
+  "home.generation.timedOut": {
+    "message": "The agent timed out. Check the saved definition before trying again.",
+    "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error after three minutes without a result."
+  },
+  "home.generation.unavailable": {
+    "message": "This session is no longer available.",
+    "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the agent’s session was replaced while reconnecting."
+  },
+  "home.generation.unconfirmed": {
+    "message": "The agent did not confirm a widget. Check the saved data and definition or use Modify to discuss a repair.",
+    "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the agent finished without saving a widget. Modify is the name of Exhibit’s built-in agent chat."
+  },
+  "home.preview.dataSaved": {
+    "message": "Data saved {time}",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Footnote inside the widget. {time} is the local date and time the tool’s data was last saved."
+  },
+  "home.preview.empty": {
+    "message": "Check the definition to preview it here.",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Shown in place of the preview when there is no valid widget definition yet. The definition is the widget’s layout."
+  },
+  "home.preview.lastRefresh": {
+    "message": "Last successful refresh · {time}",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Footnote inside the widget. {time} is a local date and time. The dot is a separator."
+  },
+  "home.preview.newerSchema": {
+    "message": "This preview needs a newer version of Exhibit.",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Error when the widget was written for a newer format."
+  },
+  "home.preview.noRefresh": {
+    "message": "No successful refresh yet",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Footnote inside a widget whose data fetch from another site has never succeeded."
+  },
+  "home.preview.noRules": {
+    "message": "None",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Shown under a heading when the widget reads or changes no saved data."
+  },
+  "home.preview.oldestRefresh": {
+    "message": "Oldest successful refresh · {time}",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Footnote inside a widget that fetches data from several sites; {time} is when the least recently updated one last succeeded. The dot is a separator."
+  },
+  "home.preview.progress": {
+    "message": "{number} of {total}",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Progress amount on a progress bar or ring, e.g. “3 of 8”. Both values are formatted numbers."
+  },
+  "home.preview.reads": {
+    "message": "Visible or used in calculations",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Heading over the list of saved-data keys the widget can read."
+  },
+  "home.preview.refreshFailed": {
+    "message": "Refresh failed",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Short status inside the widget when its latest data fetch from another site failed."
+  },
+  "home.preview.repair": {
+    "message": "Check the format of the saved data in this tool.",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Shown inside the widget when the tool’s saved data does not match what the widget expects."
+  },
+  "home.preview.unknownComponent": {
+    "message": "Update Exhibit to preview this component.",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Error when the widget uses a part this version of Exhibit cannot draw."
+  },
+  "home.preview.waitingSources": {
+    "message": "Waiting for all sources",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Footnote inside a widget that fetches data from several sites before all of them have succeeded once."
+  },
+  "home.preview.writes": {
+    "message": "Changes",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Heading over the list of saved-data keys the widget’s buttons can change."
+  },
+  "home.templates.creating": {
+    "message": "Creating tool…",
+    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Status while the new tool is being created."
+  },
+  "home.templates.loadFailed": {
+    "message": "Could not open templates. Close and reopen to retry.",
+    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Error when the list of starters did not load."
+  },
+  "home.templates.loading": {
+    "message": "Loading templates…",
+    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Status while the list of starters loads."
+  },
+  "home.templates.saveFailed": {
+    "message": "Could not save. Check the title and settings.",
+    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Error when the server refused to create the tool without giving a reason."
+  },
+  "home.templates.styleBar": {
+    "message": "Bar",
+    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Option in the Style menu: progress drawn as a bar, or a chart drawn as bars."
+  },
+  "home.templates.styleLine": {
+    "message": "Line",
+    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Option in the Style menu: a chart drawn as a line."
+  },
+  "home.templates.styleRing": {
+    "message": "Ring",
+    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Option in the Style menu: progress drawn as a circular ring."
+  },
+  "home.templates.unconfirmed": {
+    "message": "Could not confirm creation. Check your library before trying again.",
+    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Error when the request to create the tool may or may not have finished."
+  },
+  "actionSettings.approved": {
+    "message": "Actions approved.",
+    "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Confirmation after the owner approved the tool’s actions."
+  },
+  "actionSettings.paused": {
+    "message": "Actions paused.",
+    "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Confirmation after the owner paused all of the tool’s actions."
+  },
+  "actionSettings.saveFailed": {
+    "message": "Could not save permissions.",
+    "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Error when the server refused the change without giving a reason."
+  },
+  "actionSettings.saving": {
+    "message": "Saving…",
+    "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Status while the permission change is saved."
+  },
+  "actionSettings.unconfirmed": {
+    "message": "Change unconfirmed. Reload to check permissions.",
+    "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Error when the connection failed, so the change may or may not have been saved."
+  },
+  "actionSettings.unsavedEdits": {
+    "message": "Save or discard your edits before reviewing permissions.",
+    "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Error when the person clicks Save access while the code editor has unsaved changes."
+  },
+  "detail.state.heldEdits": {
+    "message": "Changes couldn’t be saved. Copy your edits before reloading the latest data.",
+    "description": "On a tool’s page, which shows the tool running in a frame. Banner text when the tool’s saved data changed elsewhere and the person’s latest edits were not saved."
+  },
+  "detail.actions.approvalRequired": {
+    "message": "The owner needs to approve actions in Edit before changes can be saved.",
+    "description": "On a tool’s page, which shows the tool running in a frame. Error sent to the tool when it tried to save through one of its server actions (record changes the owner approved). Shown when the owner has not approved the tool’s actions yet. Edit is the tool’s settings page."
+  },
+  "detail.actions.previewChanged": {
+    "message": "The preview changed. Check your form and try again.",
+    "description": "On a tool’s page, which shows the tool running in a frame. Error sent to the tool when it tried to save through one of its server actions (record changes the owner approved). Shown when the tool reloaded while the save was starting."
+  },
+  "detail.actions.reloadFirst": {
+    "message": "Reload the app before saving.",
+    "description": "On a tool’s page, which shows the tool running in a frame. Error sent to the tool when it tried to save through one of its server actions (record changes the owner approved). Shown when the page is out of date."
+  },
+  "detail.actions.unavailable": {
+    "message": "Saving is unavailable for this app.",
+    "description": "On a tool’s page, which shows the tool running in a frame. Error sent to the tool when it tried to save through one of its server actions (record changes the owner approved). Shown when the tool’s actions are paused or disabled."
+  },
+  "detail.actions.unconfirmed": {
+    "message": "Save unconfirmed. Check your data before trying again.",
+    "description": "On a tool’s page, which shows the tool running in a frame. Error sent to the tool when it tried to save through one of its server actions (record changes the owner approved). Shown when the connection failed, so the save may or may not have happened."
+  },
+  "detail.reload.button": {
+    "message": "Reload artifact",
+    "description": "On a tool’s page, which shows the tool running in a frame. Button that reloads the tool in its frame."
+  },
+  "detail.reload.failed": {
+    "message": "Couldn’t load the artifact.",
+    "description": "On a tool’s page, which shows the tool running in a frame. Status when reloading the tool failed. Followed by a “Reload artifact” button."
+  },
+  "detail.reload.openNewTab": {
+    "message": "Open in a new tab",
+    "description": "On a tool’s page, which shows the tool running in a frame. Link after “Artifact permissions changed.”"
+  },
+  "detail.reload.permissionsChanged": {
+    "message": "Artifact permissions changed.",
+    "description": "On a tool’s page, which shows the tool running in a frame. Status when the tool must open in a new tab to pick up changed permissions. Followed by a link, “Open in a new tab”."
+  },
+  "detail.reload.reloading": {
+    "message": "Reloading artifact…",
+    "description": "On a tool’s page, which shows the tool running in a frame. Status while the tool reloads in its frame."
+  },
+  "header.homeAvailable": {
+    "message": "Available on iPhone and iPad",
+    "description": "In the More menu of a tool’s page, status of the tool’s Home Screen widget right after it was saved: the widget can now be added on the person’s iPhone or iPad."
   }
 }

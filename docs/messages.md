@@ -53,8 +53,12 @@ defined here:
 | artifact, tool | One saved self-contained web page in a library. The copy uses both words for the same thing; keep each one's translation consistent. |
 | library | One person's collection of artifacts. |
 | gallery | The pages that list artifacts as cards. |
-| widget | The small live view of an artifact shown on its gallery card. |
+| widget, card widget | The small live view of an artifact shown on its gallery card. |
+| Home Screen widget | An artifact's widget for the iPhone and iPad Home Screen, drawn by the Exhibit app from a definition (its layout). Distinct from the card widget. |
 | saved data | What an artifact stores for itself (its `localStorage`), kept on the server. |
+| action, app action | A named change to an artifact's saved data that runs on the server once the owner approves it. |
+| device | A phone or tablet paired with an Exhibit server through the Exhibit app. |
+| Modify | The built-in agent chat on an artifact's page. A feature name that is also its button label. |
 | share, public link | Access given to named accounts, or to anyone holding one link. |
 | connection, connector | A person's account at another service that Exhibit can use for a tool. |
 | relay | Exhibit making an approved web request on a tool's behalf. |
