@@ -1,6 +1,6 @@
 ---
 id: Exh-tj7f
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-11-28T17:34:18Z
@@ -24,3 +24,7 @@ A payload with shared references expanding beyond a fixed node or byte budget is
 **2026-12-16T09:32:35Z**
 
 Revalidated on 797c1949 after the schema-size update. With serialization disabled in a local Node fixture, complete and decide each reached the serializer on an over-budget shared payload before any preflight check. No request left the fixture. Keep the approval and consent order, existing schema diagnostics, message validation and image behavior. Return one fixed invalid_request without serializing the over-budget input.
+
+**2026-12-16T09:46:23Z**
+
+Both complete and decide now check expansion before their first JSON write. The iterative check counts up to 262,144 expanded entries plus a text budget for repeated keys and strings. It allows raw input for at most four image parts before normalization. It bounds amplification from sharing, while initial clone and own-key enumeration still depend on the original input. An oversized request gets one fixed invalid_request and no inference POST. Guarded depth-40 Node cases failed on 797c1949 and passed here in well under a second. All 103 focused tests pass, including existing schema, message and image cases.
