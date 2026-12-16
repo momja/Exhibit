@@ -77,47 +77,22 @@ const refuse = message => { throw new Refusal(message); };
 // Structured clone keeps a String wrapper that JSON will unwrap.
 const unboxString = value => value instanceof String ? value.valueOf() : value;
 
-// Image data can shrink before sending: the decoder ignores line breaks,
-// and parseImage trims the MIME type. Allow those original strings only
-// in the bounded message and image slots that complete() already supports.
-function imageInputUnits(payload) {
-  // Arrays can carry named properties that JSON never writes.
-  if (!isPlainObject(payload)) return 0;
-  const messages = payload.messages;
-  if (!Array.isArray(messages) || messages.length > MAX_MESSAGES) return 0;
-  let units = 0;
-  let images = 0;
-  for (const message of messages) {
-    if (!isPlainObject(message)) continue;
-    const parts = message.content;
-    if (!Array.isArray(parts) || parts.length > MAX_PARTS) continue;
-    for (const part of parts) {
-      if (!isPlainObject(part) || unboxString(part.type) !== 'image') continue;
-      const data = unboxString(part.data);
-      const mimeType = unboxString(part.mimeType);
-      if (isString(data)) units += data.length;
-      if (isString(mimeType)) units += mimeType.length;
-      if (++images === MAX_IMAGES) return units;
-    }
-  }
-  return units;
-}
-
 // Structured clone preserves sharing, but JSON repeats each occurrence.
 // Charge entries as we queue them. This bounds expansion, including wide
 // arrays. Enumerating a plain object's own keys can still cost its input size.
 export function withinPayloadBudget(payload, kind) {
   let entriesLeft = MAX_PAYLOAD_ENTRIES;
-  let textLeft = MAX_PAYLOAD_TEXT_UNITS + (kind === 'complete' ? imageInputUnits(payload) : 0);
+  let textLeft = MAX_PAYLOAD_TEXT_UNITS;
+  let imagesLeft = MAX_IMAGES;
   const ancestors = new WeakSet();
-  const end = Symbol('end of container');
-  const pending = [payload];
+  const pending = [{ value: payload, slot: kind }];
   while (pending.length) {
-    const value = unboxString(pending.pop());
-    if (value === end) {
-      ancestors.delete(pending.pop());
+    const item = pending.pop();
+    if (item.leave) {
+      ancestors.delete(item.leave);
       continue;
     }
+    const value = unboxString(item.value);
     if (typeof value === 'string') {
       textLeft -= value.length;
       if (textLeft < 0) return false;
@@ -128,22 +103,38 @@ export function withinPayloadBudget(payload, kind) {
     // so sharing the same value in two siblings still costs twice.
     if (ancestors.has(value)) continue;
     ancestors.add(value);
-    pending.push(value, end);
+    pending.push({ leave: value });
+
+    // Follow the complete().messages[].content[] path during this same
+    // walk. Named properties on arrays never appear in the JSON.
     if (Array.isArray(value)) {
-      // JSON writes a null even for a hole in a sparse array.
-      entriesLeft -= value.length;
+      entriesLeft -= value.length; // JSON writes a null even for a hole.
       if (entriesLeft < 0) return false;
-      for (const item of value) pending.push(item);
-    } else {
-      // Check typed arrays before enumerating their numeric property names.
-      if (ArrayBuffer.isView(value) && value.length > entriesLeft) return false;
-      for (const key in value) {
-        if (!Object.hasOwn(value, key)) continue;
-        entriesLeft--;
-        textLeft -= key.length;
-        if (entriesLeft < 0 || textLeft < 0) return false;
-        pending.push(value[key]);
-      }
+      let slot;
+      if (item.slot === 'messages' && value.length <= MAX_MESSAGES) slot = 'message';
+      if (item.slot === 'content' && value.length <= MAX_PARTS) slot = 'part';
+      for (const child of value) pending.push({ value: child, slot });
+      continue;
+    }
+
+    // Check typed arrays before enumerating their numeric property names.
+    if (ArrayBuffer.isView(value) && value.length > entriesLeft) return false;
+    const here = item.slot && isPlainObject(value) ? item.slot : undefined;
+    const image = here === 'part' && imagesLeft > 0 && unboxString(value.type) === 'image';
+    if (image) imagesLeft--;
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) continue;
+      entriesLeft--;
+      textLeft -= key.length;
+      if (entriesLeft < 0 || textLeft < 0) return false;
+      const child = value[key];
+      // parseImage trims the MIME type and ignores base64 line breaks.
+      // Exempt only those raw strings at the point we actually read them.
+      if (image && (key === 'data' || key === 'mimeType') && isString(unboxString(child))) continue;
+      let slot;
+      if (here === 'complete' && key === 'messages') slot = 'messages';
+      if (here === 'message' && key === 'content') slot = 'content';
+      pending.push({ value: child, slot });
     }
   }
   return true;

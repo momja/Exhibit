@@ -32,3 +32,7 @@ Both complete and decide now check expansion before their first JSON write. The 
 **2026-12-16T09:51:05Z**
 
 Follow-up from review: only plain JSON payload, message and part objects can contribute original image lengths. A regression test for named array properties failed before this adjustment and passes now. All 104 focused tests and 1,006 gallery tests passed with the repository's Node flags.
+
+**2026-12-16T09:55:36Z**
+
+Resolved the later cycle finding by accounting for image strings in the same walk as all other values, only at the corresponding complete() message position. No separate image credit is added. A guard-only cyclic regression failed before this change. All 105 focused cases pass and the 40 isolated timing checks took at most 72 ms per refusal.

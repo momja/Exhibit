@@ -102,6 +102,14 @@ test('named array properties that JSON skips cannot increase the image allowance
   }
 });
 
+test('a cycle cannot give the same image extra room in the preflight', () => {
+  const text = 'x'.repeat(8192);
+  const message = { type: 'image', data: text + text, content: [] };
+  message.content.push(message, message);
+  const payload = { messages: [message], schema: Array(4097).fill(text) };
+  assert.equal(withinPayloadBudget(payload, 'complete'), false);
+});
+
 test('everything but the images is sent as given', () => {
   const payload = {
     system: 'Read receipts.', maxTokens: 200, schema: { type: 'object' },
