@@ -23,7 +23,7 @@
  * Nothing here throws: a payload that cannot be read at all comes back
  * refused as UNREADABLE, so the artifact's call always settles.
  */
-import { msg } from './messages.js';
+import { formatNumber, msg } from './messages.js';
 import { stripImageMetadata, ImageStructureError } from './image-metadata.js';
 
 // The bounds, as the server has them (internal/inference/kinds.go).
@@ -54,16 +54,16 @@ export const MESSAGES = {
   imagePart: msg("payload.imagePart"),
   partType: msg("payload.partType"),
   imageCount: msg("payload.imageCount", { count: MAX_IMAGES }),
-  imageTotal: msg("payload.imageTotal", { size: MAX_IMAGE_TOTAL_BYTES >> 20 }),
+  imageTotal: msg("payload.imageTotal", { size: formatNumber(MAX_IMAGE_TOTAL_BYTES >> 20) }),
   dataURL: msg("payload.dataURL"),
   dataURLType: msg("payload.dataURLType"),
   imageType: msg("payload.imageType"),
-  imageSize: msg("payload.imageSize", { size: MAX_IMAGE_BYTES >> 20 }),
+  imageSize: msg("payload.imageSize", { size: formatNumber(MAX_IMAGE_BYTES >> 20) }),
   imageBase64: msg("payload.imageBase64"),
   imageAnimated: msg("payload.imageAnimated"),
   imageMislabel: mimeType => msg("payload.imageMislabel", { mimeType }),
   imageMalformed: mimeType => msg("payload.imageMalformed", { mimeType }),
-  schemaSize: msg("payload.schemaSize", { size: MAX_SCHEMA_BYTES >> 10 }),
+  schemaSize: msg("payload.schemaSize", { size: formatNumber(MAX_SCHEMA_BYTES >> 10) }),
 };
 
 class Refusal extends Error {}

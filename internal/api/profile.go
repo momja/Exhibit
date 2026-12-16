@@ -49,16 +49,16 @@ type profileAccount struct {
 	// identity provider" — the same distinction admin.tmpl's Sign-in column
 	// draws, and the one that decides what this page could ever do for them.
 	HasPassword bool
-	// Artifacts and Shares are what deletion would destroy, counted and
-	// phrased server-side (av-4wyq). Shares carry the weight of the pair: an
-	// artifact is the person's own, but a share is access somebody *else* may
-	// be relying on — a link anyone may hold, or a grant on their account —
-	// with no way to be told it stopped working.
+	// Artifacts is the account's artifact count phrased for the Account
+	// section ("12 artifacts").
 	Artifacts string
-	Shares    string
-	// ArtifactCount and ShareCount are the same two numbers unphrased, so the
-	// template can decide whether a clause applies at all rather than
-	// rendering it with a zero in it. "No shares will break" is noise on
+	// ArtifactCount and ShareCount are what deletion would destroy (av-4wyq).
+	// Shares carry the weight of the pair: an artifact is the person's own,
+	// but a share is access somebody *else* may be relying on — a link anyone
+	// may hold, or a grant on their account — with no way to be told it
+	// stopped working. The deletion warnings are plural messages built on
+	// these numbers, and the template decides whether a clause applies at all
+	// rather than rendering it with a zero in it. "No shares will break" is noise on
 	// an account that never made one, and a confirmation built around "your no
 	// artifacts" is how a confirmation stops being read.
 	ArtifactCount int64
@@ -165,7 +165,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		acct.SignedIn = true
 		acct.Name, acct.NameIsSubject = u.DisplayName()
 		acct.HasPassword = u.HasPassword
-		if err := ro.fillDeleteSection(ctx, u, &acct); err != nil {
+		if err := ro.fillDeleteSection(ctx, requestLocale(r), u, &acct); err != nil {
 			serverError(w, r, "profile delete section", err)
 			return
 		}
@@ -464,17 +464,16 @@ func (ro *Router) revokeAccountConnections(ctx context.Context, ownerID int64) e
 // commits to it: how much is about to go, and whether it may go at all — plus
 // the storage figure the Account section shows, which is the same summary read
 // and so is not worth a second query.
-func (ro *Router) fillDeleteSection(ctx context.Context, u *store.User, acct *profileAccount) error {
+func (ro *Router) fillDeleteSection(ctx context.Context, loc messages.Locale, u *store.User, acct *profileAccount) error {
 	sum, err := ro.cfg.Store.GetAccountSummary(ctx, u.ID)
 	if err != nil {
 		return err
 	}
-	acct.Artifacts = messages.Text(messages.EnglishUS, "server.api.profile.artifactCount", "count", sum.Artifacts)
-	acct.Shares = messages.Text(messages.EnglishUS, "server.api.profile.shareCount", "count", sum.Shares)
+	acct.Artifacts = messages.Text(loc, "server.api.profile.artifactCount", "count", sum.Artifacts)
 	acct.ArtifactCount = sum.Artifacts
 	acct.ShareCount = sum.Shares
 	acct.DeletePhrase = deleteAccountConfirmation
-	acct.Storage = messages.Bytes(messages.EnglishUS, sum.StorageBytes)
+	acct.Storage = messages.Bytes(loc, sum.StorageBytes)
 
 	var last bool
 	if ro.cfg.Clerk != nil {
@@ -486,7 +485,7 @@ func (ro *Router) fillDeleteSection(ctx context.Context, u *store.User, acct *pr
 		return err
 	}
 	if last {
-		acct.DeleteBlocked = messages.Text(messages.EnglishUS, "server.api.profile.lastAdminDeleteBlocked")
+		acct.DeleteBlocked = messages.Text(loc, "server.api.profile.lastAdminDeleteBlocked")
 	}
 	return nil
 }

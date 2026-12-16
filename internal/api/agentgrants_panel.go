@@ -32,18 +32,18 @@ type agentGrantRowView struct {
 
 // Use the same public ID and timestamp in Connected agents and the app's
 // approval panel. User-supplied labels and client names can both repeat.
-func newAgentGrantRow(grant store.AgentGrant) agentGrantRowView {
-	const stamp = "2006-01-02 15:04 UTC"
+func newAgentGrantRow(loc messages.Locale, grant store.AgentGrant) agentGrantRowView {
 	row := agentGrantRowView{
 		ID: grant.ID, ShortID: grant.ID[:min(8, len(grant.ID))],
 		Label: grant.Label, Client: grant.Client,
-		Created: grant.CreatedAt.UTC().Format(stamp), LastUsed: messages.Text(messages.EnglishUS, "server.api.agentgrants.panel.neverUsed"),
+		Created:  messages.Date(loc, grant.CreatedAt.UTC(), messages.DateTimeUTC),
+		LastUsed: messages.Text(loc, "server.api.agentgrants.panel.neverUsed"),
 	}
 	if row.Client == "" {
-		row.Client = messages.Text(messages.EnglishUS, "server.api.agentgrants.panel.pastedToken")
+		row.Client = messages.Text(loc, "server.api.agentgrants.panel.pastedToken")
 	}
 	if grant.LastUsedAt != nil {
-		row.LastUsed = grant.LastUsedAt.UTC().Format(stamp)
+		row.LastUsed = messages.Date(loc, grant.LastUsedAt.UTC(), messages.DateTimeUTC)
 	}
 	return row
 }
@@ -78,7 +78,7 @@ func (ro *Router) agentGrantsPanel(r *http.Request) (*agentGrantsPanelView, erro
 	view.MCPURLField = copyFieldView{ID: "agent-mcp-url", Label: messages.Text(requestLocale(r), "server.api.agentgrants.panel.mcpEndpoint"), CopyLabel: messages.Text(requestLocale(r), "server.api.agentgrants.panel.copyUrl"), Value: view.MCPURL}
 	view.CommandField = copyFieldView{ID: "agent-mcp-command", Label: messages.Text(requestLocale(r), "server.api.agentgrants.panel.claudeCode"), CopyLabel: messages.Text(requestLocale(r), "server.api.agentgrants.panel.copyCommand"), Value: view.ClaudeCommand}
 	for _, grant := range grants {
-		view.Grants = append(view.Grants, newAgentGrantRow(grant))
+		view.Grants = append(view.Grants, newAgentGrantRow(requestLocale(r), grant))
 	}
 	return view, nil
 }
@@ -91,7 +91,7 @@ func (ro *Router) agentGrantsPanelPartial(w http.ResponseWriter, r *http.Request
 	}
 	if view == nil {
 		if !ro.mayManageAgentGrants(r) {
-			fragmentNotFound(w)
+			fragmentNotFound(w, r)
 			return
 		}
 		// Removing the last grant on a disabled instance removes the entire

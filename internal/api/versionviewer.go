@@ -62,7 +62,7 @@ func (ro *Router) versionViewerPartial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return
 	}
 	seq, err := strconv.Atoi(q.Get("seq"))
@@ -85,7 +85,7 @@ func (ro *Router) versionViewerPartial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vv := newVersionViews([]store.Version{*v})[0]
+	vv := newVersionViews(requestLocale(r), []store.Version{*v})[0]
 	ro.writeFragment(w, r, "versionViewer", versionViewerData{
 		ArtifactID:      a.ID,
 		Seq:             v.Seq,

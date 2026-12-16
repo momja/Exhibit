@@ -188,8 +188,8 @@ test('messages are whole sentences, not pieces', () => {
 // literal with something added to it, can't be checked, so it is a problem.
 function scriptKeyProblems(file, source) {
   const problems = [];
-  for (const found of source.matchAll(/(?<![\w.])(msg|msgFragment)\(/g)) {
-    const call = callBody(source, found.index + found[1].length);
+  for (const found of source.matchAll(/(?<![\w.])(msg|msgFragment)\s*\(/g)) {
+    const call = callBody(source, found.index + found[0].length - 1);
     if (call === null) continue;
     const choice = call.match(/^\s*(?:[^'"?,]|'[^']*'|"[^"]*")+\?\s*['"]([^'"]+)['"]\s*:\s*['"]([^'"]+)['"]\s*(?=,|$)/);
     const literal = choice || call.match(/^\s*['"]([^'"]+)['"]\s*(?=,|$)/);
@@ -239,6 +239,8 @@ test('a key built from pieces is reported, not read as its first literal', () =>
     "msg(done ? 'tags.added' : 'tags.removed' + '.bad')",
     'msg(key)',
     'msg(`tags.${kind}`)',
+    "msg ('tags.removed' + suffix)",
+    'msgFragment\n(key)',
   ];
   for (const call of computed) {
     assert.match(scriptKeyProblems('sample.js', call).join('\n'), /computed key/, call);

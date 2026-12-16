@@ -59,7 +59,7 @@ func allowanceUsed(loc messages.Locale, a inference.Allowance) string {
 	case 0:
 		return messages.Text(loc, "server.api.inferenceSettings.usedAllByAgent", "count", a.UsedPercent)
 	}
-	return messages.Text(loc, "server.api.inferenceSettings.usedSplit", "count", a.UsedPercent, "toolShare", a.InferenceShare)
+	return messages.Text(loc, "server.api.inferenceSettings.usedSplit", "count", a.UsedPercent, "toolShare", messages.Number(loc, int64(a.InferenceShare)))
 }
 
 type aiUsageRow struct {
@@ -158,7 +158,7 @@ func (ro *Router) aiSettings(r *http.Request) (*aiSettingsView, error) {
 // aiPermissionsPartial re-renders the permission list after a revoke.
 func (ro *Router) aiPermissionsPartial(w http.ResponseWriter, r *http.Request) {
 	if !ro.cfg.Inference.Enabled() || !inferencePrincipalAllowed(r.Context()) {
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return
 	}
 	view, err := ro.aiPermissions(r)

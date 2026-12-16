@@ -20,7 +20,7 @@ func (ro *Router) assetPanelPartial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return
 	}
 	assets, err := ro.cfg.Store.ListArtifactAssets(r.Context(), ownerID, id)

@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/auth"
 	"github.com/momja/Exhibit/internal/blob"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
@@ -398,18 +399,18 @@ func TestPageCredentialsPerVisitor(t *testing.T) {
 	anonymous := withPrincipal(context.Background(), Principal{Kind: PrincipalPublic, ReadOnly: true})
 	session := withPrincipal(context.Background(), Principal{Kind: PrincipalSession})
 
-	assert.Equal(t, pageCredentials{Token: pageCredentialToken, StateWritable: true},
+	assert.Equal(t, pageCredentials{Locale: messages.EnglishUS, Token: pageCredentialToken, StateWritable: true},
 		single.pageCredentials(req(context.Background())),
 		"single-user: the static token is the only credential the instance has")
 
-	assert.Equal(t, pageCredentials{StateWritable: true},
+	assert.Equal(t, pageCredentials{Locale: messages.EnglishUS, StateWritable: true},
 		withIdentity.pageCredentials(req(session)),
 		"session-authenticated: the cookie is the credential, so the page is handed none")
 
-	assert.Equal(t, pageCredentials{ReadOnly: true},
+	assert.Equal(t, pageCredentials{Locale: messages.EnglishUS, ReadOnly: true},
 		single.pageCredentials(req(anonymous)),
 		"anonymous: no credential, and the page's JS refuses writes locally rather than erroring")
-	assert.Equal(t, pageCredentials{ReadOnly: true},
+	assert.Equal(t, pageCredentials{Locale: messages.EnglishUS, ReadOnly: true},
 		withIdentity.pageCredentials(req(anonymous)),
 		"anonymous, identity configured: same answer — nothing about the instance grants a stranger authority")
 
@@ -418,7 +419,7 @@ func TestPageCredentialsPerVisitor(t *testing.T) {
 	// and the static token is not the right answer to either — nor is a page
 	// whose JS believes its writes will land, since the state routes would
 	// 401 a request with no credential behind it.
-	assert.Equal(t, pageCredentials{StateWritable: false},
+	assert.Equal(t, pageCredentials{Locale: messages.EnglishUS, StateWritable: false},
 		withIdentity.pageCredentials(req(context.Background())),
 		"identity configured, no session resolved: withhold the token and the writability")
 
@@ -429,10 +430,10 @@ func TestPageCredentialsPerVisitor(t *testing.T) {
 	// "is there an identity provider?" — and since av-jviu seeds an account on
 	// first boot, this is now the configuration a self-hoster actually runs.
 	withLocal, _ := newPageCredentialRouter(t, nil, func(c *Config) { c.LocalUsers = true })
-	assert.Equal(t, pageCredentials{StateWritable: false},
+	assert.Equal(t, pageCredentials{Locale: messages.EnglishUS, StateWritable: false},
 		withLocal.pageCredentials(req(context.Background())),
 		"local login configured, no session resolved: withhold, exactly as for a provider")
-	assert.Equal(t, pageCredentials{StateWritable: true},
+	assert.Equal(t, pageCredentials{Locale: messages.EnglishUS, StateWritable: true},
 		withLocal.pageCredentials(req(session)),
 		"local login, session-authenticated: the cookie is the credential")
 
@@ -442,7 +443,7 @@ func TestPageCredentialsPerVisitor(t *testing.T) {
 	// shared artifact's viewer will have, av-7k7b) must still come out
 	// read-only rather than being missed because it isn't PrincipalPublic.
 	readOnlySession := withPrincipal(context.Background(), Principal{Kind: PrincipalSession, ReadOnly: true})
-	assert.Equal(t, pageCredentials{ReadOnly: true},
+	assert.Equal(t, pageCredentials{Locale: messages.EnglishUS, ReadOnly: true},
 		withIdentity.pageCredentials(req(readOnlySession)),
 		"session-authenticated but read-only: no token (the cookie is the credential), and ReadOnly must still be honored")
 

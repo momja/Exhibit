@@ -69,7 +69,7 @@ func (ro *Router) settingsForActions(r *http.Request, a *store.Artifact, source 
 		}
 		for _, g := range grants {
 			view.Grants = append(view.Grants, actionGrantOption{
-				agentGrantRowView: newAgentGrantRow(g),
+				agentGrantRowView: newAgentGrantRow(requestLocale(r), g),
 				Allowed:           view.Active && slices.Contains(policy.Grants, g.ID),
 			})
 		}
@@ -80,7 +80,7 @@ func (ro *Router) settingsForActions(r *http.Request, a *store.Artifact, source 
 func (ro *Router) editActionsPartial(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if principalFromCtx(r.Context()).ReadOnly {
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return
 	}
 	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), r.URL.Query().Get("artifact"))
@@ -89,7 +89,7 @@ func (ro *Router) editActionsPartial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return
 	}
 	blob, err := ro.cfg.Blob.Get(r.Context(), a.SourceBlobID)

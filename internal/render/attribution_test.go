@@ -95,7 +95,7 @@ func TestPublicShareShellFollowsTheArtifactLook(t *testing.T) {
 	// The owner's default paints the shell when the artifact declares none.
 	require.NoError(t, st.SetLibraryLook(context.Background(), 1, store.LookIris))
 	body := serveShare(t, rd, link.ID).Body.String()
-	require.Contains(t, body, `<html lang="en" class="exhibit-ui-v1" data-look="iris">`)
+	require.Contains(t, body, `<html lang="en-US" class="exhibit-ui-v1" data-look="iris">`)
 	require.Contains(t, body, "--ex-surface:#f3f1fa")
 	require.Contains(t, body, "background:var(--ex-surface)")
 	require.NotContains(t, body, "--ex-surface:#faf5e9", "Folio's paper must not paint an Iris share")
@@ -122,7 +122,7 @@ func TestPublicShareAndWidgetFollowCurrentThemeSupport(t *testing.T) {
 		_, err := st.CommitVersion(ctx, 1, "abc", store.VersionChange{BodyBlobID: &tc.source})
 		require.NoError(t, err)
 		want := `data-look="` + tc.look + `"`
-		require.Contains(t, serveShare(t, rd, link).Body.String(), `<html lang="en" class="exhibit-ui-v1" `+want)
+		require.Contains(t, serveShare(t, rd, link).Body.String(), `<html lang="en-US" class="exhibit-ui-v1" `+want)
 		require.Contains(t, serveShareWidgetRaw(t, rd, link).Body.String(), want)
 	}
 }

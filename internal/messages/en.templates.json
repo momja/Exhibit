@@ -2212,12 +2212,16 @@
     "description": "AI permissions and usage. Heading on Settings above the monthly AI allowance meter."
   },
   "templates.inference.allowancePaused": {
-    "message": "{used}. AI in tools and the agent are paused until {date}.",
-    "description": "AI permissions and usage. Under the allowance meter when all of it is used. {used} is a usage summary, e.g. '100% used'; {date} is the reset date."
+    "message": "AI in tools and the agent are paused until {date}.",
+    "description": "AI permissions and usage. Under the allowance meter when all of it is used, after the sentence saying how much is used. {date} is the date this month’s allowance resets."
+  },
+  "templates.inference.allowancePercent": {
+    "message": "{percent}%",
+    "description": "AI permissions and usage. Text inside the allowance meter, shown only by browsers that cannot draw the meter. {percent} is the whole percentage of this month’s allowance used."
   },
   "templates.inference.allowanceReset": {
-    "message": "{used}. Resets on {date}.",
-    "description": "AI permissions and usage. Under the allowance meter. {used} is a usage summary, e.g. '42% used'; {date} is the reset date."
+    "message": "Resets on {date}.",
+    "description": "AI permissions and usage. Under the allowance meter, after the sentence saying how much is used. {date} is the date this month’s allowance resets."
   },
   "templates.inference.allowanceUsed": {
     "message": "AI allowance used",
@@ -3363,12 +3367,10 @@
     "description": "Accessible title of a card's widget frame. {title} is the tool's title."
   },
   "templates.profile.accountHolds": {
-    "message": "This account holds {artifacts}.",
-    "description": "On Settings. Account deletion warning. {artifacts} is a count phrase, e.g. '12 artifacts', shown in bold."
-  },
-  "templates.profile.accountHoldsShares": {
-    "message": "This account holds {artifacts}. Deleting it ends {shares}, including access other people rely on.",
-    "description": "On Settings. Account deletion warning. {artifacts} and {shares} are count phrases, e.g. '12 artifacts' and '3 shares', shown in bold."
+    "=0": "This account holds <strong>no artifacts</strong>.",
+    "one": "This account holds <strong>{count} artifact</strong>.",
+    "other": "This account holds <strong>{count} artifacts</strong>.",
+    "description": "On Settings, in the account deletion warning. {count} is the number of artifacts (tools) in the account; the count is bold."
   },
   "templates.profile.accounts": {
     "message": "Accounts",
@@ -3498,6 +3500,11 @@
     "message": "If you revisit this site, you will be treated as a new user.",
     "description": "On Settings. Account deletion confirmation on an instance with its own passwords."
   },
+  "templates.profile.deletingEndsShares": {
+    "one": "Deleting it ends <strong>{count} share</strong>, including access other people rely on.",
+    "other": "Deleting it ends <strong>{count} shares</strong>, including access other people rely on.",
+    "description": "On Settings, in the account deletion warning. Follows the sentence saying how many artifacts the account holds; shown only when the account has shares. {count} is the number of shares (links and people given access); the count is bold."
+  },
   "templates.profile.devicesCopy": {
     "message": "Revoking a device stops app and widget access. A widget may keep its last view until iOS refreshes it.",
     "description": "On Settings. Introduction of the connected devices section."
@@ -3519,8 +3526,9 @@
     "description": "On Settings. Account deletion warning when the library is empty. 'Gallery' is the person's library."
   },
   "templates.profile.galleryDeletedIncluding": {
-    "message": "Your Gallery will be permanently deleted, including {artifacts} and everything saved inside.",
-    "description": "On Settings. Account deletion warning. {artifacts} is a count phrase, e.g. '12 artifacts'."
+    "one": "Your Gallery will be permanently deleted, including {count} artifact and everything saved inside.",
+    "other": "Your Gallery will be permanently deleted, including {count} artifacts and everything saved inside.",
+    "description": "On Settings, in the account deletion warning. Shown when the library has artifacts. {count} is their number. ‘Gallery’ is the person’s library."
   },
   "templates.profile.heading": {
     "message": "Settings",
@@ -3603,8 +3611,9 @@
     "description": "On Settings. Label in the connection limits: accounts connected directly."
   },
   "templates.profile.sharesStop": {
-    "message": "{shares} will stop working.",
-    "description": "On Settings. Account deletion warning. {shares} is a count phrase, e.g. '3 shares'."
+    "one": "{count} share will stop working.",
+    "other": "{count} shares will stop working.",
+    "description": "On Settings, in the account deletion warning. Shown only when the account has shares. {count} is the number of shares (links and people given access)."
   },
   "templates.profile.signIn": {
     "message": "Sign-in",

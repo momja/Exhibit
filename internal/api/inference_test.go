@@ -278,10 +278,10 @@ func TestAllowanceUsedSentence(t *testing.T) {
 		a    inference.Allowance
 		want string
 	}{
-		{inference.Allowance{}, "Nothing used yet"},
-		{inference.Allowance{Spent: true, InferenceShare: 100}, "Less than 1% used, all of it by tools"},
-		{inference.Allowance{Spent: true, UsedPercent: 12}, "12% used, all of it by the agent"},
-		{inference.Allowance{Spent: true, UsedPercent: 40, InferenceShare: 25}, "40% used, 25% of that by tools and the rest by the agent"},
+		{inference.Allowance{}, "Nothing used yet."},
+		{inference.Allowance{Spent: true, InferenceShare: 100}, "Less than 1% used, all of it by tools."},
+		{inference.Allowance{Spent: true, UsedPercent: 12}, "12% used, all of it by the agent."},
+		{inference.Allowance{Spent: true, UsedPercent: 40, InferenceShare: 25}, "40% used, 25% of that by tools and the rest by the agent."},
 	} {
 		assert.Equal(t, tc.want, allowanceUsed(messages.EnglishUS, tc.a))
 	}

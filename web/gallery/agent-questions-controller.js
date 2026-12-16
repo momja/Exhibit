@@ -1,6 +1,6 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { respondToInteraction } from './agent-interactions.js';
-import { msg } from './messages.js';
+import { formatNumber, msg } from './messages.js';
 
 export function collectAnswers(form) {
   return [...form.querySelectorAll('[data-question-id]')].map(fieldset => ({
@@ -47,7 +47,9 @@ export default class extends Controller {
   updateProgress() {
     const answers = collectAnswers(this.element);
     const answered = answers.filter(answer => answer.selected.length || answer.text).length;
-    this.progressTarget.textContent = msg('agentQuestions.progress', { answered, total: answers.length });
+    this.progressTarget.textContent = msg('agentQuestions.progress', {
+      answered: formatNumber(answered), total: formatNumber(answers.length),
+    });
   }
 
   send(event) {

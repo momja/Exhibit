@@ -81,7 +81,7 @@ func pwaHeadConfiguredPages(t *testing.T) map[string]string {
 	pages["sign in"] = get("/auth/login", nil)
 	pages["admin"] = get("/admin/users", in.adminCookie)
 	w := httptest.NewRecorder()
-	in.ro.failLogin(w, "login state mismatch")
+	in.ro.failLogin(w, httptest.NewRequest(http.MethodGet, "/auth/callback", nil), "login state mismatch")
 	pages["sign-in failure"] = w.Body.String()
 
 	ro := newTestRouter(t)

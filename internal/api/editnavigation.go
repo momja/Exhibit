@@ -70,7 +70,7 @@ func (ro *Router) editVersionsPartial(w http.ResponseWriter, r *http.Request) {
 	page, err := renderPage(requestLocale(r), "editVersionRows", struct {
 		ID       string
 		Versions []versionView
-	}{ID: id, Versions: newVersionViews(versions)})
+	}{ID: id, Versions: newVersionViews(requestLocale(r), versions)})
 	if err != nil {
 		serverError(w, r, "edit versions render", err)
 		return

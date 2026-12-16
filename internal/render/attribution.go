@@ -126,7 +126,8 @@ func (rd *Renderer) attributedShare(body string, a *store.Artifact, meta, look s
 	// The frame keeps its neutral backing for transparent author documents.
 	// Only Exhibit-owned chrome takes the artifact palette.
 	chrome := portableui.Chrome(look)
-	return fmt.Sprintf(`<!doctype html><html lang="en" class="%s" data-look="%s"><head>%s<meta charset="utf-8"><meta name="theme-color" media="(prefers-color-scheme: light)" content="%s"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="%s"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title><link rel="icon" href="%s"><style>%s
+	loc := messages.EnglishUS // a share has no reader's request locale yet
+	return fmt.Sprintf(`<!doctype html><html lang="%s" class="%s" data-look="%s"><head>%s<meta charset="utf-8"><meta name="theme-color" media="(prefers-color-scheme: light)" content="%s"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="%s"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title><link rel="icon" href="%s"><style>%s
  :root{color-scheme:light dark;font:12px/1.4 system-ui,sans-serif;background:var(--ex-surface);color:var(--ex-ink)}
  *{box-sizing:border-box}html,body{margin:0;width:100%%;height:100%%;overflow:hidden}
  body{display:grid;grid-template-rows:36px minmax(0,1fr);background:var(--ex-surface)}
@@ -137,5 +138,5 @@ func (rd *Renderer) attributedShare(body string, a *store.Artifact, meta, look s
  @media(prefers-color-scheme:dark){iframe{background:#17191e}}
  </style></head><body><header aria-label="%s"><a id="exhibit-attribution" href="%s" rel="noreferrer"><img src="%s" alt="">%s</a></header><iframe title="%s" sandbox="allow-scripts allow-forms" allow="fullscreen *; clipboard-write *" onload="if(window.top===window&&(document.activeElement===document.body||document.activeElement===this)){this.focus()}" srcdoc="%s"></iframe><script>
  if(window.self!==window.top){const a=document.getElementById('exhibit-attribution');a.removeAttribute('href');a.title=%s;}
- </script>%s</body></html>`, portableui.Class, html.EscapeString(look), meta, chrome.Light, chrome.Dark, html.EscapeString(a.Title), artifacticon.DataURI(a.Tags), portableui.LookTokens(look), html.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.attribution.label")), ExhibitProductOrigin, mark, html.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.attribution.madeWith")), html.EscapeString(a.Title), html.EscapeString(body), messages.ScriptLiteral(messages.EnglishUS, "runtime.render.attribution.openShare"), navigation)
+ </script>%s</body></html>`, loc, portableui.Class, html.EscapeString(look), meta, chrome.Light, chrome.Dark, html.EscapeString(a.Title), artifacticon.DataURI(a.Tags), portableui.LookTokens(look), html.EscapeString(messages.Text(loc, "runtime.render.attribution.label")), ExhibitProductOrigin, mark, html.EscapeString(messages.Text(loc, "runtime.render.attribution.madeWith")), html.EscapeString(a.Title), html.EscapeString(body), messages.ScriptLiteral(loc, "runtime.render.attribution.openShare"), navigation)
 }

@@ -86,7 +86,7 @@ defined here:
     "=0": "no artifacts",
     "one": "{count} artifact",
     "other": "{count} artifacts",
-    "description": "Number of tools in an account, shown inside a sentence on Settings. {count} is the number."
+    "description": "In the Account section of Settings, how many tools the account holds. {count} is the number."
   }
   ```
 
@@ -113,7 +113,7 @@ Go templates:
 
 ```gotemplate
 <h2>{{msg "templates.profile.deleteAccount"}}</h2>
-<p>{{msgHTML "templates.profile.accountHolds" "artifacts" (tag "strong" .Account.Artifacts)}}</p>
+<p>{{msgHTML "templates.profile.accountHolds" "count" .Account.ArtifactCount}}</p>
 ```
 
 Go code passes a locale first: `requestLocale(r)` in a handler, and

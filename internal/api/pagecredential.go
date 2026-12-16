@@ -23,6 +23,8 @@ package api
 import (
 	"context"
 	"net/http"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // pageCredentials is what a server-rendered page's bootstrap <script> tells the
@@ -67,6 +69,18 @@ type pageCredentials struct {
 	StateWritable      bool
 	RelayEnabled       bool
 	ConnectionsEnabled bool
+	// Locale is the request's locale, so a page and the fragments that later
+	// refresh parts of it are written in one language. Read it through
+	// locale(), which treats the zero value as English (US).
+	Locale messages.Locale
+}
+
+// locale is the locale the page is written in.
+func (c pageCredentials) locale() messages.Locale {
+	if c.Locale == "" {
+		return messages.EnglishUS
+	}
+	return c.Locale
 }
 
 // pageCredentials answers what this request's page render may embed.
@@ -135,6 +149,7 @@ func (ro *Router) pageCredentials(r *http.Request) pageCredentials {
 		// there is no second credential to resolve, and its visitor is by
 		// construction the operator who already holds the static token.
 		StateWritable: !anonymous && !readOnly && (!ro.loginEnabled() || p.Kind != PrincipalNone),
+		Locale:        requestLocale(r),
 	}
 }
 

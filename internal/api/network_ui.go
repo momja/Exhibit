@@ -30,7 +30,7 @@ func (ro *Router) networkUIArtifact(w http.ResponseWriter, r *http.Request) (*st
 		return nil, ""
 	}
 	if artifact == nil {
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return nil, ""
 	}
 	body, err := ro.readBlobString(r.Context(), artifact.SourceBlobID)
@@ -131,7 +131,7 @@ func (ro *Router) agentConnectionRequestsPartial(w http.ResponseWriter, r *http.
 		return
 	}
 	if artifact == nil {
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return
 	}
 	pending, err := requests.ListArtifactConnectionRequests(r.Context(), ownerIDFromCtx(r.Context()), artifactID)

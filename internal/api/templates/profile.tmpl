@@ -176,7 +176,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
        relying on — a link anyone may hold, or a grant on their account —
        with no account here guaranteed and no way to be told it stopped
        working. */}}
-  <p class="settings-danger-copy">{{if .Account.ShareCount}}{{msgHTML "templates.profile.accountHoldsShares" "artifacts" (tag "strong" .Account.Artifacts) "shares" (tag "strong" .Account.Shares)}}{{else}}{{msgHTML "templates.profile.accountHolds" "artifacts" (tag "strong" .Account.Artifacts)}}{{end}}</p>
+  <p class="settings-danger-copy">{{msgHTML "templates.profile.accountHolds" "count" .Account.ArtifactCount}}{{if .Account.ShareCount}} {{msgHTML "templates.profile.deletingEndsShares" "count" .Account.ShareCount}}{{end}}</p>
   {{/* State the different reach of hosted and self-hosted deletion. */}}
   {{if .Clerk}}
   <p class="settings-danger-copy">{{msg "templates.profile.deleteClerkCopy"}}</p>
@@ -202,7 +202,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
     {{/* One sentence per case, each conditional on its own count, because a
          sentence built around "your no artifacts" is how a confirmation
          stops being read. */}}
-    <p class="settings-danger-copy"><strong>{{msg "templates.profile.cannotUndone"}}</strong> {{if .Account.ArtifactCount}}{{msg "templates.profile.galleryDeletedIncluding" "artifacts" .Account.Artifacts}}{{else}}{{msg "templates.profile.galleryDeleted"}}{{end}}{{if .Account.ShareCount}} {{msg "templates.profile.sharesStop" "shares" .Account.Shares}}{{end}}</p>
+    <p class="settings-danger-copy"><strong>{{msg "templates.profile.cannotUndone"}}</strong> {{if .Account.ArtifactCount}}{{msg "templates.profile.galleryDeletedIncluding" "count" .Account.ArtifactCount}}{{else}}{{msg "templates.profile.galleryDeleted"}}{{end}}{{if .Account.ShareCount}} {{msg "templates.profile.sharesStop" "count" .Account.ShareCount}}{{end}}</p>
     {{if .Clerk}}
     <p class="settings-danger-copy">{{msg "templates.profile.deleteClerkConfirm"}}</p>
     {{else if .Account.HasPassword}}

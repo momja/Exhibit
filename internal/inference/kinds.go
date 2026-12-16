@@ -143,14 +143,14 @@ var (
 	msgImagePart     = messages.Text(messages.EnglishUS, "server.inference.payload.imagePart")
 	msgPartType      = messages.Text(messages.EnglishUS, "server.inference.payload.partType")
 	msgImageCount    = messages.Text(messages.EnglishUS, "server.inference.payload.imageCount", "count", MaxCompleteImages)
-	msgImageTotal    = messages.Text(messages.EnglishUS, "server.inference.payload.imageTotal", "size", MaxImageTotalBytes>>20)
+	msgImageTotal    = messages.Text(messages.EnglishUS, "server.inference.payload.imageTotal", "size", messages.Number(messages.EnglishUS, MaxImageTotalBytes>>20))
 	msgDataURL       = messages.Text(messages.EnglishUS, "server.inference.payload.dataURL")
 	msgDataURLType   = messages.Text(messages.EnglishUS, "server.inference.payload.dataURLType")
 	msgImageType     = messages.Text(messages.EnglishUS, "server.inference.payload.imageType")
-	msgImageSize     = messages.Text(messages.EnglishUS, "server.inference.payload.imageSize", "size", MaxImageBytes>>20)
+	msgImageSize     = messages.Text(messages.EnglishUS, "server.inference.payload.imageSize", "size", messages.Number(messages.EnglishUS, MaxImageBytes>>20))
 	msgImageBase64   = messages.Text(messages.EnglishUS, "server.inference.payload.imageBase64")
 	msgImageAnimated = messages.Text(messages.EnglishUS, "server.inference.payload.imageAnimated")
-	msgSchemaSize    = messages.Text(messages.EnglishUS, "server.inference.schemaSize", "size", MaxSchemaBytes>>10)
+	msgSchemaSize    = messages.Text(messages.EnglishUS, "server.inference.schemaSize", "size", messages.Number(messages.EnglishUS, MaxSchemaBytes>>10))
 	msgImageMislabel = func(mimeType string) string {
 		return messages.Text(messages.EnglishUS, "server.inference.payload.imageMislabel", "mimeType", mimeType)
 	}

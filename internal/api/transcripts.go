@@ -154,7 +154,7 @@ func (ro *Router) agentHistoryPartial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return
 	}
 	ts, head, err := ro.transcriptList(r, ownerID, id)
@@ -181,7 +181,7 @@ func (ro *Router) agentTranscriptPartial(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if t == nil {
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return
 	}
 	ro.writeFragment(w, r, "agentTranscript", agentTranscriptData{

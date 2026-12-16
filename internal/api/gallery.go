@@ -600,10 +600,11 @@ func (ro *Router) widgetSource(r *http.Request, a *store.Artifact) string {
 // (deleted, or outside the caller's library) with a 404 carrying the
 // user-facing fragmentError partial. htmx 4 swaps 4xx responses, so the pane
 // shows this notice instead of keeping a stale view with no explanation.
-func fragmentNotFound(w http.ResponseWriter) {
-	fragment, err := renderPage(messages.EnglishUS, "fragmentError", messages.Text(messages.EnglishUS, "server.api.gallery.fragmentNotFound"))
+func fragmentNotFound(w http.ResponseWriter, r *http.Request) {
+	loc := requestLocale(r)
+	fragment, err := renderPage(loc, "fragmentError", messages.Text(loc, "server.api.gallery.fragmentNotFound"))
 	if err != nil {
-		http.Error(w, messages.Text(messages.EnglishUS, "server.api.status.artifactNotFound"), http.StatusNotFound)
+		http.Error(w, messages.Text(loc, "server.api.status.artifactNotFound"), http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -650,7 +651,7 @@ func (ro *Router) cardWidgetPartial(w http.ResponseWriter, r *http.Request) {
 	if a == nil {
 		// The pane swaps this 404's user-facing fragment in place of the
 		// tile it had, so the visitor learns the artifact is gone.
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return
 	}
 	view := newWidgetView(a, ro.renderURLs(r))
@@ -676,7 +677,7 @@ func (ro *Router) tagPanelPartial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return
 	}
 	library, err := ro.cfg.Store.ListTags(r.Context(), ownerID)
@@ -716,7 +717,7 @@ func (ro *Router) sharePanelPartial(w http.ResponseWriter, r *http.Request) {
 		// The panel swaps this 404's user-facing fragment in place of the
 		// panel it had. Same 404 a nonexistent artifact gets, so a
 		// recipient learns nothing about an artifact outside their shares.
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return
 	}
 	view, err := ro.sharePanel(r, a)
@@ -763,7 +764,7 @@ func (ro *Router) capabilityClusterPartial(w http.ResponseWriter, r *http.Reques
 	if a == nil {
 		// The info card swaps this 404's user-facing fragment in place of the
 		// receipt it had, so the visitor learns the artifact is gone.
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return
 	}
 	creds := ro.pageCredentials(r).forArtifactOwnedBy(viewerID, a.OwnerID)
@@ -820,7 +821,7 @@ func (ro *Router) notFound(w http.ResponseWriter, r *http.Request) {
 			slog.WarnContext(r.Context(), "reading viewer theme for not found page", "error", err)
 		}
 	}
-	page, err := renderNotFoundPage(r.URL.Path, theme)
+	page, err := renderNotFoundPage(requestLocale(r), r.URL.Path, theme)
 	if err != nil {
 		serverError(w, r, "not found render", err)
 		return
@@ -845,8 +846,8 @@ type notFoundPageData struct {
 	RequestedPath string
 }
 
-func renderNotFoundPage(requestedPath, theme string) (string, error) {
-	return renderPage(messages.EnglishUS, "notfound", notFoundPageData{
+func renderNotFoundPage(loc messages.Locale, requestedPath, theme string) (string, error) {
+	return renderPage(loc, "notfound", notFoundPageData{
 		GalleryTheme:  theme,
 		Header:        notFoundHeader(),
 		Favicon:       template.URL(exhibitLogoDataURI),
@@ -1221,7 +1222,7 @@ func galleryTemplate(r *http.Request) string {
 }
 
 func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool, theme string) (string, error) {
-	return renderPage(messages.EnglishUS, name, galleryPageData{
+	return renderPage(creds.locale(), name, galleryPageData{
 		Favicon:         template.URL(exhibitLogoDataURI),
 		Header:          galleryHeader(grid, isAdmin, creds.Clerk),
 		Grid:            grid,
@@ -1246,9 +1247,9 @@ type newPageData struct {
 }
 
 func renderNewPage(creds pageCredentials, agentUnavailable bool, theme string) (string, error) {
-	return renderPage(messages.EnglishUS, "new", newPageData{
+	return renderPage(creds.locale(), "new", newPageData{
 		GalleryTheme:     theme,
-		Header:           subpageHeader(messages.Text(messages.EnglishUS, "server.api.gallery.addArtifact")),
+		Header:           subpageHeader(messages.Text(creds.locale(), "server.api.gallery.addArtifact")),
 		Favicon:          template.URL(exhibitLogoDataURI),
 		AgentUnavailable: agentUnavailable,
 		pageCredentials:  creds,
@@ -1379,7 +1380,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 	header.Floating.HasHome = entry.HasHome && creds.StateWritable
 	header.Floating.RelayEnabled = creds.RelayEnabled
 	header.Floating.ConnectionProtected = policy.Protected
-	return renderPage(messages.EnglishUS, "detail", detailPageData{
+	return renderPage(creds.locale(), "detail", detailPageData{
 		Header:              header,
 		Favicon:             template.URL(artifacticon.DataURI(a.Tags)),
 		Share:               share,
@@ -1502,15 +1503,15 @@ func versionOriginLabel(loc messages.Locale, origin string) string {
 	return origin
 }
 
-func newVersionViews(versions []store.Version) []versionView {
+func newVersionViews(loc messages.Locale, versions []store.Version) []versionView {
 	out := make([]versionView, 0, len(versions))
 	for _, v := range versions {
-		label := versionOriginLabel(messages.EnglishUS, v.Origin)
+		label := versionOriginLabel(loc, v.Origin)
 		out = append(out, versionView{
 			Seq:      v.Seq,
 			Label:    label,
 			Message:  v.Message,
-			When:     messages.Date(messages.EnglishUS, v.CreatedAt.UTC(), messages.DateTimeUTC),
+			When:     messages.Date(loc, v.CreatedAt.UTC(), messages.DateTimeUTC),
 			WhenISO:  v.CreatedAt.UTC().Format(time.RFC3339),
 			Current:  v.Current,
 			HasState: v.HasState,
@@ -1560,13 +1561,13 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		inst = instance[0]
 	}
 	if navigation.URL == "" {
-		navigation = editNavigation{URL: "/search", Label: messages.Text(messages.EnglishUS, "server.api.galleryspaces.search")}
+		navigation = editNavigation{URL: "/search", Label: messages.Text(creds.locale(), "server.api.galleryspaces.search")}
 	}
 	// Only origins with no decision at all are "referenced, not approved" —
 	// a blocked origin is a decision already made and belongs in Blocked.
 	footprint := networkFootprint(src, urls.origin)
 	origins := newEditOriginsView(footprint, decisions)
-	return renderPage(messages.EnglishUS, "edit", editPageData{
+	return renderPage(creds.locale(), "edit", editPageData{
 		Header:              editorHeader(a.ID, navigation),
 		Return:              navigation,
 		NetworkWarnings:     scanner.Warnings(src, a.SourceURL),
@@ -1586,7 +1587,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		HasHome:             len(versions) > 0 && versions[0].Home.BlobID != "",
 		ThemeControls:       newThemeControls(src, a.Look, inst.LibraryLook, canGenerate, generateHint),
 		TagPanel:            newTagPanelView(a, library),
-		Versions:            newVersionViews(versions),
+		Versions:            newVersionViews(creds.locale(), versions),
 		Presets:             color.Presets,
 		DownloadsApproved:   a.DownloadsApproved,
 		ClipboardApproved:   a.ClipboardApproved,

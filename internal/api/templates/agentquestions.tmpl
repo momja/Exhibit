@@ -4,7 +4,7 @@
 
 {{define "agentQuestionsBody"}}{{if .Pending}}
   <form data-question-form data-controller="agent-questions" data-action="submit->agent-questions#send keydown->agent-questions#keyDown" novalidate>
-    <div class="question-heading"><span>{{msg "templates.agentQuestions.questionsForYou"}}</span><span class="question-progress" data-agent-questions-target="progress" aria-live="polite">{{msg "templates.agentQuestions.answered" "answered" 0 "total" (len .Questions)}}</span></div>
+    <div class="question-heading"><span>{{msg "templates.agentQuestions.questionsForYou"}}</span><span class="question-progress" data-agent-questions-target="progress" aria-live="polite">{{msg "templates.agentQuestions.answered" "answered" (number 0) "total" (number (len .Questions))}}</span></div>
     <p class="question-help">{{msg "templates.agentQuestions.help"}}</p>
     {{range .Questions}}
     <fieldset data-question-id="{{.ID}}" data-multi-select="{{.MultiSelect}}">
