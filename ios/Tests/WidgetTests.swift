@@ -57,6 +57,7 @@ private actor Remote: WidgetTransport {
 private struct WidgetFixture: Sendable {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let enrollment = Enrollment(generation: UUID(), address: "https://unit.test", device: "fixture")
+    let binding = HomeBinding(id: UUID().uuidString.lowercased(), title: "Private", accessGeneration: 4, active: true)
     let vault: DeviceVault
     let choice: WidgetCatalog.Choice
     let original: HomeProjection
@@ -67,7 +68,6 @@ private struct WidgetFixture: Sendable {
 
     init() throws {
         vault = try DeviceVault(directory: directory)
-        let binding = HomeBinding(id: UUID().uuidString.lowercased(), title: "Private", accessGeneration: 4, active: true)
         var doc = SharedDocument(enrollment: enrollment)
         try doc.catalog.replace([binding], at: .now)
         choice = try XCTUnwrap(doc.catalog.choices.first)
@@ -234,7 +234,21 @@ final class WidgetTests: XCTestCase {
         XCTAssertNil(try f.vault.record(f.enrollment, current).projection)
     }
 
-    func testOldDocumentUpgradesAtomicallyAndRejectsFutureData() throws {
+    func testCatalogSyncCannotRestoreAChoiceRemovedDuringFetch() async throws {
+        let f = try WidgetFixture()
+        defer { f.cleanup() }
+        do {
+            _ = try await f.service.synchronize {
+                try f.service.remove(f.choice)
+                return BindingList(bindings: [f.binding])
+            }
+            XCTFail("Stale catalog replaced a removal")
+        } catch MobileError.conflict {
+            XCTAssertTrue(try f.service.catalog.choices.isEmpty)
+        }
+    }
+
+    func testOldDocumentUpgradesAtomicallyAndRejectsFutureData() async throws {
         let f = try WidgetFixture()
         defer { f.cleanup() }
         let file = f.directory.appending(path: "account.json")
@@ -244,6 +258,8 @@ final class WidgetTests: XCTestCase {
         try Data("{".utf8).write(to: file.appendingPathExtension("partial"))
         XCTAssertEqual(try f.vault.current(), f.enrollment)
         XCTAssertEqual(try Data(contentsOf: file), original)
+        _ = try await f.service.synchronize { BindingList(bindings: [f.binding]) }
+        XCTAssertEqual(try f.service.catalog.choices, [f.choice])
         try f.vault.update(f.enrollment) { $0.catalog.hideDetails = true }
         XCTAssertTrue(try f.service.catalog.hideDetails)
         let future = try JSONSerialization.data(withJSONObject: ["schema": 3, "enrollment": raw])

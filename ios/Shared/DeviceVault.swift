@@ -35,8 +35,13 @@ struct SharedDocument: Codable, Sendable {
         let version = try c.decode(Int.self, forKey: .schema)
         guard version == 1 || version == 2 else { throw MobileError.incompatible }
         enrollment = try c.decode(Enrollment.self, forKey: .enrollment)
-        // Version 1 has no widget state. Upgrade on the next atomic write.
-        if version == 2 { catalog = try c.decode(WidgetCatalog.self, forKey: .catalog) }
+        if version == 1 {
+            // The empty catalog needs the same version on both sides of a
+            // fetch until the first atomic write stores it with the account.
+            catalog = WidgetCatalog(version: enrollment.generation)
+        } else {
+            catalog = try c.decode(WidgetCatalog.self, forKey: .catalog)
+        }
     }
 }
 
