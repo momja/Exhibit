@@ -6,6 +6,7 @@ import (
 	"html"
 
 	"github.com/momja/Exhibit/internal/artifacticon"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -134,7 +135,7 @@ func (rd *Renderer) attributedShare(body string, a *store.Artifact, meta, look s
  a[href]{text-decoration:underline;text-underline-offset:2px}a:focus-visible{outline:2px solid var(--ex-focus);outline-offset:1px}
  img{width:16px;height:20px;object-fit:contain}iframe{display:block;border:0;width:100%%;height:100%%;min-height:0;background:#fff}
  @media(prefers-color-scheme:dark){iframe{background:#17191e}}
- </style></head><body><header aria-label="Exhibit attribution"><a id="exhibit-attribution" href="%s" rel="noreferrer"><img src="%s" alt="">made with exhibit</a></header><iframe title="%s" sandbox="allow-scripts allow-forms" allow="fullscreen *; clipboard-write *" onload="if(window.top===window&&(document.activeElement===document.body||document.activeElement===this)){this.focus()}" srcdoc="%s"></iframe><script>
- if(window.self!==window.top){const a=document.getElementById('exhibit-attribution');a.removeAttribute('href');a.title='Exhibit attribution — open the share directly to visit Exhibit';}
- </script>%s</body></html>`, portableui.Class, html.EscapeString(look), meta, chrome.Light, chrome.Dark, html.EscapeString(a.Title), artifacticon.DataURI(a.Tags), portableui.LookTokens(look), ExhibitProductOrigin, mark, html.EscapeString(a.Title), html.EscapeString(body), navigation)
+ </style></head><body><header aria-label="%s"><a id="exhibit-attribution" href="%s" rel="noreferrer"><img src="%s" alt="">%s</a></header><iframe title="%s" sandbox="allow-scripts allow-forms" allow="fullscreen *; clipboard-write *" onload="if(window.top===window&&(document.activeElement===document.body||document.activeElement===this)){this.focus()}" srcdoc="%s"></iframe><script>
+ if(window.self!==window.top){const a=document.getElementById('exhibit-attribution');a.removeAttribute('href');a.title=%s;}
+ </script>%s</body></html>`, portableui.Class, html.EscapeString(look), meta, chrome.Light, chrome.Dark, html.EscapeString(a.Title), artifacticon.DataURI(a.Tags), portableui.LookTokens(look), html.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.attribution.label")), ExhibitProductOrigin, mark, html.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.attribution.madeWith")), html.EscapeString(a.Title), html.EscapeString(body), messages.ScriptLiteral(messages.EnglishUS, "runtime.render.attribution.openShare"), navigation)
 }

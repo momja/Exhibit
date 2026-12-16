@@ -311,11 +311,12 @@ type authzRequest struct {
 
 // authzError is answered locally. Open registration does not make a redirect
 // trustworthy before the person has explicitly approved or denied consent.
+// description is written in the reader's locale, for the consent page.
 type authzError struct {
 	code, description string
 }
 
-func (ro *Router) parseAuthzRequest(v url.Values) (*authzRequest, *authzError) {
+func (ro *Router) parseAuthzRequest(loc messages.Locale, v url.Values) (*authzRequest, *authzError) {
 	// Reject before rendering or redirecting, so errors cannot reflect oversized
 	// state. Unknown fields are ignored and never retained by a pending code.
 	for _, field := range []struct {
@@ -326,7 +327,7 @@ func (ro *Router) parseAuthzRequest(v url.Values) (*authzRequest, *authzError) {
 		{"state", maxOAuthStateBytes}, {"scope", maxOAuthScopeBytes},
 	} {
 		if len(v.Get(field.name)) > field.limit {
-			return nil, &authzError{"invalid_request", field.name + " is too long"}
+			return nil, &authzError{"invalid_request", messages.Text(loc, "server.api.oauth.parameterTooLong", "parameter", field.name)}
 		}
 	}
 
@@ -334,7 +335,7 @@ func (ro *Router) parseAuthzRequest(v url.Values) (*authzRequest, *authzError) {
 		CodeChallenge: v.Get("code_challenge"), Resource: v.Get("resource")}
 	c, ok := ro.readClientID(req.ClientID)
 	if !ok {
-		return nil, &authzError{"invalid_client", "unknown client; register at " + ro.cfg.AppOrigin + oauthRegisterPath}
+		return nil, &authzError{"invalid_client", messages.Text(loc, "server.api.oauth.unknownClient", "url", ro.cfg.AppOrigin+oauthRegisterPath)}
 	}
 	req.Client = c
 	req.RedirectURI = v.Get("redirect_uri")
@@ -349,15 +350,15 @@ func (ro *Router) parseAuthzRequest(v url.Values) (*authzRequest, *authzError) {
 		}
 	}
 	if !registered {
-		return nil, &authzError{"invalid_request", "redirect_uri is not one this client registered"}
+		return nil, &authzError{"invalid_request", messages.Text(loc, "server.api.oauth.redirectNotRegistered")}
 	}
 	switch {
 	case v.Get("response_type") != "code":
-		return req, &authzError{"unsupported_response_type", "response_type must be code"}
+		return req, &authzError{"unsupported_response_type", messages.Text(loc, "server.api.oauth.responseTypeCode")}
 	case !validPKCEChallenge(req.CodeChallenge) || v.Get("code_challenge_method") != "S256":
-		return req, &authzError{"invalid_request", "PKCE is required: send code_challenge with code_challenge_method=S256"}
+		return req, &authzError{"invalid_request", messages.Text(loc, "server.api.oauth.pkceRequired")}
 	case len(v["resource"]) != 1 || req.Resource != ro.cfg.MCPURL:
-		return req, &authzError{"invalid_target", "this server issues tokens only for " + ro.cfg.MCPURL}
+		return req, &authzError{"invalid_target", messages.Text(loc, "server.api.oauth.wrongResource", "url", ro.cfg.MCPURL)}
 	}
 	return req, nil
 }
@@ -433,7 +434,7 @@ func redirectHost(raw string) string {
 // authorizePage is the consent page. sessionGate has already sent a visitor
 // without a session to sign in and back here.
 func (ro *Router) authorizePage(w http.ResponseWriter, r *http.Request) {
-	req, e := ro.parseAuthzRequest(r.URL.Query())
+	req, e := ro.parseAuthzRequest(requestLocale(r), r.URL.Query())
 	if e != nil {
 		ro.answerAuthzError(w, r, e)
 		return
@@ -476,7 +477,7 @@ func (ro *Router) authorizeDecision(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, messages.Text(requestLocale(r), "server.api.oauth.invalidForm"), bodyReadStatus(err))
 		return
 	}
-	req, e := ro.parseAuthzRequest(r.PostForm)
+	req, e := ro.parseAuthzRequest(requestLocale(r), r.PostForm)
 	if e != nil {
 		ro.answerAuthzError(w, r, e)
 		return

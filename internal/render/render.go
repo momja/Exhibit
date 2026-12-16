@@ -22,9 +22,9 @@ import (
 
 	"github.com/momja/Exhibit/internal/artifacticon"
 	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/inference/standin"
 	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/momja/Exhibit/internal/tile"
@@ -577,7 +577,14 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusForbidden)
-		_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>Open through Exhibit</title></head><body><h1>Open this artifact in Exhibit</h1><p>Connected accounts and private saved data are available in the Exhibit preview.</p><p><a href="%s/artifacts/%s">Open in Exhibit</a></p></body></html>`, stdhtml.EscapeString(strings.TrimSuffix(rd.cfg.AppOrigin, "/")), stdhtml.EscapeString(url.PathEscape(a.ID)))
+		_, _ = fmt.Fprintf(w, `<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>%s</title></head><body><h1>%s</h1><p>%s</p><p><a href="%s/artifacts/%s">%s</a></p></body></html>`,
+			messages.EnglishUS,
+			stdhtml.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.private.title")),
+			stdhtml.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.private.heading")),
+			stdhtml.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.private.privatePreview")),
+			stdhtml.EscapeString(strings.TrimSuffix(rd.cfg.AppOrigin, "/")), stdhtml.EscapeString(url.PathEscape(a.ID)),
+			stdhtml.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.private.open")),
+		)
 		return
 	}
 	rc, err := rd.cfg.Blob.Get(r.Context(), doc.blobID)

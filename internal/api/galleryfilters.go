@@ -12,6 +12,8 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
+// errGalleryFilter is a filter value the gallery does not offer. Handlers
+// answer it with server.api.gallery.invalidFilter in the reader's locale.
 var errGalleryFilter = errors.New("invalid gallery filter")
 
 type galleryFilterOption struct {

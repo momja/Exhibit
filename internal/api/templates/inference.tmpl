@@ -83,7 +83,7 @@
       <thead><tr><th scope="col">{{msg "templates.inference.tool"}}</th><th scope="col">{{msg "templates.inference.kind"}}</th><th scope="col">{{msg "templates.inference.requests"}}</th>{{if ne .Payer "platform"}}<th scope="col">{{msg "templates.inference.tokens"}}</th>{{end}}</tr></thead>
       <tbody>{{$own := ne .Payer "platform"}}{{range .Usage}}<tr>
         <td class="settings-name">{{if .Readable}}<a href="/artifacts/{{.ArtifactID}}"><bdi>{{.Title}}</bdi></a>{{else}}<span class="muted">{{msg "templates.inference.unreadable"}}</span>{{end}}</td>
-        <td>{{.KindLabel}}</td><td>{{.Calls}}</td>{{if $own}}<td>{{.Tokens}}</td>{{end}}
+        <td>{{.KindLabel}}</td><td>{{number .Calls}}</td>{{if $own}}<td>{{number .Tokens}}</td>{{end}}
       </tr>{{end}}</tbody>
     </table>
   </div>{{else}}<p class="muted text-sm">{{msg "templates.inference.noUsage"}}</p>{{end}}

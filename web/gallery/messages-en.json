@@ -2599,5 +2599,61 @@
   "header.homeAvailable": {
     "message": "Available on iPhone and iPad",
     "description": "In the More menu of a tool’s page, status of the tool’s Home Screen widget right after it was saved: the widget can now be added on the person’s iPhone or iPad."
+  },
+  "libraryLook.refreshFailed": {
+    "message": "Theme saved. Reload to refresh the choices.",
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Error when the theme was saved but the list of choices could not be refreshed."
+  },
+  "libraryLook.saveFailed": {
+    "message": "Couldn’t save: {error}",
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Error when saving the theme failed. {error} is the server’s reason."
+  },
+  "libraryLook.saved": {
+    "message": "Theme saved.",
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Confirmation after the chosen theme was saved."
+  },
+  "libraryLook.saving": {
+    "message": "Saving theme…",
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Status while the chosen theme is saved."
+  },
+  "themeUpdate.added": {
+    "message": "Theme support added.",
+    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Shown on success, just before the page reloads."
+  },
+  "themeUpdate.addedWithEdits": {
+    "message": "Theme support added. Your unsaved edits are still here. Compare them with the updated version before saving.",
+    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Shown on success when the person has unsaved edits in the code editor."
+  },
+  "themeUpdate.blocked": {
+    "message": "The agent could not complete the update.",
+    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Error when a safety check stopped the agent without giving a reason."
+  },
+  "themeUpdate.lostContact": {
+    "message": "Lost contact with the agent. Reload to check the artifact before trying again.",
+    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Error when the connection to the agent failed."
+  },
+  "themeUpdate.noSupport": {
+    "message": "The agent finished without adding theme support.",
+    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Shown when the agent finished but the tool still does not support themes."
+  },
+  "themeUpdate.refreshFailed": {
+    "message": "Reload to check whether the artifact was updated.",
+    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Shown when the agent finished but the page could not check the result."
+  },
+  "themeUpdate.running": {
+    "message": "Agent running…",
+    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Status next to the button while the agent works."
+  },
+  "themeUpdate.timedOut": {
+    "message": "The agent is taking longer than expected. Reload to check its progress.",
+    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Shown after three minutes without a result."
+  },
+  "themeUpdate.unsavedEdits": {
+    "message": "Save or discard your edits before running the agent.",
+    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Error when the code editor has unsaved changes."
+  },
+  "agentJob.startFailed": {
+    "message": "The agent could not start. Try again.",
+    "description": "Error when the server’s answer to starting a background AI agent job (such as adding theme support to a tool) is incomplete."
   }
 }

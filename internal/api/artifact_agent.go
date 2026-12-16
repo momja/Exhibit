@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/portableui"
 )
 
@@ -36,7 +37,7 @@ func (ro *Router) startArtifactAgent(w http.ResponseWriter, r *http.Request, act
 		return
 	}
 	if a == nil {
-		writeError(w, http.StatusNotFound, "artifact not found")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		return
 	}
 
@@ -47,7 +48,7 @@ func (ro *Router) startArtifactAgent(w http.ResponseWriter, r *http.Request, act
 			return
 		}
 		if portableui.SupportsThemes(body) {
-			writeError(w, http.StatusConflict, "This artifact already supports themes.")
+			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.artifactAgent.alreadyThemed"))
 			return
 		}
 	}
@@ -102,7 +103,7 @@ func (ro *Router) startArtifactAgent(w http.ResponseWriter, r *http.Request, act
 // All background actions use the same agent configuration and availability hint.
 func (ro *Router) artifactAgentAvailability(r *http.Request) (bool, string) {
 	if ro.cfg.Agent == nil {
-		return false, "The agent is unavailable."
+		return false, messages.Text(requestLocale(r), "server.api.artifactAgent.agentUnavailable")
 	}
 	// Platform mode supplies the credential, so there is no key to be missing
 	// — and, more to the point, no way to add one: the reason below would
@@ -112,7 +113,7 @@ func (ro *Router) artifactAgentAvailability(r *http.Request) (bool, string) {
 	}
 	k, err := ro.cfg.Store.GetAgentKey(r.Context(), ownerIDFromCtx(r.Context()))
 	if err != nil || k == nil {
-		return false, "Add an agent API key in Settings."
+		return false, messages.Text(requestLocale(r), "server.api.artifactAgent.addAgentKey")
 	}
 	return true, ""
 }

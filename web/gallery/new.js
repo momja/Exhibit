@@ -1,4 +1,4 @@
-import { formatNumber, msg, msgFragment } from './messages.js';
+import { formatNumber, locale, msg, msgFragment } from './messages.js';
 import { apiFetch } from './api-module.js';
 import { storeBuildBrief } from './modify-build.js';
 
@@ -92,7 +92,7 @@ const BUILD_STORAGE_PROBE_KEY = 'exhibit:modify-build-probe';
 // failure on the artifact's page around it. The first build replaces it.
 const BUILD_PLACEHOLDER_BODY = [
   '<!DOCTYPE html>',
-  '<html lang="en">',
+  '<html lang="' + esc(locale()) + '">',
   '<head>',
   '<meta charset="utf-8">',
   '<meta name="viewport" content="width=device-width,initial-scale=1">',
@@ -409,7 +409,7 @@ function esc(s) {
 }
 
 function fmtBytes(n) {
-  if (n < 1024) return msg("new.bytes", { value: n });
+  if (n < 1024) return msg("new.bytes", { value: formatNumber(n) });
   const oneDecimal = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
   if (n < 1048576) return msg("new.kilobytes", { value: formatNumber(n / 1024, oneDecimal) });
   return msg("new.megabytes", { value: formatNumber(n / 1048576, oneDecimal) });

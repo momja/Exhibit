@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/store"
 )
 

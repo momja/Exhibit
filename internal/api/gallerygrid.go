@@ -233,7 +233,7 @@ func (ro *Router) serveGalleryGrid(w http.ResponseWriter, r *http.Request, galle
 	}
 	grid, err := ro.loadGalleryGrid(r, gallery, offset)
 	if errors.Is(err, errGalleryFilter) {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.gallery.invalidFilter"), http.StatusBadRequest)
 		return
 	}
 	status := http.StatusOK

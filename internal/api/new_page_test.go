@@ -118,13 +118,24 @@ func TestNewPageCreatesAPlaceholderArtifactBeforeHandingOff(t *testing.T) {
 	assert.Contains(t, newJS, `'<style>'`, "the placeholder must be self-contained")
 
 	// Fixed means fixed: the shell is a constant of its own, so no part of the
-	// brief can reach the stored document through it.
+	// brief can reach the stored document through it. Its only values are the
+	// page's language and its own catalog messages; with those taken out,
+	// nothing else is joined in.
 	start := strings.Index(newJS, "const BUILD_PLACEHOLDER_BODY")
 	end := strings.Index(newJS, `].join('\n');`)
 	require.NotEqual(t, -1, start)
 	require.NotEqual(t, -1, end)
 	placeholder := newJS[start:end]
-	assert.Equal(t, 3, strings.Count(placeholder, `esc(msg("new.placeholder`), "only the fixed placeholder messages are read")
+	for _, value := range []string{
+		`' + esc(locale()) + '`,
+		`' + esc(msg("new.placeholderTitle")) + '`,
+		`' + esc(msg("new.placeholderHeading")) + '`,
+		`' + esc(msg("new.placeholderDescription")) + '`,
+	} {
+		require.Equal(t, 1, strings.Count(placeholder, value), value)
+		placeholder = strings.Replace(placeholder, value, "", 1)
+	}
+	assert.NotContains(t, placeholder, "+", "the shell interpolates nothing else")
 	assert.NotContains(t, placeholder, "${")
 }
 

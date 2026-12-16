@@ -140,7 +140,7 @@ func (ro *Router) mobilePrompt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, messages.Text(requestLocale(r), "server.api.mobileagent.uniqueRequest"))
 		return
 	}
-	if _, err := (agentPromptRequest{Message: in.Message, TimeZone: in.Zone}).validate(); err != nil {
+	if _, err := (agentPromptRequest{Message: in.Message, TimeZone: in.Zone}).validate(requestLocale(r)); err != nil {
 		writeError(w, 400, err.Error())
 		return
 	}

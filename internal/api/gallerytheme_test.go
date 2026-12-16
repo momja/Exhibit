@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/momja/Exhibit/internal/tile"
@@ -109,7 +110,7 @@ func TestGalleryThemeContrast(t *testing.T) {
 	raw, err := os.ReadFile("../../web/gallery/themes.css")
 	require.NoError(t, err)
 	css := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(raw), "")
-	for _, choice := range themeChoices() {
+	for _, choice := range themeChoices(messages.EnglishUS) {
 		light, dark := galleryPalette(t, css, choice.ID)
 		chrome := portableui.Chrome(choice.ID)
 		assert.Equal(t, light["--color-ground"], chrome.Light)

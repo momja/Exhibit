@@ -1,3 +1,5 @@
+import { msg } from './messages.js';
+
 // Bridge module callers to the shared credential client while classic pages
 // still load api.js. Keep its read-only and authentication rules in one place.
 export function apiFetch(path, options) {
@@ -11,7 +13,7 @@ export function apiEventSource(path, ticket) {
 // A resumed conversation keeps its session ID but gets a new stream.
 // A late event from a background job must never close its replacement.
 export function artifactJobURLs(job) {
-  if (!job.session_id || !job.stream_id) throw new Error('The agent could not start. Try again.');
+  if (!job.session_id || !job.stream_id) throw new Error(msg('agentJob.startFailed'));
   const path = '/api/agent/sessions/' + encodeURIComponent(job.session_id);
   const stream = '?stream_id=' + encodeURIComponent(job.stream_id);
   return { events: path + '/events' + stream, close: path + stream };

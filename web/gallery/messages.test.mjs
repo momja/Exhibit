@@ -182,6 +182,43 @@ test('messages are whole sentences, not pieces', () => {
   assert.deepEqual(problems, []);
 });
 
+// The problems with each msg and msgFragment call in one script's source.
+// A key chosen by a condition (`msg(one ? 'a' : 'b')`) still names a literal
+// per branch. Any other key must be one whole literal: a computed key, even a
+// literal with something added to it, can't be checked, so it is a problem.
+function scriptKeyProblems(file, source) {
+  const problems = [];
+  for (const found of source.matchAll(/(?<![\w.])(msg|msgFragment)\(/g)) {
+    const call = callBody(source, found.index + found[1].length);
+    if (call === null) continue;
+    const choice = call.match(/^\s*(?:[^'"?,]|'[^']*'|"[^"]*")+\?\s*['"]([^'"]+)['"]\s*:\s*['"]([^'"]+)['"]\s*(?=,|$)/);
+    const literal = choice || call.match(/^\s*['"]([^'"]+)['"]\s*(?=,|$)/);
+    if (!literal) {
+      problems.push(file + ': computed key in ' + found[1] + '(' + call.slice(0, 40));
+      continue;
+    }
+    const keys = literal.slice(1).filter(Boolean);
+    const rest = call.slice(literal[0].length);
+    const supplied = rest.match(/^\s*,\s*\{/)
+      ? boundNames(callBody(rest, rest.indexOf('{')) ?? '')
+      : [];
+    for (const key of keys) {
+      const template = english[key];
+      if (template === undefined) {
+        problems.push(file + ': missing key ' + key);
+        continue;
+      }
+      const needed = placeholders(template);
+      const missing = needed.filter(name => !supplied.includes(name));
+      const extra = supplied.filter(name => !needed.includes(name));
+      if (missing.length || extra.length) {
+        problems.push(file + ': ' + key + ' needs {' + needed + '} but passes {' + supplied + '}');
+      }
+    }
+  }
+  return problems;
+}
+
 test('every page-script key exists, with exactly the placeholders it passes', () => {
   const problems = [];
   for (const directory of scripts) {
@@ -189,40 +226,25 @@ test('every page-script key exists, with exactly the placeholders it passes', ()
       // messages.js defines msg and msgFragment; every other call is checked.
       if (!file.endsWith('.js') || file === 'messages.js') continue;
       const source = readFileSync(path.join(directory, file), 'utf8');
-      for (const found of source.matchAll(/(?<![\w.])(msg|msgFragment)\(/g)) {
-        // A key chosen by a condition (`msg(one ? 'a' : 'b')`) still names a
-        // literal per branch. A computed key can't be checked, so it fails.
-        const call = callBody(source, found.index + found[1].length);
-        if (call === null) continue;
-        const choice = call.match(/^\s*(?:[^'"?,]|'[^']*'|"[^"]*")+\?\s*['"]([^'"]+)['"]\s*:\s*['"]([^'"]+)['"]/);
-        const literal = choice || call.match(/^\s*['"]([^'"]+)['"]/);
-        if (!literal) {
-          problems.push(path.join(directory, file) + ': computed key in ' + found[1] + '(' + call.slice(0, 40));
-          continue;
-        }
-        const keys = literal.slice(1).filter(Boolean);
-        const rest = call.slice(literal[0].length);
-        const supplied = rest.match(/^\s*,\s*\{/)
-          ? boundNames(callBody(rest, rest.indexOf('{')) ?? '')
-          : [];
-        for (const key of keys) {
-          const template = english[key];
-          if (template === undefined) {
-            problems.push(path.join(directory, file) + ': missing key ' + key);
-            continue;
-          }
-          const needed = placeholders(template);
-          const missing = needed.filter(name => !supplied.includes(name));
-          const extra = supplied.filter(name => !needed.includes(name));
-          if (missing.length || extra.length) {
-            problems.push(path.join(directory, file) + ': ' + key +
-              ' needs {' + needed + '} but passes {' + supplied + '}');
-          }
-        }
-      }
+      problems.push(...scriptKeyProblems(path.join(directory, file), source));
     }
   }
   assert.deepEqual(problems, []);
+});
+
+test('a key built from pieces is reported, not read as its first literal', () => {
+  const computed = [
+    "msg('tags.removed' + '.bad')",
+    "msg('tags.removed' + suffix, { name })",
+    "msg(done ? 'tags.added' : 'tags.removed' + '.bad')",
+    'msg(key)',
+    'msg(`tags.${kind}`)',
+  ];
+  for (const call of computed) {
+    assert.match(scriptKeyProblems('sample.js', call).join('\n'), /computed key/, call);
+  }
+  const literal = scriptKeyProblems('sample.js', "msg( 'tags.refreshed' ) + msg(a ? 'tags.refreshed' : 'tags.refreshed')");
+  assert.deepEqual(literal.filter(problem => /computed/.test(problem)), []);
 });
 
 // Keys are dotted lowerCamel segments, the same convention as the server's

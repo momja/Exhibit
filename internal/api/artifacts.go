@@ -78,7 +78,7 @@ func writeArtifactError(w http.ResponseWriter, r *http.Request, label string, er
 	}
 	var quota *storageQuotaError
 	if errors.As(err, &quota) {
-		quota.respond(w)
+		quota.respond(w, r)
 		return
 	}
 	if errors.Is(err, store.ErrActionRequired) {
@@ -598,7 +598,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		_, edits := updates["edits"]
 		_, revision := updates["expected_source_revision"]
 		if !edits || !revision || len(updates) != 2 {
-			writeError(w, http.StatusForbidden, "Theme updates can only apply edits to a specific source revision.")
+			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.artifacts.themeUpdateEditsOnly"))
 			return
 		}
 	}
@@ -617,12 +617,12 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	// agent's. Presence is the refusal, as with share_state_mode.
 	if v, ok := updates["look"]; ok {
 		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
-			writeError(w, http.StatusBadRequest, "look is set by the artifact's owner, not by an agent")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.lookSetByOwner"))
 			return
 		}
 		mode, isString := v.(string)
 		if !isString || !store.ValidLook(mode) {
-			writeError(w, http.StatusBadRequest, "look must be a supported theme or empty to inherit")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.lookUnsupported"))
 			return
 		}
 	}

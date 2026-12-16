@@ -318,7 +318,7 @@
     "message": "This connection is no longer available. Remove it from your message or review it in Connections.",
     "description": "Error when a message to the AI agent has an attached account the tool may no longer use. ‘Connections’ is the name of a page."
   },
-  "server.api.agentprompt.imageDoesMatchDeclaredMIMEType": {
+  "server.api.agentprompt.imageDoesNotMatchDeclaredMIMEType": {
     "message": "image {index} does not match its declared MIME type",
     "description": "Error when an image attached to an agent message is not the file type it claims. {index} is the image's position, starting at 1."
   },
@@ -341,6 +341,10 @@
   "server.api.agentprompt.imagesExceedByteTotalDecodedLimit": {
     "message": "images exceed the {limit} byte total decoded limit",
     "description": "Error when the images attached to an agent message are too large together. {limit} is the maximum total size in bytes."
+  },
+  "server.api.agentprompt.invalidTimeZone": {
+    "message": "time_zone must be an IANA time zone name",
+    "description": "Error when a message to the agent names a time zone that does not exist. “time_zone” is a field name and “IANA” an organisation; keep both as is."
   },
   "server.api.agentprompt.messageExceedsByteLimit": {
     "message": "message exceeds the {limit} byte limit",
@@ -455,6 +459,14 @@
     "message": "inference_approved is set only in Exhibit itself",
     "description": "API error: allowing a tool to use AI can only be done in Exhibit's own pages. Keep the field name as is."
   },
+  "server.api.artifacts.lookSetByOwner": {
+    "message": "look is set by the artifact's owner, not by an agent",
+    "description": "API error: only the tool’s owner, not an agent, can choose the tool’s theme. Keep the field name “look” as is. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
+  },
+  "server.api.artifacts.lookUnsupported": {
+    "message": "look must be a supported theme or empty to inherit",
+    "description": "API error when a theme name is not one Exhibit offers. Empty means the tool follows the library’s theme. Keep the field name “look” as is. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
+  },
   "server.api.artifacts.networkAllowlistArrayStrings": {
     "message": "network_allowlist must be an array of strings",
     "description": "API error: the list of allowed sites must be a list of text values. Keep the field name as is."
@@ -518,6 +530,10 @@
   "server.api.artifacts.sourceBodyNotFound": {
     "message": "source body not found",
     "description": "API error when the tool's stored source file is missing."
+  },
+  "server.api.artifacts.themeUpdateEditsOnly": {
+    "message": "Theme updates can only apply edits to a specific source revision.",
+    "description": "API error returned to the agent that adds theme support to a tool, when it tries to change anything other than the tool’s source at one known version."
   },
   "server.api.auth.accountCannotAccessExhibitContactAdministrator": {
     "message": "Your account cannot access Exhibit. Contact the administrator.",
@@ -779,6 +795,10 @@
     "message": "Artifact link",
     "description": "Label of the field in the share panel that shows the link to hand out: the artifact page, or its public view when that is on."
   },
+  "server.api.gallery.invalidFilter": {
+    "message": "invalid gallery filter",
+    "description": "Error when a library page’s address asks to filter by a tag or collection that does not exist."
+  },
   "server.api.gallery.shareGrantsOwnData": {
     "one": "{count} person can open this artifact. Each keeps their own data.",
     "other": "{count} people can open this artifact. Each keeps their own data.",
@@ -916,9 +936,33 @@
     "other": "asset archive has too many entries (maximum {count} assets)",
     "description": "Error when an imported assets ZIP holds too many files. {count} is the maximum."
   },
-  "server.api.import.assetSizeDoesMatchManifest": {
+  "server.api.import.assetConflict": {
+    "message": "an imported asset id already identifies different stored content",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. A file in the assets ZIP has the same id as a different stored file."
+  },
+  "server.api.import.assetSizeDoesNotMatchManifest": {
     "message": "asset size does not match manifest: {path}",
     "description": "Error when a file in an imported assets ZIP is not the size its manifest says. {path} is the file's path in the ZIP."
+  },
+  "server.api.import.chooseAssetsExport": {
+    "message": "Choose a ZIP exported from Stored assets.",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The chosen file is not a ZIP archive. “Stored assets” is the name of that section."
+  },
+  "server.api.import.chooseStateExport": {
+    "message": "Choose a JSON object of string values exported from Stored state.",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The chosen file is not a state export. “Stored state” is the name of that section."
+  },
+  "server.api.import.confirmReplace": {
+    "message": "import requires confirmation to erase existing data",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The artifact already has saved data that the import would replace, so the person must confirm first."
+  },
+  "server.api.import.duplicateStateKey": {
+    "message": "state import contains the key \"{key}\" twice",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The state file names one saved value twice. {key} is that value’s name."
+  },
+  "server.api.import.entriesDoNotMatchManifest": {
+    "message": "archive entries do not match its manifest",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The files in the assets ZIP are not the ones its manifest lists."
   },
   "server.api.import.expandedAssetArchiveExceedsSizeLimit": {
     "message": "expanded asset archive exceeds its size limit at {path}",
@@ -928,9 +972,38 @@
     "message": "invalid archive entry {path}: checksum mismatch",
     "description": "Error when a file in an imported assets ZIP is damaged (its checksum does not match). {path} is the file's path."
   },
+  "server.api.import.invalidAssetMetadata": {
+    "message": "invalid or duplicate asset metadata in manifest",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. A file described in the assets ZIP’s manifest is invalid or listed twice."
+  },
   "server.api.import.invalidDuplicateArchivePath": {
     "message": "invalid or duplicate archive path: \"{path}\"",
     "description": "Error when an imported assets ZIP has an unsafe or repeated file path. {path} is that path."
+  },
+  "server.api.import.invalidManifest": {
+    "message": "invalid asset manifest",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The assets ZIP’s manifest file cannot be read."
+  },
+  "server.api.import.missingManifest": {
+    "message": "asset archive is missing manifest.json",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The assets ZIP has no manifest file. Keep “manifest.json” as is; it is a file name."
+  },
+  "server.api.import.otherArtifactsAssets": {
+    "message": "This asset ZIP belongs to a different artifact. Choose an export of this artifact.",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The assets ZIP was exported from another artifact."
+  },
+  "server.api.import.tooManyStateKeys": {
+    "one": "state import exceeds the maximum of {count} key",
+    "other": "state import exceeds the maximum of {count} keys",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The state file holds too many saved values. {count} is the maximum."
+  },
+  "server.api.import.uniqueAssetsTooLarge": {
+    "message": "unique asset payloads exceed the snapshot size limit",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The distinct files in the assets ZIP are larger in total than an artifact may store."
+  },
+  "server.api.import.unreadableArchiveEntry": {
+    "message": "invalid archive entry {path}",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. A file in the assets ZIP cannot be unpacked. {path} is the file’s path in the ZIP."
   },
   "server.api.inference.aiConsentGivenOnlyExhibitItself": {
     "message": "AI consent is given only in Exhibit itself",
@@ -1044,6 +1117,18 @@
     "message": "invalid form",
     "description": "Error when the agent consent form cannot be read."
   },
+  "server.api.oauth.parameterTooLong": {
+    "message": "{parameter} is too long",
+    "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. {parameter} is the name of an OAuth request parameter, such as redirect_uri; keep it as is."
+  },
+  "server.api.oauth.pkceRequired": {
+    "message": "PKCE is required: send code_challenge with code_challenge_method=S256",
+    "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. “PKCE”, “code_challenge” and “code_challenge_method=S256” are OAuth protocol terms; keep them as is."
+  },
+  "server.api.oauth.redirectNotRegistered": {
+    "message": "redirect_uri is not one this client registered",
+    "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. “redirect_uri” is an OAuth parameter name; keep it as is."
+  },
   "server.api.oauth.redirectURIAbsoluteURI": {
     "message": "redirect URI \"{uri}\" is not an absolute URI",
     "description": "Error returned to an agent registering itself: its redirect address is not a full URL. {uri} is that address."
@@ -1064,6 +1149,10 @@
     "message": "redirect URI \"{uri}\" uses a scheme that is not allowed",
     "description": "Error returned to an agent registering itself: its redirect address uses a scheme that is not allowed. {uri} is that address."
   },
+  "server.api.oauth.responseTypeCode": {
+    "message": "response_type must be code",
+    "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. “response_type” and “code” are OAuth protocol values; keep them as is."
+  },
   "server.api.oauth.signInToConnect": {
     "message": "Sign in to connect an agent to your Gallery.",
     "description": "Shown on the agent consent page when the person is not signed in. 'Gallery' is the person's library."
@@ -1071,6 +1160,14 @@
   "server.api.oauth.tooManyPendingAuthorizations": {
     "message": "Too many pending authorizations for your account. Complete a pending connection or wait five minutes and try again.",
     "description": "Error when too many agent connections were started and not finished."
+  },
+  "server.api.oauth.unknownClient": {
+    "message": "unknown client; register at {url}",
+    "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. The agent is not registered with this server. {url} is the address where it can register."
+  },
+  "server.api.oauth.wrongResource": {
+    "message": "this server issues tokens only for {url}",
+    "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. The agent asked for access to another server. {url} is the address of this server’s agent endpoint."
   },
   "server.api.origins.decisionAllowOrBlock": {
     "message": "decision must be \"allow\" or \"block\"",
@@ -1550,14 +1647,6 @@
   "server.api.versionviewer.notFound": {
     "message": "That version was not found.",
     "description": "Shown in the version preview when the version does not exist."
-  },
-  "server.api.widget.addAgentKey": {
-    "message": "Add an agent API key in Settings to generate widgets.",
-    "description": "Shown when generating a widget needs an AI provider key. 'Settings' is the page name."
-  },
-  "server.api.widget.agentUnavailable": {
-    "message": "The agent is unavailable. You can still enter Widget HTML manually.",
-    "description": "Shown when the agent cannot generate a widget; the widget's HTML can still be typed by hand."
   },
   "server.api.widget.artifactHasNoWidget": {
     "message": "artifact has no widget",
@@ -2178,5 +2267,57 @@
   "server.api.widgetWrapper.frameTitle": {
     "message": "Connected widget",
     "description": "Accessible name of the frame that shows a tool’s card widget when the widget uses the person’s connected accounts or protected data. Read by screen readers."
+  },
+  "server.api.artifactAgent.addAgentKey": {
+    "message": "Add an agent API key in Settings.",
+    "description": "Shown on a tool’s settings page when the AI agent cannot run there, e.g. to generate a widget or add theme support. Usually followed by a sentence saying what still works. Shown when the person has not added a key for an AI provider. “Settings” is a page name."
+  },
+  "server.api.artifactAgent.agentUnavailable": {
+    "message": "The agent is unavailable.",
+    "description": "Shown on a tool’s settings page when the AI agent cannot run there, e.g. to generate a widget or add theme support. Usually followed by a sentence saying what still works. Shown when this server has no AI agent set up."
+  },
+  "server.api.artifactAgent.alreadyThemed": {
+    "message": "This artifact already supports themes.",
+    "description": "API error when someone asks the agent to add theme support to a tool that already has it. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
+  },
+  "server.api.libraryLook.invalidForm": {
+    "message": "invalid form",
+    "description": "API error when the library theme form on Settings cannot be read."
+  },
+  "server.api.libraryLook.setByOwner": {
+    "message": "look is set by the library owner, not by an agent",
+    "description": "API error: only the library’s owner, not an agent, can choose the library’s theme. Keep the field name “look” as is. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
+  },
+  "server.api.libraryLook.setInExhibit": {
+    "message": "look is set only in Exhibit itself",
+    "description": "API error: the library’s theme can only be changed on Exhibit’s own Settings page. Keep the field name “look” as is. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
+  },
+  "server.api.themes.folio": {
+    "message": "Folio",
+    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Folio (a book’s leaf): warm paper colors and ink, with a serif display font."
+  },
+  "server.api.themes.grove": {
+    "message": "Grove",
+    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Grove (a small wood): botanical greens."
+  },
+  "server.api.themes.iris": {
+    "message": "Iris",
+    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Iris (the flower): violet accents."
+  },
+  "server.api.themes.kiln": {
+    "message": "Kiln",
+    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Kiln (a pottery oven): terracotta accents."
+  },
+  "server.api.themes.nightshade": {
+    "message": "Nightshade",
+    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Nightshade (a plant with dark berries): berry and lilac colors, with pink, lavender and cyan in dark mode."
+  },
+  "server.api.themes.studio": {
+    "message": "Studio",
+    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Studio (an artist’s workroom): cool neutrals with blue accents."
+  },
+  "server.api.themes.tide": {
+    "message": "Tide",
+    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Tide (the sea’s rise and fall): coastal blue-greens."
   }
 }

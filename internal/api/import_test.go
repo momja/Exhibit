@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -322,9 +323,9 @@ func TestImportZIPRejectsCRCFailureAndExpandedOverrun(t *testing.T) {
 	_, err = entry.Write([]byte("bytes"))
 	require.NoError(t, err)
 	require.NoError(t, archive.Close())
-	_, err = readAssetsImport(buf.Bytes(), "artifact")
+	_, err = readAssetsImport(messages.EnglishUS, buf.Bytes(), "artifact")
 	require.ErrorContains(t, err, "checksum")
-	_, err = readImportEntry(&zip.File{FileHeader: zip.FileHeader{Name: "oversized", UncompressedSize64: 49 << 20}}, 48<<20)
+	_, err = readImportEntry(messages.EnglishUS, &zip.File{FileHeader: zip.FileHeader{Name: "oversized", UncompressedSize64: 49 << 20}}, 48<<20)
 	require.ErrorContains(t, err, "size limit")
 }
 
@@ -433,8 +434,8 @@ func TestImportStateBoundsEntriesBeforeReplacement(t *testing.T) {
 	got, err = r.cfg.Store.GetStateAsViewer(t.Context(), 1, id)
 	require.NoError(t, err)
 	assert.Equal(t, state, got)
-	_, err = readStateImport([]byte(`{"a":"one","a":"two"}`))
-	require.ErrorContains(t, err, "duplicate")
+	_, err = readStateImport(messages.EnglishUS, []byte(`{"a":"one","a":"two"}`))
+	require.ErrorContains(t, err, `contains the key "a" twice`)
 }
 
 func TestImportAssetsRetainsUniquePayloadAndEntryLimits(t *testing.T) {
@@ -447,7 +448,7 @@ func TestImportAssetsRetainsUniquePayloadAndEntryLimits(t *testing.T) {
 		manifest.Assets = append(manifest.Assets, exportedAsset{assetView: assetView{ID: id, SourceURL: "https://example.test/" + id, ContentType: "application/octet-stream", SizeBytes: int64(len(body))}, Path: path})
 		files[path] = body
 	}
-	_, err := readAssetsImport(makeImportZIP(t, manifest, files), "artifact")
+	_, err := readAssetsImport(messages.EnglishUS, makeImportZIP(t, manifest, files), "artifact")
 	require.ErrorContains(t, err, "unique asset payloads")
 	manifest.Assets = nil
 	files = map[string][]byte{}
@@ -457,6 +458,6 @@ func TestImportAssetsRetainsUniquePayloadAndEntryLimits(t *testing.T) {
 		manifest.Assets = append(manifest.Assets, exportedAsset{assetView: assetView{ID: id, SourceURL: "https://example.test/" + id, ContentType: "application/octet-stream"}, Path: path})
 		files[path] = nil
 	}
-	_, err = readAssetsImport(makeImportZIP(t, manifest, files), "artifact")
+	_, err = readAssetsImport(messages.EnglishUS, makeImportZIP(t, manifest, files), "artifact")
 	require.ErrorContains(t, err, "too many entries")
 }

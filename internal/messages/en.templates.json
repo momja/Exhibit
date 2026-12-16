@@ -1739,6 +1739,10 @@
     "message": "{title} will be able to send and load data from any site on the internet, without asking. That includes its saved data and anything you type into it.",
     "description": "On a tool's edit page. Warning in that dialog. {title} is the tool's title, shown in bold."
   },
+  "templates.edit.appearance": {
+    "message": "Appearance",
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Panel heading; the current theme’s name may follow it."
+  },
   "templates.edit.artifactSource": {
     "message": "Artifact source",
     "description": "On a tool's edit page. Heading of the source code editor section."
@@ -1786,6 +1790,10 @@
   "templates.edit.downloads": {
     "message": "Downloads",
     "description": "On a tool's edit page. Label of the downloads permission menu."
+  },
+  "templates.edit.enterWidgetManually": {
+    "message": "You can still enter Widget HTML manually.",
+    "description": "Tooltip on the disabled Generate widget button on a tool’s settings page, after a sentence saying why the AI agent cannot run. “Widget HTML” is the name of a field."
   },
   "templates.edit.eraseData": {
     "message": "Erase current data",
@@ -1843,6 +1851,10 @@
     "message": "Import saved data JSON",
     "description": "On a tool's edit page. Accessible label of the hidden file input for that JSON file."
   },
+  "templates.edit.library": {
+    "message": "Library",
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Label on the choice that follows the library’s theme; the library theme’s name is shown under it."
+  },
   "templates.edit.location": {
     "message": "Location",
     "description": "On a tool's edit page. Label of the location permission menu."
@@ -1862,6 +1874,10 @@
   "templates.edit.newKey": {
     "message": "New key",
     "description": "On a tool's edit page. Hint in the empty field for a new saved data entry's name."
+  },
+  "templates.edit.noThemeSupport": {
+    "message": "This artifact does not support themes. You can automatically update it.",
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Shown when the tool’s code has no theme support; the button below asks the AI agent to add it."
   },
   "templates.edit.onlyAllowed": {
     "message": "Only allowed sites",
@@ -1886,6 +1902,10 @@
   "templates.edit.returnTo": {
     "message": "Return to {destination}",
     "description": "On a tool's edit page. Button that leaves the editor. {destination} is a page name, e.g. Search or Starred."
+  },
+  "templates.edit.runsAgent": {
+    "message": "Runs an agent",
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Note next to the Update Artifact button: pressing it runs the AI agent, which can use the person’s agent allowance."
   },
   "templates.edit.saveData": {
     "message": "Save data",
@@ -1927,6 +1947,14 @@
     "message": "Tags",
     "description": "On a tool's edit page. Heading of the tags section."
   },
+  "templates.edit.themeHelp": {
+    "message": "This theme applies to shared and downloaded copies too.",
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Help under the theme choices."
+  },
+  "templates.edit.themeLabel": {
+    "message": "Theme for this artifact",
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Accessible name of the group of theme choices."
+  },
   "templates.edit.title": {
     "message": "Edit: {title} — Exhibit",
     "description": "Browser tab title of a tool's edit page. {title} is the tool's title."
@@ -1950,6 +1978,14 @@
   "templates.edit.typeTrueFalse": {
     "message": "True/false",
     "description": "On a tool's edit page. Value type option in the saved data editor (a yes/no value)."
+  },
+  "templates.edit.updateArtifact": {
+    "message": "Update Artifact",
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Button that asks the AI agent to add theme support to the tool’s code."
+  },
+  "templates.edit.useLibraryTheme": {
+    "message": "Use library theme",
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Accessible name of the choice that follows the theme picked for the whole library on Settings."
   },
   "templates.edit.versions": {
     "message": "Versions",
@@ -2891,6 +2927,10 @@
     "message": "Anyone with the link can open a public view",
     "description": "In the share panel. Label of the switch that turns on the public view."
   },
+  "templates.partials.assetMeta": {
+    "message": "{bytes} B · {type}",
+    "description": "On the edit page, one stored file’s details. {bytes} is its size in bytes, already formatted; {type} is its file type, such as image/png."
+  },
   "templates.partials.assetsCount": {
     "one": "{count} asset · {bytes} bytes",
     "other": "{count} assets · {bytes} bytes",
@@ -3358,6 +3398,18 @@
     "message": "Then run /mcp in Claude Code, choose Authenticate, and approve the connection in your browser.",
     "description": "On Settings. Next step after adding the command. Keep '/mcp' and 'Authenticate' as is; they are what Claude Code shows."
   },
+  "templates.profile.appearance": {
+    "message": "Appearance",
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Section heading. A theme restyles Exhibit’s pages and tools that support themes."
+  },
+  "templates.profile.appearanceHelp": {
+    "message": "Applies to your gallery and compatible artifacts.",
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Says what the chosen theme changes: the gallery pages and tools that support themes."
+  },
+  "templates.profile.appearanceNeedsScript": {
+    "message": "Enable JavaScript to save appearance on this instance.",
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Shown only when JavaScript is off on a server that needs it to save the choice."
+  },
   "templates.profile.artifacts": {
     "message": "Artifacts",
     "description": "On Settings. Label in the account facts: number of tools."
@@ -3538,6 +3590,10 @@
     "message": "Revoke agent access",
     "description": "On Settings. Tooltip of that button."
   },
+  "templates.profile.saveAppearance": {
+    "message": "Save appearance",
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Button that saves the chosen theme when JavaScript is off."
+  },
   "templates.profile.scheduledFetches": {
     "message": "Scheduled fetches",
     "description": "On Settings. Label in the connection limits: scheduled refreshes."
@@ -3581,6 +3637,10 @@
   "templates.profile.storageUsed": {
     "message": "Storage used",
     "description": "On Settings. Label in the account facts."
+  },
+  "templates.profile.themeLabel": {
+    "message": "Theme",
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Accessible name of the group of theme choices."
   },
   "templates.profile.title": {
     "message": "Settings — Exhibit",

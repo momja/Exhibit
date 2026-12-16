@@ -497,11 +497,11 @@
   {{if not .Loaded}}
     <p class="form-help">{{msg "templates.partials.loadingAssets"}}</p>
   {{else if .Assets}}
-    <p class="form-help">{{msg "templates.partials.assetsCount" "count" (len .Assets) "bytes" .TotalBytes}}</p>
+    <p class="form-help">{{msg "templates.partials.assetsCount" "count" (len .Assets) "bytes" (number .TotalBytes)}}</p>
     {{range .Assets}}
       <div class="asset-row">
         <code class="asset-url">{{.SourceURL}}</code>
-        <span class="text-sm muted asset-meta">{{.SizeBytes}} B · {{.ContentType}}</span>
+        <span class="text-sm muted asset-meta">{{msg "templates.partials.assetMeta" "bytes" (number .SizeBytes) "type" .ContentType}}</span>
         <button type="button" class="btn btn-sm btn-sec btn-danger-outline" data-delete-asset="{{.ID}}" data-source-url="{{.SourceURL}}" title="{{msg "templates.partials.deleteAssetTitle"}}" aria-label="{{msg "templates.partials.deleteAssetAria" "url" .SourceURL}}"><i class="ph ph-trash" aria-hidden="true"></i></button>
       </div>
     {{end}}

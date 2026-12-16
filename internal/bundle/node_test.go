@@ -308,7 +308,7 @@ func TestNodeRunnerServesTheBakedLook(t *testing.T) {
 	for _, path := range []string{"/", "/__exhibit/connect"} {
 		response := localRequest(t, client, base, authority, "GET", path, "", "", "")
 		body := bodyText(t, response)
-		if !strings.Contains(body, `<html class="exhibit-ui-v1">`) {
+		if !strings.Contains(body, `<html lang="en-US" class="exhibit-ui-v1">`) {
 			t.Errorf("%s: Node runner root is missing the canonical class", path)
 		}
 		if !strings.Contains(body, portableui.LookTokens(portableui.LookKiln)) {

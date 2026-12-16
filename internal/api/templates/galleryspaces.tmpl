@@ -6,7 +6,7 @@
         hx-get="{{.Path}}" hx-target="#gallery-content" hx-swap="outerHTML" hx-push-url="true" hx-sync="#gallery-shell:replace">
         <i class="ph {{.Icon}}" aria-hidden="true"></i>
         <span class="space-label">{{.Label}}</span>
-        {{if .ShowCount}}<span class="space-count">{{.Count}}</span>{{end}}
+        {{if .ShowCount}}<span class="space-count">{{number .Count}}</span>{{end}}
       </a></li>{{end}}
     </ul>
   </nav>{{end}}

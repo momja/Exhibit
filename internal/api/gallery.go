@@ -21,8 +21,8 @@ import (
 
 	"github.com/momja/Exhibit/internal/artifacticon"
 	"github.com/momja/Exhibit/internal/color"
-	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/scanner"
 	"github.com/momja/Exhibit/internal/store"
@@ -223,7 +223,7 @@ func (ro *Router) galleryIndex(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) serveGalleryPage(w http.ResponseWriter, r *http.Request, gallery galleryDefinition) {
 	grid, err := ro.loadGalleryGrid(r, gallery, 0)
 	if errors.Is(err, errGalleryFilter) {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.gallery.invalidFilter"), http.StatusBadRequest)
 		return
 	}
 	if err != nil {

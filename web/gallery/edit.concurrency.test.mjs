@@ -251,7 +251,11 @@ test('Save and leave joins a pending save and refuses to leave with later edits'
 test('changing presentation preserves the original source and widget bytes', async () => {
  const page = await load([sourceSaved]);
  const choices = page.byId('artifact-themes');
- choices.querySelector = () => ({dataset: {chromeLight: '#f5e8d4', chromeDark: '#190f0a'}});
+ // The server names each theme on its radio, in the page's language.
+ choices.querySelector = () => ({
+  dataset: {chromeLight: '#f5e8d4', chromeDark: '#190f0a'},
+  getAttribute: name => name === 'aria-label' ? 'Kiln' : null,
+ });
  page.document.documentElement = {dataset: {galleryTheme: 'folio'}};
  const lightMeta = {};
  const darkMeta = {};
@@ -262,6 +266,7 @@ test('changing presentation preserves the original source and widget bytes', asy
   return querySelector(selector);
  };
  await choices.dispatchEvent({type: 'change', target: {value: 'kiln'}});
+ assert.equal(page.byId('presentation-summary-text').textContent, '· Kiln');
  await page.context.save();
  assert.deepEqual(page.api.calls.map(call => call.method), ['PATCH']);
  const patch = JSON.parse(page.api.calls[0].body);

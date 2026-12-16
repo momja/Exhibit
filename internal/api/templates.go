@@ -9,8 +9,8 @@ import (
 	"sync"
 
 	"github.com/momja/Exhibit/internal/color"
-	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/portableui"
 )
 
 // templatesFS carries the gallery page templates in the binary. Unlike the
@@ -34,8 +34,6 @@ var basePageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 	"asset":               assetURL,
 	"connectionIconAsset": connectionIconAsset,
 	"themeChrome":         portableui.Chrome,
-	"themeChoices":        themeChoices,
-	"themeName":           themeName,
 	"inlineSVG":           inlineSVG,
 	"agentMarkdown":       agentMarkdown,
 	"tagColors":           newTagColorPickerView,
@@ -44,6 +42,9 @@ var basePageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 	// Parsing needs only the names; pageTemplatesFor binds them to a locale.
 	"lang":         func() messages.Locale { return "" },
 	"tagColorName": func(string) string { return "" },
+	"themeChoices": func() []themeChoice { return nil },
+	"themeName":    func(string) string { return "" },
+	"number":       func(any) (string, error) { return "", nil },
 	"msg":          func(string, ...any) string { return "" },
 	"msgHTML":      func(string, ...any) template.HTML { return "" },
 	"render":       func(string, any) (template.HTML, error) { return "", nil },
@@ -56,6 +57,10 @@ func localeFuncs(loc messages.Locale) template.FuncMap {
 		"tagColorName": func(hex string) string {
 			return color.PresetName(loc, hex)
 		},
+		"themeChoices": func() []themeChoice { return themeChoices(loc) },
+		"themeName":    func(id string) string { return themeName(loc, id) },
+		// number formats a displayed quantity, such as a byte or call count.
+		"number": func(n any) (string, error) { return numberText(loc, n) },
 		"msg": func(key string, args ...any) string {
 			return messages.Text(loc, key, args...)
 		},
@@ -70,6 +75,18 @@ func localeFuncs(loc messages.Locale) template.FuncMap {
 			return template.HTML(markup), err
 		},
 	}
+}
+
+// numberText formats an integer quantity in a locale, whatever its integer
+// type, so templates need not convert counts before showing them.
+func numberText(loc messages.Locale, n any) (string, error) {
+	switch v := n.(type) {
+	case int:
+		return messages.Number(loc, int64(v)), nil
+	case int64:
+		return messages.Number(loc, v), nil
+	}
+	return "", fmt.Errorf("number: %T is not an int or int64", n)
 }
 
 var localizedPageTemplates sync.Map // messages.Locale → *template.Template

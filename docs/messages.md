@@ -100,10 +100,12 @@ defined here:
   in page scripts, use `msgFragment` with DOM nodes as values.
 - **Lists, numbers, sizes, money and dates** are formatted by the locale:
   `messages.List`, `Number`, `Bytes`, `Dollars` and `Date` (pick a
-  `DateStyle`, never a layout) in Go; `formatList`, `formatNumber` (which
-  takes `Intl.NumberFormat` options for decimals or percent) and
-  `formatDateTime` in page scripts. For anything a person reads, never
-  `toFixed` or `toLocaleString()` with the browser's default locale.
+  `DateStyle`, never a layout) in Go, and `number` for a quantity a
+  template shows, inside or outside a message; `formatList`,
+  `formatNumber` (which takes `Intl.NumberFormat` options for decimals or
+  percent) and `formatDateTime` in page scripts. For anything a person
+  reads, never `toFixed` or `toLocaleString()` with the browser's default
+  locale.
 
 ## Using a message
 

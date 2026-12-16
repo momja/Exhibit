@@ -64,7 +64,7 @@ func (ro *Router) agentAnswerQuestions(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	images, err := promptImages(req.Images)
+	images, err := promptImages(requestLocale(r), req.Images)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -120,7 +120,7 @@ func (ro *Router) agentQuestionInteractionAction(w http.ResponseWriter, r *http.
 	if !decodeStrictJSON(w, r, &req) {
 		return
 	}
-	images, err := promptImages(req.Images)
+	images, err := promptImages(requestLocale(r), req.Images)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

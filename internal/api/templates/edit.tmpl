@@ -186,7 +186,7 @@
   {{/* The editor saves its override with the rest of the draft. An empty
        choice follows the library even when the library theme changes. */}}
   <details class="details-panel" id="presentation-panel">
-    <summary id="presentation-summary">{{template "panelCaret"}} <span>Appearance <span class="security-summary-note" id="presentation-summary-text">{{if .ThemeControls.SupportsThemes}}· {{themeName .ThemeControls.EffectiveLook}}{{end}}</span></span></summary>
+    <summary id="presentation-summary">{{template "panelCaret"}} <span>{{msg "templates.edit.appearance"}} <span class="security-summary-note" id="presentation-summary-text">{{if .ThemeControls.SupportsThemes}}· {{themeName .ThemeControls.EffectiveLook}}{{end}}</span></span></summary>
     <div class="panel-body">
       <div data-controller="theme-update" data-action="exhibit:editor-changed@document->theme-update#editorChanged:capture input@document->theme-update#editorChanged" data-theme-update-url-value="/api/artifacts/{{.ID}}">
         <div id="theme-update-controls" hx-get="/artifacts/{{.ID}}/edit" hx-trigger="exhibit:source-changed from:body" hx-swap="innerHTML" hx-sync="this:replace"
@@ -331,8 +331,8 @@
              here for a caller to put into the model's context. Disabled with
              its reason in the title when the agent can't run. */}}
         <div class="btn-row">
-          <button type="button" class="btn btn-sm" id="widget-generate"{{if not .ThemeControls.CanRunAgent}} disabled title="{{.ThemeControls.GenerateHint}} You can still enter Widget HTML manually."{{end}}><i class="ph ph-sparkle"></i> <span id="widget-generate-label">{{if .WidgetSrc}}Regenerate{{else}}Generate widget{{end}}</span></button>
-          <button type="button" class="btn btn-sm btn-sec" id="widget-remove"><i class="ph ph-trash"></i> Remove</button>
+          <button type="button" class="btn btn-sm" id="widget-generate"{{if not .ThemeControls.CanRunAgent}} disabled title="{{.ThemeControls.GenerateHint}} {{msg "templates.edit.enterWidgetManually"}}"{{end}}><i class="ph ph-sparkle"></i> <span id="widget-generate-label">{{if .WidgetSrc}}{{msg "templates.edit.regenerate"}}{{else}}{{msg "templates.edit.generateWidget"}}{{end}}</span></button>
+          <button type="button" class="btn btn-sm btn-sec" id="widget-remove"><i class="ph ph-trash"></i> {{msg "templates.edit.remove"}}</button>
           <span id="widget-status" class="text-sm muted"></span>
         </div>
       </div>
@@ -447,12 +447,12 @@ let networkUnrestricted = {{if .NetworkUnrestricted}}true{{else}}false{{end}};
      data-effective-look="{{.EffectiveLook}}" data-chrome-light="{{$chrome.Light}}" data-chrome-dark="{{$chrome.Dark}}">
   {{if .SupportsThemes}}
     <div class="appearance-strip" data-controller="theme-strip" data-action="change->theme-strip#reveal">
-      <div class="appearance-choices" role="radiogroup" id="artifact-themes" data-theme-update-target="picker" aria-label="Theme for this artifact"
+      <div class="appearance-choices" role="radiogroup" id="artifact-themes" data-theme-update-target="picker" aria-label="{{msg "templates.edit.themeLabel"}}"
            aria-describedby="artifact-theme-hint" data-library-look="{{.LibraryLook}}" data-look="{{.Look}}">
         <label class="appearance-choice library-choice">
-          <input type="radio" name="artifact-look" value="" aria-label="Use library theme" aria-describedby="library-theme-name"{{if not .Look}} checked{{end}}>
+          <input type="radio" name="artifact-look" value="" aria-label="{{msg "templates.edit.useLibraryTheme"}}" aria-describedby="library-theme-name"{{if not .Look}} checked{{end}}>
           <span class="theme-preview">
-            <span class="library-choice-label"><i class="ph ph-books" aria-hidden="true"></i> Library</span>
+            <span class="library-choice-label"><i class="ph ph-books" aria-hidden="true"></i> {{msg "templates.edit.library"}}</span>
             <strong id="library-theme-name">{{themeName .LibraryLook}}</strong>
           </span>
           <i class="ph ph-check" aria-hidden="true"></i>
@@ -465,12 +465,12 @@ let networkUnrestricted = {{if .NetworkUnrestricted}}true{{else}}false{{end}};
         {{end}}
       </div>
     </div>
-    <p class="form-help" id="artifact-theme-hint">This theme applies to shared and downloaded copies too.</p>
+    <p class="form-help" id="artifact-theme-hint">{{msg "templates.edit.themeHelp"}}</p>
   {{else}}
-    <p class="form-help" id="artifact-theme-hint">This artifact does not support themes. You can automatically update it.</p>
+    <p class="form-help" id="artifact-theme-hint">{{msg "templates.edit.noThemeSupport"}}</p>
     <div class="theme-update-action">
-      <button type="button" class="btn btn-sm" data-action="theme-update#start" data-theme-update-target="button" aria-describedby="theme-agent-hint"{{if not .CanRunAgent}} disabled{{end}}><i class="ph ph-sparkle" aria-hidden="true"></i> Update Artifact</button>
-      <span class="form-help" id="theme-agent-hint" data-theme-update-target="hint" role="status">{{if .CanRunAgent}}Runs an agent{{else}}{{.GenerateHint}}{{end}}</span>
+      <button type="button" class="btn btn-sm" data-action="theme-update#start" data-theme-update-target="button" aria-describedby="theme-agent-hint"{{if not .CanRunAgent}} disabled{{end}}><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.edit.updateArtifact"}}</button>
+      <span class="form-help" id="theme-agent-hint" data-theme-update-target="hint" role="status">{{if .CanRunAgent}}{{msg "templates.edit.runsAgent"}}{{else}}{{.GenerateHint}}{{end}}</span>
     </div>
   {{end}}
 </div>{{end}}

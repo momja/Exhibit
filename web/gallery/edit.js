@@ -106,10 +106,16 @@ let themeChoices = document.getElementById('artifact-themes');
 let artifactLook = themeChoices?.dataset.look || '';
 let libraryLook = themeChoices?.dataset.libraryLook || 'folio';
 
+// The server names each theme on its radio, in the page's language. Reuse
+// that name rather than building one from the ID.
+function themeName(look) {
+  return themeChoices?.querySelector(`input[value="${look}"]`)?.getAttribute('aria-label') || look;
+}
+
 function renderPresentationPanel() {
   const summary = document.getElementById('presentation-summary-text');
   const look = artifactLook || libraryLook;
-  summary.textContent = themeChoices ? '· ' + look.charAt(0).toUpperCase() + look.slice(1) : '';
+  summary.textContent = themeChoices ? '· ' + themeName(look) : '';
   const selected = themeChoices?.querySelector(`input[value="${artifactLook}"]`);
   if (selected) selected.checked = true;
 }
@@ -419,7 +425,7 @@ async function save() {
   savedArtifact = {...submitted, title: savedTitle, allowlist: [...savedAllowlist], forgotten: [], ...originGroups(savedAllowlist, savedBlocks)};
   if (document.getElementById('title').value === submitted.title) document.getElementById('title').value = savedTitle;
   if (typeof TITLE !== 'undefined') TITLE = savedTitle;
-  document.title = 'Edit: ' + savedTitle + ' — Exhibit';
+  document.title = msg("edit.title", { title: savedTitle });
   if (linksApproved === submitted.linksApproved) linksApprovedDirty = false;
   if (cameraApproved === submitted.cameraApproved) cameraApprovedDirty = false;
   if (microphoneApproved === submitted.microphoneApproved) microphoneApprovedDirty = false;
@@ -428,8 +434,7 @@ async function save() {
   if (networkUnrestricted === submitted.networkUnrestricted) networkUnrestrictedDirty = false;
   if (themeChoices && data.library_look) {
     libraryLook = data.library_look;
-    document.getElementById('library-theme-name').textContent =
-      libraryLook.charAt(0).toUpperCase() + libraryLook.slice(1);
+    document.getElementById('library-theme-name').textContent = themeName(libraryLook);
   }
   renderPresentationPanel();
   if (themeChoices && 'look' in payload) {
@@ -456,8 +461,7 @@ async function save() {
   renderSecurityPanel();
   if (!originsSaved) return false;
   if (widgetPanel && (!('look' in payload) || widgetPanel.isDirty()) && !(await widgetPanel.save())) {
-    status.textContent = 'Artifact saved, but the widget was not saved. ' +
-      document.getElementById('widget-status').textContent;
+    status.textContent = msg("edit.widgetSavePartial", { reason: document.getElementById('widget-status').textContent });
     return false;
   }
   status.textContent = msg("edit.saved");

@@ -1,6 +1,6 @@
 {{define "connections"}}<!DOCTYPE html>
 <html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Connections — Exhibit</title><link rel="icon" type="image/svg+xml" href="{{.Favicon}}">{{template "pwaHead" .GalleryTheme}}{{template "fontsHead"}}
+<title>{{msg "templates.connections.title"}}</title><link rel="icon" type="image/svg+xml" href="{{.Favicon}}">{{template "pwaHead" .GalleryTheme}}{{template "fontsHead"}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}"><link rel="stylesheet" href="{{asset "gallery/tokens.css"}}"><link rel="stylesheet" href="{{asset "gallery/components.css"}}"><link rel="stylesheet" href="{{asset "gallery/settings.css"}}"><link rel="stylesheet" href="{{asset "gallery/connections.css"}}"><link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 {{if and .Preview (not .Artifact)}}<link rel="stylesheet" href="{{asset "gallery/connections-picker.css"}}">{{end}}
 <script src="{{asset "htmx/htmx.min.js"}}"></script></head><body>
@@ -117,7 +117,7 @@
           <div class="connect-details-body">
             {{if .Usage}}<p>{{msgHTML "templates.connections.linkedTo" "artifacts" (render "connectionUsageLinks" .)}}</p>{{end}}
             {{if and .ReconnectRecommended (eq .Status "active")}}<p>{{msg "templates.connections.reconnectRecommended"}}</p>{{end}}
-            <p>{{.LastUsed}}{{if .DailyLimit}} · {{msg "templates.connections.requestsToday" "used" .RequestsToday "limit" .DailyLimit}}{{end}}</p>
+            <p>{{.LastUsed}}{{if .DailyLimit}} · {{msg "templates.connections.requestsToday" "used" (number .RequestsToday) "limit" (number .DailyLimit)}}{{end}}</p>
             {{if .CacheMinutes}}<p>{{msg "templates.connections.reuseFor" "count" .CacheMinutes}}</p>{{end}}
             {{range .Origins}}<code>{{.}}</code>{{end}}
             {{template "connectionDelivery" .Connection}}
@@ -376,7 +376,7 @@
           <thead><tr><th>{{msg "templates.connections.engine"}}</th><th>{{msg "templates.connections.provider"}}</th><th>{{msg "templates.connections.stored"}}</th><th>{{msg "templates.connections.management"}}</th><th>{{msg "templates.connections.injected"}}</th><th>{{msg "templates.connections.forwarded"}}</th></tr></thead>
           <tbody>
           {{range .VendorUsage}}
-            <tr><td>{{.Engine}}</td><td>{{.Provider}}</td><td>{{.StoredConnections}}</td><td>{{.ManagementCalls}}</td><td>{{.InjectCalls}}</td><td>{{.ForwardCalls}}</td></tr>
+            <tr><td>{{.Engine}}</td><td>{{.Provider}}</td><td>{{number .StoredConnections}}</td><td>{{number .ManagementCalls}}</td><td>{{number .InjectCalls}}</td><td>{{number .ForwardCalls}}</td></tr>
           {{end}}
           </tbody>
         </table>

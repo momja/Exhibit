@@ -79,15 +79,15 @@
 {{end}}
 
 <section class="card theme-settings" id="appearance" aria-labelledby="theme-settings-heading" data-controller="library-look">
-  <h3 class="settings-h3" id="theme-settings-heading"><i class="ph ph-palette" aria-hidden="true"></i> Appearance</h3>
-  <p class="theme-description">Applies to your gallery and compatible artifacts.</p>
+  <h3 class="settings-h3" id="theme-settings-heading"><i class="ph ph-palette" aria-hidden="true"></i> {{msg "templates.profile.appearance"}}</h3>
+  <p class="theme-description">{{msg "templates.profile.appearanceHelp"}}</p>
   <form method="post" action="/api/library/look">
     <div class="appearance-strip" data-controller="theme-strip" data-action="change->theme-strip#reveal htmx:after:swap->theme-strip#reveal">
       <fieldset id="library-look-body" aria-labelledby="theme-settings-heading" data-library-look-target="choices"
         data-action="htmx:before:swap->library-look#checkRefresh htmx:error->library-look#refreshFailed htmx:finally:request->library-look#restoreFocus"
         hx-disable="this" hx-get="/partials/library-look" hx-trigger="exhibit:library-look-changed from:body" hx-swap="innerHTML">{{template "libraryLookBody" .LibraryLook}}</fieldset>
     </div>
-    <noscript>{{if .Token}}<p class="settings-copy">Enable JavaScript to save appearance on this instance.</p>{{else}}<button type="submit" class="btn btn-sec">Save appearance</button>{{end}}</noscript>
+    <noscript>{{if .Token}}<p class="settings-copy">{{msg "templates.profile.appearanceNeedsScript"}}</p>{{else}}<button type="submit" class="btn btn-sec">{{msg "templates.profile.saveAppearance"}}</button>{{end}}</noscript>
   </form>
   <p class="settings-status" id="library-look-status" data-library-look-target="status" role="status" hidden></p>
 </section>
@@ -277,10 +277,10 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
     </tr>{{end}}</tbody>
   </table>
 </div>
-{{else}}<p class="muted text-sm">No agents connected yet.</p>{{end}}{{end}}
+{{else}}<p class="muted text-sm">{{msg "templates.profile.noAgents"}}</p>{{end}}{{end}}
 
 {{define "libraryLookBody"}}
-<div class="appearance-choices" role="radiogroup" aria-label="Theme">
+<div class="appearance-choices" role="radiogroup" aria-label="{{msg "templates.profile.themeLabel"}}">
   {{range themeChoices}}
   <label class="appearance-choice">
       <input type="radio" aria-label="{{.Name}}" name="library-look" value="{{.ID}}"{{if eq (printf "%s" $) .ID}} checked{{end}} data-chrome-light="{{.Chrome.Light}}" data-chrome-dark="{{.Chrome.Dark}}" data-library-look-target="option" data-action="change->library-look#change">

@@ -18,16 +18,20 @@ type storageQuotaError struct {
 	AdditionalBytes int64 `json:"additional_bytes"`
 }
 
-func (e *storageQuotaError) Error() string {
-	return messages.Text(messages.EnglishUS, "server.api.storageQuota.exceeded", "limit", e.LimitBytes, "usage", e.UsageBytes, "write", e.WriteBytes, "additional", e.AdditionalBytes)
+func (e *storageQuotaError) Error() string { return e.message(messages.EnglishUS) }
+
+func (e *storageQuotaError) message(loc messages.Locale) string {
+	return messages.Text(loc, "server.api.storageQuota.exceeded",
+		"limit", messages.Number(loc, e.LimitBytes), "usage", messages.Number(loc, e.UsageBytes),
+		"write", messages.Number(loc, e.WriteBytes), "additional", messages.Number(loc, e.AdditionalBytes))
 }
 
-func (e *storageQuotaError) respond(w http.ResponseWriter) {
+func (e *storageQuotaError) respond(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusRequestEntityTooLarge, struct {
 		Error string `json:"error"`
 		Code  string `json:"code"`
 		*storageQuotaError
-	}{e.Error(), "storage_quota_exceeded", e})
+	}{e.message(requestLocale(r)), "storage_quota_exceeded", e})
 }
 
 // snapshotStorageBlobs describes the assembled bytes before any are written.

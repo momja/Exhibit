@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -30,18 +31,18 @@ type libraryLookRequest struct {
 
 func (ro *Router) setLibraryLook(w http.ResponseWriter, r *http.Request) {
 	if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
-		writeError(w, http.StatusBadRequest, "look is set by the library owner, not by an agent")
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.libraryLook.setByOwner"))
 		return
 	}
 	if !ro.fromAppPage(r) {
-		writeError(w, http.StatusForbidden, "look is set only in Exhibit itself")
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.libraryLook.setInExhibit"))
 		return
 	}
 	var req libraryLookRequest
 	form := r.Method == http.MethodPost
 	if form {
 		if err := r.ParseForm(); err != nil {
-			writeError(w, bodyReadStatus(err), "invalid form")
+			writeError(w, bodyReadStatus(err), messages.Text(requestLocale(r), "server.api.libraryLook.invalidForm"))
 			return
 		}
 		if r.PostForm.Has("library-look") {
@@ -52,7 +53,7 @@ func (ro *Router) setLibraryLook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Look == nil || !store.ValidLook(*req.Look) {
-		writeError(w, http.StatusBadRequest, "look must be a supported theme or empty to inherit")
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.lookUnsupported"))
 		return
 	}
 	if err := ro.cfg.Store.SetLibraryLook(r.Context(), store.OwnerID(ownerIDFromCtx(r.Context())), *req.Look); err != nil {

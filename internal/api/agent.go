@@ -431,7 +431,7 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	images, err := req.validate()
+	images, err := req.validate(requestLocale(r))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
