@@ -194,6 +194,23 @@ func (ro *Router) mobileLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
+// mobileDeviceView is a paired device as Settings lists it: LastUse is when
+// it was last used, written in the reader's locale.
+type mobileDeviceView struct {
+	ID, Label, LastUse string
+}
+
+func newMobileDeviceViews(loc messages.Locale, devices []store.MobileDevice) []mobileDeviceView {
+	views := make([]mobileDeviceView, 0, len(devices))
+	for _, d := range devices {
+		views = append(views, mobileDeviceView{
+			ID: d.ID, Label: d.Label,
+			LastUse: messages.Date(loc, time.Unix(d.LastUsed, 0).UTC(), messages.DateTimeUTC),
+		})
+	}
+	return views
+}
+
 func (ro *Router) listDevices(w http.ResponseWriter, r *http.Request) {
 	if !sessionAuthed(r.Context()) || r.Header.Get("Authorization") != "" {
 		writeError(w, 403, messages.Text(requestLocale(r), "server.api.mobile.signInDevices"))
@@ -225,7 +242,7 @@ func (ro *Router) revokeDevice(w http.ResponseWriter, r *http.Request) {
 			fragmentServerError(w, r, "load devices", err)
 			return
 		}
-		html, err := renderPage(requestLocale(r), "mobileDevices", devices)
+		html, err := renderPage(requestLocale(r), "mobileDevices", newMobileDeviceViews(requestLocale(r), devices))
 		if err != nil {
 			fragmentServerError(w, r, "render devices", err)
 			return

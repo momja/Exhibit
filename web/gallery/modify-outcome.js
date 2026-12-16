@@ -309,8 +309,8 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   function remarkMessage(remark) {
     const numbers = remark.map(mark => mark.number).filter(number => number != null);
     return numbers.length
-      ? msg("modify.outcome.remarkNumbered", { numbers: formatList(numbers) })
-      : msg("modify.outcome.markAgain");
+      ? msg("modify.outcome.remarkNumbered", { count: numbers.length, numbers: formatList(numbers) })
+      : msg("modify.outcome.markAgain", { count: remark.length });
   }
 
   // D's admission gate. Recording the baseline here is what makes Undo

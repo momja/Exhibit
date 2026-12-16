@@ -40,14 +40,15 @@ var basePageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 	"tag":                 htmlTag,
 }).Funcs(template.FuncMap{
 	// Parsing needs only the names; pageTemplatesFor binds them to a locale.
-	"lang":         func() messages.Locale { return "" },
-	"tagColorName": func(string) string { return "" },
-	"themeChoices": func() []themeChoice { return nil },
-	"themeName":    func(string) string { return "" },
-	"number":       func(any) (string, error) { return "", nil },
-	"msg":          func(string, ...any) string { return "" },
-	"msgHTML":      func(string, ...any) template.HTML { return "" },
-	"render":       func(string, any) (template.HTML, error) { return "", nil },
+	"lang":          func() messages.Locale { return "" },
+	"tagColorName":  func(string) string { return "" },
+	"themeChoices":  func() []themeChoice { return nil },
+	"themeName":     func(string) string { return "" },
+	"number":        func(any) (string, error) { return "", nil },
+	"loginHeadline": func() loginHeadlineView { return loginHeadlineView{} },
+	"msg":           func(string, ...any) string { return "" },
+	"msgHTML":       func(string, ...any) template.HTML { return "" },
+	"render":        func(string, any) (template.HTML, error) { return "", nil },
 }).ParseFS(templatesFS, "templates/*.tmpl"))
 
 // localeFuncs are the template functions that depend on the page's locale.
@@ -61,6 +62,8 @@ func localeFuncs(loc messages.Locale) template.FuncMap {
 		"themeName":    func(id string) string { return themeName(loc, id) },
 		// number formats a displayed quantity, such as a byte or call count.
 		"number": func(n any) (string, error) { return numberText(loc, n) },
+		// loginHeadline is the sign-in headline and its word carousel.
+		"loginHeadline": func() loginHeadlineView { return newLoginHeadline(loc) },
 		"msg": func(key string, args ...any) string {
 			return messages.Text(loc, key, args...)
 		},

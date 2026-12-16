@@ -2313,5 +2313,21 @@
   "server.api.themes.tide": {
     "message": "Tide",
     "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Tide (the sea’s rise and fall): coastal blue-greens."
+  },
+  "server.api.login.headlineApps": {
+    "message": "A space for<br> <em>your</em> apps",
+    "description": "Large headline on the sign-in page, one of four that take turns. The words all four share stay still and the rest slides in a carousel, so keep the shared words identical across the four wherever the language allows; in English only the last word changes. The changing part should be short: its slot is about as wide as “games”. Keep <br> where the line should break and <em> around the emphasized word."
+  },
+  "server.api.login.headlineArt": {
+    "message": "A space for<br> <em>your</em> art",
+    "description": "Large headline on the sign-in page, one of four that take turns. The words all four share stay still and the rest slides in a carousel, so keep the shared words identical across the four wherever the language allows; in English only the last word changes. The changing part should be short: its slot is about as wide as “games”. Keep <br> where the line should break and <em> around the emphasized word."
+  },
+  "server.api.login.headlineGames": {
+    "message": "A space for<br> <em>your</em> games",
+    "description": "Large headline on the sign-in page, one of four that take turns. The words all four share stay still and the rest slides in a carousel, so keep the shared words identical across the four wherever the language allows; in English only the last word changes. The changing part should be short: its slot is about as wide as “games”. Keep <br> where the line should break and <em> around the emphasized word."
+  },
+  "server.api.login.headlineTools": {
+    "message": "A space for<br> <em>your</em> tools",
+    "description": "Large headline on the sign-in page, one of four that take turns. The words all four share stay still and the rest slides in a carousel, so keep the shared words identical across the four wherever the language allows; in English only the last word changes. The changing part should be short: its slot is about as wide as “games”. Keep <br> where the line should break and <em> around the emphasized word. This one is also the version screen readers hear."
   }
 }

@@ -137,11 +137,14 @@ function wordings(entry) {
 
 const isPlural = entry => entry.message === undefined;
 
-// Every placeholder any form of an entry names: a translation may need a value
-// in one plural form that English uses in another.
+// The values a message takes: every placeholder any form names, since a
+// translation may need a value in one plural form that English uses in
+// another, plus `count` for a plural entry, which chooses the form even where
+// no form shows the number.
 function placeholders(entry) {
   const texts = wordings(entry);
-  return [...new Set(texts.flatMap(text => [...text.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(m => m[1])))];
+  const named = texts.flatMap(text => [...text.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(m => m[1]));
+  return [...new Set(isPlural(entry) ? ['count', ...named] : named)];
 }
 
 test('plural entries are well formed and whole', () => {
@@ -159,7 +162,6 @@ test('plural entries are well formed and whole', () => {
         problems.push(key + ': unknown plural form ' + form);
       }
     }
-    if (!placeholders(entry).includes('count')) problems.push(key + ': plural without {count}');
   }
   assert.deepEqual(problems, []);
 });

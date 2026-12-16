@@ -660,16 +660,18 @@
     "description": "Modify mode, the outcome notice after the agent's turn. Button that reloads the preview with the change."
   },
   "modify.outcome.markAgain": {
-    "message": "Mark it again: it no longer points at what is on screen. Your notes are kept.",
-    "description": "Modify mode, the outcome notice after the agent's turn. Warning that a drawn mark is out of date."
+    "one": "Mark it again: it no longer points at what is on screen. Your notes are kept.",
+    "other": "Mark them again: they no longer point at what is on screen. Your notes are kept.",
+    "description": "Modify mode, the outcome notice after the agent's turn. Warning that drawn marks are out of date. {count} is how many marks; it is not shown, but chooses the wording."
   },
   "modify.outcome.openNewTab": {
     "message": "Open in a new tab",
     "description": "Modify mode, the outcome notice after the agent’s turn. Button that opens the changed tool in a new tab, when its permissions changed and it cannot reload in place."
   },
   "modify.outcome.remarkNumbered": {
-    "message": "Mark {numbers} again: it no longer points at what is on screen. Your notes are kept.",
-    "description": "Modify mode, the outcome notice after the agent's turn. Warning that drawn marks are out of date. {numbers} is a list of mark numbers, e.g. '1, 2 and 4'."
+    "one": "Mark {numbers} again: it no longer points at what is on screen. Your notes are kept.",
+    "other": "Mark {numbers} again: they no longer point at what is on screen. Your notes are kept.",
+    "description": "Modify mode, the outcome notice after the agent's turn. Warning that drawn marks are out of date. {numbers} is a list of mark numbers, e.g. ‘1, 2 and 4’; {count} is how many there are, which chooses the wording."
   },
   "modify.outcome.restoreConfirmation": {
     "message": "Restore v{version}? This restores code and saved data and may discard data saved since that version.",

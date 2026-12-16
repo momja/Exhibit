@@ -12,6 +12,7 @@ import (
 	"github.com/momja/Exhibit/internal/logging"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
+	"time"
 )
 
 // Preserve the default-admin bootstrap unless the operator explicitly
@@ -67,7 +68,8 @@ func mobileCommand(args []string) {
 			fatal("list devices", err)
 		}
 		for _, d := range devices {
-			fmt.Printf("%s\t%s\t%s\n", d.ID, d.Label, d.LastUse())
+			lastUse := messages.Date(messages.EnglishUS, time.Unix(d.LastUsed, 0).UTC(), messages.DateTimeUTC)
+			fmt.Printf("%s\t%s\t%s\n", d.ID, d.Label, lastUse)
 		}
 	case "revoke":
 		if len(args) != 2 {

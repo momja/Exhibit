@@ -6,6 +6,8 @@ import (
 
 	"golang.org/x/text/message"
 	"golang.org/x/text/number"
+
+	"html/template"
 )
 
 // Number formats a quantity with the locale's digit grouping: 1,234 in US
@@ -50,8 +52,19 @@ func Dollars(loc Locale, micros int64) string {
 // List joins items the way the locale separates the members of a list, so a
 // message takes the whole list as one value. In US English that is a comma.
 func List(loc Locale, items []string) string {
-	return strings.Join(items, ", ")
+	return strings.Join(items, listSeparator(loc))
 }
+
+// ListHTML is List for items that are already markup, such as links.
+func ListHTML(loc Locale, items []template.HTML) template.HTML {
+	parts := make([]string, len(items))
+	for i, item := range items {
+		parts[i] = string(item)
+	}
+	return template.HTML(strings.Join(parts, template.HTMLEscapeString(listSeparator(loc))))
+}
+
+func listSeparator(Locale) string { return ", " }
 
 // DateStyle names one way of showing a time. Callers choose a style and never a
 // layout, so a locale decides the order of its parts.

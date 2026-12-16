@@ -765,7 +765,7 @@ func storageCommand(args []string) {
 				// size they already had, so the total below is only as
 				// correct as those older measurements.
 				line = messages.Text(messages.EnglishUS, "cmd.server.storageMeasuredLineUnreadable",
-					"owner", owner, "size", size, "count", res.Blobs, "unreadable", res.Unreadable)
+					"owner", owner, "size", size, "count", res.Blobs, "unreadable", messages.Number(messages.EnglishUS, int64(res.Unreadable)))
 			}
 			fmt.Println(line)
 		}

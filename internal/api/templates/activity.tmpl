@@ -10,7 +10,7 @@
 
 {{define "activityItem"}}<a class="activity-item" href="{{.URL}}">
   <span class="activity-icon"><i class="ph {{.Icon}}" aria-hidden="true"></i></span>
-  <div class="activity-detail"><div class="activity-meta"><span>{{.Label}}</span>{{if .Version}}<span class="activity-version">v{{.Version}}</span>{{end}}{{if .When}}<time datetime="{{.WhenISO}}">{{.When}}</time>{{end}}</div>
+  <div class="activity-detail"><div class="activity-meta"><span>{{.Label}}</span>{{if .Version}}<span class="activity-version">{{msg "templates.common.versionLabel" "version" .Version}}</span>{{end}}{{if .When}}<time datetime="{{.WhenISO}}">{{.When}}</time>{{end}}</div>
     <h4>{{.Title}}</h4><p>{{.Description}}</p>
     <span class="activity-destination">{{if .Conversation}}{{msg "templates.activity.openConversation"}}{{else}}{{msg "templates.activity.viewHistory"}}{{end}} <i class="ph ph-arrow-up-right" aria-hidden="true"></i></span>
   </div>

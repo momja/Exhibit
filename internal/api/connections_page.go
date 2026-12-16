@@ -29,6 +29,21 @@ type connectionCard struct {
 	MissingOrigins []string
 	Conflict       string
 }
+
+// UsageLinks lists the artifacts using this account, each linked to its row
+// on the Connections page, separated as the locale separates list members.
+func (c connectionCard) UsageLinks(loc messages.Locale) (template.HTML, error) {
+	links := make([]template.HTML, 0, len(c.Usage))
+	for _, use := range c.Usage {
+		link, err := renderPage(loc, "connectionUsageLink", struct{ ArtifactID, ConnectionID, Title string }{use.ArtifactID, c.ID, use.Title})
+		if err != nil {
+			return "", err
+		}
+		links = append(links, template.HTML(link))
+	}
+	return messages.ListHTML(loc, links), nil
+}
+
 type connectionSetupOption struct {
 	ID, Name, Icon       string
 	Engine, DeliveryMode string

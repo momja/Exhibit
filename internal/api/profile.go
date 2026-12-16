@@ -106,7 +106,7 @@ type profilePageData struct {
 	Favicon     template.URL
 	Account     profileAccount
 	AgentGrants *agentGrantsPanelView
-	Devices     []store.MobileDevice
+	Devices     []mobileDeviceView
 	AI          *aiSettingsView
 	// Agent is the BYOK agent setup section (Exh-mwgn), nil in platform mode
 	// and on an instance with no agent at all.
@@ -230,7 +230,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		Favicon:         template.URL(exhibitLogoDataURI),
 		Account:         acct,
 		AgentGrants:     agentGrants,
-		Devices:         devices,
+		Devices:         newMobileDeviceViews(requestLocale(r), devices),
 		AI:              aiSettings,
 		Agent:           ro.agentSettings(),
 		Connections:     connectionAllowance,

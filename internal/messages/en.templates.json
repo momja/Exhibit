@@ -1367,8 +1367,9 @@
     "description": "On the Connections page (connected accounts and API access for tools). Form label for a daily request limit."
   },
   "templates.connections.requestsToday": {
-    "message": "{used} of {limit} requests today",
-    "description": "On the Connections page (connected accounts and API access for tools). Today’s usage of an account with a daily limit. {used} and {limit} are numbers."
+    "one": "{used} of {count} request today",
+    "other": "{used} of {count} requests today",
+    "description": "On the Connections page (connected accounts and API access for tools). Today’s usage of an account with a daily limit. {used} is how many requests were made today; {count} is the daily limit, which chooses the wording."
   },
   "templates.connections.requiredPermissionLater": {
     "message": "Required to use this account. You can give permission later.",
@@ -2383,14 +2384,6 @@
     "message": "Continue to public view",
     "description": "Button on that page that opens the read-only public copy without signing in."
   },
-  "templates.login.headline": {
-    "message": "A space for<br> {ending}",
-    "description": "Large headline on the sign-in page. {ending} is the 'your {word}' phrase, whose last word rotates. Keep <br> where the line should break."
-  },
-  "templates.login.headlineEnding": {
-    "message": "<em>your</em> {word}",
-    "description": "End of the sign-in headline. {word} rotates through 'tools', 'apps', 'art' and 'games'. Keep <em> around the emphasized word."
-  },
   "templates.login.or": {
     "message": "or",
     "description": "Divider between the password form and single sign-on."
@@ -2426,22 +2419,6 @@
   "templates.login.username": {
     "message": "Username",
     "description": "Sign-in form label."
-  },
-  "templates.login.wordApps": {
-    "message": "apps",
-    "description": "One of the words rotating at the end of the sign-in headline (plural noun)."
-  },
-  "templates.login.wordArt": {
-    "message": "art",
-    "description": "One of the words rotating at the end of the sign-in headline (noun)."
-  },
-  "templates.login.wordGames": {
-    "message": "games",
-    "description": "One of the words rotating at the end of the sign-in headline (plural noun)."
-  },
-  "templates.login.wordTools": {
-    "message": "tools",
-    "description": "One of the words rotating at the end of the sign-in headline (plural noun). Also read alone by screen readers."
   },
   "templates.modify.backCurrent": {
     "message": "Back to current chat",
@@ -2936,9 +2913,9 @@
     "description": "On the edit page, one stored file’s details. {bytes} is its size in bytes, already formatted; {type} is its file type, such as image/png."
   },
   "templates.partials.assetsCount": {
-    "one": "{count} asset · {bytes} bytes",
-    "other": "{count} assets · {bytes} bytes",
-    "description": "On the edit page, the stored files summary. {count} is the number of files; {bytes} is their total size in bytes."
+    "one": "{count} asset · {bytes} B",
+    "other": "{count} assets · {bytes} B",
+    "description": "On the edit page, the stored files summary. {count} is the number of files; {bytes} is their total size in bytes, already formatted, followed by the byte unit symbol B."
   },
   "templates.partials.attribution": {
     "message": "Exhibit attribution",
