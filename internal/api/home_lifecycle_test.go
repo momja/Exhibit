@@ -118,3 +118,28 @@ func TestHomeSimultaneousSave(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, doc.HeadSeq+1, head)
 }
+
+func TestHomeActionsHonorHostedProtection(t *testing.T) {
+	f := newHomeFixture(t)
+	g := f.pair(f.ownerTwo)
+	path := f.install(g)
+	cmd := f.command(g, path, 3)
+	ctx := t.Context()
+	s := f.ro.cfg.Store
+	viewer := store.ViewerID(f.ownerTwo)
+	before, err := s.GetStateAsViewer(ctx, viewer, f.artifactTwo)
+	require.NoError(t, err)
+	revision := f.document.SourceRevision
+	require.NoError(t, s.SetActionPolicy(ctx, f.ownerTwo, f.artifactTwo, revision, store.ActionPolicy{SourceRevision: revision}))
+
+	// Even a control issued before approval can no longer change raw state.
+	require.Equal(t, 403, f.call(g, "POST", path+"/actions", cmd).Code)
+	projection := f.call(g, "GET", path+"/projection", nil)
+	require.Equal(t, 200, projection.Code)
+	require.NotContains(t, projection.Body.String(), "action_ref")
+	edit := store.StateEdit{Version: cmd.HeadSeq, Expected: &store.StateMatch{All: before}}
+	require.ErrorIs(t, s.CompareStateAsViewer(ctx, viewer, f.artifactTwo, edit), store.ErrActionRequired)
+	after, err := s.GetStateAsViewer(ctx, viewer, f.artifactTwo)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}

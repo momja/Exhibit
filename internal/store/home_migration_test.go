@@ -9,7 +9,7 @@ import (
 
 func TestHomeMigrationPreservesPopulatedHistoryAndClocks(t *testing.T) {
 	registerOriginNormalizationMigration()
-	path := newMigratedTo(t, 59)
+	path := newMigratedTo(t, 66)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO artifacts(id,owner_id,source_blob_id,widget_blob_id) VALUES ('old',1,'body','tile');

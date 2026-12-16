@@ -158,7 +158,7 @@ when there is none. `freshness` covers zone, applicable date and generations.
 
 ### Storage and lifecycle
 
-Migration 060 extends the version history and blob reference view. New content
+Migration 067 extends the version history and blob reference view. New content
 uses the existing blob locks, quota projection, size ledger and deletion queue.
 The definition revision identifies the immutable blob. The head sequence
 orders content even on a restore to identical bytes. The access generation
@@ -174,7 +174,7 @@ authority. Standalone HTML and saved-data exports retain their existing
 formats. Copy a definition separately through the owner API. Device grants,
 approval records, placements and operation receipts never enter those exports.
 Before upgrading, back up the database and blob directory together. For
-rollback restore both from before migration 060. Do not run a previous writer
+rollback restore both from before migration 067. Do not run a previous writer
 against upgraded history.
 
 ### Browser concurrency

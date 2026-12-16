@@ -19,6 +19,7 @@ func adoptPreviewMobile(ctx context.Context, db *sql.DB) error {
 		trigger      string
 	}{
 		{59, 66, "mobile_end_legacy"},
+		{60, 67, "home_content"},
 	} {
 		var adopt bool
 		err := db.QueryRowContext(ctx, `
