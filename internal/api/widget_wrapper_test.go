@@ -18,6 +18,7 @@ import (
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -26,7 +27,7 @@ func TestPrivateWidgetWrapperPinsOnePathAndKeepsFreshReloadWrapped(t *testing.T)
 	assert.NotContains(t, widgetFramePolicy("https://render.example/w/app-1?t=secret"), "secret")
 	assert.Contains(t, widgetFramePolicy("https://render.example/a/app-1"), "frame-src 'none'")
 	assert.Contains(t, widgetFramePolicy("https://render.example/w/.."), "frame-src 'none'")
-	assert.NotContains(t, widgetFrameDocument("https://render.example/w/app-1?t=secret"), "<script")
+	assert.NotContains(t, widgetFrameDocument(messages.EnglishUS, "https://render.example/w/app-1?t=secret"), "<script")
 	ro := newTestRouter(t)
 	id := createOwnArtifact(t, ro)
 	require.Equal(t, http.StatusOK, putWidgetReq(t, ro, id, "<p>Account balance</p>").Code)

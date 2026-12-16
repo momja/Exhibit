@@ -100,7 +100,9 @@ func (ro *Router) getHomeWidget(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, doc)
 }
 
-var errHomePrecondition = errors.New("read the current Home Screen and source revisions before saving")
+// errHomePrecondition is a save that names no expected revisions; homeError
+// answers it from the catalog.
+var errHomePrecondition = errors.New("home widget save without expected revisions")
 
 type invalidHome struct{ error }
 
@@ -242,7 +244,7 @@ func homeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &invalid), errors.Is(err, homewidget.ErrData), errors.Is(err, homewidget.ErrLimit):
 		writeError(w, 422, err.Error())
 	case errors.Is(err, errHomePrecondition):
-		writeError(w, 428, err.Error())
+		writeError(w, 428, messages.Text(requestLocale(r), "server.api.homewidget.revisionsRequired"))
 	case errors.Is(err, store.ErrHomeReview):
 		w.Header().Set("Exhibit-Widget-Status", "review")
 		writeJSON(w, 409, map[string]string{"error": err.Error(), "code": "review_required"})

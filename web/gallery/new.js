@@ -1,4 +1,4 @@
-import { msg, msgFragment } from './messages.js';
+import { formatNumber, msg, msgFragment } from './messages.js';
 import { apiFetch } from './api-module.js';
 import { storeBuildBrief } from './modify-build.js';
 
@@ -410,8 +410,9 @@ function esc(s) {
 
 function fmtBytes(n) {
   if (n < 1024) return msg("new.bytes", { value: n });
-  if (n < 1048576) return msg("new.kilobytes", { value: (n / 1024).toFixed(1) });
-  return msg("new.megabytes", { value: (n / 1048576).toFixed(1) });
+  const oneDecimal = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+  if (n < 1048576) return msg("new.kilobytes", { value: formatNumber(n / 1024, oneDecimal) });
+  return msg("new.megabytes", { value: formatNumber(n / 1048576, oneDecimal) });
 }
 
 // A snapshot report is worth stopping for only when something did not vendor:

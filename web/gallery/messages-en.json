@@ -103,6 +103,10 @@
     "message": "Clipboard access denied",
     "description": "Error a tool's code receives when the person refused clipboard access. Mirrors the browser's own wording."
   },
+  "detail.clipboard.failed": {
+    "message": "Clipboard operation failed",
+    "description": "On a tool’s page. Error the tool’s code receives when the browser refused to read or write the clipboard without giving a reason. Read by the tool’s developer."
+  },
   "detail.media.denied": {
     "message": "Permission denied",
     "description": "Error a tool's code receives when the person refused camera or microphone access. Mirrors the browser's own wording."
@@ -2466,7 +2470,7 @@
   },
   "home.preview.progress": {
     "message": "{number} of {total}",
-    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Progress amount on a progress bar or ring, e.g. “3 of 8”. Both values are formatted numbers."
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Progress amount on a progress bar or ring, e.g. “3 of 8”. {number} is the amount done and {total} the goal, both formatted numbers."
   },
   "home.preview.reads": {
     "message": "Visible or used in calculations",

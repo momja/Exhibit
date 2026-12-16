@@ -125,14 +125,20 @@ func TestCatalogMessagesAreWholeSentences(t *testing.T) {
 
 // A translator sees a key and an English sentence, and neither says who reads
 // it, where, or what a value will be: "Open" may be a verb on a button or an
-// adjective in a status. Every entry therefore carries a description, and a
-// message is not added without one.
+// adjective in a status. Every entry therefore carries a description that
+// names each of its placeholders, and a message is not added without one.
 func TestCatalogEntriesDescribeThemselves(t *testing.T) {
 	for key, e := range english {
 		if strings.TrimSpace(e.description) == "" {
 			t.Errorf("%q has no description for its translator", key)
 		} else if e.description != strings.TrimSpace(e.description) {
 			t.Errorf("%q: its description starts or ends with a space", key)
+		}
+		names, _, _ := Placeholders(key)
+		for name := range names {
+			if !strings.Contains(e.description, "{"+name+"}") {
+				t.Errorf("%q: its description does not say what {%s} is", key, name)
+			}
 		}
 	}
 }

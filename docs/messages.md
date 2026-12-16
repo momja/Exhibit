@@ -30,7 +30,8 @@ Keys are dotted lowerCamel segments: the area, then what the message says
 ## Entries
 
 Every entry is an object with a `description` for its translator, saying who
-reads the message, where it appears, and what each value is. A key and an
+reads the message, where it appears, and what each value is. The description
+names every placeholder as written, `{name}`. A key and an
 English sentence cannot say whether "Open" is a button or a status, or whether
 `{name}` is a person or a file; the description does.
 
@@ -99,8 +100,10 @@ defined here:
   in page scripts, use `msgFragment` with DOM nodes as values.
 - **Lists, numbers, sizes, money and dates** are formatted by the locale:
   `messages.List`, `Number`, `Bytes`, `Dollars` and `Date` (pick a
-  `DateStyle`, never a layout) in Go; `formatList` and `formatNumber` in page
-  scripts.
+  `DateStyle`, never a layout) in Go; `formatList`, `formatNumber` (which
+  takes `Intl.NumberFormat` options for decimals or percent) and
+  `formatDateTime` in page scripts. For anything a person reads, never
+  `toFixed` or `toLocaleString()` with the browser's default locale.
 
 ## Using a message
 
@@ -147,7 +150,8 @@ request's locale, which for an agent is the default.
 ## Tests
 
 `internal/messages/catalog_test.go` reads every Go call, template and embedded
-script. It fails on an entry with no description, a key that does not exist, a placeholder that is not
+script. It fails on an entry with no description, a description that does not
+name each placeholder, a key that does not exist, a placeholder that is not
 passed or one that is passed and never used, a plural entry used without
 `count`, markup rendered as plain text, a key named for a piece of a sentence
 (`…Prefix`, `…Suffix`), a message that starts or ends with a space, a printf
@@ -155,4 +159,5 @@ verb, a key nothing uses, and a key in the wrong file. Keys and value names
 must be string literals so the test can read them.
 
 `web/gallery/messages.test.mjs` holds the page-script catalog to the same
-rules, including both keys of a `cond ? 'a' : 'b'` call.
+rules, including both keys of a `cond ? 'a' : 'b'` call. A key it cannot
+read, such as one held in a variable, fails rather than going unchecked.

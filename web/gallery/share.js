@@ -138,9 +138,10 @@ function initializeSharePanel() {
       for (const result of data.results) {
         if (['granted', 'already_shared', 'self'].includes(result.status)) continue;
         unresolved.push(result.name);
-        const key = result.status === 'unknown' ? 'share.grantUnknown'
-          : result.status === 'ambiguous' ? 'share.grantAmbiguous' : 'share.grantFailed';
-        errors.push(msg(key, { name: result.name }));
+        const { name } = result;
+        errors.push(result.status === 'unknown' ? msg('share.grantUnknown', { name })
+          : result.status === 'ambiguous' ? msg('share.grantAmbiguous', { name })
+          : msg('share.grantFailed', { name }));
       }
       recipients = unresolved.join(', ');
       return errors.length ? msg('share.grantErrors', { errors: formatList(errors, 'unit') }) : '';

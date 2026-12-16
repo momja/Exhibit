@@ -129,9 +129,9 @@ type profileConnectionAllowance struct {
 
 // limitDescription states a limit: "Unlimited", or count, the limit phrased
 // as a quantity of what it limits.
-func limitDescription(n int, count string) string {
+func limitDescription(loc messages.Locale, n int, count string) string {
 	if n < 0 {
-		return messages.Text(messages.EnglishUS, "server.api.profile.unlimited")
+		return messages.Text(loc, "server.api.profile.unlimited")
 	}
 	return count
 }
@@ -207,7 +207,18 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 			serverError(w, r, "profile connection allowance", err)
 			return
 		}
-		connectionAllowance = profileConnectionAllowance{Enabled: true, CustomEnabled: ro.cfg.Connections != nil && ro.cfg.Connections.CustomEnabled(), Native: limitDescription(allowance.Connections.Native, messages.Text(messages.EnglishUS, "server.api.profile.connectionCount", "count", allowance.Connections.Native)), OAuth: limitDescription(allowance.Connections.OAuth, messages.Text(messages.EnglishUS, "server.api.profile.connectionCount", "count", allowance.Connections.OAuth)), Vendor: limitDescription(allowance.Connections.Vendor, messages.Text(messages.EnglishUS, "server.api.profile.connectionCount", "count", allowance.Connections.Vendor)), Schedules: limitDescription(allowance.Schedules, messages.Text(messages.EnglishUS, "server.api.profile.scheduleCount", "count", allowance.Schedules))}
+		loc := requestLocale(r)
+		connections := func(n int) string {
+			return limitDescription(loc, n, messages.Text(loc, "server.api.profile.connectionCount", "count", n))
+		}
+		connectionAllowance = profileConnectionAllowance{
+			Enabled:       true,
+			CustomEnabled: ro.cfg.Connections != nil && ro.cfg.Connections.CustomEnabled(),
+			Native:        connections(allowance.Connections.Native),
+			OAuth:         connections(allowance.Connections.OAuth),
+			Vendor:        connections(allowance.Connections.Vendor),
+			Schedules:     limitDescription(loc, allowance.Schedules, messages.Text(loc, "server.api.profile.scheduleCount", "count", allowance.Schedules)),
+		}
 	}
 	libraryLook, err := ro.libraryTheme(r)
 	if err != nil {

@@ -504,41 +504,41 @@ document.addEventListener('exhibit:modify-preview-request', function (event) {
 // the first occurrence, and we only reveal the banner once.
 //
 // CAPABILITY_COPY maps a capability slug (set by the shim) to its support text:
-// the sentence shown in <details> and the message naming the optional resource
+// the sentence shown in <details> and a function naming the optional resource
 // string the shim attaches (e.g. a worker's script URL). Unknown slugs fall back to a
 // generic description so an added detection is never left with empty details.
 const CAPABILITY_COPY = {
   camera: {
     detail: msg('detail.capability.cameraDetail'),
-    resourceKey: 'detail.capability.deviceResource'
+    resource: resource => msgFragment('detail.capability.deviceResource', { resource })
   },
   microphone: {
     detail: msg('detail.capability.microphoneDetail'),
-    resourceKey: 'detail.capability.deviceResource'
+    resource: resource => msgFragment('detail.capability.deviceResource', { resource })
   },
   'camera-microphone': {
     detail: msg('detail.capability.cameraMicrophoneDetail'),
-    resourceKey: 'detail.capability.deviceResource'
+    resource: resource => msgFragment('detail.capability.deviceResource', { resource })
   },
   geolocation: {
     detail: msg('detail.capability.geolocationDetail'),
-    resourceKey: 'detail.capability.requestResource'
+    resource: resource => msgFragment('detail.capability.requestResource', { resource })
   },
   'redirected-origin': {
     headline: msg('detail.capability.redirectedHeadline'),
     hideDirectOpen: true,
     detail: msg('detail.capability.redirectedDetail'),
     recipientDetail: msg('detail.capability.redirectedRecipientDetail'),
-    resourceKey: 'detail.capability.blockedRequestResource'
+    resource: resource => msgFragment('detail.capability.blockedRequestResource', { resource })
   },
   'module-worker': {
     detail: msg('detail.capability.moduleWorkerDetail'),
-    resourceKey: 'detail.capability.workerScriptResource'
+    resource: resource => msgFragment('detail.capability.workerScriptResource', { resource })
   }
 };
 const CAPABILITY_COPY_FALLBACK = {
   detail: msg('detail.capability.fallbackDetail'),
-  resourceKey: 'detail.capability.otherResource'
+  resource: resource => msgFragment('detail.capability.otherResource', { resource })
 };
 window.addEventListener('message', function(e) {
   const d = e.data;
@@ -571,7 +571,7 @@ window.addEventListener('message', function(e) {
       label.className = 'banner-detail-url';
       const code = document.createElement('code');
       code.textContent = d.resource;
-      label.append(msgFragment(copy.resourceKey, { resource: code }));
+      label.append(copy.resource(code));
       detail.appendChild(label);
     }
   }
@@ -747,7 +747,7 @@ async function clipboardResult(req) {
     await navigator.clipboard.writeText(req.text);
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err?.message || 'Clipboard operation failed' };
+    return { ok: false, error: err?.message || msg('detail.clipboard.failed') };
   }
 }
 async function performClipboard(req) {

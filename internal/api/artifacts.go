@@ -45,7 +45,7 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 func serverError(w http.ResponseWriter, r *http.Request, label string, err error) {
 	if route := logging.PrivateRoute(r); route != "" {
 		slog.ErrorContext(r.Context(), label, "method", r.Method, "path", route, "error_type", fmt.Sprintf("%T", err))
-		writeError(w, http.StatusInternalServerError, "request failed")
+		writeError(w, http.StatusInternalServerError, messages.Text(requestLocale(r), "server.api.artifacts.requestFailed"))
 		return
 	}
 	slog.ErrorContext(r.Context(), label,

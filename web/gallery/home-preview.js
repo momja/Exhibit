@@ -1,4 +1,4 @@
-import { msg } from './messages.js';
+import { formatDateTime, formatList, formatNumber, msg } from './messages.js';
 
 // A semantic approximation of an inert server projection. Never render raw
 // source, bind a URL, or pass through a write reference from this page.
@@ -24,7 +24,7 @@ function control(spec, simulated, row) {
 function chart(item) {
   const points = item.points;
   const figure = node('figure', null, 'home-chart');
-  const label = [item.description, points.map(n => n.toLocaleString()).join(', '), item.unit].filter(Boolean).join(' ');
+  const label = [item.description, formatList(points.map(n => formatNumber(n)), 'unit'), item.unit].filter(Boolean).join(' ');
   figure.append(node('figcaption', label, 'sr-only'));
   const low = Math.min(0, ...points), high = Math.max(0, ...points);
   const y = n => 48 - 46 * (n - low) / (high - low || 1);
@@ -66,16 +66,16 @@ function component(item, simulated, repeated = false) {
     case 'date': return node('time', item.text);
     case 'metric': {
       const digits = item.digits ?? 0;
-      const number = item.number.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+      const number = formatNumber(item.number, { minimumFractionDigits: digits, maximumFractionDigits: digits });
       const metric = node('p', null, 'home-metric');
       metric.append(node('strong', number));
-      if (item.total) metric.append(' / ' + item.total.toLocaleString());
+      if (item.total) metric.append(' / ' + formatNumber(item.total));
       if (item.unit) metric.append((item.unit === '%' ? '' : ' ') + item.unit);
       return metric;
     }
     case 'chart': return chart(item);
     case 'progress': {
-      const amount = msg('home.preview.progress', { number: item.number.toLocaleString(), total: item.total.toLocaleString() });
+      const amount = msg('home.preview.progress', { number: formatNumber(item.number), total: formatNumber(item.total) });
       const progress = node('progress');
       progress.max = item.total;
       progress.value = item.number;
@@ -83,7 +83,7 @@ function component(item, simulated, repeated = false) {
       const group = node('div', null, 'home-progress');
       if (item.style === 'ring') {
         const ratio = Math.min(1, Math.max(0, item.number / item.total));
-        const ring = node('span', ratio.toLocaleString(undefined, { style: 'percent' }), 'home-ring');
+        const ring = node('span', formatNumber(ratio, { style: 'percent' }), 'home-ring');
         ring.style.setProperty('--complete', (100 * ratio) + '%');
         ring.setAttribute('aria-hidden', 'true');
         progress.className = 'sr-only';
@@ -124,12 +124,12 @@ export function drawPreview(target, value, size, simulated = false) {
   if (value.source) {
     const { failed, last_success, multiple } = value.source;
     if (failed) content.push(node('strong', msg('home.preview.refreshFailed')));
-    const time = last_success ? new Date(last_success * 1000).toLocaleString() : '';
+    const time = last_success ? formatDateTime(new Date(last_success * 1000)) : '';
     const when = last_success ? msg(multiple ? 'home.preview.oldestRefresh' : 'home.preview.lastRefresh', { time }) :
       msg(multiple ? 'home.preview.waitingSources' : 'home.preview.noRefresh');
     content.push(node('small', when, 'muted'));
   } else if (value.state_updated > 0) {
-    content.push(node('small', msg('home.preview.dataSaved', { time: new Date(value.state_updated * 1000).toLocaleString() }), 'muted'));
+    content.push(node('small', msg('home.preview.dataSaved', { time: formatDateTime(new Date(value.state_updated * 1000)) }), 'muted'));
   }
   target.replaceChildren(...content);
 }

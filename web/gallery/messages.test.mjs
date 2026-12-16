@@ -186,16 +186,20 @@ test('every page-script key exists, with exactly the placeholders it passes', ()
   const problems = [];
   for (const directory of scripts) {
     for (const file of readdirSync(directory)) {
-      if (!file.endsWith('.js')) continue;
+      // messages.js defines msg and msgFragment; every other call is checked.
+      if (!file.endsWith('.js') || file === 'messages.js') continue;
       const source = readFileSync(path.join(directory, file), 'utf8');
       for (const found of source.matchAll(/(?<![\w.])(msg|msgFragment)\(/g)) {
         // A key chosen by a condition (`msg(one ? 'a' : 'b')`) still names a
-        // literal per branch, so only a computed key is skipped.
+        // literal per branch. A computed key can't be checked, so it fails.
         const call = callBody(source, found.index + found[1].length);
         if (call === null) continue;
-        const choice = call.match(/^\s*[^'"?,]+\?\s*['"]([^'"]+)['"]\s*:\s*['"]([^'"]+)['"]/);
+        const choice = call.match(/^\s*(?:[^'"?,]|'[^']*'|"[^"]*")+\?\s*['"]([^'"]+)['"]\s*:\s*['"]([^'"]+)['"]/);
         const literal = choice || call.match(/^\s*['"]([^'"]+)['"]/);
-        if (!literal) continue;
+        if (!literal) {
+          problems.push(path.join(directory, file) + ': computed key in ' + found[1] + '(' + call.slice(0, 40));
+          continue;
+        }
         const keys = literal.slice(1).filter(Boolean);
         const rest = call.slice(literal[0].length);
         const supplied = rest.match(/^\s*,\s*\{/)
@@ -229,12 +233,16 @@ test('catalog keys are dotted lowerCamel', () => {
 });
 
 // A translator sees a key and an English sentence, and neither says who reads
-// it, where, or what a value will be. Every entry carries a description.
+// it, where, or what a value will be. Every entry carries a description that
+// names each of its placeholders.
 test('every entry describes itself for its translator', () => {
   const undescribed = Object.keys(english).filter(key => !String(english[key].description ?? '').trim());
   assert.deepEqual(undescribed, []);
   const padded = Object.keys(english).filter(key => english[key].description !== english[key].description.trim());
   assert.deepEqual(padded, []);
+  const unexplained = Object.entries(english).flatMap(([key, entry]) =>
+    placeholders(entry).filter(name => !entry.description?.includes('{' + name + '}')).map(name => key + ' {' + name + '}'));
+  assert.deepEqual(unexplained, []);
 });
 
 // A duplicated key is silently overwritten by the second definition, which

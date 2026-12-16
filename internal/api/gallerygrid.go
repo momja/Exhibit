@@ -167,9 +167,9 @@ func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, of
 				card.Actions = galleryCardActions(card.ArtifactID, card.Title)
 				card.Actions.Items = nil
 			}
-			label, icon, value := messages.Text(messages.EnglishUS, "server.api.gallerygrid.star"), "ph-star", "true"
+			label, icon, value := messages.Text(requestLocale(r), "server.api.gallerygrid.star"), "ph-star", "true"
 			if card.Starred {
-				label, icon, value = messages.Text(messages.EnglishUS, "server.api.gallerygrid.unstar"), "ph-star", "false"
+				label, icon, value = messages.Text(requestLocale(r), "server.api.gallerygrid.unstar"), "ph-star", "false"
 			}
 			card.Actions.Items = append([]actionMenuItem{menuEvent(label, icon, "exhibit:star", map[string]string{"artifactID": card.ArtifactID, "starred": value})}, card.Actions.Items...)
 		}

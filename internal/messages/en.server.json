@@ -495,6 +495,10 @@
     "message": "Reload the page to change AI approval as the signed-in viewer",
     "description": "API error when the page's sign-in changed: reload before changing whether the tool may use AI."
   },
+  "server.api.artifacts.requestFailed": {
+    "message": "request failed",
+    "description": "API error for an unexpected server failure on a private page, where the details are logged instead of shown."
+  },
   "server.api.artifacts.shareAttributionInheritShowHide": {
     "message": "share_attribution must be inherit, show or hide",
     "description": "API error: the share attribution setting must be one of the listed values. Keep the field name and values as is."
@@ -968,29 +972,27 @@
     "message": "Text",
     "description": "Name of a kind of AI request in the Settings usage breakdown: requests that write text."
   },
-  "server.api.inferenceSettings.lessThanOnePercentUsed": {
-    "message": "Less than 1% used",
-    "description": "Usage summary on Settings when less than 1% of the monthly AI allowance is used."
-  },
   "server.api.inferenceSettings.nothingUsedYet": {
     "message": "Nothing used yet",
     "description": "Usage summary on Settings when no AI allowance has been used this month."
   },
-  "server.api.inferenceSettings.percentUsed": {
-    "message": "{percent}% used",
-    "description": "Usage summary on Settings. {percent} is a whole number, e.g. 42."
-  },
   "server.api.inferenceSettings.usedAllByAgent": {
-    "message": "{amount}, all of it by the agent",
-    "description": "AI spending summary on Settings when all of it was by the agent. {amount} is an amount of money, e.g. $3.20."
+    "=0": "Less than 1% used, all of it by the agent",
+    "one": "{count}% used, all of it by the agent",
+    "other": "{count}% used, all of it by the agent",
+    "description": "AI allowance summary under the usage meter on Settings. {count} is the whole percentage of this month’s allowance used. The “=0” form is used when something was spent but less than 1%. Shown when the agent spent all of it."
   },
   "server.api.inferenceSettings.usedAllByTools": {
-    "message": "{amount}, all of it by tools",
-    "description": "AI spending summary on Settings when all of it was by tools. {amount} is an amount of money."
+    "=0": "Less than 1% used, all of it by tools",
+    "one": "{count}% used, all of it by tools",
+    "other": "{count}% used, all of it by tools",
+    "description": "AI allowance summary under the usage meter on Settings. {count} is the whole percentage of this month’s allowance used. The “=0” form is used when something was spent but less than 1%. Shown when tools spent all of it."
   },
   "server.api.inferenceSettings.usedSplit": {
-    "message": "{amount}, {percent}% of that by tools and the rest by the agent",
-    "description": "AI spending summary on Settings split between tools and the agent. {amount} is an amount of money; {percent} is a whole number."
+    "=0": "Less than 1% used, {toolShare}% of that by tools and the rest by the agent",
+    "one": "{count}% used, {toolShare}% of that by tools and the rest by the agent",
+    "other": "{count}% used, {toolShare}% of that by tools and the rest by the agent",
+    "description": "AI allowance summary under the usage meter on Settings. {count} is the whole percentage of this month’s allowance used. The “=0” form is used when something was spent but less than 1%. {toolShare} is the whole percentage of the spending that tools made; the agent made the rest."
   },
   "server.api.loginratelimit.throttledMinutes": {
     "one": "Too many sign-in attempts. Try again in a minute.",
@@ -1619,7 +1621,7 @@
   },
   "server.connectors.consentForward": {
     "message": "Uses {name}. The provider's permissions for this credential decide what it can read or change. Credentials are sent only to: {origins}. Server requests require independently approved origins. If Any site is enabled, the artifact can send results to any site from your browser. Requests and responses pass through {engine} in forward mode.",
-    "description": "Consent text for letting a tool use an account connected through a managed service that makes the request itself. {name} is the connection name; {origins} is a list of web addresses."
+    "description": "Consent text for letting a tool use an account connected through a managed service that makes the request itself. {name} is the connection name; {origins} is a list of web addresses; {engine} is the name of the managed service the requests pass through, e.g. Composio or Nango. “Any site” is the name of a network setting."
   },
   "server.connectors.credential.anthropic": {
     "message": "Anthropic API key",
@@ -2001,6 +2003,10 @@
     "message": "choose a positive version",
     "description": "API error when a requested Home Screen widget version number is zero or negative."
   },
+  "server.api.homewidget.revisionsRequired": {
+    "message": "read the current Home Screen and source revisions before saving",
+    "description": "API error when a save of a tool’s Home Screen widget does not say which widget and tool versions it was based on. The Exhibit app or editor must read them first."
+  },
   "server.api.homewidget.timeZone": {
     "message": "use an IANA time zone",
     "description": "API error when a Home Screen widget request names an unknown time zone. IANA time zones are names like Europe/Oslo."
@@ -2168,5 +2174,9 @@
   "server.homewidget.starter.waterSummary": {
     "message": "Count glasses today and see the last seven days.",
     "description": "Summary of the Water Home Screen template."
+  },
+  "server.api.widgetWrapper.frameTitle": {
+    "message": "Connected widget",
+    "description": "Accessible name of the frame that shows a tool’s card widget when the widget uses the person’s connected accounts or protected data. Read by screen readers."
   }
 }

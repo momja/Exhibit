@@ -46,23 +46,20 @@ type aiAllowanceView struct {
 }
 
 // allowanceUsed says how much of the month's allowance is gone and how it
-// splits between tools and the agent, without a misleading "0%" when
-// something was spent.
-func allowanceUsed(a inference.Allowance) string {
+// splits between tools and the agent. A month that spent under 1% takes each
+// message's "=0" form, which reads "Less than 1%" rather than a misleading
+// "0%".
+func allowanceUsed(loc messages.Locale, a inference.Allowance) string {
 	if !a.Spent {
-		return messages.Text(messages.EnglishUS, "server.api.inferenceSettings.nothingUsedYet")
-	}
-	used := messages.Text(messages.EnglishUS, "server.api.inferenceSettings.percentUsed", "percent", a.UsedPercent)
-	if a.UsedPercent == 0 {
-		used = messages.Text(messages.EnglishUS, "server.api.inferenceSettings.lessThanOnePercentUsed")
+		return messages.Text(loc, "server.api.inferenceSettings.nothingUsedYet")
 	}
 	switch a.InferenceShare {
 	case 100:
-		return messages.Text(messages.EnglishUS, "server.api.inferenceSettings.usedAllByTools", "amount", used)
+		return messages.Text(loc, "server.api.inferenceSettings.usedAllByTools", "count", a.UsedPercent)
 	case 0:
-		return messages.Text(messages.EnglishUS, "server.api.inferenceSettings.usedAllByAgent", "amount", used)
+		return messages.Text(loc, "server.api.inferenceSettings.usedAllByAgent", "count", a.UsedPercent)
 	}
-	return messages.Text(messages.EnglishUS, "server.api.inferenceSettings.usedSplit", "amount", used, "percent", a.InferenceShare)
+	return messages.Text(loc, "server.api.inferenceSettings.usedSplit", "count", a.UsedPercent, "toolShare", a.InferenceShare)
 }
 
 type aiUsageRow struct {
@@ -152,7 +149,7 @@ func (ro *Router) aiSettings(r *http.Request) (*aiSettingsView, error) {
 		if err != nil {
 			return nil, err
 		}
-		view.Allowance = &aiAllowanceView{Limited: a.Limited, UsedPercent: a.UsedPercent, Used: allowanceUsed(a),
+		view.Allowance = &aiAllowanceView{Limited: a.Limited, UsedPercent: a.UsedPercent, Used: allowanceUsed(requestLocale(r), a),
 			ResetOn: messages.Date(requestLocale(r), a.ResetAt, messages.MonthDay)}
 	}
 	return view, nil

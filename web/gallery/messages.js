@@ -35,9 +35,18 @@ function intlLocale(lang) {
   try { return Intl.getCanonicalLocales(lang)[0] || fallback; } catch { return fallback; }
 }
 
-/** formatNumber formats a quantity with the page locale's digit grouping. */
-export function formatNumber(value) {
-  return new Intl.NumberFormat(intlLocale(locale())).format(value);
+/**
+ * formatNumber formats a quantity with the page locale's digit grouping.
+ * options are Intl.NumberFormat options, such as a fixed number of decimals
+ * or style 'percent'.
+ */
+export function formatNumber(value, options) {
+  return new Intl.NumberFormat(intlLocale(locale()), options).format(value);
+}
+
+/** formatDateTime writes a date and time as the page locale does. */
+export function formatDateTime(date) {
+  return date.toLocaleString(intlLocale(locale()));
 }
 
 function template(key, params) {

@@ -42,7 +42,7 @@ var basePageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 	"tag":                 htmlTag,
 }).Funcs(template.FuncMap{
 	// Parsing needs only the names; pageTemplatesFor binds them to a locale.
-	"lang":         func() string { return "" },
+	"lang":         func() messages.Locale { return "" },
 	"tagColorName": func(string) string { return "" },
 	"msg":          func(string, ...any) string { return "" },
 	"msgHTML":      func(string, ...any) template.HTML { return "" },
@@ -52,7 +52,7 @@ var basePageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 // localeFuncs are the template functions that depend on the page's locale.
 func localeFuncs(loc messages.Locale) template.FuncMap {
 	return template.FuncMap{
-		"lang": func() string { return string(loc) },
+		"lang": func() messages.Locale { return loc },
 		"tagColorName": func(hex string) string {
 			return color.PresetName(loc, hex)
 		},

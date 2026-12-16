@@ -185,7 +185,7 @@
   },
   "templates.admin.off": {
     "message": "Limits are switched off for this instance, so every account is unlimited and nothing is refused. Entitlements set here are stored and take effect if limits are switched on ({setting}).",
-    "description": "Admin page text when storage limits are off. May contain bold markup."
+    "description": "Admin page text when storage limits are off. {setting} is the name of the configuration variable that switches limits on, ENTITLEMENTS_ENABLED, shown as code. Do not translate it."
   },
   "templates.admin.outsideNote": {
     "message": "Everyone else is on the instance default. If something outside Exhibit maintains these, this list is where a change it failed to deliver shows up.",

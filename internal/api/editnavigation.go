@@ -20,6 +20,7 @@ func editURL(id, returnTo string) string {
 // Only a library or this artifact can be the editor's return destination.
 // Carry it in the link so reloads and new tabs keep the same task context.
 func editorReturn(r *http.Request, artifact *store.Artifact) editNavigation {
+	loc := requestLocale(r)
 	candidate := r.URL.Query().Get("return_to")
 	if !r.URL.Query().Has("return_to") {
 		if ref, err := url.Parse(r.Referer()); err == nil && ref.Host == r.Host && (ref.Scheme == "http" || ref.Scheme == "https") {
@@ -28,24 +29,24 @@ func editorReturn(r *http.Request, artifact *store.Artifact) editNavigation {
 	}
 	u, err := url.Parse(candidate)
 	if err != nil || u.IsAbs() || u.Host != "" || u.User != nil || u.Opaque != "" || u.Fragment != "" || u.RawPath != "" {
-		return editNavigation{URL: "/search", Label: messages.Text(messages.EnglishUS, "server.api.galleryspaces.search")}
+		return editNavigation{URL: "/search", Label: messages.Text(loc, "server.api.galleryspaces.search")}
 	}
 	var label string
 	switch u.Path {
 	case "/":
-		label = messages.Text(messages.EnglishUS, "server.api.galleryspaces.starred")
+		label = messages.Text(loc, "server.api.galleryspaces.starred")
 	case "/search":
-		label = messages.Text(messages.EnglishUS, "server.api.galleryspaces.search")
+		label = messages.Text(loc, "server.api.galleryspaces.search")
 	case "/shared":
-		label = messages.Text(messages.EnglishUS, "server.api.galleryspaces.shared")
+		label = messages.Text(loc, "server.api.galleryspaces.shared")
 	case "/shared-by-me":
-		label = messages.Text(messages.EnglishUS, "server.api.galleryspaces.shared")
+		label = messages.Text(loc, "server.api.galleryspaces.shared")
 	case "/activity":
-		label = messages.Text(messages.EnglishUS, "server.api.galleryspaces.activity")
+		label = messages.Text(loc, "server.api.galleryspaces.activity")
 	case "/artifacts/" + artifact.ID:
 		label = artifact.Title
 	default:
-		return editNavigation{URL: "/search", Label: messages.Text(messages.EnglishUS, "server.api.galleryspaces.search")}
+		return editNavigation{URL: "/search", Label: messages.Text(loc, "server.api.galleryspaces.search")}
 	}
 	return editNavigation{URL: u.String(), Label: label}
 }
