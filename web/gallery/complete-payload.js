@@ -5,23 +5,26 @@
  * (prepareComplete and parseImage in internal/inference/kinds.go), and every
  * image is stripped of its metadata (image-metadata.js). A payload either
  * comes back ready to send, with each image part carrying stripped bytes as
- * plain base64, or is refused here with the words the server would use. So
- * no image the server would refuse, and no metadata, ever leaves the device
- * through this page.
+ * plain base64, or is refused here. For message and image errors, the page
+ * uses the server's wording. No image the server would refuse, and no
+ * metadata, ever leaves the device through this page.
+ *
+ * Before writing JSON, the host checks how much shared values would expand
+ * in complete() and decide(). Over-budget requests get UNREADABLE before
+ * any message, image or schema checks.
  *
  * The payload is read as the server will read it: through JSON, with lone
  * surrogates as U+FFFD, keys spelled exactly (the server refuses "Messages"
  * or a second "data"), whitespace and case as Go's decoder sees them, and
- * the image bounds counted on the bytes as given. What concerns only the
- * text (its total size, maxTokens' value, the schema) is left to the server:
- * nothing of an image rides on it. Deep schemas vary across browser stacks.
+ * the image bounds counted on the bytes as given. The server enforces the
+ * prompt text limit, maxTokens and the full schema rules.
  * Once messages and images pass, reject a schema whose structure alone
  * proves it exceeds the byte budget, even on engines able to serialize it.
  * A failed serialization below that bound is unreadable. The shared corpus in
  * internal/inference/testdata/imagemeta holds both sides to the same words.
  *
- * Nothing here throws: a payload that cannot be read at all comes back
- * refused as UNREADABLE, so the artifact's call always settles.
+ * prepareCompletePayload catches read errors and returns UNREADABLE.
+ * For decide(), the host catches errors from withinPayloadBudget directly.
  */
 import { stripImageMetadata, ImageStructureError } from './image-metadata.js';
 

@@ -87,6 +87,18 @@ test('the preflight leaves line-wrapped image data to the image decoder', () => 
   assert.equal(withinPayloadBudget({ messages: [{ content: Array(4).fill(boxed) }] }, 'complete'), true);
 });
 
+test('the preflight exempts four raw images across the whole request, even when shared', () => {
+  // Leave 8,192 code units for the messages. One small image fits in that
+  // space, but a line-wrapped copy needs the exemption.
+  const schema = Array(4095).fill('x'.repeat(8192));
+  const small = { type: 'image', mimeType: 'image/jpeg', data: b64('jpeg-all-metadata.in.jpg') };
+  const wrapped = { ...small, data: '\n'.repeat(8192) + small.data };
+  const payload = (count, image) => ({ schema, messages: Array(count).fill({ role: 'user', content: [image] }) });
+  assert.equal(withinPayloadBudget(payload(4, wrapped), 'complete'), true);
+  assert.equal(withinPayloadBudget(payload(5, small), 'complete'), true);
+  assert.equal(withinPayloadBudget(payload(5, wrapped), 'complete'), false);
+});
+
 test('named array properties that JSON skips cannot increase the image allowance', () => {
   const text = 'x'.repeat(8192);
   const overBudget = Array(4097).fill(text);
