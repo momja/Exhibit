@@ -1,6 +1,6 @@
 ---
 id: Exh-uelg
-status: in_progress
+status: closed
 deps: []
 links: [av-lfqf]
 created: 2026-11-29T06:11:01Z
@@ -29,3 +29,7 @@ Non-blocking leftovers from PR #322 review: docs/architecture.md §3.3 says agen
 **2026-12-16T08:42:41Z**
 
 Revalidated on 797c1949. The subsystem split in #322 is present. Config.Store still composes 20 interfaces and 66 non-test API files contain 259 references to cfg.Store including router wiring. The original ticket estimate predates mobile and other additions. Keep the existing NewRouter input compatible and route handler access through named, typed subsystem interfaces. Preserve state feed setup, optional capabilities and the separate render boundary.
+
+**2026-12-16T09:08:48Z**
+
+Handlers now use named scoped interfaces. NewRouter still accepts the compatible Config.Store constructor input. It resolves optional capabilities individually, retains the original config for fixtures, and supplies no unscoped render dependency to handlers. The source check limits production reads to NewRouter. Passing the renderer its own store remains explicit. The same check flags 256 reads outside NewRouter on 797c1949 and zero on this branch. The state-write and boundary tests pass in three repeats. The separate six-method agent contract is pinned. Main already fails TestMobileConsentBrowser on the deny button clearance at 390px. Track full verification and the independent review on this PR before human merge.
