@@ -94,3 +94,52 @@ test('an artifact can retry after the worker was unavailable', async () => {
     stop();
   }
 });
+
+function approvedPage(t, send) {
+  const previous = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
+  const p = page(send, () => ({ ...availableState, decide: true }));
+  const stop = connectInferenceHost({ artifactId: () => 'a1', title: () => 'Tool' });
+  t.after(() => { stop(); Object.assign(globalThis, previous); });
+  return p;
+}
+
+for (const op of ['complete', 'decide']) {
+  const request = value => op === 'complete'
+    ? { prompt: 'Hi', schema: value }
+    : { state: value, questions: {
+        same: { type: 'bool', instructions: 'Compare both values.', criteria: { true: 'Equal', false: 'Different' } },
+      } };
+
+  test(`${op} refuses oversized shared data before serialization`, { timeout: 2000 }, async t => {
+    let serializations = 0;
+    let posts = 0;
+    const p = approvedPage(t, async () => { posts++; });
+    await p.call(null, 'available'); // Let Node initialize Headers before intercepting JSON.
+    const stringify = JSON.stringify;
+    try {
+      // Keep the regression safe even if the budget check is removed.
+      JSON.stringify = () => { serializations++; throw new Error('serialization attempted'); };
+      const shared = nested(40, { secret: 'private payload' }, v => ({ l: v, r: v }));
+      const start = performance.now();
+      const replies = await p.call(request(shared), op);
+      assert.ok(performance.now() - start < 1000, 'the host must answer promptly');
+      assert.equal(serializations, 0, 'no serialization is attempted');
+      assert.equal(posts, 0, 'nothing is sent');
+      assert.deepEqual(replies, [{ ok: false, error: { code: 'invalid_request', message: 'This AI request could not be read.' } }]);
+    } finally {
+      JSON.stringify = stringify;
+    }
+  });
+
+  test(`${op} sends modest shared data`, async t => {
+    const requests = [];
+    const p = approvedPage(t, async (_, options) => {
+      requests.push(JSON.parse(options.body));
+      return { ok: true, status: 200, json: async () => ({ value: 'accepted' }) };
+    });
+    const shared = { type: 'string' };
+    const payload = request({ type: 'object', properties: { a: shared, b: shared } });
+    assert.deepEqual(await p.call(payload, op), [{ ok: true, value: 'accepted' }]);
+    assert.deepEqual(requests, [{ kind: op, payload }]);
+  });
+}

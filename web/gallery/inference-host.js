@@ -1,6 +1,6 @@
 import { modalFor } from './modal.js';
 import { viewerFetch, apiFetch } from './api-module.js';
-import { prepareCompletePayload, UNREADABLE } from './complete-payload.js';
+import { prepareCompletePayload, withinPayloadBudget, UNREADABLE } from './complete-payload.js';
 
 /* Host half of window.exhibit.ai (Exh-zue3).
  *
@@ -177,6 +177,12 @@ export function connectInferenceHost({ artifactId, title }) {
     }
     let requestBody;
     try {
+      // complete() checks the budget before it normalizes the payload.
+      // For decide(), this is the first time we write the cloned data.
+      if (d.op === 'decide' && !withinPayloadBudget(payload)) {
+        fail('invalid_request', UNREADABLE);
+        return;
+      }
       requestBody = JSON.stringify({ kind: d.op, payload });
     } catch {
       fail('invalid_request', UNREADABLE);

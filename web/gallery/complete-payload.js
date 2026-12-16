@@ -34,6 +34,12 @@ const MAX_IMAGE_TOTAL_BYTES = 4 << 20;
 const ACCEPTED = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const MAX_SCHEMA_BYTES = 8 << 10;
 
+// Local work limits, including room for the normal deep-schema diagnostics.
+// Count UTF-16 code units cheaply before writing any JSON. The server still
+// checks encoded bytes, with a default request limit of 32 MiB.
+const MAX_PAYLOAD_ENTRIES = 1 << 18;
+const MAX_PAYLOAD_TEXT_UNITS = 32 << 20;
+
 // A payload that could not be read at all, for whatever reason. Never quotes it.
 export const UNREADABLE = 'This AI request could not be read.';
 
@@ -68,6 +74,52 @@ export const MESSAGES = {
 class Refusal extends Error {}
 const refuse = message => { throw new Refusal(message); };
 
+// A structured clone preserves sharing, but JSON repeats each occurrence.
+// Charge entries as we queue them, so even cycles and wide arrays have
+// bounded work and storage. Each caller catches unreadable values.
+export function withinPayloadBudget(payload) {
+  let entriesLeft = MAX_PAYLOAD_ENTRIES;
+  let textLeft = MAX_PAYLOAD_TEXT_UNITS;
+  const ancestors = new WeakSet();
+  const end = Symbol('end of container');
+  const pending = [payload];
+  while (pending.length) {
+    const value = pending.pop();
+    if (value === end) {
+      ancestors.delete(pending.pop());
+      continue;
+    }
+    if (typeof value === 'string' || value instanceof String) {
+      textLeft -= value.length;
+      if (textLeft < 0) return false;
+      continue;
+    }
+    if (value === null || typeof value !== 'object') continue;
+    // A cycle already has a JSON error. Skip only ancestors on this path,
+    // so sharing the same value in two siblings still costs twice.
+    if (ancestors.has(value)) continue;
+    ancestors.add(value);
+    pending.push(value, end);
+    if (Array.isArray(value)) {
+      // JSON writes a null even for a hole in a sparse array.
+      entriesLeft -= value.length;
+      if (entriesLeft < 0) return false;
+      for (const item of value) pending.push(item);
+    } else {
+      // Check typed arrays before enumerating their numeric property names.
+      if (ArrayBuffer.isView(value) && value.length > entriesLeft) return false;
+      for (const key in value) {
+        if (!Object.hasOwn(value, key)) continue;
+        entriesLeft--;
+        textLeft -= key.length;
+        if (entriesLeft < 0 || textLeft < 0) return false;
+        pending.push(value[key]);
+      }
+    }
+  }
+  return true;
+}
+
 /**
  * Checks a complete() payload and strips its images. Returns
  * { ok: true, payload } with the payload to send, or { ok: false, message }
@@ -75,6 +127,7 @@ const refuse = message => { throw new Refusal(message); };
  */
 export function prepareCompletePayload(payload) {
   try {
+    if (!withinPayloadBudget(payload)) refuse(UNREADABLE);
     const { value, schemaRefusal } = asSent(payload);
     const prepared = prepare(value);
     if (schemaRefusal) refuse(schemaRefusal);

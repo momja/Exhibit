@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { prepareCompletePayload, MESSAGES, UNREADABLE } =
+const { prepareCompletePayload, withinPayloadBudget, MESSAGES, UNREADABLE } =
   await import(pathToFileURL(path.join(here, '../../internal/api/assets/gallery/complete-payload.js')).href);
 
 const corpus = path.join(here, '../../internal/inference/testdata/imagemeta');
@@ -132,6 +132,19 @@ test('mixed-case keys anywhere are refused rather than sent', () => {
 // --- payloads too deep to walk recursively (Exh-v81w) --------------------------
 
 const nested = (depth, leaf, wrap) => { let v = leaf; for (let k = 0; k < depth; k++) v = wrap(v); return v; };
+
+test('the preflight counts repeated keys and strings each time they are written', () => {
+  const text = 'x'.repeat(4096);
+  const shared = { [text]: text };
+  assert.equal(withinPayloadBudget([shared, shared]), true);
+  // Either the keys or the values alone fit in the budget, together they exceed it.
+  assert.equal(withinPayloadBudget(Array(5000).fill(shared)), false);
+});
+
+test('the preflight charges sparse slots and typed array entries', () => {
+  assert.equal(withinPayloadBudget(new Array(1 << 19)), false);
+  assert.equal(withinPayloadBudget(new Uint8Array(1 << 19)), false);
+});
 
 test('a schema thousands of levels deep is forwarded when it can be written, for the server to refuse', () => {
   // 4,000 nested arrays: JSON carries it, and a recursive reviver over it
