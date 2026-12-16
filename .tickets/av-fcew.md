@@ -41,3 +41,7 @@ Find a repro first. Candidate mitigations once one exists: on htmx:before:swap o
 **2026-12-04T05:09:55Z**
 
 Resolved as cannot reproduce (2026-12-04, Max's call): without a repro there is nothing to verify a fix against. PR #316 (focus-release mitigation, head 04194c02) closed unmerged; the stuck-tab evidence below showed activeElement on the textarea, which that mitigation does not cover. Branch bug/av-fcew/composer-focus is kept. Reopen if it recurs, and capture a repro from the stuck tab.
+
+**2026-12-16T08:42:02Z**
+
+Rechecked GitHub main 797c1949 on 2026-12-16. The old agent page, preview handler and associated tests were removed in #332. Current Modify preview tests passed on desktop and phone. A temporary extension of the Chromium desktop fixture passed four runs with keyboard input in the preview, composer typing, Open in new tab and return, an agent save, and typing during delayed preview replacement. Linux headless Chromium with scripted agent events, not macOS Chrome. No stuck input observed. Keep closed pending evidence of a current reproduction.
