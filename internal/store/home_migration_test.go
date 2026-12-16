@@ -49,7 +49,7 @@ func TestHomeMigrationPreservesPopulatedHistoryAndClocks(t *testing.T) {
 
 func TestScheduledSourceMigrationAndReconfiguration(t *testing.T) {
 	registerOriginNormalizationMigration()
-	path := newMigratedTo(t, 60)
+	path := newMigratedTo(t, 67)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO artifacts(id,owner_id,source_blob_id) VALUES ('old',1,'content');

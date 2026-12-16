@@ -124,9 +124,12 @@ without installing the app.
    action references from it. Losing the secret also makes saved provider
    keys unreadable. An embedded test router with no secret box uses a
    process-local key and invalidates references at restart.
-3. Deploy one complete build. Startup applies 059 (device grants), 060
-   (versioned definitions, bindings, receipts and state generations) and 061
-   (last successful scheduled saves). Avoid mixed writers. Older binaries
+3. Deploy one complete build. Startup applies 066 (device grants), 067
+   (versioned definitions, bindings, receipts and state generations) and 068
+   (last successful scheduled saves). The server recognizes preview databases
+   that already contain these changes under 059–061 by their schema and
+   migration records. Leave the migration records intact.
+   Avoid mixed writers. Older binaries
    can omit a new version field or mishandle quota and blob deletion. For a
    staged launch set `MOBILE_DISABLE_ENROLLMENT=1` and
    `MOBILE_DISABLE_WRITES=1` first.

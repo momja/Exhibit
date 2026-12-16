@@ -40,8 +40,8 @@ table in [accountTables](../internal/store/sqlite_account_test.go).
 Test fresh installs and upgrades with
 `go test ./internal/store`.
 
-Mobile uses 059 for device grants, 060 for Home Screen history, consent,
-receipts and state generations, and 061 for the last successful scheduled
+Mobile uses 066 for device grants, 067 for Home Screen history, consent,
+receipts and state generations, and 068 for the last successful scheduled
 refresh. See [deployment and recovery](mobile.md#rollout-and-rollback).
 
 [blob.Store](../internal/blob/blob.go) defaults to disk. `BLOB_S3_BUCKET`

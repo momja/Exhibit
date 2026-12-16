@@ -36,3 +36,23 @@ func TestRelayScheduleClaimsAndAccountDeletion(t *testing.T) {
 		require.Zero(t, count, table)
 	}
 }
+
+func TestRelaySnapshotHonorsHostedProtectionWhileInFlight(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	putVersioned(t, s, "a")
+	require.NoError(t, s.SetRelayGrant(ctx, 1, "a", RelayGrant{Allowed: true}))
+	job := RelaySchedule{ID: "refresh", ArtifactID: "a", ViewerID: 1, URL: "https://example.org/feed",
+		StateKey: "items", IntervalSeconds: 3600, NextRunAt: 100, Enabled: true}
+	require.NoError(t, s.PutRelaySchedule(ctx, job, 1))
+	before, err := s.GetArtifact(ctx, 1, "a")
+	require.NoError(t, err)
+	revision := ContentRevision("a-body-1")
+	require.NoError(t, s.SetActionPolicy(ctx, 1, "a", revision, ActionPolicy{SourceRevision: revision}))
+	require.ErrorIs(t, s.SaveRelaySnapshot(ctx, job, before, 200, "late"), ErrActionRequired)
+	require.Empty(t, stateOf(t, s, "a"))
+	jobs, err := s.ListRelaySchedules(ctx, 1, "a")
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	require.Zero(t, jobs[0].LastSuccessAt)
+}
