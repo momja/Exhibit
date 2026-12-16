@@ -100,13 +100,18 @@ the payload of `complete()` or `decide()` before writing JSON. Each use of
 a shared value counts separately, just as it does in JSON. The host allows up to
 262,144 array elements and object properties combined, and 33,554,432 UTF-16
 code units across keys and string values. For up to four `complete()` image
-parts, the decoder handles the raw `data` and `mimeType` strings separately
-so line breaks and padding can be removed. These limits measure expansion
-before encoding. The server still checks the request size in bytes.
+parts per request, the host excludes the raw `data` and `mimeType` strings
+from the text count. The image parser ignores line breaks in base64 and
+trims whitespace around the MIME type. The server still checks the request
+size in bytes.
 
 If either limit is exceeded, the host returns `invalid_request` with “This AI
 request could not be read.” It skips further validation and sends no
 inference request.
+
+If a rollout pairs the new host with an older helper that lacks this check,
+the page still loads and reports AI as unavailable. Reload once the rollout
+finishes to pick up the matching scripts.
 
 **Errors** reject with `err.name === 'ExhibitAIError'` and a stable `err.code`;
 the message is safe to show.

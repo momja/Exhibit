@@ -9,6 +9,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import os from 'node:os';
+import { mkdtemp, copyFile, writeFile, rm } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -143,3 +145,30 @@ for (const op of ['complete', 'decide']) {
     assert.deepEqual(requests, [{ kind: op, payload }]);
   });
 }
+
+test('a stale payload helper leaves AI unavailable without network requests', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'inference-host-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(path.join(dir, 'package.json'), '{"type":"module"}');
+  for (const name of ['inference-host.js', 'api-module.js', 'modal.js']) {
+    await copyFile(fileURLToPath(built(name)), path.join(dir, name));
+  }
+  // The previous helper exports the image checks, but no expansion check.
+  await writeFile(path.join(dir, 'complete-payload.js'), `
+    export const UNREADABLE = 'unreadable', MESSAGES = {};
+    export function prepareCompletePayload() {}
+  `);
+
+  const { connectInferenceHost: connect } = await import(pathToFileURL(path.join(dir, 'inference-host.js')).href);
+  const previous = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
+  let requests = 0;
+  const unexpected = () => { requests++; throw new Error('unexpected network request'); };
+  const p = page(unexpected, unexpected);
+  const stop = connect({ artifactId: () => 'a1', title: () => 'Tool' });
+  t.after(() => { stop(); Object.assign(globalThis, previous); });
+  assert.deepEqual(await p.call(null, 'available'), [{ ok: true, value: { complete: false, decide: false, images: false } }]);
+  for (const op of ['complete', 'decide']) {
+    assert.deepEqual(await p.call({}, op), [{ ok: false, error: { code: 'unavailable', message: 'AI is not available here.' } }]);
+  }
+  assert.equal(requests, 0);
+});
