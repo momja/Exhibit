@@ -12,38 +12,34 @@ struct LibraryView: View {
 
     var body: some View {
         @Bindable var session = session
+        // The editor or tool already requests its own preview while covering the list.
+        let sampleVersion = chat == nil && session.path.isEmpty ? session.home?.sampleVersion : nil
         NavigationStack(path: $session.path) {
-            List(results) { tool in
-                NavigationLink(value: tool) {
-                    LibraryRow(tool: tool)
+            List {
+                if let message = session.message {
+                    Section { recovery(message) }
+                        .listRowBackground(Color.panel)
                 }
-                .listRowBackground(Color.panel)
+                ForEach(results) { tool in
+                    NavigationLink(value: tool) {
+                        LibraryRow(tool: tool, sampleVersion: sampleVersion)
+                    }
+                    .listRowBackground(Color.panel)
+                }
             }
             .scrollContentBackground(.hidden)
             .background(.paper)
             .navigationTitle("Library")
             .refreshable { await session.refresh() }
-            .safeAreaInset(edge: .top) {
-                if let message = session.message {
-                    HStack {
-                        Text(message).font(.callout)
-                        Button("Retry") { Task { await session.refresh() } }
-                    }.padding().background(.panel)
-                }
-            }
             .searchable(text: $query, prompt: "Search tools")
             .overlay {
-                if session.busy && results.isEmpty {
-                    ProgressView("Loading library")
-                } else if results.isEmpty {
-                    if query.isEmpty {
-                        ContentUnavailableView("No tools yet", systemImage: "square.grid.2x2")
-                    } else {
-                        ContentUnavailableView.search(text: query)
-                    }
+                if session.message == nil && results.isEmpty {
+                    emptyLibrary
                 }
             }
-            .navigationDestination(for: Tool.self) { tool in ToolView(tool: tool) }
+            .navigationDestination(for: Tool.self) { tool in
+                if let home = session.home { ToolView(tool: tool, home: home) }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("New tool", systemImage: "plus") { chat = ChatStart() }
@@ -59,14 +55,59 @@ struct LibraryView: View {
             }
         }
     }
+
+    private func recovery(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if session.account == nil, let address = session.client?.enrollment.address {
+                Label("Couldn’t update library", systemImage: "exclamationmark.circle")
+                    .font(.headline)
+                Text(verbatim: address).font(.callout).foregroundStyle(.mutedInk)
+            }
+            Text(message).font(.callout)
+            Button("Retry") { Task { await session.refresh() } }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .disabled(session.busy)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder private var emptyLibrary: some View {
+        if session.busy {
+            ProgressView("Loading library")
+        } else if query.isEmpty {
+            ContentUnavailableView("No tools yet", systemImage: "square.grid.2x2")
+        } else {
+            ContentUnavailableView.search(text: query)
+        }
+    }
 }
 
-struct InstallationGuide: View {
+/// Show the same selection as the live WidgetKit picker, including when
+/// the user hides tool names or has two tools with the same title.
+struct ApprovedInstallation: View {
+    let binding: HomeBinding
+    let enrollment: Enrollment
+    @Binding var expanded: Bool
+
+    var body: some View {
+        let widget = ApprovedWidget(id: enrollment.placementID(for: binding.id))
+        let code = Text(verbatim: widget.code).monospaced().speechSpellsOutCharacters()
+        Label("Allowed on this device", systemImage: "checkmark.shield")
+            .font(.subheadline.weight(.semibold))
+        Text("\(binding.title) · \(code)")
+            .font(.callout).foregroundStyle(.secondary)
+            .accessibilityIdentifier("widget-choice")
+        DisclosureGroup("Add to Home Screen", isExpanded: $expanded) { InstallationGuide() }
+    }
+}
+
+private struct InstallationGuide: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Open a tool and review access to allow its widget on this device.")
             Text("Touch and hold an empty spot on the Home Screen. Tap Edit, then Add Widget, or tap +. Search for Exhibit and choose a size.")
-            Text("Touch and hold the widget, choose Edit Widget, then select a tool. Each copy can show a different tool.")
+            Text("Touch and hold the widget and choose Edit Widget. Tap Tool and choose the code shown in Exhibit under Allowed on this device. Each copy can show a different tool.")
             Text("To remove one copy, touch and hold it and choose Remove Widget. Other copies and schedules continue working.")
         }
         .font(.callout).padding(.vertical, 6)
@@ -84,6 +125,12 @@ struct SettingsView: View {
                     Section("Connected account") {
                         Text(account.name)
                         Text(account.origin.address).foregroundStyle(.secondary)
+                        NavigationLink("Privacy and account") { PrivacyDetails(account: account) }
+                    }
+                } else if let address = session.client?.enrollment.address {
+                    Section("Your server") {
+                        Text(verbatim: address)
+                        Text("Reconnect to confirm the active account.").font(.callout)
                     }
                 }
                 if let home = session.home {
@@ -94,7 +141,11 @@ struct SettingsView: View {
                         Text("Use neutral names in Edit Widget and hide all data and controls, even when unlocked. iOS can keep the current view until the next reload.")
                     }
                 }
-                Section("Add a widget") { InstallationGuide() }
+                Section("Add a widget") {
+                    Text("Open a tool and review access to allow its widget on this device.")
+                        .font(.callout)
+                    InstallationGuide()
+                }
                 Section {
                     Button("Sign out", role: .destructive) {
                         Task { await session.signOut() }
@@ -106,5 +157,32 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .toolbar { Button("Done") { dismiss() } }
         }
+    }
+}
+
+private struct PrivacyDetails: View {
+    let account: Account
+
+    var body: some View {
+        Form {
+            Section {
+                Text(account.name)
+                Text(account.origin.address).foregroundStyle(.secondary)
+                Text("Your server stores your library, saved data, chat history and device access. Ask its operator about data retention, backups and any services it uses.")
+                Link("Manage account on the web", destination: account.origin.url.appending(path: "settings"))
+            } header: { Text("Your server") } footer: {
+                Text("Confirm the signed-in account in your browser. Use Delete account in web Settings if your server supports it. For a server without accounts, contact its operator.")
+            }
+            Section("On this device") {
+                Text("The app keeps access tokens in Keychain and saves drafts and widget data in protected files. Sign out to remove this app’s local data. Website sign-in is separate.")
+                Text("iOS may show widgets while locked. Hide widget details in Settings to replace content and names after the next reload.")
+            }
+            Section("Agent and widgets") {
+                Text("When you allow a chat, your server may send messages, chat history, tool contents and saved data to its AI provider. Ask the operator which provider it uses before sharing sensitive information.")
+                Text("Templates and widget actions don’t call an AI model. The widget reads approved values and sends actions to Exhibit. Server schedules can refresh connected data even without a placement.")
+            }
+        }
+        .navigationTitle("Privacy and account")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

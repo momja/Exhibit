@@ -39,8 +39,8 @@ type mobileAuthorization struct {
 
 func newMobileAuthorization() mobileAuthorization {
 	auth := mobileAuthorization{codes: newOAuthCodeStore(), attempts: newKeyedLimiter(rateLimit{burst: 12, refill: 5 * time.Second}, limiterCapacity, time.Now)}
-	rand.Read(auth.formKey[:])
-	rand.Read(auth.homeKey[:])
+	_, _ = rand.Read(auth.formKey[:])
+	_, _ = rand.Read(auth.homeKey[:])
 	auth.actions = newKeyedLimiter(rateLimit{burst: 24, refill: time.Second}, limiterCapacity, time.Now)
 	return auth
 }
@@ -64,7 +64,6 @@ func mobileBoundary(next http.Handler) http.Handler {
 }
 
 func (ro *Router) setupMobileRoutes() {
-	ro.Get("/mobile/open/{bindingID}", ro.mobileOpen)
 	ro.Get(mobileConsentPath, ro.mobileConsent)
 	ro.Post(mobileConsentPath, ro.mobileConsent)
 	ro.Route(mobileRoot, func(r chi.Router) {

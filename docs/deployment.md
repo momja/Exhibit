@@ -53,6 +53,10 @@ Env vars, all optional except `AUTH_TOKEN`.
 | `RENDER_ORIGIN` | `http://localhost:8081` | Public URL of the artifact renderer (must differ from `APP_ORIGIN` — see [why](./architecture.md#4-trust-boundaries)) |
 | `HOSTED_ACTIONS` | `0` | Set to `1` for [approved actions](hosted-actions.md). Uses a lazy worker and disables direct Modify state writes instance-wide. Each app and agent needs approval in Edit. |
 | `MCP_URL` | *(unset)* | Public URL of the optional MCP service; enables the core OAuth authorization server and shows the copyable address and Claude Code command in Settings → Connected agents, with token issuance as the fallback for clients without browser sign-in. Unset disables OAuth and issuance and hides the section unless grants remain for revocation. This does not start the MCP service; see [§5.3](#53-optional-remote-mcp-service) |
+| `MOBILE_DISABLE_ENROLLMENT` | `false` | Stop new [mobile enrollments](mobile.md) without interrupting existing grants |
+| `MOBILE_DISABLE_WRITES` | `false` | Pause new Home Screen actions. Reads and receipt checks remain available |
+| `MOBILE_LEGACY_PAIRING` | `false` | Permit short-lived operator codes on a private legacy instance without login |
+| `EXHIBIT_LEGACY_NO_LOGIN` | unset | Set to `1` only to suppress local account bootstrap for a protected, no-login legacy server. Everyone reaching it has owner access |
 | `DATA_DIR` | `./data` | Where the SQLite DB lives, and the artifact bodies too unless `BLOB_S3_BUCKET` is set |
 | `ADDR` | `:8080` | App listen address |
 | `RENDER_ADDR` | `:8081` | Render listen address |
@@ -61,7 +65,7 @@ Env vars, all optional except `AUTH_TOKEN`.
 | `LOG_LEVEL` / `DEBUG` | `info` | `debug`/`info`/`warn`/`error`; `DEBUG=1` forces debug |
 | `PI_BIN` | `pi` | Path to the AI agent executable. The Docker image ships pinned Pi Bolt under `pi` and `pi-bolt`; source installs may set an absolute path or `pi-bolt` |
 | `AGENT_THINKING_LEVEL` | `medium` | Thinking baseline: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Hosted/platform sessions use only this setting. BYOK owners may override it in Settings → Agent. Invalid values fail startup; Pi adjusts valid levels to the model's capabilities |
-| `EXHIBIT_SECRET` | auto | Encrypts stored agent API keys and derives the OAuth client-ID signing key; auto-generated if unset |
+| `EXHIBIT_SECRET` | auto | Encrypts stored agent API keys and derives signing keys for OAuth client IDs and Home Screen references. Generated on first use when unset |
 | `AGENT_API_KEY` | *(unset)* | The instance's **own** provider key for the AI agent. Unset = bring-your-own-key, the default and what every existing instance does. Set = platform mode; read [§4.1](#41-letting-the-instance-supply-the-agent-key-platform-mode) before you set it |
 | `AGENT_PROVIDER` | *(unset)* | Which provider `AGENT_API_KEY` belongs to — `anthropic`, `openai`, `google`, `openrouter`, `opencode-go`. **Required** when the key is set; missing or unrecognized is a startup failure, not a surprise at the first session |
 | `AGENT_MODEL` | *(unset)* | Model for platform-mode sessions. Optional — empty lets Pi select its authenticated default using the configured credential. Your choice, and never shown to users |
@@ -196,6 +200,14 @@ from inside the artifact leaves. A link that is not live, whether revoked, a
 grant's id, or never issued, previews as Exhibit's name and logo and is
 indistinguishable from any other dead link. A chat app that already unfurled a
 link keeps its copy after you revoke it; that is outside any server's reach.
+
+### Mobile deployment
+
+Read the [upgrade and rollback procedure](mobile.md#rollout-and-rollback)
+before upgrading an existing database. The website works with no mobile
+clients. A phone needs a canonical HTTPS app origin, separate from the render
+host, and a route to the app API that does not redirect it to a proxy login.
+No MCP service, notification service or model is needed to use templates.
 
 ## 3. Logging in (optional)
 

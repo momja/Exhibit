@@ -39,6 +39,7 @@ type RelaySchedule struct {
 	IntervalSeconds int64  `json:"interval_seconds"`
 	NextRunAt       int64  `json:"next_run_at"`
 	LastRunAt       int64  `json:"last_run_at"`
+	LastSuccessAt   int64  `json:"last_success_at"`
 	LastStatus      int    `json:"last_status"`
 	LastError       string `json:"last_error"`
 	Enabled         bool   `json:"enabled"`
@@ -56,7 +57,8 @@ type RelayStore interface {
 	ListRelaySchedules(context.Context, int64, string) ([]RelaySchedule, error)
 	CountRelaySchedules(context.Context, int64) (int, error)
 	ClaimRelaySchedules(context.Context, time.Time, int) ([]RelaySchedule, error)
-	FinishRelaySchedule(context.Context, RelaySchedule, int, string) error
+	SaveRelaySnapshot(context.Context, RelaySchedule, *Artifact, int, string) error
+	FailRelaySchedule(context.Context, RelaySchedule, int, string) error
 }
 
 func (s *SQLiteStore) GetRelayGrant(ctx context.Context, viewer int64, artifact string) (RelayGrant, error) {
@@ -136,13 +138,13 @@ func (s *SQLiteStore) DeleteRelaySchedule(ctx context.Context, viewer int64, art
 	return err
 }
 
-const scheduleColumns = `id,artifact_id,viewer_id,url,state_key,interval_seconds,next_run_at,last_run_at,last_status,last_error,enabled`
+const scheduleColumns = `id,artifact_id,viewer_id,url,state_key,interval_seconds,next_run_at,last_run_at,last_success_at,last_status,last_error,enabled`
 
 func readRelaySchedules(rows *sql.Rows) ([]RelaySchedule, error) {
 	out := []RelaySchedule{}
 	for rows.Next() {
 		var a RelaySchedule
-		if err := rows.Scan(&a.ID, &a.ArtifactID, &a.ViewerID, &a.URL, &a.StateKey, &a.IntervalSeconds, &a.NextRunAt, &a.LastRunAt, &a.LastStatus, &a.LastError, &a.Enabled); err != nil {
+		if err := rows.Scan(&a.ID, &a.ArtifactID, &a.ViewerID, &a.URL, &a.StateKey, &a.IntervalSeconds, &a.NextRunAt, &a.LastRunAt, &a.LastSuccessAt, &a.LastStatus, &a.LastError, &a.Enabled); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -192,7 +194,40 @@ func (s *SQLiteStore) ClaimRelaySchedules(ctx context.Context, now time.Time, li
 	return out, tx.Commit()
 }
 
-func (s *SQLiteStore) FinishRelaySchedule(ctx context.Context, a RelaySchedule, status int, reason string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE relay_schedules SET last_run_at=?,last_status=?,last_error=? WHERE id=? AND viewer_id=?`, time.Now().Unix(), status, reason, a.ID, a.ViewerID)
+// Recording success and replacing the saved value are one commit. A
+// response arriving after consent or the schedule was removed is discarded.
+func (s *SQLiteStore) SaveRelaySnapshot(ctx context.Context, job RelaySchedule, before *Artifact, status int, value string) error {
+	if status < 200 || status >= 300 || job.ArtifactID != before.ID || before.VersionSeq < 1 {
+		return ErrStateChanged
+	}
+	viewer := ViewerID(job.ViewerID)
+	return s.writeStateAsViewer(ctx, viewer, before.ID, before.VersionSeq, func(tx *sql.Tx, principal ViewerID) error {
+		if principal != before.StatePrincipal(viewer) {
+			return ErrStateChanged
+		}
+		now := time.Now().Unix()
+		res, err := tx.ExecContext(ctx, `UPDATE relay_schedules SET last_run_at=?, last_success_at=?, last_status=?, last_error=''
+			WHERE id=? AND artifact_id=? AND viewer_id=? AND url=? AND state_key=? AND next_run_at=? AND enabled=1
+			AND EXISTS (SELECT 1 FROM artifact_relay_grants WHERE artifact_id=? AND viewer_id=? AND allowed=1)
+			AND NOT EXISTS (SELECT 1 FROM users WHERE id=? AND disabled_at IS NOT NULL)`,
+			now, now, status, job.ID, before.ID, viewer, job.URL, job.StateKey, job.NextRunAt, before.ID, viewer, viewer)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrStateChanged
+		}
+		return upsertState(ctx, tx, before.ID, principal, job.StateKey, value)
+	})
+}
+
+func (s *SQLiteStore) FailRelaySchedule(ctx context.Context, a RelaySchedule, status int, reason string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE relay_schedules SET last_run_at=?, last_status=?, last_error=?
+		WHERE id=? AND viewer_id=? AND artifact_id=? AND url=? AND state_key=? AND next_run_at=?`,
+		time.Now().Unix(), status, reason, a.ID, a.ViewerID, a.ArtifactID, a.URL, a.StateKey, a.NextRunAt)
 	return err
 }

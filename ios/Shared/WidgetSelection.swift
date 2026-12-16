@@ -5,7 +5,14 @@ struct ApprovedWidget: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Exhibit widget"
     static let defaultQuery = ApprovedQuery()
     let id: String
-    let name: String
+    var reconnect = false
+
+    var code: String { id.prefix(8).uppercased() }
+
+    var name: String {
+        // SpringBoard gives the selected value very little space on iPad mini.
+        reconnect ? String(localized: "Reconnect in Exhibit") : code
+    }
 
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(title: "\(name)")
@@ -13,31 +20,37 @@ struct ApprovedWidget: AppEntity {
 }
 
 struct ApprovedQuery: EntityStringQuery {
+    typealias Result = IntentItemCollection<ApprovedWidget>
+
     func entities(for identifiers: [String]) async throws -> [ApprovedWidget] {
-        let entries = try await suggestedEntities()
+        let entries = await options().items
         // Never fall through to another binding if this one was removed.
         return identifiers.compactMap { id in
             guard UUID(uuidString: id) != nil else { return nil }
-            return entries.first { $0.id == id } ?? ApprovedWidget(id: id, name: String(localized: "Reconnect in Exhibit"))
+            return entries.first { $0.id == id } ?? ApprovedWidget(id: id, reconnect: true)
         }
     }
 
-    func entities(matching string: String) async throws -> [ApprovedWidget] {
-        try await suggestedEntities().filter { $0.name.localizedStandardContains(string) }
+    func entities(matching string: String) async throws -> Result { await options(matching: string) }
+    func suggestedEntities() async throws -> Result { await options() }
+
+    private func options(matching string: String = "") async -> Result {
+        guard let service = try? WidgetService.current(), let catalog = try? await service.choices() else { return .empty }
+        return Self.entries(catalog, in: service.enrollment, matching: string)
     }
 
-    func suggestedEntities() async throws -> [ApprovedWidget] {
-        guard let catalog = try? await WidgetService.current().choices() else { return [] }
-        return Self.entries(catalog)
-    }
-
-    static func entries(_ catalog: WidgetCatalog) -> [ApprovedWidget] {
-        let counts = Dictionary(grouping: catalog.choices, by: \.title)
-        return catalog.choices.map { choice in
-            let label = catalog.hideDetails ? String(localized: "Widget") : choice.title
-            let suffix = catalog.hideDetails || counts[choice.title]?.count != 1 ? " · " + choice.shortID : ""
-            return ApprovedWidget(id: choice.id, name: label + suffix)
+    // SpringBoard can keep the entity's label on the back of an old
+    // placement after sign-out. Only the live picker gets the tool title.
+    static func entries(_ catalog: WidgetCatalog, in enrollment: Enrollment, matching search: String = "") -> Result {
+        let sections = catalog.choices.compactMap { choice -> IntentItemSection<ApprovedWidget>? in
+            let widget = ApprovedWidget(id: enrollment.placementID(for: choice.id))
+            let showTitle = !catalog.hideDetails
+            guard search.isEmpty || widget.name.localizedStandardContains(search) ||
+                (showTitle && choice.title.localizedStandardContains(search)) else { return nil }
+            if showTitle { return IntentItemSection("\(choice.title)", items: [widget]) }
+            return IntentItemSection(items: [IntentItem(widget)])
         }
+        return Result(sections: sections)
     }
 }
 

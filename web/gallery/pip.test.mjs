@@ -75,7 +75,7 @@ async function loadControls({ height = 800, reducedMotion = false } = {}) {
   // A click on the bar: capture listeners on the bar, then (unless stopped)
   // the target's own. `pointer` presses first, as a finger or mouse does.
   async function clickBar(target, { pointer = false, pointerType = 'touch' } = {}) {
-    if (pointer) for (const l of pillListeners.pointerdown || []) l.fn({ type: 'pointerdown', pointerType, target });
+    if (pointer) for (const l of pillListeners.pointerdown || []) l.fn({ type: 'pointerdown', pointerType, target, preventDefault() {} });
     let stopped = false, prevented = false;
     const event = { type: 'click', target, preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } };
     for (const l of (pillListeners.click || []).filter(l => l.capture)) l.fn(event);
@@ -154,7 +154,9 @@ test('a pointer tap on the compact strip only expands it', async () => {
   assert.equal(page.compact(), false);
   // A tap that never became a click still expanded the bar on the press.
   await page.bar({ __avBar: 'use' });
-  page.firePill('pointerdown', { pointerType: 'touch' });
+  let blockedFocus = false;
+  page.firePill('pointerdown', { pointerType: 'touch', preventDefault() { blockedFocus = true; } });
+  assert.equal(blockedFocus, true, 'expansion prevents compatibility mouse focus on the title');
   assert.equal(page.compact(), false, 'the press alone expands the strip');
   assert.equal(stopped && prevented, true, 'the click goes no further');
   assert.equal(page.byId('pip-info').hidden, true, 'the info card stays shut');

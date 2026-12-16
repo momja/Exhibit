@@ -23,7 +23,14 @@ func TestHomeBrowserHandoff(t *testing.T) {
 	require.Equal(t, 303, w.Code)
 	require.Equal(t, "/artifacts/"+f.artifactTwo, w.Header().Get("Location"))
 	require.Equal(t, "no-referrer", w.Header().Get("Referrer-Policy"))
-	require.Equal(t, 404, doWithCookie(t, f.ro, "GET", link, sessionCookieFor(t, f.ro.cfg.Store, f.ownerOne, "home-owner-one"), nil).Code)
+	mismatch := doWithCookie(t, f.ro, "GET", link, sessionCookieFor(t, f.ro.cfg.Store, f.ownerOne, "home-owner-one"), nil)
+	require.Equal(t, 404, mismatch.Code)
+	require.Equal(t, "private, no-store", mismatch.Header().Get("Cache-Control"))
+	require.Empty(t, mismatch.Header().Get("Location"))
+	require.Contains(t, mismatch.Body.String(), `href="/settings"`)
+	require.NotContains(t, mismatch.Body.String(), f.artifactTwo)
+	require.NotContains(t, mismatch.Body.String(), strings.TrimPrefix(path, "/bindings/"))
+	require.NotContains(t, mismatch.Body.String(), "mobile/authorize")
 	require.Equal(t, 404, doWithCookie(t, f.ro, "GET", link+"?next=https://bad.example/", f.cookieTwo, nil).Code)
 	require.Equal(t, 403, doWithToken(t, f.ro, "GET", link, g.App.Access, nil).Code)
 	require.Equal(t, 204, f.call(g, "POST", path+"/pause", nil).Code)
@@ -31,6 +38,34 @@ func TestHomeBrowserHandoff(t *testing.T) {
 	w = f.call(g, "GET", path+"/projection", nil)
 	require.Equal(t, 409, w.Code)
 	require.Equal(t, "review", w.Header().Get("Exhibit-Widget-Status"))
+}
+
+func TestHomeLegacyBrowserHandoff(t *testing.T) {
+	ro := newTestRouter(t)
+	grant := pairLegacyDevice(t, ro)
+	app := func(method, path string, body any) *httptest.ResponseRecorder {
+		t.Helper()
+		return doWithToken(t, ro, method, mobileRoot+path, grant.App.Access, body)
+	}
+	in := map[string]any{"kind": "daily", "title": "Water", "goal": 8}
+	created := homeJSON[struct{ Tool store.MobileTool }](t, app("POST", "/templates", in), 201)
+	id := created.Tool.ID
+	review := homeJSON[store.HomeResult](t, app("GET", "/library/"+id+"/review", nil), 200)
+	approve := map[string]string{"artifact_id": id, "review_token": review.Review.Token}
+	accepted := homeJSON[store.HomeResult](t, app("POST", "/bindings", approve), 200)
+	link := "/mobile/open/" + accepted.Binding.ID
+
+	// No login cookie exists. Only the page group's owner middleware
+	// can establish the same viewer that the artifact page uses.
+	open := func() *httptest.ResponseRecorder { return doWithCookie(t, ro, "GET", link, nil, nil) }
+	w := open()
+	require.Equal(t, 303, w.Code)
+	require.Equal(t, "/artifacts/"+id, w.Header().Get("Location"))
+	require.NoError(t, ro.cfg.Store.RevokeDevice(t.Context(), defaultOwnerID, grant.Device.ID))
+	w = open()
+	require.Equal(t, 404, w.Code)
+	require.Empty(t, w.Header().Get("Location"))
+	require.NotContains(t, w.Body.String(), id)
 }
 
 func TestHomeBrowserPredecessor(t *testing.T) {

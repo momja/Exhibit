@@ -32,7 +32,7 @@ private struct ExhibitWidgetView: View {
         }
     }
 
-    private var route: ExhibitRoute { entry.binding.map(ExhibitRoute.binding) ?? .setup }
+    private var route: ExhibitRoute { entry.binding.map(ExhibitHome.route) ?? .setup }
 
     var body: some View {
         content
@@ -54,6 +54,9 @@ private struct ExhibitWidgetView: View {
             hint("Details hidden", message: "Open Exhibit to view this tool.")
         case .unavailable:
             hint("No recent data", message: "Open Exhibit to refresh.")
+        case .newDay(let zone):
+            hint("\(entry.date, style: .date)", message: "Open Exhibit to load today’s data.")
+                .environment(\.timeZone, zone)
         case .value(let value, let notice, let stale):
             HomePanel(value: value, size: size, binding: entry.binding, notice: notice, stale: stale)
                 .privacySensitive()
@@ -62,10 +65,10 @@ private struct ExhibitWidgetView: View {
 
     private func hint(_ title: LocalizedStringKey, message: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Image(.exhibitLogo).resizable().scaledToFit()
-                .frame(width: 22, height: 22).accessibilityHidden(true)
+            WidgetMark(side: 22)
             Text(title).font(.headline).lineLimit(2)
-            Text(message).font(.caption).foregroundStyle(.secondary).lineLimit(4)
+            Text(message).font(.caption).lineLimit(4)
+                .foregroundStyle(mode == .fullColor && showsBackground ? Color.mutedInk : Color.primary)
         }
         .minimumScaleFactor(0.8)
     }

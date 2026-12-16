@@ -17,7 +17,7 @@ func TestMobileScheduleScopeAndRedaction(t *testing.T) {
 	ctx := t.Context()
 	job := store.RelaySchedule{ID: uuid.NewString(), ArtifactID: f.artifactTwo, ViewerID: f.ownerTwo, StateKey: "water.v1", URL: "https://private.invalid/never-show", IntervalSeconds: 3600, Enabled: true}
 	require.NoError(t, s.PutRelaySchedule(ctx, job, 1))
-	require.NoError(t, s.FinishRelaySchedule(ctx, job, 0, "never-show"))
+	require.NoError(t, s.FailRelaySchedule(ctx, job, 0, "never-show"))
 	path := "/library/" + f.artifactTwo + "/schedules"
 	result := f.call(owner, "GET", path, nil)
 	require.Equal(t, 200, result.Code)

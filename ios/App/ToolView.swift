@@ -3,35 +3,59 @@ import SwiftUI
 struct ToolView: View {
     @Environment(LibrarySession.self) private var session
     let tool: Tool
-    @State private var review: WidgetReview?
+    let home: HomeManager
+    private var client: DeviceClient { home.client }
+    @State private var preview = LiveReview()
     @State private var problem: String?
     @State private var working = false
-    @State private var reviewing = false
+    @State private var previewSelection = WidgetPreview.Selection()
+    @State private var controlSize = HomeSize.large
+    @State private var approval: WidgetReview?
     @State private var removing = false
     @State private var guide = false
     @State private var chat: ChatStart?
     @State private var schedules = ScheduleModel()
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
-    private var binding: HomeBinding? { session.home?.binding(for: tool.id) }
+    private var useAppControls: Bool { voiceOver || ExhibitHome.useAppControls }
+    private var binding: HomeBinding? { home.binding(for: tool.id) }
     private var live: Tool { session.tools.first { $0.id == tool.id } ?? tool }
 
+    private struct ReviewSource: Equatable {
+        let tool: Tool
+        let edit: UUID?
+        let active: Bool
+    }
+
     var body: some View {
+        let source = ReviewSource(tool: live, edit: session.edits[live.id], active: phase == .active && chat == nil)
         List {
             if let problem {
                 Section {
                     Text(problem).font(.callout)
-                    Button("Try again") { Task { await load() } }
+                    if useAppControls, let binding, binding.active {
+                        refreshButton(binding)
+                    } else {
+                        Button("Try again") { Task { await load() } }
+                    }
                 }
             }
             if live.hasHomeWidget {
-                if let review {
-                    Section {
-                        WidgetPreview(value: review.projection) { tap in
-                            guard let client = session.client else { throw MobileError.expired }
-                            return try await client.review(live, simulation: tap).projection
+                if let review = preview.value {
+                    if useAppControls, problem == nil, !review.review.access.writes.isEmpty,
+                       let binding, binding.active, !home.hideDetails {
+                        let freshness = review.projection.freshness
+                        WidgetControls(home: home, binding: binding, freshness: freshness, size: $controlSize) { change in
+                            Task { await confirm(change, binding: binding, freshness: freshness) }
                         }
-                        .id(review.projection.freshness)
+                        .id(freshness)
+                        .disabled(working || preview.loading)
+                    }
+                    Section {
+                        WidgetPreview(value: review.projection, selection: $previewSelection) { tap in
+                            try await client.review(live, simulation: tap).projection
+                        }
                     } header: {
                         Text("Home Screen")
                     } footer: {
@@ -43,7 +67,7 @@ struct ToolView: View {
                         Section {
                             if review.review.reviewToken != nil {
                                 Button {
-                                    reviewing = true
+                                    approval = review
                                 } label: {
                                     Label("Review access", systemImage: "hand.raised")
                                 }
@@ -55,7 +79,7 @@ struct ToolView: View {
                             }
                         }
                     }
-                } else if working { ProgressView("Checking widget") }
+                } else if working || preview.loading { ProgressView("Checking widget") }
             }
             Section {
                 if let url = destination {
@@ -64,17 +88,15 @@ struct ToolView: View {
             }
             if live.owned {
                 Section("Make changes") {
-                    if let client = session.client {
-                        NavigationLink {
-                            DefinitionView(tool: live, client: client, library: session)
-                        } label: {
-                            Label(live.hasHomeWidget ? "Edit Home Screen" : "Create Home Screen widget", systemImage: "slider.horizontal.3")
-                        }
-                        NavigationLink {
-                            ToolHistory(tool: live, client: client, library: session)
-                        } label: {
-                            Label("History", systemImage: "clock.arrow.circlepath")
-                        }
+                    NavigationLink {
+                        DefinitionView(tool: live, client: client, library: session)
+                    } label: {
+                        Label(live.hasHomeWidget ? "Edit Home Screen" : "Create Home Screen widget", systemImage: "slider.horizontal.3")
+                    }
+                    NavigationLink {
+                        ToolHistory(tool: live, client: client, library: session)
+                    } label: {
+                        Label("History", systemImage: "clock.arrow.circlepath")
                     }
                     Button { chat = ChatStart(tool: live) } label: {
                         Label(live.hasHomeWidget ? "Modify" : "Ask for a widget", systemImage: "bubble.left")
@@ -86,14 +108,12 @@ struct ToolView: View {
                     }
                 }
             }
-            if let client = session.client {
-                ScheduleSection(tool: live, client: client, model: schedules)
-            }
+            ScheduleSection(tool: live, client: client, model: schedules)
             if let binding {
                 Section {
                     if binding.active {
                         Button("Pause on this device") {
-                            Task { await run { try await session.home?.stop(binding, pause: true) } }
+                            Task { await stop(binding, pause: true) }
                         }
                     }
                     Button("Remove device access", role: .destructive) { removing = true }
@@ -102,7 +122,7 @@ struct ToolView: View {
                 }
                 .confirmationDialog("Remove access for all copies on this device?", isPresented: $removing) {
                     Button("Remove access", role: .destructive) {
-                        Task { await run { try await session.home?.stop(binding, pause: false) } }
+                        Task { await stop(binding, pause: false) }
                     }
                 }
             }
@@ -111,31 +131,46 @@ struct ToolView: View {
         .navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden)
         .background(.paper)
-        .task(id: session.edits[live.id]) { await load() }
+        .task(id: source) {
+            if source.active { await load() }
+        }
         .task(id: phase) {
-            if phase == .active, let client = session.client {
+            if phase == .active {
                 await schedules.update(live, using: client, library: session)
             }
         }
-        .sheet(item: $chat) { start in
-            if let client = session.client { ChatView(start, client: client, library: session) }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            if source.active { Task { await load() } }
         }
-        .refreshable { await load() }
-        .overlay { if working && review != nil { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
-        .sheet(isPresented: $reviewing) {
-            if let review { ReviewAccess(review: review) { guide = true } }
+        .sheet(item: $chat) { start in
+            ChatView(start, client: client, library: session)
+        }
+        .refreshable {
+            await load()
+            await schedules.update(live, using: client, library: session)
+        }
+        .overlay {
+            if (working || preview.loading) && preview.value != nil {
+                ProgressView().padding().background(.regularMaterial, in: Capsule())
+            }
+        }
+        .sheet(item: $approval) { review in
+            ReviewAccess(review: review) { outcome in
+                guide = outcome == .approved
+                Task { await load() }
+            }
         }
     }
 
     private var destination: URL? {
-        guard let origin = session.account?.origin else { return nil }
+        guard home === session.home, let origin = session.account?.origin else { return nil }
         if let binding, binding.active { return origin.widgetDestination(binding.id) }
         return origin.artifact(tool.id)
     }
 
     @ViewBuilder private func approved(_ binding: HomeBinding) -> some View {
         Section {
-            if let status = session.home?.statuses[binding.id] {
+            if let status = home.statuses[binding.id] {
                 Label { Text(status.text) } icon: { Image(systemName: "exclamationmark.circle") }
                 if status == .pending {
                     Text("Exhibit is checking the original request. Refresh to confirm the result before tapping again.")
@@ -145,29 +180,51 @@ struct ToolView: View {
                         .font(.callout)
                 }
             }
-            Label("Allowed on this device", systemImage: "checkmark.circle")
-                .font(.subheadline.weight(.semibold))
-            Text("\(binding.title) · \(binding.id.prefix(6).uppercased())")
-                .font(.callout).foregroundStyle(.secondary)
-            DisclosureGroup("Add to Home Screen", isExpanded: $guide) { InstallationGuide() }
-            Button("Refresh widget") {
-                Task {
-                    await run { try await session.home?.recover(binding) }
-                    await load()
+            ApprovedInstallation(binding: binding, enrollment: client.enrollment, expanded: $guide)
+            refreshButton(binding)
+        }
+    }
+
+    private func refreshButton(_ binding: HomeBinding) -> some View {
+        Button("Refresh widget") {
+            Task {
+                await run {
+                    try await home.recover(binding)
+                    try await refreshReview()
                 }
             }
         }
     }
 
-    private func load() async {
-        guard live.hasHomeWidget, let client = session.client else { review = nil; return }
+    private func confirm(_ change: WidgetChange, binding: HomeBinding, freshness: String) async {
+        guard phase == .active, home === session.home else { return }
         await run {
-            do { review = try await client.review(live) }
-            catch {
-                review = nil
-                throw error
-            }
+            try await home.save(change, for: binding, matching: freshness)
+            UIAccessibility.post(notification: .announcement, argument: String(localized: "Change saved."))
+            try await refreshReview()
         }
+    }
+
+    // Approval, pause and removal invalidate both preview controls and
+    // review tokens, even when the tool and its saved data didn't change.
+    private func stop(_ binding: HomeBinding, pause: Bool) async {
+        await run {
+            try await home.stop(binding, pause: pause)
+            guide = false
+            try await refreshReview()
+        }
+    }
+
+    private func load() async {
+        guard !working else { return }
+        problem = nil
+        do { try await refreshReview() }
+        catch { report(error) }
+    }
+
+    private func refreshReview() async throws {
+        guard home === session.home, live.hasHomeWidget else { preview.clear(); return }
+        try await preview.refresh(live, using: client, library: session)
     }
 
     private func run(_ body: () async throws -> Void) async {
@@ -176,23 +233,57 @@ struct ToolView: View {
         defer { working = false }
         problem = nil
         do { try await body() }
-        catch {
-            if error as? MobileError == .expired { session.handle(error) }
-            problem = error.localizedDescription
-        }
+        catch { report(error) }
+    }
+
+    private func report(_ error: Error) {
+        session.handleExpiration(error, from: client)
+        problem = error.localizedDescription
     }
 }
 
 struct WidgetPreview: View {
-    let value: HomeProjection
-    var simulate: ((PreviewTap) async throws -> HomeProjection)?
-    @State private var size: HomeSize = .small
-    @State private var portrait = false
+    // The result can disappear while an edit is being validated. Keep
+    // the reader's selection in the enclosing screen through that gap.
+    struct Selection {
+        var size: HomeSize = .small
+        var portrait = false
 
-    private var dimensions: CGSize {
-        if size == .extraLarge && portrait { return CGSize(width: 329, height: 500) }
-        return size.previewSize
+        var dimensions: CGSize {
+            if size == .extraLarge && portrait { return CGSize(width: 329, height: 500) }
+            return size.previewSize
+        }
     }
+
+    let value: HomeProjection
+    @Binding var selection: Selection
+    var simulate: ((PreviewTap) async throws -> HomeProjection)?
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Picker("Size", selection: $selection.size) {
+                ForEach(HomeSize.allCases, id: \.self) { size in
+                    Text(size.label).tag(size)
+                }
+            }
+            .pickerStyle(.segmented)
+            #if compiler(>=6.4)
+            if #available(iOS 27, *), selection.size == .extraLarge {
+                Toggle("Portrait layout", isOn: $selection.portrait).font(.subheadline)
+            }
+            #endif
+            PreviewCanvas(value: value, size: selection.size, dimensions: selection.dimensions, simulate: simulate)
+                .id(value.freshness)
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+private struct PreviewCanvas: View {
+    let value: HomeProjection
+    let size: HomeSize
+    let dimensions: CGSize
+    let simulate: ((PreviewTap) async throws -> HomeProjection)?
     @State private var after: HomeProjection?
     @State private var message: String?
     @State private var trying = false
@@ -219,17 +310,6 @@ struct WidgetPreview: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Picker("Size", selection: $size) {
-                ForEach(HomeSize.allCases, id: \.self) { size in
-                    Text(size.label).tag(size)
-                }
-            }
-            .pickerStyle(.segmented)
-            #if compiler(>=6.4)
-            if #available(iOS 27, *), size == .extraLarge {
-                Toggle("Portrait layout", isOn: $portrait).font(.subheadline)
-            }
-            #endif
             GeometryReader { area in
                 let width = dimensions.width
                 let height = dimensions.height
@@ -254,9 +334,8 @@ struct WidgetPreview: View {
                     after = nil
                     message = nil
                 }
-                    .buttonStyle(.bordered)
+                .buttonStyle(.bordered)
             }
         }
-        .padding(.vertical, 6)
     }
 }

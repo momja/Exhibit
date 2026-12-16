@@ -50,7 +50,7 @@ origin. Only approved origins enter the default CSP. Blocks silence prompts.
 
 #### 3.3a Blob lifetime
 
-Body, widget and asset bytes live behind `internal/blob`. Route writes through
+Body, gallery tile, Home Screen definition and asset bytes live behind `internal/blob`. Route writes through
 `internal/api/blobwrite.go` to record lengths. Add every new reference to
 **both** the `blob_references` accounting view and `blobReferenceCount` in
 `blobqueue.go`. Otherwise live bytes can go uncharged or be deleted.
@@ -69,12 +69,12 @@ deleting because a writer may have reused the bytes.
 #### 3.3b Version history
 
 `internal/store/versions.go` advances the head and snapshots the outgoing
-owner state in one transaction. Source and widget saves have
+owner state in one transaction. Source, gallery tile and Home Screen saves have
 [independent revision checks](api.md#conditional-source-and-widget-saves-av-n0gl).
 On conflict, reread and reconcile. Never retry blindly.
 
-[Restore](api.md#versions) appends a version with the old body, widget,
-assets and owner state. Permissions, shares and recipient data stay current.
+[Restore](api.md#versions) appends a version with the old body, gallery
+tile, Home Screen definition, assets and owner state. Permissions, shares and recipient data stay current.
 State writes alone create no version.
 
 ### 3.4 Ingest scanner
@@ -150,11 +150,15 @@ source and assets atomically. A payload-only change still creates a version.
    `sessionStorage` lasts only for the frame.
 2. For ordinary storage, the shim updates its cache and messages the host. The host writes via the
    [state API](api.md#state-cross-device-sync). Frame writes carry a version
-   so a superseded document cannot overwrite restored data. Last write wins
-   per key. Widgets and version previews never persist changes.
+   so a superseded document cannot overwrite restored data. The current
+   browser also compares the original value or clear snapshot. Older
+   callers without that condition retain last-write-wins semantics.
+   HTML gallery tiles and version previews never persist changes.
    Protected apps use a separate request and reply port. Execute the handler
    outside the transaction and compare the saved-data revision at commit.
    Return a conflict to the caller when the revision has changed.
+   Native Home Screen controls pause writes when the artifact has a hosted
+   action policy. The widget can still read its approved projection.
 3. After commit, `internal/statefeed` sends a notice without data to viewers
    of the affected rows. Recheck grants and mode with `StatePrincipalAsViewer`.
    Refetch on reconnect or return to the tab.
@@ -162,6 +166,20 @@ source and assets atomically. A payload-only change still creates a version.
    only over the requesting document's `MessagePort`, after the server checks
    the viewer channel. The shim emits `storage` events. Discard snapshots
    overtaken by local writes and resync after saving.
+
+### Native Home Screen flow
+
+The [app](../ios/README.md) uses the app origin for discovery and
+[device authorization](mobile.md). Only the web renderer runs the HTML
+tool. The server validates a separate [native definition](home-widgets.md)
+and reads its declared keys under the same viewer and state mode as the
+browser. The extension receives bounded display values and opaque
+references. A control uses a fresh operation ID. The store rechecks the
+device, grant, approved scope, head and command, applies the operation and
+saves the receipt in one transaction. Notifications to open browsers use
+the same post-commit feed. The intent saves the confirmed projection
+before WidgetKit requests a timeline. Every placement has its own
+selection. Copies of the same selection share the protected record.
 
 ## 7. Sharing
 

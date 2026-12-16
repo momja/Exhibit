@@ -11,6 +11,12 @@ When [hosted actions](hosted-actions.md) are enabled, the server starts a
 worker subprocess on demand. The pinned QuickJS reactor runs in wazero.
 Only the worker instantiates it. Core validates the single record effect.
 
+The optional [iPhone and iPad companion](../ios/README.md) uses Swift 6,
+SwiftUI, WidgetKit and App Intents. Xcode builds both products from the
+checked-in project. No Swift tooling is needed for the Go service. Go owns
+[Home Screen definitions and projections](home-widgets.md). Both clients
+consume the same fixtures.
+
 ## 2. HTTP
 
 Both [routers](../internal/api/api.go) use chi with `net/http` handlers.
@@ -33,6 +39,10 @@ version can block startup. Record how account deletion handles each new
 table in [accountTables](../internal/store/sqlite_account_test.go).
 Test fresh installs and upgrades with
 `go test ./internal/store`.
+
+Mobile uses 066 for device grants, 067 for Home Screen history, consent,
+receipts and state generations, and 068 for the last successful scheduled
+refresh. See [deployment and recovery](mobile.md#rollout-and-rollback).
 
 [blob.Store](../internal/blob/blob.go) defaults to disk. `BLOB_S3_BUCKET`
 selects [S3 via minio-go](../internal/blob/s3.go). Keep buffering bounded

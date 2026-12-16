@@ -37,7 +37,7 @@ func mobileCommand(args []string) {
 	if err != nil {
 		fatal("open store", err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 	ctx := context.Background()
 	switch args[0] {
 	case "code":

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -12,6 +13,15 @@ struct Enrollment: Codable, Equatable, Sendable {
     let generation: UUID
     let address: String
     let device: String
+
+    // WidgetKit persists its selection beyond sign-out. Scope configuration,
+    // intents and deep links to this installation even when two servers use
+    // the same binding UUID. A new enrollment always gets a fresh generation.
+    func placementID(for binding: String) -> String {
+        let input = generation.uuidString + "/" + address + "/" + binding
+        let digest = SHA256.hash(data: Data(input.utf8))
+        return UUID(uuid: digest.withUnsafeBytes { $0.loadUnaligned(as: uuid_t.self) }).uuidString.lowercased()
+    }
 
     var api: MobileAPI {
         get throws {
@@ -235,6 +245,14 @@ struct DeviceVault: Sendable {
     }
 
     #if !WIDGET_EXTENSION
+    // App-only controls require the foreground credential to be accessible
+    // now. The action request itself still uses only the widget audience.
+    func requireUnlocked(_ enrollment: Enrollment) throws {
+        try read(enrollment) { _ in
+            guard try Keychain.read(.app).refreshUntil > Date.now.seconds else { throw MobileError.expired }
+        }
+    }
+
     func readTokenForLogout(_ enrollment: Enrollment) throws -> MobileToken {
         try read(enrollment) { _ in try Keychain.read(.app) }
     }
@@ -289,6 +307,13 @@ struct DeviceVault: Sendable {
         }
     }
 
+    func widgetZone(for enrollment: Enrollment) throws -> String {
+        #if DEBUG && targetEnvironment(simulator)
+        if let zone = try read(enrollment, { $0.catalog.simulatorZone }) { return zone }
+        #endif
+        return TimeZone.autoupdatingCurrent.identifier
+    }
+
     func pickerAllowed(_ enrollment: Enrollment) throws -> Bool {
         try read(enrollment) { _ in try Keychain.read(.widget).refreshUntil > Date.now.seconds }
     }
@@ -301,11 +326,7 @@ struct DeviceVault: Sendable {
         defer { lock.release() }
         token = try read(enrollment) { _ in try Keychain.read(audience) }
         if !token.expiresSoon { return token }
-        let api = try enrollment.api
-        var fields = api.exchangeFields
-        fields["grant_type"] = "refresh_token"
-        fields["refresh_token"] = token.refreshToken
-        let next: MobileToken = try await api.request("/token", method: "POST", body: Wire.encode(fields), timeout: 5)
+        let next = try await enrollment.api.refresh(token)
         try read(enrollment) { _ in try Keychain.write(next, audience) }
         return next
     }

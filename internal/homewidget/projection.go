@@ -18,8 +18,17 @@ type Options struct {
 	HeadSeq                          int
 	AccessGeneration, DataGeneration int64
 	StateUpdated                     int64
+	Source                           *SourceStatus
 	Expires                          int64
 	Signer                           Signer
+}
+
+// SourceStatus describes only the viewer's enabled schedules feeding
+// approved keys. Never include an origin, key, job ID or upstream error.
+type SourceStatus struct {
+	LastSuccess int64 `json:"last_success"`
+	Failed      bool  `json:"failed"`
+	Multiple    bool  `json:"multiple"`
 }
 
 type Projection struct {
@@ -31,6 +40,7 @@ type Projection struct {
 	AccessGeneration int64                `json:"access_generation"`
 	DataGeneration   int64                `json:"data_generation"`
 	StateUpdated     int64                `json:"state_updated"`
+	Source           *SourceStatus        `json:"source,omitempty"`
 	IssuedAt         int64                `json:"issued_at"`
 	RefreshAfter     int64                `json:"refresh_after"`
 	StaleAfter       int64                `json:"stale_after"`
@@ -76,6 +86,26 @@ type Control struct {
 	Expires   int64  `json:"expires,omitempty"`
 }
 
+// dayCutoff finds the first change of civil date within the existing lifetime.
+// In some zones constructing tomorrow at 00:00 yields an instant on *today*.
+// Advance through offset transitions until the date or the deadline wins.
+func dayCutoff(now time.Time, until int64) int64 {
+	y, m, d := now.Date()
+	midnight := time.Date(y, m, d+1, 0, 0, 0, 0, time.UTC).Unix()
+	for {
+		_, offset := now.Zone()
+		end := min(until, midnight-int64(offset))
+		_, transition := now.ZoneBounds()
+		if !transition.After(now) || transition.Unix() > end {
+			return end
+		}
+		if year, month, day := transition.Date(); year != y || month != m || day != d {
+			return transition.Unix()
+		}
+		now = transition
+	}
+}
+
 func (d *Definition) base(o Options) Projection {
 	now := o.Now
 	until := now.Add(24 * time.Hour).Unix()
@@ -85,15 +115,19 @@ func (d *Definition) base(o Options) Projection {
 	day := ""
 	if d.daily {
 		day = now.Format(time.DateOnly)
-		y, m, n := now.Date()
-		until = min(until, time.Date(y, m, n+1, 0, 0, 0, 0, now.Location()).Unix())
+		until = dayCutoff(now, until)
 	}
 	p := Projection{Schema: 1, Title: d.Title, Empty: d.Empty, Status: "ready", HeadSeq: o.HeadSeq,
 		AccessGeneration: o.AccessGeneration, DataGeneration: o.DataGeneration, StateUpdated: o.StateUpdated,
 		IssuedAt: now.Unix(), RefreshAfter: min(until, now.Add(30*time.Minute).Unix()),
 		StaleAfter: min(until, now.Add(time.Hour).Unix()), ValidUntil: until,
 		Zone: now.Location().String(), Day: day, Layouts: map[string][]Display{}}
-	p.Freshness = fmt.Sprintf("%x", sha256.Sum256([]byte(canonical([]any{p.HeadSeq, p.AccessGeneration, p.DataGeneration, p.Zone, p.Day}))))
+	facts := []any{p.HeadSeq, p.AccessGeneration, p.DataGeneration, p.Zone, p.Day}
+	if o.Source != nil {
+		p.Source = o.Source
+		facts = append(facts, p.Source)
+	}
+	p.Freshness = fmt.Sprintf("%x", sha256.Sum256([]byte(canonical(facts))))
 	return p
 }
 

@@ -19,16 +19,23 @@ struct WidgetCatalog: Codable, Sendable {
         let id: String
         let title: String
         let generation: Int64
-
-        var shortID: String { id.prefix(6).uppercased() }
     }
 
     private(set) var choices = [Choice]()
     private(set) var version = UUID()
     private(set) var fetched: Date = .distantPast
     var hideDetails = false
+    #if DEBUG && targetEnvironment(simulator)
+    // Simulator's TZ launch environment applies to the app but isn't
+    // inherited by WidgetKit's system host. Keep the test clock consistent.
+    var simulatorZone: String?
+    #endif
 
     func choice(_ id: String) -> Choice? { choices.first { $0.id == id } }
+
+    func choice(forPlacement id: String, in enrollment: Enrollment) -> Choice? {
+        choices.first { enrollment.placementID(for: $0.id) == id }
+    }
 
     mutating func replace(_ bindings: [HomeBinding], at date: Date) throws {
         guard bindings.count <= 64, Set(bindings.map(\.id)).count == bindings.count,
@@ -83,6 +90,11 @@ enum WidgetNotice: String, Codable, Sendable {
     }
 }
 
+enum RefreshReason: Sendable {
+    case timeline, foreground, manual
+    case observed(HomeProjection)
+}
+
 /// One bounded receipt per binding. A second gesture can never replace an
 /// uncertain operation or create a new ID for recovery.
 struct WidgetRecord: Codable, Sendable {
@@ -104,12 +116,24 @@ struct WidgetRecord: Codable, Sendable {
         return value
     }
 
-    func shouldFetch(at now: Date, zone: String, locale: String, force: Bool) -> Bool {
+    func shouldFetch(at now: Date, zone: String, locale: String, reason: RefreshReason) -> Bool {
         guard now >= retryAfter else { return false }
-        if force { return true }
+        if case .manual = reason { return true }
         if now < nextAttempt { return false }
-        return pending != nil || self.locale != locale || confirmed(at: now, zone: zone) == nil ||
-            now.timeIntervalSince(fetched) >= 30
+        // An actual review can reveal a browser change within the foreground
+        // reuse window. It must never submit an outstanding operation.
+        if case .observed(let latest) = reason {
+            guard pending == nil, latest.zone == zone else { return false }
+            guard let value = confirmed(at: now, zone: zone) else { return true }
+            return latest.headSeq >= value.headSeq && latest.dataGeneration >= value.dataGeneration &&
+                latest.issuedAt >= value.issuedAt && latest.freshness != value.freshness
+        }
+        guard pending == nil, failures == 0, self.locale == locale,
+              let value = confirmed(at: now, zone: zone) else { return true }
+        // WidgetKit reloads the entire kind after an interaction. A sibling
+        // placement with fresh data should not spend a network request.
+        if case .foreground = reason { return now.timeIntervalSince(fetched) >= 30 }
+        return now.seconds >= value.refreshAfter
     }
 
     mutating func accept(_ new: HomeProjection, for choice: WidgetCatalog.Choice,
@@ -128,8 +152,9 @@ struct WidgetRecord: Codable, Sendable {
         failures = 0
         nextAttempt = .distantPast
         retryAfter = .distantPast
-        if notice == .offline || notice == .locked || notice == .update || notice == .paused || notice == .throttled {
-            notice = nil
+        switch notice {
+        case .offline, .locked, .update, .paused, .throttled, .outOfDate: notice = nil
+        default: break // A fetch alone cannot confirm a lost action.
         }
         if new.status == .paused { notice = .paused }
     }

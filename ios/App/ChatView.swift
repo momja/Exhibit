@@ -5,7 +5,8 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var model: ChatModel
-    @State private var reviewing = false
+    @State private var previewSelection = WidgetPreview.Selection()
+    @State private var approval: WidgetReview?
     @State private var guide = false
     @State private var discard = false
     @FocusState private var writing: Bool
@@ -72,9 +73,21 @@ struct ChatView: View {
                     }.disabled(model.busy)
                 }
             }
-            .sheet(isPresented: $reviewing) {
-                if let review = model.review { ReviewAccess(review: review) { guide = true } }
+            .sheet(item: $approval) { review in
+                ReviewAccess(review: review) { outcome in
+                    guide = outcome == .approved
+                    Task { await model.refreshReview() }
+                }
             }
+        }
+        .alert("Use AI for this chat?", isPresented: Binding(
+            get: { model.awaitingApproval != nil },
+            set: { if !$0 { model.awaitingApproval = nil } }
+        ), presenting: model.awaitingApproval) { submission in
+            Button("Allow and send") { Task { await model.allow(submission) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("\(model.server) may share your messages, chat history, tool contents and saved data with its AI provider. The agent can edit this tool and its data. Charges may apply.")
         }
         .interactiveDismissDisabled(model.busy)
         .task { await model.enter() }
@@ -176,7 +189,11 @@ struct ChatView: View {
                         .focused($writing)
                         .accessibilityIdentifier("chat-draft")
                         .padding(12)
-                        .background(.panel, in: RoundedRectangle(cornerRadius: 16))
+                        .background {
+                            RoundedRectangle(cornerRadius: 16)
+                                .fill(.panel)
+                                .onTapGesture { writing = true }
+                        }
                     Button {
                         writing = false
                         Task {
@@ -209,15 +226,14 @@ struct ChatView: View {
             Label(tool.title, systemImage: "checkmark.circle").font(.headline)
             if let review = model.review {
                 Text("Live preview · Taps here won’t save changes.").font(.footnote).foregroundStyle(.mutedInk)
-                WidgetPreview(value: review.projection) { tap in
+                WidgetPreview(value: review.projection, selection: $previewSelection) { tap in
                     guard let client = session.client else { throw MobileError.expired }
                     return try await client.review(tool, simulation: tap).projection
-                }.id(review.projection.freshness)
-                if session.home?.binding(for: tool.id)?.active == true {
-                    Label("Allowed on this device", systemImage: "checkmark.shield")
-                    DisclosureGroup("Add to Home Screen", isExpanded: $guide) { InstallationGuide() }
+                }
+                if let home = session.home, let binding = home.binding(for: tool.id), binding.active {
+                    ApprovedInstallation(binding: binding, enrollment: home.client.enrollment, expanded: $guide)
                 } else if review.review.reviewToken != nil {
-                    Button("Review access") { reviewing = true }
+                    Button("Review access") { approval = review }
                         .buttonStyle(.borderedProminent).accessibilityIdentifier("chat-review")
                 } else {
                     Text("Open the tool to check compatibility and repair the widget before allowing access.")

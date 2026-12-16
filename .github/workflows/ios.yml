@@ -1,0 +1,35 @@
+name: iOS
+
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'internal/homewidget/**'
+      - '.github/workflows/ios.yml'
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    name: Simulator and unsigned device archive
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build, test and inspect the app and extension
+        run: ios/verify.py --create iPhone --temporary --archive --evidence "$RUNNER_TEMP/ios-proof"
+      - name: Keep test results and synthetic UI captures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: simulator-tests
+          path: ${{ runner.temp }}/ios-proof/Tests.xcresult
+          if-no-files-found: warn
+          retention-days: 7

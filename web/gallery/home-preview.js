@@ -119,7 +119,14 @@ export function drawPreview(target, value, size, simulated = false) {
   if (value.status === 'repair') content.push(node('p', 'Check the format of the saved data in this tool.'));
   else if (!value.layouts[size].length) content.push(node('p', value.empty));
   else for (const item of value.layouts[size]) content.push(component(item, simulated));
-  if (value.state_updated > 0) {
+  if (value.source) {
+    const { failed, last_success, multiple } = value.source;
+    if (failed) content.push(node('strong', 'Refresh failed'));
+    const label = multiple ? 'Oldest successful refresh' : 'Last successful refresh';
+    const when = last_success ? label + ' · ' + new Date(last_success * 1000).toLocaleString() :
+      multiple ? 'Waiting for all sources' : 'No successful refresh yet';
+    content.push(node('small', when, 'muted'));
+  } else if (value.state_updated > 0) {
     content.push(node('small', 'Data saved ' + new Date(value.state_updated * 1000).toLocaleString(), 'muted'));
   }
   target.replaceChildren(...content);

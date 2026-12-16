@@ -3,6 +3,7 @@ import WidgetKit
 
 @main
 struct ExhibitApp: App {
+    @UIApplicationDelegateAdaptor(ExhibitDelegate.self) private var delegate
     @State private var session = LibrarySession()
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
@@ -31,6 +32,13 @@ struct ExhibitApp: App {
             .onChange(of: phase) { _, phase in
                 if phase == .active && session.ready { Task { await session.refresh() } }
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
+                ExhibitHome.reload()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                if phase == .active && session.ready { Task { await session.refresh() } }
+                ExhibitHome.reload()
+            }
         }
     }
 }
@@ -56,12 +64,10 @@ private struct LibraryPage: Decodable {
 @Observable @MainActor
 final class LibrarySession {
     private(set) var account: Account?
-    private(set) var client: DeviceClient? {
-        didSet { home = client.map(HomeManager.init) }
-    }
     private(set) var home: HomeManager?
+    var client: DeviceClient? { home?.client }
     var browserRequest: URL?
-    private var pendingLink: String?
+    private var pendingLink: (id: String, destination: ExhibitRoute.Destination)?
     private(set) var tools: [Tool] = []
     var path: [Tool] = []
     private(set) var edits: [String: UUID] = [:]
@@ -69,11 +75,22 @@ final class LibrarySession {
     var message: String?
     var busy = false
     var ready = false
+    var privateSignIn = false
     var needsCode = false
     var pairingCode = ""
     private let authentication = Authentication()
     private var generation = UUID()
     private var active: Task<Void, Never>?
+
+    init(home: HomeManager? = nil) {
+        self.home = home
+        ready = home != nil
+    }
+
+    private func resume(_ enrollment: Enrollment?, in vault: DeviceVault) {
+        AuthorDrafts.purge(except: enrollment)
+        home = enrollment.map { HomeManager(DeviceClient(enrollment: $0, audience: .app, vault: vault)) }
+    }
 
     func start() async {
         guard !ready else { return }
@@ -88,11 +105,7 @@ final class LibrarySession {
         #endif
         do {
             let vault = try DeviceVault()
-            let enrollment = try vault.restore()
-            AuthorDrafts.purge(except: enrollment)
-            if let enrollment {
-                client = DeviceClient(enrollment: enrollment, audience: .app, vault: vault)
-            }
+            try resume(vault.restore(), in: vault)
         } catch { message = error.localizedDescription }
         ready = true
         await refresh()
@@ -108,23 +121,28 @@ final class LibrarySession {
         busy = true
         defer { busy = false }
         do {
-            guard let grant = try await authentication.signIn(to: origin, pairingCode: pairingCode) else {
+            guard let grant = try await authentication.signIn(to: origin, pairingCode: pairingCode, privately: privateSignIn) else {
                 needsCode = true
                 return
             }
             let vault = try DeviceVault()
             let enrollment = try vault.install(origin: origin, grant: grant)
-            AuthorDrafts.purge(except: enrollment)
-            client = DeviceClient(enrollment: enrollment, audience: .app, vault: vault)
+            resume(enrollment, in: vault)
             needsCode = false
             pairingCode = ""
+            privateSignIn = false
             address = ""
             busy = false
             await refresh()
+        } catch MobileError.invalid(let detail) {
+            pairingCode = ""
+            message = detail
+        } catch MobileError.offline {
+            message = String(localized: "Couldn’t reach Exhibit. Check the address and your connection. For a local server, allow Local Network access in Settings.")
         } catch { message = error.localizedDescription }
     }
 
-    func refresh() async {
+    func refresh(editedTool: String? = nil) async {
         guard let client, !busy else { return }
         busy = true
         let expected = generation
@@ -150,17 +168,16 @@ final class LibrarySession {
                 message = nil
                 if let home, try await home.sync(), generation == expected {
                     resolveLink(using: home)
-                    await home.refreshVisible()
+                    await home.refreshVisible(editedTool: editedTool)
                     guard try client.vault.current() == client.enrollment else { throw MobileError.expired }
+                    // Handle a link that arrived during the foreground fetch.
+                    if generation == expected { resolveLink(using: home) }
                 } else if pendingLink != nil {
                     message = home?.syncError
                 }
             } catch {
                 guard generation == expected else { return }
-                if error as? MobileError == .expired {
-                    address = client.enrollment.address
-                    reset()
-                }
+                handleExpiration(error, from: client)
                 message = error.localizedDescription
             }
         }
@@ -171,20 +188,16 @@ final class LibrarySession {
         guard source.enrollment == client?.enrollment else { return }
         if busy { await active?.value }
         guard source.enrollment == client?.enrollment else { return }
-        await refresh()
+        await refresh(editedTool: id)
         guard source.enrollment == client?.enrollment else { return }
         edits[id] = UUID()
-        if let home, let binding = home.binding(for: id), binding.active {
-            do { try await home.recover(binding) }
-            catch { if error as? MobileError == .expired { handle(error) } }
-        }
     }
 
     private func reset() {
         AuthorDrafts.purge()
         generation = UUID()
         active?.cancel()
-        client = nil
+        home = nil
         account = nil
         pendingLink = nil
         browserRequest = nil
@@ -209,8 +222,7 @@ final class LibrarySession {
         message = String(localized: "Signed out on this device. If offline, revoke it in Settings on your server.")
         do {
             guard let token else { return }
-            let _: EmptyResponse = try await enrollment.api.request("/logout", method: "POST",
-                bearer: token.accessToken, timeout: 4)
+            try await enrollment.api.revoke(token)
             if generation == expected && self.client == nil { message = nil }
         } catch { /* Keep the remote revocation instructions visible. */ }
     }
@@ -221,33 +233,38 @@ final class LibrarySession {
         case .setup:
             path = []
             pendingLink = nil
-        case .binding(let id):
-            guard UUID(uuidString: id) != nil else { return }
-            pendingLink = id
+        case .binding(let id, let destination):
+            pendingLink = (id, destination)
             if ready && client != nil { Task { await refresh() } }
         }
     }
 
-    func handle(_ error: Error) {
-        if error as? MobileError == .expired {
-            address = client?.enrollment.address ?? ""
-            reset()
-        }
+    // A dismissed sheet can finish after another account has signed in.
+    // Only the enrollment that made the request can end its own session.
+    func handleExpiration(_ error: Error, from source: DeviceClient) {
+        guard error as? MobileError == .expired, client?.enrollment == source.enrollment else { return }
+        address = source.enrollment.address
+        reset()
         message = error.localizedDescription
     }
 
     private func resolveLink(using home: HomeManager) {
-        guard let id = pendingLink else { return }
+        guard let (id, destination) = pendingLink else { return }
         pendingLink = nil
-        guard let binding = home.bindings.first(where: { $0.id == id }),
+        guard let enrollment = client?.enrollment,
+              let binding = home.bindings.first(where: { enrollment.placementID(for: $0.id) == id }),
               let tool = tools.first(where: { $0.id == binding.artifactId }) else {
             path = []
             message = String(localized: "That widget is no longer available. Review your tools or change the selection in Edit Widget.")
             return
         }
         path = [tool]
-        if binding.active && home.statuses[id] == nil && !home.hideDetails {
-            browserRequest = account?.origin.widgetDestination(id)
+        // A system setting may have changed while both processes were gone.
+        // A cached arrow always opens this tool. Redraw only on a mismatch.
+        let appControls = ExhibitHome.useAppControls
+        if (destination == .tool) != appControls { ExhibitHome.reload() }
+        if destination == .browser && !appControls && binding.active && home.statuses[binding.id] == nil && !home.hideDetails {
+            browserRequest = account?.origin.widgetDestination(binding.id)
         }
     }
 }

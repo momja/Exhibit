@@ -37,13 +37,24 @@ final class ChatModel {
     private let library: LibrarySession
     private let client: DeviceClient
     private let file: AuthorDrafts
+    // Authorization stays in this presentation. Reopening a saved chat
+    // can fetch its history but sharing new text requires another decision.
+    enum Submission {
+        case message(String)
+        case response(Questions, [ChatAnswer]?, String?)
+    }
+
+    private var approved = false
+    var awaitingApproval: Submission?
+    var server: String { client.enrollment.address }
     private var draft = ChatDraft()
     private var opened = false
     private var active = false
     @ObservationIgnored private var observer: Task<Void, Never>?
     @ObservationIgnored private var writer: Task<Void, Never>?
     private(set) var update: ChatUpdate?
-    private(set) var review: WidgetReview?
+    private let preview = LiveReview()
+    var review: WidgetReview? { preview.value }
     private(set) var result: Tool?
     private(set) var availability: AgentStatus?
     private(set) var problem: String?
@@ -115,7 +126,10 @@ final class ChatModel {
         do {
             if let stream = draft.stream {
                 let snapshot = try await client.updates(stream, after: 0)
+                // A web or widget edit can change data without advancing this chat.
+                let unchanged = update?.saved == snapshot.saved && review != nil
                 try await install(snapshot, for: stream)
+                if unchanged { await refreshReview() }
                 observe(stream)
             }
             availability = try await client.chatStatus()
@@ -123,6 +137,8 @@ final class ChatModel {
             if error as? MobileError == .missing, draft.stream != nil {
                 draft.stream = nil
                 update = nil
+                preview.clear()
+                result = nil
                 persist()
                 problem = String(localized: "This chat has ended. Check the tool and its history before sending a new message.")
                 availability = try? await client.chatStatus()
@@ -130,8 +146,22 @@ final class ChatModel {
         }
     }
 
+    func allow(_ submission: Submission) async {
+        guard active, library.client?.enrollment == client.enrollment else { return }
+        approved = true
+        switch submission {
+        case .message(let value):
+            if message == value { await send() }
+        case .response(let question, let choices, let redirect):
+            if update?.pending?.id == question.id && update?.pending?.revision == question.revision {
+                await answer(question, choices: choices, redirect: redirect)
+            }
+        }
+    }
+
     func send() async {
         guard canSend else { return }
+        guard approved else { awaitingApproval = .message(message); return }
         let request = ChatRequest(message: message)
         busy = true
         defer { busy = false }
@@ -171,6 +201,7 @@ final class ChatModel {
 
     func answer(_ prompt: Questions, choices: [ChatAnswer]? = nil, redirect: String? = nil) async {
         guard !busy, let stream = draft.stream else { return }
+        guard approved else { awaitingApproval = .response(prompt, choices, redirect); return }
         busy = true
         defer { busy = false }
         problem = nil
@@ -237,20 +268,27 @@ final class ChatModel {
               incoming.saved != old?.saved || (review == nil && incoming.homeSaved > 0)
         else { return }
         await library.didEdit(incoming.artifactId, using: client)
-        guard draft.stream == stream, let tool = library.tools.first(where: { $0.id == incoming.artifactId })
+        guard draft.stream == stream, update?.saved == incoming.saved,
+              let tool = library.tools.first(where: { $0.id == incoming.artifactId })
         else { return }
         result = tool
-        review = nil
-        if tool.hasHomeWidget {
-            let fresh = try await client.review(tool)
-            guard draft.stream == stream, update?.saved == incoming.saved else { return }
-            review = fresh
-        }
+        preview.clear()
+        try await loadReview()
+    }
+
+    func refreshReview() async {
+        do { try await loadReview() }
+        catch { fail(error) }
+    }
+
+    private func loadReview() async throws {
+        guard let tool = result, tool.hasHomeWidget, draft.stream != nil else { return }
+        try await preview.refresh(tool, using: client, library: library)
     }
 
     private func fail(_ error: Error) {
         if error is CancellationError { return }
-        if error as? MobileError == .expired && library.client?.enrollment == client.enrollment { library.handle(error) }
+        library.handleExpiration(error, from: client)
         problem = error.localizedDescription
     }
 }

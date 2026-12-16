@@ -357,6 +357,7 @@ func TestFloatingAppHeaderBrowser(t *testing.T) {
 			ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`new Promise(r => setTimeout(() => r(document.getElementById('pip-info').hidden), 200))`, chromedp.EvalAwaitPromise))
 			require.NoError(t, err)
 			require.True(t, ok, "and does not also open the info card under the finger")
+			wait(`!document.getElementById('pip').contains(document.activeElement)`, "an expansion tap does not put focus on a hidden control")
 
 			// §6.1: Tab into the compact bar expands it.
 			eval(`postToFrame({cmd: 'scroll', y: 300}); setTimeout(() => postToFrame({cmd: 'scroll', y: 1200}), 150)`)

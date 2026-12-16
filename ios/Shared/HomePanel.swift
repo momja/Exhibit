@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WidgetKit
 
 extension HomeSize {
@@ -22,9 +23,30 @@ extension HomeSize {
     }
 }
 
+/// A tinted image uses its alpha mask. The full-color logo has an opaque
+/// square background, so preserve its internal contrast in accented mode.
+struct WidgetMark: View {
+    @Environment(\.widgetRenderingMode) private var mode
+    let side: CGFloat
+
+    var body: some View {
+        let mark = Image(.exhibitLogo).resizable()
+        Group {
+            if mode == .fullColor {
+                mark
+            } else if #available(iOS 18, *), mode == .accented {
+                mark.widgetAccentedRenderingMode(.desaturated)
+            }
+        }
+        .scaledToFit().frame(width: side, height: side)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Rendering has no access to a client, a credential or a storage key.
 /// In-app previews have no binding. Their controls can only call simulate.
 struct HomePanel: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let value: HomeProjection
     let size: HomeSize
     var binding: String?
@@ -32,15 +54,45 @@ struct HomePanel: View {
     var stale = false
     var simulate: ((HomeControl) -> Void)?
 
+    // Reserve a second line for a localized save time on a small widget.
+    // Give the primary value and control first use of the larger text.
+    private var compactSource: Bool { size == .small && value.source != nil }
+    private var statusSize: DynamicTypeSize { compactSource ? .large : .accessibility5 }
+    private var spacing: CGFloat { compactSource ? 1 : (size.isTall ? 9 : 4) }
+
     private var canWrite: Bool {
         !stale && value.status == .ready &&
             ![.pending, .throttled, .outOfDate, .paused, .locked, .update].contains(notice)
     }
 
     var body: some View {
+        // A valid layout can still be too tall for a particular placement.
+        // Never show a clipped control or leave an invisible tap target.
+        ViewThatFits(in: .vertical) {
+            content
+            if typeSize > .large {
+                content.dynamicTypeSize(...DynamicTypeSize.large)
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                heading
+                Text("This layout doesn’t fit. Show fewer items in Exhibit.")
+                    .font(.caption)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .minimumScaleFactor(0.75)
+        .monospacedDigit()
+        // An intent updates every placement. Cross-fading overlapping
+        // reloads can leave the previous value blurred on SpringBoard.
+        .contentTransition(.identity)
+        .animation(nil, value: value.freshness)
+    }
+
+    private var content: some View {
         let items = value.layouts[size.rawValue] ?? []
-        VStack(alignment: .leading, spacing: size.isTall ? 9 : 4) {
-            heading
+        return VStack(alignment: .leading, spacing: spacing) {
+            heading.dynamicTypeSize(...statusSize)
             if value.status == .repair {
                 Label("Check saved data in Exhibit", systemImage: "wrench.and.screwdriver")
                     .font(.callout)
@@ -53,26 +105,44 @@ struct HomePanel: View {
                     HomeElement(item: items[index], context: context)
                 }
             }
-            if size.isTall, value.stateUpdated > 0 {
-                let age = Text(Date(epoch: value.stateUpdated), style: .relative)
-                Text("Updated \(age) ago")
+            if let source = value.source {
+                sourceTime(source)
+                    .font(.caption2).foregroundStyle(.mutedInk)
+                    .dynamicTypeSize(...statusSize)
+                    .lineLimit(size == .small ? 2 : 1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+            } else if size.isTall, value.stateUpdated > 0 {
+                Text("Updated \(savedTime(value.stateUpdated))")
                     .font(.caption2).foregroundStyle(.mutedInk).lineLimit(1)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .minimumScaleFactor(0.75)
-        .monospacedDigit()
-        // An intent updates every placement. Cross-fading overlapping
-        // reloads can leave the previous value blurred on SpringBoard.
-        .contentTransition(.identity)
-        .animation(nil, value: value.freshness)
+    }
+
+    // WidgetKit can keep a relative label frozen between redraws. An
+    // absolute local timestamp stays true for the lifetime of the entry.
+    private func savedTime(_ seconds: Int64) -> Text {
+        let date = Date(epoch: seconds)
+        if size == .small {
+            return Text(date, format: .dateTime.year(.twoDigits).month(.defaultDigits).day().hour().minute())
+        }
+        return Text(date, format: .dateTime.year().month().day().hour().minute())
+    }
+
+    private func sourceTime(_ source: HomeProjection.Source) -> Text {
+        guard source.lastSuccess > 0 else {
+            return source.multiple ? Text("Waiting for sources") : Text("No refresh yet")
+        }
+        let date = savedTime(source.lastSuccess)
+        return source.multiple ? Text("Oldest · \(date)") : Text("Saved \(date)")
     }
 
     @ViewBuilder private var heading: some View {
         HStack(spacing: 4) {
-            if size != .small || (notice == nil && !stale) {
+            if size != .small || (notice == nil && !stale && value.source?.failed != true) {
                 let title = Text(verbatim: value.title).font(.subheadline.weight(.semibold))
-                if let binding, size != .small, let url = ExhibitRoute.binding(binding).url {
+                    .lineLimit(size.isTall ? 2 : 1)
+                if let binding, size != .small, let url = ExhibitHome.route(binding).url {
                     Link(destination: url) { title }
                         .accessibilityHint("Open this tool in Exhibit")
                 } else { title }
@@ -81,11 +151,12 @@ struct HomePanel: View {
                 Text(notice.text).font(.caption.weight(.medium)).layoutPriority(2)
             } else if stale {
                 Label("Out of date", systemImage: "clock").font(.caption).layoutPriority(2)
+            } else if value.source?.failed == true {
+                Text("Refresh failed").font(.caption.weight(.medium)).layoutPriority(2)
             }
             Spacer(minLength: 0)
             if size != .small {
-                Image(.exhibitLogo).resizable().scaledToFit().frame(width: 16, height: 16)
-                    .accessibilityHidden(true)
+                WidgetMark(side: 16)
             }
         }
         .foregroundStyle(.mutedInk).lineLimit(1)
@@ -115,32 +186,38 @@ private struct HomeElement: View {
                 .lineLimit(tall ? 3 : 1)
         case .symbol:
             if let symbol = item.symbol {
-                Image(systemName: symbol).widgetAccentable()
+                // A server can learn a new SF Symbol before this OS ships it.
+                let name = UIImage(systemName: symbol) == nil ? "circle.fill" : symbol
+                Image(systemName: name).widgetAccentable()
                     .accessibilityLabel(Text(verbatim: item.description ?? ""))
                     .accessibilityHidden(item.description == nil)
             }
         case .metric:
-            HStack(alignment: .firstTextBaseline, spacing: item.unit == "%" ? 0 : 4) {
-                Text(item.number ?? 0, format: .number.precision(.fractionLength(item.digits ?? 0)))
-                    .font(.system(tall ? .largeTitle : .title, design: .rounded, weight: .semibold))
-                    .widgetAccentable()
-                if let total = item.total {
-                    Text("/ \(total.formatted())").font(tall ? .title2 : .body).foregroundStyle(.mutedInk)
-                }
-                if let unit = item.unit {
-                    Text(verbatim: unit).font(tall ? .headline : .subheadline)
+            // Measure the unit with the amount. Otherwise a wide fraction
+            // can use the entire proposal and silently hide the unit.
+            ViewThatFits(in: .horizontal) {
+                inlineMetric(compact: false)
+                inlineMetric(compact: true)
+                VStack(alignment: .leading, spacing: 0) {
+                    amount(compact: true, condensed: true)
+                    if let unit = item.unit { Text(verbatim: unit).font(.caption) }
                 }
             }
-            .lineLimit(1).frame(maxHeight: .infinity, alignment: .leading)
+            .lineLimit(1)
+            // Let flexible metrics share height with a button and a two-line save time.
+            .frame(idealHeight: 18, maxHeight: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: metricLabel))
+            .accessibilityLabel(Text(verbatim: item.metricLabel ?? ""))
         case .date, .countdown:
             if let date = HomeDate.parse(item.text ?? "", zone: context.value.zone) {
                 Text(date, style: item.kind == .countdown ? .relative : .date)
                     .font(.headline).lineLimit(1)
             }
         case .progress:
+            // A ring is flexible. Measuring it as a square as wide as the whole
+            // panel would displace a neighboring metric or button.
             HomeProgress(number: item.number ?? 0, total: item.total ?? 1, ring: item.style == "ring", showAmount: showsAmount)
+                .frame(idealHeight: 22)
         case .chart:
             HistoryChart(points: item.points ?? [], line: item.style == "line",
                          unit: item.unit ?? "", description: item.description)
@@ -178,13 +255,29 @@ private struct HomeElement: View {
         }
     }
 
-    private var metricLabel: String {
-        let number = item.number ?? 0
-        let precision = FloatingPointFormatStyle<Double>.Configuration.Precision.fractionLength(item.digits ?? 0)
-        if item.unit == "%" { return (number / 100).formatted(.percent.precision(precision)) }
-        let amount = number.formatted(.number.precision(precision))
-        let measured = item.total.map { String(localized: "\(amount) of \($0.formatted())") } ?? amount
-        return [measured, item.unit].compactMap { $0 }.joined(separator: " ")
+    private func inlineMetric(compact: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: item.unit == "%" ? 0 : 4) {
+            amount(compact: compact)
+            if let unit = item.unit { Text(verbatim: unit).font(tall ? .headline : .subheadline) }
+        }
+    }
+
+    // Mirror the surrounding label, but keep the fraction in reading order.
+    // VoiceOver always gets the full number, even when the display abbreviates it.
+    private func amount(compact: Bool, condensed: Bool = false) -> some View {
+        let font: Font.TextStyle = condensed ? .body : (tall ? .largeTitle : .title)
+        let short = FloatingPointFormatStyle<Double>.number.notation(.compactName).precision(.fractionLength(0...1))
+        return HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(item.number ?? 0, format: compact ? short : .number.precision(.fractionLength(item.digits ?? 0)))
+                .font(.system(font, design: .rounded, weight: .semibold))
+                .widgetAccentable()
+            if let total = item.total {
+                Text("/").foregroundStyle(.mutedInk)
+                Text(total, format: compact ? short : .number)
+                    .font(tall ? .title2 : .body).foregroundStyle(.mutedInk)
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     private var nested: some View {
@@ -199,13 +292,25 @@ private struct HomeElement: View {
 }
 
 private struct HomeAction: View {
+    @Environment(\.widgetRenderingMode) private var mode
     let control: HomeControl
     let context: HomeRender
     var row: String?
 
     @ViewBuilder var body: some View {
-        if control.op == .setBoolean {
+        if let id = context.binding, ExhibitHome.useAppControls, let url = ExhibitRoute.binding(id, .tool).url {
+            Link(destination: url) {
+                HStack(spacing: 4) {
+                    if control.op == .setBoolean { rowLabel } else { title }
+                    Image(systemName: "arrow.up.forward.app").accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 44)
+            }
+            .accessibilityHint("Open Exhibit to choose and confirm a change.")
+        } else if control.op == .setBoolean {
             toggle.toggleStyle(.button).buttonStyle(.plain)
+        } else if mode != .fullColor {
+            button.buttonStyle(.plain)
         } else {
             button.buttonStyle(.borderedProminent).tint(.linkInk).buttonBorderShape(.capsule)
         }
@@ -213,10 +318,12 @@ private struct HomeAction: View {
 
     @ViewBuilder private var toggle: some View {
         if let id = context.binding, let claim = ActionClaim(control, on: context.value) {
-            Toggle(isOn: control.checked == true, intent: SetWidgetFlag(id, claim)) { rowLabel }
+            let intent = SetWidgetFlag(id, claim)
+            Toggle(isOn: control.checked == true, intent: intent) { rowLabel }
+        } else if let simulate = context.simulate {
+            Button { simulate(control) } label: { rowLabel }
         } else {
-            Button { context.simulate?(control) } label: { rowLabel }
-                .disabled(context.simulate == nil)
+            rowLabel.accessibilityHint("Unavailable")
         }
     }
 
@@ -235,20 +342,42 @@ private struct HomeAction: View {
     @ViewBuilder private var button: some View {
         if let id = context.binding, let claim = ActionClaim(control, on: context.value) {
             if control.op == .append {
-                Button(intent: RecordWidgetEvent(id, claim)) { label }
+                let intent = RecordWidgetEvent(id, claim)
+                Button(intent: intent) { label }
             } else {
-                Button(intent: AddWidgetValue(id, claim)) { label }
+                let intent = AddWidgetValue(id, claim)
+                Button(intent: intent) { label }
             }
+        } else if let simulate = context.simulate {
+            Button { simulate(control) } label: { label }
         } else {
-            Button { context.simulate?(control) } label: { label }
-                .disabled(context.simulate == nil)
+            // Keep stale and simulated values readable without presenting
+            // an active control or relying on the disabled system tint.
+            title.foregroundStyle(mode == .fullColor ? Color.mutedInk : Color.primary)
+                .frame(maxWidth: .infinity, minHeight: 42)
+                .accessibilityValue("Unavailable")
         }
     }
 
-    private var label: some View {
-        Text(verbatim: control.label).font(.subheadline.weight(.semibold)).foregroundStyle(.paper)
-            .lineLimit(1).minimumScaleFactor(0.7)
-            .frame(maxWidth: .infinity, minHeight: 28)
+    private var title: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(verbatim: control.label).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text(verbatim: control.label).font(.caption.weight(.semibold))
+                .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.75)
+        }
+    }
+
+    @ViewBuilder private var label: some View {
+        if mode == .fullColor {
+            title.foregroundStyle(.paper).frame(maxWidth: .infinity, minHeight: 28)
+        } else {
+            // Tinted and Clear can flatten a solid fill and its label to the
+            // same color. Leave the backdrop visible through the button.
+            title.foregroundStyle(.primary).padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 42)
+                .overlay { Capsule().strokeBorder(.primary, lineWidth: 1.5) }
+                .contentShape(Capsule())
+        }
     }
 }
 

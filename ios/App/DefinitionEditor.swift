@@ -12,6 +12,15 @@ struct DesignFields {
         var id: String { (component ?? "") + "/" + key }
     }
 
+    static func styleName(_ value: String) -> String {
+        switch value {
+        case "bar": String(localized: "Bar")
+        case "line": String(localized: "Line")
+        case "ring": String(localized: "Ring")
+        default: value
+        }
+    }
+
     private var object: [String: Any]
     let fields: [Field]
 
@@ -23,13 +32,17 @@ struct DesignFields {
             Field(component: nil, key: "title", name: String(localized: "Widget title")),
             Field(component: nil, key: "empty", name: String(localized: "Empty message"))
         ]
+        let counts = Dictionary(grouping: components.values, by: { $0["kind"] as? String }).mapValues(\.count)
         for id in components.keys.sorted() {
             guard let block = components[id], let kind = block["kind"] as? String else { continue }
             if kind == "text" && block["label"] != nil {
-                result.append(Field(component: id, key: "label", name: String(localized: "Label · \(id)")))
+                let name = counts[kind] == 1 ? String(localized: "Label") : String(localized: "Label · \(id)")
+                result.append(Field(component: id, key: "label", name: name))
             } else if kind == "chart" || kind == "progress" {
                 let choices = kind == "chart" ? ["bar", "line"] : ["bar", "ring"]
-                result.append(Field(component: id, key: "style", name: String(localized: "Style · \(id)"), choices: choices))
+                let title = kind == "chart" ? String(localized: "Chart style") : String(localized: "Progress style")
+                let name = counts[kind] == 1 ? title : "\(title) · \(id)"
+                result.append(Field(component: id, key: "style", name: name, choices: choices))
             }
         }
         fields = result
@@ -64,6 +77,13 @@ struct DefinitionDraft: Codable {
     var base: HomeDocument
     var text: String
     var requiresCheck = false
+    // Older drafts and raw text may contain duplicate keys. Don't parse and
+    // re-encode them as appearance fields before explicit server validation.
+    var hasAppearanceFields: Bool?
+
+    var resumedFields: DesignFields? {
+        hasAppearanceFields == true || !changed ? DesignFields(text) : nil
+    }
 
     var changed: Bool { text != base.body || requiresCheck }
 
@@ -111,10 +131,12 @@ final class DefinitionEditor {
             let latest = try await client.document(tool)
             if draft == nil { draft = try file.load(DefinitionDraft.self) }
             if let draft, draft.changed, draft.text != latest.body {
+                // An unsent draft stays local until the user asks to preview it.
+                fields = draft.resumedFields
                 if draft.conflicts(with: latest) { newer = latest }
             } else { reset(to: latest) }
             if latest.body.isEmpty { starters = try await client.designs() }
-            if newer == nil, !text.isEmpty { try await validate() }
+            if draft?.changed == false, !text.isEmpty { try await validate() }
         }
     }
 
@@ -123,6 +145,7 @@ final class DefinitionEditor {
         design[field] = value
         do {
             replace(with: try design.encoded())
+            draft?.hasAppearanceFields = true
             fields = design
         } catch { report(error) }
     }
@@ -130,6 +153,7 @@ final class DefinitionEditor {
     func replace(with text: String) {
         guard !working, var edit = draft, edit.text != text else { return }
         edit.text = text
+        edit.hasAppearanceFields = nil
         draft = edit
         fields = nil
         preview = nil
@@ -173,9 +197,14 @@ final class DefinitionEditor {
 
     private func validate() async throws {
         guard let draft else { return }
-        preview = nil
-        preview = try await client.preview(tool, edit: HomeEdit(draft.text, over: draft.base))
-        fields = DesignFields(draft.text)
+        do {
+            preview = try await client.preview(tool, edit: HomeEdit(draft.text, over: draft.base))
+            fields = DesignFields(draft.text)
+            self.draft?.hasAppearanceFields = fields != nil
+        } catch {
+            preview = nil
+            throw error
+        }
     }
 
     func simulate(_ tap: PreviewTap) async throws -> HomeProjection {
@@ -214,7 +243,7 @@ final class DefinitionEditor {
 
     private func report(_ error: Error) {
         if error is CancellationError { return }
-        if error as? MobileError == .expired, library.client?.enrollment == client.enrollment { library.handle(error) }
+        library.handleExpiration(error, from: client)
         problem = error.localizedDescription
     }
 }

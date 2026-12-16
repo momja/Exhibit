@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -160,7 +161,7 @@ func (s *SQLiteStore) HomeBindings(ctx context.Context, id MobileIdentity) ([]Ho
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = id.recheck(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -220,7 +221,7 @@ func (s *SQLiteStore) StopHome(ctx context.Context, id MobileIdentity, bindingID
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = id.recheck(ctx, tx); err != nil {
 		return err
 	}
@@ -288,7 +289,7 @@ func (s *SQLiteStore) PreviewHome(ctx context.Context, owner int64, artifactID s
 	if err != nil {
 		return homewidget.Projection{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	o := homewidget.Options{Now: time.Now().In(zone)}
 	err = tx.QueryRowContext(ctx, `SELECT seq FROM artifact_versions v WHERE artifact_id=? AND `+ownedArtifact("v")+` ORDER BY seq DESC LIMIT 1`, artifactID, owner).Scan(&o.HeadSeq)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -297,14 +298,35 @@ func (s *SQLiteStore) PreviewHome(ctx context.Context, owner int64, artifactID s
 	if err != nil {
 		return homewidget.Projection{}, err
 	}
-	state, err := homeState(ctx, tx, artifactID, ViewerID(owner), d, &o)
+	state, err := homeState(ctx, tx, artifactID, owner, ViewerID(owner), d, &o)
 	if err != nil {
 		return homewidget.Projection{}, err
 	}
 	return d.Preview(state, o, tap)
 }
 
-func homeState(ctx context.Context, tx *sql.Tx, artifactID string, principal ViewerID, d *homewidget.Definition, o *homewidget.Options) (map[string]string, error) {
+// A shared data principal must not reveal another viewer's schedules. A
+// combined display reports the oldest successful source, or zero if any
+// have never saved. A failed refresh changes freshness even without a write.
+func homeSource(ctx context.Context, tx *sql.Tx, artifactID string, viewer int64, keys []string) (*homewidget.SourceStatus, error) {
+	raw, err := json.Marshal(keys)
+	if err != nil {
+		return nil, err
+	}
+	var count int
+	var status homewidget.SourceStatus
+	err = tx.QueryRowContext(ctx, `SELECT count(*), coalesce(min(last_success_at),0), coalesce(max(last_error != ''),0)
+		FROM relay_schedules WHERE artifact_id=? AND viewer_id=? AND enabled=1
+		AND state_key IN (SELECT value FROM json_each(?))`, artifactID, viewer, string(raw)).
+		Scan(&count, &status.LastSuccess, &status.Failed)
+	if err != nil || count == 0 {
+		return nil, err
+	}
+	status.Multiple = count > 1
+	return &status, nil
+}
+
+func homeState(ctx context.Context, tx *sql.Tx, artifactID string, viewer int64, principal ViewerID, d *homewidget.Definition, o *homewidget.Options) (map[string]string, error) {
 	state := map[string]string{}
 	budget := homewidget.MaxInput
 	o.StateUpdated = 0
@@ -312,7 +334,12 @@ func homeState(ctx context.Context, tx *sql.Tx, artifactID string, principal Vie
 	if err != nil {
 		return nil, err
 	}
-	for _, key := range d.Keys() {
+	keys := d.Keys()
+	o.Source, err = homeSource(ctx, tx, artifactID, viewer, keys)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
 		var saved string
 		var updated int64
 		err := tx.QueryRowContext(ctx, `SELECT substr(cast(value AS BLOB),1,?),coalesce(unixepoch(updated_at),0)
@@ -344,7 +371,7 @@ func (s *SQLiteStore) UseHome(ctx context.Context, r HomeRequest) (HomeResult, e
 	if err != nil {
 		return out, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = r.Identity.recheck(ctx, tx); err != nil {
 		return out, err
 	}
@@ -360,7 +387,7 @@ func (s *SQLiteStore) UseHome(ctx context.Context, r HomeRequest) (HomeResult, e
 		return out, err
 	}
 	o := homewidget.Options{Now: time.Now().In(r.Zone), HeadSeq: view.Seq, AccessGeneration: view.binding.AccessGeneration, Expires: view.expires}
-	state, err := homeState(ctx, tx, id, view.principal, r.Definition, &o)
+	state, err := homeState(ctx, tx, id, r.Identity.OwnerID, view.principal, r.Definition, &o)
 	if err != nil {
 		return out, err
 	}

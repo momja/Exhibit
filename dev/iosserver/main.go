@@ -32,23 +32,36 @@ import (
 	"github.com/momja/Exhibit/internal/mockllm"
 )
 
+type features struct {
+	mockModel     bool
+	schedule      bool
+	legacyPairing bool
+}
+
 func main() {
+	var use features
 	port := flag.Int("port", 19443, "app HTTPS port (the render host uses the next port)")
 	udid := flag.String("udid", "", "trust this run's ephemeral CA on this dedicated Simulator")
+	flag.BoolVar(&use.mockModel, "mock-model", true, "configure the local model stub and a disposable platform key")
+	flag.BoolVar(&use.schedule, "scheduled-sample", false, "allow the optional scheduled reading sample from raw.githubusercontent.com")
+	flag.BoolVar(&use.legacyPairing, "legacy-pairing", false, "test operator codes without login, model or connections on loopback")
 	flag.Parse()
-	if err := run(*port, *udid); err != nil {
+	if err := run(*port, *udid, use); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(port int, udid string) error {
+func run(port int, udid string, use features) (err error) {
+	if use.legacyPairing && use.schedule {
+		return errors.New("the scheduled sample requires test accounts")
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "exhibit-ios-")
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 	root := filepath.Join(dir, "test-root.pem")
 	cert, err := certificate(root)
 	if err != nil {
@@ -83,15 +96,28 @@ exec pi "$@"
 		}
 		settings = append(settings, "PI_BIN="+wrapper)
 	}
-	mock, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return err
+	// This only enables the operator side. The test account still has
+	// to approve the origin, grant relay access and create a schedule.
+	if use.schedule {
+		settings = append(settings, "RELAY_ENABLED=true", "RELAY_SCHEDULES_ENABLED=true",
+			"RELAY_ALLOW_ORIGINS=https://raw.githubusercontent.com")
 	}
-	defer mock.Close()
-	go serve(mock, mockllm.Handler(), cancel)
-	settings = append(settings, "MOCK_LLM_URL=http://"+mock.Addr().String(),
-		"AGENT_PROVIDER=exhibit-mock", "AGENT_MODEL=exhibit-mock-1", "AGENT_API_KEY="+rand.Text(),
-		"AGENT_SPEND_CAP_OWNER_CENTS=500")
+	users := []string{"iris", "sam", "lee"}
+	if use.legacyPairing {
+		// The real operator must still issue a code. Never include one in logs.
+		users = nil
+		settings = append(settings, "EXHIBIT_LEGACY_NO_LOGIN=1", "MOBILE_LEGACY_PAIRING=1")
+	} else if use.mockModel {
+		mock, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = mock.Close() }()
+		go serve(mock, mockllm.Handler(), cancel)
+		settings = append(settings, "MOCK_LLM_URL=http://"+mock.Addr().String(),
+			"AGENT_PROVIDER=exhibit-mock", "AGENT_MODEL=exhibit-mock-1", "AGENT_API_KEY="+rand.Text(),
+			"AGENT_SPEND_CAP_OWNER_CENTS=500")
+	}
 	backend, err := proxy(port, cert, dir, cancel)
 	if err != nil {
 		return err
@@ -103,13 +129,16 @@ exec pi "$@"
 	settings = append(settings, "ADDR="+backend, "RENDER_ADDR="+renderBackend)
 	command := func(name string, args ...string) *exec.Cmd {
 		cmd := exec.CommandContext(ctx, name, args...)
+		// Let the launcher handle Ctrl-C once. Otherwise the foreground
+		// server can exit first and look like a crash during clean shutdown.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		cmd.Env = settings
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		return cmd
 	}
 	// These synthetic credentials exist only in this run's temporary database.
-	for _, name := range []string{"iris", "sam", "lee"} {
+	for _, name := range users {
 		user := command("bin/server", "user", "add", name)
 		user.Stdin = strings.NewReader("sample-" + name + "-only\n")
 		if err := user.Run(); err != nil {
@@ -163,6 +192,9 @@ exec pi "$@"
 			return nil
 		case err := <-done:
 			server = nil
+			if ctx.Err() != nil {
+				return nil
+			}
 			return fmt.Errorf("server exited: %v", err)
 		case <-restart:
 			if err := server.Process.Signal(syscall.SIGTERM); err != nil {
@@ -194,11 +226,12 @@ func proxy(port int, cert tls.Certificate, dir string, cancel context.CancelFunc
 	}
 	socket, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		listener.Close()
-		return "", err
+		return "", errors.Join(err, listener.Close())
 	}
 	target := &url.URL{Scheme: "http", Host: socket.Addr().String()}
-	socket.Close()
+	if err := socket.Close(); err != nil {
+		return "", errors.Join(err, listener.Close())
+	}
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	// Test transport faults affect only a matching, already-completed request.
 	// Removing the marker first ensures the next reconciliation can get through.

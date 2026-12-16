@@ -1,12 +1,22 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
+
+async function editorScheme(page: Page, colorScheme: 'light' | 'dark') {
+  await page.emulateMedia({ colorScheme });
+  // A fresh matchMedia() can already see the new CSS while CodeMirror's
+  // existing media query still awaits its change event. Sample a rendered frame.
+  const dark = await page.evaluate(() => new Promise<boolean>(resolve => {
+    requestAnimationFrame(() => resolve(matchMedia('(prefers-color-scheme: dark)').matches));
+  }));
+  expect(dark).toBe(colorScheme === 'dark');
+}
 
 test('source editor remains legible through actual light/dark changes', async ({ page }) => {
   await page.goto('/new');
   await page.locator('[data-mode=paste]').click();
   const source = page.getByRole('textbox', { name: 'HTML source', exact: true });
   for (const colorScheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme });
-    await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(colorScheme === 'dark');
+    await editorScheme(page, colorScheme);
     await source.fill('');
     await expect(page.locator('.cm-placeholder')).toBeVisible();
     const placeholderContrast = await page.locator('.cm-placeholder').evaluate(element => {
@@ -56,8 +66,7 @@ test('source syntax stays differentiated and readable in both color schemes', as
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       for (const colorScheme of ['light', 'dark', 'light'] as const) {
-        await page.emulateMedia({ colorScheme });
-        await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(colorScheme === 'dark');
+        await editorScheme(page, colorScheme);
         await source.press('ControlOrMeta+A');
         await expect(page.locator('.cm-editor.cm-focused .cm-selectionBackground').first()).toBeVisible();
         await expect.poll(() => page.locator('.cm-editor.cm-focused .cm-content span').evaluateAll(elements => new Set(elements.map(element => getComputedStyle(element).color)).size)).toBeGreaterThanOrEqual(4);
@@ -114,8 +123,7 @@ test('word selection remains visible on the active source line', async ({ page, 
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       for (const colorScheme of ['light', 'dark', 'light'] as const) {
-        await page.emulateMedia({ colorScheme });
-        await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(colorScheme === 'dark');
+        await editorScheme(page, colorScheme);
         await source.press('ControlOrMeta+Home');
         await source.scrollIntoViewIfNeeded();
         const point = await source.evaluate(element => {
@@ -135,6 +143,9 @@ test('word selection remains visible on the active source line', async ({ page, 
         await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Preserve');
         await expect(page.locator('.cm-editor.cm-focused .cm-activeLine')).toContainText('Preserve');
         await expect(page.locator('.cm-editor.cm-focused .cm-selectionMatch').first()).toBeVisible();
+        // CodeMirror paints the selection layer in a separate measure pass.
+        // The native selection and highlighted matches can already be present.
+        await expect(page.locator('.cm-editor.cm-focused .cm-selectionBackground').first()).toBeVisible();
         const paint = await page.locator('.cm-editor.cm-focused').evaluate(editor => {
           const range = getSelection()!.getRangeAt(0);
           const rect = range.getBoundingClientRect();

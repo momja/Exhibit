@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Exhibit/internal/logging"
 )
 
 type contextKey string
@@ -244,11 +245,15 @@ func (ro *Router) serveAgentGrant(w http.ResponseWriter, r *http.Request, g *age
 		}
 	}
 	if !agentScopeAllows(scope, r.Method, r.URL.EscapedPath()) {
-		slog.WarnContext(r.Context(), "agent credential refused outside its scope",
-			slog.String("method", r.Method),
-			slog.String("path", r.URL.Path),
-			slog.String("scoped_artifact_id", scope.ArtifactID),
-		)
+		if route := logging.PrivateRoute(r); route != "" {
+			slog.WarnContext(r.Context(), "agent credential refused outside its scope", "method", r.Method, "path", route)
+		} else {
+			slog.WarnContext(r.Context(), "agent credential refused outside its scope",
+				slog.String("method", r.Method),
+				slog.String("path", r.URL.Path),
+				slog.String("scoped_artifact_id", scope.ArtifactID),
+			)
+		}
 		writeError(w, http.StatusForbidden,
 			"this agent credential cannot access that route")
 		return

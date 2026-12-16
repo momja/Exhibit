@@ -1,7 +1,9 @@
 import Foundation
 import Observation
 
-struct WidgetReview: Decodable, Sendable {
+struct WidgetReview: Decodable, Sendable, Identifiable {
+    var id: String { review.artifactId }
+
     struct Details: Decodable, Sendable {
         struct Access: Decodable, Sendable {
             let reads: [String]
@@ -17,6 +19,43 @@ struct WidgetReview: Decodable, Sendable {
     }
     let projection: HomeProjection
     let review: Details
+}
+
+/// A browser handoff or returning to the app can start a new review while
+/// the previous one is still in flight. Only the newest request may replace
+/// the preview or invalidate its controls. The approval sheet holds its own
+/// immutable snapshot of the rules the user actually read.
+@Observable @MainActor
+final class LiveReview {
+    private(set) var value: WidgetReview?
+    private var request: UUID?
+    var loading: Bool { request != nil }
+
+    func clear() {
+        request = nil
+        value = nil
+    }
+
+    func refresh(_ tool: Tool, using client: DeviceClient, library: LibrarySession) async throws {
+        try await refresh { try await client.review(tool) }
+        guard let value, !Task.isCancelled, library.client?.enrollment == client.enrollment else { return }
+        await library.home?.observe(value)
+    }
+
+    func refresh(_ fetch: () async throws -> WidgetReview) async throws {
+        let id = UUID()
+        request = id
+        defer { if request == id { request = nil } }
+        do {
+            let next = try await fetch()
+            guard request == id, !Task.isCancelled else { return }
+            value = next
+        } catch {
+            guard request == id, !Task.isCancelled else { return }
+            value = nil
+            throw error
+        }
+    }
 }
 
 /// Preview taps never contain a binding, operation ID or signed reference.
@@ -52,7 +91,7 @@ final class HomeManager {
     private(set) var hideDetails = false
     private(set) var statuses = [String: WidgetNotice]()
     private(set) var syncError: String?
-    private let client: DeviceClient
+    let client: DeviceClient
 
     init(_ client: DeviceClient) {
         self.client = client
@@ -89,35 +128,51 @@ final class HomeManager {
     }
 
     @discardableResult
-    func sync() async throws -> Bool {
-        let old = bindings
+    func sync(reloadChanges: Bool = true) async throws -> Bool {
         let client = self.client
         do {
-            bindings = try await client.widgets.synchronize { try await client.request("/bindings") }
+            let service = client.widgets
+            let old = try service.catalog.choices
+            bindings = try await service.synchronize { try await client.request("/bindings") }
             syncError = nil
             readStatuses()
-            if bindings != old { ExhibitHome.reload() }
+            if reloadChanges, try service.catalog.choices != old { ExhibitHome.reload() }
             return true
         } catch MobileError.expired { throw MobileError.expired }
         catch {
+            WidgetDiagnostics.failure(error)
             syncError = error.localizedDescription
             return false
         }
     }
 
-    func refreshVisible() async {
+    // A review is inert. If it reveals newer saved data, let the existing
+    // approved widget fetch its own signed projection with its own credential.
+    func observe(_ review: WidgetReview) async {
+        let service = client.widgets
+        guard !hideDetails, let binding = binding(for: review.review.artifactId), binding.active,
+              let choice = try? service.catalog.choice(binding.id),
+              choice.generation == review.projection.accessGeneration,
+              await service.refresh(choice, reason: .observed(review.projection)) else { return }
+        readStatuses()
+        ExhibitHome.reload()
+    }
+
+    func refreshVisible(editedTool: String?) async {
         let service = client.widgets
         guard let catalog = try? service.catalog, !catalog.hideDetails else { return }
-        // Prioritize uncertain submissions. Background
-        // placements that aren't among these fetch on their own normal timeline.
-        let choices = catalog.choices.sorted { statuses[$0.id] == .pending && statuses[$1.id] != .pending }
+        // Fetch an edited tool once even when its cached value is still fresh.
+        // Then reconcile pending operations before routine foreground work.
+        let edited = editedTool.flatMap { binding(for: $0)?.id }
+        func priority(_ id: String) -> Int {
+            if id == edited { return 0 }
+            return statuses[id] == .pending ? 1 : 2
+        }
+        let choices = catalog.choices.sorted { priority($0.id) < priority($1.id) }
         let changed = await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
             for choice in choices.prefix(4) {
                 group.addTask {
-                    let old = try? service.vault.record(service.enrollment, choice)
-                    await service.refresh(choice)
-                    let new = try? service.vault.record(service.enrollment, choice)
-                    return old?.projection?.freshness != new?.projection?.freshness || old?.status != new?.status
+                    await service.refresh(choice, reason: choice.id == edited ? .manual : .foreground)
                 }
             }
             var result = false
@@ -148,9 +203,9 @@ final class HomeManager {
             body: Wire.encode(["artifact_id": review.review.artifactId, "review_token": token]),
             query: ["zone": review.projection.zone])
         guard response.binding.active, response.binding.artifactId == review.review.artifactId,
-              try await sync(), let choice = try client.widgets.catalog.choice(response.binding.id)
+              try await sync(reloadChanges: false), let choice = try client.widgets.catalog.choice(response.binding.id)
         else { throw MobileError.review }
-        await client.widgets.refresh(choice, force: true)
+        await client.widgets.refresh(choice, reason: .manual)
         readStatuses()
         ExhibitHome.reload()
     }
@@ -165,7 +220,33 @@ final class HomeManager {
         bindings.removeAll { $0.id == binding.id }
         statuses[binding.id] = nil
         ExhibitHome.reload()
-        try await sync()
+        try await sync(reloadChanges: false)
+    }
+
+    func changes(for binding: HomeBinding, matching freshness: String) -> [HomeSize: [WidgetChange]] {
+        guard binding.active, !hideDetails, bindings.contains(binding),
+              let catalog = try? client.widgets.catalog, !catalog.hideDetails,
+              let choice = catalog.choice(binding.id), choice.generation == binding.accessGeneration,
+              let record = try? client.vault.record(client.enrollment, choice) else { return [:] }
+        return WidgetChange.choices(in: record, matching: freshness, at: .now, zone: client.widgets.zone)
+    }
+
+    func save(_ change: WidgetChange, for binding: HomeBinding, matching freshness: String) async throws {
+        try client.vault.requireUnlocked(client.enrollment)
+        guard changes(for: binding, matching: freshness).values.contains(where: { $0.contains(change) })
+        else { throw MobileError.conflict }
+        let placement = client.enrollment.placementID(for: binding.id)
+        let confirmed = await client.widgets.perform(change.claim, on: placement)
+        readStatuses()
+        ExhibitHome.reload()
+        guard try client.vault.current() == client.enrollment else { throw MobileError.expired }
+        guard confirmed else {
+            if let status = statuses[binding.id] {
+                if status == .outOfDate { throw MobileError.conflict }
+                throw MobileError.invalid(String(localized: status.text))
+            }
+            throw MobileError.review
+        }
     }
 
     func recover(_ binding: HomeBinding) async throws {
@@ -173,7 +254,7 @@ final class HomeManager {
         try client.vault.change(client.enrollment, choice) { record in
             if record.pending == nil && Date.now >= record.retryAfter { record.notice = nil }
         }
-        await client.widgets.refresh(choice, force: true)
+        await client.widgets.refresh(choice, reason: .manual)
         readStatuses()
         ExhibitHome.reload()
         guard try client.widgets.catalog.choice(binding.id) != nil else { throw MobileError.review }

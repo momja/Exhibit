@@ -1,9 +1,10 @@
 # Exhibit — Artifact widgets
 
-Proof-of-concept feature (`av-fafu`). An artifact may carry a **widget**: a
-second self-contained HTML document that renders inside the artifact's card in
-the library, showing one fact from the tool's own saved state — the way an iOS
-home-screen widget shows a slice of its app.
+This page covers the **gallery widget** (`av-fafu`), a read-only HTML
+document rendered in a tool’s library card. A tool can also have a
+[Home Screen widget](home-widgets.md). The two documents share the
+tool’s saved state and have independent revisions. Editing or removing
+one leaves the other in place.
 
 ![The library with widget tiles](screenshots/av-fafu/01-gallery-widgets.png)
 

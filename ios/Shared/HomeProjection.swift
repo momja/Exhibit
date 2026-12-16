@@ -66,6 +66,16 @@ struct HomeItem: Codable, Sendable, Equatable {
     var axis: String?
     var spacing: Int?
 
+    /// Use the same full measurement in VoiceOver and the library.
+    var metricLabel: String? {
+        guard let number else { return nil }
+        let precision = FloatingPointFormatStyle<Double>.Configuration.Precision.fractionLength(digits ?? 0)
+        if unit == "%", total == nil { return (number / 100).formatted(.percent.precision(precision)) }
+        let amount = number.formatted(.number.precision(precision))
+        let measured = total.map { String(localized: "\(amount) of \($0.formatted())") } ?? amount
+        return [measured, unit].compactMap { $0 }.joined(separator: unit == "%" ? "" : " ")
+    }
+
     func validate(_ document: HomeProjection.Document, depth: Int, budget: inout Int) throws {
         budget -= 1
         guard budget >= 0, depth <= 6, (text?.count ?? 0) <= 256,
@@ -141,6 +151,12 @@ enum HomeDate {
 @dynamicMemberLookup
 struct HomeProjection: Codable, Sendable, Equatable {
     enum Status: String, Codable, Sendable { case ready, empty, repair, paused }
+    struct Source: Codable, Sendable, Equatable {
+        let lastSuccess: Int64
+        let failed: Bool
+        let multiple: Bool
+    }
+
     struct Document: Codable, Sendable, Equatable {
         var schema = 1
         let title: String
@@ -150,6 +166,7 @@ struct HomeProjection: Codable, Sendable, Equatable {
         let accessGeneration: Int64
         let dataGeneration: Int64
         let stateUpdated: Int64
+        var source: Source?
         let issuedAt: Int64
         let refreshAfter: Int64
         let staleAfter: Int64
@@ -175,12 +192,22 @@ struct HomeProjection: Codable, Sendable, Equatable {
         guard doc.schema == 1, (1...56).contains(doc.title.count), (1...120).contains(doc.empty.count),
               doc.headSeq > 0, doc.dataGeneration >= 0, doc.accessGeneration >= 0,
               (0...253402300799).contains(doc.issuedAt),
+              (0...(doc.issuedAt + 300)).contains(doc.stateUpdated),
+              (0...(doc.issuedAt + 300)).contains(doc.source?.lastSuccess ?? 0),
               doc.issuedAt <= doc.refreshAfter, doc.refreshAfter <= doc.staleAfter,
               doc.staleAfter <= doc.validUntil, doc.validUntil <= doc.issuedAt + 86400,
               doc.freshness.utf8.count == 64, TimeZone(identifier: doc.zone) != nil,
               try JSONEncoder().encode(doc).count <= 65536
         else { throw MobileError.incompatible }
-        if let day = doc.day, HomeDate.parse(day, zone: doc.zone) == nil { throw MobileError.incompatible }
+        if let day = doc.day {
+            guard day.count == 10, let local = HomeDate.parse(day, zone: doc.zone),
+                  let timeZone = TimeZone(identifier: doc.zone) else { throw MobileError.incompatible }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            guard let interval = calendar.dateInterval(of: .day, for: local),
+                  interval.start.seconds <= doc.issuedAt, doc.issuedAt < interval.end.seconds,
+                  doc.validUntil <= interval.end.seconds else { throw MobileError.incompatible }
+        }
         let families = Set(HomeSize.allCases.map(\.rawValue))
         guard Set(doc.layouts.keys) == families || (doc.status != .ready && doc.layouts.isEmpty)
         else { throw MobileError.incompatible }

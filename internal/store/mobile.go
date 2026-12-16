@@ -82,13 +82,13 @@ func mobileDigest(token string) []byte {
 
 func newMobileSecret(kind string) string {
 	var b [32]byte
-	rand.Read(b[:])
+	_, _ = rand.Read(b[:])
 	return MobileTokenPrefix + kind + "_" + base64.RawURLEncoding.EncodeToString(b[:])
 }
 
 func (s *SQLiteStore) CreatePairingCode(ctx context.Context, issuer string) (string, error) {
 	var bytes [10]byte
-	rand.Read(bytes[:])
+	_, _ = rand.Read(bytes[:])
 	code := base32.StdEncoding.EncodeToString(bytes[:])
 	_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO mobile_pairing(singleton,digest,issuer,expires)
  VALUES (1,?,?,unixepoch()+300)`, mobileDigest(code), issuer)
@@ -117,7 +117,7 @@ func (s *SQLiteStore) EnrollDevice(ctx context.Context, enrollment MobileEnrollm
 	if err != nil {
 		return grant, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	now := time.Now().Unix()
 	if _, err = tx.ExecContext(ctx, "DELETE FROM mobile_devices WHERE expires<=?", now); err != nil {
 		return grant, err
@@ -208,7 +208,7 @@ func (s *SQLiteStore) RefreshMobile(ctx context.Context, issuer, token string, l
 	if err != nil {
 		return next, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	now := time.Now().Unix()
 	if _, err = tx.ExecContext(ctx, "DELETE FROM mobile_tokens WHERE refresh_until<=?", now); err != nil {
 		return next, err

@@ -115,6 +115,9 @@ regressions compare hidden and shown modes in both engines; the negative
 download observation is bounded to 1.5 seconds. The Chromium clipboard permission
 grant case alone skips WebKit because that Playwright grant is unsupported;
 WebKit's native clipboard write behavior has its own two-mode assertion.
+On macOS the WebKit keyboard checks use [Option-Tab](https://support.apple.com/guide/safari/keyboard-shortcuts-and-gestures-cpsh003/mac)
+and Shift-Option-Tab to include links and buttons. Ordinary Tab can skip
+these controls. No changes to system preferences are needed.
 
 Navigation coverage compares persisted link approval on/off, attribution
 shown/hidden, direct/third-party embeds and `_self`/`_blank` in both engines.

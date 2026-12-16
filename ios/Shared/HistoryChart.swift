@@ -67,7 +67,10 @@ struct HistoryChart: View {
 
     private var summary: String {
         let values = points.map { $0.formatted(.number.precision(.fractionLength(0...2))) }.joined(separator: ", ")
-        return [description, values, unit].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+        let kind = line ? String(localized: "Line chart") : String(localized: "Bar chart")
+        let heading = [kind, description].compactMap { $0 }.joined(separator: ", ")
+        let series = [values, unit].filter { !$0.isEmpty }.joined(separator: " ")
+        return [heading, series].joined(separator: ". ")
     }
 
     var body: some View {

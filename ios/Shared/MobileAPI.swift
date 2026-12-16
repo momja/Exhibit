@@ -6,7 +6,7 @@ enum MobileError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .incompatible: String(localized: "Check the app server address. This version of Exhibit needs mobile protocol 1.")
+        case .incompatible: String(localized: "Check the server address or update Exhibit. This app needs mobile protocol 1 and Home Screen schema 1.")
         case .badCallback: String(localized: "Sign-in couldn’t be verified. Connect again.")
         case .unavailable: String(localized: "The server is unavailable. Try again shortly.")
         case .expired: String(localized: "Device access ended. Connect again to review your widgets.")
@@ -76,15 +76,38 @@ struct MobileAPI: Sendable {
         ["issuer": origin.address, "resource": resource, "client_id": Self.client]
     }
 
-    private static let session: URLSession = {
+    func refresh(_ token: MobileToken) async throws -> MobileToken {
+        var fields = exchangeFields
+        fields["grant_type"] = "refresh_token"
+        fields["refresh_token"] = token.refreshToken
+        return try await request("/token", method: "POST", body: Wire.encode(fields), timeout: 5)
+    }
+
+    #if !WIDGET_EXTENSION
+    // Sign-out has already cleared local access. If the short-lived bearer
+    // expired, finish revoking this grant without restoring anything to disk.
+    func revoke(_ token: MobileToken) async throws {
+        do {
+            let _: EmptyResponse = try await request("/logout", method: "POST", bearer: token.accessToken, timeout: 4)
+        } catch MobileError.expired {
+            let fresh = try await refresh(token)
+            let _: EmptyResponse = try await request("/logout", method: "POST", bearer: fresh.accessToken, timeout: 4)
+        }
+    }
+    #endif
+
+    private static let session = clientSession(resourceLimit: 20)
+    private static let interactive = clientSession(resourceLimit: 5)
+
+    private static func clientSession(resourceLimit: TimeInterval) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
-        configuration.timeoutIntervalForResource = 20
+        configuration.timeoutIntervalForResource = resourceLimit
         return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
-    }()
+    }
 
     func request<T: Decodable & Sendable>(
         _ path: String, method: String = "GET", body: Data? = nil, bearer: String? = nil,
@@ -105,7 +128,11 @@ struct MobileAPI: Sendable {
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
 
         do {
-            let (bytes, response) = try await Self.session.bytes(for: request)
+            // A slow trickle can reset the per-request idle timeout forever.
+            // Bound the whole resource independently on the widget path.
+            let session = timeout <= 5 ? Self.interactive : Self.session
+            let (bytes, response) = try await session.bytes(for: request)
+            defer { bytes.task.cancel() }
             guard let http = response as? HTTPURLResponse, response.url == url else { throw MobileError.incompatible }
             switch http.statusCode {
             case 200...299: break

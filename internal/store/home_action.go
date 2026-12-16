@@ -116,7 +116,7 @@ func (v *homeView) commitAction(ctx context.Context, tx *sql.Tx, r HomeRequest, 
 	if err != nil {
 		return err
 	}
-	updated, err := homeState(ctx, tx, artifactID, v.principal, r.Definition, o)
+	updated, err := homeState(ctx, tx, artifactID, r.Identity.OwnerID, v.principal, r.Definition, o)
 	if err != nil {
 		return err
 	}

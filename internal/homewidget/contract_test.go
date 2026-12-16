@@ -45,25 +45,31 @@ func project(t testing.TB, d *Definition, state map[string]string, o Options) Pr
 	}
 	return p
 }
-func TestContract(t *testing.T) {
-	o := options()
-	d := example(t, "water")
-	state := waterState()
-	p := project(t, d, state, o)
+func checkSwiftFixture(t *testing.T, name string, p Projection) []byte {
+	t.Helper()
 	raw, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	raw = append(raw, '\n')
-	path := "testdata/water-projection.json"
+	path := "testdata/" + name + "-projection.json"
 	if os.Getenv("UPDATE_HOME_GOLDENS") == "1" {
 		if err := os.WriteFile(path, raw, 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if !bytes.Equal(raw, read(t, path)) {
-		t.Fatal("projection differs from shared Swift fixture")
+		t.Fatal("projection differs from shared Swift fixture:", name)
 	}
+	return raw
+}
+
+func TestContract(t *testing.T) {
+	o := options()
+	d := example(t, "water")
+	state := waterState()
+	p := project(t, d, state, o)
+	raw := checkSwiftFixture(t, "water", p)
 	for _, private := range []string{"notes", "secret", "large\": 99", "999999", "water.v1", "keep this", "target", "path", "bindings", "writable"} {
 		if bytes.Contains(raw, []byte(private)) {
 			t.Fatalf("projected private field %q", private)
@@ -111,6 +117,39 @@ func TestRejectedDefinitions(t *testing.T) {
 		t.Fatal("accepted oversized document")
 	}
 }
+func TestDailyHistoryBeforeFirstSave(t *testing.T) {
+	d := example(t, "daily")
+	for _, state := range []map[string]string{nil, {"water.v1": `{"goal":10}`}, {"water.v1": `{"glasses":{}}`}} {
+		p := project(t, d, state, options())
+		for _, size := range []string{"large", "extraLarge"} {
+			items := p.Layouts[size]
+			if len(items) != 4 || items[2].Kind != "chart" || !slices.Equal(items[2].Points, make([]float64, 7)) {
+				t.Fatalf("%s should show seven empty days before the first tap: %+v", size, items)
+			}
+		}
+	}
+}
+
+func TestDailyHistoryDefaultIsOptIn(t *testing.T) {
+	// A definition that reads existing history may need to distinguish
+	// missing data from a confirmed week of zeroes.
+	raw := string(read(t, "examples/daily.json"))
+	const fallback = `"default": {},`
+	d, err := Parse([]byte(strings.Replace(raw, fallback, "", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := project(t, d, nil, options())
+	if slices.ContainsFunc(p.Layouts["large"], func(item Display) bool { return item.Kind == "chart" }) {
+		t.Fatal("missing history produced a chart without a default")
+	}
+	for _, bad := range []string{`{"2024-02-29":8}`, "0", "[]", "null"} {
+		if _, err := Parse([]byte(strings.Replace(raw, fallback, `"default":`+bad+",", 1))); err == nil {
+			t.Fatalf("accepted a days default of %s", bad)
+		}
+	}
+}
+
 func TestMalformedIsNotMissing(t *testing.T) {
 	d := example(t, "daily")
 	o := options()
@@ -162,6 +201,67 @@ func TestCivilTime(t *testing.T) {
 	}
 }
 
+func TestSkippedMidnightProjection(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := options()
+	o.Now = time.Date(2025, 9, 6, 23, 59, 57, 0, loc)
+	state := map[string]string{"water.v1": `{"glasses":{"2025-09-06":6}}`}
+	p := project(t, example(t, "daily"), state, o)
+	checkSwiftFixture(t, "midnight", p)
+}
+
+func TestDailyExpiryAcrossOffsetChanges(t *testing.T) {
+	d := example(t, "daily")
+	for _, tc := range []struct{ zone, start, end string }{
+		// Midnight is skipped, repeated, or removed along with the entire date.
+		{"America/Santiago", "2025-09-07T03:59:57Z", "2025-09-07T04:00:00Z"},
+		{"America/Havana", "2024-03-10T04:59:57Z", "2024-03-10T05:00:00Z"},
+		{"America/Havana", "2024-11-03T03:59:57Z", "2024-11-03T04:00:00Z"},
+		{"Pacific/Apia", "2011-12-30T09:59:57Z", "2011-12-30T10:00:00Z"},
+		// Midnight turns back to 23:00. The date changes one hour later.
+		{"America/Santiago", "2025-04-06T02:59:57Z", "2025-04-06T04:00:00Z"},
+		// Start before an offset change within the day.
+		{"America/Los_Angeles", "2024-03-10T08:10:00Z", "2024-03-11T07:00:00Z"},
+		{"America/Los_Angeles", "2024-11-03T08:10:00Z", "2024-11-04T08:00:00Z"},
+	} {
+		t.Run(tc.zone+"/"+tc.start, func(t *testing.T) {
+			location, err := time.LoadLocation(tc.zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start, err := time.Parse(time.RFC3339, tc.start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			end, err := time.Parse(time.RFC3339, tc.end)
+			if err != nil {
+				t.Fatal(err)
+			}
+			o := options()
+			o.Now = start.In(location)
+			state := map[string]string{}
+			p := project(t, d, state, o)
+			if p.ValidUntil != end.Unix() || p.Day != end.Add(-time.Second).In(location).Format(time.DateOnly) {
+				t.Fatalf("%s expires %v, want %v", p.Day, time.Unix(p.ValidUntil, 0).UTC(), end)
+			}
+			control := p.Layouts["small"][1].Control
+			if control.Expires != min(end.Unix(), start.Add(time.Hour).Unix()) {
+				t.Fatal("control has a different day boundary")
+			}
+			o.Now = end.In(location)
+			if next := project(t, d, state, o); next.Day == p.Day {
+				t.Fatal("date did not change at expiry")
+			}
+			if _, _, err := d.Apply(state, o, control.ActionRef, "stale"); !errors.Is(err, ErrStale) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func sample(t testing.TB, name string, now time.Time) map[string]string {
 	raw := read(t, "../../dev/samples/"+name+"/state.json")
 	re := regexp.MustCompile(`\{\{date:(-?\d+)\}\}`)
@@ -188,8 +288,13 @@ func TestReadingList(t *testing.T) {
 	if *p.Layouts["small"][0].Number != 75 {
 		t.Fatal("142/190 should round to 75%")
 	}
-	if got := p.Layouts["small"][1].Control.Label; got != "+1 page read" || d.Label("next") != "+1 read" {
-		t.Fatalf("button should name the unit without changing the approval rule: %q", got)
+	label := p.Layouts["small"][1].Control.Label
+	if label != "+1 page read" || !strings.HasPrefix(d.Access().Writes[0], label+" · {") {
+		t.Fatalf("review and button must name the same operation: %q, %q", d.Access().Writes, label)
+	}
+	// An earlier schema-1 installation approved this exact sample.
+	if got := d.Scope(); got != "b3df88ee1b612a738ae399e35f41a22084750f1ef58423a1c4b3b73406ff3976" {
+		t.Fatalf("formatting the control changed an existing grant: %s", got)
 	}
 	ref := p.Layouts["small"][1].Control.ActionRef
 	key, updated, err := d.Apply(state, o, ref, "tap")
@@ -218,6 +323,24 @@ func TestReadingList(t *testing.T) {
 		t.Fatal("changed current book", err)
 	}
 }
+
+func TestReadingListLimitMustDescribeSameRecord(t *testing.T) {
+	original := example(t, "reading")
+	var spec map[string]any
+	if err := json.Unmarshal(read(t, "examples/reading.json"), &spec); err != nil {
+		t.Fatal(err)
+	}
+	limit := spec["bindings"].(map[string]any)["pages"].(map[string]any)
+	limit["where"] = map[string]any{"current": false}
+	changed, err := Parse([]byte(canonical(spec)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed.Scope() == original.Scope() || !strings.HasPrefix(changed.Access().Writes[0], "+1 read · {") {
+		t.Fatal("a different selector must require review and cannot supply the unit")
+	}
+}
+
 func TestRunLog(t *testing.T) {
 	d := example(t, "trend")
 	o := options()

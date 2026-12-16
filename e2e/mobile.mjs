@@ -40,9 +40,38 @@ try {
     return response.status === 204 ? null : response.json();
   }, { path, method, payload });
 
-  if (journey === 'water-watch' || journey === 'water-revised') {
+  if (['water-watch', 'water-revised', 'water-midnight', 'water-confirm'].includes(journey)) {
     const { watchWater } = await import('./home-water.mjs');
-    await watchWater(page, api, evidence, origin, browser, journey === 'water-revised');
+    await watchWater(page, api, evidence, origin, browser, journey);
+  } else if (['checklist-create', 'checklist-watch', 'checklist-rename', 'checklist-recovered'].includes(journey)) {
+    const { checklist } = await import('./home-checklist.mjs');
+    await checklist(page, api, evidence, journey);
+  } else if (['schedule-create', 'schedule-deny', 'schedule-stopped'].includes(journey)) {
+    const { report } = await import('./home-schedule.mjs');
+    await report(page, api, evidence, directory, journey);
+  } else if (journey === 'review-change') {
+    // An access sheet is already open on the phone. Change a real operation
+    // limit behind it without touching today's count or the tool source.
+    const tools = (await api('/api/artifacts/')).filter(tool => tool.title === 'Water');
+    expect(tools).toHaveLength(1);
+    const path = '/api/artifacts/' + tools[0].id;
+    const state = await api(path + '/state');
+    const current = await api(path + '/home-widget');
+    const draft = JSON.parse(current.body);
+    expect(draft.actions.add).toMatchObject({ op: 'increment', by: 1, target: 'count' });
+    const limit = draft.actions.add.max;
+    expect([99, 100]).toContain(limit);
+    draft.actions.add.max = limit === 100 ? 99 : 100;
+    const saved = await api(path + '/home-widget', 'PUT', {
+      body: JSON.stringify(draft, null, 2),
+      expected_home_widget_revision: current.home_widget_revision,
+      expected_source_revision: current.source_revision,
+    });
+    expect(saved.source_revision).toBe(current.source_revision);
+    expect(saved.home_widget_revision).not.toBe(current.home_widget_revision);
+    expect(await api(path + '/state')).toEqual(state);
+    console.log('Water limit changed from', limit, 'to', draft.actions.add.max,
+      'with no data change. Try approving the old sheet, then review the new limit.');
   } else if (journey === 'savings-watch') {
     const tools = (await api('/api/artifacts/')).filter(tool => tool.title === 'Savings');
     expect(tools).toHaveLength(1);

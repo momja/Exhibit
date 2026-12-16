@@ -2,7 +2,9 @@ import SwiftUI
 
 struct ConnectView: View {
     @Environment(LibrarySession.self) private var session
-    @FocusState private var enteringAddress: Bool
+    private enum Field { case server, code }
+    @FocusState private var input: Field?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         @Bindable var session = session
@@ -22,7 +24,7 @@ struct ConnectView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Server address").font(.headline)
                         TextField("Server address", text: $session.address,
-                                  prompt: Text("https://exhibit.example.com").foregroundStyle(.mutedInk))
+                                  prompt: Text(verbatim: typeSize.isAccessibilitySize ? "https://" : "https://example.org").foregroundStyle(.mutedInk))
                             .accessibilityLabel("Server address")
                             .accessibilityIdentifier("server")
                             .disabled(session.busy)
@@ -36,19 +38,32 @@ struct ConnectView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .submitLabel(.go)
-                            .focused($enteringAddress)
+                            .focused($input, equals: .server)
                             .onSubmit(connect)
-                            .padding(14)
-                            .background(.panel, in: RoundedRectangle(cornerRadius: 12))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(enteringAddress ? .ink : .mutedInk, lineWidth: enteringAddress ? 2 : 1)
-                            }
+                            .connectionField(focused: input == .server)
                         if session.needsCode {
-                            Text("Enter the one-time pairing code from your server operator.")
-                            SecureField("Pairing code", text: $session.pairingCode)
-                                .textContentType(.oneTimeCode).textFieldStyle(.roundedBorder)
+                            Text("Enter the 16-character pairing code from your server operator.")
+                                .font(.callout).padding(.top, 8)
+                            SecureField("Pairing code", text: $session.pairingCode,
+                                        prompt: Text("Pairing code").foregroundStyle(.mutedInk))
+                                .accessibilityIdentifier("pairing-code")
+                                .disabled(session.busy)
+                                .textContentType(.oneTimeCode)
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .focused($input, equals: .code)
                                 .submitLabel(.go).onSubmit(connect)
+                                .onChange(of: session.pairingCode) { _, code in
+                                    if !code.isEmpty { session.message = nil }
+                                }
+                                .connectionField(focused: input == .code)
+                        } else {
+                            Toggle(isOn: $session.privateSignIn) {
+                                Text("Use another account").font(.callout)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .disabled(session.busy)
+                            .accessibilityHint("Asks the browser for a private sign-in.")
                         }
                         if let message = session.message {
                             Label(message, systemImage: "exclamationmark.circle")
@@ -61,18 +76,29 @@ struct ConnectView: View {
                             ProgressView().tint(.panel).frame(maxWidth: .infinity)
                                 .accessibilityLabel("Connecting")
                         } else {
-                            Text("Connect to Exhibit").font(.headline).frame(maxWidth: .infinity)
+                            Text("Connect to Exhibit").font(.headline)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity)
                         }
                     }
                     .controlSize(.large)
                     .buttonStyle(.borderedProminent)
                     .foregroundStyle(.panel)
                     .accessibilityIdentifier("connect")
-                    .disabled(session.busy)
-                    Text("You’ll sign in on your server. Choose which widgets to allow on this device after you connect.")
-                        .foregroundStyle(.mutedInk).font(.footnote)
+                    .disabled(session.busy || missingCode)
+                    Group {
+                        if session.needsCode {
+                            Text("This code connects you as the server owner. You choose which widgets to allow on this device.")
+                        } else {
+                            Text("You’ll sign in on your server. Choose which widgets to allow on this device after you connect.")
+                        }
+                    }
+                    .foregroundStyle(.mutedInk).font(.footnote)
                 }
                 .foregroundStyle(.ink)
+                // Let long translations and larger type grow into the scroll view.
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 440)
                 .padding(28)
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
@@ -82,8 +108,24 @@ struct ConnectView: View {
         }
     }
 
+    private var missingCode: Bool {
+        session.needsCode && session.pairingCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private func connect() {
-        enteringAddress = false
+        guard !missingCode else { input = .code; return }
+        input = nil
         Task { await session.connect() }
+    }
+}
+
+private extension View {
+    func connectionField(focused: Bool) -> some View {
+        padding(14)
+            .background(.panel, in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(focused ? .ink : .mutedInk, lineWidth: focused ? 2 : 1)
+            }
     }
 }

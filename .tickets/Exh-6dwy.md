@@ -17,3 +17,8 @@ Connect WidgetKit configuration, timeline, renderer, protected cache, intents, r
 
 Use a configured widget on SpringBoard with Exhibit closed. Verify persistence and stale and failed action handling.
 
+## Verification
+
+With the app closed, two Home Screen taps updated two placements and the same open
+browser. A lost reply reconciled once after restart. A stale checklist change and
+a tap from the previous day made no write.

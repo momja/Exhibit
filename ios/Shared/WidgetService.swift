@@ -1,6 +1,6 @@
 import Foundation
 
-struct ActionClaim: Codable, Sendable {
+struct ActionClaim: Codable, Sendable, Equatable {
     let op: HomeOperation
     let reference: String
     let expires: Int64
@@ -60,6 +60,7 @@ extension DeviceClient: WidgetTransport {
     }
 
     func send(_ request: WidgetRequest, to binding: String, zone: String) async throws -> WidgetReply {
+        guard try vault.widgetZone(for: enrollment) == zone else { throw MobileError.conflict }
         let root = "/bindings/" + binding
         let suffix: String
         var body: Data?
@@ -70,8 +71,12 @@ extension DeviceClient: WidgetTransport {
             suffix = "/actions"
             body = try Wire.encode(command)
         }
-        return try await self.request(root + suffix, method: body == nil ? "GET" : "POST", body: body,
+        let reply: WidgetReply = try await self.request(root + suffix, method: body == nil ? "GET" : "POST", body: body,
             query: ["zone": zone], timeout: 4, limit: 72 * 1024)
+        // A change in flight may already be committed. Keep the original
+        // operation pending for receipt lookup in the new time zone.
+        guard try vault.widgetZone(for: enrollment) == zone else { throw MobileError.uncertain }
+        return reply
     }
 }
 
@@ -96,7 +101,7 @@ struct WidgetService: Sendable {
     static func current() throws -> Self {
         let vault = try DeviceVault()
         guard let enrollment = try vault.current() else { throw MobileError.expired }
-        return Self(vault: vault, enrollment: enrollment)
+        return try Self(vault: vault, enrollment: enrollment, zone: vault.widgetZone(for: enrollment))
     }
 
     var catalog: WidgetCatalog {
@@ -104,23 +109,33 @@ struct WidgetService: Sendable {
     }
 
     func synchronize(_ fetch: @Sendable () async throws -> BindingList) async throws -> [HomeBinding] {
-        try await vault.serialized("catalog") {
-            let version = try catalog.version
-            let bindings = try await fetch().bindings
-            try vault.update(enrollment) { doc in
-                guard doc.catalog.version == version else { throw MobileError.conflict }
-                try doc.catalog.replace(bindings, at: .now)
-            }
-            return bindings
+        try await vault.serialized("catalog") { try await replaceCatalog(fetch) }
+    }
+
+    private func replaceCatalog(_ fetch: @Sendable () async throws -> BindingList) async throws -> [HomeBinding] {
+        let version = try catalog.version
+        let bindings = try await fetch().bindings
+        try vault.update(enrollment) { doc in
+            guard doc.catalog.version == version else { throw MobileError.conflict }
+            try doc.catalog.replace(bindings, at: .now)
+            #if DEBUG && targetEnvironment(simulator) && !WIDGET_EXTENSION
+            doc.catalog.simulatorZone = ProcessInfo.processInfo.environment["TZ"] == nil ? nil : zone
+            #endif
         }
+        return bindings
     }
 
     func choices() async throws -> WidgetCatalog {
         guard try vault.pickerAllowed(enrollment) else { throw MobileError.expired }
         let old = try catalog
         if !(0..<60).contains(Date.now.timeIntervalSince(old.fetched)) {
-            do { _ = try await synchronize { try await transport.picker() } }
-            catch {
+            do {
+                try await vault.serialized("catalog") {
+                    guard !(0..<60).contains(Date.now.timeIntervalSince(try catalog.fetched)) else { return }
+                    _ = try await replaceCatalog { try await transport.picker() }
+                }
+            } catch {
+                WidgetDiagnostics.failure(error)
                 // Re-read after any failure. A 401 will already have cleared
                 // the vault, and a network fault cannot extend the picker TTL.
                 guard (0..<3600).contains(Date.now.timeIntervalSince(try catalog.fetched)) else { throw error }
@@ -135,26 +150,39 @@ struct WidgetService: Sendable {
 
     /// Fetches, writes and reconciliation for one binding share a bounded
     /// cross-process lock. Re-read after acquiring it to coalesce placements.
-    func refresh(_ choice: Choice, force: Bool = false) async {
-        try? await vault.serialized(choice.id) {
+    /// Compare inside the same lock so only one caller asks WidgetKit to reload.
+    @discardableResult
+    func refresh(_ choice: Choice, reason: RefreshReason = .timeline) async -> Bool {
+        (try? await vault.serialized(choice.id) {
             let record = try vault.record(enrollment, choice)
-            guard record.shouldFetch(at: .now, zone: zone, locale: locale, force: force) else { return }
-            if let pending = record.pending {
-                await reconcile(pending, for: choice)
-                return
+            guard record.shouldFetch(at: .now, zone: zone, locale: locale, reason: reason) else {
+                WidgetDiagnostics.report(.local, saved: record.projection == nil ? nil : record.fetched)
+                return false
             }
-            do {
-                let reply = try await transport.send(.projection, to: choice.id, zone: zone)
-                try save(reply, for: choice)
-            } catch { handle(error, for: choice) }
-        }
+            if let pending = record.pending {
+                WidgetDiagnostics.report(.reconcile, saved: record.fetched)
+                await reconcile(pending, for: choice)
+            } else {
+                let start = Date()
+                defer { WidgetDiagnostics.report(.refresh, since: start, saved: record.projection == nil ? nil : record.fetched) }
+                do {
+                    let reply = try await transport.send(.projection, to: choice.id, zone: zone)
+                    try save(reply, for: choice)
+                } catch { handle(error, for: choice) }
+            }
+            let new = try? vault.record(enrollment, choice)
+            return record.projection?.freshness != new?.projection?.freshness || record.status != new?.status
+        }) ?? false
     }
 
-    func perform(_ claim: ActionClaim, on id: String) async {
-        guard let choice = try? catalog.choice(id), choice.generation == claim.generation else { return }
+    /// Only a matching receipt and a protected cache update confirm a change.
+    @discardableResult
+    func perform(_ claim: ActionClaim, on placement: String) async -> Bool {
+        guard let choice = try? catalog.choice(forPlacement: placement, in: enrollment),
+              choice.generation == claim.generation else { return false }
         do {
-            try await vault.serialized(id) {
-                guard try !catalog.hideDetails else { return }
+            return try await vault.serialized(choice.id) {
+                guard try !catalog.hideDetails else { return false }
                 let pending = try vault.change(enrollment, choice) { record -> PendingChange? in
                     guard record.pending == nil, Date.now >= record.retryAfter else { return nil }
                     guard let value = record.confirmed(at: .now, zone: zone) else { throw MobileError.conflict }
@@ -165,16 +193,25 @@ struct WidgetService: Sendable {
                     record.notice = nil
                     return change
                 }
-                if let pending { await submit(pending, for: choice) }
+                guard let pending else { return false }
+                return await submit(pending, for: choice)
             }
-        } catch { handle(error, for: choice, attempted: true) }
+        } catch {
+            handle(error, for: choice, attempted: true)
+            return false
+        }
     }
 
-    private func submit(_ change: PendingChange, for choice: Choice) async {
+    @discardableResult
+    private func submit(_ change: PendingChange, for choice: Choice) async -> Bool {
         do {
             let reply = try await transport.send(.action(change.command), to: choice.id, zone: zone)
             try save(reply, for: choice, confirming: change)
-        } catch { handle(error, for: choice, attempted: true, submitted: change) }
+            return true
+        } catch {
+            handle(error, for: choice, attempted: true, submitted: change)
+            return false
+        }
     }
 
     private func reconcile(_ change: PendingChange, for choice: Choice) async {
@@ -201,7 +238,10 @@ struct WidgetService: Sendable {
                 record.pending = retry
                 return retry
             }
-            if let retry { await submit(retry, for: choice) }
+            if let retry {
+                WidgetDiagnostics.report(.retry)
+                await submit(retry, for: choice)
+            }
         } catch { handle(error, for: choice) }
     }
 
@@ -219,6 +259,7 @@ struct WidgetService: Sendable {
     }
 
     private func handle(_ error: Error, for choice: Choice, attempted: Bool = false, submitted: PendingChange? = nil) {
+        WidgetDiagnostics.failure(error)
         let issue = error as? MobileError ?? .uncertain
         switch issue {
         case .expired: return // DeviceClient has invalidated the enrollment.

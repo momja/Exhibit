@@ -20,6 +20,7 @@ func adoptPreviewMobile(ctx context.Context, db *sql.DB) error {
 	}{
 		{59, 66, "mobile_end_legacy"},
 		{60, 67, "home_content"},
+		{61, 68, "relay_schedule_new_source"},
 	} {
 		var adopt bool
 		err := db.QueryRowContext(ctx, `
