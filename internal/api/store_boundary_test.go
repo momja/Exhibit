@@ -48,12 +48,12 @@ func TestOnlyNewRouterReadsConfigStore(t *testing.T) {
 			if !ok {
 				return true
 			}
-			parent := stack[len(stack)-1]
+			// The declaration directly under the file is a function or a
+			// package-level declaration (in which case fn is nil).
+			fn, _ := stack[1].(*ast.FuncDecl)
 			switch field.Sel.Name {
 			case "Store":
-				// The first declaration below the file is the enclosing function
-				// for selectors inside NewRouter.
-				if fn, ok := stack[1].(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "NewRouter" {
+				if fn != nil && fn.Recv == nil && fn.Name.Name == "NewRouter" {
 					return true
 				}
 				// Catch aliases of Config too. The blob.Store type and
@@ -61,14 +61,17 @@ func TestOnlyNewRouterReadsConfigStore(t *testing.T) {
 				if pkg, ok := ast.Unparen(field.X).(*ast.Ident); ok && pkg.Name == "blob" {
 					return true
 				}
-				if call, ok := parent.(*ast.CallExpr); ok && call.Fun == field {
+				if call, ok := stack[len(stack)-1].(*ast.CallExpr); ok && call.Fun == field {
 					return true
 				}
 				t.Errorf("%s: use the relevant subsystem in ro.stores instead of cfg.Store", fset.Position(field.Pos()))
 			case "RenderReader", "RenderStore":
-				if assertion, ok := parent.(*ast.TypeAssertExpr); ok && assertion.Type == field {
-					t.Errorf("%s: supply the render store explicitly to RenderHandler", fset.Position(field.Pos()))
+				// Only the explicit parameter is allowed. This also catches
+				// assertions, type switches and aliases in handler code.
+				if field.Sel.Name == "RenderStore" && fn != nil && fn.Name.Name == "RenderHandler" && field.End() <= fn.Type.Params.End() {
+					return true
 				}
+				t.Errorf("%s: supply the render store explicitly to RenderHandler", fset.Position(field.Pos()))
 			}
 			return true
 		})
