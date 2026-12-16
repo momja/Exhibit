@@ -8,7 +8,7 @@ Keep TLS termination at the proxy. Do not disable App Transport Security.
 
 ## Device authorization
 
-Migration 059 adds device grants and token digests. The endpoints are
+Migration 066 adds device grants and token digests. The endpoints are
 independent of the MCP switch. Discovery is
 `GET /api/mobile/v1/capabilities` and returns `protocol` (1), `issuer`,
 `resource` (issuer plus `/api/mobile/v1`), `mode` (browser, pairing, or
