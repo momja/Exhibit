@@ -112,6 +112,7 @@ func TestArtifactRoutes404ForAnotherOwner(t *testing.T) {
 		{"PATCH allowlist (origin-decision write)", "PATCH", "/api/artifacts/%s", allowlist},
 		{"DELETE artifact", "DELETE", "/api/artifacts/%s", nil},
 		{"POST refetch", "POST", "/api/artifacts/%s/refetch", nil},
+		{"GET actions", "GET", "/api/artifacts/%s/actions", nil},
 		{"GET state", "GET", "/api/artifacts/%s/state", nil},
 		{"PUT state", "PUT", "/api/artifacts/%s/state", stateBody},
 		{"DELETE state key", "DELETE", "/api/artifacts/%s/state?key=secret", nil},
