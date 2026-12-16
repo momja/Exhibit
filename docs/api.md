@@ -862,7 +862,9 @@ stand-ins, link validation and state synchronization. A stale policy returns
 The detail page renews the preview after a source edit, including when the
 relay is disabled. It sends its viewer-bound `X-Exhibit-State-Channel` to
 `GET /api/artifacts/:id/preview`. The server checks access again and returns
-`{url, policy, source_revision, version_seq}` with `Cache-Control: no-store`.
+`{url, policy, source_revision, version_seq, theme, chrome_light, chrome_dark}`
+with `Cache-Control: no-store`. The viewer applies the resolved toolbar theme
+and browser colors once the new document confirms its version.
 Only the signed URL goes into the sandbox. A private document path that
 differs from the one pinned by the page requires a fresh visit to the artifact.
 

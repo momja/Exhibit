@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -101,7 +102,12 @@ func (ro *Router) artifactPreview(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "preview API policy", err)
 		return
 	}
+	theme := ro.sourceThemes.Look(r.Context(), ro.cfg.Store, ro.cfg.Blob, a)
+	chrome := portableui.Chrome(theme)
 	writeJSON(w, http.StatusOK, map[string]any{
+		"theme":           theme,
+		"chrome_light":    chrome.Light,
+		"chrome_dark":     chrome.Dark,
 		"url":             urls.ownedBy(a.OwnerID).artifactWithPolicy(id, path),
 		"policy":          policy,
 		"source_revision": store.ContentRevision(a.SourceBlobID),
