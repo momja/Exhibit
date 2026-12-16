@@ -130,12 +130,82 @@ const formRequest = {
 
 test("a form rendered under a different sharing mode must reload before discovery", async () => {
   const { postFromFrame, port, api } = await loadDetail({
-    readOnly: true, shared: true, globals: { NAVIGATION_POLICY: 'policy', Date: { now: () => 0 } }
+    readOnly: true, shared: true, globals: { Date: { now: () => 0 } }
   });
   await postFromFrame(formRequest, undefined, [port]);
   assert.equal(api.calls.length, 0);
   assert.equal(port.replies[0].committed, false);
   assert.match(port.replies[0].error, /reload/i);
+});
+
+test('a form uses the refreshed preview policy for discovery and submission', async () => {
+  const calls = [];
+  const page = await loadDetail({ readOnly: true, globals: {
+    Date: { now: () => 0 },
+    apiFetch(path, options) {
+      calls.push([path, options.method || 'GET', options.headers['X-Exhibit-Relay-Policy']]);
+      return stateResponse({ status: 'ready', version: 'v8', revision: 1, operation_id: 'one' });
+    },
+    apiStateFetch(path, options) {
+      calls.push([path, options.method, options.headers['X-Exhibit-Relay-Policy']]);
+      return stateResponse({ committed: true });
+    }
+  } });
+  const { preview } = mockPreview(page);
+  await page.byId('state-changed-reload').click();
+  await page.postFromFrame({ ...formRequest, version: preview.version_seq }, undefined, [page.port]);
+
+  const path = '/api/artifacts/' + ID + '/actions';
+  assert.deepEqual(calls, [[path, 'GET', preview.policy], [path, 'POST', preview.policy]]);
+  assert.equal(page.port.replies[0].committed, true);
+});
+
+for (const event of ['load', 'exhibit:preview-replacing']) {
+  test(event + ' immediately refuses pending action discovery', async () => {
+    let finish, signal;
+    const page = await loadDetail({ globals: {
+      Date: { now: () => 0 },
+      apiFetch(path, options) {
+        signal = options.signal;
+        return new Promise(resolve => { finish = resolve; });
+      }
+    } });
+    // The state-sync handshake on load uses a separate port in the browser.
+    page.frame.contentWindow.postMessage = () => {};
+    const request = page.postFromFrame(formRequest, undefined, [page.port]);
+    if (event === 'load') await page.frame.dispatchEvent({ type: 'load' });
+    else await page.dispatchOnDocument(event);
+
+    assert.ok(signal.aborted);
+    assert.equal(page.port.replies[0].committed, false);
+    assert.equal(page.port.replies[0].code, 'version_changed');
+    // Even a response already queued when the request was aborted is stale.
+    finish(stateResponse({ status: 'ready', version: 'v1', revision: 1, operation_id: 'one' }));
+    await request;
+    assert.deepEqual(page.api.calls, [], 'no POST from the old document');
+    assert.equal(page.port.replies.length, 1);
+    assert.ok(page.port.closed);
+  });
+}
+
+test('preview replacement leaves a submitted action to report its actual result', async () => {
+  let finish, signal;
+  const page = await loadDetail({ globals: {
+    Date: { now: () => 0 },
+    apiFetch: () => stateResponse({ status: 'ready', version: 'v1', revision: 1, operation_id: 'one' }),
+    apiStateFetch(path, options) {
+      signal = options.signal;
+      return new Promise(resolve => { finish = resolve; });
+    }
+  } });
+  const request = page.postFromFrame(formRequest, undefined, [page.port]);
+  await settle();
+  await page.dispatchOnDocument('exhibit:preview-replacing');
+  assert.equal(signal.aborted, false);
+  assert.deepEqual(page.port.replies, []);
+  finish(stateResponse({ committed: true }));
+  await request;
+  assert.deepEqual(page.port.replies, [{ committed: true }]);
 });
 
 for (const expiry of ['port cancellation', 'host timer', 'delayed timer']) {
@@ -144,7 +214,7 @@ for (const expiry of ['port cancellation', 'host timer', 'delayed timer']) {
     const { postFromFrame, advance, port, api } = await loadDetail({
       readOnly: true,
       globals: {
-        NAVIGATION_POLICY: 'policy', Date: { now: () => now },
+        Date: { now: () => now },
         apiFetch(path, opts) {
           assert.equal(path, '/api/artifacts/' + ID + '/actions');
           signal = opts.signal;

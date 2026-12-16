@@ -38,8 +38,13 @@ function liveArtifactFrame() {
 // A frame navigation invalidates requests even though WindowProxy identity is
 // retained by the browser. Replies must belong to the document that asked.
 let previewGeneration = 0;
+const pendingActionDiscoveries = new Set();
 function invalidatePreview() {
   previewGeneration++;
+  // Discovery is read-only. Once a POST starts only the server can tell
+  // the form whether the action committed.
+  for (const cancel of pendingActionDiscoveries) cancel();
+  pendingActionDiscoveries.clear();
   stateRead?.abort();
   pendingStateResyncRequest = 0;
 }
@@ -203,7 +208,8 @@ window.addEventListener('message', async function (event) {
   const d = event.data;
   if (d?.__avAction !== true || event.ports.length !== 1) return;
   const port = event.ports[0];
-  let timer;
+  let timer, cancelDiscovery;
+  let retired = false;
   try {
     const frame = liveArtifactFrame();
     const channel = frame?.dataset.artifactChannel;
@@ -223,11 +229,21 @@ window.addEventListener('message', async function (event) {
     timer = setTimeout(() => controller.abort(), Math.min(remaining, 35000));
     const request = { frame, generation: previewGeneration };
     const path = '/api/artifacts/' + encodeURIComponent(ID) + '/actions';
+    // A preview refresh rotates the page policy. Keep this request bound
+    // to the same document for both discovery and submission.
     const headers = { 'X-Exhibit-State-Channel': channel, 'X-Exhibit-Version': String(d.version),
-      'X-Exhibit-Relay-Policy': NAVIGATION_POLICY };
+      'X-Exhibit-Relay-Policy': document.body.dataset.relayHostPolicyValue };
+    cancelDiscovery = () => {
+      retired = true;
+      controller.abort();
+      port.postMessage({ committed: false, code: 'version_changed', error: 'The preview changed. Check your form and try again.' });
+    };
+    pendingActionDiscoveries.add(cancelDiscovery);
     const list = await apiFetch(path, { headers, signal });
     const info = await list.json();
-    if (!currentPreviewRequest(request)) return;
+    pendingActionDiscoveries.delete(cancelDiscovery);
+    if (retired) return;
+    if (!currentPreviewRequest(request)) return cancelDiscovery();
     if (!list.ok) return port.postMessage(info);
     if (info.status !== 'ready') {
       port.postMessage({ committed: false, code: info.status, error: info.status === 'approval_required'
@@ -247,8 +263,9 @@ window.addEventListener('message', async function (event) {
     if (saved.ok || result.code === 'state_conflict') resyncState();
     port.postMessage(result);
   } catch {
-    port.postMessage({ error: 'Save unconfirmed. Check your data before trying again.' });
+    if (!retired) port.postMessage({ error: 'Save unconfirmed. Check your data before trying again.' });
   } finally {
+    pendingActionDiscoveries.delete(cancelDiscovery);
     clearTimeout(timer);
     port.close();
   }
