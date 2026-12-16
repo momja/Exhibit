@@ -43,17 +43,27 @@ func TestGalleryFiltersValidationAndPaging(t *testing.T) {
 	require.NoError(t, in.ro.cfg.Store.UpdateArtifact(ctx, in.ownerOne, in.granted, map[string]any{"title": "Shared chart partial filters"}))
 	require.NoError(t, in.ro.cfg.Store.AddArtifactTag(ctx, in.ownerOne, in.granted, fmt.Sprintf("tag-%d-0", in.ownerOne)))
 	require.NoError(t, in.ro.cfg.Store.AddArtifactToCollection(ctx, in.ownerOne, in.granted, fmt.Sprintf("collection-%d-0", in.ownerOne)))
-	// Test each repeated axis independently, so the other axis or search cannot
-	// accidentally hide a partial-match artifact.
-	for _, filters := range []url.Values{
-		{"tag": {"Work", "Read later"}},
-		{"collection": {fmt.Sprintf("collection-%d-0", in.ownerOne), fmt.Sprintf("collection-%d-1", in.ownerOne)}},
-	} {
-		page := in.get(t, "/search?"+filters.Encode(), in.cookieOne)
-		require.Equal(t, http.StatusOK, page.Code)
-		ids, _ := galleryCardsAndNext(page.Body.String())
-		assert.NotContains(t, ids, in.granted)
+	collect := func(filters url.Values) []string {
+		t.Helper()
+		path := "/search?" + filters.Encode()
+		var all []string
+		for n := 0; path != ""; n++ {
+			require.Less(t, n, 4)
+			page := in.get(t, path, in.cookieOne)
+			require.Equal(t, http.StatusOK, page.Code, page.Body.String())
+			ids, next := galleryCardsAndNext(page.Body.String())
+			all = append(all, ids...)
+			path = next
+		}
+		return all
 	}
+	// Repeated tags are additive; repeated collections still require each one.
+	tagArtifactIDs := collect(url.Values{"tag": {"Work", "Read later"}})
+	assert.Len(t, tagArtifactIDs, 50)
+	assert.Contains(t, tagArtifactIDs, in.granted, "an artifact with any selected tag matches")
+	collectionArtifactIDs := collect(url.Values{"collection": {fmt.Sprintf("collection-%d-0", in.ownerOne), fmt.Sprintf("collection-%d-1", in.ownerOne)}})
+	assert.Len(t, collectionArtifactIDs, 49)
+	assert.NotContains(t, collectionArtifactIDs, in.granted, "an artifact missing a selected collection does not match")
 	params := url.Values{"tag": {"Work", "Read later"}, "collection": {fmt.Sprintf("collection-%d-0", in.ownerOne), fmt.Sprintf("collection-%d-1", in.ownerOne)}, "q": {"chart"}}
 	for _, space := range []struct{ page, fragment string }{{"/search", "/partials/gallery-grid/search"}} {
 		path := space.page + "?" + params.Encode()
