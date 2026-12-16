@@ -5,23 +5,26 @@
  * (prepareComplete and parseImage in internal/inference/kinds.go), and every
  * image is stripped of its metadata (image-metadata.js). A payload either
  * comes back ready to send, with each image part carrying stripped bytes as
- * plain base64, or is refused here with the words the server would use. So
- * no image the server would refuse, and no metadata, ever leaves the device
- * through this page.
+ * plain base64, or is refused here. For message and image errors, the page
+ * uses the server's wording. No image the server would refuse, and no
+ * metadata, ever leaves the device through this page.
+ *
+ * Before writing JSON, the host checks how much shared values would expand
+ * in complete() and decide(). Over-budget requests get UNREADABLE before
+ * any message, image or schema checks.
  *
  * The payload is read as the server will read it: through JSON, with lone
  * surrogates as U+FFFD, keys spelled exactly (the server refuses "Messages"
  * or a second "data"), whitespace and case as Go's decoder sees them, and
- * the image bounds counted on the bytes as given. What concerns only the
- * text (its total size, maxTokens' value, the schema) is left to the server:
- * nothing of an image rides on it. Deep schemas vary across browser stacks.
+ * the image bounds counted on the bytes as given. The server enforces the
+ * prompt text limit, maxTokens and the full schema rules.
  * Once messages and images pass, reject a schema whose structure alone
  * proves it exceeds the byte budget, even on engines able to serialize it.
  * A failed serialization below that bound is unreadable. The shared corpus in
  * internal/inference/testdata/imagemeta holds both sides to the same words.
  *
- * Nothing here throws: a payload that cannot be read at all comes back
- * refused as UNREADABLE, so the artifact's call always settles.
+ * prepareCompletePayload catches read errors and returns UNREADABLE.
+ * For decide(), the host catches errors from withinPayloadBudget directly.
  */
 import { stripImageMetadata, ImageStructureError } from './image-metadata.js';
 
@@ -33,6 +36,12 @@ const MAX_IMAGE_BYTES = 2 << 20;
 const MAX_IMAGE_TOTAL_BYTES = 4 << 20;
 const ACCEPTED = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const MAX_SCHEMA_BYTES = 8 << 10;
+
+// Limit expansion of shared references, leaving room for the normal deep
+// schema diagnostics. Count UTF-16 units cheaply before writing any JSON.
+// The server still checks encoded bytes, with a default limit of 32 MiB.
+const MAX_PAYLOAD_ENTRIES = 1 << 18;
+const MAX_PAYLOAD_TEXT_UNITS = 32 << 20;
 
 // A payload that could not be read at all, for whatever reason. Never quotes it.
 export const UNREADABLE = 'This AI request could not be read.';
@@ -68,6 +77,72 @@ export const MESSAGES = {
 class Refusal extends Error {}
 const refuse = message => { throw new Refusal(message); };
 
+// Structured clone keeps a String wrapper that JSON will unwrap.
+const unboxString = value => value instanceof String ? value.valueOf() : value;
+
+// Structured clone preserves sharing, but JSON repeats each occurrence.
+// Charge entries as we queue them. This bounds expansion, including wide
+// arrays. Enumerating a plain object's own keys can still cost its input size.
+export function withinPayloadBudget(payload, kind) {
+  let entriesLeft = MAX_PAYLOAD_ENTRIES;
+  let textLeft = MAX_PAYLOAD_TEXT_UNITS;
+  let imagesLeft = MAX_IMAGES;
+  const ancestors = new WeakSet();
+  const pending = [{ value: payload, slot: kind }];
+  while (pending.length) {
+    const item = pending.pop();
+    if (item.leave) {
+      ancestors.delete(item.leave);
+      continue;
+    }
+    const value = unboxString(item.value);
+    if (typeof value === 'string') {
+      textLeft -= value.length;
+      if (textLeft < 0) return false;
+      continue;
+    }
+    if (value === null || typeof value !== 'object') continue;
+    // A cycle already has a JSON error. Skip only ancestors on this path,
+    // so sharing the same value in two siblings still costs twice.
+    if (ancestors.has(value)) continue;
+    ancestors.add(value);
+    pending.push({ leave: value });
+
+    // Follow the complete().messages[].content[] path during this same
+    // walk. Named properties on arrays never appear in the JSON.
+    if (Array.isArray(value)) {
+      entriesLeft -= value.length; // JSON writes a null even for a hole.
+      if (entriesLeft < 0) return false;
+      let slot;
+      if (item.slot === 'messages' && value.length <= MAX_MESSAGES) slot = 'message';
+      if (item.slot === 'content' && value.length <= MAX_PARTS) slot = 'part';
+      for (const child of value) pending.push({ value: child, slot });
+      continue;
+    }
+
+    // Check typed arrays before enumerating their numeric property names.
+    if (ArrayBuffer.isView(value) && value.length > entriesLeft) return false;
+    const here = item.slot && isPlainObject(value) ? item.slot : undefined;
+    const image = here === 'part' && imagesLeft > 0 && unboxString(value.type) === 'image';
+    if (image) imagesLeft--;
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) continue;
+      entriesLeft--;
+      textLeft -= key.length;
+      if (entriesLeft < 0 || textLeft < 0) return false;
+      const child = value[key];
+      // parseImage trims the MIME type and ignores base64 line breaks.
+      // Exempt only those raw strings at the point we actually read them.
+      if (image && (key === 'data' || key === 'mimeType') && isString(unboxString(child))) continue;
+      let slot;
+      if (here === 'complete' && key === 'messages') slot = 'messages';
+      if (here === 'message' && key === 'content') slot = 'content';
+      pending.push({ value: child, slot });
+    }
+  }
+  return true;
+}
+
 /**
  * Checks a complete() payload and strips its images. Returns
  * { ok: true, payload } with the payload to send, or { ok: false, message }
@@ -75,6 +150,7 @@ const refuse = message => { throw new Refusal(message); };
  */
 export function prepareCompletePayload(payload) {
   try {
+    if (!withinPayloadBudget(payload, 'complete')) refuse(UNREADABLE);
     const { value, schemaRefusal } = asSent(payload);
     const prepared = prepare(value);
     if (schemaRefusal) refuse(schemaRefusal);

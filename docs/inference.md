@@ -95,6 +95,24 @@ room. decide: at most 8 questions, 2–16 choices, 2–11 score levels, state
 ≤ 16 KB. decide never falls back to a chat model: without a classifier it is
 unavailable, because a probability that means nothing is worse than none.
 
+**Before sending a request.** After approval and consent, the host checks
+the payload of `complete()` or `decide()` before writing JSON. Each use of
+a shared value counts separately, just as it does in JSON. The host allows up to
+262,144 array elements and object properties combined, and 33,554,432 UTF-16
+code units across keys and string values. For up to four `complete()` image
+parts per request, the host excludes the raw `data` and `mimeType` strings
+from the text count. The image parser ignores line breaks in base64 and
+trims whitespace around the MIME type. The server still checks the request
+size in bytes.
+
+If either limit is exceeded, the host returns `invalid_request` with “This AI
+request could not be read.” It skips further validation and sends no
+inference request.
+
+If a rollout pairs the new host with an older helper that lacks this check,
+the page still loads and reports AI as unavailable. Reload once the rollout
+finishes to pick up the matching scripts.
+
 **Errors** reject with `err.name === 'ExhibitAIError'` and a stable `err.code`;
 the message is safe to show.
 
@@ -129,16 +147,15 @@ a corrupt image may still reach the provider and come back as
 Colour profiles go, because an ICC profile names the device and software that
 made it, so colours fall back to sRGB. EXIF orientation goes too, so a phone
 photo sent as it came may reach the model rotated; one drawn onto a canvas is
-already upright. A call the server would refuse for its images or keys (a
-type it does not take, bad base64, too many or too large images, counted as
-given, a mislabelled, broken or animated file) is refused on the page with
-the server's own words and never sent. The text's total size, `maxTokens`
-and the schema are left to the server, so a call that breaks one of those
-and an image rule at once may be refused for a different reason on each
-side. The one schema the page refuses is one nested too deep for the
-browser to write as JSON; it says the schema is over the server's 8 KB when
-the depth alone proves it, and that the request could not be read
-otherwise. The server strips again
+already upright. After checking expansion, the page uses the server's own
+words for image and key errors. It refuses unknown keys, unsupported types,
+bad base64, too many or too large images, and mislabelled, broken or
+animated files before sending the request. The server enforces the prompt text
+limit, `maxTokens` and the full schema rules. Once the expansion, message
+and image checks pass, the page also reports a schema over 8 KB if its
+structure alone proves it. If the browser cannot serialize a deeply nested
+schema and cannot establish that it exceeds 8 KB, the page reports that
+the request could not be read. The server strips again
 (`internal/inference/imagemeta.go`, the same rules) for clients that bypass the
 page, and refuses what it cannot walk cleanly rather than forward it as given.
 Both implementations are held to one corpus of files and payloads

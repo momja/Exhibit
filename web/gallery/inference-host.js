@@ -1,6 +1,6 @@
 import { modalFor } from './modal.js';
 import { viewerFetch, apiFetch } from './api-module.js';
-import { prepareCompletePayload, UNREADABLE } from './complete-payload.js';
+import * as payloadChecks from './complete-payload.js';
 
 /* Host half of window.exhibit.ai (Exh-zue3).
  *
@@ -46,6 +46,10 @@ export function connectInferenceHost({ artifactId, title }) {
   const declined = new Set();
 
   function stateFor(id, channel, headers, fresh = false) {
+    // A deploy can pair this host with the previous helper. Import its
+    // namespace so detail and edit still load, but keep AI unavailable
+    // until the page has the expansion check for both operations.
+    if (typeof payloadChecks.withinPayloadBudget !== 'function') return Promise.resolve({ enabled: false });
     if (fresh || !states.has(channel)) {
       const pending = viewerFetch('/api/artifacts/' + encodeURIComponent(id) + '/inference', { headers })
         .then(r => (r.ok ? r.json() : {}))
@@ -171,15 +175,21 @@ export function connectInferenceHost({ artifactId, title }) {
     }
     let payload = d.payload ?? null;
     if (d.op === 'complete') {
-      const checked = prepareCompletePayload(payload);
+      const checked = payloadChecks.prepareCompletePayload(payload);
       if (!checked.ok) { fail('invalid_request', checked.message); return; }
       payload = checked.payload;
     }
     let requestBody;
     try {
+      // complete() checks the budget before it normalizes the payload.
+      // For decide(), this is the first time we write the cloned data.
+      if (d.op === 'decide' && !payloadChecks.withinPayloadBudget(payload, d.op)) {
+        fail('invalid_request', payloadChecks.UNREADABLE);
+        return;
+      }
       requestBody = JSON.stringify({ kind: d.op, payload });
     } catch {
-      fail('invalid_request', UNREADABLE);
+      fail('invalid_request', payloadChecks.UNREADABLE);
       return;
     }
     const res = await viewerFetch('/api/artifacts/' + encodeURIComponent(id) + '/inference', {

@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { prepareCompletePayload, MESSAGES, UNREADABLE } =
+const { prepareCompletePayload, withinPayloadBudget, MESSAGES, UNREADABLE } =
   await import(pathToFileURL(path.join(here, '../../internal/api/assets/gallery/complete-payload.js')).href);
 
 const corpus = path.join(here, '../../internal/inference/testdata/imagemeta');
@@ -72,6 +72,55 @@ test('every refusal the host gives is one the corpus holds the server to', () =>
 // --- what the corpus cannot say in JSON -----------------------------------------
 
 const b64 = name => file(name).toString('base64');
+
+test('the preflight leaves line-wrapped image data to the image decoder', () => {
+  // Four valid images can carry more line breaks than the normal text
+  // budget. Exercise the preflight alone to avoid writing all the padding.
+  const data = '\n'.repeat(8 << 20) + b64('jpeg-all-metadata.in.jpg');
+  const image = { type: 'image', mimeType: 'image/jpeg', data };
+  const payload = { messages: [{ role: 'user', content: Array(4).fill(image) }] };
+  assert.equal(withinPayloadBudget(payload, 'complete'), true);
+  assert.equal(withinPayloadBudget(payload, 'decide'), false);
+  assert.equal(withinPayloadBudget({ schema: Array(4).fill(image) }, 'complete'), false);
+  assert.equal(withinPayloadBudget({ ...payload, schema: Array(4).fill(image) }, 'complete'), false);
+  const boxed = { ...image, type: Object('image'), data: Object(data) };
+  assert.equal(withinPayloadBudget({ messages: [{ content: Array(4).fill(boxed) }] }, 'complete'), true);
+});
+
+test('the preflight exempts four raw images across the whole request, even when shared', () => {
+  // Leave 8,192 code units for the messages. One small image fits in that
+  // space, but a line-wrapped copy needs the exemption.
+  const schema = Array(4095).fill('x'.repeat(8192));
+  const small = { type: 'image', mimeType: 'image/jpeg', data: b64('jpeg-all-metadata.in.jpg') };
+  const wrapped = { ...small, data: '\n'.repeat(8192) + small.data };
+  const payload = (count, image) => ({ schema, messages: Array(count).fill({ role: 'user', content: [image] }) });
+  assert.equal(withinPayloadBudget(payload(4, wrapped), 'complete'), true);
+  assert.equal(withinPayloadBudget(payload(5, small), 'complete'), true);
+  assert.equal(withinPayloadBudget(payload(5, wrapped), 'complete'), false);
+});
+
+test('named array properties that JSON skips cannot increase the image allowance', () => {
+  const text = 'x'.repeat(8192);
+  const overBudget = Array(4097).fill(text);
+  const image = { type: 'image', data: text + text };
+  const message = { content: [image] };
+  const asArray = fields => Object.assign([], fields);
+  for (const payload of [
+    Object.assign([...overBudget], { messages: [message] }),
+    { schema: overBudget, messages: [asArray(message)] },
+    { schema: overBudget, messages: [{ content: [asArray(image)] }] },
+  ]) {
+    assert.equal(withinPayloadBudget(payload, 'complete'), false);
+  }
+});
+
+test('a cycle cannot give the same image extra room in the preflight', () => {
+  const text = 'x'.repeat(8192);
+  const message = { type: 'image', data: text + text, content: [] };
+  message.content.push(message, message);
+  const payload = { messages: [message], schema: Array(4097).fill(text) };
+  assert.equal(withinPayloadBudget(payload, 'complete'), false);
+});
 
 test('everything but the images is sent as given', () => {
   const payload = {
@@ -132,6 +181,19 @@ test('mixed-case keys anywhere are refused rather than sent', () => {
 // --- payloads too deep to walk recursively (Exh-v81w) --------------------------
 
 const nested = (depth, leaf, wrap) => { let v = leaf; for (let k = 0; k < depth; k++) v = wrap(v); return v; };
+
+test('the preflight counts repeated keys and strings each time they are written', () => {
+  const text = 'x'.repeat(4096);
+  const shared = { [text]: text };
+  assert.equal(withinPayloadBudget([shared, shared], 'decide'), true);
+  // The keys and values each fit separately and exceed the budget together.
+  assert.equal(withinPayloadBudget(Array(5000).fill(shared), 'decide'), false);
+});
+
+test('the preflight charges sparse slots and typed array entries', () => {
+  assert.equal(withinPayloadBudget(new Array(1 << 19), 'decide'), false);
+  assert.equal(withinPayloadBudget(new Uint8Array(1 << 19), 'decide'), false);
+});
 
 test('a schema thousands of levels deep is forwarded when it can be written, for the server to refuse', () => {
   // 4,000 nested arrays: JSON carries it, and a recursive reviver over it
