@@ -227,7 +227,7 @@ func readAssetsImport(loc messages.Locale, body []byte, artifactID string) ([]sn
 			return nil, err
 		}
 		if int64(len(payload)) != asset.SizeBytes {
-			return nil, errors.New(messages.Text(loc, "server.api.import.assetSizeDoesNotMatchManifest", "path", asset.Path))
+			return nil, errors.New(messages.Text(loc, "server.api.import.assetSizeDoesNotMatchManifest", "path", strconv.Quote(asset.Path)))
 		}
 		remaining -= int64(len(payload))
 		digest := sha256.Sum256(payload)
@@ -247,18 +247,18 @@ func readAssetsImport(loc messages.Locale, body []byte, artifactID string) ([]sn
 }
 
 func readImportEntry(loc messages.Locale, file *zip.File, limit int64) ([]byte, error) {
-	tooLarge := errors.New(messages.Text(loc, "server.api.import.expandedAssetArchiveExceedsSizeLimit", "path", file.Name))
+	tooLarge := errors.New(messages.Text(loc, "server.api.import.expandedAssetArchiveExceedsSizeLimit", "path", strconv.Quote(file.Name)))
 	if file.UncompressedSize64 > uint64(limit) {
 		return nil, tooLarge
 	}
 	reader, err := file.Open()
 	if err != nil {
-		return nil, errors.New(messages.Text(loc, "server.api.import.unreadableArchiveEntry", "path", file.Name))
+		return nil, errors.New(messages.Text(loc, "server.api.import.unreadableArchiveEntry", "path", strconv.Quote(file.Name)))
 	}
 	defer reader.Close()
 	body, err := io.ReadAll(io.LimitReader(reader, limit+1))
 	if err != nil {
-		return nil, errors.New(messages.Text(loc, "server.api.import.unreadableArchiveEntry", "path", file.Name))
+		return nil, errors.New(messages.Text(loc, "server.api.import.unreadableArchiveEntry", "path", strconv.Quote(file.Name)))
 	}
 	if int64(len(body)) > limit {
 		return nil, tooLarge
@@ -266,7 +266,7 @@ func readImportEntry(loc messages.Locale, file *zip.File, limit int64) ([]byte, 
 	// archive/zip skips its CRC comparison when the stored checksum is zero.
 	// Zero is a valid checksum too, so imports compare it unconditionally.
 	if crc32.ChecksumIEEE(body) != file.CRC32 {
-		return nil, errors.New(messages.Text(loc, "server.api.import.invalidArchiveEntryChecksumMismatch", "path", file.Name))
+		return nil, errors.New(messages.Text(loc, "server.api.import.invalidArchiveEntryChecksumMismatch", "path", strconv.Quote(file.Name)))
 	}
 	return body, nil
 }

@@ -325,7 +325,7 @@
   },
   "runtime.bundle.runnerStarted": {
     "message": "{title} is running at {url}",
-    "description": "Console line printed when the local runner starts. {title} is the app's title; {url} is its local address."
+    "description": "Console line printed when the local runner starts. {title} is the app's title; {url} is its local address. {title} arrives already in quotation marks, with any special characters escaped."
   },
   "runtime.bundle.serve.allowlistEntriesMustBeOrigins": {
     "message": "Allowlist entries must be origins.",

@@ -402,5 +402,5 @@ server.listen(port, host, () => {
   if (["127.0.0.1", "::1", "0.0.0.0", "::"].includes(host)) for (const alias of ["127.0.0.1", "localhost", "[::1]"]) allowedHosts.add(`${alias}:${boundPort}`);
   if (process.env.EXHIBIT_PUBLIC_HOST) allowedHosts.add(process.env.EXHIBIT_PUBLIC_HOST.toLowerCase());
   const url = `http://${host === "127.0.0.1" ? "localhost" : displayHost}:${boundPort}/`;
-  console.log(__EXHIBIT_MESSAGE__("runtime.bundle.runnerStarted").replace(/\{(title|url)\}/g, (_, name) => name === "title" ? manifest.title : url));
+  console.log(__EXHIBIT_MESSAGE__("runtime.bundle.runnerStarted").replace(/\{(title|url)\}/g, (_, name) => name === "title" ? JSON.stringify(manifest.title) : url));
 });

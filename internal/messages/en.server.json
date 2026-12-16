@@ -942,7 +942,7 @@
   },
   "server.api.import.assetSizeDoesNotMatchManifest": {
     "message": "asset size does not match manifest: {path}",
-    "description": "Error when a file in an imported assets ZIP is not the size its manifest says. {path} is the file's path in the ZIP."
+    "description": "Error when a file in an imported assets ZIP is not the size its manifest says. {path} is the file's path in the ZIP. {path} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.import.chooseAssetsExport": {
     "message": "Choose a ZIP exported from Stored assets.",
@@ -966,11 +966,11 @@
   },
   "server.api.import.expandedAssetArchiveExceedsSizeLimit": {
     "message": "expanded asset archive exceeds its size limit at {path}",
-    "description": "Error when an imported assets ZIP is too large once unpacked. {path} is the file where the limit was reached."
+    "description": "Error when an imported assets ZIP is too large once unpacked. {path} is the file where the limit was reached. {path} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.import.invalidArchiveEntryChecksumMismatch": {
     "message": "invalid archive entry {path}: checksum mismatch",
-    "description": "Error when a file in an imported assets ZIP is damaged (its checksum does not match). {path} is the file's path."
+    "description": "Error when a file in an imported assets ZIP is damaged (its checksum does not match). {path} is the file's path. {path} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.import.invalidAssetMetadata": {
     "message": "invalid or duplicate asset metadata in manifest",
@@ -1003,7 +1003,7 @@
   },
   "server.api.import.unreadableArchiveEntry": {
     "message": "invalid archive entry {path}",
-    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. A file in the assets ZIP cannot be unpacked. {path} is the file’s path in the ZIP."
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. A file in the assets ZIP cannot be unpacked. {path} is the file’s path in the ZIP. {path} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.inference.aiConsentGivenOnlyExhibitItself": {
     "message": "AI consent is given only in Exhibit itself",
