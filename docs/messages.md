@@ -98,6 +98,11 @@ defined here:
   may contain only `<em>`, `<strong>` and `<br>`. In templates, render it with
   `msgHTML` and pass elements built with `tag` or a partial with `render`;
   in page scripts, use `msgFragment` with DOM nodes as values.
+- **Quoted values.** Plain-text output (errors, CLI lines) that names a
+  value someone else chose, such as a title, path or URI, passes it through
+  `strconv.Quote`, as `%q` did, so a newline or quotation mark in it cannot
+  forge a line. The message does not add its own quotation marks, and its
+  description says the value arrives quoted.
 - **Lists, numbers, sizes, money and dates** are formatted by the locale:
   `messages.List`, `Number`, `Bytes`, `Dollars` and `Date` (pick a
   `DateStyle`, never a layout) in Go, and `number` for a quantity a

@@ -73,7 +73,7 @@ func MaxRequestBodyBytesFromEnv() (int64, error) {
 	}
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || n <= 0 {
-		return 0, errors.New(messages.Text(messages.EnglishUS, "server.api.bodylimit.positiveNumberBytes", "name", envMaxRequestBodyBytes, "value", raw))
+		return 0, errors.New(messages.Text(messages.EnglishUS, "server.api.bodylimit.positiveNumberBytes", "name", envMaxRequestBodyBytes, "value", strconv.Quote(raw)))
 	}
 	return n, nil
 }

@@ -20,8 +20,8 @@
     "description": "Help text for the -public-host flag of exhibit-run: an extra host:port the runner accepts requests for."
   },
   "cmd.exhibitRun.running": {
-    "message": "\"{title}\" is running at http://{address}/",
-    "description": "Log line printed when exhibit-run starts. {title} is the app's title; {address} is host:port, e.g. 127.0.0.1:8787."
+    "message": "{title} is running at http://{address}/",
+    "description": "Log line printed when exhibit-run starts. {title} is the app's title; {address} is host:port, e.g. 127.0.0.1:8787. {title} arrives already in quotation marks, with any special characters escaped."
   },
   "cmd.exhibitRun.usage": {
     "message": "usage: exhibit-run [-addr host:port] [-public-host name:port] <app.zip | directory>",
@@ -44,8 +44,8 @@
     "description": "Printed by the 'user enable' operator command. {name} is the login name."
   },
   "cmd.server.lastAdmin": {
-    "message": "\"{name}\" is the last admin who can still sign in — promote or enable another account first",
-    "description": "Operator command error: the account cannot be demoted or disabled because it is the last administrator who can sign in. {name} is the login name."
+    "message": "{name} is the last admin who can still sign in — promote or enable another account first",
+    "description": "Operator command error: the account cannot be demoted or disabled because it is the last administrator who can sign in. {name} is the login name. {name} arrives already in quotation marks, with any special characters escaped."
   },
   "cmd.server.legacyProxyNeedsToken": {
     "message": "configure AUTH_TOKEN and protect all app-origin routes at the proxy",
@@ -64,16 +64,16 @@
     "description": "Operator command error: 'user add' was run without a login name."
   },
   "cmd.server.noAccountOnInstance": {
-    "message": "\"{name}\" has no account on this instance — `user list` shows the ones that do",
-    "description": "Operator command error: no account has this name. {name} is the name typed. Keep the `user list` command as is."
+    "message": "{name} has no account on this instance — `user list` shows the ones that do",
+    "description": "Operator command error: no account has this name. {name} is the name typed. Keep the `user list` command as is. {name} arrives already in quotation marks, with any special characters escaped."
   },
   "cmd.server.noAccountsYet": {
     "message": "no accounts yet — the first login on this instance becomes its admin",
     "description": "Printed by 'user list' when the instance has no accounts yet."
   },
   "cmd.server.noLocalAccount": {
-    "message": "\"{name}\" has no local account — `user add` creates one",
-    "description": "Operator command error: the account has no password-based (local) login. {name} is the login name. Keep the `user add` command as is."
+    "message": "{name} has no local account — `user add` creates one",
+    "description": "Operator command error: the account has no password-based (local) login. {name} is the login name. Keep the `user add` command as is. {name} arrives already in quotation marks, with any special characters escaped."
   },
   "cmd.server.nothingStored": {
     "message": "nothing stored",
@@ -136,16 +136,16 @@
     "description": "One row of the storage report. {owner} is an account id, {size} a formatted size, {count} the number of stored files."
   },
   "cmd.server.unknownSubcommand": {
-    "message": "unknown subcommand \"{name}\"",
-    "description": "Operator command error: the subcommand typed does not exist. {name} is what was typed."
+    "message": "unknown subcommand {name}",
+    "description": "Operator command error: the subcommand typed does not exist. {name} is what was typed. {name} arrives already in quotation marks, with any special characters escaped."
   },
   "cmd.server.usage": {
     "message": "subcommands:\n  hash-password          print a LOGIN_PASSWORD_HASH value for a password read from stdin\n  user list              list the accounts on this instance\n  user add <name>        provision an account, password read from stdin\n  user passwd <name>     change an account's password, read from stdin\n  user disable <name>    stop an account signing in, and sign it out everywhere\n  user enable <name>     let a disabled account sign in again\n  storage usage          print stored bytes per owner, heaviest first\n  storage recompute      re-measure every stored blob and rewrite the recorded sizes\n",
     "description": "The server binary's subcommand help. Translate the descriptions only; keep each command, its arguments and the column alignment."
   },
   "cmd.server.userAlreadyHasAccount": {
-    "message": "\"{name}\" already has an account — `user passwd` changes its password",
-    "description": "Operator command error from 'user add': the name already has an account. {name} is the login name. Keep the `user passwd` command as is."
+    "message": "{name} already has an account — `user passwd` changes its password",
+    "description": "Operator command error from 'user add': the name already has an account. {name} is the login name. Keep the `user passwd` command as is. {name} arrives already in quotation marks, with any special characters escaped."
   },
   "cmd.server.userNeedsSubcommand": {
     "message": "needs a subcommand",

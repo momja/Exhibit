@@ -1023,7 +1023,7 @@ func (ro *Router) refetchArtifact(w http.ResponseWriter, r *http.Request) {
 	// still hold.
 	if ctype := resp.Header.Get("Content-Type"); ctype != "" {
 		if mt, _, merr := mime.ParseMediaType(ctype); merr != nil || (mt != "text/html" && mt != "application/xhtml+xml") {
-			http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.refetchSourceReturnedContentType", "type", ctype), http.StatusBadRequest)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.refetchSourceReturnedContentType", "type", strconv.Quote(ctype)), http.StatusBadRequest)
 			return
 		}
 	}

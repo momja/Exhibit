@@ -19,6 +19,7 @@ import (
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/snapshot"
 	"github.com/momja/Exhibit/internal/store"
+	"strconv"
 )
 
 func (ro *Router) importState(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +76,7 @@ func readStateImport(loc messages.Locale, body []byte) (map[string]string, error
 			return nil, invalid
 		}
 		if _, duplicate := state[key]; duplicate {
-			return nil, errors.New(messages.Text(loc, "server.api.import.duplicateStateKey", "key", key))
+			return nil, errors.New(messages.Text(loc, "server.api.import.duplicateStateKey", "key", strconv.Quote(key)))
 		}
 		valueToken, err := decoder.Token()
 		value, ok := valueToken.(string)
@@ -184,7 +185,7 @@ func readAssetsImport(loc messages.Locale, body []byte, artifactID string) ([]sn
 	files := make(map[string]*zip.File, len(archive.File))
 	for _, file := range archive.File {
 		if !fs.ValidPath(file.Name) || strings.Contains(file.Name, `\`) || !file.Mode().IsRegular() || files[file.Name] != nil {
-			return nil, errors.New(messages.Text(loc, "server.api.import.invalidDuplicateArchivePath", "path", file.Name))
+			return nil, errors.New(messages.Text(loc, "server.api.import.invalidDuplicateArchivePath", "path", strconv.Quote(file.Name)))
 		}
 		files[file.Name] = file
 	}

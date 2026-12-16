@@ -15,6 +15,7 @@ import (
 
 	"github.com/momja/Exhibit/internal/bundle"
 	"github.com/momja/Exhibit/internal/messages"
+	"strconv"
 )
 
 func main() {
@@ -65,10 +66,16 @@ func main() {
 	if *publicHost != "" {
 		display = *publicHost
 	}
-	log.Print(messages.Text(messages.EnglishUS, "cmd.exhibitRun.running", "title", app.Manifest.Title, "address", display))
+	log.Print(runningLine(app.Manifest.Title, display))
 	log.Print(messages.Text(messages.EnglishUS, "cmd.exhibitRun.credentialsHint", "path", statePath))
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 25 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 64 << 10}
 	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
+}
+
+// runningLine is the startup log line. The title comes from the bundle, so it
+// is quoted: a newline or quotation mark in it cannot forge another line.
+func runningLine(title, address string) string {
+	return messages.Text(messages.EnglishUS, "cmd.exhibitRun.running", "title", strconv.Quote(title), "address", address)
 }

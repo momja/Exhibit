@@ -492,8 +492,8 @@
     "description": "API error when re-fetching a tool from its web address failed; nothing changed. {error} is the technical reason, in English."
   },
   "server.api.artifacts.refetchSourceReturnedContentType": {
-    "message": "refetch: source returned content type \"{type}\"; artifact unchanged",
-    "description": "API error when re-fetching a tool: the address returned something other than a web page; nothing changed. {type} is the content type, e.g. application/pdf."
+    "message": "refetch: source returned content type {type}; artifact unchanged",
+    "description": "API error when re-fetching a tool: the address returned something other than a web page; nothing changed. {type} is the content type, e.g. application/pdf. {type} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.artifacts.refetchSourceReturnedEmptyBodyArtifact": {
     "message": "refetch: source returned an empty body; artifact unchanged",
@@ -588,8 +588,8 @@
     "description": "API error when a request’s body could not be read."
   },
   "server.api.bodylimit.positiveNumberBytes": {
-    "message": "{name} must be a positive number of bytes, got \"{value}\"",
-    "description": "Startup error when a size setting is not a positive number of bytes. {name} is the environment variable name; {value} is what it was set to."
+    "message": "{name} must be a positive number of bytes, got {value}",
+    "description": "Startup error when a size setting is not a positive number of bytes. {name} is the environment variable name; {value} is what it was set to. {value} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.bodylimit.tooLarge": {
     "message": "request body too large: this instance accepts at most {size} per request",
@@ -760,8 +760,8 @@
     "description": "Startup error when a limit setting is not a whole number of zero or more. {name} is the environment variable name."
   },
   "server.api.entitlements.nonNegativeNumberBytes": {
-    "message": "{name} must be a non-negative number of bytes, got \"{value}\"",
-    "description": "Startup error when a storage limit setting is not a number of bytes of zero or more. {name} is the environment variable name; {value} is what it was set to."
+    "message": "{name} must be a non-negative number of bytes, got {value}",
+    "description": "Startup error when a storage limit setting is not a number of bytes of zero or more. {name} is the environment variable name; {value} is what it was set to. {value} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.gallery.addArtifact": {
     "message": "Add artifact",
@@ -957,8 +957,8 @@
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The artifact already has saved data that the import would replace, so the person must confirm first."
   },
   "server.api.import.duplicateStateKey": {
-    "message": "state import contains the key \"{key}\" twice",
-    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The state file names one saved value twice. {key} is that value’s name."
+    "message": "state import contains the key {key} twice",
+    "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The state file names one saved value twice. {key} is that value’s name. {key} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.import.entriesDoNotMatchManifest": {
     "message": "archive entries do not match its manifest",
@@ -977,8 +977,8 @@
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. A file described in the assets ZIP’s manifest is invalid or listed twice."
   },
   "server.api.import.invalidDuplicateArchivePath": {
-    "message": "invalid or duplicate archive path: \"{path}\"",
-    "description": "Error when an imported assets ZIP has an unsafe or repeated file path. {path} is that path."
+    "message": "invalid or duplicate archive path: {path}",
+    "description": "Error when an imported assets ZIP has an unsafe or repeated file path. {path} is that path. {path} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.import.invalidManifest": {
     "message": "invalid asset manifest",
@@ -1130,24 +1130,24 @@
     "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. “redirect_uri” is an OAuth parameter name; keep it as is."
   },
   "server.api.oauth.redirectURIAbsoluteURI": {
-    "message": "redirect URI \"{uri}\" is not an absolute URI",
-    "description": "Error returned to an agent registering itself: its redirect address is not a full URL. {uri} is that address."
+    "message": "redirect URI {uri} is not an absolute URI",
+    "description": "Error returned to an agent registering itself: its redirect address is not a full URL. {uri} is that address. {uri} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.oauth.redirectURIHasFragment": {
-    "message": "redirect URI \"{uri}\" has a fragment",
-    "description": "Error returned to an agent registering itself: its redirect address contains a '#' fragment. {uri} is that address."
+    "message": "redirect URI {uri} has a fragment",
+    "description": "Error returned to an agent registering itself: its redirect address contains a '#' fragment. {uri} is that address. {uri} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.oauth.redirectURIHasHost": {
-    "message": "redirect URI \"{uri}\" has no host",
-    "description": "Error returned to an agent registering itself: its redirect address has no host. {uri} is that address."
+    "message": "redirect URI {uri} has no host",
+    "description": "Error returned to an agent registering itself: its redirect address has no host. {uri} is that address. {uri} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.oauth.redirectURIPlainHttpAllowedOnly": {
-    "message": "redirect URI \"{uri}\": plain http is allowed only on the loopback interface",
-    "description": "Error returned to an agent registering itself: plain http:// redirect addresses are allowed only for this computer. {uri} is that address."
+    "message": "redirect URI {uri}: plain http is allowed only on the loopback interface",
+    "description": "Error returned to an agent registering itself: plain http:// redirect addresses are allowed only for this computer. {uri} is that address. {uri} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.oauth.redirectURIUsesSchemeAllowed": {
-    "message": "redirect URI \"{uri}\" uses a scheme that is not allowed",
-    "description": "Error returned to an agent registering itself: its redirect address uses a scheme that is not allowed. {uri} is that address."
+    "message": "redirect URI {uri} uses a scheme that is not allowed",
+    "description": "Error returned to an agent registering itself: its redirect address uses a scheme that is not allowed. {uri} is that address. {uri} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.oauth.responseTypeCode": {
     "message": "response_type must be code",
@@ -1593,10 +1593,6 @@
   "server.api.status.unauthorized": {
     "message": "unauthorized",
     "description": "Generic API error (HTTP 401) when the request is not signed in."
-  },
-  "server.api.storageQuota.exceeded": {
-    "message": "storage quota exceeded: limit {limit} bytes, current usage {usage} bytes, refused write {write} bytes ({additional} additional bytes)",
-    "description": "API error when saving would go over the account's storage limit; nothing was saved. {limit}, {usage}, {write} and {additional} are numbers of bytes."
   },
   "server.api.storagequota.invalidStorageWriteSize": {
     "message": "invalid storage write size",
@@ -2329,5 +2325,9 @@
   "server.api.login.headlineTools": {
     "message": "A space for<br> <em>your</em> tools",
     "description": "Large headline on the sign-in page, one of four that take turns. The words all four share stay still and the rest slides in a carousel, so keep the shared words identical across the four wherever the language allows; in English only the last word changes. The changing part should be short: its slot is about as wide as “games”. Keep <br> where the line should break and <em> around the emphasized word. This one is also the version screen readers hear."
+  },
+  "server.api.storageQuota.exceeded": {
+    "message": "storage quota exceeded: limit {limit} B, current usage {usage} B, refused write {write} B ({additional} B additional)",
+    "description": "API error when saving would go over the account's storage limit; nothing was saved. {limit}, {usage}, {write} and {additional} are numbers of bytes, already formatted, each followed by the byte unit symbol B."
   }
 }

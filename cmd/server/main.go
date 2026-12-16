@@ -23,6 +23,7 @@ import (
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
+	"strconv"
 )
 
 func main() {
@@ -657,7 +658,7 @@ func userCommand(args []string) {
 			ExternalID: auth.LocalExternalID(name), Email: name, PasswordHash: hashFromStdin(name),
 		})
 		if errors.Is(err, store.ErrDuplicateName) {
-			fatal("create user", errors.New(messages.Text(messages.EnglishUS, "cmd.server.userAlreadyHasAccount", "name", name)))
+			fatal("create user", errors.New(messages.Text(messages.EnglishUS, "cmd.server.userAlreadyHasAccount", "name", strconv.Quote(name))))
 		} else if err != nil {
 			fatal("create user", err)
 		}
@@ -676,7 +677,7 @@ func userCommand(args []string) {
 		}
 		user, _, err := st.LookupLocalCredential(ctx, auth.LocalExternalID(name))
 		if err != nil {
-			fatal("find user", errors.New(messages.Text(messages.EnglishUS, "cmd.server.noLocalAccount", "name", name)))
+			fatal("find user", errors.New(messages.Text(messages.EnglishUS, "cmd.server.noLocalAccount", "name", strconv.Quote(name))))
 		}
 		if err := st.SetLocalPassword(ctx, user.ID, hashFromStdin(name)); err != nil {
 			fatal("set password", err)
@@ -691,7 +692,7 @@ func userCommand(args []string) {
 		setUserDisabled(ctx, st, name, args[0] == "disable")
 	default:
 		fmt.Fprint(os.Stderr, usage)
-		fatal("user", errors.New(messages.Text(messages.EnglishUS, "cmd.server.unknownSubcommand", "name", args[0])))
+		fatal("user", errors.New(messages.Text(messages.EnglishUS, "cmd.server.unknownSubcommand", "name", strconv.Quote(args[0]))))
 	}
 }
 
@@ -771,7 +772,7 @@ func storageCommand(args []string) {
 		}
 	default:
 		fmt.Fprint(os.Stderr, usage)
-		fatal("storage", errors.New(messages.Text(messages.EnglishUS, "cmd.server.unknownSubcommand", "name", args[0])))
+		fatal("storage", errors.New(messages.Text(messages.EnglishUS, "cmd.server.unknownSubcommand", "name", strconv.Quote(args[0]))))
 	}
 }
 
@@ -791,14 +792,14 @@ func setUserDisabled(ctx context.Context, st *store.SQLiteStore, name string, di
 	}
 	user, err := st.GetUserByExternalID(ctx, auth.LocalExternalID(name))
 	if errors.Is(err, store.ErrNotFound) {
-		fatal("find user", errors.New(messages.Text(messages.EnglishUS, "cmd.server.noAccountOnInstance", "name", name)))
+		fatal("find user", errors.New(messages.Text(messages.EnglishUS, "cmd.server.noAccountOnInstance", "name", strconv.Quote(name))))
 	} else if err != nil {
 		fatal("find user", err)
 	}
 	switch err := st.SetUserDisabled(ctx, user.ID, disabled); {
 	case errors.Is(err, store.ErrLastAdmin):
 		fatal("user "+verb, errors.New(
-			messages.Text(messages.EnglishUS, "cmd.server.lastAdmin", "name", name)))
+			messages.Text(messages.EnglishUS, "cmd.server.lastAdmin", "name", strconv.Quote(name))))
 	case err != nil:
 		fatal("user "+verb, err)
 	}

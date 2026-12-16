@@ -23,6 +23,7 @@ import (
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
+	"strconv"
 )
 
 // The optional MCP authorization server issues library grants through the
@@ -224,13 +225,13 @@ func validRedirectURI(raw string) error {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || !u.IsAbs() {
-		return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIAbsoluteURI", "uri", raw))
+		return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIAbsoluteURI", "uri", strconv.Quote(raw)))
 	}
 	if u.User != nil {
 		return errors.New("redirect URI must not contain credentials")
 	}
 	if u.Fragment != "" || strings.Contains(raw, "#") {
-		return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIHasFragment", "uri", raw))
+		return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIHasFragment", "uri", strconv.Quote(raw)))
 	}
 	// Require the ASCII spelling rather than silently rewriting redirect URIs:
 	// exact matching and the destination shown to the owner must agree. In
@@ -255,16 +256,16 @@ func validRedirectURI(raw string) error {
 	switch strings.ToLower(u.Scheme) {
 	case "https":
 		if u.Hostname() == "" {
-			return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIHasHost", "uri", raw))
+			return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIHasHost", "uri", strconv.Quote(raw)))
 		}
 		return nil
 	case "http":
 		if !isLoopbackHost(u.Hostname()) {
-			return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIPlainHttpAllowedOnly", "uri", raw))
+			return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIPlainHttpAllowedOnly", "uri", strconv.Quote(raw)))
 		}
 		return nil
 	case "javascript", "data", "file", "vbscript", "about", "blob", "filesystem":
-		return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIUsesSchemeAllowed", "uri", raw))
+		return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIUsesSchemeAllowed", "uri", strconv.Quote(raw)))
 	}
 	return nil
 }

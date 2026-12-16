@@ -122,7 +122,7 @@ func EntitlementsFromEnv() (Entitlements, error) {
 	if raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 0 {
-			return Entitlements{}, errors.New(messages.Text(messages.EnglishUS, "server.api.entitlements.nonNegativeNumberBytes", "name", envEntitlementsDefaultBytes, "value", raw))
+			return Entitlements{}, errors.New(messages.Text(messages.EnglishUS, "server.api.entitlements.nonNegativeNumberBytes", "name", envEntitlementsDefaultBytes, "value", strconv.Quote(raw)))
 		}
 		e.DefaultStorageBytes = n
 	} else if e.Enforced {
