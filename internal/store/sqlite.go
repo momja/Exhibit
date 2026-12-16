@@ -1270,8 +1270,12 @@ func (s *SQLiteStore) ClearState(ctx context.Context, ownerID OwnerID, artifactI
 // artifact the viewer neither owns nor holds a grant on is ErrNotFound, which
 // is what a nonexistent id answers too.
 func (s *SQLiteStore) stateTarget(ctx context.Context, viewerID ViewerID, artifactID string) (OwnerID, ViewerID, error) {
+	return resolveStateTarget(ctx, s.db, viewerID, artifactID)
+}
+
+func resolveStateTarget(ctx context.Context, q rowQueryer, viewerID ViewerID, artifactID string) (OwnerID, ViewerID, error) {
 	var a Artifact
-	err := s.db.QueryRowContext(ctx,
+	err := q.QueryRowContext(ctx,
 		"SELECT artifacts.owner_id, artifacts.share_state_mode FROM artifacts WHERE artifacts.id=? AND "+readableByViewer,
 		artifactID, int64(viewerID), int64(viewerID)).Scan(&a.OwnerID, &a.ShareStateMode)
 	if err == sql.ErrNoRows {
@@ -1304,13 +1308,14 @@ func (s *SQLiteStore) GetStateAsViewer(ctx context.Context, viewerID ViewerID, a
 // the default — leaves a recipient reading state they can never change, so a
 // shared tool forgets everything the moment its frame reloads.
 func (s *SQLiteStore) SetStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID, key, value string, version ...int) error {
+	if len(version) > 0 {
+		return s.CompareStateAsViewer(ctx, viewerID, artifactID, StateEdit{Key: &key, Value: &value, Version: version[0]})
+	}
 	owner, principal, err := s.stateTarget(ctx, viewerID, artifactID)
 	if err != nil {
 		return err
 	}
-	if len(version) > 0 {
-		return s.mutateVersionedState(ctx, owner, artifactID, principal, &key, &value, version[0])
-	}
+
 	return s.SetState(ctx, owner, artifactID, principal, key, value)
 }
 
@@ -1320,6 +1325,9 @@ func (s *SQLiteStore) SetStateAsViewer(ctx context.Context, viewerID ViewerID, a
 // wider "cannot reach it" case for the same reason: the caller asked for a key
 // not to exist, and there it does not.
 func (s *SQLiteStore) DeleteStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID, key string, version ...int) error {
+	if len(version) > 0 {
+		return s.CompareStateAsViewer(ctx, viewerID, artifactID, StateEdit{Key: &key, Version: version[0]})
+	}
 	owner, principal, err := s.stateTarget(ctx, viewerID, artifactID)
 	if errors.Is(err, ErrNotFound) {
 		return nil
@@ -1327,9 +1335,7 @@ func (s *SQLiteStore) DeleteStateAsViewer(ctx context.Context, viewerID ViewerID
 	if err != nil {
 		return err
 	}
-	if len(version) > 0 {
-		return s.mutateVersionedState(ctx, owner, artifactID, principal, &key, nil, version[0])
-	}
+
 	return s.DeleteState(ctx, owner, artifactID, principal, key)
 }
 
@@ -1339,6 +1345,9 @@ func (s *SQLiteStore) DeleteStateAsViewer(ctx context.Context, viewerID ViewerID
 // erase-all av-q0ub defined: one viewer's state, never the artifact's, and
 // never another viewer's.
 func (s *SQLiteStore) ClearStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID string, version ...int) error {
+	if len(version) > 0 {
+		return s.CompareStateAsViewer(ctx, viewerID, artifactID, StateEdit{Version: version[0]})
+	}
 	owner, principal, err := s.stateTarget(ctx, viewerID, artifactID)
 	if errors.Is(err, ErrNotFound) {
 		return nil
@@ -1346,9 +1355,7 @@ func (s *SQLiteStore) ClearStateAsViewer(ctx context.Context, viewerID ViewerID,
 	if err != nil {
 		return err
 	}
-	if len(version) > 0 {
-		return s.mutateVersionedState(ctx, owner, artifactID, principal, nil, nil, version[0])
-	}
+
 	return s.ClearState(ctx, owner, artifactID, principal)
 }
 

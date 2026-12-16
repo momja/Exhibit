@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "title": "Water",
+  "empty": "Set up your water tracker in Exhibit",
+  "status": "ready",
+  "head_seq": 12,
+  "access_generation": 4,
+  "data_generation": 22,
+  "state_updated": 0,
+  "issued_at": 1709208000,
+  "refresh_after": 1709209800,
+  "stale_after": 1709211600,
+  "valid_until": 1709294400,
+  "zone": "UTC",
+  "freshness": "eb1f3467b3c08f4d36ef09359ce85000496eda37034cba2657c0f22aa490e934",
+  "layouts": {
+    "extraLarge": [
+      {
+        "kind": "metric",
+        "unit": "glasses",
+        "number": 3
+      },
+      {
+        "kind": "progress",
+        "number": 3,
+        "total": 8
+      },
+      {
+        "kind": "button",
+        "control": {
+          "op": "increment",
+          "label": "+1 glass",
+          "action_ref": "AAAAAGXgf9CVLugB-3t91cNaAdLYnHpSuM4n4Zyl0BQE5ngbqQjFVA",
+          "expires": 1709211600
+        }
+      }
+    ],
+    "large": [
+      {
+        "kind": "metric",
+        "unit": "glasses",
+        "number": 3
+      },
+      {
+        "kind": "progress",
+        "number": 3,
+        "total": 8
+      },
+      {
+        "kind": "button",
+        "control": {
+          "op": "increment",
+          "label": "+1 glass",
+          "action_ref": "AAAAAGXgf9CVLugB-3t91cNaAdLYnHpSuM4n4Zyl0BQE5ngbqQjFVA",
+          "expires": 1709211600
+        }
+      }
+    ],
+    "medium": [
+      {
+        "kind": "progress",
+        "number": 3,
+        "total": 8
+      },
+      {
+        "kind": "metric",
+        "unit": "glasses",
+        "number": 3
+      },
+      {
+        "kind": "button",
+        "control": {
+          "op": "increment",
+          "label": "+1 glass",
+          "action_ref": "AAAAAGXgf9CVLugB-3t91cNaAdLYnHpSuM4n4Zyl0BQE5ngbqQjFVA",
+          "expires": 1709211600
+        }
+      }
+    ],
+    "small": [
+      {
+        "kind": "metric",
+        "unit": "glasses",
+        "number": 3
+      },
+      {
+        "kind": "button",
+        "control": {
+          "op": "increment",
+          "label": "+1 glass",
+          "action_ref": "AAAAAGXgf9CVLugB-3t91cNaAdLYnHpSuM4n4Zyl0BQE5ngbqQjFVA",
+          "expires": 1709211600
+        }
+      }
+    ]
+  }
+}

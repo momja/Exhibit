@@ -19,7 +19,14 @@ func TestAssetIdentityUpgradeRetainsDeletedURLBindings(t *testing.T) {
 	old := asset("historical", "https://example.test/old", "old-blob")
 	_, err = legacy.ReplaceArtifactAssets(ctx, 1, "artifact", "old", []ArtifactAsset{old})
 	require.NoError(t, err)
-	_, err = legacy.CommitVersion(ctx, 1, "artifact", VersionChange{BodyBlobID: strPtr("new-body")})
+	// Write the pre-034 history in that schema's own format. The current
+	// writer also expects the Home Screen columns introduced by 060.
+	_, err = db.ExecContext(ctx, `INSERT INTO artifact_version_assets
+        (artifact_id,seq,id,generation_id,source_url,blob_id,content_type,size_bytes,created_at)
+        SELECT artifact_id,1,id,generation_id,source_url,blob_id,content_type,size_bytes,created_at FROM artifact_assets;
+        UPDATE artifact_versions SET state_json='{}' WHERE artifact_id='artifact' AND seq=1;
+        INSERT INTO artifact_versions(artifact_id,seq,body_blob_id) VALUES ('artifact',2,'new-body');
+        UPDATE artifacts SET source_blob_id='new-body' WHERE id='artifact'`)
 	require.NoError(t, err)
 	current := asset("current", "https://example.test/current", "current-blob")
 	_, err = legacy.ReplaceArtifactAssets(ctx, 1, "artifact", "current", []ArtifactAsset{current})

@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "title": "Checklist",
+  "bindings": {
+    "items": {
+      "key": "checklist.v1",
+      "path": [
+        "items"
+      ],
+      "type": "list",
+      "field": "title",
+      "checked": "done",
+      "limit": 6
+    },
+    "first": {
+      "key": "checklist.v1",
+      "path": [
+        "items"
+      ],
+      "type": "list",
+      "field": "title",
+      "checked": "done",
+      "limit": 1
+    }
+  },
+  "actions": {
+    "check": {
+      "op": "setBoolean",
+      "target": "items"
+    },
+    "top": {
+      "op": "setBoolean",
+      "target": "first"
+    }
+  },
+  "components": {
+    "all": {
+      "kind": "list",
+      "value": "items",
+      "action": "check"
+    },
+    "one": {
+      "kind": "list",
+      "value": "first",
+      "action": "top"
+    }
+  },
+  "layouts": {
+    "small": [
+      "one"
+    ],
+    "medium": [
+      "one"
+    ],
+    "large": [
+      "all"
+    ],
+    "extraLarge": [
+      "all"
+    ]
+  },
+  "empty": "Add an item in Exhibit"
+}

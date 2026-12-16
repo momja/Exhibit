@@ -6,13 +6,13 @@ import { apiFetch } from './api-module.js';
 const REFRESH_TIMEOUT_MS = 10000;
 let activeRefresh = null;
 
-export function refreshPreview(frame, artifactId) {
+export function refreshPreview(frame, artifactId, canReplace) {
   const channel = frame?.dataset.artifactChannel;
   if (!channel || !frame.isConnected) return Promise.resolve('ignored');
   // A save can race a state banner or network approval. Both notices should
   // reflect the newest load, even if the first fetch finishes out of order.
   const request = { controller: new AbortController() };
-  const result = loadPreview(frame, artifactId, channel, request.controller).then(answer => {
+  const result = loadPreview(frame, artifactId, channel, request.controller, canReplace).then(answer => {
     if (activeRefresh === request) activeRefresh = null;
     return request.replacement ?? answer;
   });
@@ -24,7 +24,7 @@ export function refreshPreview(frame, artifactId) {
   return result;
 }
 
-async function loadPreview(frame, artifactId, channel, controller) {
+async function loadPreview(frame, artifactId, channel, controller, canReplace) {
   const { signal } = controller;
   const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
   try {
@@ -38,6 +38,8 @@ async function loadPreview(frame, artifactId, channel, controller) {
     const current = new URL(frame.dataset.relaySrc || frame.src);
     const next = new URL(preview.url);
     if (next.origin !== current.origin || next.pathname !== current.pathname) return 'new-tab-required';
+
+    if (!canReplace()) return 'failed';
 
     // Assigning src on a connected iframe preserves its WindowProxy and
     // window.name. Retire that window *before* rotating authority, keeping the

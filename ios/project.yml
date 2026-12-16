@@ -55,7 +55,10 @@ targets:
   ExhibitTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
+    sources:
+      - Tests
+      - path: ../internal/homewidget/testdata
+        buildPhase: resources
     dependencies:
       - target: Exhibit
     settings:

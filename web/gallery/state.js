@@ -139,7 +139,7 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
       value = raw;
       json = false;
     }
-    const entry = { key, value, json, saved: null, deleted: false };
+    const entry = { key, value, json, raw, saved: null, deleted: false };
     entry.saved = serialize(entry);
     return entry;
   }
@@ -496,6 +496,7 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
   function api(method, path, body) {
     return apiFetch(path, {
       method,
+      headers: body?.expected ? { 'X-Exhibit-State-Match': '1' } : {},
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   }
@@ -547,13 +548,17 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
       // written, not deleted. Each write is its own request — a handful of
       // keys per artifact makes batching cost more clarity than it saves.
       for (const entry of doomed) {
-        const resp = await api('DELETE', stateDeleteURL(entry.key));
+        const resp = await api('DELETE', stateDeleteURL(entry.key), { expected: { value: entry.raw } });
+        if (resp.status === 409) throw new Error('Saved data changed elsewhere. Copy your edits, then reload.');
         if (!resp.ok) throw new Error('deleting "' + entry.key + '": ' + resp.statusText);
+        entry.saved = null; // A later conflict must not repeat this deletion.
       }
       for (const entry of changed) {
         const value = serialize(entry);
-        const resp = await api('PUT', stateURL(), { key: entry.key, value });
+        const resp = await api('PUT', stateURL(), { key: entry.key, value, expected: { value: entry.raw ?? null } });
+        if (resp.status === 409) throw new Error('Saved data changed elsewhere. Copy your edits, then reload.');
         if (!resp.ok) throw new Error('saving "' + entry.key + '": ' + resp.statusText);
+        entry.raw = value;
         entry.saved = value; // a retry after a later failure re-sends only the rest
       }
     } catch (err) {
@@ -571,7 +576,7 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
   // it lands exactly where a page reload would: pending deletes forgotten,
   // added keys dropped, edited values back to stored.
   function cancelEdits() {
-    entries = entries.filter(e => e.saved !== null).map(e => parseEntry(e.key, e.saved));
+    entries = entries.filter(e => e.saved !== null).map(e => parseEntry(e.key, e.raw));
     render();
     setStatus('Edits discarded.');
   }
@@ -585,7 +590,12 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
     setStatus('Erasing…');
     let resp;
     try {
-      resp = await api('DELETE', stateDeleteURL());
+      const all = Object.fromEntries(entries.filter(e => e.saved !== null).map(e => [e.key, e.raw]));
+      resp = await api('DELETE', stateDeleteURL(), { expected: { all } });
+      if (resp.status === 409) {
+        setStatus('Saved data changed elsewhere. Reload before erasing.');
+        return;
+      }
     } catch (err) {
       setStatus('✗ Erase failed: ' + err.message);
       return;

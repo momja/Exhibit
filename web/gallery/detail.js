@@ -107,30 +107,60 @@ function mayApprove() {
 // STATE_WRITABLE and refused again by the server. Before it, a granted tool
 // booted with the state it had and lost everything typed into it afterwards.
 //
-// pendingStateWrites is read by the resync below: a refetch that lands between
-// a setItem and its PUT would push the pre-write server copy back into the
-// frame and fire a storage event undoing what the user just did. Last-write-
-// wins settles it a moment later either way, but the flicker is visible and
-// avoidable.
+// Preserve write order. Each original value assumes that the preceding
+// local write succeeded. A conflict stops the chain and leaves the actual
+// frame, including any unsubmitted input, alone until the user reloads.
 let pendingStateWrites = 0;
 let stateWriteGeneration = 0;
+let stateWriteTail = null;
+let stateWriteBlocked = false;
 
-function sendStateWrite(path, opts, version) {
+const stateBanner = document.getElementById('state-changed-banner');
+const stateMessage = stateBanner?.querySelector('.banner-body span');
+const stateChangedText = stateMessage?.textContent;
+
+function holdLocalEdits(generation) {
+  if (generation !== previewGeneration) return;
+  stateWriteBlocked = true;
+  stateResyncQueued = false;
+  if (stateBanner) stateBanner.hidden = false;
+  if (stateMessage) stateMessage.textContent = 'Changes couldn’t be saved. Copy your edits before reloading the latest data.';
+}
+
+onPreviewReset(() => {
+  if (!stateWriteBlocked) return;
+  stateWriteBlocked = false;
+  if (stateBanner) stateBanner.hidden = true;
+  if (stateMessage) stateMessage.textContent = stateChangedText;
+});
+
+function sendStateWrite(path, opts, message) {
+  if (stateWriteBlocked) return;
   const generation = previewGeneration;
   pendingStateWrites++;
   stateWriteGeneration++;
-  return window.ExhibitState.write(apiStateFetch, path, opts, version)
-    .then(function (res) {
-      if (generation === previewGeneration && res?.status === 409) {
-        const banner = document.getElementById('state-changed-banner');
-        if (banner) banner.hidden = false;
+  const send = async () => {
+    try {
+      if (stateWriteBlocked || generation !== previewGeneration) return;
+      if (message.version && !message.expected) return holdLocalEdits(generation);
+      if (message.expected) {
+        const payload = opts.body ? JSON.parse(opts.body) : {};
+        opts.body = JSON.stringify({ ...payload, expected: message.expected });
+        opts.headers = { 'X-Exhibit-State-Match': '1' };
       }
-    })
-    .catch(function () {})
-    .then(function () {
+      const response = await window.ExhibitState.write(apiStateFetch, path, opts, message.version);
+      if (!response?.ok) holdLocalEdits(generation);
+    } catch {
+      holdLocalEdits(generation);
+    } finally {
       pendingStateWrites--;
-      if (pendingStateWrites === 0 && stateResyncQueued) resyncState();
-    });
+      if (!pendingStateWrites) {
+        stateWriteTail = null;
+        if (stateResyncQueued) resyncState();
+      }
+    }
+  };
+  stateWriteTail = stateWriteTail ? stateWriteTail.then(send) : send();
 }
 
 window.addEventListener('message', function(e) {
@@ -142,16 +172,16 @@ window.addEventListener('message', function(e) {
   // scripts share — the ".." path-traversal bug (av-hh1o) had to be fixed in
   // three copies of it.
   if (d.op === 'clear') {
-    sendStateWrite(window.ExhibitState.deleteURL(ID), { method: 'DELETE' }, d.version);
+    sendStateWrite(window.ExhibitState.deleteURL(ID), { method: 'DELETE' }, d);
   } else if (d.op === 'delete') {
-    sendStateWrite(window.ExhibitState.deleteURL(ID, d.key), { method: 'DELETE' }, d.version);
+    sendStateWrite(window.ExhibitState.deleteURL(ID, d.key), { method: 'DELETE' }, d);
   } else if (d.op === 'set' || d.op === undefined) {
     // Only a recognized write reaches the API. An unknown op used to fall
     // through to this branch, so a future typo would silently become a write.
     sendStateWrite(window.ExhibitState.url(ID), {
       method: 'PUT',
       body: JSON.stringify({ key: d.key, value: d.value })
-    }, d.version);
+    }, d);
   }
 });
 
@@ -165,10 +195,8 @@ window.addEventListener('message', function(e) {
 // There is no channel on the render origin — no SSE, no connect-src source, no
 // write credential in that document — because there does not need to be one.
 //
-// What this buys, stated as narrowly as it deserves: the window in which two
-// people's writes collide shrinks from "until somebody reloads" to seconds. It
-// does not merge. Two people appending to one JSON blob under one key still
-// lose an item, and no polling interval fixes that.
+// Changes to the same saved value are compared on the server. Exhibit never
+// guesses how to merge independent edits to a tool's JSON.
 const STATE_RESYNC_INTERVAL_MS = 5000;
 let stateResyncTimer = null;
 let nextStateResyncRequest = 0;
@@ -278,7 +306,7 @@ function stateSyncEnabled() {
 }
 
 function resyncState() {
-  if (!stateSyncEnabled() || document.visibilityState === 'hidden') return;
+  if (stateWriteBlocked || !stateSyncEnabled() || document.visibilityState === 'hidden') return;
   stateResyncQueued = pendingStateWrites > 0 || stateRead !== null;
   if (stateResyncQueued) return;
   const frame = liveArtifactFrame();
@@ -309,6 +337,7 @@ async function readState(port, channel) {
     if (!resp?.ok) throw new Error('state read failed');
     const state = await resp.json();
     controller.signal.throwIfAborted();
+    if (stateWriteBlocked) return;
     if (writeGeneration !== stateWriteGeneration) {
       // Even a write that already settled may be newer than this snapshot.
       stateResyncQueued = true;
@@ -334,6 +363,7 @@ window.addEventListener('message', async function (e) {
     if (!channel || d.channel !== channel || e.source !== frame.contentWindow || d.artifactId !== ID ||
         !pendingStateResyncRequest || d.request !== pendingStateResyncRequest || !stateSyncEnabled()) return;
     pendingStateResyncRequest = 0;
+    if (stateWriteBlocked) return;
     // Only reserve the read once the authorized document answers. A frame
     // still loading may never return a port for an earlier request.
     if (pendingStateWrites > 0) stateResyncQueued = true;
@@ -401,21 +431,29 @@ window.addEventListener('message', function (e) {
     resyncState();
     return;
   }
-  const banner = document.getElementById('state-changed-banner');
-  if (!banner) return;
   // An artifact that listens updated itself, so saying "this tool's data
   // changed, reload it" would be noise reporting work already done.
-  if (d.changed > 0 && !d.live) banner.hidden = false;
+  if (stateBanner && d.changed > 0 && !d.live) stateBanner.hidden = false;
 });
+
+// Only the state banner can authorize discarding a failed edit. Check again
+// just before replacing the frame in case a write raced the preview request.
+function refreshArtifact(discardConflict = false) {
+  const generation = previewGeneration;
+  const canReplace = () => generation === previewGeneration && !pendingStateWrites &&
+    (!stateWriteBlocked || discardConflict);
+  if (!canReplace()) return Promise.resolve('failed');
+  return refreshPreview(liveArtifactFrame(), ID, canReplace);
+}
 
 // The state banner, network approvals and URL imports use the same refresh
 // as a saved Modify turn. Only the latter already has its own action notice.
-async function reloadArtifact() {
+async function reloadArtifact({ discardConflict = false } = {}) {
   const status = document.getElementById('al-status');
   status.textContent = 'Reloading artifact…';
-  const answer = await refreshPreview(liveArtifactFrame(), ID);
+  const answer = await refreshArtifact(discardConflict);
   if (answer === 'requested') {
-    document.getElementById('state-changed-banner').hidden = true;
+    if (stateBanner && !stateWriteBlocked) stateBanner.hidden = true;
     status.textContent = '';
   } else if (answer === 'new-tab-required') {
     status.textContent = 'Artifact permissions changed. ';
@@ -439,13 +477,14 @@ function offerReload(status, message) {
   status.appendChild(reload);
 }
 
-document.getElementById('state-changed-reload')?.addEventListener('click', reloadArtifact);
+document.getElementById('state-changed-reload')?.addEventListener('click', () =>
+  reloadArtifact({ discardConflict: stateWriteBlocked }));
 
 // A state-only change resyncs without losing unsaved input in the artifact.
 document.addEventListener('exhibit:modify-preview-request', function (event) {
   const detail = event.detail;
   if (!detail || (detail.artifactId && detail.artifactId !== ID)) return;
-  if (detail.kind === 'source') detail.response = refreshPreview(liveArtifactFrame(), ID);
+  if (detail.kind === 'source') detail.response = refreshArtifact();
   else if (detail.kind === 'state') {
     resyncState();
     detail.response = Promise.resolve('requested');

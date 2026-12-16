@@ -88,8 +88,9 @@ func (ro *Router) lockStateFramePolicy(w http.ResponseWriter, r *http.Request, a
 // Testing the string for "" would conflate the two, which is the same mistake
 // the delete route avoids by keying on query-parameter presence (av-hh1o).
 type setStateRequest struct {
-	Key   *string `json:"key"`
-	Value string  `json:"value"`
+	Key      *string           `json:"key"`
+	Value    string            `json:"value"`
+	Expected *store.StateMatch `json:"expected"`
 }
 
 func (ro *Router) setState(w http.ResponseWriter, r *http.Request) {
@@ -122,6 +123,14 @@ func (ro *Router) setState(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 
+	if req.Expected == nil && r.Header.Get("X-Exhibit-State-Match") == "1" {
+		writeError(w, 400, "expected value required")
+		return
+	}
+	if req.Expected != nil {
+		ro.compareState(w, r, artifactID, req, version)
+		return
+	}
 	if err := ro.stateStore.SetStateAsViewer(r.Context(), stateViewer(r), artifactID, key, req.Value, version...); err != nil {
 		writeArtifactError(w, r, "set state", err)
 		return
@@ -184,6 +193,24 @@ func (ro *Router) deleteState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.Header.Get("X-Exhibit-State-Match") == "1" {
+		var req setStateRequest
+		if !decodeStrictJSON(w, r, &req) {
+			return
+		}
+		if req.Expected == nil {
+			writeError(w, 400, "expected value required")
+			return
+		}
+		req.Key = nil
+		if query.Has("key") {
+			key := query.Get("key")
+			req.Key = &key
+		}
+		ro.compareState(w, r, artifactID, req, version)
+		return
+	}
+
 	// Absent key: erase everything *this viewer* holds on the artifact.
 	// Destructive and irreversible — there is no version history for state —
 	// but bounded twice over: it touches nothing else the artifact owns (body,
@@ -234,6 +261,21 @@ func (ro *Router) artifactExists(w http.ResponseWriter, r *http.Request, artifac
 		return false
 	}
 	return true
+}
+
+func (ro *Router) compareState(w http.ResponseWriter, r *http.Request, id string, req setStateRequest, version []int) {
+	change := store.StateEdit{Key: req.Key, Expected: req.Expected}
+	if len(version) > 0 {
+		change.Version = version[0]
+	}
+	if r.Method == http.MethodPut {
+		change.Value = &req.Value
+	}
+	if err := ro.stateStore.CompareStateAsViewer(r.Context(), stateViewer(r), id, change); err != nil {
+		writeArtifactError(w, r, "conditional state edit", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // Unversioned API edits are deliberate owner/agent actions. Frame writes carry

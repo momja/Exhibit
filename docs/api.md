@@ -503,7 +503,10 @@ both sets. All devices for one account see the same rows.
 Successful writes return 204. Frame writes send `X-Exhibit-Version: N`.
 The store checks the sequence atomically and returns 409
 (`version_changed`) for stale frames. Explicit API and inspector edits
-can omit it.
+can omit it. Browser writes also compare the exact original saved string.
+See [conditional data edits](home-widgets.md#browser-concurrency) for the
+`expected` object and clear semantics. A mismatch returns 409 with
+`state_changed`. Legacy edits without a precondition remain unconditional.
 
 `GET /api/artifacts/:id/state/events` streams notices for the same rows
 using authenticated `fetch` without an SSE ticket. Refetch on `ready`
@@ -512,6 +515,13 @@ saved data. Each 20-second heartbeat rechecks recipient access and mode.
 A mode change switches rows and sends `state`. Owner streams check for
 deletion once a minute. Stop on `gone` (access lost). Otherwise reconnect
 when the server ends the stream after five minutes to reauthenticate.
+
+## Home Screen widgets
+
+The independent [Home Screen API](home-widgets.md) adds a versioned JSON
+document at `/api/artifacts/:id/home-widget`, private previews, device review,
+approval, projections, actions and operation receipts. See [mobile enrollment](mobile.md)
+for the separate app and extension credentials. Gallery tiles remain read-only.
 
 ## Gallery widget
 
