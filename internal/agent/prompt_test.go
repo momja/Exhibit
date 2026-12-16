@@ -171,6 +171,10 @@ func TestWidgetOnlySessionIsScopedToTheWidget(t *testing.T) {
 
 	assert.Contains(t, prompt, "set_widget")
 	assert.Contains(t, prompt, "exactly one job")
+	assert.Equal(t, prompt, buildSystemPrompt("", nil, CreateOpts{ArtifactID: "abc", WidgetOnly: true, HostedActions: true}))
+	for _, tool := range []string{"list_actions", "call_action", "set_state", "delete_state"} {
+		assert.NotContains(t, prompt, tool)
+	}
 	assert.Contains(t, prompt, "ask_user is unavailable")
 	assert.NotContains(t, prompt, "UNDERSTAND THE PERSON'S INTENT")
 	assert.Contains(t, prompt, "Do NOT call create_artifact, write_artifact, edit_artifact, or edit_widget")
@@ -355,4 +359,13 @@ func TestWriteTimeZoneKeepsTheLastZone(t *testing.T) {
 	entries, err := os.ReadDir(s.workDir)
 	require.NoError(t, err)
 	assert.Len(t, entries, 1, "no temporary file is left behind")
+}
+
+func TestHostedActionsPrompt(t *testing.T) {
+	sys := buildSystemPrompt("", nil, CreateOpts{ArtifactID: "a", HostedActions: true})
+	for _, want := range []string{"list_actions", "call_action", "state_conflict", "operation_id", "exhibit-handlers"} {
+		assert.Contains(t, sys, want)
+	}
+	assert.NotContains(t, sys, "set_state")
+	assert.NotContains(t, sys, "delete_state")
 }

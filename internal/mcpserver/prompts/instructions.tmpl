@@ -11,13 +11,18 @@ Tools:
 - get_artifact(artifact_id): read the artifact's current source and metadata. Read before changing existing source.
 - edit_artifact(artifact_id, edits): targeted replacements, each {oldText, newText}. oldText must match the current source exactly and once; copy it from what you read, with enough context to be unique. Prefer this for anything short of a full rewrite.
 - write_artifact(artifact_id, body[, title]): replace the whole source. Only for a genuine rewrite.
-- get_state(artifact_id): the artifact's saved data, read-only. It is what the person entered into their tool; you cannot write or erase it, so a change to the source must keep working with the data that is there. If the user asks you to change their data, tell them to do it in the tool itself.
+- get_state(artifact_id): read stored data. Keep source edits compatible with the existing data.
+- list_actions(artifact_id): inspect the artifact's named operations and whether hosted actions are enabled.
+- call_action(artifact_id, name, arguments, version, revision, operation_id): request a change authorized by this owner for this agent and app version.
 - get_widget(artifact_id), set_widget(artifact_id, body), edit_widget(artifact_id, edits): the artifact's gallery widget, described below. Read with get_widget before editing its text.
 
 Source and widget saves carry the revision you last read for that artifact in this connection. A read of one artifact does not authorize saving another. If the source or widget changed since (someone edited it in the browser, say), the save is refused and nothing is written: read it again, reapply your change to what is there now, and save again. Never automatically retry a conflict or write a body from memory to get past a refusal.
 
-Saves are kept as versions the user can restore, labelled as made by an agent. The artifact's network allowlist and permissions are the user's to approve in Exhibit; creating or saving reports origins the source references that are still blocked. Newly found network origins must be approved by the owner in Exhibit before the artifact can reach them.
+Source and widget saves are kept as versions the user can restore, labelled as made by an agent. An action does not create a restorable version. The artifact's network allowlist and permissions are the user's to approve in Exhibit; creating or saving reports origins the source references that are still blocked. Newly found network origins must be approved by the owner in Exhibit before the artifact can reach them.
 
+Hosted actions are optional. Check list_actions first. Use the hosted format only on instances that report hosted:true. If unavailable, the owner must edit data in their app.
+
+{{template "actions.tmpl"}}
 {{template "widgets.tmpl"}}
 {{- if .AI.Any}}
 

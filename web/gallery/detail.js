@@ -38,8 +38,13 @@ function liveArtifactFrame() {
 // A frame navigation invalidates requests even though WindowProxy identity is
 // retained by the browser. Replies must belong to the document that asked.
 let previewGeneration = 0;
+const pendingActionDiscoveries = new Set();
 function invalidatePreview() {
   previewGeneration++;
+  // Discovery is read-only. Once a POST starts only the server can tell
+  // the form whether the action committed.
+  for (const cancel of pendingActionDiscoveries) cancel();
+  pendingActionDiscoveries.clear();
   stateRead?.abort();
   pendingStateResyncRequest = 0;
 }
@@ -196,6 +201,75 @@ function retryStateResyncLater() {
     resyncState();
   }, STATE_RESYNC_FAILURE_RETRY_MS);
 }
+
+// The iframe can name an action and supply its inputs. Only this host picks
+// the artifact, viewer, policy, operation ID and version used for the write.
+window.addEventListener('message', async function (event) {
+  const d = event.data;
+  if (d?.__avAction !== true || event.ports.length !== 1) return;
+  const port = event.ports[0];
+  let timer, cancelDiscovery;
+  let retired = false;
+  try {
+    const frame = liveArtifactFrame();
+    const channel = frame?.dataset.artifactChannel;
+    if (!channel || channel !== d.channel || event.source !== frame.contentWindow ||
+        d.artifactId !== ID || !stateSyncEnabled() || !Number.isSafeInteger(d.version)) return;
+    // The page and frame load separately. The signed page policy also
+    // binds the original state principal on both server requests.
+    if (d.shared !== SHARED_STATE || !Number.isSafeInteger(d.deadline)) {
+      port.postMessage({ committed: false, code: 'version_changed', error: 'Reload the app before saving.' });
+      return;
+    }
+    const remaining = d.deadline - Date.now();
+    if (remaining <= 0) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    port.onmessage = event => { if (event.data?.cancel) controller.abort(); };
+    timer = setTimeout(() => controller.abort(), Math.min(remaining, 35000));
+    const request = { frame, generation: previewGeneration };
+    const path = '/api/artifacts/' + encodeURIComponent(ID) + '/actions';
+    // A preview refresh rotates the page policy. Keep this request bound
+    // to the same document for both discovery and submission.
+    const headers = { 'X-Exhibit-State-Channel': channel, 'X-Exhibit-Version': String(d.version),
+      'X-Exhibit-Relay-Policy': document.body.dataset.relayHostPolicyValue };
+    cancelDiscovery = () => {
+      retired = true;
+      controller.abort();
+      port.postMessage({ committed: false, code: 'version_changed', error: 'The preview changed. Check your form and try again.' });
+    };
+    pendingActionDiscoveries.add(cancelDiscovery);
+    const list = await apiFetch(path, { headers, signal });
+    const info = await list.json();
+    pendingActionDiscoveries.delete(cancelDiscovery);
+    if (retired) return;
+    if (!currentPreviewRequest(request)) return cancelDiscovery();
+    if (!list.ok) return port.postMessage(info);
+    if (info.status !== 'ready') {
+      port.postMessage({ committed: false, code: info.status, error: info.status === 'approval_required'
+        ? 'The owner needs to approve actions in Edit before changes can be saved.'
+        : 'Saving is unavailable for this app.' });
+      return;
+    }
+    const body = JSON.stringify({
+      name: d.name, arguments: d.arguments, version: info.version,
+      revision: info.revision, operation_id: info.operation_id
+    });
+    // Background tabs can delay both timer and port callbacks. Check the
+    // original deadline immediately before starting a write.
+    if (signal.aborted || Date.now() >= d.deadline) return;
+    const saved = await apiStateFetch(path, { method: 'POST', headers, body, signal });
+    const result = await saved.json();
+    if (saved.ok || result.code === 'state_conflict') resyncState();
+    port.postMessage(result);
+  } catch {
+    if (!retired) port.postMessage({ error: 'Save unconfirmed. Check your data before trying again.' });
+  } finally {
+    pendingActionDiscoveries.delete(cancelDiscovery);
+    clearTimeout(timer);
+    port.close();
+  }
+});
 
 function stateSyncEnabled() {
   // A visitor with no principal has no rows to keep in step, and their frame

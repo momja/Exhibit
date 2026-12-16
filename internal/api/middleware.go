@@ -280,9 +280,10 @@ func serveAgentGrant(w http.ResponseWriter, r *http.Request, g *agentscope.Grant
 // on grounds the model cannot see. The route also serves metadata only, never
 // bytes, so this grant cannot put a vendored payload into a context window.
 var agentSubResources = map[string][]string{
-	"state":  {http.MethodGet, http.MethodPut, http.MethodDelete},
-	"widget": {http.MethodGet, http.MethodPut, http.MethodDelete},
-	"assets": {http.MethodGet},
+	"actions": {http.MethodGet, http.MethodPost},
+	"state":   {http.MethodGet, http.MethodPut, http.MethodDelete},
+	"widget":  {http.MethodGet, http.MethodPut, http.MethodDelete},
+	"assets":  {http.MethodGet},
 	// Metadata and a pending UI request only. Actual credential acquisition,
 	// recipes, grants and dismissal remain outside an agent's authority.
 	"agent-connections":   {http.MethodGet, http.MethodPost},
@@ -291,13 +292,23 @@ var agentSubResources = map[string][]string{
 
 // libraryAgentSubResources narrow agentSubResources for an owner-issued
 // library grant (Exh-17a5): an external agent reads an artifact's saved data
-// but never writes or erases it. Saved data is what the person entered into
+// but cannot write or erase it directly. Saved data is what the person entered into
 // their tools; it is not versioned, so an agent's write could not be undone
-// the way a source or widget change can. Pi sessions keep their state tools.
+// the way a source or widget change can. Hosted instances additionally
+// refuse raw Pi writes at the state endpoints.
 var libraryAgentSubResources = map[string][]string{
+	// A named action additionally requires approval for this grant and source.
+	"actions": agentSubResources["actions"],
+	"state":   {http.MethodGet},
+	"widget":  agentSubResources["widget"],
+	"assets":  agentSubResources["assets"],
+}
+
+// Background widget generation never inherits Modify's write access.
+var widgetAgentSubResources = map[string][]string{
 	"state":  {http.MethodGet},
-	"widget": agentSubResources["widget"],
-	"assets": agentSubResources["assets"],
+	"widget": {http.MethodGet, http.MethodPut},
+	"assets": {http.MethodGet},
 }
 
 // urlParamID returns the decoded path parameter named key, so store lookups
@@ -336,7 +347,7 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 		// Library grants may list and create repeatedly. Pi may create only
 		// until its first artifact binds the session.
 		return (scope.Library && (method == http.MethodGet || method == http.MethodPost)) ||
-			(!scope.Library && method == http.MethodPost && scope.ArtifactID == "")
+			(!scope.Library && !scope.WidgetOnly && method == http.MethodPost && scope.ArtifactID == "")
 	}
 
 	// Compare the decoded segment, not the raw path: an id escaped past a
@@ -348,7 +359,7 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 	}
 
 	if !hasSub {
-		return method == http.MethodGet || method == http.MethodPatch
+		return method == http.MethodGet || (!scope.WidgetOnly && method == http.MethodPatch)
 	}
 	// Only a single-segment sub-resource, and only a listed one. A deeper
 	// path is something these tools don't call, so it is not theirs to reach.
@@ -356,7 +367,9 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 		return false
 	}
 	allowed := agentSubResources
-	if scope.Library {
+	if scope.WidgetOnly {
+		allowed = widgetAgentSubResources
+	} else if scope.Library {
 		allowed = libraryAgentSubResources
 	}
 	for _, m := range allowed[sub] {

@@ -519,7 +519,7 @@ func (ro *Router) exchangeOAuthCode(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeBodyTooLarge(w, tooLarge.Limit)
+			writeBodyTooLarge(w, r, tooLarge.Limit)
 			return
 		}
 		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "could not read the form")

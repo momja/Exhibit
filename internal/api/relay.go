@@ -427,6 +427,8 @@ func newRelayRuntime() *relayRuntime {
 // The app owns this token. A frame never supplies or refreshes it. A grant
 // change invalidates older host pages before a narrower CSP can be bypassed by
 // an already-open document. A source edit requires a new preview and token.
+// Bind the saved-data principal too, so discovery at submit time cannot
+// redirect a private draft to shared rows.
 func (ro *Router) relayPolicy(ctx context.Context, viewer int64, a *store.Artifact) (string, error) {
 	allowed, err := ro.connectionOrigins(ctx, viewer, a.ID, a.NetworkAllowlist)
 	if err != nil {
@@ -468,10 +470,11 @@ func (ro *Router) relayPolicy(ctx context.Context, viewer int64, a *store.Artifa
 	slices.SortFunc(bindings, func(a, b binding) int { return strings.Compare(a.Connection, b.Connection) })
 	raw, _ := json.Marshal(struct {
 		Viewer           int64
+		StatePrincipal   store.ViewerID
 		Artifact, Source string
 		Allowed          []string
 		Bindings         []binding
-	}{viewer, a.ID, a.SourceBlobID, allowed, bindings})
+	}{viewer, a.StatePrincipal(store.ViewerID(viewer)), a.ID, a.SourceBlobID, allowed, bindings})
 	mac := hmac.New(sha256.New, ro.relayRuntime.policyKey[:])
 	mac.Write(raw)
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
@@ -484,7 +487,7 @@ func (ro *Router) requireRelayPolicy(w http.ResponseWriter, r *http.Request, a *
 		return false
 	}
 	if !hmac.Equal([]byte(policy), []byte(r.Header.Get("X-Exhibit-Relay-Policy"))) {
-		writeJSON(w, 409, map[string]string{"code": "relay_policy_changed", "error": "Artifact access changed. Reopen the artifact before making API requests."})
+		writeJSON(w, 409, map[string]any{"code": "relay_policy_changed", "error": "Artifact access changed. Reload the app to continue.", "committed": false})
 		return false
 	}
 	return true

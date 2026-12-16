@@ -404,10 +404,18 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
     items[b] = t;
   }
 
+  function protectedData() {
+    return !!document.getElementById('action-protected');
+  }
+
+  document.body.addEventListener('exhibit:protected-data', () => {
+    if (loaded) render();
+  });
+
   function readOnlyView(value) {
     const box = el('div', 'state-readonly');
     const note = el('div', 'text-sm muted');
-    note.textContent = 'This value can be viewed or deleted, but not edited here.';
+    note.textContent = protectedData() ? 'Use the app to edit protected data.' : 'This value can be viewed or deleted, but not edited here.';
     const pre = document.createElement('pre');
     pre.textContent = JSON.stringify(value, null, 2);
     box.append(note, pre);
@@ -429,6 +437,10 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
     badge.textContent = node ? TYPE_LABELS[node.kind] : 'read-only';
     head.append(key, badge, el('span', 'spacer'));
 
+    if (protectedData()) {
+      row.append(head, readOnlyView(entry.value));
+      return row;
+    }
     if (entry.deleted) {
       const note = el('span', 'text-sm muted');
       note.textContent = 'deleted on save';
@@ -466,7 +478,7 @@ import { registerEditorSection, editorChanged } from './editor-session.js';
     const box = el('div', 'state-empty');
     box.appendChild(icon('ph-database'));
     const text = document.createElement('span');
-    text.textContent = 'No saved data yet. Add a key to enter data manually.';
+    text.textContent = protectedData() ? 'No saved data yet.' : 'No saved data yet. Add a key to enter data manually.';
     box.appendChild(text);
     return box;
   }

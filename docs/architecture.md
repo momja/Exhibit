@@ -91,18 +91,22 @@ the host. [Widgets](widgets.md#what-a-widget-is) render in separate read-only fr
 
 ### 3.6 Optional services
 
-Only [share previews](security.md#110-link-previews-what-a-share-says-about-itself-and-the-one-browser-on-our-side-av-rclm)
-run artifact code on the operator's infrastructure. Isolated Chromium contexts
-load just the widget, with requests confined to the render origin.
+[Share previews](security.md#110-link-previews-what-a-share-says-about-itself-and-the-one-browser-on-our-side-av-rclm)
+load the widget in isolated Chromium contexts with requests confined to
+the render origin. Optional [hosted actions](hosted-actions.md) run a separate
+handler script in a fresh QuickJS/Wasm instance in a shared child process.
+Core verifies the approved effect and commits the record and receipt together.
 The optional [MCP service](api.md#remote-mcp-service) delegates authorization
 and tool operations to the core API.
 
 ### 3.7 Agents
 
 [Pi](agent.md#pi-scope-one-session-one-artifact) runs one subprocess per
-session. Its credential binds to one artifact and permits state edits.
+session. Its credential binds to one artifact.
 [External agents](agent.md#external-agents-mcp) get revocable grants over
-one owner's library, excluding incoming shares. Their saved-data access is read-only.
+one owner's library, excluding incoming shares. They cannot write raw state.
+When hosted actions are enabled both use named operations approved by the owner.
+Otherwise Pi retains its legacy state tools on unprotected apps.
 Both pass through `agentScopeAllows` and SQL owner checks. Present artifact text
 only as tool results. For [agent streams](agent.md#sessions-streaming-transcripts)
 use session cookies or short-lived, single-use tickets. Keep bearer tokens out of URLs.
@@ -144,10 +148,13 @@ source and assets atomically. A payload-only change still creates a version.
 
 1. Inline saved state before scripts so synchronous `localStorage` reads work.
    `sessionStorage` lasts only for the frame.
-2. The shim updates its cache and messages the host. The host writes via the
+2. For ordinary storage, the shim updates its cache and messages the host. The host writes via the
    [state API](api.md#state-cross-device-sync). Frame writes carry a version
    so a superseded document cannot overwrite restored data. Last write wins
    per key. Widgets and version previews never persist changes.
+   Protected apps use a separate request and reply port. Execute the handler
+   outside the transaction and compare the saved-data revision at commit.
+   Return a conflict to the caller when the revision has changed.
 3. After commit, `internal/statefeed` sends a notice without data to viewers
    of the affected rows. Recheck grants and mode with `StatePrincipalAsViewer`.
    Refetch on reconnect or return to the tab.

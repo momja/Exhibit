@@ -1229,33 +1229,14 @@ func (s *SQLiteStore) GetState(ctx context.Context, ownerID OwnerID, artifactID 
 }
 
 func (s *SQLiteStore) SetState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID, key, value string) error {
-	if err := s.ownsArtifact(ctx, int64(ownerID), artifactID); err != nil {
-		return err
-	}
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO artifact_state (artifact_id, user_id, key, value, updated_at)
-         VALUES (?, ?, ?, ?, datetime('now'))
-         ON CONFLICT(artifact_id, user_id, key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
-		artifactID, int64(userID), key, value)
-	if err != nil {
-		return err
-	}
-	s.noteStateChanged(artifactID, int64(userID))
-	return nil
+	return s.mutateVersionedState(ctx, ownerID, artifactID, userID, &key, &value, 0)
 }
 
 // DeleteState removes one key's row for one viewer. A key that was never stored
 // is not an error: the row is gone either way, which is the only thing the
 // caller asked for.
 func (s *SQLiteStore) DeleteState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID, key string) error {
-	res, err := s.db.ExecContext(ctx,
-		"DELETE FROM artifact_state WHERE artifact_id=? AND user_id=? AND key=? AND "+ownedArtifact("artifact_state"),
-		artifactID, int64(userID), key, int64(ownerID))
-	if err != nil {
-		return err
-	}
-	s.noteRowsChanged(res, artifactID, int64(userID))
-	return nil
+	return s.mutateVersionedState(ctx, ownerID, artifactID, userID, &key, nil, 0)
 }
 
 // ClearState removes every state row this viewer holds on the artifact, leaving
@@ -1264,14 +1245,7 @@ func (s *SQLiteStore) DeleteState(ctx context.Context, ownerID OwnerID, artifact
 // the operation the state inspector offers; erasing *someone else's* state is a
 // different, deliberate act that no route grants today.
 func (s *SQLiteStore) ClearState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID) error {
-	res, err := s.db.ExecContext(ctx,
-		"DELETE FROM artifact_state WHERE artifact_id=? AND user_id=? AND "+ownedArtifact("artifact_state"),
-		artifactID, int64(userID), int64(ownerID))
-	if err != nil {
-		return err
-	}
-	s.noteRowsChanged(res, artifactID, int64(userID))
-	return nil
+	return s.mutateVersionedState(ctx, ownerID, artifactID, userID, nil, nil, 0)
 }
 
 // The four state methods a VIEWER reaches (av-v991) — see the Store interface

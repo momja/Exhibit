@@ -251,6 +251,7 @@ type CreateOpts struct {
 	ThinkingLevel string
 	// Platform facts are opt-in; a zero-value session must not promise a relay
 	// or register tools for connector support the operator has not enabled.
+	HostedActions       bool
 	NetworkRelayEnabled bool
 	ConnectionsEnabled  bool
 	// ArtifactID non-empty means modify mode: the session is scoped to that
@@ -365,7 +366,11 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	// The credential is what actually confines this session: it resolves to
 	// (owner, artifact) and the API refuses everything else. The subprocess
 	// never sees the operator's service token (av-e0yj).
-	grant, err := m.cfg.Credentials.Issue(opts.OwnerID, opts.ArtifactID, id)
+	issue := m.cfg.Credentials.Issue
+	if opts.WidgetOnly {
+		issue = m.cfg.Credentials.IssueWidget
+	}
+	grant, err := issue(opts.OwnerID, opts.ArtifactID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -462,6 +467,8 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}
 	if opts.WidgetOnly {
 		cmd.Env = append(cmd.Env, "EXHIBIT_WIDGET_ONLY=1")
+	} else if opts.HostedActions {
+		cmd.Env = append(cmd.Env, "EXHIBIT_HOSTED_ACTIONS=1")
 	}
 	if opts.ConnectionsEnabled && opts.NetworkRelayEnabled && !opts.WidgetOnly {
 		cmd.Env = append(cmd.Env, "EXHIBIT_CONNECTIONS_ENABLED=1")
@@ -1550,12 +1557,8 @@ func (s *Session) noteArtifactSaved(details map[string]any) {
 	s.broadcast(ev)
 }
 
-// noteStateChanged emits a synthetic event when a set_state/delete_state tool
-// call lands. State is inlined into the artifact document at render time, so
-// the preview iframe is stale after an edit until something re-renders it —
-// the chat UI reuses the exact htmx swap exhibit_artifact_saved already
-// drives (docs/agent.md "Preview re-render") rather than inventing a second
-// refresh path.
+// noteStateChanged asks the live preview to refresh after a committed
+// action or legacy state edit. A refusal never carries this event.
 func (s *Session) noteStateChanged(details map[string]any) {
 	artifactID := s.ArtifactID()
 	if artifactID == "" {

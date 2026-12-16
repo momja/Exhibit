@@ -7,6 +7,7 @@
 package api
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"errors"
 	"fmt"
@@ -423,8 +424,17 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	actionView, err := ro.settingsForActions(r, a, bytes.NewReader(src))
+	if err != nil {
+		serverError(w, r, "load action settings", err)
+		return
+	}
 	canGenerate, generateHint := ro.widgetGenerateAvailability(r)
-	page, err := renderEditPage(a, decisions, library, string(src), ro.widgetSource(r, a), ro.pageCredentials(r), ro.renderURLs(r), canGenerate, generateHint, versions, editorReturn(r, a), editPageInstance{InferenceEnabled: ro.cfg.Inference.Enabled()})
+	page, err := renderEditPage(a, decisions, library, string(src), ro.widgetSource(r, a), ro.pageCredentials(r), ro.renderURLs(r), canGenerate, generateHint, versions, editorReturn(r, a), editPageInstance{
+		InferenceEnabled: ro.cfg.Inference.Enabled(),
+		HostedActions:    ro.cfg.Actions != nil,
+		ActionSettings:   actionView,
+	})
 	if err != nil {
 		serverError(w, r, "gallery edit render", err)
 		return
@@ -1383,6 +1393,8 @@ type editPageData struct {
 	// AI (Exh-zue3): the approval, and whether the instance offers AI at all.
 	InferenceApproved bool
 	InferenceEnabled  bool
+	HostedActions     bool
+	ActionSettings    *actionSettings
 	// NetworkUnrestricted is the owner's "any site" switch (Exh-rxbp).
 	NetworkUnrestricted bool
 	// The gallery widget (av-fafu): its source for the editor, and the same
@@ -1451,6 +1463,8 @@ func newVersionViews(versions []store.Version) []versionView {
 // rather than the artifact. Optional so tests of the artifact half need not
 // spell it out.
 type editPageInstance struct {
+	HostedActions    bool
+	ActionSettings   *actionSettings
 	InferenceEnabled bool
 }
 
@@ -1496,6 +1510,8 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		GeolocationApproved: a.GeolocationApproved,
 		InferenceApproved:   a.InferenceApproved,
 		InferenceEnabled:    inst.InferenceEnabled,
+		HostedActions:       inst.HostedActions,
+		ActionSettings:      inst.ActionSettings,
 		NetworkUnrestricted: a.NetworkUnrestricted,
 	})
 }

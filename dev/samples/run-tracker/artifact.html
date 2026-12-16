@@ -248,6 +248,66 @@
   </div>
 </main>
 
+<script type="application/json" id="exhibit-actions">
+{
+  "key": "exhibit.run-tracker.v1",
+  "collections": {
+    "runs": {
+      "type": "object", "required": ["id", "km", "date", "note"],
+      "properties": {
+        "id": {"type": "string"},
+        "km": {"type": "number", "minimum": 0.01, "maximum": 500},
+        "date": {"type": "string", "maxLength": 10},
+        "note": {"type": "string", "maxLength": 80}
+      }
+    }
+  },
+  "actions": {
+    "log_run": {
+      "description": "Log a run on a calendar date (YYYY-MM-DD). Supply either km or miles.",
+      "effect": "append", "collection": "runs", "agents": true,
+      "parameters": {
+        "type": "object", "required": ["date"],
+        "properties": {
+          "km": {"type": "number", "minimum": 0.01, "maximum": 500},
+          "miles": {"type": "number", "minimum": 0.01, "maximum": 310.68},
+          "date": {"type": "string", "maxLength": 10},
+          "note": {"type": "string", "maxLength": 80}
+        }
+      }
+    },
+    "remove_run": {
+      "description": "Remove one run by its saved ID.",
+      "effect": "remove", "collection": "runs", "agents": false,
+      "parameters": {
+        "type": "object", "required": ["id"],
+        "properties": {"id": {"type": "string"}}
+      }
+    }
+  }
+}
+</script>
+<script id="exhibit-handlers">
+globalThis.exhibitActions = {
+  log_run({ km, miles, date, note = '' }, ctx) {
+    if ((km === undefined) === (miles === undefined)) throw new Error('Enter a distance in km or miles.');
+    if (miles !== undefined) km = miles * 1.609344;
+    if (!Number.isFinite(km) || km < 0.01) throw new Error('Enter a distance of at least 0.01 km.');
+    if (km > 500) throw new Error('That is further than 500 km — check the number.');
+    const when = new Date(date + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(when.getTime()) || when.toISOString().slice(0, 10) !== date) {
+      throw new Error('Pick a valid date for this run.');
+    }
+    if (typeof note !== 'string' || note.length > 80) throw new Error('Keep the note to 80 characters.');
+    const record = { id: ctx.id, date, km: Math.round(km * 100) / 100, note: note.trim() };
+    return { append: { collection: 'runs', record } };
+  },
+  remove_run({ id }, ctx) {
+    if (!id || ctx.record?.id !== id) throw new Error('Choose a saved run by ID.');
+    return { remove: { collection: 'runs', id } };
+  }
+};
+</script>
 <script>
 (function () {
   'use strict';
@@ -277,14 +337,6 @@
       // Malformed or unreadable storage must never take the app down.
       console.warn('Run Log: could not read saved runs.', err);
       return [];
-    }
-  }
-
-  function save() {
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ runs: runs }));
-    } catch (err) {
-      console.warn('Run Log: could not save runs.', err);
     }
   }
 
@@ -678,21 +730,36 @@
   /* ============================================================================
    * Mutations
    * ========================================================================== */
-  // Each mutation starts from what is saved now, not from the copy in `runs`:
-  // another device, a shared player or an agent may have written since this
-  // page last drew, and saving the old copy would erase what they added.
-  function addRun(km, date, note) {
+  // Both the form and agent requests use these functions. An action returns
+  // a proposal so a failed validation or a stale read cannot save a partial edit.
+  function savedLog(raw) {
+    var log = raw === null ? { runs: [] } : JSON.parse(raw);
+    if (!Array.isArray(log?.runs) || !log.runs.every(r => r?.id && normalize(r))) {
+      throw new Error('Check the saved run log before editing it.');
+    }
+    return log;
+  }
+
+  // The host applies the effect and delivers the committed log via storage.
+  // An exported file can apply the same handlers to its own local copy.
+  async function applyAction(name, args) {
+    if (window.exhibit?.actions) return window.exhibit.actions.call(name, args);
+    const log = savedLog(localStorage.getItem(KEY));
+    const change = window.exhibitActions[name](args, {
+      id: args.id || uid(), record: log.runs.find(r => r.id === args.id)
+    });
+    if (change.append) log.runs.push(change.append.record);
+    if (change.remove) log.runs.splice(log.runs.findIndex(r => r.id === change.remove.id), 1);
+    localStorage.setItem(KEY, JSON.stringify(log));
     runs = load();
-    runs.push({ id: uid(), date: date, km: km, note: note });
-    runs.sort(newestFirst);
-    save();
     renderAll();
   }
 
-  function removeRun(id) {
-    runs = load().filter(function (r) { return r.id !== id; });
-    save();
-    renderAll();
+  async function removeRun(id) {
+    try {
+      await applyAction('remove_run', { id });
+      formErr.textContent = '';
+    } catch (error) { formErr.textContent = error.message; }
   }
 
   /* ============================================================================
@@ -702,17 +769,25 @@
 
   dateInput.value = toISO(new Date());
 
-  form.addEventListener('submit', function (e) {
+  form.addEventListener('submit', async function (e) {
     e.preventDefault();
+    const submit = form.querySelector('button[type=submit]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    const draft = [kmInput.value, dateInput.value, noteInput.value];
     var km = Number(kmInput.value);
     var date = dateInput.value;
 
-    if (!isFinite(km) || km <= 0) { fail('Enter a distance greater than zero.', kmInput); return; }
-    if (km > 500) { fail('That is further than 500 km — check the number.', kmInput); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { fail('Pick a date for this run.', dateInput); return; }
-
+    try {
+      await applyAction('log_run', { km, date, note: noteInput.value });
+    } catch (error) {
+      fail(error.message, error.message.includes('date') ? dateInput : kmInput);
+      return;
+    } finally {
+      submit.disabled = false;
+    }
     formErr.textContent = '';
-    addRun(Math.round(km * 100) / 100, date, noteInput.value.trim());
+    if (kmInput.value !== draft[0] || dateInput.value !== draft[1] || noteInput.value !== draft[2]) return;
     kmInput.value = '';
     noteInput.value = '';
     kmInput.focus();

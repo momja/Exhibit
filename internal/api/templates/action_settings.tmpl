@@ -1,0 +1,41 @@
+{{define "actionSettings"}}{{with .}}
+  <summary data-action-settings-target="summary"
+    data-artifact="{{.ID}}" data-source="{{.Source}}" data-approval="{{.Approval}}">{{template "panelCaret"}} Actions <span class="text-sm muted">{{if not .Enabled}}Disabled{{else if .Active}}Approved{{else if .Protected}}Paused{{else}}Review required{{end}}</span></summary>
+  <div class="panel-body">
+    {{if .Protected}}<p id="action-protected" class="form-help">This app protects saved data. You can still import a backup or restore a version.</p>{{end}}
+    {{if not .Enabled}}<p>Hosted actions are disabled on this server.</p>
+    {{else}}
+      {{if .Manifest}}
+        <p>Review how the saved app can change <code>{{.Manifest.Key}}</code>. A change to the app’s code requires a new approval.</p>
+        {{range $name, $definition := .Manifest.Actions}}
+          <div class="action-definition">
+            <div><strong>{{$name}}</strong> · {{if $definition.Agents}}App and selected agents{{else}}App only{{end}}</div>
+            <div>{{if eq $definition.Effect "append"}}Adds a record to{{else if eq $definition.Effect "update"}}Updates one record in{{else}}Removes one record from{{end}} <code>{{$definition.Collection}}</code>.</div>
+            <div class="form-help">{{$definition.Description}}</div>
+          </div>
+        {{end}}
+        <details class="action-source"><summary>Review saved handler code</summary><pre>{{.Manifest.Program}}</pre></details>
+        {{if .HasAgentActions}}
+          <div class="field-label">Agent access</div>
+          <label class="row"><input type="checkbox" name="modify" {{if .Modify}}checked{{end}}> Modify</label>
+          {{range .Grants}}
+          <label class="row">
+            <input type="checkbox" name="grant" value="{{.ID}}" {{if .Allowed}}checked{{end}}>
+            <span><bdi>{{.Label}}</bdi> <code class="text-sm muted">{{.ShortID}}</code><br>
+              <span class="text-sm muted"><bdi>{{.Client}}</bdi> · Created {{.Created}}</span>
+            </span>
+          </label>
+          {{end}}
+        {{end}}
+        {{if not .Protected}}<p class="form-help">Approval permanently turns off direct edits to saved data for this app. Its forms must use actions to save.</p>{{end}}
+      {{else}}
+        <p>Check the saved <code>exhibit-actions</code> declaration and <code>exhibit-handlers</code> script before approving.</p>
+      {{end}}
+      <div class="btn-row">
+        {{if .Manifest}}<button type="button" class="btn" data-action="action-settings#save">{{if .Active}}Save access{{else}}Approve actions{{end}}</button>{{end}}
+        {{if .CanPause}}<button type="button" class="btn btn-sec" data-action="action-settings#pause">Pause actions</button>{{end}}
+        <span class="form-help" role="status" data-action-settings-target="status"></span>
+      </div>
+    {{end}}
+  </div>
+{{end}}{{end}}

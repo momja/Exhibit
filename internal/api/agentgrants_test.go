@@ -345,6 +345,7 @@ func TestAgentGrantsPanelIsTheOwners(t *testing.T) {
 	w := doJSON(t, r, "GET", "/partials/agent-grants", nil)
 	require.Equal(t, 200, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "&lt;b&gt;Cursor&lt;/b&gt;")
+	assert.Contains(t, w.Body.String(), ">"+issued.Grant.ID[:8]+"</code>")
 	assert.Contains(t, w.Body.String(), `data-action="revoke-agent-grant"`)
 	assert.Contains(t, strings.ToLower(w.Body.String()), "never used")
 	assert.NotContains(t, w.Body.String(), issued.Token)
@@ -381,6 +382,7 @@ func TestAgentCredentialDescribesPiArtifactScope(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &credential))
 	assert.Equal(t, "artifact", credential["scope"])
 	assert.Equal(t, id, credential["artifact_id"])
+	assert.NotContains(t, credential, "widget_only")
 	assert.NotContains(t, credential, "grant_id")
 }
 

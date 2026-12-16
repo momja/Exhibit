@@ -51,6 +51,7 @@ Env vars, all optional except `AUTH_TOKEN`.
 | `AUTH_TOKEN` | `dev-token` | API bearer token — **change this** |
 | `APP_ORIGIN` | `http://localhost:8080` | Public URL of the gallery/API |
 | `RENDER_ORIGIN` | `http://localhost:8081` | Public URL of the artifact renderer (must differ from `APP_ORIGIN` — see [why](./architecture.md#4-trust-boundaries)) |
+| `HOSTED_ACTIONS` | `0` | Set to `1` for [approved actions](hosted-actions.md). Uses a lazy worker and disables direct Modify state writes instance-wide. Each app and agent needs approval in Edit. |
 | `MCP_URL` | *(unset)* | Public URL of the optional MCP service; enables the core OAuth authorization server and shows the copyable address and Claude Code command in Settings → Connected agents, with token issuance as the fallback for clients without browser sign-in. Unset disables OAuth and issuance and hides the section unless grants remain for revocation. This does not start the MCP service; see [§5.3](#53-optional-remote-mcp-service) |
 | `DATA_DIR` | `./data` | Where the SQLite DB lives, and the artifact bodies too unless `BLOB_S3_BUCKET` is set |
 | `ADDR` | `:8080` | App listen address |

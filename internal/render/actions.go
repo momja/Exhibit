@@ -1,0 +1,33 @@
+package render
+
+// The caller gets a private response port. The host chooses the URL and
+// credentials and checks that this is still the active document.
+const actionBridgeScript = `
+  if (window.parent !== window && ARTIFACT_CHANNEL) {
+    window.exhibit.actions = {
+      call: function(name, args) {
+        return new Promise(function(resolve, reject) {
+          var ports = new MessageChannel();
+          var timeout = 35000;
+          var deadline = Date.now() + timeout;
+          var timer = setTimeout(function() {
+            ports.port1.postMessage({ cancel: true });
+            ports.port1.close();
+            reject(new Error('Save unconfirmed. Check your data before trying again.'));
+          }, timeout);
+          ports.port1.onmessage = function(event) {
+            clearTimeout(timer);
+            ports.port1.close();
+            var reply = event.data;
+            if (reply.committed === true) resolve(reply);
+            else reject(Object.assign(new Error(reply.error || 'Save unconfirmed.'), reply));
+          };
+          window.parent.postMessage({ __avAction: true, artifactId: ARTIFACT_ID,
+            version: VERSION_SEQ, channel: ARTIFACT_CHANNEL, shared: %SHARED_STATE%,
+            deadline: deadline, name: name, arguments: args },
+            API_ORIGIN, [ports.port2]);
+        });
+      }
+    };
+  }
+`

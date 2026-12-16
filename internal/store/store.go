@@ -697,6 +697,7 @@ type TagStore interface {
 
 // StateStore manages artifact state scoped to owner or resolved viewer.
 type StateStore interface {
+	ActionStore
 	ImportState(ctx context.Context, ownerID int64, artifactID string, state map[string]string, replace bool) error
 
 	// State. These methods take TWO principals, because they answer two

@@ -16,6 +16,8 @@ services:
       # Enables MCP token issuance and remote configurations in Settings. Start
       # the mcp profile and route this URL to it (docs/deployment.md §5.3).
       - MCP_URL=${MCP_URL:-}
+      # Opt in to approved app actions and disable direct Modify state writes.
+      - HOSTED_ACTIONS=${HOSTED_ACTIONS:-0}
       # Largest request body any route accepts, in bytes (av-ombn). Empty means
       # the default, 32 MiB; there is no value that removes the limit.
       - MAX_REQUEST_BODY_BYTES=${MAX_REQUEST_BODY_BYTES:-}

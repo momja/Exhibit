@@ -297,16 +297,26 @@ const WIDGET_PUT_OK = {
 };
 
 describe("edit_artifact tool", () => {
-	it("offers questions in chat sessions but omits them from background widget jobs", async () => {
+	it("limits background widget jobs to reading the app and saving the tile", async () => {
 		const interactive = makePi();
 		exhibitMod.default(interactive);
 		assert.ok(interactive.tools.has("ask_user"));
 		process.env.EXHIBIT_WIDGET_ONLY = "1";
 		try {
-			const background = makePi();
-			exhibitMod.default(background);
-			assert.ok(!background.tools.has("ask_user"));
+			for (const hosted of ["0", "1"]) {
+				process.env.EXHIBIT_HOSTED_ACTIONS = hosted;
+				const background = makePi();
+				exhibitMod.default(background);
+				for (const name of ["get_artifact", "get_state", "get_widget", "set_widget"]) {
+					assert.ok(background.tools.has(name), name);
+				}
+				for (const name of ["ask_user", "list_actions", "call_action", "set_state", "delete_state",
+					"write_artifact", "edit_artifact", "create_artifact", "edit_widget"]) {
+					assert.ok(!background.tools.has(name), name);
+				}
+			}
 		} finally {
+			delete process.env.EXHIBIT_HOSTED_ACTIONS;
 			delete process.env.EXHIBIT_WIDGET_ONLY;
 		}
 	});
@@ -848,3 +858,42 @@ for (const resource of ['artifact', 'widget']) {
     });
   });
 }
+
+describe("hosted actions", () => {
+	it("exposes only approved writes and passes a conflict to Pi without retrying", async () => {
+		const pi = makePi();
+		const previous = process.env.EXHIBIT_HOSTED_ACTIONS;
+		try {
+			process.env.EXHIBIT_HOSTED_ACTIONS = "1";
+			exhibitMod.default(pi);
+		} finally {
+			if (previous === undefined) delete process.env.EXHIBIT_HOSTED_ACTIONS;
+			else process.env.EXHIBIT_HOSTED_ACTIONS = previous;
+		}
+		assert.ok(pi.tools.has("list_actions"));
+		assert.ok(!pi.tools.has("set_state"));
+		assert.ok(!pi.tools.has("delete_state"));
+		const input = { name: "log_run", arguments: { km: 5 }, operation_id: "first", version: "v", revision: 4 };
+		const conflict = { code: "state_conflict", committed: false, expected_revision: 4, current_revision: 5 };
+		let attempts = 0;
+		await withFetch(async (url, opts) => {
+			attempts++;
+			assert.ok(String(url).endsWith("/api/artifacts/artifact-1/actions"));
+			assert.equal(opts.method, "POST");
+			assert.deepEqual(JSON.parse(opts.body), input);
+			return { status: 409, ok: false, text: async () => JSON.stringify(conflict) };
+		}, async () => {
+			await assert.rejects(pi.tools.get("call_action").execute("call-1", input), (error) => {
+				assert.equal(error.status, 409);
+				assert.deepEqual(error.data, conflict);
+				assert.deepEqual(JSON.parse(error.message), conflict);
+				return true;
+			});
+		});
+		assert.equal(attempts, 1);
+		await withFetch(async () => ({ status: 200, ok: true, text: async () => '{"committed":true,"revision":6}' }), async () => {
+			const result = await pi.tools.get("call_action").execute("call-2", { ...input, revision: 5, operation_id: "second" });
+			assert.equal(result.details.exhibit, "state_changed");
+		});
+	});
+});

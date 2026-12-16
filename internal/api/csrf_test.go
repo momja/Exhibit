@@ -125,6 +125,7 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/partials/agent-transcript"},
 	{route: "/partials/card-widget"},
 	{route: "/partials/tag-panel"},
+	{route: "/partials/edit-actions"},
 	{route: "/partials/edit-versions"},
 	{route: "/partials/edit-origins"},
 	{route: "/partials/asset-panel"},
@@ -165,6 +166,7 @@ var appOriginGETRoutes = []getRoute{
 	// unlocks, and therefore the ones a forged GET would be aimed at.
 	{route: "/api/artifacts/"},
 	{route: "/api/artifacts/{artifactID}/"},
+	{route: "/api/artifacts/{artifactID}/actions"},
 	{route: "/api/artifacts/{artifactID}/state"},
 	// The change notice an open page listens on (Exh-1axc): a read-only stream.
 	{route: "/api/artifacts/{artifactID}/state/events"},

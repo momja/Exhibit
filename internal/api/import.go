@@ -26,7 +26,7 @@ func (ro *Router) importState(w http.ResponseWriter, r *http.Request) {
 	if !ro.importTargetExists(w, r, id) {
 		return
 	}
-	body, ok := readImportFile(w, r)
+	body, ok := readRequestBody(w, r)
 	if !ok {
 		return
 	}
@@ -130,7 +130,7 @@ func (ro *Router) importAssets(w http.ResponseWriter, r *http.Request) {
 	if !ro.importTargetExists(w, r, id) {
 		return
 	}
-	body, ok := readImportFile(w, r)
+	body, ok := readRequestBody(w, r)
 	if !ok {
 		return
 	}

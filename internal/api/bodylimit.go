@@ -34,7 +34,7 @@
 // stops reading one byte past the limit; the handler's decode then fails,
 // and decodeJSON answers 413 rather than the 400 a malformed body gets.
 // This file owns all direct reads of r.Body, through the JSON decoders and
-// readImportFile; bodylimit_test.go walks the package's AST to keep it that way.
+// readRequestBody; bodylimit_test.go walks the package's AST to keep it that way.
 package api
 
 import (
@@ -100,7 +100,7 @@ func limitRequestBody(limit int64) func(http.Handler) http.Handler {
 				// after this response rather than drain more than a few
 				// hundred KiB of it, so the bytes still on the wire cost a
 				// socket and no memory.
-				writeBodyTooLarge(w, limit)
+				writeBodyTooLarge(w, r, limit)
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
@@ -144,7 +144,7 @@ func decodeRequestJSON(w http.ResponseWriter, r *http.Request, v any, strict boo
 	}
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		writeBodyTooLarge(w, tooLarge.Limit)
+		writeBodyTooLarge(w, r, tooLarge.Limit)
 		return false
 	}
 	message := "invalid request body"
@@ -155,17 +155,17 @@ func decodeRequestJSON(w http.ResponseWriter, r *http.Request, v any, strict boo
 	return false
 }
 
-// readImportFile shares the global body limit and its 413 semantics with JSON
+// readRequestBody shares the global body limit and its 413 semantics with JSON
 // writes. Imports need complete files: JSON rejects trailing bytes, and ZIP
 // needs random access to its directory before anything is published.
-func readImportFile(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeBodyTooLarge(w, tooLarge.Limit)
+			writeBodyTooLarge(w, r, tooLarge.Limit)
 		} else {
-			writeError(w, http.StatusBadRequest, "could not read import file")
+			writeError(w, http.StatusBadRequest, "could not read request body")
 		}
 		return nil, false
 	}
@@ -190,13 +190,22 @@ func bodyReadStatus(err error) int {
 type bodyTooLargeResponse struct {
 	Error      string `json:"error"`
 	LimitBytes int64  `json:"limit_bytes"`
+	Code       string `json:"code,omitempty"`
+	Committed  *bool  `json:"committed,omitempty"`
 }
 
-func writeBodyTooLarge(w http.ResponseWriter, limit int64) {
-	writeJSON(w, http.StatusRequestEntityTooLarge, bodyTooLargeResponse{
+func writeBodyTooLarge(w http.ResponseWriter, r *http.Request, limit int64) {
+	response := bodyTooLargeResponse{
 		Error:      "request body too large: this instance accepts at most " + humanize.Bytes(limit) + " per request",
 		LimitBytes: limit,
-	})
+	}
+	// Action callers need to distinguish a definite refusal from a lost
+	// response, including when the global limit rejects a request early.
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/actions") {
+		response.Code = "request_too_large"
+		response.Committed = new(bool)
+	}
+	writeJSON(w, http.StatusRequestEntityTooLarge, response)
 }
 
 // limitOAuthBody bounds parsing on the small OAuth endpoints even when the
@@ -204,7 +213,7 @@ func writeBodyTooLarge(w http.ResponseWriter, limit int64) {
 func limitOAuthBody(w http.ResponseWriter, r *http.Request) bool {
 	const limit = 64 << 10
 	if r.ContentLength > limit {
-		writeBodyTooLarge(w, limit)
+		writeBodyTooLarge(w, r, limit)
 		return false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)

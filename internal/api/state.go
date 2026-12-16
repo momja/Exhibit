@@ -93,6 +93,10 @@ type setStateRequest struct {
 }
 
 func (ro *Router) setState(w http.ResponseWriter, r *http.Request) {
+	if ro.cfg.Actions != nil && agentGrantFromCtx(r.Context()) != nil {
+		writeError(w, http.StatusForbidden, "Use list_actions and call_action. Agents cannot write raw state on this instance.")
+		return
+	}
 	artifactID := urlParamID(r, "artifactID")
 
 	var req setStateRequest
@@ -153,6 +157,10 @@ func (ro *Router) setState(w http.ResponseWriter, r *http.Request) {
 // deletes the empty-string key, absent erases everything. Testing the value
 // for "" would conflate them.
 func (ro *Router) deleteState(w http.ResponseWriter, r *http.Request) {
+	if ro.cfg.Actions != nil && agentGrantFromCtx(r.Context()) != nil {
+		writeError(w, http.StatusForbidden, "Use list_actions and call_action. Agents cannot write raw state on this instance.")
+		return
+	}
 	artifactID := urlParamID(r, "artifactID")
 
 	if !ro.artifactExists(w, r, artifactID, "delete state") {

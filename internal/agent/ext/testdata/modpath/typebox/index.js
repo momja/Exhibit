@@ -15,6 +15,7 @@ export const Type = {
 	Array(items, opts) {
 		return desc("array", { items, ...(opts || {}) });
 	},
+	Integer(opts) { return desc("integer", opts); },
 	String(opts) {
 		return desc("string", opts);
 	},

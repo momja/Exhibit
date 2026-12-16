@@ -135,6 +135,11 @@ func buildSystemPrompt(override string, aiKinds []string, opts CreateOpts) strin
 	role := override
 	if role == "" {
 		role = rolePrompt
+		if opts.WidgetOnly {
+			role = renderPrompt("role_widget", nil)
+		} else if opts.HostedActions {
+			role = renderPrompt("role", true)
+		}
 	}
 	guidance := ""
 	if !opts.WidgetOnly {

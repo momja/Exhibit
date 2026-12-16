@@ -70,6 +70,7 @@ type Store interface {
 
 // Config holds the dependencies and configuration for the API router.
 type Config struct {
+	Actions             ActionRunner // nil disables hosted execution, never bypasses stored protection
 	Clerk               HostedLogin
 	ClerkPublishableKey string
 	ClerkFrontendAPI    string
@@ -182,8 +183,9 @@ type Config struct {
 // Router wraps chi.Mux and holds the config.
 type Router struct {
 	*chi.Mux
-	cfg        Config
-	stateStore store.StateStore
+	cfg         Config
+	stateStore  store.StateStore
+	actionQueue actionQueue
 	// stateFeed fans committed state writes out to open pages (Exh-1axc).
 	stateFeed *statefeed.Broker
 	// tokens signs the render-origin credentials this surface mints for every
@@ -424,6 +426,7 @@ func NewRouter(cfg Config) *Router {
 	r := &Router{
 		stateFeed:    cfg.StateFeed,
 		stateStore:   cfg.Store,
+		actionQueue:  newActionQueue(16),
 		Mux:          chi.NewRouter(),
 		cfg:          cfg,
 		tokens:       renderSigner(cfg.Secrets),
@@ -572,6 +575,7 @@ func (ro *Router) setupRoutes() {
 		// decides whether to return to it: swapped into the chat's preview pane
 		// from the History card, and into the edit page's Versions panel.
 		r.Get("/partials/version-viewer", ro.versionViewerPartial)
+		r.Get("/partials/edit-actions", ro.editActionsPartial)
 		r.Get("/partials/edit-versions", ro.editVersionsPartial)
 		r.Get("/partials/edit-origins", ro.editOriginsPartial)
 		r.Get("/partials/card-widget", ro.cardWidgetPartial)
@@ -665,6 +669,9 @@ func (ro *Router) setupRoutes() {
 				// lands on the artifact delete above (av-hh1o).
 				r.Get("/state", ro.getState)
 				r.Get("/state/events", ro.stateEvents)
+				r.Get("/actions", ro.listActions)
+				r.With(limitRequestBody(64<<10)).Post("/actions", ro.callAction)
+				r.With(limitRequestBody(16<<10)).Put("/actions/approval", ro.approveActions)
 				r.Put("/state", ro.setState)
 				r.Delete("/state", ro.deleteState)
 				r.Post("/state/import", ro.importState)
@@ -849,6 +856,7 @@ func (ro *Router) RenderHandler(st store.RenderStore) http.Handler {
 		AppOrigin:           ro.cfg.AppOrigin,
 		RenderOrigin:        ro.cfg.RenderOrigin,
 		RelayEnabled:        ro.cfg.Relay.Enabled,
+		UseActions:          ro.useActions,
 		NetworkOrigins:      ro.connectionOrigins,
 		ConnectionProtected: ro.connectionDocumentProtected,
 		DocumentPolicy:      ro.renderDocumentPolicy,

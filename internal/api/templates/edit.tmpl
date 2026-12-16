@@ -180,6 +180,11 @@
     </div>
   </details>
 
+  {{if or .HostedActions .ActionSettings}}
+    <details id="actions-panel" class="details-panel" data-controller="action-settings"
+      hx-get="/partials/edit-actions?artifact={{.ID}}" hx-trigger="exhibit:action-policy-changed from:body, exhibit:artifact-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "actionSettings" .ActionSettings}}</details>
+  {{end}}
+
   {{/* State inspector (av-hg5f). The panel's shell renders server-side; its
        contents are fetched client-side on first open (state.js), since state
        is cold data no other part of this page needs. */}}
@@ -204,7 +209,7 @@
       <div class="btn-row state-actions">
         <button type="button" class="btn btn-sm" id="state-save"><i class="ph ph-floppy-disk" aria-hidden="true"></i> Save data</button>
         <button type="button" class="btn btn-sm btn-sec" id="state-cancel"><i class="ph ph-x"></i> Discard data edits</button>
-        <span id="state-status" class="text-sm muted"></span>
+        <span id="state-status" class="text-sm muted" role="status"></span>
       </div>
       <div class="panel-transfer">
         <button type="button" class="btn btn-sm btn-sec" id="state-export" aria-describedby="state-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> Export data (JSON)</button>

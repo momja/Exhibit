@@ -1389,6 +1389,12 @@ download bridge is UX and the sandbox is the wall (§4).
   | `GET` / `PUT` / `DELETE /api/artifacts/{id}/state` | only the session's own artifact |
   | `GET` / `PUT` / `DELETE /api/artifacts/{id}/widget` | only the session's own artifact |
   | `GET /api/artifacts/{id}/assets` | metadata for the session's own artifact |
+  | `GET` / `POST /api/artifacts/{id}/actions` | the app must approve Modify to execute an agent action |
+
+  Background widget credentials have a separate allowlist. They can inspect
+  their own scope, read the bound artifact, state, widget and asset metadata,
+  and save the widget with `PUT`. They cannot use the action routes, even when
+  the owner has approved Modify. Hosted agents cannot write raw saved data.
 
   The sub-resources support the state and widget tools and source reads
   (av-lvi1, av-fafu, av-20fk) — one allowlist entry per shipped tool, named
@@ -1559,8 +1565,9 @@ user opened. What that costs, and what it does not:
   risk.
 - Every source or widget change is recorded as a version (`architecture.md`
   §3.3b), labelled with the session and the message it was answering, so it is
-  restorable. Pi can also write or erase saved state; those operations do not
-  create versions, so this guarantee does not cover them. Restoring is the
+  restorable. Default Pi sessions can write or erase unprotected saved data.
+  Hosted actions restrict Pi to owner-approved operations. Neither creates a
+  version of its own. Restoring is the
   owner's: `versions` is absent from `agentSubResources`, so a session steered by text Exhibit did not author can
   neither read the history nor change it.
 
@@ -1602,8 +1609,8 @@ makes the next authenticated request return `401`. An agent cannot issue or
 manage grants, so it cannot extend its own connection's lifetime.
 
 **One credential, one owner's own artifacts.** `agentScopeAllows` admits
-listing/searching and creating artifacts, reading and PATCHing them, read-only
-state and asset metadata, and widget reads/writes. Owner-scoped queries exclude
+listing/searching and creating artifacts, reading and PATCHing them, reading
+state and asset metadata, approved actions, and widget reads/writes. Owner-scoped queries exclude
 other owners and artifacts shared with this owner alike (`404`). Routes outside
 that allowlist are refused, including shares, artifact deletion, versions and
 restore, account/admin operations, and pages. The MCP tools are narrower still
@@ -1614,10 +1621,20 @@ caller's grant, and source/widget saves carry the revision last read for that
 artifact. A stale revision refuses the save; the agent must read again and
 reapply its change. Every source or widget change is a restorable version with
 `origin=agent`; its message is the grant's label and its session is `grant:<id>`,
-resolved from the grant row, never supplied by the caller. Saved data is
-read-only in both the tools and the library-grant route policy. A state write or
-erasure creates no version of its own, so allowing one would promise recovery
-that source and widget history cannot provide.
+resolved from the grant row, never supplied by the caller. Raw state writes and erasure are always
+forbidden to library grants.
+
+**[Hosted actions](hosted-actions.md)** require the server option, an owner
+approval for the saved source and the specific agent, and a declaration that
+allows agents for that operation. Neither kind of agent can issue an approval.
+Core blocks raw writes to protected apps even after a change removes the
+declaration. Owner import and restore remain explicit maintenance operations.
+The worker receives no server credentials and cannot write to the store.
+Core independently checks the operation, collection, record ID and schema,
+then rechecks authorization and revision at commit. The sandbox limits code
+execution. A schema cannot establish the user's intent. A malicious or
+mistaken caller could still request valid changes within the granted scope.
+No action creates a restorable version of its own.
 
 **Untrusted text is still data, but the blast radius is the library.** The MCP
 server's instructions contain no artifact text. Source, titles, tags, state and
@@ -1627,7 +1644,7 @@ user's client decides how to present and obey those instructions. **One poisoned
 artifact can steer an external agent into editing other artifacts in the same
 library.** This is accepted residual risk, not something tool-result roles or
 revision checks eliminate. The enforced bounds are the owner's own artifacts,
-read-only saved data, restorable source/widget changes, and no share or artifact
+owner-approved data operations, restorable source/widget changes, and no share or artifact
 deletion routes. There are no MCP tools for network allowlist or capability
 approvals. That last limit is a tool-surface decision, not an API prohibition:
 an agent bearer can still PATCH `network_allowlist` and capability approval

@@ -127,6 +127,9 @@ func (s *SQLiteStore) DeleteAgentGrant(ctx context.Context, ownerID int64, grant
 	return nil
 }
 
+// Instances without accounts have no corresponding users row and remain eligible.
+const agentOwnerEligible = `NOT EXISTS (SELECT 1 FROM users u WHERE u.id = owner_id AND u.disabled_at IS NOT NULL)`
+
 // ResolveAgentGrant returns the grant whose token digests to tokenHash, or
 // (nil, nil). Like GetSession, it answers before there is an owner to scope
 // by: the grant is what says who the owner is.
@@ -144,9 +147,7 @@ func (s *SQLiteStore) ResolveAgentGrant(ctx context.Context, tokenHash string) (
 		return nil, nil
 	}
 	g, err := scanAgentGrant(s.db.QueryRowContext(ctx,
-		"SELECT "+agentGrantCols+` FROM agent_grants g
-		   LEFT JOIN users u ON u.id = g.owner_id
-		  WHERE g.token_hash = ? AND u.disabled_at IS NULL`, tokenHash))
+		"SELECT "+agentGrantCols+" FROM agent_grants g WHERE g.token_hash = ? AND "+agentOwnerEligible, tokenHash))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

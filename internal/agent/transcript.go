@@ -229,6 +229,10 @@ func toolLabel(name string, args map[string]any) string {
 		return "Editing widget"
 	case "get_widget":
 		return "Reading widget"
+	case "list_actions":
+		return "Reading app actions"
+	case "call_action":
+		return "Running " + str("name", "app action")
 	case "get_state":
 		return "Reading saved data"
 	case "set_state":
