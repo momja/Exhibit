@@ -74,6 +74,12 @@ struct ReviewAccess: View {
 struct AccessRule: View {
     let rule: String
 
+    nonisolated static func split(_ rule: String) -> (String, String) {
+        let separators = [" = {", " · {"].compactMap { rule.range(of: $0) }
+        guard let first = separators.min(by: { $0.lowerBound < $1.lowerBound }) else { return (rule, "") }
+        return (String(rule[..<first.lowerBound]), String(rule[rule.index(before: first.upperBound)...]))
+    }
+
     private struct Selection: Decodable {
         let key: String?
         let path: [String]?
@@ -86,14 +92,13 @@ struct AccessRule: View {
     }
 
     var body: some View {
-        let parts = rule.components(separatedBy: rule.contains(" = ") ? " = " : " · ")
-        let raw = parts.last ?? rule
+        let (title, raw) = Self.split(rule)
         let spec = try? JSONDecoder().decode(Selection.self, from: Data(raw.utf8))
         DisclosureGroup {
-            Text(verbatim: raw).font(.caption.monospaced()).textSelection(.enabled)
+            Text(verbatim: rule).font(.caption.monospaced()).textSelection(.enabled)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: parts.first ?? rule).font(.subheadline.weight(.semibold))
+                Text(verbatim: title).font(.subheadline.weight(.semibold))
                 if let spec {
                     let path = [spec.key, spec.path?.joined(separator: " › "), spec.field, spec.target, spec.derive]
                     Text(verbatim: path.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " › "))

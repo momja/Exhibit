@@ -110,6 +110,10 @@ func (ro *Router) changeHomeWidget(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictJSON(w, r, &draft) {
 		return
 	}
+	if draft.ConfirmSource && agentGrantFromCtx(r.Context()) != nil {
+		writeError(w, 403, "only the owner can confirm compatibility in Exhibit")
+		return
+	}
 	deleting := r.Method == http.MethodDelete
 	doc, err := ro.saveHome(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID"), draft, deleting, versionProvenance(r, store.VersionEdit))
 	if err != nil {
@@ -186,6 +190,15 @@ func homeZone(r *http.Request) (*time.Location, error) {
 	return time.LoadLocation(zone)
 }
 
+func homeSimulation(r *http.Request) *homewidget.Simulation {
+	query := r.URL.Query()
+	if !query.Has("simulate") {
+		return nil
+	}
+	n, _ := strconv.Atoi(query.Get("simulate"))
+	return &homewidget.Simulation{Control: n, Freshness: query.Get("freshness")}
+}
+
 func (ro *Router) previewHomeWidget(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	narrowBody(w, r, 6*homewidget.MaxDefinition+2048)
@@ -210,7 +223,7 @@ func (ro *Router) previewHomeWidget(w http.ResponseWriter, r *http.Request) {
 		homeError(w, r, invalidHome{err})
 		return
 	}
-	p, err := ro.cfg.Store.PreviewHome(r.Context(), owner, id, d, zone)
+	p, err := ro.cfg.Store.PreviewHome(r.Context(), owner, id, d, zone, homeSimulation(r))
 	if err != nil {
 		homeError(w, r, err)
 		return

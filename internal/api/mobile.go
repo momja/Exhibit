@@ -72,6 +72,7 @@ func (ro *Router) setupMobileRoutes() {
 		r.Post("/token", ro.mobileToken)
 		app := r.With(ro.mobileAccess(store.MobileApp))
 		app.Get("/library", ro.mobileLibrary)
+		ro.mobileAgentRoutes(app)
 		ro.homeRoutes(app, r.With(ro.mobileAccess(store.MobileWidget)))
 		app.Post("/logout", ro.mobileLogout)
 	})
@@ -187,6 +188,9 @@ func (ro *Router) mobileLogout(w http.ResponseWriter, r *http.Request) {
 		mobileError(w, err)
 		return
 	}
+	if ro.cfg.Agent != nil {
+		ro.cfg.Agent.CloseDevice(p.OwnerID, p.Mobile.DeviceID)
+	}
 	w.WriteHeader(204)
 }
 
@@ -211,6 +215,9 @@ func (ro *Router) revokeDevice(w http.ResponseWriter, r *http.Request) {
 	if err := ro.cfg.Store.RevokeDevice(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "deviceID")); err != nil {
 		mobileError(w, err)
 		return
+	}
+	if ro.cfg.Agent != nil {
+		ro.cfg.Agent.CloseDevice(ownerIDFromCtx(r.Context()), urlParamID(r, "deviceID"))
 	}
 	if r.Header.Get("HX-Request") != "" {
 		devices, err := ro.cfg.Store.MobileDevices(r.Context(), ownerIDFromCtx(r.Context()))

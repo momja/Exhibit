@@ -243,14 +243,15 @@ func TestEditPageSectionsAreSymmetricPanels(t *testing.T) {
 		`<details class="details-panel" id="assets-panel">`,
 		`<details class="details-panel" id="source-panel" open>`,
 		`<details class="details-panel" id="widget-panel">`,
+		`<details class="details-panel" id="home-screen" data-controller="home-editor"`,
 		`<details class="details-panel" id="versions-panel">`,
 	} {
 		assert.Contains(t, page, panel)
 	}
 	// One caret definition, rendered by every summary (panelCaret partial) —
-	// tags, security, state (av-hg5f), assets (av-20fk), source, widget, and
+	// tags, security, state, assets, source, card widget, Home Screen and
 	// versions.
-	assert.Equal(t, 7, strings.Count(page, `class="ph ph-caret-right details-caret details-caret-closed"`))
+	assert.Equal(t, 8, strings.Count(page, `class="ph ph-caret-right details-caret details-caret-closed"`))
 	// Both source fields are real textareas the editor island mounts over, so
 	// the widget source is not a second-class field.
 	assert.Contains(t, page, `<textarea id="body" aria-label="Artifact source" data-revision="`)

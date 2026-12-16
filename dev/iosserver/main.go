@@ -68,13 +68,30 @@ func run(port int, udid string) error {
 	render := fmt.Sprintf("https://127.0.0.1:%d", port+1)
 	settings := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "DATA_DIR=" + dir, "AUTH_TOKEN=" + rand.Text(),
 		"APP_ORIGIN=" + app, "RENDER_ORIGIN=" + render, "NODE_EXTRA_CA_CERTS=" + root, "SSL_CERT_FILE=" + root}
+	// The real manager isolates Pi's environment from the server. Supply
+	// only the ephemeral public CA in the disposable executable directory.
+	if _, err := exec.LookPath("pi"); err == nil {
+		wrapper := filepath.Join(dir, "pi-with-test-root")
+		const script = `#!/bin/sh
+set -eu
+export NODE_EXTRA_CA_CERTS="$(dirname "$0")/test-root.pem"
+export SSL_CERT_FILE="$NODE_EXTRA_CA_CERTS"
+exec pi "$@"
+`
+		if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
+			return err
+		}
+		settings = append(settings, "PI_BIN="+wrapper)
+	}
 	mock, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return err
 	}
 	defer mock.Close()
 	go serve(mock, mockllm.Handler(), cancel)
-	settings = append(settings, "MOCK_LLM_URL=http://"+mock.Addr().String())
+	settings = append(settings, "MOCK_LLM_URL=http://"+mock.Addr().String(),
+		"AGENT_PROVIDER=exhibit-mock", "AGENT_MODEL=exhibit-mock-1", "AGENT_API_KEY="+rand.Text(),
+		"AGENT_SPEND_CAP_OWNER_CENTS=500")
 	backend, err := proxy(port, cert, dir, cancel)
 	if err != nil {
 		return err
@@ -128,7 +145,12 @@ func run(port int, udid string) error {
 		if attempt > 100 || ctx.Err() != nil {
 			return fmt.Errorf("server startup: %w", err)
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case err := <-done:
+			server = nil
+			return fmt.Errorf("server exited during startup: %v", err)
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 	if err := command("python3", "scripts/seed-samples.py", "--api", "http://"+backend).Run(); err != nil {
 		return err

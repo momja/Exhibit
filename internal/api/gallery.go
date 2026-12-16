@@ -369,8 +369,20 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Availability is the only Home Screen fact on a tool page. Do not
+	// hydrate a definition, preview or device selection in the web viewer.
+	hasHome := false
+	if creds.StateWritable && a.VersionSeq > 0 {
+		v, err := ro.cfg.Store.GetVersion(r.Context(), a.OwnerID, a.ID, a.VersionSeq)
+		if err != nil {
+			serverError(w, r, "read widget availability", err)
+			return
+		}
+		hasHome = v != nil && v.Home.BlobID != ""
+	}
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
 		Connection:    start,
+		HasHome:       hasHome,
 		LiveSession:   liveSession,
 		ReloadSession: reloadSession && liveSession != "",
 		HistoryOnly:   historyOnly,
@@ -1294,6 +1306,7 @@ type detailNetworkPolicy struct {
 // flag that asks for the read-only history shell on an instance with no agent.
 type detailEntry struct {
 	Connection    *connectionChatStart
+	HasHome       bool
 	LiveSession   string
 	ReloadSession bool
 	HistoryOnly   bool
@@ -1321,6 +1334,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 	// it: an explicit conversation or live link on an instance with no agent.
 	history := entry.HistoryOnly && !creds.ReadOnly
 	header := artifactHeader(a, creds.ReadOnly, share != nil, modify)
+	header.Floating.HasHome = entry.HasHome && creds.StateWritable
 	header.Floating.RelayEnabled = creds.RelayEnabled
 	header.Floating.ConnectionProtected = policy.Protected
 	return renderPage("detail", detailPageData{
@@ -1406,6 +1420,7 @@ type editPageData struct {
 	// Whether the "Generate widget" button can run an agent, and the reason it
 	// can't. Disabled-with-a-reason rather than hidden: a missing affordance is
 	// harder to diagnose than one that says what it needs.
+	HasHome           bool
 	CanGenerateWidget bool
 	GenerateHint      string
 	// TagPanel feeds the Tags panel; Presets feeds the edit-tag modal.
@@ -1498,6 +1513,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		WidgetSrc:           widgetSrc,
 		Widget:              newWidgetView(a, urls),
 		CanGenerateWidget:   canGenerate,
+		HasHome:             len(versions) > 0 && versions[0].Home.BlobID != "",
 		GenerateHint:        generateHint,
 		TagPanel:            newTagPanelView(a, library),
 		Versions:            newVersionViews(versions),

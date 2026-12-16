@@ -897,3 +897,78 @@ describe("hosted actions", () => {
 		});
 	});
 });
+
+describe("native Home Screen definitions", () => {
+	it("pins the source and definition, invalidates an uncertain read, and sends no alternate target", async () => {
+		const pi = makePi();
+		exhibitMod.default(pi);
+		const get = pi.tools.get("get_home_widget");
+		const set = pi.tools.get("set_home_widget");
+		assert.deepEqual(Object.keys(set.parameters.properties), ["body"]);
+		const change = () => set.execute("write", { body: '{"schema":1}', artifact_id: "elsewhere", confirm_source: true });
+		const read = () => get.execute("read", {});
+		const writes = [];
+		const response = (status, doc) => ({ status, ok: status === 200, text: async () => JSON.stringify(doc) });
+		await withFetch(async (url, opts) => {
+			assert.equal(url, "http://exhibit.test/api/artifacts/artifact-1/home-widget");
+			const doc = { home_widget_revision: "def1", source_revision: "html1", compatible: true, body: "" };
+			if (opts.method === "GET") return response(200, doc);
+			assert.equal(opts.method, "PUT");
+			writes.push(JSON.parse(opts.body));
+			if (writes.length === 1) return response(409, {});
+			if (writes.length === 2) throw new Error("connection lost");
+			return response(200, { ...doc, home_widget_revision: "def2" });
+		}, async () => {
+			await assert.rejects(change(), /get_home_widget/);
+			await read();
+			await assert.rejects(change(), /changed.*get_home_widget/);
+			await assert.rejects(change(), /get_home_widget/);
+			await read();
+			await assert.rejects(change(), /no response/);
+			await assert.rejects(change(), /get_home_widget/);
+			await read();
+			const result = await change();
+			assert.deepEqual(result.details, { exhibit: "home_widget_saved", artifactId: "artifact-1" });
+		});
+		assert.equal(writes.length, 3);
+		for (const write of writes) {
+			assert.deepEqual(write, {body: '{"schema":1}', expected_home_widget_revision: "def1", expected_source_revision: "html1"});
+		}
+	});
+
+	it("keeps a concurrent widget update when editing state read earlier", async () => {
+		const pi = makePi();
+		exhibitMod.default(pi);
+		const edits = [];
+		await withFetch(async (url, opts) => {
+			assert.equal(url, "http://exhibit.test/api/artifacts/artifact-1/state");
+			if (opts.method === "GET") return { status: 200, ok: true, text: async () => JSON.stringify({ data: "original" }) };
+			const body = JSON.parse(opts.body);
+			edits.push(body);
+			return { status: body.key === "data" ? 409 : 204, ok: body.key !== "data", text: async () => "" };
+		}, async () => {
+			await pi.tools.get("get_state").execute("read", {});
+			const save = (key) => pi.tools.get("set_state").execute("save", { key, value: "new" });
+			await assert.rejects(save("data"), /get_state/);
+			await assert.rejects(save("data"), /get_state/);
+			await save("toString");
+			await save("toString");
+		});
+		assert.deepEqual(edits.map(x => x.expected), [{ value:"original" }, { value:"original" }, { value:null }, { value:"new" }]);
+	});
+
+	it("offers a one-shot job only source and state reads plus the selected document", () => {
+		process.env.EXHIBIT_WIDGET_ONLY = "1";
+		process.env.EXHIBIT_WIDGET_DOCUMENT = "home-widget";
+		process.env.EXHIBIT_HOSTED_ACTIONS = "1";
+		try {
+			const pi = makePi();
+			exhibitMod.default(pi);
+			assert.deepEqual([...pi.tools.keys()].sort(), ["get_artifact", "get_current_time", "get_home_widget", "get_state", "set_home_widget"]);
+		} finally {
+			delete process.env.EXHIBIT_WIDGET_ONLY;
+			delete process.env.EXHIBIT_WIDGET_DOCUMENT;
+			delete process.env.EXHIBIT_HOSTED_ACTIONS;
+		}
+	});
+});

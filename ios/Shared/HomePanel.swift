@@ -54,18 +54,18 @@ struct HomePanel: View {
                 }
             }
             if size.isTall, value.stateUpdated > 0 {
-                HStack(spacing: 3) {
-                    Text("Updated")
-                    Text(Date(epoch: value.stateUpdated), style: .relative)
-                    Text("ago")
-                }
-                .font(.caption2).foregroundStyle(.secondary)
-                .accessibilityElement(children: .combine)
+                let age = Text(Date(epoch: value.stateUpdated), style: .relative)
+                Text("Updated \(age) ago")
+                    .font(.caption2).foregroundStyle(.mutedInk).lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .minimumScaleFactor(0.75)
         .monospacedDigit()
+        // An intent updates every placement. Cross-fading overlapping
+        // reloads can leave the previous value blurred on SpringBoard.
+        .contentTransition(.identity)
+        .animation(nil, value: value.freshness)
     }
 
     @ViewBuilder private var heading: some View {
@@ -88,7 +88,7 @@ struct HomePanel: View {
                     .accessibilityHidden(true)
             }
         }
-        .foregroundStyle(.secondary).lineLimit(1)
+        .foregroundStyle(.mutedInk).lineLimit(1)
     }
 }
 
@@ -102,6 +102,7 @@ private struct HomeRender {
 private struct HomeElement: View {
     let item: HomeItem
     let context: HomeRender
+    var showsAmount = true
     private var tall: Bool { context.size.isTall }
     private var children: [HomeItem] { item.children ?? [] }
 
@@ -110,7 +111,7 @@ private struct HomeElement: View {
         case .text:
             Text(verbatim: item.text ?? "")
                 .font(item.emphasis == "strong" ? .headline : item.emphasis == "secondary" ? .caption : .subheadline)
-                .foregroundStyle(item.emphasis == "secondary" ? .secondary : .primary)
+                .foregroundStyle(item.emphasis == "secondary" ? Color.mutedInk : Color.ink)
                 .lineLimit(tall ? 3 : 1)
         case .symbol:
             if let symbol = item.symbol {
@@ -123,6 +124,9 @@ private struct HomeElement: View {
                 Text(item.number ?? 0, format: .number.precision(.fractionLength(item.digits ?? 0)))
                     .font(.system(tall ? .largeTitle : .title, design: .rounded, weight: .semibold))
                     .widgetAccentable()
+                if let total = item.total {
+                    Text("/ \(total.formatted())").font(tall ? .title2 : .body).foregroundStyle(.mutedInk)
+                }
                 if let unit = item.unit {
                     Text(verbatim: unit).font(tall ? .headline : .subheadline)
                 }
@@ -136,7 +140,7 @@ private struct HomeElement: View {
                     .font(.headline).lineLimit(1)
             }
         case .progress:
-            HomeProgress(number: item.number ?? 0, total: item.total ?? 1, ring: item.style == "ring")
+            HomeProgress(number: item.number ?? 0, total: item.total ?? 1, ring: item.style == "ring", showAmount: showsAmount)
         case .chart:
             HistoryChart(points: item.points ?? [], line: item.style == "line",
                          unit: item.unit ?? "", description: item.description)
@@ -178,12 +182,18 @@ private struct HomeElement: View {
         let number = item.number ?? 0
         let precision = FloatingPointFormatStyle<Double>.Configuration.Precision.fractionLength(item.digits ?? 0)
         if item.unit == "%" { return (number / 100).formatted(.percent.precision(precision)) }
-        return [number.formatted(.number.precision(precision)), item.unit].compactMap { $0 }.joined(separator: " ")
+        let amount = number.formatted(.number.precision(precision))
+        let measured = item.total.map { String(localized: "\(amount) of \($0.formatted())") } ?? amount
+        return [measured, item.unit].compactMap { $0 }.joined(separator: " ")
     }
 
     private var nested: some View {
         ForEach(children.indices, id: \.self) { index in
-            HomeElement(item: children[index], context: context)
+            let child = children[index]
+            let repeated = child.kind == .progress && children.contains {
+                $0.kind == .metric && $0.number == child.number && $0.total == child.total
+            }
+            HomeElement(item: child, context: context, showsAmount: !repeated)
         }
     }
 }

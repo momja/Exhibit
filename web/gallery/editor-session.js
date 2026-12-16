@@ -17,6 +17,9 @@ export function editorChanged() {
 
 export function registerEditorSection(name, section) {
   sections.set(name, section);
+  return () => {
+    if (sections.get(name) === section) sections.delete(name);
+  };
 }
 
 export function hasEditorChanges() {

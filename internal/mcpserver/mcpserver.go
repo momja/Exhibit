@@ -79,6 +79,8 @@ type artifactRevisions struct {
 	sourceRevision string
 	widgetRevision string
 	widgetRead     bool
+	homeRevision   string
+	homeSource     string
 	lastUsed       uint64
 }
 
@@ -149,6 +151,11 @@ type writeArtifactInput struct {
 	Title string `json:"title,omitempty" jsonschema:"a new title; omit to keep the current one"`
 }
 
+type setHomeInput struct {
+	artifactInput
+	Body string `json:"body" jsonschema:"complete schema 1 Home Screen definition encoded as a JSON string"`
+}
+
 type setWidgetInput struct {
 	artifactInput
 	Body string `json:"body" jsonschema:"the complete HTML document for the widget"`
@@ -180,6 +187,11 @@ func (t *tools) register(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{Name: "get_state", Title: "Read artifact state",
 		Description: "Read saved values verbatim. Direct writes are forbidden. Use list_actions to check for approved operations.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, t.getState)
+	mcp.AddTool(s, &mcp.Tool{Name: "get_home_widget", Title: "Read Home Screen widget",
+		Description: "Read the native JSON definition of this owned tool. Pin its current definition and source revisions. Use get_state to check storage.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, t.getHomeWidget)
+	mcp.AddTool(s, &mcp.Tool{Name: "set_home_widget", Title: "Save Home Screen widget",
+		Description: "Save a complete schema 1 Home Screen document after get_home_widget in this connection. Only the user can approve a device."}, t.setHomeWidget)
 	mcp.AddTool(s, &mcp.Tool{Name: "get_widget", Title: "Read widget",
 		Description: "Read the artifact's gallery widget source, or learn that it has none yet.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, t.getWidget)
@@ -229,6 +241,8 @@ func refusal(method, path string, resp *Response) error {
 	resource := "artifact"
 	if strings.HasSuffix(path, "/widget") {
 		resource = "widget"
+	} else if strings.HasSuffix(path, "/home-widget") {
+		resource = "home_widget"
 	}
 	switch resp.Status {
 	case http.StatusConflict, http.StatusPreconditionRequired:
@@ -483,6 +497,73 @@ func orderedStringMap(data []byte) ([]string, map[string]string, error) {
 		return nil, nil, errors.New("Exhibit returned trailing data after state")
 	}
 	return keys, state, nil
+}
+
+type homeView struct {
+	Body       string `json:"body"`
+	Revision   string `json:"home_widget_revision"`
+	Source     string `json:"source_revision"`
+	Compatible bool   `json:"compatible"`
+}
+
+func (t *tools) getHomeWidget(ctx context.Context, _ *mcp.CallToolRequest, in artifactInput) (*mcp.CallToolResult, any, error) {
+	path, err := artifactPath(in.ArtifactID, "/home-widget")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer t.lockArtifact(in.ArtifactID)()
+	state := t.revisions(in.ArtifactID)
+	state.homeRevision, state.homeSource = "", ""
+	t.remember(in.ArtifactID, state)
+	var doc homeView
+	if err := t.call(ctx, http.MethodGet, path, nil, &doc); err != nil {
+		return nil, nil, err
+	}
+	if doc.Revision == "" || doc.Source == "" || state.sourceRevision != "" && state.sourceRevision != doc.Source {
+		return nil, nil, errors.New("read the current source with get_artifact, then call get_home_widget again")
+	}
+	state.homeRevision, state.homeSource = doc.Revision, doc.Source
+	t.remember(in.ArtifactID, state)
+	if doc.Body == "" {
+		return text("This artifact has no Home Screen definition yet."), nil, nil
+	}
+	note := "Current Home Screen JSON"
+	if !doc.Compatible {
+		note += " (check compatibility with the changed source)"
+	}
+	return text(note + "\n\n" + doc.Body), nil, nil
+}
+
+func (t *tools) setHomeWidget(ctx context.Context, _ *mcp.CallToolRequest, in setHomeInput) (*mcp.CallToolResult, any, error) {
+	path, err := artifactPath(in.ArtifactID, "/home-widget")
+	if err != nil {
+		return nil, nil, err
+	}
+	if strings.TrimSpace(in.Body) == "" {
+		return nil, nil, errors.New("provide the complete Home Screen JSON")
+	}
+	defer t.lockArtifact(in.ArtifactID)()
+	state := t.revisions(in.ArtifactID)
+	if state.homeRevision == "" || state.homeSource == "" || state.sourceRevision != "" && state.sourceRevision != state.homeSource {
+		return nil, nil, errors.New("read this artifact with get_home_widget before changing its definition")
+	}
+	payload := map[string]any{"body": in.Body, "expected_home_widget_revision": state.homeRevision, "expected_source_revision": state.homeSource}
+	// A lost response or conflict requires another read on this connection.
+	state.homeRevision, state.homeSource = "", ""
+	t.remember(in.ArtifactID, state)
+	var doc homeView
+	if err := t.call(ctx, http.MethodPut, path, payload, &doc); err != nil {
+		return nil, nil, err
+	}
+	if doc.Revision == "" || doc.Source == "" {
+		return nil, nil, errors.New("check the result with get_home_widget before continuing")
+	}
+	state.homeRevision, state.homeSource = doc.Revision, doc.Source
+	t.remember(in.ArtifactID, state)
+	if !doc.Compatible {
+		return text("The owner still needs to review storage compatibility."), nil, nil
+	}
+	return text("Saved the Home Screen definition. The owner controls device access in Exhibit."), nil, nil
 }
 
 type widgetView struct {

@@ -184,6 +184,17 @@ func TestWidgetOnlySessionIsScopedToTheWidget(t *testing.T) {
 	assert.NotContains(t, prompt, "make small changes with edit_artifact and full rewrites with write_artifact (never create_artifact)")
 }
 
+func TestHomeOnlySessionIsScopedToTheNativeDefinition(t *testing.T) {
+	opts := CreateOpts{HomeOnly: true, ArtifactID: "abc"}
+	prompt := buildSystemPrompt("", nil, opts)
+	opts.HostedActions = true
+	assert.Equal(t, prompt, buildSystemPrompt("", nil, opts))
+	assert.Contains(t, prompt, "set_home_widget")
+	for _, tool := range []string{"list_actions", "call_action", "set_state", "delete_state", "set_widget("} {
+		assert.NotContains(t, prompt, tool)
+	}
+}
+
 // The ordinary modify-an-artifact session is unchanged by the widget case.
 func TestEditSessionKeepsItsInstruction(t *testing.T) {
 	prompt := buildSystemPrompt("", nil, CreateOpts{ArtifactID: "abc"})

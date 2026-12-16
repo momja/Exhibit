@@ -30,6 +30,8 @@ func TestPromptsMatchGoldens(t *testing.T) {
 		"selection-3.golden":        selectionNotice(3),
 		"resumed.golden":            resumedNotice,
 		"generate-widget.golden":    GenerateWidgetPrompt,
+		"generate-home.golden":      GenerateHomePrompt,
+		"system-home-only.golden":   buildSystemPrompt("", nil, CreateOpts{ArtifactID: "a", HomeOnly: true}),
 	}
 	for name, got := range cases {
 		path := filepath.Join("testdata", "prompts", name)

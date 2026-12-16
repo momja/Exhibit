@@ -16,7 +16,7 @@
  *
  * Two shapes leave this module:
  *   onRun({phase, sessionId, queued, pending, stageLabel?})   — A's run state
- *   onFinished({draftId, sessionId, startSeq, artifactSaved, widgetSaved,
+ *   onFinished({draftId, sessionId, startSeq, artifactSaved, widgetSaved, homeWidgetSaved,
  *               stateChanged, outcome, complete, anchor})     — E's outcome
  * and `submit(draft)` answers `{kind:"accepted"|"queued"|"held"|"rejected",
  * message?}`, which is how C knows whether to clear the submitted text.
@@ -533,7 +533,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       display: entry.display,
       sessionId,
       startSeq: headSeq,
-      artifactSaved: false, widgetSaved: false, stateChanged: false,
+      artifactSaved: false, widgetSaved: false, homeWidgetSaved: false, stateChanged: false,
       complete: true, echoMatched: false, external: false,
       stopRequested: false, failure: false, outcome: null, anchor: null, finished: false
     };
@@ -655,6 +655,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       startSeq: run.startSeq,
       artifactSaved: run.artifactSaved,
       widgetSaved: run.widgetSaved,
+      homeWidgetSaved: run.homeWidgetSaved,
       stateChanged: run.stateChanged,
       outcome,
       complete,
@@ -1161,6 +1162,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         break;
       case 'exhibit_widget_saved':
         if (admitted?.echoMatched && (!ev.artifactId || ev.artifactId === artifact)) admitted.widgetSaved = true;
+        break;
+      case 'exhibit_home_widget_saved':
+        if (ev.artifactId === artifact) {
+          notifyPage('exhibit:home-widget-saved');
+          if (admitted?.echoMatched) admitted.homeWidgetSaved = true;
+        }
         break;
       case 'exhibit_state_changed':
         if (admitted?.echoMatched && (!ev.artifactId || ev.artifactId === artifact)) admitted.stateChanged = true;

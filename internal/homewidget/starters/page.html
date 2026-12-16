@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<style>
+:root{color-scheme:light dark;--paper:#f3ebd9;--surface:#fffdf7;--ink:#1f2a1c;--muted:#5a6453;--accent:#2e5482;--rule:#d9d0bb}
+@media(prefers-color-scheme:dark){:root{--paper:#14182e;--surface:#1e223b;--ink:#efe8d6;--muted:#bcb7af;--accent:#b5cdf1;--rule:#383f5c}}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font:1rem/1.45 system-ui;margin:0}
+main{max-width:40rem;margin:auto;padding:clamp(.75rem,5vw,2.5rem)}
+h1,h2{margin:.25rem 0 1rem;line-height:1.15;overflow-wrap:anywhere}
+h1{font:600 clamp(1.9rem,6vw,3rem)/1.12 ui-serif,Georgia,serif;letter-spacing:-.025em}
+h2{font-size:1.15rem}
+section{margin-block:1rem;padding:clamp(1rem,4vw,1.6rem);background:var(--surface);border:1px solid var(--rule);border-radius:1.2rem}
+form,.row{display:flex;align-items:end;gap:.7rem;flex-wrap:wrap}
+label{display:grid;gap:.2rem;font-weight:500;flex:1;min-width:7rem}
+button,input{font:inherit;color:inherit;min-block-size:2.75rem;max-width:100%;padding:.6rem .9rem;border:1px solid var(--rule);border-radius:.7rem;background:var(--surface)}
+input{width:100%;min-width:0}
+input[type=checkbox]{accent-color:var(--accent);width:1.35rem;margin:0}
+button{font-weight:600;cursor:pointer}
+button.primary{background:var(--ink);color:var(--surface);border-color:transparent}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+output, .metric{display:block;font-size:clamp(2.2rem,7vw,3.6rem);font-weight:650;font-variant-numeric:tabular-nums;line-height:1.25;letter-spacing:-.025em}
+progress{width:100%;height:1.25rem;accent-color:var(--accent);margin-block:.5rem 1rem}
+small,p{color:var(--muted)}
+p{margin:.55rem 0}
+ul,ol{padding:0;margin:1rem 0;list-style:none}
+li{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.65rem 0;border-top:1px solid var(--rule);overflow-wrap:anywhere}
+li label{display:flex;align-items:center;gap:.8rem}
+li label:has(:checked){text-decoration:line-through;color:var(--muted)}
+#notice{font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>{{.Title}}</h1>
+<p id="notice" role="status" hidden></p>
+{{template "content" .}}
+</main>
+<script>
+'use strict';
+const byID = id => document.getElementById(id);
+function dayKey(d = new Date()) {
+  return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
+}
+function message(text) {
+  byID('notice').textContent = text;
+  byID('notice').hidden = !text;
+}
+function node(tag, text) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  return element;
+}
+function start(key, empty, valid, render) {
+  let last;
+  function read() {
+    const raw = localStorage.getItem(key);
+    const data = raw === null ? empty() : JSON.parse(raw);
+    if (!data || typeof data !== 'object' || Array.isArray(data) || !valid(data)) throw Error('Incompatible data');
+    return {raw, data};
+  }
+  function refresh() {
+    try {
+      const {raw, data} = read();
+      render(data);
+      last = raw;
+      message('');
+    } catch {
+      message('Check the saved data in Exhibit. Nothing was replaced.');
+    }
+  }
+  function save(update) {
+    try {
+      const {raw, data} = read();
+      if (raw !== last) {
+        refresh();
+        message('The data changed. Review it before trying again.');
+        return false;
+      }
+      if (update(data) === false || !valid(data)) return false;
+      localStorage.setItem(key, JSON.stringify(data));
+      refresh();
+      return true;
+    } catch {
+      message('Couldn’t save. Check the data in Exhibit and try again.');
+      return false;
+    }
+  }
+  // Render only output regions. Forms keep their input through a remote write.
+  addEventListener('storage', event => { if (event.key === key || event.key === null) refresh(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  return {refresh, save};
+}
+{{template "behavior" .}}
+</script>
+</body>
+</html>

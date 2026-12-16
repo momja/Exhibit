@@ -192,7 +192,7 @@ func TestRestoreVersionPushesACopyAndReplacesTheState(t *testing.T) {
 	require.NoError(t, s.SetState(ctx, 1, "a1", 1, "score", "99"))
 	require.NoError(t, s.SetState(ctx, 1, "a1", 1, "extra", "x"))
 
-	v, err := s.RestoreVersion(ctx, 1, "a1", 1,
+	v, err := s.RestoreVersion(ctx, 1, "a1", 1, 0,
 		Provenance{Origin: VersionRestore, Message: "Restored v1"}, "first")
 	require.NoError(t, err)
 	assert.Equal(t, 3, v.Seq, "a restore is a new version, not a rewind")
@@ -241,7 +241,7 @@ func TestAVersionIsViewedWithTheDataItLeftBehind(t *testing.T) {
 	assert.Len(t, vs, 2)
 
 	// And it is exactly what restoring that version then puts back.
-	_, err = s.RestoreVersion(ctx, 1, "a1", 1, Provenance{Origin: VersionRestore}, "first")
+	_, err = s.RestoreVersion(ctx, 1, "a1", 1, 0, Provenance{Origin: VersionRestore}, "first")
 	require.NoError(t, err)
 	assert.Equal(t, view.State, stateOf(t, s, "a1"))
 }
@@ -276,10 +276,10 @@ func TestRestoringTheHeadIsRefused(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 	putVersioned(t, s, "a1")
-	_, err := s.RestoreVersion(ctx, 1, "a1", 1, Provenance{}, "")
+	_, err := s.RestoreVersion(ctx, 1, "a1", 1, 0, Provenance{}, "")
 	assert.ErrorIs(t, err, ErrAlreadyCurrent)
 
-	_, err = s.RestoreVersion(ctx, 1, "a1", 42, Provenance{}, "")
+	_, err = s.RestoreVersion(ctx, 1, "a1", 42, 0, Provenance{}, "")
 	assert.ErrorIs(t, err, ErrNotFound)
 }
 
@@ -371,7 +371,7 @@ func TestRestoreRecoversMatchingAssetGeneration(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, vs, 2, "an asset-only refetch creates a version")
 
-	_, err = fx.store.RestoreVersion(ctx, 1, "a1", 1, Provenance{Origin: VersionRestore}, "")
+	_, err = fx.store.RestoreVersion(ctx, 1, "a1", 1, 0, Provenance{Origin: VersionRestore}, "")
 	require.NoError(t, err)
 	current, err := fx.store.ListArtifactAssets(ctx, 1, "a1")
 	require.NoError(t, err)
@@ -391,7 +391,7 @@ func TestRenderedVersionSequenceAdvancesOnRestore(t *testing.T) {
 	putVersioned(t, s, "a1")
 	_, err := s.CommitVersion(t.Context(), 1, "a1", VersionChange{BodyBlobID: strPtr("body-2")})
 	require.NoError(t, err)
-	_, err = s.RestoreVersion(t.Context(), 1, "a1", 1, Provenance{}, "")
+	_, err = s.RestoreVersion(t.Context(), 1, "a1", 1, 0, Provenance{}, "")
 	require.NoError(t, err)
 	a, err := s.GetArtifact(t.Context(), 1, "a1")
 	require.NoError(t, err)

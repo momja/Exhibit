@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // Options is trusted server context. The same projection function serves
@@ -66,6 +69,7 @@ type ListRow struct {
 }
 type Control struct {
 	Op        string `json:"op"`
+	Preview   int    `json:"preview,omitempty"`
 	Label     string `json:"label"`
 	Checked   *bool  `json:"checked,omitempty"`
 	ActionRef string `json:"action_ref,omitempty"`
@@ -96,13 +100,48 @@ func (d *Definition) base(o Options) Projection {
 // Project never returns a partially evaluated widget. A data error yields a
 // bounded, inert recovery state as well as an error for authoring diagnostics.
 func (d *Definition) Project(state map[string]string, o Options) (Projection, error) {
+	p, _, err := d.project(state, o, false)
+	return p, err
+}
+
+// Simulation selects a control in one specific preview. The number is local
+// to the evaluated layout and is never accepted by the action endpoint.
+type Simulation struct {
+	Control   int
+	Freshness string
+}
+
+// Preview never signs a command. A simulated tap applies the same operation
+// to a newly parsed document and returns an inert, single-step result.
+func (d *Definition) Preview(state map[string]string, o Options, tap *Simulation) (Projection, error) {
+	o.Signer = Signer{}
+	p, b, err := d.project(state, o, true)
+	if err != nil || tap == nil {
+		return p, err
+	}
+	if tap.Freshness != p.Freshness || tap.Control <= 0 || tap.Control > len(b.permits) {
+		return Projection{}, ErrStale
+	}
+	key, raw, err := b.write(b.permits[tap.Control-1], o.Now, uuid.NewString())
+	if err != nil {
+		return Projection{}, err
+	}
+	after := make(map[string]string, len(state)+1)
+	maps.Copy(after, state)
+	after[key] = raw
+	return d.Project(after, o)
+}
+
+func (d *Definition) project(state map[string]string, o Options, preview bool) (Projection, *builder, error) {
 	p := d.base(o)
 	e, err := d.evaluate(state, o.Now)
+	var b *builder
 	if err == nil {
-		builder := builder{evaluation: e, options: o, expires: min(p.ValidUntil, o.Now.Add(time.Hour).Unix()), cache: map[string]Display{}}
+		b = &builder{preview: preview, evaluation: e, options: o, expires: min(p.ValidUntil, o.Now.Add(time.Hour).Unix()), cache: map[string]Display{}}
 		visible := false
-		for family, ids := range d.Layouts {
-			items := builder.layout(ids)
+		// Stable order gives each preview control the same number on replay.
+		for _, family := range slices.Sorted(maps.Keys(d.Layouts)) {
+			items := b.layout(d.Layouts[family])
 			p.Layouts[family] = items
 			visible = visible || len(items) > 0
 		}
@@ -117,10 +156,11 @@ func (d *Definition) Project(state map[string]string, o Options) (Projection, er
 		p.Status = "repair"
 		p.Layouts = map[string][]Display{}
 	}
-	return p, err
+	return p, b, err
 }
 
 type builder struct {
+	preview bool
 	*evaluation
 	options Options
 	expires int64

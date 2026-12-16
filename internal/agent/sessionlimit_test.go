@@ -245,5 +245,5 @@ func TestWidgetOnlyCredential(t *testing.T) {
 	require.NoError(t, err)
 	g := m.cfg.Credentials.Resolve(s.grant.Token())
 	require.NotNil(t, g)
-	require.Equal(t, agentscope.Scope{OwnerID: 7, ArtifactID: "a", WidgetOnly: true}, g.Scope())
+	require.Equal(t, agentscope.Scope{OwnerID: 7, ArtifactID: "a", Document: agentscope.Gallery}, g.Scope())
 }

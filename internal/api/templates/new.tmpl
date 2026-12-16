@@ -83,7 +83,7 @@
   <div class="ingest-field">
     <label class="ingest-label" for="agent-description">What should it do?</label>
     <textarea id="agent-description" name="description" required aria-describedby="agent-description-help agent-description-error" placeholder="A timer with work and break sessions…"></textarea>
-    <p class="text-sm muted" id="agent-description-help">Describe what you want on screen and what it should remember between visits.</p>
+    <p class="text-sm muted" id="agent-description-help">Describe what it should remember. Ask for a Home Screen widget to use it on iPhone or iPad.</p>
     <p class="field-error" id="agent-description-error" role="alert" hidden>Describe what you want the artifact to do.</p>
   </div>
 
@@ -145,6 +145,7 @@
     <button class="btn" type="submit"><i class="ph ph-plus" aria-hidden="true"></i> Add to Gallery</button>
   </div>
 </form>
+{{template "homeTemplates" .}}
 </main>
 
 <script src="{{asset "editor.js"}}"></script>
@@ -161,6 +162,7 @@ const TOKEN = {{.Token}};
 const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 </script>
 <script src="{{asset "gallery/api.js"}}"></script>
+{{template "componentScripts"}}
 <script type="module" src="{{asset "gallery/new.js"}}"></script>
 </body>
 </html>{{end}}

@@ -4,6 +4,7 @@ struct LibraryView: View {
     @Environment(LibrarySession.self) private var session
     @State private var query = ""
     @State private var showingSettings = false
+    @State private var chat: ChatStart?
 
     private var results: [Tool] {
         session.tools.filter { query.isEmpty || $0.title.localizedStandardContains(query) }
@@ -14,13 +15,7 @@ struct LibraryView: View {
         NavigationStack(path: $session.path) {
             List(results) { tool in
                 NavigationLink(value: tool) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(tool.title).font(.headline)
-                        if tool.hasHomeWidget {
-                            Label("Home Screen", systemImage: "rectangle.grid.2x2")
-                                .font(.caption).foregroundStyle(.mutedInk)
-                        }
-                    }.padding(.vertical, 6)
+                    LibraryRow(tool: tool)
                 }
                 .listRowBackground(Color.panel)
             }
@@ -50,11 +45,18 @@ struct LibraryView: View {
             }
             .navigationDestination(for: Tool.self) { tool in ToolView(tool: tool) }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("New tool", systemImage: "plus") { chat = ChatStart() }
+                        .accessibilityIdentifier("new-tool")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Settings", systemImage: "gearshape") { showingSettings = true }
                 }
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
+            .sheet(item: $chat) { start in
+                if let client = session.client { ChatView(start, client: client, library: session) }
+            }
         }
     }
 }

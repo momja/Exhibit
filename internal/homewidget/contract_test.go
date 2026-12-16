@@ -188,6 +188,9 @@ func TestReadingList(t *testing.T) {
 	if *p.Layouts["small"][0].Number != 75 {
 		t.Fatal("142/190 should round to 75%")
 	}
+	if got := p.Layouts["small"][1].Control.Label; got != "+1 page read" || d.Label("next") != "+1 read" {
+		t.Fatalf("button should name the unit without changing the approval rule: %q", got)
+	}
 	ref := p.Layouts["small"][1].Control.ActionRef
 	key, updated, err := d.Apply(state, o, ref, "tap")
 	if err != nil {

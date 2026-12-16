@@ -2052,3 +2052,20 @@ test('leaving the selected History transcript cancels a pending restore before i
   assert.deepEqual(h.streams.sources, []);
   h.dispose();
 });
+
+test('native widget saves notify this tool independently of the gallery card', async () => {
+  const h = await harness();
+  const events = [];
+  h.page.document.body.addEventListener('exhibit:home-widget-saved', event => events.push(event.detail.artifactId));
+  await h.session.submit(draft('Add a Home Screen widget'));
+  h.echo('Add a Home Screen widget');
+  h.emit({ type: 'agent_start' });
+  h.emit({ type: 'exhibit_home_widget_saved', artifactId: 'other' });
+  h.emit({ type: 'exhibit_home_widget_saved', artifactId: 'art-1' });
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.deepEqual(events, ['art-1']);
+  assert.equal(h.finished[0].homeWidgetSaved, true);
+  assert.equal(h.finished[0].widgetSaved, false);
+  h.dispose();
+});

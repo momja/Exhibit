@@ -1,0 +1,68 @@
+{{define "content"}}
+<section>
+<h2>Today</h2>
+<output id="count" aria-live="polite"></output>
+<progress id="progress" aria-label="Daily progress"></progress>
+<div class="row">
+<button id="add" class="primary" type="button">+1 glass</button>
+<button id="undo" type="button">−1 glass</button>
+</div>
+</section>
+<section>
+<h2>Daily goal</h2>
+<form id="settings"><label>Glasses<input id="goal" type="number" inputmode="numeric" min="1" max="100" required></label>
+<button>Save goal</button></form>
+</section>
+<section><h2>Last 7 days</h2><ol id="week"></ol></section>
+{{end}}
+{{define "behavior"}}
+const defaultGoal = {{.Goal}};
+function valid(data) {
+  return (!('glasses' in data) || (data.glasses && typeof data.glasses === 'object' &&
+    !Array.isArray(data.glasses) && Object.values(data.glasses).every(n => Number.isInteger(n) && n >= 0 && n <= 100))) &&
+    (!('goal' in data) || (Number.isInteger(data.goal) && data.goal >= 1 && data.goal <= 100));
+}
+let dirtyGoal = false;
+function render(data) {
+  const glasses = data.glasses ?? {};
+  const count = glasses[dayKey()] ?? 0;
+  const goal = data.goal ?? defaultGoal;
+  byID('count').textContent = count + ' of ' + goal;
+  byID('progress').max = goal;
+  byID('progress').value = count;
+  byID('add').disabled = count >= 100;
+  byID('undo').disabled = count <= 0;
+  if (!dirtyGoal) byID('goal').value = goal;
+  const week = byID('week');
+  week.replaceChildren();
+  for (let i = 0; i < 7; i++) {
+    const day = new Date();
+    day.setDate(day.getDate() - i);
+    const row = node('li', day.toLocaleDateString(undefined, { weekday:'short', month:'short', day:'numeric' }));
+    row.append(node('strong', String(glasses[dayKey(day)] ?? 0)));
+    week.append(row);
+  }
+}
+const tracker = start('water.v1', () => ({}), valid, render);
+function add(n) {
+  tracker.save(data => {
+    const today = dayKey();
+    data.glasses ??= {};
+    data.glasses[today] = (data.glasses[today] ?? 0) + n;
+  });
+}
+byID('goal').oninput = () => { dirtyGoal = true; };
+byID('settings').onsubmit = event => {
+  event.preventDefault();
+  if (tracker.save(data => { data.goal = byID('goal').valueAsNumber; })) dirtyGoal = false;
+};
+byID('add').onclick = () => add(1);
+byID('undo').onclick = () => add(-1);
+tracker.refresh();
+function scheduleDay() {
+  const next = new Date();
+  next.setHours(24,0,0,0);
+  setTimeout(() => { tracker.refresh(); scheduleDay(); }, next.getTime() - Date.now() + 100);
+}
+scheduleDay();
+{{end}}

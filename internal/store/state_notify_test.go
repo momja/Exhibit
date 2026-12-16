@@ -77,7 +77,7 @@ func TestEveryStateWriterReportsWhoseRowsChanged(t *testing.T) {
 	_, err := s.CommitVersion(ctx, alice, id, VersionChange{BodyBlobID: strPtr("body-2")})
 	require.NoError(t, err)
 	r.take() // a body change snapshots state but does not change the rows
-	_, err = s.RestoreVersion(ctx, alice, id, 1, Provenance{}, "")
+	_, err = s.RestoreVersion(ctx, alice, id, 1, 0, Provenance{}, "")
 	require.NoError(t, err)
 	assert.Equal(t, aliceRows, r.take(), "restore replaces the owner's rows with the snapshot")
 

@@ -16,6 +16,9 @@ Tools:
 - call_action(artifact_id, name, arguments, version, revision, operation_id): request a change authorized by this owner for this agent and app version.
 - get_widget(artifact_id), set_widget(artifact_id, body), edit_widget(artifact_id, edits): the artifact's gallery widget, described below. Read with get_widget before editing its text.
 
+- get_home_widget(artifact_id) reads the current native Home Screen JSON and pins the source and definition revisions for this connection and owned artifact.
+- set_home_widget(artifact_id, body) saves a complete schema 1 JSON string against those revisions. Only the user can approve it on a device.
+
 Source and widget saves carry the revision you last read for that artifact in this connection. A read of one artifact does not authorize saving another. If the source or widget changed since (someone edited it in the browser, say), the save is refused and nothing is written: read it again, reapply your change to what is there now, and save again. Never automatically retry a conflict or write a body from memory to get past a refusal.
 
 Source and widget saves are kept as versions the user can restore, labelled as made by an agent. An action does not create a restorable version. The artifact's network allowlist and permissions are the user's to approve in Exhibit; creating or saving reports origins the source references that are still blocked. Newly found network origins must be approved by the owner in Exhibit before the artifact can reach them.
@@ -24,6 +27,7 @@ Hosted actions are optional. Check list_actions first. Use the hosted format onl
 
 {{template "actions.tmpl"}}
 {{template "widgets.tmpl"}}
+{{template "home_widget.tmpl"}}
 {{- if .AI.Any}}
 
 {{template "inference.tmpl" .AI}}

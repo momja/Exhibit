@@ -223,6 +223,10 @@ func toolLabel(name string, args map[string]any) string {
 		return "Editing artifact"
 	case "get_artifact":
 		return "Reading artifact source"
+	case "get_home_widget":
+		return "Reading Home Screen widget"
+	case "set_home_widget":
+		return "Saving Home Screen widget"
 	case "set_widget":
 		return "Saving widget"
 	case "edit_widget":

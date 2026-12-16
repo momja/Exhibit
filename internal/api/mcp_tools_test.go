@@ -96,7 +96,7 @@ func TestMCPToolsListMatchesTheExternalSurface(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	assert.ElementsMatch(t, []string{"search_artifacts", "create_artifact", "get_artifact", "edit_artifact", "write_artifact", "get_state", "list_actions", "call_action",
-		"get_widget", "set_widget", "edit_widget"}, names, "no direct state write tools")
+		"get_widget", "set_widget", "edit_widget", "get_home_widget", "set_home_widget"}, names, "no direct state write tools")
 	for _, tool := range res.Tools {
 		schema, err := json.Marshal(tool.InputSchema)
 		require.NoError(t, err)

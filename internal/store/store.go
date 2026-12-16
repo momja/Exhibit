@@ -168,6 +168,8 @@ type Artifact struct {
 	// SourceText it is write-only: PutArtifact reads it, nothing scans it back.
 	// The zero value is an ordinary ingest ("initial").
 	Provenance Provenance `json:"-"`
+	// InitialHome is an optional staged definition for a new tool.
+	InitialHome HomeContent `json:"-"`
 }
 
 type Collection struct {
@@ -587,7 +589,7 @@ type VersionStore interface {
 	// the data it left behind — and writes nothing. The head is ErrAlreadyCurrent.
 	GetVersionView(ctx context.Context, ownerID int64, artifactID string, seq int) (*VersionView, error)
 	CommitVersion(ctx context.Context, ownerID int64, artifactID string, c VersionChange) (*Version, error)
-	RestoreVersion(ctx context.Context, ownerID int64, artifactID string, seq int, p Provenance, sourceText string) (*Version, error)
+	RestoreVersion(ctx context.Context, ownerID int64, artifactID string, seq, expectedHead int, p Provenance, sourceText string) (*Version, error)
 }
 
 // AssetStore manages artifact assets scoped to their owner.

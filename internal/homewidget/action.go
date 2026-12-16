@@ -56,7 +56,7 @@ func (e *builder) control(name string, record row, checked *bool) *Control {
 	a := e.Actions[name]
 	target := e.values[a.Target]
 	p := permit{action: a, row: record}
-	c := &Control{Op: a.Op, Label: e.Label(name), Checked: checked}
+	c := &Control{Op: a.Op, Label: e.controlLabel(name), Checked: checked}
 	// A selected increment follows a stable identity and is commutative.
 	// A toggle also pins the complete record revision and the absolute result.
 	context := []any{e.options.HeadSeq, e.options.AccessGeneration, name, record["id"]}
@@ -104,7 +104,10 @@ func (e *builder) control(name string, record row, checked *bool) *Control {
 			return nil
 		}
 	}
-	if len(e.options.Signer.Key) > 0 {
+	if e.preview {
+		e.permits = append(e.permits, p)
+		c.Preview = len(e.permits)
+	} else if len(e.options.Signer.Key) > 0 {
 		p.ref = e.options.Signer.Seal("action", e.expires, context)
 		c.ActionRef = p.ref
 		c.Expires = e.expires

@@ -1,0 +1,57 @@
+{{define "content"}}
+<section>
+<h2 id="book">Current book</h2>
+<output id="count"></output>
+<progress id="progress" aria-label="Pages read"></progress>
+<div class="row"><button type="button" id="next" class="primary">+1 page</button><button id="finish" type="button">Mark finished</button></div>
+</section>
+<section>
+<h2>Start a book</h2>
+<form id="add-book"><label>Title<input id="title" required maxlength="120"></label><label>Pages<input type="number" id="pages" min="1" max="1000000" required></label><button>Add book</button></form>
+<ul id="books"></ul></section>
+{{end}}
+{{define "behavior"}}
+const current = d => d.books.find(b => b.current && b.status === 'reading');
+const shelf = start('exhibit.reading-list.v1', () => ({books:[]}), d =>
+  Array.isArray(d.books) && new Set(d.books.map(b => b.id)).size === d.books.length &&
+  d.books.filter(b => b.current).length <= 1 && d.books.every(b => typeof b.id === 'string' &&
+    typeof b.title === 'string' && Number.isInteger(b.pages) && b.pages > 0 &&
+    Number.isInteger(b.read) && b.read >= 0 && b.read <= b.pages), render);
+function render(d) {
+  const book = current(d);
+  byID('book').textContent = book ? book.title : 'Choose a book or add one below';
+  byID('count').textContent = book ? book.read + ' of ' + book.pages : '';
+  byID('progress').hidden = !book;
+  byID('progress').max = book?.pages ?? 1;
+  byID('progress').value = book?.read ?? 0;
+  byID('next').disabled = !book || book.read >= book.pages;
+  byID('finish').disabled = !book || book.read !== book.pages;
+  byID('books').replaceChildren();
+  for (const item of d.books) {
+    const row = node('li', item.title);
+    if (item.current || item.status === 'finished') row.append(node('strong',item.current ? 'Current' : 'Finished'));
+    else {
+      const select = node('button', 'Read');
+      select.onclick = () => shelf.save(data => { for (const b of data.books) b.current = b.id === item.id; });
+      row.append(select);
+    }
+    byID('books').append(row);
+  }
+}
+byID('add-book').onsubmit = event => {
+  event.preventDefault();
+  const title = byID('title').value.trim();
+  if (title && shelf.save(d => {
+    for (const b of d.books) b.current = false;
+    d.books.push({id:crypto.randomUUID(), title, pages:byID('pages').valueAsNumber, read:0, current:true, status:'reading'});
+  })) event.target.reset();
+};
+byID('next').onclick = () => shelf.save(d => { current(d).read++; });
+byID('finish').onclick = () => shelf.save(d => {
+  const book = current(d);
+  if (book.read !== book.pages) return false;
+  book.current = false;
+  book.status = 'finished';
+});
+shelf.refresh();
+{{end}}

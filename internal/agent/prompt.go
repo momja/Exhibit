@@ -41,6 +41,7 @@ func renderPrompt(name string, data any) string {
 // route. Everything that makes the result a *widget* is in the session's system
 // prompt (CreateOpts.WidgetOnly), not here.
 var GenerateWidgetPrompt = renderPrompt("generate_widget", nil)
+var GenerateHomePrompt = renderPrompt("generate_home", nil)
 
 // This file assembles a session's context: what Exhibit says (the system
 // prompt), and how it tells the model to treat everything Exhibit did *not*
@@ -85,6 +86,8 @@ var questionGuidance = renderPrompt("question_guidance", nil)
 // model only inside a tool result or not at all (av-e0yj).
 func modePrompt(opts CreateOpts) string {
 	switch {
+	case opts.HomeOnly:
+		return "\n\n" + renderPrompt("mode_home_only", nil)
 	case opts.WidgetOnly:
 		return "\n\n" + renderPrompt("mode_widget_only", nil)
 	case opts.ArtifactID != "":
@@ -96,7 +99,7 @@ func modePrompt(opts CreateOpts) string {
 // Platform capabilities are explicit session facts. The default instance has
 // no relay; its prompt must never promise requests the server cannot service.
 func networkGuidance(opts CreateOpts) string {
-	if opts.WidgetOnly {
+	if opts.WidgetOnly || opts.HomeOnly {
 		return "\n\n" + renderPrompt("network_widget", nil)
 	}
 	if !opts.NetworkRelayEnabled {
@@ -114,7 +117,7 @@ func networkGuidance(opts CreateOpts) string {
 // inference off says nothing about AI and its prompt is unchanged. A widget
 // never calls AI, so a widget-only session gets none either.
 func inferenceGuidance(aiKinds []string, opts CreateOpts) string {
-	if opts.WidgetOnly {
+	if opts.WidgetOnly || opts.HomeOnly {
 		return ""
 	}
 	ai, err := agentguidance.AIFor(aiKinds)
@@ -135,15 +138,20 @@ func buildSystemPrompt(override string, aiKinds []string, opts CreateOpts) strin
 	role := override
 	if role == "" {
 		role = rolePrompt
-		if opts.WidgetOnly {
+		if opts.HomeOnly {
+			role = renderPrompt("role_home", nil)
+		} else if opts.WidgetOnly {
 			role = renderPrompt("role_widget", nil)
 		} else if opts.HostedActions {
 			role = renderPrompt("role", true)
 		}
 	}
 	guidance := ""
-	if !opts.WidgetOnly {
+	if !opts.WidgetOnly && !opts.HomeOnly {
 		guidance = "\n\n" + questionGuidance
+		if opts.MobileDeviceID != "" {
+			guidance += "\n\n" + renderPrompt("mobile", nil)
+		}
 	}
 	return role + networkGuidance(opts) + inferenceGuidance(aiKinds, opts) + modePrompt(opts) + guidance + "\n\n" + dataContract
 }

@@ -73,7 +73,7 @@ func (ro *Router) actionDocument(w http.ResponseWriter, r *http.Request) (*actio
 	if g := agentGrantFromCtx(r.Context()); g != nil {
 		scope := g.Scope()
 		switch {
-		case scope.WidgetOnly:
+		case scope.Document != "":
 			actionFailure(w, http.StatusForbidden, "not_allowed", "Widget sessions cannot run app actions.")
 			return nil, t, false
 		case scope.Library:

@@ -40,7 +40,7 @@ struct Account: Equatable {
     let name: String
 }
 
-struct Tool: Identifiable, Hashable, Decodable {
+struct Tool: Identifiable, Hashable, Decodable, Sendable {
     let id: String
     let title: String
     let role: String
@@ -64,6 +64,7 @@ final class LibrarySession {
     private var pendingLink: String?
     private(set) var tools: [Tool] = []
     var path: [Tool] = []
+    private(set) var edits: [String: UUID] = [:]
     var address = ""
     var message: String?
     var busy = false
@@ -87,7 +88,9 @@ final class LibrarySession {
         #endif
         do {
             let vault = try DeviceVault()
-            if let enrollment = try vault.restore() {
+            let enrollment = try vault.restore()
+            AuthorDrafts.purge(except: enrollment)
+            if let enrollment {
                 client = DeviceClient(enrollment: enrollment, audience: .app, vault: vault)
             }
         } catch { message = error.localizedDescription }
@@ -111,6 +114,7 @@ final class LibrarySession {
             }
             let vault = try DeviceVault()
             let enrollment = try vault.install(origin: origin, grant: grant)
+            AuthorDrafts.purge(except: enrollment)
             client = DeviceClient(enrollment: enrollment, audience: .app, vault: vault)
             needsCode = false
             pairingCode = ""
@@ -163,7 +167,21 @@ final class LibrarySession {
         await active?.value
     }
 
+    func didEdit(_ id: String, using source: DeviceClient) async {
+        guard source.enrollment == client?.enrollment else { return }
+        if busy { await active?.value }
+        guard source.enrollment == client?.enrollment else { return }
+        await refresh()
+        guard source.enrollment == client?.enrollment else { return }
+        edits[id] = UUID()
+        if let home, let binding = home.binding(for: id), binding.active {
+            do { try await home.recover(binding) }
+            catch { if error as? MobileError == .expired { handle(error) } }
+        }
+    }
+
     private func reset() {
+        AuthorDrafts.purge()
         generation = UUID()
         active?.cancel()
         client = nil
@@ -172,6 +190,7 @@ final class LibrarySession {
         browserRequest = nil
         path = []
         tools = []
+        edits = [:]
         busy = false
         needsCode = false
         pairingCode = ""

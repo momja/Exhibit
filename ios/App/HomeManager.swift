@@ -19,12 +19,27 @@ struct WidgetReview: Decodable, Sendable {
     let review: Details
 }
 
+/// Preview taps never contain a binding, operation ID or signed reference.
+struct PreviewTap: Sendable {
+    let number: Int
+    let freshness: String
+
+    static func query(_ tap: Self?) -> [String: String] {
+        var values = ["zone": TimeZone.current.identifier]
+        if let tap {
+            values["simulate"] = String(tap.number)
+            values["freshness"] = tap.freshness
+        }
+        return values
+    }
+}
+
 extension DeviceClient {
     var widgets: WidgetService { WidgetService(vault: vault, enrollment: enrollment) }
 
-    func review(_ tool: Tool) async throws -> WidgetReview {
+    func review(_ tool: Tool, simulation: PreviewTap? = nil) async throws -> WidgetReview {
         let result: WidgetReview = try await request("/library/" + tool.id + "/review",
-            query: ["zone": TimeZone.current.identifier])
+            query: PreviewTap.query(simulation))
         guard result.review.artifactId == tool.id else { throw MobileError.incompatible }
         return result
     }
@@ -33,6 +48,7 @@ extension DeviceClient {
 @Observable @MainActor
 final class HomeManager {
     private(set) var bindings = [HomeBinding]()
+    private(set) var sampleVersion = UUID()
     private(set) var hideDetails = false
     private(set) var statuses = [String: WidgetNotice]()
     private(set) var syncError: String?
@@ -47,10 +63,26 @@ final class HomeManager {
         bindings.first { $0.artifactId == id }
     }
 
+    func sample(_ tool: Tool) async throws -> LibrarySample? {
+        guard !hideDetails, tool.hasHomeWidget else { return nil }
+        if let binding = binding(for: tool.id) {
+            guard binding.active, let choice = try client.widgets.catalog.choice(binding.id),
+                  let value = try client.vault.record(client.enrollment, choice)
+                    .confirmed(at: .now, zone: TimeZone.current.identifier), value.staleAfter > Date.now.seconds
+            else { return nil }
+            return LibrarySample(value)
+        }
+        // List creates only visible rows. Skip transient views while scrolling.
+        try await Task.sleep(for: .milliseconds(240))
+        let preview = try await client.review(tool)
+        return LibrarySample(preview.projection)
+    }
+
     func setPrivacy(_ hidden: Bool) {
         do {
             try client.vault.update(client.enrollment) { $0.catalog.hideDetails = hidden }
             hideDetails = hidden
+            sampleVersion = UUID()
             syncError = nil
             ExhibitHome.reload()
         } catch { syncError = error.localizedDescription }
@@ -105,6 +137,7 @@ final class HomeManager {
             }
         }
         statuses = current
+        sampleVersion = UUID()
     }
 
     func approve(_ review: WidgetReview) async throws {

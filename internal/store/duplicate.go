@@ -74,11 +74,8 @@ func (s *SQLiteStore) DuplicateArtifact(ctx context.Context, ownerID int64, sour
 	if err != nil {
 		return false, err
 	}
-	if d.Home.BlobID != "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE artifact_versions SET home_blob_id=?,home_source_id=?,home_scope=?,home_title=? WHERE artifact_id=? AND seq=1`,
-			d.Home.BlobID, d.Home.SourceID, d.Home.Scope, d.Home.Title, d.ID); err != nil {
-			return false, err
-		}
+	if err := initializeHomeTx(ctx, tx, d.ID, d.Home); err != nil {
+		return false, err
 	}
 	for _, statement := range []string{
 		`INSERT INTO artifact_network_origins (artifact_id, origin, decision, source) SELECT ?, origin, decision, source FROM artifact_network_origins WHERE artifact_id=?`,

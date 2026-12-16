@@ -1,0 +1,28 @@
+{
+  "schema":1, "title":"Savings", "empty":"Start a fictional savings goal in Exhibit",
+  "bindings":{
+    "entries":{"type":"list","key":"savings.v1","path":["deposits"],"field":"label","limit":4},
+    "saved":{"type":"number","key":"savings.v1","path":["deposits"],"aggregate":"sum","field":"credits"},
+    "goal":{"type":"integer","key":"savings.v1","path":["goal"],"default":500},
+    "week":{"type":"series","key":"savings.v1","path":["deposits"],"field":"credits","date":"date","aggregate":"buckets","period":"day","points":7}
+  },
+  "actions":{
+    "five":{"op":"append","target":"entries","entry":{"label":"5 credits","credits":5},"limit":512},
+    "twenty":{"op":"append","target":"entries","entry":{"label":"20 credits","credits":20},"limit":512}
+  },
+  "components":{
+    "total":{"kind":"metric","value":"saved","unit":"credits"},
+    "progress":{"kind":"progress","value":"saved","total":"goal","style":"bar"},
+    "five":{"kind":"button","action":"five"},
+    "twenty":{"kind":"button","action":"twenty"},
+    "buttons":{"kind":"stack","axis":"horizontal","children":["five","twenty"],"spacing":8},
+    "chart":{"kind":"chart","value":"week","style":"line","unit":"credits"},
+    "caption":{"kind":"text","label":"Last 7 days","emphasis":"secondary"}
+  },
+  "layouts":{
+    "small":["total","five"],
+    "medium":["total","buttons"],
+    "large":["total","progress","caption","chart","buttons"],
+    "extraLarge":["total","progress","caption","chart","buttons"]
+  }
+}

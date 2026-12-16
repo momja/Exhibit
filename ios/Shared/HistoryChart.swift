@@ -5,32 +5,57 @@ struct HomeProgress: View {
     let number: Double
     let total: Double
     let ring: Bool
+    var showAmount = true
 
     var body: some View {
         let ratio = min(1, max(0, number / total))
         let summary = Text("\(number.formatted()) of \(total.formatted())")
         Group {
             if ring {
-                ZStack {
-                    Circle().stroke(.secondary.opacity(0.2), lineWidth: 5)
-                    Circle().trim(from: 0, to: ratio)
-                        .stroke(style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                        .rotationEffect(.degrees(-90)).widgetAccentable()
-                    Text(ratio, format: .percent.precision(.fractionLength(0)))
-                        .font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.6).padding(4)
-                }.aspectRatio(1, contentMode: .fit).padding(3)
+                HStack(spacing: 10) {
+                    progressRing(ratio)
+                    if showAmount { summary.font(.subheadline.weight(.medium)).lineLimit(1) }
+                }
             } else {
-                VStack(alignment: .leading, spacing: 3) {
-                    summary.font(.caption).lineLimit(1)
-                    GeometryReader { proxy in
-                        Capsule().fill(.secondary.opacity(0.2))
-                        Capsule().frame(width: proxy.size.width * ratio).widgetAccentable()
-                    }.frame(height: 6)
-                }.frame(minHeight: 21, maxHeight: 50, alignment: .leading)
+                bar(ratio, summary)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(summary)
+    }
+
+    private func progressRing(_ ratio: Double) -> some View {
+        GeometryReader { proxy in
+            let diameter = min(proxy.size.width, proxy.size.height)
+            let weight = min(5, diameter / 8)
+            ZStack {
+                Circle().strokeBorder(.secondary.opacity(0.2), lineWidth: weight)
+                Circle().inset(by: weight / 2).trim(from: 0, to: ratio)
+                    .stroke(style: StrokeStyle(lineWidth: weight, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).widgetAccentable()
+                // Compact rings sit beside the full amount. Never squeeze
+                // the percentage down to an ellipsis over the arc.
+                if diameter >= 40 {
+                    Text(ratio, format: .percent.precision(.fractionLength(0)))
+                        .font(.system(size: min(14, diameter / 4), weight: .bold, design: .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(width: diameter - 2 * weight - 4)
+                }
+            }
+            .frame(width: diameter, height: diameter)
+            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+
+    private func bar(_ ratio: Double, _ summary: Text) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if showAmount { summary.font(.caption).lineLimit(1) }
+            GeometryReader { proxy in
+                Capsule().fill(.secondary.opacity(0.2))
+                Capsule().frame(width: proxy.size.width * ratio).widgetAccentable()
+            }.frame(height: 6)
+        }.frame(minHeight: 21, maxHeight: 50, alignment: .leading)
     }
 }
 

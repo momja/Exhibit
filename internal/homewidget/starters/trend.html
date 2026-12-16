@@ -1,0 +1,35 @@
+{{define "content"}}
+<section><h2>Last 30 days</h2><output id="total"></output></section>
+<section>
+<form id="log"><label>Date<input id="date" type="date" required></label>
+<label>Kilometres<input id="km" type="number" min=".1" max="1000" step=".1" required></label><button class="primary">Log run</button></form>
+</section>
+<section><h2>Recent runs</h2><ul id="entries"></ul></section>
+{{end}}
+{{define "behavior"}}
+const runs = start('exhibit.run-tracker.v1', () => ({runs:[]}), d =>
+  Array.isArray(d.runs) && d.runs.every(r => typeof r.date === 'string' && Number.isFinite(r.km) && r.km >= 0), render);
+function render(data) {
+  const from = new Date();
+  from.setDate(from.getDate() - 29);
+  const recent = data.runs.filter(r => r.date >= dayKey(from) && r.date <= dayKey());
+  const km = recent.reduce((sum,r) => sum + r.km, 0);
+  byID('total').textContent = km.toFixed(1) + ' km';
+  const rows = byID('entries');
+  rows.replaceChildren();
+  if (!data.runs.length) rows.append(node('li','Log a run to start your chart.'));
+  for (const run of [...data.runs].sort((a,b) => b.date.localeCompare(a.date))) {
+    const row = node('li',run.date);
+    row.append(node('strong',run.km + ' km'));
+    rows.append(row);
+  }
+}
+byID('date').value = dayKey();
+byID('log').onsubmit = event => {
+  event.preventDefault();
+  const date = byID('date').value;
+  const km = byID('km').valueAsNumber;
+  if (runs.save(data => { data.runs.push({id:crypto.randomUUID(),date,km}); })) byID('km').value = '';
+};
+runs.refresh();
+{{end}}

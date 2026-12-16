@@ -21,7 +21,10 @@ private struct ExhibitWidgetView: View {
     @Environment(\.widgetRenderingMode) private var mode
 
     private var size: HomeSize {
-        switch family {
+        #if compiler(>=6.4)
+        if #available(iOS 27, *), family == .systemExtraLargePortrait { return .extraLarge }
+        #endif
+        return switch family {
         case .systemMedium: .medium
         case .systemLarge: .large
         case .systemExtraLarge: .extraLarge
@@ -70,6 +73,14 @@ private struct ExhibitWidgetView: View {
 
 @main
 struct ExhibitWidgets: Widget {
+    private var families: [WidgetFamily] {
+        var sizes: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
+        #if compiler(>=6.4)
+        if #available(iOS 27, *) { sizes.append(.systemExtraLargePortrait) }
+        #endif
+        return sizes
+    }
+
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: ExhibitHome.kind, intent: WidgetSelection.self,
                                provider: ExhibitProvider()) { entry in
@@ -77,6 +88,6 @@ struct ExhibitWidgets: Widget {
         }
         .configurationDisplayName("Exhibit")
         .description("See and update a tool you choose in Exhibit.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
+        .supportedFamilies(families)
     }
 }

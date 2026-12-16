@@ -9,6 +9,9 @@ struct ToolView: View {
     @State private var reviewing = false
     @State private var removing = false
     @State private var guide = false
+    @State private var chat: ChatStart?
+    @State private var schedules = ScheduleModel()
+    @Environment(\.scenePhase) private var phase
 
     private var binding: HomeBinding? { session.home?.binding(for: tool.id) }
     private var live: Tool { session.tools.first { $0.id == tool.id } ?? tool }
@@ -24,7 +27,11 @@ struct ToolView: View {
             if live.hasHomeWidget {
                 if let review {
                     Section {
-                        WidgetPreview(value: review.projection)
+                        WidgetPreview(value: review.projection) { tap in
+                            guard let client = session.client else { throw MobileError.expired }
+                            return try await client.review(live, simulation: tap).projection
+                        }
+                        .id(review.projection.freshness)
                     } header: {
                         Text("Home Screen")
                     } footer: {
@@ -55,6 +62,33 @@ struct ToolView: View {
                     Link(destination: url) { Label("Open tool in browser", systemImage: "safari") }
                 }
             }
+            if live.owned {
+                Section("Make changes") {
+                    if let client = session.client {
+                        NavigationLink {
+                            DefinitionView(tool: live, client: client, library: session)
+                        } label: {
+                            Label(live.hasHomeWidget ? "Edit Home Screen" : "Create Home Screen widget", systemImage: "slider.horizontal.3")
+                        }
+                        NavigationLink {
+                            ToolHistory(tool: live, client: client, library: session)
+                        } label: {
+                            Label("History", systemImage: "clock.arrow.circlepath")
+                        }
+                    }
+                    Button { chat = ChatStart(tool: live) } label: {
+                        Label(live.hasHomeWidget ? "Modify" : "Ask for a widget", systemImage: "bubble.left")
+                    }
+                    if live.hasHomeWidget {
+                        Button { chat = ChatStart(tool: live, repair: true) } label: {
+                            Label("Fix with agent", systemImage: "wrench.and.screwdriver")
+                        }
+                    }
+                }
+            }
+            if let client = session.client {
+                ScheduleSection(tool: live, client: client, model: schedules)
+            }
             if let binding {
                 Section {
                     if binding.active {
@@ -77,7 +111,15 @@ struct ToolView: View {
         .navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden)
         .background(.paper)
-        .task(id: live) { await load() }
+        .task(id: session.edits[live.id]) { await load() }
+        .task(id: phase) {
+            if phase == .active, let client = session.client {
+                await schedules.update(live, using: client, library: session)
+            }
+        }
+        .sheet(item: $chat) { start in
+            if let client = session.client { ChatView(start, client: client, library: session) }
+        }
         .refreshable { await load() }
         .overlay { if working && review != nil { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
         .sheet(isPresented: $reviewing) {
@@ -118,8 +160,14 @@ struct ToolView: View {
     }
 
     private func load() async {
-        guard live.hasHomeWidget, let client = session.client else { return }
-        await run { review = try await client.review(live) }
+        guard live.hasHomeWidget, let client = session.client else { review = nil; return }
+        await run {
+            do { review = try await client.review(live) }
+            catch {
+                review = nil
+                throw error
+            }
+        }
     }
 
     private func run(_ body: () async throws -> Void) async {
@@ -137,8 +185,37 @@ struct ToolView: View {
 
 struct WidgetPreview: View {
     let value: HomeProjection
+    var simulate: ((PreviewTap) async throws -> HomeProjection)?
     @State private var size: HomeSize = .small
-    @State private var simulation: String?
+    @State private var portrait = false
+
+    private var dimensions: CGSize {
+        if size == .extraLarge && portrait { return CGSize(width: 329, height: 500) }
+        return size.previewSize
+    }
+    @State private var after: HomeProjection?
+    @State private var message: String?
+    @State private var trying = false
+
+    private func tryControl(_ control: HomeControl) {
+        guard let number = control.preview, let simulate, !trying else { return }
+        trying = true
+        let tap = PreviewTap(number: number, freshness: value.freshness)
+        Task {
+            defer { trying = false }
+            do {
+                after = try await simulate(tap)
+                message = String(localized: "Preview only · \(control.label)")
+            } catch {
+                message = String(localized: "Refresh the preview to try this action again.")
+            }
+        }
+    }
+
+    private var interaction: ((HomeControl) -> Void)? {
+        guard after == nil, !trying, simulate != nil else { return nil }
+        return { control in tryControl(control) }
+    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -148,13 +225,16 @@ struct WidgetPreview: View {
                 }
             }
             .pickerStyle(.segmented)
+            #if compiler(>=6.4)
+            if #available(iOS 27, *), size == .extraLarge {
+                Toggle("Portrait layout", isOn: $portrait).font(.subheadline)
+            }
+            #endif
             GeometryReader { area in
-                let width = size.previewSize.width
-                let height = size.previewSize.height
-                let scale = min(1, (area.size.width - 4) / width)
-                HomePanel(value: value, size: size, simulate: { control in
-                    simulation = String(localized: "Preview only · \(control.label)")
-                })
+                let width = dimensions.width
+                let height = dimensions.height
+                let scale = min(1, max(0, area.size.width - 4) / width)
+                HomePanel(value: after ?? value, size: size, simulate: interaction)
                 .padding(15)
                 .frame(width: width, height: height)
                 .foregroundStyle(.ink)
@@ -163,10 +243,18 @@ struct WidgetPreview: View {
                 .scaleEffect(scale)
                 .position(x: area.size.width / 2, y: area.size.height / 2)
             }
-            .frame(maxWidth: size.previewSize.width + 4)
-            .aspectRatio((size.previewSize.width + 4) / (size.previewSize.height + 4), contentMode: .fit)
-            if let simulation {
-                Label(simulation, systemImage: "eye").font(.footnote).foregroundStyle(.secondary)
+            .aspectRatio((dimensions.width + 4) / (dimensions.height + 4), contentMode: .fit)
+            .frame(maxWidth: dimensions.width + 4)
+            if trying { ProgressView("Trying action") }
+            if let message {
+                Label(message, systemImage: "eye").font(.footnote).foregroundStyle(.secondary)
+            }
+            if after != nil {
+                Button("Reset preview") {
+                    after = nil
+                    message = nil
+                }
+                    .buttonStyle(.bordered)
             }
         }
         .padding(.vertical, 6)

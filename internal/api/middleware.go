@@ -79,7 +79,7 @@ func (ro *Router) authMiddleware(next http.Handler) http.Handler {
 		}
 
 		if g := ro.resolveAgentGrant(token); g != nil {
-			serveAgentGrant(w, r, g, next)
+			ro.serveAgentGrant(w, r, g, next)
 			return
 		}
 
@@ -92,7 +92,7 @@ func (ro *Router) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		if g != nil {
-			serveAgentGrant(w, r, g, next)
+			ro.serveAgentGrant(w, r, g, next)
 			return
 		}
 
@@ -235,8 +235,14 @@ func (ro *Router) resolvePersistedGrant(r *http.Request, token string) (*agentsc
 
 // serveAgentGrant admits a request made with an agent credential, of either
 // kind, if agentScopeAllows its route, and refuses it otherwise.
-func serveAgentGrant(w http.ResponseWriter, r *http.Request, g *agentscope.Grant, next http.Handler) {
+func (ro *Router) serveAgentGrant(w http.ResponseWriter, r *http.Request, g *agentscope.Grant, next http.Handler) {
 	scope := g.Scope()
+	if scope.DeviceID != "" {
+		if err := ro.cfg.Store.CheckMobileDevice(r.Context(), scope.OwnerID, scope.DeviceID, ro.cfg.AppOrigin, !ro.loginEnabled()); err != nil {
+			mobileError(w, err)
+			return
+		}
+	}
 	if !agentScopeAllows(scope, r.Method, r.URL.EscapedPath()) {
 		slog.WarnContext(r.Context(), "agent credential refused outside its scope",
 			slog.String("method", r.Method),
@@ -280,10 +286,11 @@ func serveAgentGrant(w http.ResponseWriter, r *http.Request, g *agentscope.Grant
 // on grounds the model cannot see. The route also serves metadata only, never
 // bytes, so this grant cannot put a vendored payload into a context window.
 var agentSubResources = map[string][]string{
-	"actions": {http.MethodGet, http.MethodPost},
-	"state":   {http.MethodGet, http.MethodPut, http.MethodDelete},
-	"widget":  {http.MethodGet, http.MethodPut, http.MethodDelete},
-	"assets":  {http.MethodGet},
+	"actions":     {http.MethodGet, http.MethodPost},
+	"state":       {http.MethodGet, http.MethodPut, http.MethodDelete},
+	"widget":      {http.MethodGet, http.MethodPut, http.MethodDelete},
+	"home-widget": {http.MethodGet, http.MethodPut},
+	"assets":      {http.MethodGet},
 	// Metadata and a pending UI request only. Actual credential acquisition,
 	// recipes, grants and dismissal remain outside an agent's authority.
 	"agent-connections":   {http.MethodGet, http.MethodPost},
@@ -298,17 +305,11 @@ var agentSubResources = map[string][]string{
 // refuse raw Pi writes at the state endpoints.
 var libraryAgentSubResources = map[string][]string{
 	// A named action additionally requires approval for this grant and source.
-	"actions": agentSubResources["actions"],
-	"state":   {http.MethodGet},
-	"widget":  agentSubResources["widget"],
-	"assets":  agentSubResources["assets"],
-}
-
-// Background widget generation never inherits Modify's write access.
-var widgetAgentSubResources = map[string][]string{
-	"state":  {http.MethodGet},
-	"widget": {http.MethodGet, http.MethodPut},
-	"assets": {http.MethodGet},
+	"actions":     agentSubResources["actions"],
+	"state":       {http.MethodGet},
+	"widget":      agentSubResources["widget"],
+	"home-widget": agentSubResources["home-widget"],
+	"assets":      agentSubResources["assets"],
 }
 
 // urlParamID returns the decoded path parameter named key, so store lookups
@@ -334,6 +335,10 @@ func urlParamID(r *http.Request, key string) string {
 // artifacts; downstream owner checks exclude foreign and shared artifacts.
 // Both may inspect their credential. Every other route is refused.
 func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
+	if scope.Document != "" && (scope.Library || scope.ArtifactID == "" ||
+		scope.Document != agentscope.Gallery && scope.Document != agentscope.Home) {
+		return false
+	}
 	if escapedPath == "/api/agent/credential" {
 		return method == http.MethodGet
 	}
@@ -347,7 +352,7 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 		// Library grants may list and create repeatedly. Pi may create only
 		// until its first artifact binds the session.
 		return (scope.Library && (method == http.MethodGet || method == http.MethodPost)) ||
-			(!scope.Library && !scope.WidgetOnly && method == http.MethodPost && scope.ArtifactID == "")
+			(!scope.Library && scope.Document == "" && method == http.MethodPost && scope.ArtifactID == "")
 	}
 
 	// Compare the decoded segment, not the raw path: an id escaped past a
@@ -358,8 +363,17 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 		return false
 	}
 
+	if scope.Document != "" {
+		if !hasSub {
+			return method == http.MethodGet
+		}
+		if sub == "state" || sub == "assets" {
+			return method == http.MethodGet
+		}
+		return sub == scope.Document && (method == http.MethodGet || method == http.MethodPut)
+	}
 	if !hasSub {
-		return method == http.MethodGet || (!scope.WidgetOnly && method == http.MethodPatch)
+		return method == http.MethodGet || method == http.MethodPatch
 	}
 	// Only a single-segment sub-resource, and only a listed one. A deeper
 	// path is something these tools don't call, so it is not theirs to reach.
@@ -367,9 +381,7 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 		return false
 	}
 	allowed := agentSubResources
-	if scope.WidgetOnly {
-		allowed = widgetAgentSubResources
-	} else if scope.Library {
+	if scope.Library {
 		allowed = libraryAgentSubResources
 	}
 	for _, m := range allowed[sub] {
