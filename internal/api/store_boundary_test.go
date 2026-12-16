@@ -56,13 +56,19 @@ func TestOnlyNewRouterReadsConfigStore(t *testing.T) {
 				if fn != nil && fn.Recv == nil && fn.Name.Name == "NewRouter" {
 					return true
 				}
-				// Catch aliases of Config too. The blob.Store type and
-				// method calls such as atomic.Value.Store are unrelated.
-				if pkg, ok := ast.Unparen(field.X).(*ast.Ident); ok && pkg.Name == "blob" {
+				// Allow type declarations (blob.Store) and method calls
+				// (atomic.Value.Store) regardless of the receiver's name.
+				switch parent := stack[len(stack)-1].(type) {
+				case *ast.Field, *ast.TypeSpec:
 					return true
-				}
-				if call, ok := stack[len(stack)-1].(*ast.CallExpr); ok && call.Fun == field {
-					return true
+				case *ast.ValueSpec:
+					if parent.Type == field {
+						return true
+					}
+				case *ast.CallExpr:
+					if parent.Fun == field {
+						return true
+					}
 				}
 				t.Errorf("%s: use the relevant subsystem in ro.stores instead of cfg.Store", fset.Position(field.Pos()))
 			case "RenderReader", "RenderStore":

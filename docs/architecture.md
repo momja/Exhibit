@@ -45,7 +45,9 @@ Keep `Unscoped` reads inside the renderer, where the token, share link or
 asset ID supplies authority.
 
 `api.NewRouter` takes the scoped store once through `Config.Store` and wires
-the subsystem interfaces in `routerStores`. Handlers use the field for each
+the subsystem interfaces in `routerStores`. The router retains its original
+config for test fixtures. A source check confines production reads of
+`Config.Store` to the constructor. Handlers use the field for each
 operation, such as `ro.stores.artifacts` for an ownership check and
 `ro.stores.state` for a viewer's data. Resolve optional capabilities such as
 relay storage independently when wiring the router. Pass the render store
