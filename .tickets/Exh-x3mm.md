@@ -1,6 +1,6 @@
 ---
 id: Exh-x3mm
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-16T06:55:26Z
@@ -16,4 +16,3 @@ Use the standalone exhibit-eval harness to evolve short additions to the current
 ## Acceptance Criteria
 
 Run several generations, compare the finalist with the existing role on reserved and fresh workflows, inspect interaction traces, and propose only supported prompt changes for review. Keep evaluation machinery and generated artifacts outside Exhibit.
-
