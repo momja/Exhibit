@@ -64,6 +64,9 @@ and `security.md` §5.
 `{"scope":"library","grant_id":"…","label":"…"}` for a library grant, or
 `{"scope":"artifact","artifact_id":"…"}` for a Pi credential (empty artifact id
 while creating). Background widget credentials also include `"widget_only":true`.
+Theme updates include `"theme_update_only":true`. The job can read its
+artifact and asset inventory and submit targeted source edits with the
+expected revision. It cannot change settings, saved state or widgets.
 They can read the app and save its widget. They cannot call actions or
 change saved data. Ordinary owner credentials receive 403. Pi retains its
 one-artifact scope and process lifetime; a library grant survives a core restart
@@ -345,6 +348,14 @@ via the injected `<base href>`) and are reported. The response carries a
 As with any ingest, residual origins surface in `network_footprint` for
 **explicit** approval — the snapshot never seeds the `network_allowlist`, so a
 snapshotted artifact stays network-inert until you approve its residual origins.
+
+## Artifact and gallery appearance
+
+Opt in to the shared stylesheet with the HTML class `exhibit-ui-v1` on a document root or section. The artifact owner can set `look` to `"folio"`, `"studio"`, `"grove"`, `"tide"`, `"kiln"`, `"iris"`, `"nightshade"`, or `""` (inherit) with `PATCH /api/artifacts/:id`. Omitting the field preserves the current setting. `GET /api/library/look` returns the owner default as `{"look":"studio"}`, for example. `PUT /api/library/look` accepts the same shape. Empty selects the built-in Folio default. These are owner presentation settings outside source history.
+
+The editor offers a theme override only when the saved HTML opts in. Otherwise, Appearance offers **Update Artifact** to add support through a background agent. An existing override stays saved but inactive until the HTML opts in again. In the meantime the viewer, editor, public share toolbar and bundle toolbar follow the owner's library theme.
+
+Shared artifacts resolve the owner's look. HTML downloads embed the selected CSS at export time. The viewer’s library theme applies across browsers to the gallery and account pages. The artifact toolbar, editor and version viewer use the artifact’s resolved theme, including when a grant recipient opens it. The app, previews and exported artifacts follow the system light or dark preference.
 
 ## Personal artifact preferences
 
@@ -865,7 +876,9 @@ stand-ins, link validation and state synchronization. A stale policy returns
 The detail page renews the preview after a source edit, including when the
 relay is disabled. It sends its viewer-bound `X-Exhibit-State-Channel` to
 `GET /api/artifacts/:id/preview`. The server checks access again and returns
-`{url, policy, source_revision, version_seq}` with `Cache-Control: no-store`.
+`{url, policy, source_revision, version_seq, theme, chrome_light, chrome_dark}`
+with `Cache-Control: no-store`. The viewer applies the resolved toolbar theme
+and browser colors once the new document confirms its version.
 Only the signed URL goes into the sandbox. A private document path that
 differs from the one pinned by the page requires a fresh visit to the artifact.
 

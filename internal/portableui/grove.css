@@ -1,0 +1,19 @@
+@layer exhibit-ui{
+/* Grove: botanical greens, forest accents, humanist serif display.
+   Warm paper-greens by day, deep canopy tones after dark. */
+:where(.exhibit-ui-v1){
+--ex-surface:#f2f5e9;--ex-surface-2:#fbfdf3;
+--ex-ink:#22301f;--ex-muted:#5f6d58;
+--ex-accent:#2f6b2a;--ex-on-accent:#f4f8ec;
+--ex-border:#d9e2c6;--ex-focus:#27632f;
+--ex-font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+--ex-font-display:"Palatino Linotype",Palatino,"Iowan Old Style",Georgia,serif;
+--ex-font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+@media (prefers-color-scheme:dark){
+:where(.exhibit-ui-v1){
+--ex-surface:#141b12;--ex-surface-2:#1c2618;
+--ex-ink:#e6edda;--ex-muted:#a7b394;
+--ex-accent:#8fc47e;--ex-on-accent:#101a0e;
+--ex-border:#2e3d29;--ex-focus:#a3d39b}
+}
+}

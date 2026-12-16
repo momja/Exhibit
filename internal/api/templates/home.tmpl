@@ -33,7 +33,7 @@
 
 {{define "homeEditor"}}
 <details class="details-panel" id="home-screen" data-controller="home-editor" data-home-editor-id-value="{{.ID}}"
-  data-home-editor-generate-value="{{.CanGenerateWidget}}" data-action="toggle->home-editor#open hashchange@window->home-editor#navigate">
+  data-home-editor-generate-value="{{.ThemeControls.CanRunAgent}}" data-action="toggle->home-editor#open hashchange@window->home-editor#navigate">
   <summary>{{template "panelCaret"}} Home Screen · <span data-home-editor-target="summary">{{if .HasHome}}Available{{else}}No widget{{end}}</span></summary>
   <div class="panel-body home-editor">
     <p>Design an interactive widget for iPhone and iPad. This uses the tool’s saved data. The gallery card stays separate.</p>
@@ -42,7 +42,7 @@
       <button class="btn btn-sec" type="button" data-home-editor-target="cancel" data-action="home-editor#cancel" hidden>Stop</button>
       <button class="btn btn-sec" type="button" data-action="home-editor#refresh">Check server version</button>
     </div>
-    <p class="form-help">{{if .CanGenerateWidget}}Generation can use your agent allowance. It only edits the saved Home Screen definition.{{else}}{{if .GenerateHint}}{{.GenerateHint}}{{end}} You can still edit the definition or use a template.{{end}}</p>
+    <p class="form-help">{{if .ThemeControls.CanRunAgent}}Generation can use your agent allowance. It only edits the saved Home Screen definition.{{else}}{{if .ThemeControls.GenerateHint}}{{.ThemeControls.GenerateHint}}{{end}} You can still edit the definition or use a template.{{end}}</p>
     <fieldset data-home-editor-target="form" disabled>
       <div data-home-editor-target="starterRow" class="home-actions" hidden>
         <label>Starting layout <select class="field" data-home-editor-target="starter"></select></label>

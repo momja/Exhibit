@@ -104,6 +104,8 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/mobile/v1/library", why: "Only the mobile foreground principal can list its accessible tools, tested in mobile_test.go"},
 	{route: "/api/devices", why: "Session-only device management, tested in mobile_test.go"},
 	{route: "/oauth/authorize", scopedByHandler: true, coveredBy: "oauth_test.go", why: "Consent reads no artifacts; approval binds the grant to the session owner, or the no-login operator"},
+	{route: "/api/library/look", scopedByHandler: true, coveredBy: "library_look_test.go", why: "Reads the authenticated owner’s library default without accepting an owner ID"},
+	{route: "/partials/library-look", scopedByHandler: true, coveredBy: "library_look_test.go", why: "Reads the authenticated owner’s library default without accepting an owner ID"},
 	{route: "/partials/ai-permissions", scopedByHandler: true, coveredBy: "inference_test.go", why: "Lists only the caller’s own AI permissions (owned approvals and their own consents), with no owner id accepted"},
 	{route: "/partials/agent-grants", scopedByHandler: true, coveredBy: "agentgrants_test.go", why: "Lists only the caller’s library grants, with no owner id accepted; tested with two owners and a no-login instance"},
 	{route: "/api/agent-grants", why: "API owner-only grant listing, covered by agentgrants_test.go"},
@@ -186,7 +188,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	// /new has no library data to scope. It still sits in the page group —
 	// membership is cheap and keeps "page route" and "has an owner" the same
 	// set — but there is nothing here to assert.
-	{route: "/new", why: "renders no library data; ingest is a client-side conversation with the API"},
+	{route: "/new", why: "loads the viewer’s theme only, without listing artifacts; covered by TestSharedThemeOnGalleryPages"},
 
 	// Authority-scoped rather than owner-scoped, and the distinction is what
 	// av-utap is about. These read the instance's *account directory* — the

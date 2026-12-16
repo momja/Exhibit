@@ -1,12 +1,12 @@
 {{/* Artifact detail (viewer) page. Data: detailPageData (gallery.go). */}}
 {{define "detail"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-gallery-theme="{{.Theme}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{.Title}} — Exhibit</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
-{{template "pwaHead"}}
+{{template "pwaHead" .Theme}}
 {{template "fontsHead"}}
 {{template "clerkScripts" .Clerk}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
@@ -22,6 +22,7 @@
 <link rel="stylesheet" href="{{asset "gallery/modify-composer.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/modify-conversation.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/modify-outcome.css"}}">{{end}}
+<link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 {{/* htmx swaps the share panel's body after a grant, a revoke or a link
      change (av-6m3e), and the posture mark and receipt after an origin
      approval (av-mf1x); self-hosted from the app origin like every other

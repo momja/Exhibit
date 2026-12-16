@@ -29,16 +29,26 @@ type Scope struct {
 	// Library distinguishes whole-library access from Pi create mode.
 	Library bool
 	// Document is non-empty for a server-started one-shot job. The grant
-	// can only write this artifact's selected widget document.
+	// can only write the selected widget or edit the bound artifact source.
 	Document string
 	// DeviceID is present only on a session started from an enrolled app.
 	DeviceID string
 }
 
 const (
-	Gallery = "widget"
-	Home    = "home-widget"
+	Gallery     = "widget"
+	Home        = "home-widget"
+	ThemeSource = "theme-source"
 )
+
+// ValidDocument binds every background job to exactly one existing artifact.
+func (s Scope) ValidDocument() bool {
+	if s.Document == "" {
+		return true
+	}
+	return !s.Library && s.ArtifactID != "" &&
+		(s.Document == Gallery || s.Document == Home || s.Document == ThemeSource)
+}
 
 // Grant is one issued credential: an opaque token and the scope it resolves
 // to. Safe for concurrent use — the API middleware reads the scope on every
@@ -128,14 +138,15 @@ func (r *Registry) IssueDocument(ownerID int64, artifactID, sessionID, document 
 }
 
 func (r *Registry) IssueSession(ownerID int64, artifactID, sessionID, document, device string) (*Grant, error) {
-	if document != "" && (artifactID == "" || document != Gallery && document != Home) {
-		return nil, fmt.Errorf("invalid one-shot widget scope")
+	scope := Scope{OwnerID: ownerID, ArtifactID: artifactID, Document: document, DeviceID: device}
+	if !scope.ValidDocument() {
+		return nil, fmt.Errorf("invalid one-shot document scope")
 	}
 	tok, err := newToken()
 	if err != nil {
 		return nil, err
 	}
-	g := &Grant{token: tok, sessionID: sessionID, scope: Scope{OwnerID: ownerID, ArtifactID: artifactID, Document: document, DeviceID: device}}
+	g := &Grant{token: tok, sessionID: sessionID, scope: scope}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.grants[tok] = g

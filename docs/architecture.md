@@ -48,6 +48,12 @@ FTS5 indexes title, visible source text and tags. Update the search text
 with each source change. Store one decision per artifact and normalized
 origin. Only approved origins enter the default CSP. Blocks silence prompts.
 
+Store the [theme](designs/portable-ui.md) separately from source and version history.
+An artifact override takes precedence over its owner's library default, then
+Folio. Shared views resolve the owner's theme. Only owners can change these
+settings. The renderer and exports embed the resolved CSS for documents
+that opt in with the HTML class `exhibit-ui-v1`.
+
 #### 3.3a Blob lifetime
 
 Body, gallery tile, Home Screen definition and asset bytes live behind `internal/blob`. Route writes through

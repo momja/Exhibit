@@ -171,6 +171,7 @@ func TestPublicModeOnStillGuardsWrites(t *testing.T) {
 		{http.MethodPut, "/api/artifacts/" + id + "/widget"},
 		{http.MethodDelete, "/api/artifacts/" + id + "/widget"},
 		{http.MethodPost, "/api/artifacts/" + id + "/widget/generate"},
+		{http.MethodPost, "/api/artifacts/" + id + "/themes/update"},
 		{http.MethodPost, "/api/collections"},
 		{http.MethodPost, "/api/tags"},
 		{http.MethodPost, "/api/shares"},

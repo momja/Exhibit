@@ -28,10 +28,8 @@ type webManifest struct {
 	StartURL        string            `json:"start_url"`
 }
 
-// manifestPaper is the light-mode page ground (tokens.css --color-ground). A
-// manifest cannot follow prefers-color-scheme, so the splash background, the
-// icons' canvas (web/pwa-icons) and the browser chrome's theme_color all take
-// the paper the app opens on, not the old logo blue (Exh-d5ku).
+// manifestPaper is Folio's light ground. The static install manifest and
+// icon canvases use it. Page-level theme-color tags follow the resolved look.
 const manifestPaper = "#f1e9d6"
 
 var exhibitManifest = webManifest{
