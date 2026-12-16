@@ -230,10 +230,12 @@ func homeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, errHomePrecondition):
 		writeError(w, 428, err.Error())
 	case errors.Is(err, store.ErrHomeReview):
+		w.Header().Set("Exhibit-Widget-Status", "review")
 		writeJSON(w, 409, map[string]string{"error": err.Error(), "code": "review_required"})
 	case errors.Is(err, store.ErrHomeChanged), errors.Is(err, store.ErrHomeOperation), errors.Is(err, homewidget.ErrStale), errors.Is(err, store.ErrHomeCapacity):
 		writeError(w, 409, err.Error())
 	case errors.Is(err, store.ErrHomeWritesPaused):
+		w.Header().Set("Exhibit-Widget-Status", "paused")
 		writeError(w, 403, err.Error())
 	case errors.Is(err, fs.ErrNotExist):
 		writeError(w, 409, "the saved definition is missing, restore a complete version")

@@ -2,7 +2,7 @@ import Foundation
 
 enum MobileError: LocalizedError, Equatable {
     case incompatible, badCallback, unavailable, expired, denied, missing, conflict, invalid(String)
-    case locked, throttled(Int), offline, cancelled
+    case locked, throttled(Int), offline, cancelled, uncertain, review, paused
 
     var errorDescription: String? {
         switch self {
@@ -17,6 +17,9 @@ enum MobileError: LocalizedError, Equatable {
         case .locked: String(localized: "Unlock this device to use Exhibit, then try again.")
         case .throttled(let delay): String(localized: "Too many requests. Try again in \(delay) seconds.")
         case .offline: String(localized: "Couldn’t reach Exhibit. Check your connection and server address.")
+        case .uncertain: String(localized: "The connection ended before Exhibit could confirm the response. Refresh to check.")
+        case .review: String(localized: "Review the current widget and its access before continuing.")
+        case .paused: String(localized: "This server is temporarily pausing widget changes.")
         case .cancelled: String(localized: "Sign-in cancelled. You can try again.")
         }
     }
@@ -105,10 +108,12 @@ struct MobileAPI: Sendable {
             switch http.statusCode {
             case 200...299: break
             case 401: throw MobileError.expired
+            case 403 where http.value(forHTTPHeaderField: "Exhibit-Widget-Status") == "paused": throw MobileError.paused
             case 403: throw MobileError.denied
             case 404: throw MobileError.missing
+            case 409 where http.value(forHTTPHeaderField: "Exhibit-Widget-Status") == "review": throw MobileError.review
             case 409, 410, 412, 428: throw MobileError.conflict
-            case 429: throw MobileError.throttled(Int(http.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 60)
+            case 429: throw MobileError.throttled(max(1, Int(http.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 60))
             case 300...399: throw MobileError.incompatible
             case 400, 422: throw MobileError.invalid(String(localized: "Check your request and try again."))
             default: throw MobileError.unavailable
@@ -124,6 +129,15 @@ struct MobileAPI: Sendable {
             catch { throw MobileError.incompatible }
         } catch let error as MobileError { throw error }
         catch is CancellationError { throw CancellationError() }
-        catch { throw MobileError.offline }
+        catch let error as URLError {
+            switch error.code {
+            case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .notConnectedToInternet,
+                 .dataNotAllowed, .internationalRoamingOff, .appTransportSecurityRequiresSecureConnection,
+                 .serverCertificateUntrusted, .serverCertificateHasBadDate, .secureConnectionFailed:
+                throw MobileError.offline
+            default: throw MobileError.uncertain
+            }
+        }
+        catch { throw MobileError.uncertain }
     }
 }

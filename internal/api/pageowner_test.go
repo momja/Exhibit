@@ -88,6 +88,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/mobile/v1/picker", why: "Scoped mobile credential and current viewer checked by home_widget_test.go"},
 	{route: "/api/mobile/v1/bindings/{bindingID}/projection", why: "Scoped mobile credential and current viewer checked by home_widget_test.go"},
 	{route: "/api/mobile/v1/bindings/{bindingID}/operations/{operationID}", why: "Scoped mobile credential and current viewer checked by home_widget_test.go"},
+	{route: "/mobile/open/{bindingID}", why: "Rechecks the browser viewer, live device, grant and active binding in TestHomeBrowserHandoff"},
 	{route: "/mobile/authorize", scopedByHandler: true, coveredBy: "mobile_test.go", why: "Requires a browser session and shows its account on the device consent page"},
 	{route: "/api/mobile/v1/capabilities", why: "Public protocol negotiation contains no account data"},
 	{route: "/api/mobile/v1/library", why: "Only the mobile foreground principal can list its accessible tools, tested in mobile_test.go"},

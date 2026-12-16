@@ -5,6 +5,7 @@ import WidgetKit
 struct ExhibitApp: App {
     @State private var session = LibrarySession()
     @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var openURL
 
     var body: some Scene {
         WindowGroup {
@@ -21,6 +22,12 @@ struct ExhibitApp: App {
             .tint(.ink)
             .task { await session.start() }
             .onOpenURL { url in session.open(url) }
+            .onChange(of: session.browserRequest) { _, destination in
+                if let destination {
+                    session.browserRequest = nil
+                    openURL(destination)
+                }
+            }
             .onChange(of: phase) { _, phase in
                 if phase == .active && session.ready { Task { await session.refresh() } }
             }
@@ -49,7 +56,12 @@ private struct LibraryPage: Decodable {
 @Observable @MainActor
 final class LibrarySession {
     private(set) var account: Account?
-    private(set) var client: DeviceClient?
+    private(set) var client: DeviceClient? {
+        didSet { home = client.map(HomeManager.init) }
+    }
+    private(set) var home: HomeManager?
+    var browserRequest: URL?
+    private var pendingLink: String?
     private(set) var tools: [Tool] = []
     var path: [Tool] = []
     var address = ""
@@ -64,6 +76,15 @@ final class LibrarySession {
 
     func start() async {
         guard !ready else { return }
+        #if DEBUG
+        // Hosted unit tests and the signed-out UI test must not touch an
+        // existing enrollment, including by starting a real network request.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil ||
+            ProcessInfo.processInfo.arguments.contains("-ExhibitUITestOnboarding") {
+            ready = true
+            return
+        }
+        #endif
         do {
             let vault = try DeviceVault()
             if let enrollment = try vault.restore() {
@@ -123,9 +144,19 @@ final class LibrarySession {
                 tools = library.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
                 if let current = path.last, !tools.contains(where: { $0.id == current.id }) { path = [] }
                 message = nil
+                if let home, try await home.sync(), generation == expected {
+                    resolveLink(using: home)
+                    await home.refreshVisible()
+                    guard try client.vault.current() == client.enrollment else { throw MobileError.expired }
+                } else if pendingLink != nil {
+                    message = home?.syncError
+                }
             } catch {
                 guard generation == expected else { return }
-                if error as? MobileError == .expired { reset() }
+                if error as? MobileError == .expired {
+                    address = client.enrollment.address
+                    reset()
+                }
                 message = error.localizedDescription
             }
         }
@@ -137,6 +168,8 @@ final class LibrarySession {
         active?.cancel()
         client = nil
         account = nil
+        pendingLink = nil
+        browserRequest = nil
         path = []
         tools = []
         busy = false
@@ -165,6 +198,37 @@ final class LibrarySession {
 
     func open(_ url: URL) {
         guard let route = ExhibitRoute(url: url) else { return }
-        if case .setup = route { path.removeAll() }
+        switch route {
+        case .setup:
+            path = []
+            pendingLink = nil
+        case .binding(let id):
+            guard UUID(uuidString: id) != nil else { return }
+            pendingLink = id
+            if ready && client != nil { Task { await refresh() } }
+        }
+    }
+
+    func handle(_ error: Error) {
+        if error as? MobileError == .expired {
+            address = client?.enrollment.address ?? ""
+            reset()
+        }
+        message = error.localizedDescription
+    }
+
+    private func resolveLink(using home: HomeManager) {
+        guard let id = pendingLink else { return }
+        pendingLink = nil
+        guard let binding = home.bindings.first(where: { $0.id == id }),
+              let tool = tools.first(where: { $0.id == binding.artifactId }) else {
+            path = []
+            message = String(localized: "That widget is no longer available. Review your tools or change the selection in Edit Widget.")
+            return
+        }
+        path = [tool]
+        if binding.active && home.statuses[id] == nil && !home.hideDetails {
+            browserRequest = account?.origin.widgetDestination(id)
+        }
     }
 }

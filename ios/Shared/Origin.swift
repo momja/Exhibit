@@ -31,6 +31,11 @@ struct Origin: Hashable, Sendable {
         return url.appending(path: "artifacts").appending(component: id)
     }
 
+    func widgetDestination(_ binding: String) -> URL? {
+        guard UUID(uuidString: binding) != nil else { return nil }
+        return url.appending(path: "mobile/open").appending(component: binding)
+    }
+
     static func isIdentifier(_ id: String) -> Bool {
         (1...128).contains(id.utf8.count) && id.utf8.allSatisfy {
             (48...57).contains($0) || (65...90).contains($0) ||

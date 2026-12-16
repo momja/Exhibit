@@ -1,0 +1,83 @@
+import AppIntents
+import Foundation
+import WidgetKit
+
+enum ExhibitHome {
+    static let kind = "com.momja.Exhibit.home"
+
+    static func reload() {
+        WidgetCenter.shared.reloadTimelines(ofKind: kind)
+    }
+
+    static func perform(_ op: HomeOperation, binding: String, action: String) async {
+        guard UUID(uuidString: binding) != nil, let claim = ActionClaim.decode(action, as: op),
+              let service = try? WidgetService.current() else { return }
+        await service.perform(claim, on: binding)
+        // The tapped instance reloads automatically. Other instances can
+        // show the same binding and must read the new protected record too.
+        reload()
+    }
+}
+
+struct AddWidgetValue: AppIntent {
+    static let title: LocalizedStringResource = "Adjust value"
+    static let isDiscoverable = false
+    static let openAppWhenRun = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+
+    @Parameter(title: "Widget") var binding: String
+    @Parameter(title: "Action") var action: String
+
+    init() {}
+    init(_ id: String, _ claim: ActionClaim) {
+        binding = id
+        action = claim.encoded
+    }
+
+    func perform() async throws -> some IntentResult {
+        await ExhibitHome.perform(.increment, binding: binding, action: action)
+        return .result()
+    }
+}
+
+struct RecordWidgetEvent: AppIntent {
+    static let title: LocalizedStringResource = "Add entry"
+    static let isDiscoverable = false
+    static let openAppWhenRun = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+
+    @Parameter(title: "Widget") var binding: String
+    @Parameter(title: "Action") var action: String
+
+    init() {}
+    init(_ id: String, _ claim: ActionClaim) {
+        binding = id
+        action = claim.encoded
+    }
+
+    func perform() async throws -> some IntentResult {
+        await ExhibitHome.perform(.append, binding: binding, action: action)
+        return .result()
+    }
+}
+
+struct SetWidgetFlag: AppIntent {
+    static let title: LocalizedStringResource = "Update item"
+    static let isDiscoverable = false
+    static let openAppWhenRun = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+
+    @Parameter(title: "Widget") var binding: String
+    @Parameter(title: "Action") var action: String
+
+    init() {}
+    init(_ id: String, _ claim: ActionClaim) {
+        binding = id
+        action = claim.encoded
+    }
+
+    func perform() async throws -> some IntentResult {
+        await ExhibitHome.perform(.setBoolean, binding: binding, action: action)
+        return .result()
+    }
+}

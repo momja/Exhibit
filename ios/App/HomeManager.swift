@@ -1,0 +1,148 @@
+import Foundation
+import Observation
+
+struct WidgetReview: Decodable, Sendable {
+    struct Details: Decodable, Sendable {
+        struct Access: Decodable, Sendable {
+            let reads: [String]
+            let writes: [String]
+        }
+        let artifactId: String
+        let compatible: Bool
+        let sourceRevision: String
+        let homeWidgetRevision: String
+        let mode: String
+        let reviewToken: String?
+        let access: Access
+    }
+    let projection: HomeProjection
+    let review: Details
+}
+
+extension DeviceClient {
+    var widgets: WidgetService { WidgetService(vault: vault, enrollment: enrollment) }
+
+    func review(_ tool: Tool) async throws -> WidgetReview {
+        let result: WidgetReview = try await request("/library/" + tool.id + "/review",
+            query: ["zone": TimeZone.current.identifier])
+        guard result.review.artifactId == tool.id else { throw MobileError.incompatible }
+        return result
+    }
+}
+
+@Observable @MainActor
+final class HomeManager {
+    private(set) var bindings = [HomeBinding]()
+    private(set) var hideDetails = false
+    private(set) var statuses = [String: WidgetNotice]()
+    private(set) var syncError: String?
+    private let client: DeviceClient
+
+    init(_ client: DeviceClient) {
+        self.client = client
+        hideDetails = (try? client.widgets.catalog.hideDetails) ?? false
+    }
+
+    func binding(for id: String) -> HomeBinding? {
+        bindings.first { $0.artifactId == id }
+    }
+
+    func setPrivacy(_ hidden: Bool) {
+        do {
+            try client.vault.update(client.enrollment) { $0.catalog.hideDetails = hidden }
+            hideDetails = hidden
+            syncError = nil
+            ExhibitHome.reload()
+        } catch { syncError = error.localizedDescription }
+    }
+
+    @discardableResult
+    func sync() async throws -> Bool {
+        let old = bindings
+        let client = self.client
+        do {
+            bindings = try await client.widgets.synchronize { try await client.request("/bindings") }
+            syncError = nil
+            readStatuses()
+            if bindings != old { ExhibitHome.reload() }
+            return true
+        } catch MobileError.expired { throw MobileError.expired }
+        catch {
+            syncError = error.localizedDescription
+            return false
+        }
+    }
+
+    func refreshVisible() async {
+        let service = client.widgets
+        guard let catalog = try? service.catalog, !catalog.hideDetails else { return }
+        // Prioritize uncertain submissions. Background
+        // placements that aren't among these fetch on their own normal timeline.
+        let choices = catalog.choices.sorted { statuses[$0.id] == .pending && statuses[$1.id] != .pending }
+        let changed = await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
+            for choice in choices.prefix(4) {
+                group.addTask {
+                    let old = try? service.vault.record(service.enrollment, choice)
+                    await service.refresh(choice)
+                    let new = try? service.vault.record(service.enrollment, choice)
+                    return old?.projection?.freshness != new?.projection?.freshness || old?.status != new?.status
+                }
+            }
+            var result = false
+            for await update in group where update { result = true }
+            return result
+        }
+        readStatuses()
+        if changed { ExhibitHome.reload() }
+    }
+
+    private func readStatuses() {
+        var current = [String: WidgetNotice]()
+        guard let catalog = try? client.widgets.catalog else { statuses = [:]; return }
+        for choice in catalog.choices {
+            if let status = try? client.vault.record(client.enrollment, choice).status {
+                current[choice.id] = status
+            }
+        }
+        statuses = current
+    }
+
+    func approve(_ review: WidgetReview) async throws {
+        struct Response: Decodable { let binding: HomeBinding }
+        guard let token = review.review.reviewToken, review.projection.zone == TimeZone.current.identifier
+        else { throw MobileError.review }
+        let response: Response = try await client.request("/bindings", method: "POST",
+            body: Wire.encode(["artifact_id": review.review.artifactId, "review_token": token]),
+            query: ["zone": review.projection.zone])
+        guard response.binding.active, response.binding.artifactId == review.review.artifactId,
+              try await sync(), let choice = try client.widgets.catalog.choice(response.binding.id)
+        else { throw MobileError.review }
+        await client.widgets.refresh(choice, force: true)
+        readStatuses()
+        ExhibitHome.reload()
+    }
+
+    func stop(_ binding: HomeBinding, pause: Bool) async throws {
+        guard UUID(uuidString: binding.id) != nil else { throw MobileError.missing }
+        let _: EmptyResponse = try await client.request("/bindings/" + binding.id + (pause ? "/pause" : ""),
+            method: pause ? "POST" : "DELETE")
+        if let choice = try client.widgets.catalog.choice(binding.id) {
+            try client.widgets.remove(choice)
+        }
+        bindings.removeAll { $0.id == binding.id }
+        statuses[binding.id] = nil
+        ExhibitHome.reload()
+        try await sync()
+    }
+
+    func recover(_ binding: HomeBinding) async throws {
+        guard let choice = try client.widgets.catalog.choice(binding.id) else { throw MobileError.review }
+        try client.vault.change(client.enrollment, choice) { record in
+            if record.pending == nil && Date.now >= record.retryAfter { record.notice = nil }
+        }
+        await client.widgets.refresh(choice, force: true)
+        readStatuses()
+        ExhibitHome.reload()
+        guard try client.widgets.catalog.choice(binding.id) != nil else { throw MobileError.review }
+    }
+}

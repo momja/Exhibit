@@ -59,29 +59,13 @@ struct LibraryView: View {
     }
 }
 
-struct ToolView: View {
-    @Environment(LibrarySession.self) private var session
-    let tool: Tool
-
-    var body: some View {
-        List {
-            if let url = session.account?.origin.artifact(tool.id) {
-                Link(destination: url) {
-                    Label("Open tool in browser", systemImage: "safari")
-                }
-            }
-            Section("Home Screen") { InstallationGuide() }
-        }
-        .navigationTitle(tool.title)
-    }
-}
-
 struct InstallationGuide: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Allow a widget on this device first.")
+            Text("Open a tool and review access to allow its widget on this device.")
             Text("Touch and hold an empty spot on the Home Screen. Tap Edit, then Add Widget, or tap +. Search for Exhibit and choose a size.")
             Text("Touch and hold the widget, choose Edit Widget, then select a tool. Each copy can show a different tool.")
+            Text("To remove one copy, touch and hold it and choose Remove Widget. Other copies and schedules continue working.")
         }
         .font(.callout).padding(.vertical, 6)
     }
@@ -98,6 +82,14 @@ struct SettingsView: View {
                     Section("Connected account") {
                         Text(account.name)
                         Text(account.origin.address).foregroundStyle(.secondary)
+                    }
+                }
+                if let home = session.home {
+                    Section {
+                        Toggle("Hide widget details", isOn: Binding(get: { home.hideDetails }, set: home.setPrivacy))
+                        if let warning = home.syncError { Text(warning).font(.callout) }
+                    } footer: {
+                        Text("Use neutral names in Edit Widget and hide all data and controls, even when unlocked. iOS can keep the current view until the next reload.")
                     }
                 }
                 Section("Add a widget") { InstallationGuide() }

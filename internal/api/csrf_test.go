@@ -83,6 +83,7 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/api/mobile/v1/picker"},
 	{route: "/api/mobile/v1/bindings/{bindingID}/projection"},
 	{route: "/api/mobile/v1/bindings/{bindingID}/operations/{operationID}"},
+	{route: "/mobile/open/{bindingID}"},
 	{route: "/mobile/authorize"},
 	{route: "/api/mobile/v1/capabilities"},
 	{route: "/api/mobile/v1/library"},
