@@ -1116,7 +1116,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Button that starts choosing a tool that may use this account."
   },
   "templates.connections.linkToArtifactAria": {
-    "message": "Link {name} to an artifact",
+    "message": "Link to artifact using {name}",
     "description": "On the Connections page (connected accounts and API access for tools). Accessible label of the Link to artifact button when no tool is chosen yet. {name} is the account’s name."
   },
   "templates.connections.linked": {

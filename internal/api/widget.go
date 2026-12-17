@@ -19,20 +19,20 @@ import (
 // are the single write path (architecture §4.1) — nothing writes the widget
 // blob without passing through here.
 //
-// The widget carries no allowlist of its own, by design. Its network reach is
-// exactly the owning artifact's, so a widget can never contact an origin the
-// artifact wasn't already approved for. What PUT does report is the widget's
-// *footprint*: origins the widget references that are not on that allowlist
-// will simply be blocked at render, and the caller (edit page, agent) is told
-// so rather than discovering it as a silent blank tile. As everywhere else, a
-// scan never seeds the allowlist (spec §6.2).
+// Gallery glances use the artifact’s network policy. The editor and the
+// generation agent use this list to report which sites the browser will block.
+// Allowing any site keeps the saved allowlist but stops enforcing it.
+func blockedWidgetOrigins(a *store.Artifact, footprint []string) []string {
+	if a.NetworkUnrestricted {
+		return []string{}
+	}
+	return diffOrigins(footprint, a.NetworkAllowlist)
+}
 
 type widgetResponse struct {
 	Body           string `json:"body,omitempty"`
 	WidgetRevision string `json:"widget_revision"`
-	// NetworkFootprint is every origin the widget body references. Unapproved
-	// lists the subset the artifact's allowlist does not cover — the ones the
-	// browser will block. Both are transparency, not policy.
+	// Report every referenced site, even when none are blocked.
 	NetworkFootprint []string `json:"network_footprint"`
 	Unapproved       []string `json:"unapproved_origins"`
 	WidgetURL        string   `json:"widget_url"`
@@ -78,7 +78,7 @@ func (ro *Router) getWidget(w http.ResponseWriter, r *http.Request) {
 		Body:             string(body),
 		WidgetRevision:   a.WidgetRevision,
 		NetworkFootprint: footprint,
-		Unapproved:       diffOrigins(footprint, a.NetworkAllowlist),
+		Unapproved:       blockedWidgetOrigins(a, footprint),
 		WidgetURL:        ro.cfg.RenderOrigin + "/w/" + id,
 	})
 }
@@ -165,7 +165,7 @@ func (ro *Router) putWidget(w http.ResponseWriter, r *http.Request) {
 	}
 
 	footprint := networkFootprint(body, ro.cfg.RenderOrigin)
-	unapproved := diffOrigins(footprint, a.NetworkAllowlist)
+	unapproved := blockedWidgetOrigins(a, footprint)
 	slog.InfoContext(r.Context(), "widget saved",
 		slog.String("artifact_id", id),
 		slog.Int("body_bytes", len(body)),

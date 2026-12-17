@@ -347,7 +347,11 @@
   },
   "new.savedReviewNetworkAccessBeforeContinuing": {
     "message": "Saved. Decide which sites to allow before continuing.",
-    "description": "On the page for adding a tool. Saved, but the tool uses sites to review."
+    "description": "After adding an artifact that references sites the person can approve or block."
+  },
+  "new.savedReviewWarnings": {
+    "message": "Saved. Review the network warnings before continuing.",
+    "description": "After adding an artifact with network warnings and no sites to approve."
   },
   "new.sitesUpdateFailed": {
     "message": "Couldn’t update allowed sites: {reason}",
@@ -1659,7 +1663,7 @@
     "description": "On the Connections page. Error."
   },
   "connections.popupConnect": {
-    "message": "Allow popups for this provider, then try again.",
+    "message": "Allow popups for Exhibit, then try again.",
     "description": "On the Connections page. Error when the provider's window was blocked."
   },
   "connections.credentialFallback": {
@@ -2439,9 +2443,9 @@
     "message": "Version {version}",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Option in the menu of earlier versions. {version} is a version number."
   },
-  "home.generation.allowance": {
-    "message": "You’ve used your agent allowance. Check Usage or edit the widget yourself.",
-    "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the person’s spending limit for the agent is used up. “Usage” is the name of a settings page."
+  "home.generation.interrupted": {
+    "message": "Widget generation stopped. Try again later or edit the widget yourself.",
+    "description": "Fallback when the agent stops generating a Home Screen widget and sends no explanation."
   },
   "home.generation.declined": {
     "message": "The server declined this request.",

@@ -50,6 +50,19 @@ test('without Pi, Build explains why it is disabled and import validation still 
   expect(submissions).toBe(0);
 });
 
+test('an import with only a warning offers review without asking for site approval', async ({ page }) => {
+  await page.goto('/new');
+  await page.locator('[data-mode=paste]').click();
+  await page.getByRole('textbox', { name: 'HTML source', exact: true }).fill(
+    '<h1>Local page</h1><script>const options = { mode: "no-cors" };</script>',
+  );
+  await page.getByRole('button', { name: 'Add artifact', exact: true }).click();
+  await expect(page.locator('#status')).toHaveText('Saved. Review the network warnings before continuing.');
+  await expect(page.locator('[data-network-warning="no_cors"]')).toBeVisible();
+  await expect(page.locator('.al-origin')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Continue to artifact' })).toBeVisible();
+});
+
 test('URL import explains file errors and keeps technical details as text', async ({ page }) => {
   const failures = [
     ['bad-ref', 'Invalid file address.'],

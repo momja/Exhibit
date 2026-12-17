@@ -48,7 +48,7 @@ func TestConnectionDuplicateNamesStayDistinctThroughReview(t *testing.T) {
 	directory := get("/connections")
 	for _, label := range []string{"Work (1)", "Work (2)", "Work (3)"} {
 		require.Contains(t, suggestion, `aria-label="Review `+label+`"`)
-		require.Contains(t, directory, "Link "+label+" to an artifact")
+		require.Contains(t, directory, "Link to artifact using "+label)
 	}
 	path := "/connections?artifact=" + id + "&connection=two"
 	require.Contains(t, get("/connections?connection=two"), "where to use <strong>Work (3)</strong>")

@@ -388,7 +388,9 @@ async function ingest() {
       // The artifact is saved but network-blocked (CSP connect-src 'none').
       // Pause here for explicit approval — nothing is added to the allowlist,
       // and no origin gains network access, until the user decides.
-      status.textContent = msg("new.savedReviewNetworkAccessBeforeContinuing");
+      status.textContent = footprint.length > 0
+        ? msg("new.savedReviewNetworkAccessBeforeContinuing")
+        : msg("new.savedReviewWarnings");
       showApproval(id);
       return;
     }

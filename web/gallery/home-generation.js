@@ -79,7 +79,7 @@ function watch(job, path, artifact, signal) {
             if (event.artifactId === artifact) finish();
             break;
           case 'exhibit_guard_blocked': finish(event.message || msg('home.generation.declined')); break;
-          case 'exhibit_spend_cap': finish(msg('home.generation.allowance')); break;
+          case 'exhibit_spend_cap': finish(event.message || msg('home.generation.interrupted')); break;
           case 'agent_settled':
           case 'exhibit_session_closed':
             finish(msg('home.generation.unconfirmed'));
