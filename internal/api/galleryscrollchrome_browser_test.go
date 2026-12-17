@@ -53,7 +53,12 @@ func TestGalleryPhoneChromeBrowser(t *testing.T) {
 		t.Helper()
 		pollCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		require.NoError(t, chromedp.Do(pollCtx, chromedp.Poll[chromedp.Void](script)), message)
+		err := chromedp.Do(pollCtx, chromedp.Poll[chromedp.Void](script))
+		if err != nil {
+			state, _ := chromedp.Run(ctx, chromedp.Evaluate[string](`JSON.stringify({y:scrollY, first:window.firstY, top:document.querySelector('[data-app-header]').getBoundingClientRect().top, bottom:document.querySelector('.gallery-rail').getBoundingClientRect().bottom-innerHeight, url:location.pathname, finished:window.navigationFinished})`))
+			t.Log(state)
+		}
+		require.NoError(t, err, message)
 	}
 	// GALLERY_CHROME_SCREENSHOT_DIR keeps the docs' screenshots current.
 	capture := func(name string) {
@@ -95,9 +100,11 @@ func TestGalleryPhoneChromeBrowser(t *testing.T) {
 	touch(input.DispatchTouchEventTypeTouchStart, 500)
 	touch(input.DispatchTouchEventTypeTouchMove, 464)
 	poll(`scrollY > 0 && scrollY < 40 && `+tracking, "both bars follow the first drag")
+	time.Sleep(100 * time.Millisecond)
 	eval(`window.firstY = scrollY`)
 	touch(input.DispatchTouchEventTypeTouchMove, 454)
 	poll(`scrollY > window.firstY && `+tracking, "another ten pixels move both bars with the cards")
+	time.Sleep(100 * time.Millisecond)
 	capture("drag-down")
 	touch(input.DispatchTouchEventTypeTouchMove, 469)
 	poll(`scrollY > 0 && scrollY < window.firstY && `+tracking, "reversing the drag immediately reverses both bars")
@@ -168,10 +175,20 @@ func TestGalleryPhoneChromeBrowser(t *testing.T) {
 	poll(hidden, "once focus leaves, scrolling down hides them again")
 
 	// A space switch swaps in new tabs, which must follow the same state.
-	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/shared-by-me"), chromedp.WaitVisible(chromedp.CSS(`.gallery-spaces`))))
+	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/"), chromedp.WaitVisible(chromedp.CSS(`.gallery-spaces`))))
 	poll(shown, "a short gallery shows its bars")
-	eval(`window.oldRail = document.querySelector('.gallery-rail'); document.querySelector('.gallery-spaces a[href="/shared"]').click()`)
-	poll(`document.querySelector('.gallery-rail') !== window.oldRail && document.querySelector('.gallery-more button') !== null`, "the switch replaced the tabs")
+	// Navigation resets scroll in its final request handler, after the swap.
+	eval(`window.oldRail = document.querySelector('.gallery-rail');
+		const link = document.querySelector('.gallery-spaces a[href="/shared"]');
+		let navigation;
+		document.addEventListener('htmx:before:request', event => {
+			if (event.detail.ctx.sourceElement === link) navigation = event.detail.ctx;
+		});
+		document.addEventListener('htmx:finally:request', event => {
+			if (event.detail.ctx === navigation) window.navigationFinished = true;
+		});
+		link.click()`)
+	poll(`window.navigationFinished && document.querySelector('.gallery-rail') !== window.oldRail && document.querySelector('.gallery-more button') !== null`, "the switch finished replacing the tabs")
 	eval(`window.scrollTo(0, 600)`)
 	poll(hidden, "the swapped-in tabs hide with the header")
 

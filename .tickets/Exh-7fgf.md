@@ -16,4 +16,3 @@ The header and bottom tabs jump between endpoints on a timed transition during s
 ## Acceptance Criteria
 
 Partial drags give partial movement and reverse immediately. Keep focus, safe areas, edge handling, reduced motion and desktop behavior intact.
-
