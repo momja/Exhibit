@@ -349,6 +349,10 @@ via the injected `<base href>`) and are reported. The response carries a
 }
 ```
 
+A failure with `kind: "asset_store"` applies to the batch and has no file
+reference. Exhibit saved the page. The fetcher recorded `vendored_urls` and
+`vendored_bytes` before storage, so neither confirms what was saved.
+
 As with any ingest, residual origins surface in `network_footprint` for
 **explicit** approval — the snapshot never seeds the `network_allowlist`, so a
 snapshotted artifact stays network-inert until you approve its residual origins.
@@ -544,21 +548,23 @@ document at `/api/artifacts/:id/home-widget`, private previews, device review,
 approval, projections, actions and operation receipts. See [mobile enrollment](mobile.md)
 for the separate app and extension credentials. Gallery tiles remain read-only.
 
-## Gallery widget
+<a id="gallery-widget"></a>
+
+## Gallery glance
+
+A [glance](widgets.md) is the read-only HTML preview on a gallery card.
+It shares the artifact’s saved data and network settings. The API keeps
+`widget` in paths, fields and event names. Home Screen widgets use the
+separate `home-widget` endpoints.
 
 ```
-GET    /api/artifacts/:id/widget            Read the widget source (404 when there is none)
-PUT    /api/artifacts/:id/widget            Save/replace it {"body":"<html>…"}
-DELETE /api/artifacts/:id/widget            Detach it; the card falls back to the default tile
-POST   /api/artifacts/:id/widget/generate   Have the agent write it
+GET    /api/artifacts/:id/widget            Read the glance HTML (404 if none is saved)
+PUT    /api/artifacts/:id/widget            Save or replace the glance
+DELETE /api/artifacts/:id/widget            Restore the default glance
+POST   /api/artifacts/:id/widget/generate   Ask the agent to generate a glance
 ```
 
-A widget is the small, informative tile an artifact's gallery card renders
-(`av-fafu`; see `widgets.md`). It is a second document under the *artifact's*
-security envelope, not a resource of its own: it reads the same state, renders
-under the same CSP allowlist, and can write nothing.
-
-`PUT` responds with the saved body plus transparency about its references:
+A whole-document `PUT` returns the saved HTML and the sites it references.
 
 ```json
 {
@@ -569,19 +575,17 @@ under the same CSP allowlist, and can write nothing.
 }
 ```
 
-`unapproved_origins` are the footprint origins the **artifact's** allowlist does
-not cover. Unlike an ingest footprint these are not awaiting approval — they are
-already blocked at render — so the field exists to explain a blank tile, not to
-gate one. As everywhere else, the scan never seeds the allowlist.
+`network_footprint` lists the sites the scan found. On both `GET` and `PUT`,
+`unapproved_origins` lists the sites the artifact’s network settings block.
+With **Allow any site** on, that list is empty even if the saved allowlist
+omits some sites. The scan never changes permissions.
 
-Each save is a new version of the artifact with a blob of its own (see
-**Versions**); the widget URL is keyed by the artifact, so it is stable across
-edits. `DELETE` removes the widget as a new version, and saving a tile identical
-to the current one records nothing.
+Changing or removing a glance creates a new artifact version. Saving unchanged
+HTML creates no version. The glance URL stays the same across edits.
 
 ### Background agent jobs
 
-`POST …/widget/generate` writes a gallery tile. `POST …/home-widget/generate`
+`POST …/widget/generate` writes a glance. `POST …/home-widget/generate`
 writes a Home Screen definition. Both use the same session protocol as
 `POST …/themes/update`. Each endpoint takes no body and supplies its own
 prompt and credential scope. A successful start returns `202` with the job
@@ -592,7 +596,7 @@ identifiers and a single-use ticket.
 ```
 
 Subscribe to `GET /api/agent/sessions/:id/events?stream_id=<stream_id>&ticket=<sse_ticket>`.
-For widgets, watch for `exhibit_widget_saved` or `exhibit_home_widget_saved`.
+Watch for `exhibit_widget_saved` for a glance or `exhibit_home_widget_saved` for a Home Screen widget.
 Close the finished job with `DELETE /api/agent/sessions/:id?stream_id=<stream_id>`.
 Use the original stream ID for both requests because a resumed conversation
 can reuse a session ID. Starting a job returns `503` when the `pi` binary is

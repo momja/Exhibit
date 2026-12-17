@@ -192,10 +192,8 @@ type snapshotReport struct {
 	Failures        []snapshotFailure `json:"failures,omitempty"`
 }
 
-// snapshotFailure is one asset the snapshot could not inline. The reference
-// survives verbatim in the stored document, so with the injected <base href>
-// it still resolves to its real origin — reachable once that origin is
-// approved onto the allowlist.
+// snapshotFailure identifies a file left at its original address. An
+// asset_store failure covers the whole batch and has no file reference.
 type snapshotFailure struct {
 	Ref    string `json:"ref"`
 	URL    string `json:"url,omitempty"`

@@ -438,19 +438,20 @@ function snapshotFailureMessage(kind, ref) {
   }
 }
 
-// Keep the server's technical detail available without leading with it.
+function snapshotDetails(detail) {
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = msg('new.snapshot.details');
+  details.append(summary, detail);
+  return details;
+}
+
 function snapshotFailureHTML(failure) {
   const ref = document.createElement('code');
   ref.textContent = failure.ref;
   const item = document.createElement('li');
   item.append(snapshotFailureMessage(failure.kind, ref));
-  if (failure.detail) {
-    const details = document.createElement('details');
-    const summary = document.createElement('summary');
-    summary.textContent = msg('new.snapshot.details');
-    details.append(summary, failure.detail);
-    item.append(details);
-  }
+  if (failure.detail) item.append(snapshotDetails(failure.detail));
   return item.outerHTML;
 }
 
@@ -466,8 +467,33 @@ function renderSnapshotReport(rep) {
       (rep.error ? '<div class="snapshot-bad">' + esc(rep.error) + '</div>' : '') +
       '</div>';
   }
+  // The fetcher records URLs before the server stores the batch. A failed
+  // batch has no individual file reference or reliable saved count.
+  const failures = rep.failures || [];
+  const batch = failures.find(f => f.kind === 'asset_store');
+  const files = failures.filter(f => f.kind !== 'asset_store');
+  let html = '<div class="snapshot-report">';
+  if (batch) {
+    html += '<div class="snapshot-bad">' + esc(msg('new.snapshotStoreFailed')) + '</div>';
+    if (batch.detail) html += snapshotDetails(batch.detail).outerHTML;
+  } else {
+    html += snapshotSavedFilesHTML(rep);
+    if (files.length) {
+      html += '<div class="snapshot-bad">' + esc(msg('new.snapshotAssetsFailed', { count: files.length })) + '</div>';
+    }
+  }
+  if (files.length) {
+    html += '<ul class="snapshot-list">' + files.map(snapshotFailureHTML).join('') + '</ul>';
+  }
+  if (!failures.length && (rep.residual_origins || []).length === 0) {
+    html += '<div class="snapshot-good">' + esc(msg("new.snapshotComplete")) + '</div>';
+  }
+  return html + '</div>';
+}
+
+function snapshotSavedFilesHTML(rep) {
   const urls = rep.vendored_urls || [];
-  let html = '<div class="snapshot-report"><strong>' + esc(msg("new.snapshotSavedFiles")) + '</strong>' +
+  let html = '<strong>' + esc(msg("new.snapshotSavedFiles")) + '</strong>' +
     '<div class="snapshot-line">' + esc(msg('new.snapshotSaved', {
       count: urls.length, size: fmtBytes(rep.vendored_bytes || 0)
     })) + '</div>';
@@ -477,17 +503,7 @@ function renderSnapshotReport(rep) {
       urls.map(u => '<li><code>' + esc(u) + '</code></li>').join('') +
       '</ul></details>';
   }
-  const fails = rep.failures || [];
-  if (fails.length > 0) {
-    html += '<div class="snapshot-bad">' + esc(msg('new.snapshotAssetsFailed', { count: fails.length })) + '</div>' +
-      '<ul class="snapshot-list">' +
-      fails.map(snapshotFailureHTML).join('') +
-      '</ul>';
-  }
-  if (!fails.length && (rep.residual_origins || []).length === 0) {
-    html += '<div class="snapshot-good">' + esc(msg("new.snapshotComplete")) + '</div>';
-  }
-  return html + '</div>';
+  return html;
 }
 
 // showApproval presents the scanned origins for explicit approval. Origins are

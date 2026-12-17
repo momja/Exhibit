@@ -104,6 +104,37 @@ test('URL import explains file errors and keeps technical details as text', asyn
   await expect(report.locator('.snapshot-good')).toHaveCount(0);
 });
 
+test('a failed file batch keeps the page and hides unconfirmed saved counts', async ({ page }) => {
+  await page.route('**/api/artifacts', route => route.fulfill({
+    json: {
+      artifact: { id: 'sample' },
+      snapshot: {
+        applied: true,
+        vendored_urls: ['https://example.com/one.js', 'https://example.com/two.js'],
+        vendored_bytes: 256,
+        failures: [
+          { kind: 'asset_store', ref: '', detail: 'Storage error <b>sample</b>' },
+          { kind: 'network', ref: 'photo.png' },
+        ],
+      },
+    },
+  }));
+  await page.goto('/new');
+  await page.locator('[data-mode=url]').click();
+  await page.getByRole('textbox', { name: 'Page URL' }).fill('https://example.com/');
+  await page.getByRole('button', { name: 'Add artifact', exact: true }).click();
+  const report = page.locator('#snapshot-report');
+  await expect(report).toContainText('Exhibit saved the page but couldn’t save all its files.');
+  await expect(report).not.toContainText('saved with the artifact');
+  await expect(report).not.toContainText('one.js');
+  await expect(report.locator('li')).toHaveCount(1);
+  await expect(report.locator('li')).toHaveText('photo.png — Couldn’t reach the site.');
+  await expect(report.locator('details')).not.toHaveAttribute('open');
+  await report.getByText('Technical details').click();
+  await expect(report.locator('details')).toContainText('Storage error <b>sample</b>');
+  await expect(report.locator('b, .snapshot-good')).toHaveCount(0);
+});
+
 test('pending creation submits once, preserves input, and recovers from a refusal', async ({ page }) => {
   let submissions = 0;
   let release!: () => void;

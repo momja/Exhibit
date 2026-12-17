@@ -369,18 +369,22 @@
     "message": "Couldn’t save the page’s files",
     "description": "On the page for adding a tool. Bold title of that report."
   },
+  "new.snapshotStoreFailed": {
+    "message": "Exhibit saved the page but couldn’t save all its files. The page may need network access.",
+    "description": "A batch of files could not be stored during URL import. The number of files saved is unknown."
+  },
   "new.snapshotAssetsFailed": {
     "one": "Couldn’t save {count} file. The page may still need network access.",
     "other": "Couldn’t save {count} files. The page may still need network access.",
     "description": "On the page for adding a tool. Report line. {count} is the number of files not saved; a list follows."
   },
   "new.snapshotSaved": {
-    "one": "{count} asset saved with the artifact ({size}).",
-    "other": "{count} assets saved with the artifact ({size}).",
+    "one": "{count} file saved with the artifact ({size}).",
+    "other": "{count} files saved with the artifact ({size}).",
     "description": "On the page for adding a tool. Report line. {count} is the number of files saved; {size} is their total size."
   },
   "new.snapshotSavedAssets": {
-    "message": "Saved assets",
+    "message": "Show saved files",
     "description": "On the page for adding a tool. Expander listing the saved files."
   },
   "new.snapshotSavedFiles": {
