@@ -17,10 +17,10 @@ func TestShareAttributionOwnerChoiceAndLegacyBytes(t *testing.T) {
 	link, err := st.CreateAnonymousLink(context.Background(), 1, "attribution")
 	require.NoError(t, err)
 	baseline := serveShare(t, rd, link.ID)
-	// The legacy body hash includes the artifact favicon in the refreshed palette
-	// and the stand-in's images: false (Exh-v81w).
+	// The legacy body hash includes the English messages embedded in the
+	// runtime scripts as JSON string literals.
 	baselineBody := strings.ReplaceAll(baseline.Body.String(), link.ID, "public")
-	require.Equal(t, "9db2b31309215076d726f4e15d8662462f6b2103eac0a253d96fb9486c53e354", fmt.Sprintf("%x", sha256.Sum256([]byte(baselineBody))), "re-measured with original-value checks in the storage shim (Exh-y6or)")
+	require.Equal(t, "a11f668edf6f84db729c7fe9f70e102df0925318b523835524ad3d94f5926dc2", fmt.Sprintf("%x", sha256.Sum256([]byte(baselineBody))), "re-measured with JSON-encoded catalog messages in the runtime scripts (mct-r71q)")
 	require.Equal(t, "31b51fb4673416e2c321dae18b3e0f5e9a456a4df42f02d0ada2e094dc5198f9", fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(baseline.Header())))))
 	private := serve(t, rd, "attribution")
 	for _, instance := range []bool{false, true} {
@@ -95,7 +95,7 @@ func TestPublicShareShellFollowsTheArtifactLook(t *testing.T) {
 	// The owner's default paints the shell when the artifact declares none.
 	require.NoError(t, st.SetLibraryLook(context.Background(), 1, store.LookIris))
 	body := serveShare(t, rd, link.ID).Body.String()
-	require.Contains(t, body, `<html lang="en" class="exhibit-ui-v1" data-look="iris">`)
+	require.Contains(t, body, `<html lang="en-US" class="exhibit-ui-v1" data-look="iris">`)
 	require.Contains(t, body, "--ex-surface:#f3f1fa")
 	require.Contains(t, body, "background:var(--ex-surface)")
 	require.NotContains(t, body, "--ex-surface:#faf5e9", "Folio's paper must not paint an Iris share")
@@ -122,7 +122,7 @@ func TestPublicShareAndWidgetFollowCurrentThemeSupport(t *testing.T) {
 		_, err := st.CommitVersion(ctx, 1, "abc", store.VersionChange{BodyBlobID: &tc.source})
 		require.NoError(t, err)
 		want := `data-look="` + tc.look + `"`
-		require.Contains(t, serveShare(t, rd, link).Body.String(), `<html lang="en" class="exhibit-ui-v1" `+want)
+		require.Contains(t, serveShare(t, rd, link).Body.String(), `<html lang="en-US" class="exhibit-ui-v1" `+want)
 		require.Contains(t, serveShareWidgetRaw(t, rd, link).Body.String(), want)
 	}
 }

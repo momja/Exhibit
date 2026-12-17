@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"hash/crc32"
 	"io"
 	"io/fs"
@@ -17,8 +16,10 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/snapshot"
 	"github.com/momja/Exhibit/internal/store"
+	"strconv"
 )
 
 func (ro *Router) importState(w http.ResponseWriter, r *http.Request) {
@@ -30,7 +31,7 @@ func (ro *Router) importState(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	state, err := readStateImport(body)
+	state, err := readStateImport(requestLocale(r), body)
 	if err != nil {
 		if errors.Is(err, store.ErrImportStateTooLarge) {
 			writeImportError(w, r, err)
@@ -53,8 +54,9 @@ func (ro *Router) importState(w http.ResponseWriter, r *http.Request) {
 
 // Decode one flat object incrementally. Reject nested values and too many
 // entries before allocating them or taking the database's write connection.
-func readStateImport(body []byte) (map[string]string, error) {
-	invalid := errors.New("Choose a JSON object of string values exported from Stored state.")
+// Errors other than store.ErrImportStateTooLarge are written in loc.
+func readStateImport(loc messages.Locale, body []byte) (map[string]string, error) {
+	invalid := errors.New(messages.Text(loc, "server.api.import.chooseStateExport"))
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	start, err := decoder.Token()
 	if err != nil || start != json.Delim('{') {
@@ -74,7 +76,7 @@ func readStateImport(body []byte) (map[string]string, error) {
 			return nil, invalid
 		}
 		if _, duplicate := state[key]; duplicate {
-			return nil, errors.New("state import contains a duplicate key")
+			return nil, errors.New(messages.Text(loc, "server.api.import.duplicateStateKey", "key", strconv.Quote(key)))
 		}
 		valueToken, err := decoder.Token()
 		value, ok := valueToken.(string)
@@ -106,19 +108,22 @@ func (ro *Router) importTargetExists(w http.ResponseWriter, r *http.Request, id 
 	return true
 }
 
+// writeImportError answers the store's import refusals in the reader's
+// locale, and anything else as an artifact error.
 func writeImportError(w http.ResponseWriter, r *http.Request, err error) bool {
 	if err == nil {
 		return false
 	}
+	loc := requestLocale(r)
 	if errors.Is(err, store.ErrImportConfirmation) {
 		writeJSON(w, http.StatusConflict, struct {
 			Error                string `json:"error"`
 			ConfirmationRequired bool   `json:"confirmation_required"`
-		}{err.Error(), true})
+		}{messages.Text(loc, "server.api.import.confirmReplace"), true})
 	} else if errors.Is(err, store.ErrImportAssetConflict) {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, messages.Text(loc, "server.api.import.assetConflict"))
 	} else if errors.Is(err, store.ErrImportStateTooLarge) {
-		writeError(w, http.StatusRequestEntityTooLarge, err.Error())
+		writeError(w, http.StatusRequestEntityTooLarge, messages.Text(loc, "server.api.import.tooManyStateKeys", "count", store.MaxImportedStateKeys))
 	} else {
 		writeArtifactError(w, r, "import stored data", err)
 	}
@@ -134,7 +139,7 @@ func (ro *Router) importAssets(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	assets, err := readAssetsImport(body, id)
+	assets, err := readAssetsImport(requestLocale(r), body, id)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -163,43 +168,44 @@ var importAssetID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 
 // The archive is never extracted to disk. Bound the expanded data as well as
 // the HTTP upload, validate every entry/CRC before staging, and retain ids so
-// markup references continue to load the restored payloads.
-func readAssetsImport(body []byte, artifactID string) ([]snapshot.RuntimeAsset, error) {
+// markup references continue to load the restored payloads. Errors are
+// written in loc.
+func readAssetsImport(loc messages.Locale, body []byte, artifactID string) ([]snapshot.RuntimeAsset, error) {
 	archive, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
 	if err != nil {
-		return nil, fmt.Errorf("Choose a ZIP exported from Stored assets: %w", err)
+		return nil, errors.New(messages.Text(loc, "server.api.import.chooseAssetsExport"))
 	}
 	limits := snapshot.DefaultLimits()
 	// Each fetched URL can produce a markup row and a runtime row. Bound the
 	// whole exported archive, including both collectors, without splitting it.
 	maxAssets := 2 * limits.MaxAssets
 	if len(archive.File) > maxAssets+1 {
-		return nil, fmt.Errorf("asset archive has too many entries (maximum %d assets)", maxAssets)
+		return nil, errors.New(messages.Text(loc, "server.api.import.assetArchiveHasTooManyEntries", "count", maxAssets))
 	}
 	files := make(map[string]*zip.File, len(archive.File))
 	for _, file := range archive.File {
 		if !fs.ValidPath(file.Name) || strings.Contains(file.Name, `\`) || !file.Mode().IsRegular() || files[file.Name] != nil {
-			return nil, fmt.Errorf("invalid or duplicate archive path: %q", file.Name)
+			return nil, errors.New(messages.Text(loc, "server.api.import.invalidDuplicateArchivePath", "path", strconv.Quote(file.Name)))
 		}
 		files[file.Name] = file
 	}
 	manifestFile := files["manifest.json"]
 	if manifestFile == nil {
-		return nil, errors.New("asset archive is missing manifest.json")
+		return nil, errors.New(messages.Text(loc, "server.api.import.missingManifest"))
 	}
-	manifestBody, err := readImportEntry(manifestFile, 1<<20)
+	manifestBody, err := readImportEntry(loc, manifestFile, 1<<20)
 	if err != nil {
 		return nil, err
 	}
 	var manifest assetsManifest
 	if err := json.Unmarshal(manifestBody, &manifest); err != nil || manifest.Assets == nil {
-		return nil, errors.New("invalid asset manifest")
+		return nil, errors.New(messages.Text(loc, "server.api.import.invalidManifest"))
 	}
 	if manifest.ArtifactID != artifactID {
-		return nil, errors.New("This asset ZIP belongs to a different artifact. Choose an export of this artifact.")
+		return nil, errors.New(messages.Text(loc, "server.api.import.otherArtifactsAssets"))
 	}
 	if len(manifest.Assets) > maxAssets || len(files) != len(manifest.Assets)+1 {
-		return nil, errors.New("archive entries do not match its manifest")
+		return nil, errors.New(messages.Text(loc, "server.api.import.entriesDoNotMatchManifest"))
 	}
 	// Markup and runtime collection can produce distinct IDs for one source
 	// URL, so validate identity and archive paths without deduplicating URLs.
@@ -214,14 +220,14 @@ func readAssetsImport(body []byte, artifactID string) ([]snapshot.RuntimeAsset, 
 			err != nil || source.Host == "" || (source.Scheme != "https" && source.Scheme != "http") ||
 			asset.ContentType == "" || strings.ContainsAny(asset.ContentType, "\r\n") ||
 			!strings.HasPrefix(asset.Path, "assets/"+asset.ID+"/") || files[asset.Path] == nil || asset.SizeBytes < 0 {
-			return nil, errors.New("invalid or duplicate asset metadata in manifest")
+			return nil, errors.New(messages.Text(loc, "server.api.import.invalidAssetMetadata"))
 		}
-		payload, err := readImportEntry(files[asset.Path], remaining)
+		payload, err := readImportEntry(loc, files[asset.Path], remaining)
 		if err != nil {
 			return nil, err
 		}
 		if int64(len(payload)) != asset.SizeBytes {
-			return nil, fmt.Errorf("asset size does not match manifest: %s", asset.Path)
+			return nil, errors.New(messages.Text(loc, "server.api.import.assetSizeDoesNotMatchManifest", "path", strconv.Quote(asset.Path)))
 		}
 		remaining -= int64(len(payload))
 		digest := sha256.Sum256(payload)
@@ -230,7 +236,7 @@ func readAssetsImport(body []byte, artifactID string) ([]snapshot.RuntimeAsset, 
 		} else {
 			uniqueRemaining -= int64(len(payload))
 			if uniqueRemaining < 0 {
-				return nil, errors.New("unique asset payloads exceed the snapshot size limit")
+				return nil, errors.New(messages.Text(loc, "server.api.import.uniqueAssetsTooLarge"))
 			}
 			payloads[digest] = payload
 		}
@@ -240,26 +246,27 @@ func readAssetsImport(body []byte, artifactID string) ([]snapshot.RuntimeAsset, 
 	return assets, nil
 }
 
-func readImportEntry(file *zip.File, limit int64) ([]byte, error) {
+func readImportEntry(loc messages.Locale, file *zip.File, limit int64) ([]byte, error) {
+	tooLarge := errors.New(messages.Text(loc, "server.api.import.expandedAssetArchiveExceedsSizeLimit", "path", strconv.Quote(file.Name)))
 	if file.UncompressedSize64 > uint64(limit) {
-		return nil, fmt.Errorf("expanded asset archive exceeds its size limit at %s", file.Name)
+		return nil, tooLarge
 	}
 	reader, err := file.Open()
 	if err != nil {
-		return nil, err
+		return nil, errors.New(messages.Text(loc, "server.api.import.unreadableArchiveEntry", "path", strconv.Quote(file.Name)))
 	}
 	defer reader.Close()
 	body, err := io.ReadAll(io.LimitReader(reader, limit+1))
 	if err != nil {
-		return nil, fmt.Errorf("invalid archive entry %s: %w", file.Name, err)
+		return nil, errors.New(messages.Text(loc, "server.api.import.unreadableArchiveEntry", "path", strconv.Quote(file.Name)))
 	}
 	if int64(len(body)) > limit {
-		return nil, errors.New("expanded asset archive exceeds its size limit")
+		return nil, tooLarge
 	}
 	// archive/zip skips its CRC comparison when the stored checksum is zero.
 	// Zero is a valid checksum too, so imports compare it unconditionally.
 	if crc32.ChecksumIEEE(body) != file.CRC32 {
-		return nil, fmt.Errorf("invalid archive entry %s: checksum mismatch", file.Name)
+		return nil, errors.New(messages.Text(loc, "server.api.import.invalidArchiveEntryChecksumMismatch", "path", strconv.Quote(file.Name)))
 	}
 	return body, nil
 }

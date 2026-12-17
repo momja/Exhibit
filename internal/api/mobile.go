@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -52,7 +53,7 @@ func mobileBoundary(next http.Handler) http.Handler {
 		onMobile := strings.HasPrefix(r.URL.Path, mobileRoot+"/")
 		if len(r.Header.Values("Authorization")) > 1 ||
 			(!onMobile && strings.HasPrefix(strings.TrimSpace(bearerToken(r)), store.MobileTokenPrefix)) {
-			writeError(w, 403, "credential not valid on this route")
+			writeError(w, 403, messages.Text(requestLocale(r), "server.api.mobile.wrongRoute"))
 			return
 		}
 		if onMobile || r.URL.Path == mobileConsentPath || strings.HasPrefix(r.URL.Path, "/api/devices") {
@@ -97,7 +98,7 @@ func (ro *Router) mobileMode() string {
 
 func (ro *Router) mobileCapabilities(w http.ResponseWriter, r *http.Request) {
 	if !ro.mobileOrigin() {
-		writeError(w, 404, "mobile sign-in requires a configured HTTPS app origin")
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.mobile.needsOrigin"))
 		return
 	}
 	writeJSON(w, 200, map[string]any{"protocol": 1, "issuer": ro.cfg.AppOrigin, "resource": ro.cfg.AppOrigin + mobileRoot,
@@ -109,16 +110,16 @@ func (ro *Router) mobileAccess(audience string) func(http.Handler) http.Handler 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token := bearerToken(r)
 			if !ro.mobileOrigin() || !strings.HasPrefix(token, store.MobileTokenPrefix+"access_") || len(token) > 128 {
-				writeError(w, 401, "device authorization required")
+				writeError(w, 401, messages.Text(requestLocale(r), "server.api.mobile.authorizationRequired"))
 				return
 			}
 			id, err := ro.cfg.Store.AuthenticateMobile(r.Context(), ro.cfg.AppOrigin, token, !ro.loginEnabled())
 			if err != nil {
-				mobileError(w, err)
+				mobileError(w, r, err)
 				return
 			}
 			if id.Audience != audience {
-				writeError(w, 403, "credential scope denied")
+				writeError(w, 403, messages.Text(requestLocale(r), "server.api.mobile.scopeDenied"))
 				return
 			}
 			p := Principal{Kind: PrincipalMobile, OwnerID: id.OwnerID, Mobile: &id}
@@ -127,22 +128,22 @@ func (ro *Router) mobileAccess(audience string) func(http.Handler) http.Handler 
 	}
 }
 
-func mobileError(w http.ResponseWriter, err error) {
+func mobileError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrMobileDenied):
-		writeError(w, 401, "device authorization expired or revoked")
+		writeError(w, 401, messages.Text(requestLocale(r), "server.api.mobile.authorizationExpired"))
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, 404, "not found")
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.status.notFound"))
 	case errors.Is(err, store.ErrDeviceLimit):
 		writeError(w, 409, err.Error())
 	default:
-		writeError(w, 503, "service temporarily unavailable")
+		writeError(w, 503, messages.Text(requestLocale(r), "server.api.mobile.unavailable"))
 	}
 }
 
 func (ro *Router) mobileName(r *http.Request, owner int64) (string, error) {
 	if !ro.loginEnabled() {
-		return "Server owner", nil
+		return messages.Text(requestLocale(r), "server.api.mobile.serverOwner"), nil
 	}
 	user, err := ro.cfg.Store.GetUser(r.Context(), owner)
 	if err != nil {
@@ -159,18 +160,18 @@ func (ro *Router) mobileLibrary(w http.ResponseWriter, r *http.Request) {
 	viewer := ownerIDFromCtx(r.Context())
 	name, err := ro.mobileName(r, viewer)
 	if err != nil {
-		mobileError(w, err)
+		mobileError(w, r, err)
 		return
 	}
 	const page = 50
 	after := r.URL.Query().Get("after")
 	if len(after) > 128 {
-		writeError(w, 400, "invalid cursor")
+		writeError(w, 400, messages.Text(requestLocale(r), "server.api.mobile.invalidCursor"))
 		return
 	}
 	tools, err := ro.cfg.Store.MobileLibrary(r.Context(), viewer, after, page+1)
 	if err != nil {
-		mobileError(w, err)
+		mobileError(w, r, err)
 		return
 	}
 	next := ""
@@ -184,7 +185,7 @@ func (ro *Router) mobileLibrary(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) mobileLogout(w http.ResponseWriter, r *http.Request) {
 	p := principalFromCtx(r.Context())
 	if err := ro.cfg.Store.RevokeDevice(r.Context(), p.OwnerID, p.Mobile.DeviceID); err != nil {
-		mobileError(w, err)
+		mobileError(w, r, err)
 		return
 	}
 	if ro.cfg.Agent != nil {
@@ -193,14 +194,31 @@ func (ro *Router) mobileLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
+// mobileDeviceView is a paired device as Settings lists it: LastUse is when
+// it was last used, written in the reader's locale.
+type mobileDeviceView struct {
+	ID, Label, LastUse string
+}
+
+func newMobileDeviceViews(loc messages.Locale, devices []store.MobileDevice) []mobileDeviceView {
+	views := make([]mobileDeviceView, 0, len(devices))
+	for _, d := range devices {
+		views = append(views, mobileDeviceView{
+			ID: d.ID, Label: d.Label,
+			LastUse: messages.Date(loc, time.Unix(d.LastUsed, 0).UTC(), messages.DateTimeUTC),
+		})
+	}
+	return views
+}
+
 func (ro *Router) listDevices(w http.ResponseWriter, r *http.Request) {
 	if !sessionAuthed(r.Context()) || r.Header.Get("Authorization") != "" {
-		writeError(w, 403, "sign in to manage devices")
+		writeError(w, 403, messages.Text(requestLocale(r), "server.api.mobile.signInDevices"))
 		return
 	}
 	devices, err := ro.cfg.Store.MobileDevices(r.Context(), ownerIDFromCtx(r.Context()))
 	if err != nil {
-		mobileError(w, err)
+		mobileError(w, r, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"devices": devices})
@@ -208,11 +226,11 @@ func (ro *Router) listDevices(w http.ResponseWriter, r *http.Request) {
 
 func (ro *Router) revokeDevice(w http.ResponseWriter, r *http.Request) {
 	if !sessionAuthed(r.Context()) || r.Header.Get("Authorization") != "" || !ro.sameMobileOrigin(r) {
-		writeError(w, 403, "sign in to manage devices")
+		writeError(w, 403, messages.Text(requestLocale(r), "server.api.mobile.signInDevices"))
 		return
 	}
 	if err := ro.cfg.Store.RevokeDevice(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "deviceID")); err != nil {
-		mobileError(w, err)
+		mobileError(w, r, err)
 		return
 	}
 	if ro.cfg.Agent != nil {
@@ -224,7 +242,7 @@ func (ro *Router) revokeDevice(w http.ResponseWriter, r *http.Request) {
 			fragmentServerError(w, r, "load devices", err)
 			return
 		}
-		html, err := renderPage("mobileDevices", devices)
+		html, err := renderPage(requestLocale(r), "mobileDevices", newMobileDeviceViews(requestLocale(r), devices))
 		if err != nil {
 			fragmentServerError(w, r, "render devices", err)
 			return
@@ -243,7 +261,7 @@ func (ro *Router) sameMobileOrigin(r *http.Request) bool {
 
 func (ro *Router) mobileToken(w http.ResponseWriter, r *http.Request) {
 	if !ro.mobileOrigin() || r.Header.Get("Authorization") != "" || r.Header.Get("Origin") != "" {
-		writeError(w, 403, "native token request required")
+		writeError(w, 403, messages.Text(requestLocale(r), "server.api.mobile.nativeTokenRequired"))
 		return
 	}
 	narrowBody(w, r, 4096)
@@ -262,17 +280,17 @@ func (ro *Router) mobileToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Client != mobileClient || req.Issuer != ro.cfg.AppOrigin || req.Resource != ro.cfg.AppOrigin+mobileRoot {
-		writeError(w, 400, "incorrect client or server")
+		writeError(w, 400, messages.Text(requestLocale(r), "server.api.mobile.wrongClient"))
 		return
 	}
 	if req.Grant == "refresh_token" {
 		if !strings.HasPrefix(req.Refresh, store.MobileTokenPrefix+"refresh_") || req.Code != "" {
-			mobileError(w, store.ErrMobileDenied)
+			mobileError(w, r, store.ErrMobileDenied)
 			return
 		}
 		token, err := ro.cfg.Store.RefreshMobile(r.Context(), req.Issuer, req.Refresh, !ro.loginEnabled())
 		if err != nil {
-			mobileError(w, err)
+			mobileError(w, r, err)
 			return
 		}
 		writeJSON(w, 200, token)
@@ -281,7 +299,7 @@ func (ro *Router) mobileToken(w http.ResponseWriter, r *http.Request) {
 	key := clientIP(r)
 	if wait := ro.mobile.attempts.reserve(key); wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(1+int(wait.Seconds())))
-		writeError(w, 429, "try pairing later")
+		writeError(w, 429, messages.Text(requestLocale(r), "server.api.mobile.pairLater"))
 		return
 	}
 	enrollment := store.MobileEnrollment{Issuer: req.Issuer}
@@ -289,7 +307,7 @@ func (ro *Router) mobileToken(w http.ResponseWriter, r *http.Request) {
 	case ro.mobileMode() == "browser" && req.Grant == "authorization_code":
 		c, ok := ro.mobile.codes.redeem(req.Code)
 		if !ok || req.Redirect != mobileCallback || c.redirectURI != req.Redirect || c.clientID != req.Client || c.resource != req.Resource || !pkceVerifies(req.Verifier, c.challenge) {
-			mobileError(w, store.ErrMobileDenied)
+			mobileError(w, r, store.ErrMobileDenied)
 			return
 		}
 		enrollment.Label = c.label
@@ -299,12 +317,12 @@ func (ro *Router) mobileToken(w http.ResponseWriter, r *http.Request) {
 		enrollment.OwnerID = defaultOwnerID
 		enrollment.Label = req.Device
 	default:
-		mobileError(w, store.ErrMobileDenied)
+		mobileError(w, r, store.ErrMobileDenied)
 		return
 	}
 	grant, err := ro.cfg.Store.EnrollDevice(r.Context(), enrollment)
 	if err != nil {
-		mobileError(w, err)
+		mobileError(w, r, err)
 		return
 	}
 	ro.mobile.attempts.refund(key)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/momja/Exhibit/internal/agentguidance"
 	"github.com/momja/Exhibit/internal/mcpserver"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 func serve() error {
@@ -20,7 +21,7 @@ func serve() error {
 	if raw := os.Getenv("MAX_REQUEST_BODY_BYTES"); raw != "" {
 		value, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || value <= 0 {
-			return fmt.Errorf("MAX_REQUEST_BODY_BYTES must be a positive integer")
+			return fmt.Errorf("%s", messages.Text(messages.EnglishUS, "cmd.exhibitMcp.maxBodyPositive"))
 		}
 		maxBody = value
 	}

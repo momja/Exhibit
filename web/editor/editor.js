@@ -13,6 +13,7 @@ import { indentWithTab } from '@codemirror/commands';
 import { searchPanelOpen } from '@codemirror/search';
 import { html } from '@codemirror/lang-html';
 import { color as oneDarkColors, oneDarkHighlightStyle, oneDarkTheme } from '@codemirror/theme-one-dark';
+import { msg } from '../gallery/messages.js';
 
 // basicSetup bundles the standard editing surface: default keymap + history
 // (@codemirror/commands), search panel + selection-match highlighting
@@ -140,10 +141,21 @@ function mount(textarea) {
   const editability = locked => [EditorState.readOnly.of(locked), EditorView.editable.of(!locked)];
   const extensions = [
     basicSetup,
-    EditorState.phrases.of({ next: 'Next', previous: 'Previous', all: 'All', replace: 'Replace', 'replace all': 'Replace all', 'match case': 'Match case', regexp: 'Regex', 'by word': 'Whole word', close: 'Close', go: 'Go' }),
+    EditorState.phrases.of({
+      next: msg('editor.search.next'),
+      previous: msg('editor.search.previous'),
+      all: msg('editor.search.all'),
+      replace: msg('editor.search.replace'),
+      'replace all': msg('editor.search.replaceAll'),
+      'match case': msg('editor.search.matchCase'),
+      regexp: msg('editor.search.regexp'),
+      'by word': msg('editor.search.byWord'),
+      close: msg('editor.search.close'),
+      go: msg('editor.search.go'),
+    }),
     EditorView.editorAttributes.of(view => ({ 'data-search-open': String(searchPanelOpen(view.state)) })),
     EditorView.contentAttributes.of({
-      'aria-label': textarea.getAttribute('aria-label') || textarea.labels?.[0]?.textContent.trim() || 'HTML source',
+      'aria-label': textarea.getAttribute('aria-label') || textarea.labels?.[0]?.textContent.trim() || msg('editor.htmlSource'),
       ...(textarea.getAttribute('aria-describedby') ? {'aria-describedby': textarea.getAttribute('aria-describedby')} : {}),
     }),
     tooltips({ tooltipSpace: () => {

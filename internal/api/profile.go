@@ -18,10 +18,9 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"time"
 
-	"github.com/momja/Exhibit/internal/humanize"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -50,16 +49,16 @@ type profileAccount struct {
 	// identity provider" — the same distinction admin.tmpl's Sign-in column
 	// draws, and the one that decides what this page could ever do for them.
 	HasPassword bool
-	// Artifacts and Shares are what deletion would destroy, counted and
-	// phrased server-side (av-4wyq). Shares carry the weight of the pair: an
-	// artifact is the person's own, but a share is access somebody *else* may
-	// be relying on — a link anyone may hold, or a grant on their account —
-	// with no way to be told it stopped working.
+	// Artifacts is the account's artifact count phrased for the Account
+	// section ("12 artifacts").
 	Artifacts string
-	Shares    string
-	// ArtifactCount and ShareCount are the same two numbers unphrased, so the
-	// template can decide whether a clause applies at all rather than
-	// rendering it with a zero in it. "No shares will break" is noise on
+	// ArtifactCount and ShareCount are what deletion would destroy (av-4wyq).
+	// Shares carry the weight of the pair: an artifact is the person's own,
+	// but a share is access somebody *else* may be relying on — a link anyone
+	// may hold, or a grant on their account — with no way to be told it
+	// stopped working. The deletion warnings are plural messages built on
+	// these numbers, and the template decides whether a clause applies at all
+	// rather than rendering it with a zero in it. "No shares will break" is noise on
 	// an account that never made one, and a confirmation built around "your no
 	// artifacts" is how a confirmation stops being read.
 	ArtifactCount int64
@@ -91,6 +90,9 @@ type profileAccount struct {
 	// that refusal arrive *after* someone typed a confirmation phrase for an
 	// irreversible act is a worse way to learn it.
 	DeleteBlocked string
+	// DeletePhrase is the confirmation the API requires, shown for typing. It
+	// is a protocol value rather than copy, so a translation never changes it.
+	DeletePhrase string
 }
 
 // profilePageData feeds /profile.
@@ -104,7 +106,7 @@ type profilePageData struct {
 	Favicon     template.URL
 	Account     profileAccount
 	AgentGrants *agentGrantsPanelView
-	Devices     []store.MobileDevice
+	Devices     []mobileDeviceView
 	AI          *aiSettingsView
 	// Agent is the BYOK agent setup section (Exh-mwgn), nil in platform mode
 	// and on an instance with no agent at all.
@@ -125,14 +127,13 @@ type profileConnectionAllowance struct {
 	Schedules     string
 }
 
-func connectionLimitDescription(n int, noun string) string {
+// limitDescription states a limit: "Unlimited", or count, the limit phrased
+// as a quantity of what it limits.
+func limitDescription(loc messages.Locale, n int, count string) string {
 	if n < 0 {
-		return "Unlimited"
+		return messages.Text(loc, "server.api.profile.unlimited")
 	}
-	if n == 1 {
-		return "1 " + noun
-	}
-	return fmt.Sprintf("%d %ss", n, noun)
+	return count
 }
 
 // profilePage renders the account surface.
@@ -146,7 +147,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 	// With no login, a public visitor has no authority to view account
 	// connections or receive the operator credential embedded for page JS.
 	if !ro.loginEnabled() && ro.cfg.Public.Enabled && !ro.matchesServiceToken(bearerToken(r)) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.unauthorized"), http.StatusUnauthorized)
 		return
 	}
 	ctx := r.Context()
@@ -164,7 +165,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		acct.SignedIn = true
 		acct.Name, acct.NameIsSubject = u.DisplayName()
 		acct.HasPassword = u.HasPassword
-		if err := ro.fillDeleteSection(ctx, u, &acct); err != nil {
+		if err := ro.fillDeleteSection(ctx, requestLocale(r), u, &acct); err != nil {
 			serverError(w, r, "profile delete section", err)
 			return
 		}
@@ -175,8 +176,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		// deletion to act on. The section still renders — it is where the
 		// action lives whichever shape the instance has — with the control
 		// off and the reason attached, exactly as the last-admin case does.
-		acct.DeleteBlocked = "This instance has no login configured, so there is no account to delete. " +
-			"Its Gallery belongs to whoever can reach the origin; removing it is the operator's to do on the host."
+		acct.DeleteBlocked = messages.Text(requestLocale(r), "server.api.profile.noLoginDeleteBlocked")
 	}
 
 	var devices []store.MobileDevice
@@ -207,19 +207,30 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 			serverError(w, r, "profile connection allowance", err)
 			return
 		}
-		connectionAllowance = profileConnectionAllowance{Enabled: true, CustomEnabled: ro.cfg.Connections != nil && ro.cfg.Connections.CustomEnabled(), Native: connectionLimitDescription(allowance.Connections.Native, "connection"), OAuth: connectionLimitDescription(allowance.Connections.OAuth, "connection"), Vendor: connectionLimitDescription(allowance.Connections.Vendor, "connection"), Schedules: connectionLimitDescription(allowance.Schedules, "schedule")}
+		loc := requestLocale(r)
+		connections := func(n int) string {
+			return limitDescription(loc, n, messages.Text(loc, "server.api.profile.connectionCount", "count", n))
+		}
+		connectionAllowance = profileConnectionAllowance{
+			Enabled:       true,
+			CustomEnabled: ro.cfg.Connections != nil && ro.cfg.Connections.CustomEnabled(),
+			Native:        connections(allowance.Connections.Native),
+			OAuth:         connections(allowance.Connections.OAuth),
+			Vendor:        connections(allowance.Connections.Vendor),
+			Schedules:     limitDescription(loc, allowance.Schedules, messages.Text(loc, "server.api.profile.scheduleCount", "count", allowance.Schedules)),
+		}
 	}
 	libraryLook, err := ro.libraryTheme(r)
 	if err != nil {
 		serverError(w, r, "profile library look", err)
 		return
 	}
-	page, err := renderPage("profile", profilePageData{
+	page, err := renderPage(requestLocale(r), "profile", profilePageData{
 		Header:          profileHeader(creds.Clerk),
 		Favicon:         template.URL(exhibitLogoDataURI),
 		Account:         acct,
 		AgentGrants:     agentGrants,
-		Devices:         devices,
+		Devices:         newMobileDeviceViews(requestLocale(r), devices),
 		AI:              aiSettings,
 		Agent:           ro.agentSettings(),
 		Connections:     connectionAllowance,
@@ -278,8 +289,7 @@ type deleteAccountRequest struct {
 func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if !sessionAuthed(ctx) {
-		writeError(w, http.StatusNotFound,
-			"account deletion acts on the signed-in account, and this request has none")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.profile.accountDeletionActsSignedAccountRequest"))
 		return
 	}
 	// Redundant today — the only read-only principal is the anonymous public
@@ -288,7 +298,7 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	// the wrong place to be the exception. av-7k7b's read-only *session* is
 	// the case that would make it load-bearing.
 	if principalFromCtx(ctx).ReadOnly {
-		writeError(w, http.StatusForbidden, "read-only visitor may not mutate")
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.status.readOnlyVisitorMayNotMutate"))
 		return
 	}
 
@@ -298,7 +308,7 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Confirm != deleteAccountConfirmation {
 		writeError(w, http.StatusBadRequest,
-			`this is irreversible: send {"confirm": "`+deleteAccountConfirmation+`"} to proceed`)
+			messages.Text(requestLocale(r), "server.api.profile.confirmDeletion", "phrase", deleteAccountConfirmation))
 		return
 	}
 
@@ -308,7 +318,7 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	// needlessly disconnect the only administrator's external accounts.
 	u, err := ro.cfg.Store.GetUser(ctx, ownerID)
 	if errors.Is(err, store.ErrNotFound) || err == nil && u == nil {
-		writeError(w, 404, "no such account")
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.profile.noSuchAccount"))
 		return
 	}
 	if err != nil {
@@ -326,12 +336,12 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if last {
-		writeError(w, 409, "this is the only account that can administer this instance. Make another account an admin first, then delete this one.")
+		writeError(w, 409, messages.Text(requestLocale(r), "server.api.profile.onlyAccountAdministerInstanceMakeAnother"))
 		return
 	}
 	if err := ro.revokeAccountConnections(ctx, ownerID); err != nil {
 		slog.WarnContext(ctx, "account deletion waiting for connection revocation", slog.Int64("owner_id", ownerID), slog.String("error", err.Error()))
-		writeError(w, 503, "External account connections could not all be revoked. Your account and Gallery remain. Some connections may already have been disconnected. Re-enable any disabled connector phase, check the provider, and retry deletion.")
+		writeError(w, 503, messages.Text(requestLocale(r), "server.api.profile.externalAccountConnectionsCouldNotAll"))
 		return
 	}
 	var queued []string
@@ -352,12 +362,10 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "no such account")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.profile.noSuchAccount"))
 		return
 	case errors.Is(err, store.ErrLastAdmin):
-		writeError(w, http.StatusConflict,
-			"this is the only account that can administer this instance. "+
-				"Make another account an admin first, then delete this one.")
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.profile.onlyAccountAdministerInstanceMakeAnother2"))
 		return
 	case err != nil:
 		serverError(w, r, "delete account", err)
@@ -396,7 +404,7 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if identityErr != nil {
-		writeJSON(w, http.StatusAccepted, map[string]string{"message": "Your Exhibit account and Gallery have been deleted. Your sign-in account is still being deleted; Exhibit will retry automatically. You can sign out now."})
+		writeJSON(w, http.StatusAccepted, map[string]string{"message": messages.Text(requestLocale(r), "server.api.profile.accountDeletionPending")})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -456,16 +464,16 @@ func (ro *Router) revokeAccountConnections(ctx context.Context, ownerID int64) e
 // commits to it: how much is about to go, and whether it may go at all — plus
 // the storage figure the Account section shows, which is the same summary read
 // and so is not worth a second query.
-func (ro *Router) fillDeleteSection(ctx context.Context, u *store.User, acct *profileAccount) error {
+func (ro *Router) fillDeleteSection(ctx context.Context, loc messages.Locale, u *store.User, acct *profileAccount) error {
 	sum, err := ro.cfg.Store.GetAccountSummary(ctx, u.ID)
 	if err != nil {
 		return err
 	}
-	acct.Artifacts = countPhrase(sum.Artifacts, "artifact", "artifacts")
-	acct.Shares = countPhrase(sum.Shares, "share", "shares")
+	acct.Artifacts = messages.Text(loc, "server.api.profile.artifactCount", "count", sum.Artifacts)
 	acct.ArtifactCount = sum.Artifacts
 	acct.ShareCount = sum.Shares
-	acct.Storage = humanize.Bytes(sum.StorageBytes)
+	acct.DeletePhrase = deleteAccountConfirmation
+	acct.Storage = messages.Bytes(loc, sum.StorageBytes)
 
 	var last bool
 	if ro.cfg.Clerk != nil {
@@ -477,9 +485,7 @@ func (ro *Router) fillDeleteSection(ctx context.Context, u *store.User, acct *pr
 		return err
 	}
 	if last {
-		acct.DeleteBlocked = "You are the only account that can administer this instance. " +
-			"Deleting it would leave nobody able to create an account, re-enable one, or reset a password — " +
-			"and no account left to promote. Make someone else an admin first."
+		acct.DeleteBlocked = messages.Text(loc, "server.api.profile.lastAdminDeleteBlocked")
 	}
 	return nil
 }
@@ -507,19 +513,4 @@ func (ro *Router) isLastEnabledAdmin(ctx context.Context, u *store.User) (bool, 
 		}
 	}
 	return true, nil
-}
-
-// countPhrase renders a count with its noun, so the template states a quantity
-// rather than assembling one. "No artifacts" instead of "0 artifacts": the
-// sentence is read by someone deciding whether to go through with this, and
-// zero deserves a word rather than a digit.
-func countPhrase(n int64, singular, plural string) string {
-	switch n {
-	case 0:
-		return "no " + plural
-	case 1:
-		return "1 " + singular
-	default:
-		return strconv.FormatInt(n, 10) + " " + plural
-	}
 }

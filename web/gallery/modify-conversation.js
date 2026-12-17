@@ -1,3 +1,5 @@
+import { msg } from './messages.js';
+
 /* The Modify conversation's transcript (Exh-64uv, package D).
  *
  * Renders the ordered exchange into #messages from the session's SSE events:
@@ -26,23 +28,23 @@ const SHELL_TEMPLATE_IDS = {
 // doing, in the person's words for the artifact, and never quotes model prose
 // or artifact text into the transcript.
 const TOOL_LABELS = {
-  codemode: 'Computing',
-  list_connections: 'Checking connections',
-  request_connection: 'Suggesting a connection',
-  get_selection: 'Reading selection',
-  get_current_time: 'Checking the time',
-  get_artifact: 'Reading artifact source',
-  write_artifact: 'Writing artifact',
-  edit_artifact: 'Editing artifact',
-  create_artifact: 'Creating artifact',
-  get_widget: 'Reading card widget',
-  set_widget: 'Saving card widget',
-  get_home_widget: 'Reading Home Screen widget',
-  set_home_widget: 'Saving Home Screen widget',
-  edit_widget: 'Editing card widget',
-  get_state: 'Reading saved data',
-  set_state: args => args.key ? 'Saving “' + args.key + '”' : 'Saving data',
-  delete_state: args => args.key ? 'Deleting “' + args.key + '”' : 'Erasing saved data'
+  codemode: msg('modify.conversation.computing'),
+  list_connections: msg('modify.conversation.checkingConnections'),
+  request_connection: msg('modify.conversation.suggestingConnection'),
+  get_selection: msg('modify.conversation.readingSelection'),
+  get_current_time: msg('modify.conversation.checkingTime'),
+  get_artifact: msg('modify.conversation.readingArtifactSource'),
+  write_artifact: msg('modify.conversation.writingArtifact'),
+  edit_artifact: msg('modify.conversation.editingArtifact'),
+  create_artifact: msg('modify.conversation.creatingArtifact'),
+  get_widget: msg('modify.conversation.readingCardWidget'),
+  set_widget: msg('modify.conversation.savingCardWidget'),
+  get_home_widget: msg('modify.conversation.readingHomeWidget'),
+  set_home_widget: msg('modify.conversation.savingHomeWidget'),
+  edit_widget: msg('modify.conversation.editingCardWidget'),
+  get_state: msg('modify.conversation.readingSavedData'),
+  set_state: args => args.key ? msg('modify.conversation.savingKey', { key: args.key }) : msg('modify.conversation.savingData'),
+  delete_state: args => args.key ? msg('modify.conversation.deletingKey', { key: args.key }) : msg('modify.conversation.erasingSavedData')
 };
 
 // The one tool whose progress the transcript must not draw: ask_user opens the
@@ -52,7 +54,7 @@ const SILENT_TOOLS = new Set(['ask_user']);
 export function toolStatusLabel(toolName, args = {}) {
   if (SILENT_TOOLS.has(toolName)) return null;
   const label = TOOL_LABELS[toolName];
-  if (!label) return 'Working';
+  if (!label) return msg("modify.conversation.working");
   return typeof label === 'function' ? label(args) : label;
 }
 
@@ -206,7 +208,7 @@ export function createTranscript({ messages }) {
     const message = ev.messages?.findLast?.(item => item.role === 'assistant');
     if (message?.stopReason !== 'error') return;
     const detail = message.errorMessage ? String(message.errorMessage).slice(0, 300) : '';
-    append('error', detail ? 'Couldn’t finish: ' + detail : 'Couldn’t finish. Try again.');
+    append('error', detail ? msg("modify.conversation.couldNotFinishDetail", { detail }) : msg("modify.conversation.couldNotFinishRetry"));
   }
 
   function renderEvent(ev, options = {}) {
@@ -239,28 +241,28 @@ export function createTranscript({ messages }) {
         agentEndNotice(ev);
         break;
       case 'exhibit_artifact_saved':
-        append('notice', ev.action === 'created' ? 'Created the artifact.' : 'Saved a change to the artifact.');
+        append('notice', ev.action === 'created' ? msg("modify.conversation.createdTheArtifact") : msg("modify.conversation.savedAChangeToTheArtifact"));
         break;
       case 'exhibit_widget_saved':
-        append('notice', 'Saved the card widget.');
+        append('notice', msg("modify.conversation.savedTheCardWidget"));
         break;
       case 'exhibit_home_widget_saved':
-        append('notice', 'Saved the Home Screen widget. Open this tool in Exhibit on iPhone or iPad to review access.');
+        append('notice', msg('modify.conversation.savedHomeWidget'));
         break;
       case 'exhibit_state_changed':
-        append('notice', 'Changed the artifact’s saved data.');
+        append('notice', msg("modify.conversation.changedTheArtifactSSavedData"));
         break;
       case 'exhibit_guard_blocked':
         if (ev.message) append('notice', String(ev.message));
         break;
       case 'exhibit_spend_cap':
-        append('error', ev.message || 'Agent spend limit reached.');
+        append('error', ev.message || msg("modify.conversation.agentSpendLimitReached"));
         break;
       case 'extension_error':
-        append('error', 'The agent encountered an error. Try again.');
+        append('error', msg("modify.conversation.theAgentEncounteredAnErrorTry"));
         break;
       case 'auto_retry_start':
-        append('notice', 'The AI provider didn’t respond. Retrying (' + ev.attempt + '/' + ev.maxAttempts + ')…');
+        append('notice', msg("modify.conversation.providerRetry", { attempt: ev.attempt, maxAttempts: ev.maxAttempts }));
         break;
     }
   }

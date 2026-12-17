@@ -20,6 +20,9 @@ Use the `asset` helper for versioned URLs. Load `tokens.css` and
   files in [build.mjs](../web/gallery/build.mjs) for verbatim copying.
   Load classic `api.js` before using [api-module.js](../web/gallery/api-module.js)
   for authenticated requests.
+- Take copy from the [message catalogs](messages.md): `{{msg}}`/`{{msgHTML}}`
+  in templates, `msg` from [messages.js](../web/gallery/messages.js) in page
+  scripts, and `<html lang="{{lang}}">` on every page.
 
 ## Partial updates
 

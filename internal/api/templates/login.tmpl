@@ -60,19 +60,25 @@
 {{/* Headline and tagline, over the painting. Copy overlaps Exh-s7kn's onboarding
      copy; see the note on Exh-90b2. */}}
 {{define "loginIntro"}}<div class="login-intro">
-  <p class="login-headline font-headline">A space for<br> <span class="login-headline-ending"><em>your</em> <span class="sr-only">tools</span><span class="login-headline-carousel" aria-hidden="true"><span class="login-headline-window"><span class="login-headline-words">
-    <span>tools</span><span>apps</span><span>art</span><span>games</span><span>tools</span>
-  </span></span></span></span></p>
-  <p class="login-tagline">Build apps instantly, use them,<br>
-    share them, repaint them any time</p>
+  {{template "loginHeadline" loginHeadline}}
+  <p class="login-tagline">{{msgHTML "templates.login.tagline"}}</p>
 </div>{{end}}
 
+{{/* Each headline variant is one whole message; loginHeadlineView keeps the
+     words they share still and turns the rest in the carousel. Bridge, the
+     last still word ("your"), stays on one line with it. Screen readers hear
+     the resting headline; the carousel is hidden from them. The resting
+     ending repeats at the end so the loop's seam is invisible. */}}
+{{define "loginHeadline"}}<p class="login-headline font-headline">{{.Lead}}<span class="login-headline-ending">{{.Bridge}}<span class="sr-only">{{index .Endings 0}}</span><span class="login-headline-carousel" aria-hidden="true" data-sizing-word="{{.SizingText}}"><span class="login-headline-window"><span class="login-headline-words">
+    {{range .Endings}}<span>{{.}}</span>{{end}}<span>{{index .Endings 0}}</span>
+  </span></span></span></span></p>{{end}}
+
 {{define "login"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in — Exhibit</title>
+<title>{{msg "templates.login.title"}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
 {{template "pwaHead"}}
 {{template "fontsHead"}}
@@ -89,7 +95,7 @@
 <div class="login-content">
 {{template "loginIntro"}}
 <main class="login">
-  <p class="login-sub">Sign in to your library</p>
+  <p class="login-sub">{{msg "templates.login.sub"}}</p>
 
   {{if .Error}}
   {{/* role=alert so the message is announced when the page reloads into it —
@@ -102,20 +108,20 @@
          trip to an external authority to survive, so there is nothing to park.
          The value was already run through safeNext before it got here. */}}
     <input type="hidden" name="next" value="{{.Next}}">
-    <label class="login-label" for="username">Username</label>
+    <label class="login-label" for="username">{{msg "templates.login.username"}}</label>
     <input class="field" type="text" id="username" name="username" value="{{.Username}}"
            autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus>
-    <label class="login-label" for="password">Password</label>
+    <label class="login-label" for="password">{{msg "templates.login.password"}}</label>
     <input class="field" type="password" id="password" name="password"
            autocomplete="current-password" required>
-    <button class="btn login-submit" type="submit"><i class="ph ph-sign-in"></i> Sign in</button>
+    <button class="btn login-submit" type="submit"><i class="ph ph-sign-in"></i> {{msg "templates.login.signIn"}}</button>
   </form>
 
   {{if .SSO}}
-  <div class="login-or"><span>or</span></div>
+  <div class="login-or"><span>{{msg "templates.login.or"}}</span></div>
   {{/* A link, not a second form: /auth/sso is the provider redirect, and the
        browser has to make a top-level navigation for the round trip to work. */}}
-  <a class="btn btn-sec login-sso" href="{{.SSOHref}}"><i class="ph ph-shield-check"></i> Sign in with SSO</a>
+  <a class="btn btn-sec login-sso" href="{{.SSOHref}}"><i class="ph ph-shield-check"></i> {{msg "templates.login.sso"}}</a>
   {{end}}
 </main>
 </div>
@@ -123,11 +129,11 @@
 </html>{{end}}
 
 {{define "loginFailure"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign-in failed — Exhibit</title>
+<title>{{msg "templates.login.failureTitle"}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
 {{template "pwaHead"}}
 {{template "fontsHead"}}
@@ -142,7 +148,7 @@
 {{template "loginIntro"}}
 <main class="login">
   <p class="login-error" role="alert">{{.Error}}</p>
-  <a class="btn login-submit" href="/auth/login">Return to sign in</a>
+  <a class="btn login-submit" href="/auth/login">{{msg "templates.login.return"}}</a>
 </main></div>
 </body>
 </html>{{end}}
@@ -153,11 +159,11 @@
      stays one click away for anyone who would rather not sign in.
      Data: shareSignInData (sharelink.go). */}}
 {{define "shareSignIn"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Open shared artifact — Exhibit</title>
+<title>{{msg "templates.login.shareSignInTitle"}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
 {{template "pwaHead"}}
 {{template "fontsHead"}}
@@ -170,10 +176,10 @@
 {{template "appHeader" .Header}}
 <div class="login-content">
 <main class="login share-sign-in">
-  <h1 class="share-sign-in-title">You’re signed out of Exhibit</h1>
-  <p class="login-sub">If this artifact was shared with you, sign in to open it with your own access and saved data.</p>
-  <a class="btn login-submit" href="{{.SignInURL}}"><i class="ph ph-sign-in" aria-hidden="true"></i> Sign in</a>
-  <a class="btn btn-sec login-submit" href="{{.PublicURL}}">Continue to public view</a>
+  <h1 class="share-sign-in-title">{{msg "templates.login.shareSignedOut"}}</h1>
+  <p class="login-sub">{{msg "templates.login.shareSignInHint"}}</p>
+  <a class="btn login-submit" href="{{.SignInURL}}"><i class="ph ph-sign-in" aria-hidden="true"></i> {{msg "templates.login.signIn"}}</a>
+  <a class="btn btn-sec login-submit" href="{{.PublicURL}}">{{msg "templates.login.continuePublic"}}</a>
 </main>
 </div>
 </body>

@@ -1,4 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
+import { msg } from './messages.js';
 
 // Local working-copy state only. The tag feature still owns saving, while
 // htmx and Stimulus own replacement and reconnection of the creation fields.
@@ -45,13 +46,13 @@ export default class extends Controller {
       if (selected) selectedPreset = swatch;
     }
     (selectedPreset || this.swatchTargets[0]).tabIndex = 0;
-    this.selectionTarget.textContent = selectedPreset?.dataset.colorName || 'Custom';
+    this.selectionTarget.textContent = selectedPreset?.dataset.colorName || msg('colorPicker.custom');
     this.selectionTarget.hidden = !hex;
   }
 
   showValidity(valid) {
     this.hexTarget.setAttribute('aria-invalid', String(!valid));
-    this.errorTarget.textContent = valid ? '' : 'Enter a six-digit color, like #377a64.';
+    this.errorTarget.textContent = valid ? '' : msg('colorPicker.invalid');
     this.errorTarget.hidden = valid;
     this.hintTarget.hidden = !valid;
     this.emptyTarget.hidden = valid;

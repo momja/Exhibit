@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/homewidget"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -50,8 +51,8 @@ func (ro *Router) mobileOpen(w http.ResponseWriter, r *http.Request) {
 	id, err := ro.cfg.Store.ResolveHomeLink(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "bindingID"), ro.cfg.AppOrigin, !ro.loginEnabled())
 	if errors.Is(err, store.ErrNotFound) {
 		// Do not disclose whether the binding exists, who owns it or its target.
-		page, err := renderPage("mobilePage", map[string]any{
-			"Header": authPageHeader("Widget unavailable"), "Clerk": nil, "Unavailable": true,
+		page, err := renderPage(requestLocale(r), "mobilePage", map[string]any{
+			"Header": authPageHeader(messages.Text(requestLocale(r), "server.api.mobilehome.unavailableTitle")), "Clerk": nil, "Unavailable": true,
 		})
 		if err != nil {
 			serverError(w, r, "render widget recovery", err)
@@ -103,7 +104,7 @@ func (ro *Router) approveHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Token == "" {
-		writeError(w, 428, "review this widget before approving it")
+		writeError(w, 428, messages.Text(requestLocale(r), "server.api.mobilehome.reviewFirst"))
 		return
 	}
 	ro.useHome(w, r, store.HomeRequest{HomeTarget: store.HomeTarget{ArtifactID: input.ArtifactID}, ReviewToken: input.Token})
@@ -117,7 +118,7 @@ func (ro *Router) actHome(w http.ResponseWriter, r *http.Request) {
 	device := principalFromCtx(r.Context()).Mobile.DeviceID
 	if wait := ro.mobile.actions.reserve(device); wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(1+int(wait.Seconds())))
-		writeError(w, 429, "too many actions, refresh shortly")
+		writeError(w, 429, messages.Text(requestLocale(r), "server.api.mobilehome.tooManyActions"))
 		return
 	}
 	narrowBody(w, r, 2048)
@@ -134,7 +135,7 @@ func (ro *Router) useHome(w http.ResponseWriter, r *http.Request, request store.
 	request.Identity = *principalFromCtx(ctx).Mobile
 	zone, err := homeZone(r)
 	if err != nil {
-		writeError(w, 400, "use an IANA time zone")
+		writeError(w, 400, messages.Text(requestLocale(r), "server.api.homewidget.timeZone"))
 		return
 	}
 	request.Zone = zone
@@ -156,7 +157,7 @@ func (ro *Router) useHome(w http.ResponseWriter, r *http.Request, request store.
 	}
 	request.Definition, err = homewidget.Parse([]byte(raw))
 	if err != nil {
-		writeError(w, 422, "this widget needs repair or a newer server")
+		writeError(w, 422, messages.Text(requestLocale(r), "server.api.mobilehome.needsRepair"))
 		return
 	}
 	result, err := func() (store.HomeResult, error) {

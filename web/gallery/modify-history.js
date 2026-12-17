@@ -29,6 +29,7 @@
  * left the page decides nothing; a late swap cannot reopen a closed version
  * preview, and a second Continue cannot be pressed while the first is unanswered.
  */
+import { msg } from './messages.js';
 import { modalFor } from './modal.js';
 import { eventScope } from './event-scope.js';
 
@@ -152,7 +153,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
 
   function showFailure() {
     const saved = state.last?.kind === 'transcript';
-    setFeedback(saved ? 'Could not load that conversation.' : 'Could not load your earlier conversations.', { retry: true });
+    setFeedback(saved ? msg("modify.history.couldNotLoadThatConversation") : msg("modify.history.couldNotLoadYourEarlierConversations"), { retry: true });
     return false;
   }
 
@@ -284,7 +285,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     const conversationId = button?.dataset?.resume || '';
     if (!conversationId || conversationId !== state.session) return false;
     if (typeof session?.resume !== 'function') {
-      setStatus('This conversation cannot be continued on this page.');
+      setStatus(msg("modify.history.thisConversationCannotBeContinuedOn"));
       return false;
     }
     const card = button.closest?.('#resume-card') || null;
@@ -319,11 +320,11 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
       case 'uncertain':
         // The answer was lost, so the artifact may or may not have moved. Check
         // where it is and show the choice again; never retry it.
-        await reloadChoice(result.message || 'The restore may not have completed. Check the artifact before trying again.');
+        await reloadChoice(result.message || msg("modify.history.theRestoreMayNotHaveCompleted"));
         return false;
       default:
         unlock();
-        setStatus(result.message || 'That conversation was not continued.');
+        setStatus(result.message || msg("modify.history.thatConversationWasNotContinued"));
         return false;
     }
   }
@@ -334,7 +335,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   async function resolveResume(request) {
     state.busy = true;
     lock(true);
-    setStatus('Starting…');
+    setStatus(msg("modify.history.starting"));
     let result;
     try {
       result = await session.resume(request);

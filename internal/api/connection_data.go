@@ -1,6 +1,10 @@
 package api
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/momja/Exhibit/internal/messages"
+)
 
 // Revoking credentials never releases the restrictions protecting saved data.
 // This separate human action erases that data and releases only old policies;
@@ -11,7 +15,7 @@ func (ro *Router) clearConnectionData(w http.ResponseWriter, r *http.Request) {
 	}
 	policy := ro.connectionPolicy()
 	if policy == nil {
-		writeError(w, http.StatusServiceUnavailable, "Connection policy is unavailable.")
+		writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.api.status.connectionPolicyUnavailable"))
 		return
 	}
 	ro.connectionDataMu.Lock()

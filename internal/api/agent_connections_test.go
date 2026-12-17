@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -237,7 +238,7 @@ func TestAgentConnectionSuggestionEscapesNamesAndSeparatesAccounts(t *testing.T)
 	labelAccounts(page.Connections)
 	suggestion := page.requestView(store.ArtifactConnectionRequest{Provider: "notes", ArtifactID: "mine", Reason: "Show my notes."})
 	assert.Equal(t, "/connections?artifact=mine#connection-access", suggestion.URL)
-	html, err := renderPage("agentConnectionRequests", []connectionRequestView{suggestion})
+	html, err := renderPage(messages.EnglishUS, "agentConnectionRequests", []connectionRequestView{suggestion})
 	require.NoError(t, err)
 	assert.Contains(t, html, "Notes &lt;img")
 	assert.NotContains(t, html, "<img")

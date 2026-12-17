@@ -113,18 +113,29 @@ func TestNewPageCreatesAPlaceholderArtifactBeforeHandingOff(t *testing.T) {
 	r := newTestRouter(t)
 	newJS := galleryAsset(t, r, "/assets/gallery/new.js")
 
-	assert.Contains(t, newJS, `body: JSON.stringify({ title: title || 'Untitled artifact', body: BUILD_PLACEHOLDER_BODY })`)
-	assert.Contains(t, newJS, `'<h1>Waiting for its first build.</h1>'`)
+	assert.Contains(t, newJS, `body: JSON.stringify({ title: title || msg("new.untitledArtifact"), body: BUILD_PLACEHOLDER_BODY })`)
+	assert.Contains(t, newJS, `'<h1>' + esc(msg("new.placeholderHeading")) + '</h1>'`)
 	assert.Contains(t, newJS, `'<style>'`, "the placeholder must be self-contained")
 
 	// Fixed means fixed: the shell is a constant of its own, so no part of the
-	// brief can reach the stored document through it.
+	// brief can reach the stored document through it. Its only values are the
+	// page's language and its own catalog messages; with those taken out,
+	// nothing else is joined in.
 	start := strings.Index(newJS, "const BUILD_PLACEHOLDER_BODY")
 	end := strings.Index(newJS, `].join('\n');`)
 	require.NotEqual(t, -1, start)
 	require.NotEqual(t, -1, end)
 	placeholder := newJS[start:end]
-	assert.NotContains(t, placeholder, "+", "the shell interpolates nothing")
+	for _, value := range []string{
+		`' + esc(locale()) + '`,
+		`' + esc(msg("new.placeholderTitle")) + '`,
+		`' + esc(msg("new.placeholderHeading")) + '`,
+		`' + esc(msg("new.placeholderDescription")) + '`,
+	} {
+		require.Equal(t, 1, strings.Count(placeholder, value), value)
+		placeholder = strings.Replace(placeholder, value, "", 1)
+	}
+	assert.NotContains(t, placeholder, "+", "the shell interpolates nothing else")
 	assert.NotContains(t, placeholder, "${")
 }
 
@@ -153,9 +164,9 @@ func TestNewPageKeepsTheBriefThroughFailures(t *testing.T) {
 	r := newTestRouter(t)
 	newJS := galleryAsset(t, r, "/assets/gallery/new.js")
 
-	assert.Contains(t, newJS, `Couldn’t create the artifact: `)
-	assert.Contains(t, newJS, `Check Search before trying again.`)
-	assert.Contains(t, newJS, `Check Search rather than creating it again.`)
+	assert.Contains(t, newJS, `showBuildError(msg("new.createFailed"`)
+	assert.Contains(t, newJS, `showBuildError(msg("new.couldnTReachTheServerSo"`)
+	assert.Contains(t, newJS, `showBuildError(msg("new.theArtifactWasCreatedButThe"`)
 	// Created but the hand-off did not land: offer the artifact, never a second
 	// create.
 	assert.Contains(t, newJS, `link.href = '/artifacts/' + encodeURIComponent(id) + '?modify=1';`)
@@ -200,7 +211,7 @@ func TestNewPageSnapshotToggleIsURLModeOnly(t *testing.T) {
 
 	js := galleryAsset(t, r, "/assets/gallery/new.js")
 	assert.Contains(t, js, `document.getElementById('snapshot-row').hidden = mode !== 'url';`)
-	assert.Contains(t, js, `payload = {title: title || 'Untitled', body, network_allowlist: []};`,
+	assert.Contains(t, js, `payload = {title: title || msg("new.untitled"), body, network_allowlist: []};`,
 		"the paste payload must never carry a snapshot field")
 }
 

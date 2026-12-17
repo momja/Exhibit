@@ -1,6 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch } from './api-module.js';
 import { modalFor } from './modal.js';
+import { msg } from './messages.js';
 
 function isIOSHomeScreenApp() {
   // iPadOS may present a desktop Mac user agent.
@@ -36,11 +37,11 @@ export default class extends Controller {
     this.shareButtonTarget.hidden = false;
     this.shareButtonTarget.disabled = true;
     if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
-      this.showSafariFallback('File sharing is unavailable.');
+      this.showSafariFallback(msg('artifactExport.sharingUnavailable'));
       return;
     }
 
-    this.statusTarget.textContent = 'Preparing HTML…';
+    this.statusTarget.textContent = msg('artifactExport.preparing');
     const preparation = new AbortController();
     this.preparation = preparation;
     try {
@@ -58,14 +59,14 @@ export default class extends Controller {
 
       const file = new File([blob], filename, { type: 'text/html' });
       if (!navigator.canShare({ files: [file] })) {
-        this.showSafariFallback('This device can’t share the HTML file.');
+        this.showSafariFallback(msg('artifactExport.cannotShare'));
         return;
       }
       this.file = file;
-      this.statusTarget.textContent = 'Choose Save to Files in the share sheet to keep a copy.';
+      this.statusTarget.textContent = msg('artifactExport.saveHint');
       this.shareButtonTarget.disabled = false;
     } catch {
-      if (!preparation.signal.aborted) this.showSafariFallback('Couldn’t prepare the HTML file.');
+      if (!preparation.signal.aborted) this.showSafariFallback(msg('artifactExport.prepareFailed'));
     } finally {
       if (this.preparation === preparation) this.preparation = null;
     }
@@ -81,7 +82,7 @@ export default class extends Controller {
     } catch (error) {
       if (this.file !== file) return;
       if (error.name !== 'AbortError') {
-        this.showSafariFallback('Couldn’t open the share sheet.');
+        this.showSafariFallback(msg('artifactExport.shareSheetFailed'));
         return;
       }
     }

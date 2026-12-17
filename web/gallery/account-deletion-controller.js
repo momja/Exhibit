@@ -1,5 +1,6 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch } from './api-module.js';
+import { msg } from './messages.js';
 
 const confirmation = 'delete my library';
 
@@ -42,7 +43,7 @@ export default class extends Controller {
     this.busy = true;
     this.update();
     this.cancelTarget.disabled = true;
-    this.say('Deleting your account…');
+    this.say(msg('accountDeletion.deleting'));
     try {
       const response = await apiFetch('/api/account', {
         method: 'DELETE', body: JSON.stringify({ confirm: confirmation }),
@@ -50,7 +51,7 @@ export default class extends Controller {
       if (!this.element.isConnected) return;
       if (!response.ok) {
         const body = await response.text();
-        let message = body.trim() || `Request failed (${response.status})`;
+        let message = body.trim() || msg('accountDeletion.requestFailed', { status: response.status });
         try { message = JSON.parse(body).error || message; } catch { /* plain text */ }
         this.say(message, true);
         this.busy = false;
@@ -69,7 +70,7 @@ export default class extends Controller {
       window.location.href = this.hostedValue ? '/auth/logout' : '/';
     } catch {
       if (!this.element.isConnected) return;
-      this.say('Network error. The outcome is unknown — reload the page to check whether the account was deleted. Do not retry.', true);
+      this.say(msg('accountDeletion.networkError'), true);
       // Keep submission disabled: a lost response may already have erased it.
     }
   }

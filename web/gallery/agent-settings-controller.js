@@ -1,5 +1,6 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch } from './api-module.js';
+import { msg } from './messages.js';
 
 /* Settings → Agent (Exh-mwgn). Owns the one place a self-hosted owner sets up
  * their agent: provider, model, thinking level and the API key itself.
@@ -50,7 +51,7 @@ export default class AgentSettingsController extends Controller {
     try {
       return await apiFetch('/api/agent/key', { method, ...(body ? { body: JSON.stringify(body) } : {}) });
     } catch {
-      return { ok: false, json: async () => ({ error: 'Could not reach the server. Try again.' }) };
+      return { ok: false, json: async () => ({ error: msg('agentSettings.unreachable') }) };
     }
   }
 
@@ -58,7 +59,7 @@ export default class AgentSettingsController extends Controller {
     const response = await this.request('GET');
     const saved = await response.json().catch(() => ({}));
     if (!response.ok) {
-      this.say(saved.error || 'Could not load your agent settings.', true);
+      this.say(saved.error || msg('agentSettings.loadFailed'), true);
       return;
     }
     this.show(saved);
@@ -76,11 +77,20 @@ export default class AgentSettingsController extends Controller {
     if (configured) this.showMaskedKey(); else this.clearMaskedKey();
     this.currentTarget.hidden = false;
     this.currentTarget.textContent = configured
-      ? 'Saved for ' + this.providerLabel(saved.provider) + ': ' +
-        (saved.model || 'the provider default model') + ', key ' + (saved.key_hint || 'saved') + '.'
-      : 'No API key saved yet. The agent stays off until you add one.';
+      ? this.savedSummary(this.providerLabel(saved.provider), saved.model, saved.key_hint)
+      : msg('agentSettings.noKey');
     this.removeTarget.hidden = !configured;
     this.providerChanged();
+  }
+
+  // The saved summary names the model and the key's ending when the server
+  // knows them. Each combination is a whole message, so a translation never
+  // receives a stand-in phrase in place of a value.
+  savedSummary(provider, model, keyHint) {
+    if (model && keyHint) return msg('agentSettings.savedFor', { provider, model, keyHint });
+    if (model) return msg('agentSettings.savedForKeySaved', { provider, model });
+    if (keyHint) return msg('agentSettings.savedForDefaultModel', { provider, keyHint });
+    return msg('agentSettings.savedForDefaultModelKeySaved', { provider });
   }
 
   providerLabel(provider) {
@@ -154,7 +164,7 @@ export default class AgentSettingsController extends Controller {
     // matches the stored one: providerChanged clears the mask otherwise.
     const api_key = this.secretTarget.dataset.masked === 'true' ? '' : this.secretTarget.value.trim();
     if (api_key === '' && provider !== this.configuredProvider) {
-      this.say('Enter the API key for ' + this.providerLabel(provider) + '.', true);
+      this.say(msg('agentSettings.enterKey', { provider: this.providerLabel(provider) }), true);
       this.secretTarget.focus();
       return;
     }
@@ -162,26 +172,26 @@ export default class AgentSettingsController extends Controller {
       const response = await this.request('PUT', { provider, model, api_key, thinking_level });
       const saved = await response.json().catch(() => ({}));
       if (!response.ok) {
-        this.say(saved.error || 'Could not save your agent settings.', true);
+        this.say(saved.error || msg('agentSettings.saveFailed'), true);
         return;
       }
       this.show(saved);
-      this.say('Agent settings saved. New conversations use them.');
+      this.say(msg('agentSettings.saved'));
     });
   }
 
   async remove() {
     if (this.pending) return;
-    if (!window.confirm('Remove the stored API key? The agent stops until you add one.')) return;
+    if (!window.confirm(msg('agentSettings.removeConfirm'))) return;
     await this.run(async () => {
       const response = await this.request('DELETE');
       if (!response.ok) {
         const failed = await response.json().catch(() => ({}));
-        this.say(failed.error || 'Could not remove the key. Try again.', true);
+        this.say(failed.error || msg('agentSettings.removeFailed'), true);
         return;
       }
       this.show({ configured: false });
-      this.say('API key removed. The agent is off until you add one.');
+      this.say(msg('agentSettings.removed'));
     });
   }
 

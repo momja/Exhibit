@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/momja/Exhibit/internal/auth"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -111,7 +113,7 @@ func (ro *Router) setupAuthRoutes(r chi.Router) {
 		r.Get("/auth/clerk/ready", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			if _, ok := ro.sessionUser(r); !ok {
-				http.Error(w, "Your account cannot access Exhibit. Contact the administrator.", http.StatusForbidden)
+				http.Error(w, messages.Text(requestLocale(r), "server.api.auth.accountCannotAccessExhibitContactAdministrator"), http.StatusForbidden)
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
@@ -160,12 +162,12 @@ func (ro *Router) authLogin(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) authStartSSO(w http.ResponseWriter, r *http.Request) {
 	state, err := auth.NewState()
 	if err != nil {
-		http.Error(w, "login unavailable", http.StatusInternalServerError)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.auth.loginUnavailable"), http.StatusInternalServerError)
 		return
 	}
 	verifier, err := auth.NewVerifier()
 	if err != nil {
-		http.Error(w, "login unavailable", http.StatusInternalServerError)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.auth.loginUnavailable"), http.StatusInternalServerError)
 		return
 	}
 	ro.setCookie(w, stateCookieName, state, loginFlowTTL)
@@ -185,27 +187,27 @@ func (ro *Router) authCallback(w http.ResponseWriter, r *http.Request) {
 	// A provider that refuses the login says so here rather than by
 	// omitting the code; surface its reason instead of a generic failure.
 	if e := q.Get("error"); e != "" {
-		ro.failLogin(w, "identity provider refused the login", slog.String("provider_error", e))
+		ro.failLogin(w, r, "identity provider refused the login", slog.String("provider_error", e))
 		return
 	}
 
 	stateCookie, err := r.Cookie(stateCookieName)
 	if err != nil || stateCookie.Value == "" {
-		ro.failLogin(w, "login expired — start again")
+		ro.failLogin(w, r, "login expired — start again")
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(stateCookie.Value), []byte(q.Get("state"))) != 1 {
-		ro.failLogin(w, "login state mismatch")
+		ro.failLogin(w, r, "login state mismatch")
 		return
 	}
 	verifierCookie, err := r.Cookie(verifierCookieName)
 	if err != nil || verifierCookie.Value == "" {
-		ro.failLogin(w, "login expired — start again")
+		ro.failLogin(w, r, "login expired — start again")
 		return
 	}
 	code := q.Get("code")
 	if code == "" {
-		ro.failLogin(w, "identity provider returned no code")
+		ro.failLogin(w, r, "identity provider returned no code")
 		return
 	}
 
@@ -216,7 +218,7 @@ func (ro *Router) authCallback(w http.ResponseWriter, r *http.Request) {
 
 	identity, err := ro.cfg.Identity.Exchange(r.Context(), code, verifierCookie.Value)
 	if err != nil {
-		ro.failLogin(w, "could not complete login", slog.String("err", err.Error()))
+		ro.failLogin(w, r, "could not complete login", slog.String("err", err.Error()))
 		return
 	}
 
@@ -226,7 +228,7 @@ func (ro *Router) authCallback(w http.ResponseWriter, r *http.Request) {
 	// kinds of user in one owner_id space (av-rzvf).
 	user, err := ro.cfg.Store.UpsertUser(r.Context(), identity.ExternalID, identity.Email)
 	if err != nil {
-		ro.failLogin(w, "could not resolve identity", slog.String("err", err.Error()))
+		ro.failLogin(w, r, "could not resolve identity", slog.String("err", err.Error()))
 		return
 	}
 	// A disabled account is refused here rather than at the provider, because
@@ -235,11 +237,11 @@ func (ro *Router) authCallback(w http.ResponseWriter, r *http.Request) {
 	// session. The message names no account and no reason.
 	if user.Disabled {
 		slog.Warn("login refused: account disabled", slog.Int64("user_id", user.ID))
-		ro.failLogin(w, "this account cannot sign in")
+		ro.failLogin(w, r, "this account cannot sign in")
 		return
 	}
 	if err := ro.startSession(w, r, user, "oidc"); err != nil {
-		ro.failLogin(w, "could not start session", slog.String("err", err.Error()))
+		ro.failLogin(w, r, "could not start session", slog.String("err", err.Error()))
 		return
 	}
 
@@ -260,7 +262,7 @@ func (ro *Router) authCallback(w http.ResponseWriter, r *http.Request) {
 // forge here is a login it must already know the password to complete.
 func (ro *Router) authLocal(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		ro.renderLogin(w, r, bodyReadStatus(err), "", "", "Could not read that form. Try again.")
+		ro.renderLogin(w, r, bodyReadStatus(err), "", "", messages.Text(requestLocale(r), "server.api.auth.formUnreadable"))
 		return
 	}
 	username := r.PostFormValue("username")
@@ -273,20 +275,20 @@ func (ro *Router) authLocal(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("resolve local login", slog.String("err", err.Error()))
 		ro.renderLogin(w, r, http.StatusInternalServerError, next, username,
-			"Could not check that login. Try again.")
+			messages.Text(requestLocale(r), "server.api.auth.loginCheckFailed"))
 		return
 	}
 	if user == nil {
 		slog.Warn("local login failed", slog.String("remote_addr", r.RemoteAddr))
 		ro.renderLogin(w, r, http.StatusUnauthorized, next, username,
-			"That username and password don't match.")
+			messages.Text(requestLocale(r), "server.api.auth.loginMismatch"))
 		return
 	}
 
 	if err := ro.startSession(w, r, user, "local"); err != nil {
 		slog.Error("start local session", slog.String("err", err.Error()))
 		ro.renderLogin(w, r, http.StatusInternalServerError, next, username,
-			"Could not start a session. Try again.")
+			messages.Text(requestLocale(r), "server.api.auth.sessionStartFailed"))
 		return
 	}
 
@@ -434,7 +436,7 @@ type loginPageData struct {
 // safeNext — it is rendered into a hidden field and posted straight back.
 func (ro *Router) renderLogin(w http.ResponseWriter, r *http.Request, status int, next, username, errMsg string) {
 	data := loginPageData{
-		Header:   paintedAuthHeader("Sign in"),
+		Header:   paintedAuthHeader(messages.Text(requestLocale(r), "server.api.auth.signIn")),
 		Favicon:  template.URL(exhibitLogoDataURI),
 		Next:     next,
 		Username: username,
@@ -446,7 +448,7 @@ func (ro *Router) renderLogin(w http.ResponseWriter, r *http.Request, status int
 	if data.SSO && next != "" {
 		data.SSOHref += "?next=" + url.QueryEscape(next)
 	}
-	page, err := renderPage("login", data)
+	page, err := renderPage(requestLocale(r), "login", data)
 	if err != nil {
 		serverError(w, r, "login page render", err)
 		return
@@ -459,23 +461,24 @@ func (ro *Router) renderLogin(w http.ResponseWriter, r *http.Request, status int
 	fmt.Fprint(w, page)
 }
 
-func (ro *Router) failLogin(w http.ResponseWriter, msg string, attrs ...slog.Attr) {
+func (ro *Router) failLogin(w http.ResponseWriter, r *http.Request, msg string, attrs ...slog.Attr) {
 	args := []any{slog.String("reason", msg)}
 	for _, a := range attrs {
 		args = append(args, a)
 	}
 	slog.Warn("login failed", args...)
-	message := "Could not sign in. Return to sign in and try again."
+	loc := requestLocale(r)
+	message := messages.Text(loc, "server.api.auth.couldNotSignIn")
 	switch msg {
 	case "login expired — start again", "login state mismatch", "identity provider returned no code":
-		message = "Your sign-in attempt expired or could not be verified. Start sign-in again."
+		message = messages.Text(loc, "server.api.auth.signInExpired")
 	case "identity provider refused the login":
-		message = "Your sign-in provider declined the request. Return to sign in to try again."
+		message = messages.Text(loc, "server.api.auth.providerDeclined")
 	case "this account cannot sign in":
-		message = "This account cannot sign in. Contact the person who manages this Exhibit instance."
+		message = messages.Text(loc, "server.api.auth.accountCannotSignIn")
 	}
-	page, err := renderPage("loginFailure", loginPageData{
-		Header: paintedAuthHeader("Sign-in failed"), Favicon: template.URL(exhibitLogoDataURI), Error: message,
+	page, err := renderPage(loc, "loginFailure", loginPageData{
+		Header: paintedAuthHeader(messages.Text(loc, "server.api.auth.signInFailed")), Favicon: template.URL(exhibitLogoDataURI), Error: message,
 	})
 	if err != nil {
 		slog.Error("render sign-in failure", slog.String("err", err.Error()))

@@ -30,7 +30,7 @@ func (ro *Router) networkUIArtifact(w http.ResponseWriter, r *http.Request) (*st
 		return nil, ""
 	}
 	if artifact == nil {
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return nil, ""
 	}
 	body, err := ro.readBlobString(r.Context(), artifact.SourceBlobID)
@@ -42,7 +42,7 @@ func (ro *Router) networkUIArtifact(w http.ResponseWriter, r *http.Request) (*st
 }
 
 func writeNetworkFragment(w http.ResponseWriter, r *http.Request, name string, data any) {
-	fragment, err := renderPage(name, data)
+	fragment, err := renderPage(requestLocale(r), name, data)
 	if err != nil {
 		fragmentServerError(w, r, "render network review", err)
 		return
@@ -131,7 +131,7 @@ func (ro *Router) agentConnectionRequestsPartial(w http.ResponseWriter, r *http.
 		return
 	}
 	if artifact == nil {
-		fragmentNotFound(w)
+		fragmentNotFound(w, r)
 		return
 	}
 	pending, err := requests.ListArtifactConnectionRequests(r.Context(), ownerIDFromCtx(r.Context()), artifactID)
@@ -159,7 +159,7 @@ func (ro *Router) agentConnectionRequestsPartial(w http.ResponseWriter, r *http.
 	}
 	base := "/connections?artifact=" + url.QueryEscape(artifactID)
 	page := connectionPageView{
-		BaseURL: base, AdvancedURL: base + "&advanced=1", Grants: grants,
+		BaseURL: base, AdvancedURL: base + "&advanced=1", Grants: grants, loc: requestLocale(r),
 		Providers: ro.cfg.Connections.Providers(), VendorProviders: ro.cfg.Connections.VendorProviders(),
 	}
 	page.Connections = connectionCards(accounts)

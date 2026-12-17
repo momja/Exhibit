@@ -1,12 +1,13 @@
 import { apiFetch, apiEventSource } from './api-module.js';
+import { msg } from './messages.js';
 
 // Only the initial POST can start a turn. A reconnect spends a fresh ticket
 // against the same process and resumes after the last consumed event.
 export async function generateHome(id, signal) {
   const response = await apiFetch('/api/artifacts/' + encodeURIComponent(id) + '/home-widget/generate', { method: 'POST' });
   const job = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(job.error || 'The server could not start the agent.');
-  if (!job.session_id || !job.stream_id || !job.sse_ticket) throw new Error('Check the server version before generating a widget.');
+  if (!response.ok) throw new Error(job.error || msg('home.generation.startFailed'));
+  if (!job.session_id || !job.stream_id || !job.sse_ticket) throw new Error(msg('home.generation.incomplete'));
   const path = '/api/agent/sessions/' + encodeURIComponent(job.session_id);
   try {
     await watch(job, path, id, signal);
@@ -21,8 +22,8 @@ function watch(job, path, artifact, signal) {
   return new Promise((resolve, reject) => {
     let source, retry, cursor = 0, retries = 0, ended = false;
     const closing = new AbortController();
-    const timer = setTimeout(() => finish('The agent timed out. Check the saved definition before trying again.'), 180000);
-    const stop = () => finish('Stopped. Check the server version for any changes already saved.');
+    const timer = setTimeout(() => finish(msg('home.generation.timedOut')), 180000);
+    const stop = () => finish(msg('home.generation.stopped'));
     function finish(problem) {
       if (ended) return;
       ended = true;
@@ -42,16 +43,16 @@ function watch(job, path, artifact, signal) {
     function reconnect() {
       if (ended) return;
       if (++retries > 5) {
-        finish('Lost contact with the agent. Check the server version before trying again.');
+        finish(msg('home.generation.lostContact'));
         return;
       }
       retry = setTimeout(async () => {
         try {
           const response = await apiFetch(path + '/ticket' + query(), { method: 'POST', signal: closing.signal });
-          if (response.status === 404) return finish('The session ended. Check the latest saved definition.');
+          if (response.status === 404) return finish(msg('home.generation.ended'));
           if (!response.ok) return reconnect();
           const state = await response.json();
-          if (!state.sse_ticket || state.stream_id !== job.stream_id) return finish('This session is no longer available.');
+          if (!state.sse_ticket || state.stream_id !== job.stream_id) return finish(msg('home.generation.unavailable'));
           connect(state.sse_ticket);
         } catch { reconnect(); }
       }, Math.min(5000, 250 * 2 ** (retries - 1)));
@@ -77,11 +78,11 @@ function watch(job, path, artifact, signal) {
           case 'exhibit_home_widget_saved':
             if (event.artifactId === artifact) finish();
             break;
-          case 'exhibit_guard_blocked': finish(event.message || 'The server declined this request.'); break;
-          case 'exhibit_spend_cap': finish('Agent allowance reached. Check Usage or edit by hand.'); break;
+          case 'exhibit_guard_blocked': finish(event.message || msg('home.generation.declined')); break;
+          case 'exhibit_spend_cap': finish(msg('home.generation.allowance')); break;
           case 'agent_settled':
           case 'exhibit_session_closed':
-            finish('The agent did not confirm a widget. Check the saved data and definition or use Modify to discuss a repair.');
+            finish(msg('home.generation.unconfirmed'));
         }
       };
     }

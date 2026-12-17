@@ -1,17 +1,17 @@
 {{define "connectionArtifactPicker"}}
 <section class="connection-picker" aria-labelledby="connection-picker-title">
   {{template "connectionIcon" .Preview.App.Icon}}
-  <h2 class="font-headline" id="connection-picker-title">Choose an artifact</h2>
-  <p>Choose where to use <strong>{{.Preview.Label}}</strong>. You’ll review access before linking.</p>
+  <h2 class="font-headline" id="connection-picker-title">{{msg "templates.connectionArtifacts.title"}}</h2>
+  <p>{{msgHTML "templates.connectionArtifacts.intro" "account" (tag "strong" .Preview.Label)}}</p>
   <form role="search" hx-get="/partials/connection-artifacts" hx-trigger="load, input delay:200ms, submit"
         hx-target="#connection-artifacts" hx-swap="innerHTML" hx-sync="#connection-artifacts:replace">
     <input type="hidden" name="connection" value="{{.Preview.Connection.ID}}">
     <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
-    <input type="search" name="q" autocomplete="off" placeholder="Search artifacts" aria-label="Search artifacts"
+    <input type="search" name="q" autocomplete="off" placeholder="{{msg "templates.connectionArtifacts.search"}}" aria-label="{{msg "templates.connectionArtifacts.search"}}"
            aria-controls="connection-artifacts" autofocus>
   </form>
-  <ul id="connection-artifacts" aria-label="Artifacts" aria-live="polite">
-    <li><p>Loading artifacts…</p></li>
+  <ul id="connection-artifacts" aria-label="{{msg "templates.connectionArtifacts.results"}}" aria-live="polite">
+    <li><p>{{msg "templates.connectionArtifacts.loading"}}</p></li>
   </ul>
 </section>
 {{end}}
@@ -21,17 +21,17 @@
 {{range $index, $artifact := .Artifacts}}
   <li>
     <a {{if and $.Offset (eq $index 0)}}id="connection-page-{{$.Offset}}" {{end}}href="/connections?artifact={{.ID}}&amp;connection={{$.ConnectionID}}#connection-access">
-      <span>{{or .Title "Untitled artifact"}}{{if ne .OwnerID $.ViewerID}}<small>{{if .OwnerName}}Shared by {{.OwnerName}}{{else}}Shared with you{{end}}</small>{{end}}</span>
+      <span>{{or .Title (msg "templates.connectionArtifacts.untitled")}}{{if ne .OwnerID $.ViewerID}}<small>{{if .OwnerName}}{{msg "templates.connections.sharedBy" "name" .OwnerName}}{{else}}{{msg "templates.connections.sharedWithYou"}}{{end}}</small>{{end}}</span>
       <i class="ph ph-caret-right" aria-hidden="true"></i>
     </a>
   </li>
 {{else}}
-  <li><p>{{if .Offset}}No more artifacts.{{else if .Query}}No matches. Try a different search.{{else}}No artifacts yet. Create one or ask someone to share one with you.{{end}}</p>
-    {{if and (not .Offset) (not .Query)}}<a href="/new">Create an artifact <i class="ph ph-arrow-right" aria-hidden="true"></i></a>{{end}}
+  <li><p>{{if .Offset}}{{msg "templates.connectionArtifacts.noMore"}}{{else if .Query}}{{msg "templates.connectionArtifacts.noMatches"}}{{else}}{{msg "templates.connectionArtifacts.empty"}}{{end}}</p>
+    {{if and (not .Offset) (not .Query)}}<a href="/new">{{msg "templates.connectionArtifacts.create"}} <i class="ph ph-arrow-right" aria-hidden="true"></i></a>{{end}}
   </li>
 {{end}}
 {{if .NextURL}}
   <li><button id="connection-page-{{.NextOffset}}" type="button" hx-get="{{.NextURL}}" hx-target="closest li" hx-swap="outerHTML"
-              hx-sync="#connection-artifacts:abort">Show more artifacts</button></li>
+              hx-sync="#connection-artifacts:abort">{{msg "templates.connectionArtifacts.showMore"}}</button></li>
 {{end}}
 {{end}}

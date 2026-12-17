@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"golang.org/x/net/html"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // Warning explains a likely networking mistake without treating the static
@@ -40,14 +42,14 @@ func Warnings(body, sourceURL string) []Warning {
 		if pattern.MatchString(lower) {
 			warnings = append(warnings, Warning{
 				Code: "public_cors_proxy", Origin: "https://" + host,
-				Message: "This public CORS proxy sends your requests through a third party; Exhibit doesn't need it when its relay is enabled. Fetch the API directly.",
+				Message: messages.Text(messages.EnglishUS, "server.scanner.warning.publicCorsProxy"),
 			})
 		}
 	}
 	if noCORSModePattern.MatchString(body) {
 		warnings = append(warnings, Warning{
 			Code:    "no_cors",
-			Message: "mode: 'no-cors' creates an opaque, unreadable response and is deliberately not routed through Exhibit's relay. Remove it to read the API response.",
+			Message: messages.Text(messages.EnglishUS, "server.scanner.warning.noCors"),
 		})
 	}
 
@@ -66,7 +68,7 @@ func Warnings(body, sourceURL string) []Warning {
 			if resolveOrigin(raw, base) == sourceOrigin {
 				warnings = append(warnings, Warning{
 					Code: "source_site_api", Origin: sourceOrigin,
-					Message: "This copy still calls its original site's server. Approving these requests can make this saved copy a live client of the original site.",
+					Message: messages.Text(messages.EnglishUS, "server.scanner.warning.sourceSiteApi"),
 				})
 				break
 			}

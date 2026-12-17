@@ -1,9 +1,9 @@
 {{define "mobilePage"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{.Header.Title}} — Exhibit</title>
+<title>{{msg "templates.mobile.pageTitle" "page" .Header.Title}}</title>
 {{template "pwaHead"}}
 {{template "fontsHead"}}
 {{template "clerkScripts" .Clerk}}
@@ -17,23 +17,23 @@
 <div class="login-content">
 <main class="login oauth-consent">
   {{if .Unavailable}}
-  <p class="login-sub">This widget isn’t available for the current account.</p>
-  <p class="login-sub">Check that the browser and the Exhibit app use the same account. If they match, open the tool in the app and review its widget access.</p>
-  <a class="btn login-submit" href="/settings">Check browser account</a>
+  <p class="login-sub">{{msg "templates.mobile.unavailable"}}</p>
+  <p class="login-sub">{{msg "templates.mobile.unavailableHelp"}}</p>
+  <a class="btn login-submit" href="/settings">{{msg "templates.mobile.checkAccount"}}</a>
   {{else}}
-  <p class="login-sub">Connect Exhibit for {{.Device}} to <strong><bdi>{{.Account}}</bdi></strong>?</p>
-  <p class="login-sub">The app can browse your library, create and edit tools and widgets, stop your schedules, and run the agent when you ask. Agent use may cost money.</p>
-  <p class="login-sub">Home Screen widgets can only read and change the data you approve separately. Revoke this device at any time in Settings.</p>
+  <p class="login-sub">{{msgHTML "templates.mobile.consentQuestion" "device" .Device "account" (tag "strong" (tag "bdi" .Account))}}</p>
+  <p class="login-sub">{{msg "templates.mobile.appScope"}}</p>
+  <p class="login-sub">{{msg "templates.mobile.widgetScope"}}</p>
   <details class="mobile-connection">
-    <summary>Connection details</summary>
-    <p class="login-sub">Server address <bdi>{{.Issuer}}</bdi></p>
+    <summary>{{msg "templates.mobile.connectionDetails"}}</summary>
+    <p class="login-sub">{{msgHTML "templates.mobile.serverAddress" "address" (tag "bdi" .Issuer)}}</p>
   </details>
   <form class="login-form" method="post" action="/mobile/authorize">
     <input type="hidden" name="request" value="{{.Request}}">
     <input type="hidden" name="expires" value="{{.Expires}}">
     <input type="hidden" name="proof" value="{{.Proof}}">
-    <button class="btn login-submit" type="submit" name="decision" value="allow">Connect {{.Device}}</button>
-    <button class="btn btn-sec login-submit" type="submit" name="decision" value="deny">Cancel</button>
+    <button class="btn login-submit" type="submit" name="decision" value="allow">{{msg "templates.mobile.connect" "device" .Device}}</button>
+    <button class="btn btn-sec login-submit" type="submit" name="decision" value="deny">{{msg "templates.mobile.cancel"}}</button>
   </form>
   {{end}}
 </main>
@@ -44,12 +44,12 @@
 {{define "mobileDevices"}}
 {{range .}}
 <div class="settings-foot">
-  <div><strong>{{.Label}}</strong><br><span class="muted text-sm">Last used {{.LastUse}}</span></div>
+  <div><strong>{{.Label}}</strong><br><span class="muted text-sm">{{msg "templates.mobile.lastUsed" "time" .LastUse}}</span></div>
   <button type="button" class="btn btn-sec" hx-delete="/api/devices/{{.ID}}"
           hx-target="#mobile-devices" hx-swap="innerHTML"
-          hx-confirm="Revoke this device and its widgets?" aria-label="Revoke {{.Label}} last used {{.LastUse}}">Revoke</button>
+          hx-confirm="{{msg "templates.mobile.revokeConfirm"}}" aria-label="{{msg "templates.mobile.revokeAria" "device" .Label "time" .LastUse}}">{{msg "templates.mobile.revoke"}}</button>
 </div>
 {{else}}
-<p class="settings-note muted text-sm">No devices connected.</p>
+<p class="settings-note muted text-sm">{{msg "templates.mobile.noDevices"}}</p>
 {{end}}
 {{end}}

@@ -31,6 +31,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -89,7 +90,7 @@ func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
 func refuse(code, message string) *Error { return &Error{Code: code, Message: message} }
 
-var errUnavailable = refuse(CodeUnavailable, "AI is not available here.")
+var errUnavailable = refuse(CodeUnavailable, messages.Text(messages.EnglishUS, "server.inference.unavailableHere"))
 
 // Credential is a provider and the key that pays for a call.
 type Credential struct {
@@ -240,10 +241,10 @@ func (s *Service) payerFor(ctx context.Context, viewerID int64) (payer, error) {
 		// Whatever the store or decryption said stays in the log: the
 		// caller gets a stable code and server-authored words.
 		slog.ErrorContext(ctx, "inference key lookup failed", slog.String("err", err.Error()))
-		return payer{}, refuse(CodeProviderError, "Your AI key could not be read. Try again later.")
+		return payer{}, refuse(CodeProviderError, messages.Text(messages.EnglishUS, "server.inference.keyUnreadable"))
 	}
 	if !ok || cred.APIKey == "" {
-		return payer{}, refuse(CodeNoKey, "Add your own AI key to use AI in artifacts.")
+		return payer{}, refuse(CodeNoKey, messages.Text(messages.EnglishUS, "server.inference.noKey"))
 	}
 	return payer{cred: cred, paidBy: store.PaidByUser}, nil
 }
@@ -364,7 +365,7 @@ func (s *Service) Run(ctx context.Context, call Call) (json.RawMessage, error) {
 	}
 	k, ok := kinds[call.Kind]
 	if !ok {
-		return nil, refuse(CodeInvalidRequest, "Unknown AI method.")
+		return nil, refuse(CodeInvalidRequest, messages.Text(messages.EnglishUS, "server.inference.unknownMethod"))
 	}
 	req, err := k.prepare(call.Payload)
 	if err != nil {
@@ -380,10 +381,10 @@ func (s *Service) Run(ctx context.Context, call Call) (json.RawMessage, error) {
 		return nil, mapRuntimeError(ctx, err)
 	}
 	if model == "" {
-		return nil, refuse(CodeUnavailable, "This kind of AI call is not available here.")
+		return nil, refuse(CodeUnavailable, messages.Text(messages.EnglishUS, "server.inference.kindUnavailable"))
 	}
 	if req.complete != nil && req.complete.images > 0 && !info.Images {
-		return nil, refuse(CodeUnavailable, "The AI here cannot read images. Check available().images before sending one.")
+		return nil, refuse(CodeUnavailable, messages.Text(messages.EnglishUS, "server.inference.noImages"))
 	}
 	release, err := s.rates.admit(call.ViewerID, call.ArtifactID, call.Kind)
 	if err != nil {
@@ -431,10 +432,10 @@ func (s *Service) screen(ctx context.Context, call Call, callID string, input js
 	}
 	if err != nil {
 		slog.WarnContext(ctx, "inference guardrail failed closed", slog.String("artifact_id", call.ArtifactID), slog.String("err", err.Error()))
-		return refuse(CodeProviderError, "The AI request could not be checked, so it was not sent.")
+		return refuse(CodeProviderError, messages.Text(messages.EnglishUS, "server.inference.guardrailFailed"))
 	}
 	if !verdict.Allowed {
-		return refuse(CodeInvalidRequest, "This AI request was refused by the instance's usage policy.")
+		return refuse(CodeInvalidRequest, messages.Text(messages.EnglishUS, "server.inference.guardrailRefused"))
 	}
 	return nil
 }
@@ -476,7 +477,7 @@ func (s *Service) record(row store.AgentUsage, u *Usage) error {
 }
 
 func usageWriteRefusal() error {
-	return refuse(CodeProviderError, "The AI request could not continue because usage could not be recorded.")
+	return refuse(CodeProviderError, messages.Text(messages.EnglishUS, "server.inference.usageNotRecorded"))
 }
 
 // checkSpend applies the agent's monthly ceilings to a platform-paid call:
@@ -490,23 +491,23 @@ func (s *Service) checkSpend(ctx context.Context, viewerID int64) error {
 		totals, err := s.cfg.Ledger.OwnerAgentSpend(ctx, viewerID, since)
 		if err != nil {
 			slog.ErrorContext(ctx, "inference spend check failed: refusing", slog.String("err", err.Error()))
-			return refuse(CodeProviderError, "Your AI allowance could not be checked. Try again later.")
+			return refuse(CodeProviderError, messages.Text(messages.EnglishUS, "server.inference.allowanceUnchecked"))
 		}
 		if totals.CostMicros >= *c {
 			return &Error{Code: CodeLimitReached, Limit: "owner", ResetAt: reset,
-				Message: "You have used this month's AI allowance. It resets on " + reset.Format("January 2") + "."}
+				Message: messages.Text(messages.EnglishUS, "server.inference.allowanceUsed", "date", messages.Date(messages.EnglishUS, reset, messages.MonthDay))}
 		}
 	}
 	if c := s.cfg.Caps.InstanceMicrosPerMonth; c != nil {
 		totals, err := s.cfg.Ledger.InstanceAgentSpend(ctx, since)
 		if err != nil {
 			slog.ErrorContext(ctx, "inference spend check failed: refusing", slog.String("err", err.Error()))
-			return refuse(CodeProviderError, "The AI allowance could not be checked. Try again later.")
+			return refuse(CodeProviderError, messages.Text(messages.EnglishUS, "server.inference.instanceAllowanceUnchecked"))
 		}
 		if totals.CostMicros >= *c {
 			slog.Error("instance spend ceiling reached for artifact inference")
 			return &Error{Code: CodeLimitReached, Limit: "instance", ResetAt: reset,
-				Message: "AI is paused on this instance until " + reset.Format("January 2") + "."}
+				Message: messages.Text(messages.EnglishUS, "server.inference.instancePaused", "date", messages.Date(messages.EnglishUS, reset, messages.MonthDay))}
 		}
 	}
 	return nil

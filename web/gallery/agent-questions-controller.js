@@ -1,5 +1,6 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { respondToInteraction } from './agent-interactions.js';
+import { formatNumber, msg } from './messages.js';
 
 export function collectAnswers(form) {
   return [...form.querySelectorAll('[data-question-id]')].map(fieldset => ({
@@ -46,7 +47,9 @@ export default class extends Controller {
   updateProgress() {
     const answers = collectAnswers(this.element);
     const answered = answers.filter(answer => answer.selected.length || answer.text).length;
-    this.progressTarget.textContent = `${answered} of ${answers.length} answered`;
+    this.progressTarget.textContent = msg('agentQuestions.progress', {
+      answered: formatNumber(answered), total: formatNumber(answers.length),
+    });
   }
 
   send(event) {
@@ -54,7 +57,7 @@ export default class extends Controller {
     const answers = collectAnswers(this.element);
     const index = answers.findIndex(answer => !answer.selected.length && !answer.text);
     if (index !== -1) {
-      this.statusTarget.textContent = 'Answer each question before sending, or skip this set.';
+      this.statusTarget.textContent = msg('agentQuestions.unanswered');
       const field = this.element.querySelectorAll('[data-question-id]')[index];
       field.setAttribute('aria-invalid', 'true');
       field.querySelector('button, textarea').focus();

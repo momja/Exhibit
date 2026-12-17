@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -100,8 +101,9 @@ func (ro *Router) renderShareSignIn(w http.ResponseWriter, r *http.Request, shar
 		}
 	}
 	next := "/s/" + url.PathEscape(shareID)
-	page, err := renderPage("shareSignIn", shareSignInData{
-		Header:    authPageHeader("Open shared artifact"),
+	loc := requestLocale(r)
+	page, err := renderPage(loc, "shareSignIn", shareSignInData{
+		Header:    authPageHeader(messages.Text(loc, "server.api.sharelink.openSharedArtifact")),
 		Favicon:   template.URL(exhibitLogoDataURI),
 		SignInURL: "/auth/login?next=" + url.QueryEscape(next),
 		PublicURL: ro.shareURL(shareID),

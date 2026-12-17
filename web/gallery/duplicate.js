@@ -2,6 +2,7 @@ import { requestID } from './request-id.js';
 import { eventScope } from './event-scope.js';
 import { apiFetch } from './api-module.js';
 import { modalFor } from './modal.js';
+import { msg } from './messages.js';
 
 export function initializeDuplication(root) {
   const dialog = root.querySelector('[data-duplicate-dialog]');
@@ -32,13 +33,13 @@ export function initializeDuplication(root) {
   events.on(root, 'exhibit:duplicate', event => {
     if (modal.pending || dialog.open) return;
     artifactID = event.detail.artifactID;
-    title.value = event.detail.title + ' (copy)';
+    title.value = msg('duplicate.copyTitle', { title: event.detail.title });
     share.checked = false;
     data.checked = false;
     pending = undefined;
     status.textContent = '';
     status.classList.remove('modal-error');
-    submit.textContent = 'Duplicate artifact';
+    submit.textContent = msg('duplicate.submit');
     lockPayload();
     modal.show(event.detail.trigger);
     title.select();
@@ -48,7 +49,7 @@ export function initializeDuplication(root) {
     if (modal.pending) return;
     if (!pending && !title.value.trim()) {
       status.classList.add('modal-error');
-      status.textContent = 'Enter a title for the copy.';
+      status.textContent = msg('duplicate.titleRequired');
       title.focus();
       return;
     }
@@ -56,7 +57,7 @@ export function initializeDuplication(root) {
     lockPayload();
     const duplicated = await modal.run(async () => {
       status.classList.remove('modal-error');
-      status.textContent = 'Duplicating artifact…';
+      status.textContent = msg('duplicate.duplicating');
       try {
         const response = await apiFetch('/api/artifacts/' + encodeURIComponent(artifactID) + '/duplicate', {
           method: 'POST', body: JSON.stringify(pending)
@@ -69,11 +70,11 @@ export function initializeDuplication(root) {
           if (response && response.status < 500) {
             pending = undefined;
             const content = await response.json().catch(() => ({}));
-            status.textContent = content.error || 'Could not duplicate this artifact. Try again.';
+            status.textContent = content.error || msg('duplicate.failed');
           } else {
-            status.textContent = 'Could not confirm duplication. Try again to check the saved result.';
+            status.textContent = msg('duplicate.uncertain');
           }
-          submit.textContent = 'Try again';
+          submit.textContent = msg('duplicate.retry');
           return;
         }
         const artifact = await response.json();
@@ -85,8 +86,8 @@ export function initializeDuplication(root) {
       } catch {
         if (!connected) return;
         status.classList.add('modal-error');
-        status.textContent = 'Could not confirm duplication. Try again to check the saved result.';
-        submit.textContent = 'Try again';
+        status.textContent = msg('duplicate.uncertain');
+        submit.textContent = msg('duplicate.retry');
       } finally {
         if (connected) lockPayload();
       }

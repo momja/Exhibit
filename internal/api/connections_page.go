@@ -13,6 +13,7 @@ import (
 	"github.com/momja/Exhibit/internal/bundle"
 	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/export"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/scanner"
 	"github.com/momja/Exhibit/internal/store"
@@ -28,6 +29,21 @@ type connectionCard struct {
 	MissingOrigins []string
 	Conflict       string
 }
+
+// UsageLinks lists the artifacts using this account, each linked to its row
+// on the Connections page, separated as the locale separates list members.
+func (c connectionCard) UsageLinks(loc messages.Locale) (template.HTML, error) {
+	links := make([]template.HTML, 0, len(c.Usage))
+	for _, use := range c.Usage {
+		link, err := renderPage(loc, "connectionUsageLink", struct{ ArtifactID, ConnectionID, Title string }{use.ArtifactID, c.ID, use.Title})
+		if err != nil {
+			return "", err
+		}
+		links = append(links, template.HTML(link))
+	}
+	return messages.ListHTML(loc, links), nil
+}
+
 type connectionSetupOption struct {
 	ID, Name, Icon       string
 	Engine, DeliveryMode string
@@ -83,6 +99,8 @@ type connectionPageView struct {
 	VendorUsage      []store.VendorUsage
 	UsagePeriod      string
 	pageCredentials
+	// loc is the locale of copy the view builds, such as suggestion actions.
+	loc messages.Locale
 }
 
 func (ro *Router) connectionOrigins(ctx context.Context, viewer int64, artifact string, base []string) ([]string, error) {
@@ -97,7 +115,7 @@ func (ro *Router) connectionOrigins(ctx context.Context, viewer int64, artifact 
 }
 
 func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error) {
-	v := connectionPageView{Header: subpageHeader("Connections"), Favicon: template.URL(exhibitLogoDataURI), Enabled: ro.cfg.Relay.Enabled, Connections: []connectionCard{}, Grants: []connectors.Grant{}, pageCredentials: ro.pageCredentials(r), SchedulesEnabled: ro.cfg.Relay.SchedulesEnabled}
+	v := connectionPageView{Header: subpageHeader(messages.Text(requestLocale(r), "server.api.connectionsPage.title")), Favicon: template.URL(exhibitLogoDataURI), Enabled: ro.cfg.Relay.Enabled, Connections: []connectionCard{}, Grants: []connectors.Grant{}, pageCredentials: ro.pageCredentials(r), SchedulesEnabled: ro.cfg.Relay.SchedulesEnabled, loc: requestLocale(r)}
 	v.Advanced = r.URL.Query().Get("advanced") == "1"
 	v.SelectedProvider = r.URL.Query().Get("provider")
 	v.AgentEnabled = ro.cfg.Agent != nil
@@ -111,7 +129,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	}
 	if r.URL.Query().Get("connection_error") != "" {
 		v.SetupFailed = true
-		v.Notice = "The account was not connected. Your existing access has not changed. You can try again."
+		v.Notice = messages.Text(requestLocale(r), "server.api.connectionsPage.notConnected")
 	}
 	viewer := ownerIDFromCtx(r.Context())
 	var err error
@@ -119,7 +137,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		v.Operator = true
 		if s, ok := ro.cfg.Store.(vendorUsageStore); ok {
 			now := time.Now().UTC()
-			v.UsagePeriod = now.Format("January 2006") + " · UTC"
+			v.UsagePeriod = messages.Date(requestLocale(r), now, messages.MonthYear)
 			v.VendorUsage, err = s.VendorUsage(r.Context(), now)
 			if err != nil {
 				return v, err
@@ -136,9 +154,9 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		}
 		v.Connections = connectionCards(connections)
 		for i, c := range connections {
-			used := "Never used"
+			used := messages.Text(requestLocale(r), "server.api.connectionsPage.neverUsed")
 			if c.LastUsedAt != nil {
-				used = c.LastUsedAt.Local().Format("2 Jan, 15:04")
+				used = messages.Date(requestLocale(r), c.LastUsedAt.Local(), messages.MonthDayTime)
 			}
 			usage, err := ro.cfg.Connections.Usage(r.Context(), viewer, c.ID)
 			if err != nil {
@@ -156,7 +174,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		if v.Artifact == nil {
 			return v, store.ErrNotFound
 		}
-		v.Header.Back = &appHeaderBack{URL: "/artifacts/" + v.Artifact.ID, Label: "Return to artifact", CollapseLabel: true}
+		v.Header.Back = &appHeaderBack{URL: "/artifacts/" + v.Artifact.ID, Label: messages.Text(requestLocale(r), "server.api.connectionsPage.returnToArtifact"), CollapseLabel: true}
 		v.IsOwner = v.Artifact.OwnerID == viewer
 		if !v.IsOwner {
 			owner, err := ro.cfg.Store.GetUser(r.Context(), v.Artifact.OwnerID)
@@ -230,16 +248,16 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		if !v.SetupFailed || v.Setup == nil {
 			return v, store.ErrNotFound
 		}
-		v.Notice = "This account was disconnected. You can sign in again to add a new account."
+		v.Notice = messages.Text(requestLocale(r), "server.api.connectionsPage.disconnected")
 	}
 	if q.Get("connection") != "" && v.Preview == nil {
 		v.SetupFailed = true
-		v.Notice = "This account is no longer available. Choose another account."
+		v.Notice = messages.Text(requestLocale(r), "server.api.connectionsPage.accountUnavailable")
 	} else if q.Get("connected") != "" && v.Preview != nil {
-		v.Notice = "Account connected."
+		v.Notice = messages.Text(requestLocale(r), "server.api.connectionsPage.connected")
 	}
 	if v.Setup != nil || v.Reconnect != nil || v.Preview != nil || v.Advanced {
-		v.Header.Back = &appHeaderBack{URL: v.BaseURL, Label: "Connections"}
+		v.Header.Back = &appHeaderBack{URL: v.BaseURL, Label: messages.Text(requestLocale(r), "server.api.connectionsPage.back")}
 	}
 	return v, nil
 }
@@ -356,7 +374,7 @@ func (v connectionPageView) requestView(request store.ArtifactConnectionRequest)
 	provider := connectionApps(v.Providers, v.VendorProviders).providers.find(request.Provider)
 	result := connectionRequestView{
 		ArtifactConnectionRequest: request, service: provider, ServiceName: provider.Name, Icon: provider.icon, Unavailable: !provider.Enabled,
-		Action: "Review connections", URL: v.BaseURL,
+		Action: messages.Text(v.loc, "server.api.connectionsPage.reviewConnections"), URL: v.BaseURL,
 	}
 	if result.Unavailable {
 		return result
@@ -367,11 +385,11 @@ func (v connectionPageView) requestView(request store.ArtifactConnectionRequest)
 		v.AdvancedURL += "&request=" + url.QueryEscape(request.ID)
 		// A matching sign-in method doesn't mean the user has an account
 		// for this site. Always offer setup alongside any saved choices.
-		result.ServiceName = "Custom connection"
+		result.ServiceName = messages.Text(v.loc, "server.api.connectionsPage.customConnection")
 		result.CustomSetupURL = provider.setupURL(request)
 	}
 	if provider.linked(v.Grants) {
-		result.Linked, result.Action, result.URL = true, "Review access", v.BaseURL+"#connection-access"
+		result.Linked, result.Action, result.URL = true, messages.Text(v.loc, "server.api.connectionsPage.reviewAccess"), v.BaseURL+"#connection-access"
 		return result
 	}
 
@@ -397,20 +415,20 @@ func (v connectionPageView) requestView(request store.ArtifactConnectionRequest)
 	}
 	switch len(result.Accounts) {
 	case 0:
-		result.URL, result.Action = provider.setupURL(request), "Connect account"
+		result.URL, result.Action = provider.setupURL(request), messages.Text(v.loc, "server.api.connectionsPage.connect")
 		switch provider.kind {
 		case "native":
-			result.Action = "Set up custom connection"
+			result.Action = messages.Text(v.loc, "server.api.connectionsPage.setUpCustom")
 		case "vendor":
-			result.Action = "Connect " + provider.Name
+			result.Action = messages.Text(v.loc, "server.api.connectionsPage.connectProvider", "provider", provider.Name)
 		}
 	case 1:
-		result.URL, result.Action = result.Accounts[0].URL, "Review access"
+		result.URL, result.Action = result.Accounts[0].URL, messages.Text(v.loc, "server.api.connectionsPage.reviewAccess")
 		if result.Accounts[0].Reconnect {
-			result.Action = "Reconnect account"
+			result.Action = messages.Text(v.loc, "server.api.connectionsPage.reconnect")
 		}
 	default:
-		result.Action, result.URL = "Choose an account", v.BaseURL+"#connection-access"
+		result.Action, result.URL = messages.Text(v.loc, "server.api.connectionsPage.chooseAccount"), v.BaseURL+"#connection-access"
 	}
 	return result
 }
@@ -427,7 +445,7 @@ func (ro *Router) connectionsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.GalleryTheme = theme
-	page, err := renderPage("connections", v)
+	page, err := renderPage(requestLocale(r), "connections", v)
 	if err != nil {
 		serverError(w, r, "connections render", err)
 		return
@@ -447,7 +465,7 @@ func (ro *Router) connectionsPartial(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("preview") == "true" {
 		name = "connectionGrantPreview"
 	}
-	page, err := renderPage(name, v)
+	page, err := renderPage(requestLocale(r), name, v)
 	if err != nil {
 		serverError(w, r, "connections partial", err)
 		return
@@ -459,7 +477,7 @@ func (ro *Router) connectionsPartial(w http.ResponseWriter, r *http.Request) {
 
 func (ro *Router) exportRelayBundle(w http.ResponseWriter, r *http.Request) {
 	if !ro.cfg.Relay.Enabled {
-		writeError(w, 404, "experimental relay is disabled")
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.status.experimentalRelayDisabled"))
 		return
 	}
 	viewer := ownerIDFromCtx(r.Context())
@@ -470,7 +488,7 @@ func (ro *Router) exportRelayBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		writeError(w, 404, "artifact not found")
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		return
 	}
 	body, err := ro.readBlobString(r.Context(), a.SourceBlobID)

@@ -22,6 +22,19 @@ func TestEditorAssetServed(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "ArtifactEditor")
 }
 
+// messages.js imports its catalog as a JSON module, which a browser refuses
+// unless the response is served as JSON.
+func TestBrowserMessageCatalogServedAsJSON(t *testing.T) {
+	r := newTestRouter(t)
+
+	req := httptest.NewRequest("GET", assetURL("gallery/messages-en.json"), nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Header().Get("Content-Type"), "application/json")
+	assert.Contains(t, w.Body.String(), `"description"`)
+}
+
 func TestPhosphorIconAssetsServed(t *testing.T) {
 	r := newTestRouter(t)
 
@@ -88,7 +101,12 @@ func TestGalleryEditPageAssets(t *testing.T) {
 	editJS, err := embeddedAssets.ReadFile("assets/gallery/edit.js")
 	require.NoError(t, err)
 	assert.Contains(t, string(editJS), "ArtifactEditor.mount")
-	assert.Contains(t, string(editJS), "Its versions, saved data, and share links will be deleted. This cannot be undone.")
+	// The delete warning is first-party copy: the script names it by key, and
+	// the English sentence ships in the browser catalog the page loads.
+	assert.Contains(t, string(editJS), `msg("edit.deleteConfirm"`)
+	editMessages, err := embeddedAssets.ReadFile("assets/gallery/messages-en.json")
+	require.NoError(t, err)
+	assert.Contains(t, string(editMessages), "Its versions, saved data, and share links will be deleted. This cannot be undone.")
 	assert.Contains(t, page, `<textarea id="body" aria-label="Artifact source" data-revision="`)
 }
 

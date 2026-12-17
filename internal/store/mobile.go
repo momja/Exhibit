@@ -41,10 +41,6 @@ type MobileDevice struct {
 	Expires  int64  `json:"expires"`
 }
 
-func (d MobileDevice) LastUse() string {
-	return time.Unix(d.LastUsed, 0).UTC().Format("2 Jan 2006, 15:04 UTC")
-}
-
 // MobileIdentity comes only from an access-token lookup. Carry the digest
 // into state transactions so a concurrent revoke or rotation wins there too.
 type MobileIdentity struct {

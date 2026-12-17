@@ -42,6 +42,10 @@ import (
 // original-value check added for simultaneous widget and web edits (Exh-y6or).
 //
 // Only the live artifact gained a preview version acknowledgement (Exh-tj3z).
+//
+// All five moved when the message catalogs replaced the embedded JavaScript
+// string literals with their JSON-encoded forms (mct-r71q), and the
+// geolocation callback error became one whole message. Nothing else changed.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -57,11 +61,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "05cd9f7388efad3d7c82ee2660807c6e28c74aa4cb13cdcebaa6055c047221a1",
-		"widget":                   "9f0d692319a6ad19e2d94c6cf1cea63721e74ca7130a98ea34ee593048d497bc",
-		"share-widget":             "94b0683d5a6b51dabf24ebf68ea19d44920969df1d98a634be65e94ff8c8008d",
-		"share":                    "78f7bbe2ca32f0e90398d4e466c670472605506b9839838b965cb48b693143ac",
-		"version":                  "f00c65eac9c695ba93d475f4a47f7a142ae5ae49269ab64b2f0f7d5d4ceb16ab",
+		"artifact-and-direct-open": "8dc15c852f68d40deaaa5a3764dc916ac59b00155626017263a4c84e19abf9e7",
+		"widget":                   "58fbdde9235406b6d5ee1b82c2a39dcb056d1fa45c106c06c136e3d5afbdd7fb",
+		"share-widget":             "b8d9a409a0bffbd4609a1eee092633705664a5b167f7f6e3409348b9958b7e70",
+		"share":                    "31e74717eb68fb4681b3cfaa4bd141b56ba3b6a9ce64e347cc5fd42ab469ca0c",
+		"version":                  "707efd49102595d769fa613464a6d8c50846b8f13bcfed213dba79187ff73b6e",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)

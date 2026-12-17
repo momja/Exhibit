@@ -3,6 +3,7 @@ import { clerkClient, clerkClientAfterLoad } from './clerk-client.js';
 import { clerkAuthAppearance } from './clerk-appearance.js';
 import { clerkUserButtonOptions } from './clerk-menu.js';
 import { consumeOutsidePress } from './outside-press.js';
+import { msg } from './messages.js';
 
 export default class extends Controller {
   static targets = ['mount', 'status', 'recovery'];
@@ -13,7 +14,7 @@ export default class extends Controller {
     this.fitLoginToViewport();
     this.connection = new AbortController();
     const { signal } = this.connection;
-    if (this.modeValue === 'user') this.setAccountState('loading', 'Loading your account…');
+    if (this.modeValue === 'user') this.setAccountState('loading', msg('clerk.loadingAccount'));
     try {
       // The account button rides on an ordinary page; the other modes are
       // login pages, where nothing else is waiting.
@@ -26,13 +27,13 @@ export default class extends Controller {
         await clerk.signOut({ redirectUrl: '/auth/login' });
         window.location.replace('/auth/login');
       } else if (this.modeValue === 'user') {
-        if (!clerk.isSignedIn) throw new Error('Your account session is unavailable. Reload this page to sign in again.');
+        if (!clerk.isSignedIn) throw new Error(msg('clerk.sessionUnavailable'));
         await this.loadUserButton(clerk, signal);
-        if (!signal.aborted) this.setAccountState('ready', 'Account menu ready.');
+        if (!signal.aborted) this.setAccountState('ready', msg('clerk.accountReady'));
       } else if (clerk.isSignedIn) {
         await clerk.session.getToken();
         const response = await fetch('/auth/clerk/ready', { credentials: 'same-origin' });
-        if (!response.ok) throw new Error('Your account cannot access Exhibit. Contact the administrator.');
+        if (!response.ok) throw new Error(msg('clerk.noAccess'));
         window.location.replace(this.nextValue);
       } else {
         const options = { routing: 'hash', forceRedirectUrl: this.nextValue, appearance: clerkAuthAppearance };
@@ -80,7 +81,7 @@ export default class extends Controller {
         if (mount.querySelector('button.cl-userButtonTrigger:not(:disabled)')) finish();
       };
       const observer = new MutationObserver(rendered);
-      const timer = setTimeout(() => finish(new Error('Your account menu did not finish loading. Reload this page to try again.')), 15000);
+      const timer = setTimeout(() => finish(new Error(msg('clerk.menuTimeout'))), 15000);
       observer.observe(mount, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
       signal.addEventListener('abort', cancel, { once: true });
       // The server enforces Exhibit-owned deletion. Refresh persisted client
@@ -109,7 +110,7 @@ export default class extends Controller {
   }
 
   async openProfile() {
-    this.statusTarget.textContent = 'Loading your profile…';
+    this.statusTarget.textContent = msg('clerk.loadingProfile');
     try {
       const clerk = await clerkClient();
       if (!this.element.isConnected) return;

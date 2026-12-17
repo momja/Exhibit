@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/snapshot"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -17,17 +18,20 @@ type storageQuotaError struct {
 	AdditionalBytes int64 `json:"additional_bytes"`
 }
 
-func (e *storageQuotaError) Error() string {
-	return fmt.Sprintf("storage quota exceeded: limit %d bytes, current usage %d bytes, refused write %d bytes (%d additional bytes)",
-		e.LimitBytes, e.UsageBytes, e.WriteBytes, e.AdditionalBytes)
+func (e *storageQuotaError) Error() string { return e.message(messages.EnglishUS) }
+
+func (e *storageQuotaError) message(loc messages.Locale) string {
+	return messages.Text(loc, "server.api.storageQuota.exceeded",
+		"limit", messages.Number(loc, e.LimitBytes), "usage", messages.Number(loc, e.UsageBytes),
+		"write", messages.Number(loc, e.WriteBytes), "additional", messages.Number(loc, e.AdditionalBytes))
 }
 
-func (e *storageQuotaError) respond(w http.ResponseWriter) {
+func (e *storageQuotaError) respond(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusRequestEntityTooLarge, struct {
 		Error string `json:"error"`
 		Code  string `json:"code"`
 		*storageQuotaError
-	}{e.Error(), "storage_quota_exceeded", e})
+	}{e.message(requestLocale(r)), "storage_quota_exceeded", e})
 }
 
 // snapshotStorageBlobs describes the assembled bytes before any are written.
@@ -92,7 +96,7 @@ func (ro *Router) beginStorageWriteProjected(ctx context.Context, ownerID int64,
 	for _, n := range blobs {
 		if n < 0 || n > math.MaxInt64-size {
 			unlock()
-			return noop, fmt.Errorf("invalid storage write size")
+			return noop, fmt.Errorf("%s", messages.Text(messages.EnglishUS, "server.api.storagequota.invalidStorageWriteSize"))
 		}
 		size += n
 	}

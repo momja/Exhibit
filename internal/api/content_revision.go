@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -20,7 +21,7 @@ func contentPrecondition(w http.ResponseWriter, r *http.Request, fields map[stri
 	}
 	token, ok := value.(string)
 	if !ok || token == "" {
-		writeError(w, http.StatusBadRequest, name+" must be a non-empty string")
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.contentRevision.nameNonEmptyString", "name", name))
 		return nil, false
 	}
 	// No-op detection and targeted edits use this handler's snapshot. A
@@ -39,7 +40,7 @@ func contentPrecondition(w http.ResponseWriter, r *http.Request, fields map[stri
 
 func writePreconditionRequired(w http.ResponseWriter, resource string) {
 	writeJSON(w, http.StatusPreconditionRequired, map[string]string{
-		"error": "read the " + resource + " and retry with expected_" + resource + "_revision; changes were not saved",
+		"error": messages.Text(messages.EnglishUS, "server.api.contentRevision.readAndRetry", "resource", resource),
 		"code":  "precondition_required", "resource": resource,
 	})
 }

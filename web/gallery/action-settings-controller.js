@@ -1,6 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { hasEditorChanges } from './editor-session.js';
 import { apiFetch } from './api-module.js';
+import { msg } from './messages.js';
 
 export default class extends Controller {
   static targets = ['summary', 'status'];
@@ -20,7 +21,7 @@ export default class extends Controller {
 
   save() {
     if (hasEditorChanges()) {
-      this.statusTarget.textContent = 'Save or discard your edits before reviewing permissions.';
+      this.statusTarget.textContent = msg('actionSettings.unsavedEdits');
       return;
     }
     return this.update(false);
@@ -36,7 +37,7 @@ export default class extends Controller {
     const { artifact, source, approval } = summary.dataset;
     const buttons = panel.querySelectorAll('button');
     buttons.forEach(button => { button.disabled = true; });
-    this.statusTarget.textContent = 'Saving…';
+    this.statusTarget.textContent = msg('actionSettings.saving');
     try {
       const response = await apiFetch('/api/artifacts/' + encodeURIComponent(artifact) + '/actions/approval', {
         method: 'PUT',
@@ -50,15 +51,15 @@ export default class extends Controller {
       if (!response.ok) {
         const result = await response.json();
         if (!summary.isConnected) return;
-        this.statusTarget.textContent = result.error || 'Could not save permissions.';
+        this.statusTarget.textContent = result.error || msg('actionSettings.saveFailed');
         return;
       }
-      this.confirmation = suspend ? 'Actions paused.' : 'Actions approved.';
+      this.confirmation = suspend ? msg('actionSettings.paused') : msg('actionSettings.approved');
       this.statusTarget.textContent = this.confirmation;
       document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
     } catch {
       if (!summary.isConnected) return;
-      this.statusTarget.textContent = 'Change unconfirmed. Reload to check permissions.';
+      this.statusTarget.textContent = msg('actionSettings.unconfirmed');
     } finally {
       buttons.forEach(button => { button.disabled = false; });
     }

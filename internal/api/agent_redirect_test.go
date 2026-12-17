@@ -5,9 +5,11 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agent"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // The agent workspace page is gone (Exh-xj41). Its addresses still exist,
@@ -189,11 +191,11 @@ func TestTheHistoryShellIsAnOwnerOnlyReadOnAnInstanceWithNoAgent(t *testing.T) {
 // (Exh-mwgn): setup is an account-level choice, and the artifact page has no
 // business rendering a second copy of it.
 func TestInferenceCallsToActionLeadToSettings(t *testing.T) {
-	banner, err := renderPage("inferenceBanner", nil)
+	banner, err := renderPage(messages.EnglishUS, "inferenceBanner", nil)
 	require.NoError(t, err)
 	assert.Contains(t, banner, `id="ai-banner-action" href="/settings#agent"`)
 
-	panel, err := renderPage("aiSettingsPanel", aiSettingsView{Reason: "no_key"})
+	panel, err := renderPage(messages.EnglishUS, "aiSettingsPanel", aiSettingsView{Reason: "no_key"})
 	require.NoError(t, err)
 	assert.Contains(t, panel, `href="/settings#agent"`)
 	assert.NotContains(t, panel, `id="ai-key"`,

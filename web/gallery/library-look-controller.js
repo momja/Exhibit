@@ -1,6 +1,7 @@
 import { applyPageTheme } from './page-theme.js';
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch } from './api-module.js';
+import { msg } from './messages.js';
 
 export default class extends Controller {
   static targets = ['choices', 'option', 'status'];
@@ -12,7 +13,7 @@ export default class extends Controller {
   }
 
   refreshFailed() {
-    this.report('Theme saved. Reload to refresh the choices.', true);
+    this.report(msg('libraryLook.refreshFailed'), true);
   }
 
   checkRefresh(event) {
@@ -39,7 +40,7 @@ export default class extends Controller {
     this.hadFocus = document.activeElement === event.target;
     choices.disabled = true;
     const look = event.target.value;
-    this.report('Saving theme…');
+    this.report(msg('libraryLook.saving'));
     try {
       const response = await apiFetch('/api/library/look', {
         method: 'PUT',
@@ -52,12 +53,12 @@ export default class extends Controller {
       if (!this.element.isConnected) return;
       applyPageTheme(look, event.target.dataset);
       for (const option of this.optionTargets) option.defaultChecked = option.value === look;
-      this.report('Theme saved.');
+      this.report(msg('libraryLook.saved'));
     } catch (error) {
       if (!this.element.isConnected) return;
       // Read the latest server-rendered defaults, including any htmx swap.
       for (const option of this.optionTargets) option.checked = option.defaultChecked;
-      this.report('Couldn’t save: ' + error.message, true);
+      this.report(msg('libraryLook.saveFailed', { error: error.message }), true);
       this.restoreFocus();
       return;
     } finally {

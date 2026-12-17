@@ -1,6 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { connectionChatFor } from './connection-return.js';
 import { viewerFetch } from './api-module.js';
+import { msg } from './messages.js';
 
 export default class extends Controller {
   static values = { artifactId: String, returnUrl: String, requestId: String };
@@ -31,11 +32,11 @@ export default class extends Controller {
   chatTargetConnected(link) {
     if (!this.returnToChat(link)) return;
     link.querySelector('i').classList.replace('ph-sparkle', 'ph-chat-circle');
-    link.querySelector('span').textContent = 'Continue conversation';
+    link.querySelector('span').textContent = msg('connections.continueConversation');
   }
 
   cancelTargetConnected(link) {
-    if (this.returnToChat(link)) link.textContent = 'Back to chat';
+    if (this.returnToChat(link)) link.textContent = msg('connections.backToChat');
   }
 
   returnToChat(link) {
@@ -108,7 +109,7 @@ export default class extends Controller {
     // Disconnect can also happen after fetch resolves, during JSON parsing.
     signal.throwIfAborted();
     if (!response.ok) {
-      const error = new Error(data?.error || 'The change could not be saved.');
+      const error = new Error(data?.error || msg('connections.saveFailed'));
       // Answerable refusals carry a code and the details the copy needs; the
       // callers that care read them, everything else sees the message alone.
       if (data && typeof data === 'object') Object.assign(error, { code: data.code, details: data });
@@ -153,7 +154,7 @@ export default class extends Controller {
         if (field in data) data[field] = Number(data[field] || 0);
       }
       if (!data.name.trim() || new TextEncoder().encode(data.name.trim()).length > 100) {
-        this.createErrorTarget.textContent = data.name.trim() ? 'Choose a shorter account name.' : 'Enter an account name.';
+        this.createErrorTarget.textContent = data.name.trim() ? msg('connections.nameTooLong') : msg('connections.nameMissing');
         return;
       }
       const vendorWindow = data.recipe === 'vendor' ? window.open('about:blank', '_blank') : null;
@@ -169,7 +170,7 @@ export default class extends Controller {
           return;
         }
         if (data.recipe === 'vendor') {
-          if (!vendorWindow) throw new Error('Allow popups to connect this provider, then try again.');
+          if (!vendorWindow) throw new Error(msg('connections.popupConnect'));
           const result = await this.connectVendor(data, vendorWindow);
           this.setupFinished(result.connection.id);
         } else {
@@ -203,9 +204,12 @@ export default class extends Controller {
   showCreateWarning(details) {
     const destination = hostOf(details.origin) || details.origin;
     const expected = hostOf(details.expected_origin) || details.expected_origin;
-    this.createWarningTextTarget.textContent = 'This looks like a ' + (details.credential || 'credential') +
-      ', which normally goes to ' + expected + '. Saving it here sends it to ' + destination + ' instead.';
-    this.confirmButtonTarget.textContent = 'Send to ' + destination + ' anyway';
+    this.createWarningTextTarget.textContent = msg('connections.warning', {
+      credential: details.credential || msg('connections.credentialFallback'),
+      expected,
+      destination,
+    });
+    this.confirmButtonTarget.textContent = msg('connections.sendAnyway', { destination });
     this.createWarningTarget.hidden = false;
     this.createWarningTarget.scrollIntoView({ block: 'nearest' });
   }
@@ -234,7 +238,7 @@ export default class extends Controller {
         window.location.assign(result.url);
       } else if (connectionKind === 'vendor') {
         const popup = window.open('about:blank', '_blank');
-        if (!popup) throw new Error('Allow popups to reconnect this account, then try again.');
+        if (!popup) throw new Error(msg('connections.popupReconnect'));
         popup.opener = null;
         try {
           const result = await this.connectVendor({ name: connectionName, vendor_provider: provider, connection_id: connectionId }, popup);
@@ -268,9 +272,9 @@ export default class extends Controller {
   revoke(event) {
     this.action(event, async () => {
       const { connectionId, connectionName } = event.currentTarget.dataset;
-      if (!window.confirm('Disconnect ' + connectionName + '? Artifacts using this account will lose access. Saved results will remain.')) return;
+      if (!window.confirm(msg('connections.disconnectConfirm', { name: connectionName }))) return;
       await this.request('/api/connections/' + encodeURIComponent(connectionId), { method: 'DELETE' });
-      this.changed('Account disconnected. Saved results remain.');
+      this.changed(msg('connections.disconnected'));
     });
   }
 
@@ -299,15 +303,15 @@ export default class extends Controller {
         window.location.replace(this.returnUrlValue);
         return;
       }
-      this.changed('Account unlinked. Your saved results remain.');
+      this.changed(msg('connections.unlinked'));
     });
   }
 
   clearData(event) {
     this.action(event, async () => {
-      if (!window.confirm('Permanently clear saved data for this artifact? If you own it, this also clears data in saved versions; otherwise, it clears your saved data. This cannot be undone. Account and network permissions stay unchanged. Open pages may still hold copies.')) return;
+      if (!window.confirm(msg('connections.clearDataConfirm'))) return;
       await this.request(this.artifactPath('/connection-data'), { method: 'DELETE' });
-      this.changed('Saved data cleared.');
+      this.changed(msg('connections.dataCleared'));
     });
   }
 
@@ -315,7 +319,7 @@ export default class extends Controller {
     this.action(event, async () => {
       const data = new FormData(event.currentTarget);
       await this.request(this.artifactPath('/relay-grant'), { method: 'PUT', body: JSON.stringify({ allowed: data.get('allowed') === 'on' }) });
-      this.changed('Relay permissions saved.');
+      this.changed(msg('connections.relaySaved'));
     });
   }
 
@@ -324,21 +328,21 @@ export default class extends Controller {
       const data = Object.fromEntries(new FormData(event.currentTarget));
       data.interval_hours = Number(data.interval_hours);
       await this.request(this.artifactPath('/relay-schedules'), { method: 'POST', body: JSON.stringify(data) });
-      this.changed('Refresh scheduled. The artifact can be closed.');
+      this.changed(msg('connections.refreshScheduled'));
     });
   }
 
   deleteSchedule(event) {
     this.action(event, async () => {
       await this.request(this.artifactPath('/relay-schedules/' + encodeURIComponent(event.currentTarget.dataset.scheduleId)), { method: 'DELETE' });
-      this.changed('Scheduled refresh removed.');
+      this.changed(msg('connections.refreshRemoved'));
     });
   }
 
   dismissRequest(event) {
     this.action(event, async () => {
       await this.request(this.artifactPath('/connection-requests/' + encodeURIComponent(event.currentTarget.dataset.requestId)), { method: 'DELETE' });
-      this.changed('Request dismissed.');
+      this.changed(msg('connections.requestDismissed'));
     });
   }
 
@@ -350,16 +354,16 @@ export default class extends Controller {
         connection_id: data.connection_id, request_id: this.requestIdValue || undefined }),
     });
     popup.location.replace(result.url);
-    this.feedbackTarget.textContent = 'Sign in using the new window. This page will update automatically.';
+    this.feedbackTarget.textContent = msg('connections.consentPending');
     const deadline = Date.now() + 10 * 60 * 1000;
     while (Date.now() < deadline) {
       signal.throwIfAborted();
       const response = await this.request('/api/connections/vendor/complete', { method: 'POST', body: JSON.stringify({ session_id: result.session_id, name: data.name }) });
       if (response.status === 'connected') { popup.close(); return response; }
-      if (popup.closed) throw new Error('The provider window was closed before connecting. Try again when ready.');
+      if (popup.closed) throw new Error(msg('connections.popupClosed'));
       await new Promise(resolve => setTimeout(resolve, 2000));
     }
-    throw new Error('The connection session expired. Start again to reconnect.');
+    throw new Error(msg('connections.sessionExpired'));
   }
 
   artifactPath(suffix) { return '/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + suffix; }

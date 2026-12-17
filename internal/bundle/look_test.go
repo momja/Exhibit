@@ -48,7 +48,7 @@ func TestGoRunnerChromeWearsTheBundlesLook(t *testing.T) {
 	for _, look := range portableui.Looks() {
 		for _, path := range []string{"/", "/__exhibit/connect"} {
 			body := runnerPage(t, themedBundle(look), path)
-			if !strings.Contains(body, `<html class="exhibit-ui-v1">`) {
+			if !strings.Contains(body, `<html lang="en-US" class="exhibit-ui-v1">`) {
 				t.Errorf("%s %s: runner root is missing the canonical class", look, path)
 			}
 			if !strings.Contains(body, portableui.LookTokens(look)) {

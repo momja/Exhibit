@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"html/template"
 	"slices"
 	"strings"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // Starters use the same public document format as agent and editor saves.
@@ -25,10 +27,10 @@ type Starter struct {
 }
 
 var starters = []Starter{
-	{"daily", "Water", "Count glasses today and see the last seven days.", 8, []string{"ring", "bar"}},
-	{"checklist", "Checklist", "Check off individual tasks by name.", 0, []string{}},
-	{"reading", "Reading", "Follow a current book and advance one page.", 0, []string{"bar", "ring"}},
-	{"trend", "Run Log", "Track distance over 30 days and eight rolling weeks.", 0, []string{"bar", "line"}},
+	{"daily", messages.Text(messages.EnglishUS, "server.homewidget.starter.water"), messages.Text(messages.EnglishUS, "server.homewidget.starter.waterSummary"), 8, []string{"ring", "bar"}},
+	{"checklist", messages.Text(messages.EnglishUS, "server.homewidget.starter.checklist"), messages.Text(messages.EnglishUS, "server.homewidget.starter.checklistSummary"), 0, []string{}},
+	{"reading", messages.Text(messages.EnglishUS, "server.homewidget.starter.reading"), messages.Text(messages.EnglishUS, "server.homewidget.starter.readingSummary"), 0, []string{"bar", "ring"}},
+	{"trend", messages.Text(messages.EnglishUS, "server.homewidget.starter.runLog"), messages.Text(messages.EnglishUS, "server.homewidget.starter.runLogSummary"), 0, []string{"bar", "line"}},
 }
 
 func Starters() []Starter { return slices.Clone(starters) }
@@ -49,7 +51,7 @@ func BuildStarter(input StarterInput) (StarterContent, error) {
 	var result StarterContent
 	i := slices.IndexFunc(starters, func(x Starter) bool { return x.Kind == input.Kind })
 	if i < 0 {
-		return result, fmt.Errorf("choose an available template")
+		return result, errors.New(messages.Text(messages.EnglishUS, "server.homewidget.starter.unknownTemplate"))
 	}
 	design := starters[i]
 	input.Title = strings.TrimSpace(input.Title)
@@ -57,13 +59,13 @@ func BuildStarter(input StarterInput) (StarterContent, error) {
 		input.Title = design.Title
 	}
 	if input.Style != "" && !slices.Contains(design.Styles, input.Style) {
-		return result, fmt.Errorf("choose an available style")
+		return result, errors.New(messages.Text(messages.EnglishUS, "server.homewidget.starter.unknownStyle"))
 	}
 	if input.Goal == 0 {
 		input.Goal = design.Goal
 	}
 	if design.Goal == 0 && input.Goal != 0 || input.Goal < 0 || input.Goal > 100 {
-		return result, fmt.Errorf("use a goal from 1 through 100 on a daily tracker")
+		return result, errors.New(messages.Text(messages.EnglishUS, "server.homewidget.starter.goalRange"))
 	}
 	raw, err := starterFiles.ReadFile("examples/" + design.Kind + ".json")
 	if err != nil {

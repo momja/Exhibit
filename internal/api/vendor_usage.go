@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -17,7 +18,7 @@ type vendorUsageStore interface {
 func (ro *Router) connectorUsage(w http.ResponseWriter, r *http.Request) {
 	s, ok := ro.cfg.Store.(vendorUsageStore)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "connector accounting is unavailable")
+		writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.api.vendorusage.connectorAccountingUnavailable"))
 		return
 	}
 	now := time.Now().UTC()

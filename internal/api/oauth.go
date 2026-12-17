@@ -20,8 +20,10 @@ import (
 	"golang.org/x/net/idna"
 
 	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
+	"strconv"
 )
 
 // The optional MCP authorization server issues library grants through the
@@ -194,7 +196,7 @@ func (ro *Router) registerOAuthClient(w http.ResponseWriter, r *http.Request) {
 		name = string(r[:agentGrantLabelMax])
 	}
 	if name == "" {
-		name = "MCP client"
+		name = messages.Text(requestLocale(r), "server.api.oauth.defaultClientName")
 	}
 	c := oauthClient{Name: name, RedirectURIs: req.RedirectURIs}
 	id, err := ro.mintClientID(c)
@@ -223,13 +225,13 @@ func validRedirectURI(raw string) error {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || !u.IsAbs() {
-		return fmt.Errorf("redirect URI %q is not an absolute URI", raw)
+		return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIAbsoluteURI", "uri", strconv.Quote(raw)))
 	}
 	if u.User != nil {
 		return errors.New("redirect URI must not contain credentials")
 	}
 	if u.Fragment != "" || strings.Contains(raw, "#") {
-		return fmt.Errorf("redirect URI %q has a fragment", raw)
+		return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIHasFragment", "uri", strconv.Quote(raw)))
 	}
 	// Require the ASCII spelling rather than silently rewriting redirect URIs:
 	// exact matching and the destination shown to the owner must agree. In
@@ -254,16 +256,16 @@ func validRedirectURI(raw string) error {
 	switch strings.ToLower(u.Scheme) {
 	case "https":
 		if u.Hostname() == "" {
-			return fmt.Errorf("redirect URI %q has no host", raw)
+			return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIHasHost", "uri", strconv.Quote(raw)))
 		}
 		return nil
 	case "http":
 		if !isLoopbackHost(u.Hostname()) {
-			return fmt.Errorf("redirect URI %q: plain http is allowed only on the loopback interface", raw)
+			return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIPlainHttpAllowedOnly", "uri", strconv.Quote(raw)))
 		}
 		return nil
 	case "javascript", "data", "file", "vbscript", "about", "blob", "filesystem":
-		return fmt.Errorf("redirect URI %q uses a scheme that is not allowed", raw)
+		return errors.New(messages.Text(messages.EnglishUS, "server.api.oauth.redirectURIUsesSchemeAllowed", "uri", strconv.Quote(raw)))
 	}
 	return nil
 }
@@ -310,11 +312,12 @@ type authzRequest struct {
 
 // authzError is answered locally. Open registration does not make a redirect
 // trustworthy before the person has explicitly approved or denied consent.
+// description is written in the reader's locale, for the consent page.
 type authzError struct {
 	code, description string
 }
 
-func (ro *Router) parseAuthzRequest(v url.Values) (*authzRequest, *authzError) {
+func (ro *Router) parseAuthzRequest(loc messages.Locale, v url.Values) (*authzRequest, *authzError) {
 	// Reject before rendering or redirecting, so errors cannot reflect oversized
 	// state. Unknown fields are ignored and never retained by a pending code.
 	for _, field := range []struct {
@@ -325,7 +328,7 @@ func (ro *Router) parseAuthzRequest(v url.Values) (*authzRequest, *authzError) {
 		{"state", maxOAuthStateBytes}, {"scope", maxOAuthScopeBytes},
 	} {
 		if len(v.Get(field.name)) > field.limit {
-			return nil, &authzError{"invalid_request", field.name + " is too long"}
+			return nil, &authzError{"invalid_request", messages.Text(loc, "server.api.oauth.parameterTooLong", "parameter", field.name)}
 		}
 	}
 
@@ -333,7 +336,7 @@ func (ro *Router) parseAuthzRequest(v url.Values) (*authzRequest, *authzError) {
 		CodeChallenge: v.Get("code_challenge"), Resource: v.Get("resource")}
 	c, ok := ro.readClientID(req.ClientID)
 	if !ok {
-		return nil, &authzError{"invalid_client", "unknown client; register at " + ro.cfg.AppOrigin + oauthRegisterPath}
+		return nil, &authzError{"invalid_client", messages.Text(loc, "server.api.oauth.unknownClient", "url", ro.cfg.AppOrigin+oauthRegisterPath)}
 	}
 	req.Client = c
 	req.RedirectURI = v.Get("redirect_uri")
@@ -348,15 +351,15 @@ func (ro *Router) parseAuthzRequest(v url.Values) (*authzRequest, *authzError) {
 		}
 	}
 	if !registered {
-		return nil, &authzError{"invalid_request", "redirect_uri is not one this client registered"}
+		return nil, &authzError{"invalid_request", messages.Text(loc, "server.api.oauth.redirectNotRegistered")}
 	}
 	switch {
 	case v.Get("response_type") != "code":
-		return req, &authzError{"unsupported_response_type", "response_type must be code"}
+		return req, &authzError{"unsupported_response_type", messages.Text(loc, "server.api.oauth.responseTypeCode")}
 	case !validPKCEChallenge(req.CodeChallenge) || v.Get("code_challenge_method") != "S256":
-		return req, &authzError{"invalid_request", "PKCE is required: send code_challenge with code_challenge_method=S256"}
+		return req, &authzError{"invalid_request", messages.Text(loc, "server.api.oauth.pkceRequired")}
 	case len(v["resource"]) != 1 || req.Resource != ro.cfg.MCPURL:
-		return req, &authzError{"invalid_target", "this server issues tokens only for " + ro.cfg.MCPURL}
+		return req, &authzError{"invalid_target", messages.Text(loc, "server.api.oauth.wrongResource", "url", ro.cfg.MCPURL)}
 	}
 	return req, nil
 }
@@ -395,7 +398,7 @@ type oauthConsentData struct {
 }
 
 func (ro *Router) renderConsent(w http.ResponseWriter, r *http.Request, status int, data oauthConsentData) {
-	data.Header = authPageHeader("Connect an agent")
+	data.Header = authPageHeader(messages.Text(requestLocale(r), "server.api.oauth.connectAgent"))
 	data.Clerk = ro.clerkView(r)
 	theme, err := ro.libraryTheme(r)
 	if err != nil {
@@ -403,7 +406,7 @@ func (ro *Router) renderConsent(w http.ResponseWriter, r *http.Request, status i
 		return
 	}
 	data.GalleryTheme = theme
-	page, err := renderPage("oauthConsent", data)
+	page, err := renderPage(requestLocale(r), "oauthConsent", data)
 	if err != nil {
 		serverError(w, r, "render oauth consent", err)
 		return
@@ -432,7 +435,7 @@ func redirectHost(raw string) string {
 // authorizePage is the consent page. sessionGate has already sent a visitor
 // without a session to sign in and back here.
 func (ro *Router) authorizePage(w http.ResponseWriter, r *http.Request) {
-	req, e := ro.parseAuthzRequest(r.URL.Query())
+	req, e := ro.parseAuthzRequest(requestLocale(r), r.URL.Query())
 	if e != nil {
 		ro.answerAuthzError(w, r, e)
 		return
@@ -444,7 +447,7 @@ func (ro *Router) showConsent(w http.ResponseWriter, r *http.Request, req *authz
 	data := oauthConsentData{ClientName: req.Client.Name, RedirectHost: redirectHost(req.RedirectURI), Request: req}
 	status := http.StatusOK
 	if !ro.mayManageAgentGrants(r) {
-		data.Error = "Sign in to connect an agent to your Gallery."
+		data.Error = messages.Text(requestLocale(r), "server.api.oauth.signInToConnect")
 		data.Request = nil
 		status = http.StatusForbidden
 	}
@@ -463,19 +466,19 @@ func (ro *Router) authorizeDecision(w http.ResponseWriter, r *http.Request) {
 	// protect no-login deployments and same-site sibling origins.
 	if origins := r.Header.Values("Origin"); len(origins) > 0 {
 		if len(origins) != 1 || origins[0] != ro.cfg.AppOrigin {
-			http.Error(w, "cross-origin consent is not accepted", http.StatusForbidden)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.oauth.crossOriginConsentNotAccepted"), http.StatusForbidden)
 			return
 		}
 	} else if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" || site == "same-site" {
-		http.Error(w, "cross-origin consent is not accepted", http.StatusForbidden)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.oauth.crossOriginConsentNotAccepted"), http.StatusForbidden)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "invalid form", bodyReadStatus(err))
+		http.Error(w, messages.Text(requestLocale(r), "server.api.oauth.invalidForm"), bodyReadStatus(err))
 		return
 	}
-	req, e := ro.parseAuthzRequest(r.PostForm)
+	req, e := ro.parseAuthzRequest(requestLocale(r), r.PostForm)
 	if e != nil {
 		ro.answerAuthzError(w, r, e)
 		return
@@ -490,7 +493,7 @@ func (ro *Router) authorizeDecision(w http.ResponseWriter, r *http.Request) {
 		return
 	case "allow":
 	default:
-		ro.renderConsent(w, r, http.StatusBadRequest, oauthConsentData{Error: "Choose Approve or Deny."})
+		ro.renderConsent(w, r, http.StatusBadRequest, oauthConsentData{Error: messages.Text(requestLocale(r), "server.api.oauth.chooseApproveOrDeny")})
 		return
 	}
 	ownerID := ownerIDFromCtx(r.Context())
@@ -500,7 +503,7 @@ func (ro *Router) authorizeDecision(w http.ResponseWriter, r *http.Request) {
 		sessionOwner: principalFromCtx(r.Context()).Kind == PrincipalSession,
 	})
 	if errors.Is(err, errOAuthOwnerCodeLimit) {
-		ro.renderConsent(w, r, http.StatusTooManyRequests, oauthConsentData{Error: "Too many pending authorizations for your account. Complete a pending connection or wait five minutes and try again."})
+		ro.renderConsent(w, r, http.StatusTooManyRequests, oauthConsentData{Error: messages.Text(requestLocale(r), "server.api.oauth.tooManyPendingAuthorizations")})
 		return
 	}
 	if err != nil {

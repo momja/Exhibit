@@ -5,6 +5,8 @@ import (
 	"html"
 	"net/url"
 	"strings"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // A private widget still renders its saved data, but cannot navigate its
@@ -30,8 +32,11 @@ func widgetFramePolicy(widgetURL string) string {
 	return "default-src 'none'; style-src 'unsafe-inline'; frame-src " + base + u.EscapedPath() + "; base-uri 'none'; form-action 'none'"
 }
 
-func widgetFrameDocument(widgetURL string) string {
-	return fmt.Sprintf(`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="%s"><meta name="referrer" content="origin"><style>html,body{margin:0;padding:0;height:100%%;overflow:hidden;background:transparent}iframe{display:block;border:0;width:100%%;height:100%%}</style></head><body><iframe src="%s" sandbox="allow-scripts" referrerpolicy="origin" title="Connected widget"></iframe></body></html>`, html.EscapeString(widgetFramePolicy(widgetURL)), html.EscapeString(widgetURL))
+func widgetFrameDocument(loc messages.Locale, widgetURL string) string {
+	return fmt.Sprintf(`<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="%s"><meta name="referrer" content="origin"><style>html,body{margin:0;padding:0;height:100%%;overflow:hidden;background:transparent}iframe{display:block;border:0;width:100%%;height:100%%}</style></head><body><iframe src="%s" sandbox="allow-scripts" referrerpolicy="origin" title="%s"></iframe></body></html>`,
+		html.EscapeString(string(loc)), html.EscapeString(widgetFramePolicy(widgetURL)), html.EscapeString(widgetURL),
+		html.EscapeString(messages.Text(loc, "server.api.widgetWrapper.frameTitle")))
 }
 
-func (v widgetView) FrameDocument() string { return widgetFrameDocument(v.URL) }
+// FrameDocument is the wrapper document for a protected widget, in loc.
+func (v widgetView) FrameDocument(loc messages.Locale) string { return widgetFrameDocument(loc, v.URL) }

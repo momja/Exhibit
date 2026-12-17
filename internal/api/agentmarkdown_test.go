@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/html"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 func TestAgentMarkdown(t *testing.T) {
@@ -48,7 +50,7 @@ func TestAgentMarkdownRejectsHTMLAndDangerousURLs(t *testing.T) {
 		"# heading {#input onclick=alert(1)}",
 	} {
 		t.Run(source, func(t *testing.T) {
-			rendered, err := renderPage("agentMessage", source)
+			rendered, err := renderPage(messages.EnglishUS, "agentMessage", source)
 			require.NoError(t, err)
 			doc, err := html.Parse(strings.NewReader(rendered))
 			require.NoError(t, err)

@@ -14,7 +14,7 @@ addEventListener("message", async event => {
     const response = await fetch(path, {method, headers:{"Content-Type":"application/json", "X-Exhibit-CSRF":csrf}, body:method === "POST" ? JSON.stringify(body) : undefined});
     const result = response.status === 204 ? null : await response.json();
     if (result?.reload) frame.src = "/__exhibit/render?policy=" + Date.now();
-    if (!response.ok) throw new Error(result.error || "The local request failed.");
+    if (!response.ok) throw new Error(result.error || __EXHIBIT_MESSAGE__("runtime.bundle.host.theLocalRequestFailed"));
     frame.contentWindow.postMessage({type:"exhibit:local:reply", id:message.id, result}, "*");
   } catch (error) {
     frame.contentWindow.postMessage({type:"exhibit:local:reply", id:message.id, error:String(error.message || error)}, "*");

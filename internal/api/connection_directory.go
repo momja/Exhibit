@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // Setup can offer direct and managed sign-in for the same provider key.
@@ -73,7 +74,7 @@ func serviceQualifier(app connectors.VendorProviderInfo, apps []connectors.Vendo
 
 func (d connectionDirectory) forAccount(c connectors.Connection) connectionSetupOption {
 	if c.Kind == "native" {
-		return connectionSetupOption{Name: "Custom connection"}
+		return connectionSetupOption{Name: messages.Text(messages.EnglishUS, "server.api.connectionsPage.customConnection")}
 	}
 	if app, ok := d.apps[connectionSetupID(c.Kind, c.Provider)]; ok && !c.ProviderChanged {
 		return app

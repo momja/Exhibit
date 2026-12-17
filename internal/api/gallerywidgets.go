@@ -29,7 +29,7 @@ func (ro *Router) openGalleryWidget(w http.ResponseWriter, r *http.Request) {
 	if view.Wrapped {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", widgetFramePolicy(view.URL)+"; frame-ancestors 'self'")
-		_, _ = io.WriteString(w, view.FrameDocument())
+		_, _ = io.WriteString(w, view.FrameDocument(requestLocale(r)))
 		return
 	}
 	http.Redirect(w, r, ro.renderURLs(r).widget(a.ID), http.StatusFound)
@@ -57,7 +57,7 @@ func (ro *Router) openReadableGalleryWidget(w http.ResponseWriter, r *http.Reque
 	if view.Wrapped {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", widgetFramePolicy(view.URL)+"; frame-ancestors 'self'")
-		_, _ = io.WriteString(w, view.FrameDocument())
+		_, _ = io.WriteString(w, view.FrameDocument(requestLocale(r)))
 		return
 	}
 	http.Redirect(w, r, urls.widget(a.ID), http.StatusFound)

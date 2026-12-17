@@ -10,6 +10,8 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 func TestSharedAppearanceSettingsBrowser(t *testing.T) {
@@ -40,7 +42,7 @@ func TestSharedAppearanceSettingsBrowser(t *testing.T) {
 	b.run(chromedp.Navigate(app.URL + "/settings"))
 	b.wait(`document.querySelector('#appearance input[value=studio]')`)
 	// Each choice has one native radio, a matching thumbnail and its visible name.
-	b.check(fmt.Sprintf(`document.querySelectorAll('#appearance input[type=radio]').length === %d`, len(themeChoices())))
+	b.check(fmt.Sprintf(`document.querySelectorAll('#appearance input[type=radio]').length === %d`, len(themeChoices(messages.EnglishUS))))
 	b.check(`(() => {
 			const strip = document.querySelector('#appearance .appearance-strip');
 			const cards = [...strip.querySelectorAll('label')];
@@ -51,7 +53,7 @@ func TestSharedAppearanceSettingsBrowser(t *testing.T) {
 			return reachable && cards.every(card => card.getBoundingClientRect().top === last.top)
 				&& document.documentElement.scrollWidth <= innerWidth;
 		})()`)
-	for _, choice := range themeChoices() {
+	for _, choice := range themeChoices(messages.EnglishUS) {
 		b.check(fmt.Sprintf(`(() => {
 				const label = document.querySelector('#appearance input[value=%q]')?.closest('label');
 				const name = label?.querySelector('.theme-preview[data-gallery-theme=%q][aria-hidden=true] strong');
@@ -128,7 +130,7 @@ func TestArtifactThemePickerBrowser(t *testing.T) {
 	b.run(chromedp.Click(chromedp.CSS("#presentation-summary")))
 	b.wait(visible)
 	b.check(`document.querySelector('#artifact-themes input:checked').value === 'iris'`)
-	b.check(fmt.Sprintf(`document.querySelectorAll('#artifact-themes .theme-preview[data-gallery-theme]').length === %d`, len(themeChoices())))
+	b.check(fmt.Sprintf(`document.querySelectorAll('#artifact-themes .theme-preview[data-gallery-theme]').length === %d`, len(themeChoices(messages.EnglishUS))))
 	b.check(`document.querySelector('#library-theme-name').textContent === 'Nightshade'`)
 	b.eval(`document.querySelector('#artifact-themes input:checked').focus()`)
 	b.run(chromedp.KeyEvent(kb.ArrowRight))

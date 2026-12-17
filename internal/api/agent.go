@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -35,13 +37,13 @@ func (ro *Router) putAgentKey(w http.ResponseWriter, r *http.Request) {
 	req.Provider = strings.TrimSpace(req.Provider)
 	req.APIKey = strings.TrimSpace(req.APIKey)
 	if !agent.KnownProvider(req.Provider) {
-		writeError(w, http.StatusBadRequest, "unsupported provider")
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.unsupportedProvider"))
 		return
 	}
 	if req.ThinkingLevel != nil {
 		*req.ThinkingLevel = strings.TrimSpace(*req.ThinkingLevel)
 		if !agent.ValidThinkingLevel(*req.ThinkingLevel) {
-			writeError(w, http.StatusBadRequest, "unsupported thinking_level: use off, minimal, low, medium, high, xhigh, max, or empty for the server default")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.unsupportedThinkingLevelUseOffMinimal"))
 			return
 		}
 	}
@@ -65,16 +67,16 @@ func (ro *Router) putAgentKey(w http.ResponseWriter, r *http.Request) {
 	plain, sealed := req.APIKey, ""
 	if req.APIKey == "" {
 		if existing == nil {
-			writeError(w, http.StatusBadRequest, "api_key is required")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.apiKeyRequired"))
 			return
 		}
 		if existing.Provider != req.Provider {
-			writeError(w, http.StatusBadRequest, "api_key is required when changing provider")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.apiKeyRequiredWhenChangingProvider"))
 			return
 		}
 		plain, err = ro.cfg.Secrets.Decrypt(existing.KeyCiphertext)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "api_key is required")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.apiKeyRequired"))
 			return
 		}
 		sealed = existing.KeyCiphertext
@@ -168,7 +170,7 @@ type createAgentSessionRequest struct {
 // binary is a 503 in either mode, decided before either key is looked at.
 func (ro *Router) agentSessionOpts(w http.ResponseWriter, r *http.Request) (agent.CreateOpts, bool) {
 	if ro.cfg.Agent == nil {
-		writeError(w, http.StatusServiceUnavailable, "agent support is not enabled (pi binary not found)")
+		writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.api.agent.agentSupportNotEnabledPiBinary"))
 		return agent.CreateOpts{}, false
 	}
 	ownerID := ownerIDFromCtx(r.Context())
@@ -194,12 +196,12 @@ func (ro *Router) agentSessionOpts(w http.ResponseWriter, r *http.Request) (agen
 		return agent.CreateOpts{}, false
 	}
 	if k == nil {
-		writeError(w, http.StatusPreconditionFailed, "no API key configured — add one in Settings")
+		writeError(w, http.StatusPreconditionFailed, messages.Text(requestLocale(r), "server.api.agent.noAPIKeyConfiguredAddOne"))
 		return agent.CreateOpts{}, false
 	}
 	apiKey, err := ro.cfg.Secrets.Decrypt(k.KeyCiphertext)
 	if err != nil {
-		writeError(w, http.StatusPreconditionFailed, "stored API key is unreadable — re-enter it in Settings")
+		writeError(w, http.StatusPreconditionFailed, messages.Text(requestLocale(r), "server.api.agent.storedAPIKeyUnreadableReEnter"))
 		return agent.CreateOpts{}, false
 	}
 	return agent.CreateOpts{
@@ -249,14 +251,14 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if a == nil {
-			writeError(w, http.StatusNotFound, "artifact not found")
+			writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 			return
 		}
 	}
 
 	if req.ResumeSessionID != "" {
 		if req.ArtifactID == "" {
-			writeError(w, http.StatusBadRequest, "resume_session_id needs artifact_id")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.resumeSessionIdNeedsArtifactId"))
 			return
 		}
 		t, err := ro.cfg.Store.GetTranscript(r.Context(), opts.OwnerID, req.ArtifactID, req.ResumeSessionID)
@@ -265,12 +267,11 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if t == nil {
-			writeError(w, http.StatusNotFound, "conversation not found")
+			writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.conversationNotFound"))
 			return
 		}
 		if !t.Resumable {
-			writeError(w, http.StatusConflict,
-				"that conversation was kept before conversations could be continued, so it can only be read")
+			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.agent.conversationWasKeptBeforeConversationsCould"))
 			return
 		}
 		// A conversation that is still running is continued by attaching to it:
@@ -300,7 +301,7 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, status int, s *agent.Session, opts agent.CreateOpts, attached bool) {
 	if opts.MobileDeviceID != "" {
 		if !s.OnDevice(opts.MobileDeviceID) {
-			writeError(w, 409, "this conversation is active on another device, start a new chat or wait for it to close")
+			writeError(w, 409, messages.Text(requestLocale(r), "server.api.agent.activeElsewhere"))
 			return
 		}
 		if !ro.sendMobileChat(w, r, s, status, 0) && !attached {
@@ -338,7 +339,7 @@ func (ro *Router) streamResponse(s *agent.Session, includeBaseline bool) (map[st
 	}
 	if includeBaseline {
 		snapshot := state.Transcript
-		transcript, err := renderPage("agentTranscriptRows", snapshot.Messages)
+		transcript, err := renderPage(messages.EnglishUS, "agentTranscriptRows", snapshot.Messages)
 		if err != nil {
 			return nil, err
 		}
@@ -379,7 +380,7 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 func agentStreamCursor(w http.ResponseWriter, r *http.Request, s *agent.Session) (uint64, bool) {
 	query := r.URL.Query()
 	if streamID := query.Get("stream_id"); streamID != "" && streamID != s.StreamID {
-		writeError(w, http.StatusNotFound, "the agent stream has ended")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.agentStreamHasEnded"))
 		return 0, false
 	}
 	if !query.Has("since") {
@@ -387,7 +388,7 @@ func agentStreamCursor(w http.ResponseWriter, r *http.Request, s *agent.Session)
 	}
 	since, err := strconv.ParseUint(query.Get("since"), 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid agent stream cursor")
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.invalidAgentStreamCursor"))
 		return 0, false
 	}
 	return since, true
@@ -430,7 +431,7 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	images, err := req.validate()
+	images, err := req.validate(requestLocale(r))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -444,7 +445,7 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if app == "" {
-			writeError(w, http.StatusBadRequest, "This connection is no longer available. Remove it from your message or review it in Connections.")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentprompt.connectionUnavailable"))
 			return
 		}
 		req.Message = agent.WithConnectionNotice(req.Message, app)
@@ -534,12 +535,12 @@ func (ro *Router) closeAgentSession(w http.ResponseWriter, r *http.Request) {
 // request resolves to noOwner, which matches no session at all.
 func (ro *Router) agentSession(w http.ResponseWriter, r *http.Request) *agent.Session {
 	if ro.cfg.Agent == nil {
-		writeError(w, http.StatusServiceUnavailable, "agent support is not enabled")
+		writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.api.agent.agentSupportNotEnabled"))
 		return nil
 	}
 	s := ro.cfg.Agent.Get(ownerIDFromCtx(r.Context()), chi.URLParam(r, "sessionID"))
 	if s == nil {
-		writeError(w, http.StatusNotFound, "session not found (it may have been closed)")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"))
 		return nil
 	}
 	return s
@@ -603,7 +604,7 @@ func (ro *Router) authorizeEventStream(r *http.Request) (Principal, bool) {
 func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 	p, ok := ro.authorizeEventStream(r)
 	if !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.unauthorized"), http.StatusUnauthorized)
 		return
 	}
 	// Stand in for ownerMiddleware, which this route does not run. Everything
@@ -620,7 +621,7 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "streaming unsupported")
+		writeError(w, http.StatusInternalServerError, messages.Text(requestLocale(r), "server.api.agent.streamingUnsupported"))
 		return
 	}
 
@@ -637,7 +638,7 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 	// the replay, and resume after the settlement rather than the ticket.
 	var attachment []byte
 	if prefix.Since != 0 {
-		rows, err := renderPage("agentTranscriptRows", prefix.Messages)
+		rows, err := renderPage(requestLocale(r), "agentTranscriptRows", prefix.Messages)
 		if err != nil {
 			serverError(w, r, "render agent attachment", err)
 			return

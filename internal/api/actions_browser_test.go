@@ -18,6 +18,7 @@ import (
 	"github.com/momja/Exhibit/internal/actionworker"
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -60,7 +61,7 @@ func TestHostedActionsBrowser(t *testing.T) {
 		require.Contains(t, label, "Trail assistant")
 		require.Contains(t, label, "Pasted token")
 		require.Contains(t, label, grant.ID[:8])
-		require.Contains(t, label, grant.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
+		require.Contains(t, label, messages.Date(messages.EnglishUS, grant.CreatedAt.UTC(), messages.DateTimeUTC))
 	}
 	for _, width := range []int64{390, 1180} {
 		require.NoError(t, chromedp.Do(editor, chromedp.EmulateViewport(width, 980),

@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"testing"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/stretchr/testify/require"
 )
 
@@ -24,7 +25,7 @@ func TestConnectionIcon(t *testing.T) {
 		"outlook":           "microsoftoutlook",
 	} {
 		t.Run(provider, func(t *testing.T) {
-			markup, err := renderPage("connectionIcon", provider)
+			markup, err := renderPage(messages.EnglishUS, "connectionIcon", provider)
 			require.NoError(t, err)
 			require.Contains(t, markup, `class="connection-icon" aria-hidden="true"`)
 			require.Contains(t, markup, `src="`+assetURL("connections/"+file+".svg")+`"`)
@@ -34,14 +35,14 @@ func TestConnectionIcon(t *testing.T) {
 }
 
 func TestConnectionIconFallback(t *testing.T) {
-	fallback, err := renderPage("connectionIcon", "")
+	fallback, err := renderPage(messages.EnglishUS, "connectionIcon", "")
 	require.NoError(t, err)
 	require.Contains(t, fallback, `aria-hidden="true"`)
 	require.Contains(t, fallback, `class="ph ph-plugs"`)
 	require.NotContains(t, fallback, "src=")
 	for _, id := range []string{"api-key", "vendor:private", "vendor:vendor:linear",
 		"../github", "github.svg", "https://example.org", `"><img onerror="alert(1)">`} {
-		markup, err := renderPage("connectionIcon", id)
+		markup, err := renderPage(messages.EnglishUS, "connectionIcon", id)
 		require.NoError(t, err)
 		require.Equal(t, fallback, markup, id)
 	}

@@ -168,6 +168,20 @@ test("a mark from a preview that has since reloaded is not sent", async () => {
     /Mark it again: it no longer points at what is on screen/);
 });
 
+test("several stale marks are named together, and the warning agrees with them", async () => {
+  const { outcome } = await mount({
+    routes: [route(HEAD_URL, artifactAt(7))],
+    marks: markSnapshot({ generation: 3, versionSeq: 7, marks: [{ id: "m1", generation: 3 }, { id: "m2", generation: 3 }] })
+  });
+
+  await assert.rejects(
+    () => outcome.beforeSend({
+      id: "d1", text: "", frameGeneration: 2, frameVersionSeq: 7,
+      marks: [{ id: "m1", number: 1 }, { id: "m2", number: 2 }]
+    }),
+    /Mark 1 and 2 again: they no longer point at what is on screen/);
+});
+
 test("a render pinned to an older version blocks the marked send even with no local save", async () => {
   const { outcome } = await mount({
     routes: [route(HEAD_URL, artifactAt(9))],

@@ -27,7 +27,12 @@ async function load(responses, widgetBody = '<b>my tile</b>') {
  });
  const module = await page.loadModule(script, ['save', 'artifactDirty', 'saveEditorChanges']);
  Object.assign(page.context, module);
- return {...page,api,timers};
+ // The widget summary is two whole server-rendered sentences; the page shows one.
+ const summaries = ['custom', 'default'].map(kind => ({dataset:{widgetSummary:kind}, hidden:kind === 'custom'}));
+ const query = page.document.querySelectorAll;
+ page.document.querySelectorAll = sel => sel === '[data-widget-summary]' ? summaries : query.call(page.document, sel);
+ const shownSummary = () => summaries.filter(s => !s.hidden).map(s => s.dataset.widgetSummary).join();
+ return {...page,api,timers,shownSummary};
 }
 const conflict = {ok:false,status:409,json:async()=>({error:'changed elsewhere'})};
 const sourceSaved = {ok:true,status:200,json:async()=>({artifact:{source_revision:'source-v2'}})};
@@ -53,7 +58,7 @@ test('the page Save persists both documents and stays in the editor', async()=>{
  assert.equal(refreshed,1);
  assert.equal(p.byId('status').textContent,'Saved');
  assert.equal(p.byId('widget-src').dataset.revision,'widget-v2');
- assert.equal(p.byId('widget-summary-text').textContent,'custom');
+ assert.equal(p.shownSummary(),'custom');
  assert.equal(p.timers.length,0);
  assert.equal(p.window.location.href,undefined);
 });
@@ -182,7 +187,7 @@ test('Save after removing a widget keeps the default tile', async()=>{
  await p.byId('widget-remove').click();
  await p.context.save();
  assert.deepEqual(p.api.calls.map(call=>call.method),['DELETE','PATCH']);
- assert.equal(p.byId('widget-summary-text').textContent,'default');
+ assert.equal(p.shownSummary(),'default');
  assert.equal(p.byId('status').textContent,'Saved');
 });
 
@@ -246,7 +251,11 @@ test('Save and leave joins a pending save and refuses to leave with later edits'
 test('changing presentation preserves the original source and widget bytes', async () => {
  const page = await load([sourceSaved]);
  const choices = page.byId('artifact-themes');
- choices.querySelector = () => ({dataset: {chromeLight: '#f5e8d4', chromeDark: '#190f0a'}});
+ // The server names each theme on its radio, in the page's language.
+ choices.querySelector = () => ({
+  dataset: {chromeLight: '#f5e8d4', chromeDark: '#190f0a'},
+  getAttribute: name => name === 'aria-label' ? 'Kiln' : null,
+ });
  page.document.documentElement = {dataset: {galleryTheme: 'folio'}};
  const lightMeta = {};
  const darkMeta = {};
@@ -257,6 +266,7 @@ test('changing presentation preserves the original source and widget bytes', asy
   return querySelector(selector);
  };
  await choices.dispatchEvent({type: 'change', target: {value: 'kiln'}});
+ assert.equal(page.byId('presentation-summary-text').textContent, '· Kiln');
  await page.context.save();
  assert.deepEqual(page.api.calls.map(call => call.method), ['PATCH']);
  const patch = JSON.parse(page.api.calls[0].body);

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -32,10 +33,10 @@ type agentConnectionProvider struct {
 	icon    string
 }
 
-func (ro *Router) connectionRequestStore(w http.ResponseWriter) store.ConnectionRequestStore {
+func (ro *Router) connectionRequestStore(w http.ResponseWriter, r *http.Request) store.ConnectionRequestStore {
 	requests := ro.cfg.Connections.Requests()
 	if requests == nil || !ro.cfg.Relay.Enabled {
-		writeError(w, http.StatusNotFound, "experimental connections are not enabled")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agentconnections.experimentalConnectionsNotEnabled"))
 		return nil
 	}
 	return requests
@@ -52,7 +53,7 @@ func (ro *Router) agentConnectionGrants(w http.ResponseWriter, r *http.Request) 
 		return nil, false
 	}
 	if artifact == nil {
-		writeError(w, http.StatusNotFound, "artifact not found")
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		return nil, false
 	}
 	grants, err := ro.cfg.Connections.Grants(r.Context(), ownerID, artifactID)
@@ -64,7 +65,7 @@ func (ro *Router) agentConnectionGrants(w http.ResponseWriter, r *http.Request) 
 }
 
 func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
-	requests := ro.connectionRequestStore(w)
+	requests := ro.connectionRequestStore(w, r)
 	if requests == nil {
 		return
 	}
@@ -110,7 +111,7 @@ func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request) {
-	requests := ro.connectionRequestStore(w)
+	requests := ro.connectionRequestStore(w, r)
 	if requests == nil {
 		return
 	}
@@ -123,13 +124,13 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 	}
 	req.Provider, req.Reason = strings.TrimSpace(req.Provider), strings.TrimSpace(req.Reason)
 	if req.Reason == "" || utf8.RuneCountInString(req.Reason) > 1000 {
-		writeError(w, http.StatusBadRequest, "a reason of at most 1000 characters is required; never include credentials")
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentconnections.reasonMost1000CharactersRequiredNever"))
 		return
 	}
 	providers := connectionApps(ro.cfg.Connections.Providers(), ro.cfg.Connections.VendorProviders()).providers
 	provider := providers.find(req.Provider)
 	if !provider.Enabled {
-		writeError(w, http.StatusBadRequest, "choose an enabled provider from list_connections")
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentconnections.chooseEnabledProviderListConnections"))
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -138,7 +139,7 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrNotFound):
-			writeError(w, http.StatusNotFound, "artifact not found")
+			writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		case errors.Is(err, store.ErrConnectionRequestLimit):
 			writeError(w, http.StatusTooManyRequests, err.Error())
 		default:
@@ -157,7 +158,7 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 
 // Dismissal belongs to the app UI, never the agent credential's allowlist.
 func (ro *Router) dismissConnectionRequest(w http.ResponseWriter, r *http.Request) {
-	requests := ro.connectionRequestStore(w)
+	requests := ro.connectionRequestStore(w, r)
 	if requests == nil {
 		return
 	}
@@ -178,7 +179,7 @@ func (providers requestProviders) find(id string) agentConnectionProvider {
 			return p
 		}
 	}
-	return agentConnectionProvider{Name: "This app"}
+	return agentConnectionProvider{Name: messages.Text(messages.EnglishUS, "server.api.agentconnections.thisApp")}
 }
 
 func (p agentConnectionProvider) setupURL(request store.ArtifactConnectionRequest) string {

@@ -3,18 +3,24 @@ package color
 import (
 	"strings"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
-var tagPalette = []struct{ hex, name string }{
-	{"#6B7280", "Gray"}, // store.DefaultTagColor
-	{"#B86562", "Red"},
-	{"#AB7B3E", "Amber"},
-	{"#377A64", "Green"},
-	{"#42838C", "Teal"},
-	{"#527CB0", "Blue"},
-	{"#8470AC", "Violet"},
-	{"#AC6F92", "Pink"},
+// tagPalette pairs each preset with its name, which is a message so it reads
+// in the page's language.
+var tagPalette = []struct {
+	hex  string
+	name func(messages.Locale) string
+}{
+	{"#6B7280", func(loc messages.Locale) string { return messages.Text(loc, "server.color.gray") }}, // store.DefaultTagColor
+	{"#B86562", func(loc messages.Locale) string { return messages.Text(loc, "server.color.red") }},
+	{"#AB7B3E", func(loc messages.Locale) string { return messages.Text(loc, "server.color.amber") }},
+	{"#377A64", func(loc messages.Locale) string { return messages.Text(loc, "server.color.green") }},
+	{"#42838C", func(loc messages.Locale) string { return messages.Text(loc, "server.color.teal") }},
+	{"#527CB0", func(loc messages.Locale) string { return messages.Text(loc, "server.color.blue") }},
+	{"#8470AC", func(loc messages.Locale) string { return messages.Text(loc, "server.color.violet") }},
+	{"#AC6F92", func(loc messages.Locale) string { return messages.Text(loc, "server.color.pink") }},
 }
 
 // Presets is the ordered swatch palette offered alongside a custom hex input.
@@ -28,13 +34,13 @@ var Presets = func() []string {
 
 // PresetName names the palette for people choosing a color, while the hex value
 // remains available for precise custom colors.
-func PresetName(hex string) string {
+func PresetName(loc messages.Locale, hex string) string {
 	for _, preset := range tagPalette {
 		if strings.EqualFold(hex, preset.hex) {
-			return preset.name
+			return preset.name(loc)
 		}
 	}
-	return "Custom"
+	return messages.Text(loc, "server.color.custom")
 }
 
 // Normalize validates a tag color for safe use inside an HTML style

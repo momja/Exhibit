@@ -1,6 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
 import { hasEditorChanges } from './editor-session.js';
+import { msg } from './messages.js';
 
 export default class extends Controller {
   static targets = ['button', 'hint', 'status', 'picker'];
@@ -29,7 +30,7 @@ export default class extends Controller {
     if (this.running || this.buttonTarget.disabled) return;
     if (hasEditorChanges()) {
       this.waitingForSave = true;
-      this.statusTarget.textContent = 'Save or discard your edits before running the agent.';
+      this.statusTarget.textContent = msg('themeUpdate.unsavedEdits');
       return;
     }
     this.waitingForSave = false;
@@ -38,7 +39,7 @@ export default class extends Controller {
     this.buttonTarget.setAttribute('aria-busy', 'true');
     this.statusTarget.textContent = '';
     this.idleHint = this.hintTarget.textContent;
-    this.hintTarget.textContent = 'Agent running…';
+    this.hintTarget.textContent = msg('themeUpdate.running');
     try {
       const response = await apiFetch(this.urlValue + '/themes/update', { method: 'POST' });
       const result = await response.json().catch(() => ({}));
@@ -54,12 +55,12 @@ export default class extends Controller {
         if (event.type === 'agent_settled' || event.type === 'exhibit_session_closed') {
           this.complete(job);
         } else if (event.type === 'exhibit_guard_blocked') {
-          this.finish(event.message || 'The agent could not complete the update.');
+          this.finish(event.message || msg('themeUpdate.blocked'));
           apiFetch(job.close, { method: 'DELETE' }).catch(() => {});
         }
       };
-      this.events.onerror = () => this.stopWatching('Lost contact with the agent. Reload to check the artifact before trying again.');
-      this.timer = setTimeout(() => this.stopWatching('The agent is taking longer than expected. Reload to check its progress.'), 180000);
+      this.events.onerror = () => this.stopWatching(msg('themeUpdate.lostContact'));
+      this.timer = setTimeout(() => this.stopWatching(msg('themeUpdate.timedOut')), 180000);
     } catch (error) {
       this.finish(error.message);
     }
@@ -81,19 +82,19 @@ export default class extends Controller {
   }
 
   refreshFailed() {
-    if (this.awaitingResult) this.finish('Reload to check whether the artifact was updated.');
+    if (this.awaitingResult) this.finish(msg('themeUpdate.refreshFailed'));
   }
 
   afterRefresh() {
     if (!this.awaitingResult) return;
     // The saved document, rather than the agent's reply, determines success.
     if (!this.hasPickerTarget) {
-      this.finish('The agent finished without adding theme support.');
+      this.finish(msg('themeUpdate.noSupport'));
     } else if (hasEditorChanges()) {
-      this.finish('Theme support added. Your unsaved edits are still here. Compare them with the updated version before saving.');
+      this.finish(msg('themeUpdate.addedWithEdits'));
       document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));
     } else {
-      this.finish('Theme support added.');
+      this.finish(msg('themeUpdate.added'));
       // Reload the source editor, revisions and permissions together.
       const url = new URL(location.href);
       url.hash = 'presentation-panel';

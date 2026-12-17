@@ -6,10 +6,10 @@
   const policy = __EXHIBIT_POLICY__;
   let sequence = 0;
   function host(type, data) {
-    if (parent === window) return Promise.reject(new Error("Open this app through its runner's home page."));
+    if (parent === window) return Promise.reject(new Error(__EXHIBIT_MESSAGE__("runtime.bundle.shim.openThisAppThroughItsRunner")));
     const id = String(++sequence);
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("The local relay timed out.")); }, 20000);
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error(__EXHIBIT_MESSAGE__("runtime.bundle.shim.theLocalRelayTimedOut"))); }, 20000);
       pending.set(id, {resolve, reject, timer});
       parent.postMessage({type, id, ...data}, "*");
     });
@@ -32,9 +32,9 @@
     const request = new Request(typeof input === "string" || input instanceof URL ? new URL(input, document.baseURI) : input, init);
     const url = new URL(request.url);
     if (url.protocol === "data:" || url.protocol === "blob:") return nativeFetch(request);
-    if (request.signal.aborted) throw new DOMException("The operation was aborted.", "AbortError");
+    if (request.signal.aborted) throw new DOMException(__EXHIBIT_MESSAGE__("runtime.bundle.shim.theOperationWasAborted"), "AbortError");
     const bytes = new Uint8Array(await request.arrayBuffer());
-    if (bytes.byteLength > 1048576) throw new Error("Request exceeds the local relay byte limit.");
+    if (bytes.byteLength > 1048576) throw new Error(__EXHIBIT_MESSAGE__("runtime.bundle.shim.requestExceedsTheLocalRelayByte"));
     const result = await host("exhibit:local:relay", {request: {url: request.url, method: request.method, headers: Object.fromEntries(request.headers), body_base64: encode(bytes), policy}});
     const body = Uint8Array.from(atob(result.body_base64 || ""), c => c.charCodeAt(0));
     const response = new Response([101, 204, 205, 304].includes(result.status) || request.method === "HEAD" ? null : body, {status: result.status, statusText: result.status_text, headers: result.headers});

@@ -92,7 +92,10 @@ restricted to the render origin. Fall back to the logo card.
 ## 9. Gallery UI
 
 Follow [UI components](ui-components.md) for Go templates, native modules,
-htmx, Stimulus, self-hosted Phosphor icons and browser tests.
+htmx, Stimulus, self-hosted Phosphor icons and browser tests. Product copy
+comes from JSON [message catalogs](messages.md), with locale-aware plurals,
+numbers, dates and lists (`golang.org/x/text` on the server, `Intl` in the
+browser).
 
 [Portable themes](designs/portable-ui.md) use the gallery token palette and a
 scoped stylesheet for artifacts. Render both light and dark browser theme

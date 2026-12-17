@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // get404 issues a GET and returns the recorder without asserting a status, so
@@ -61,7 +63,7 @@ func TestHTMLRoutesRenderStyled404(t *testing.T) {
 // The header inlines the flat mark and the hero draws the hanging variant from
 // its own data URI: a distinct artwork kept as an image, not a second inline copy.
 func TestNotFoundHeroUsesHangingVariantAsImage(t *testing.T) {
-	page, err := renderNotFoundPage("/nowhere", "folio")
+	page, err := renderNotFoundPage(messages.EnglishUS, "/nowhere", "folio")
 	require.NoError(t, err)
 
 	assert.Equal(t, 1, strings.Count(page, `<svg `), "only the header's flat mark is inline")

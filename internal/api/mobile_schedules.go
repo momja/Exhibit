@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -25,21 +26,21 @@ func (ro *Router) mobileSchedules(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	a, err := ro.cfg.Store.GetArtifactReadableBy(ctx, store.ViewerID(viewer), id)
 	if err != nil {
-		mobileError(w, err)
+		mobileError(w, r, err)
 		return
 	}
 	if a == nil {
-		mobileError(w, store.ErrNotFound)
+		mobileError(w, r, store.ErrNotFound)
 		return
 	}
 	s, ok := ro.relayStore()
 	if !ok {
-		writeError(w, 404, "schedules unavailable")
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.mobileschedules.unavailable"))
 		return
 	}
 	if r.Method == http.MethodDelete {
 		if err := s.DeleteRelaySchedule(ctx, viewer, id, urlParamID(r, "scheduleID")); err != nil {
-			mobileError(w, err)
+			mobileError(w, r, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -47,7 +48,7 @@ func (ro *Router) mobileSchedules(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.ListRelaySchedules(ctx, viewer, id)
 	if err != nil {
-		mobileError(w, err)
+		mobileError(w, r, err)
 		return
 	}
 	result := make([]mobileSchedule, 0, len(rows))

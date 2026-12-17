@@ -4,6 +4,7 @@ import { watchStateChanges } from './state-feed.js';
 import { networkPrompt } from './network-prompt.js';
 import { refreshPreview } from './preview-refresh.js';
 import { connectInferenceHost } from './inference-host.js';
+import { formatList, msg, msgFragment } from './messages.js';
 /* Artifact detail (viewer) page script. Served from the app origin at
  * /assets/gallery/detail.js. The page's inline bootstrap <script> defines the
  * per-request globals this file reads (and reassigns) before it loads:
@@ -124,7 +125,7 @@ function holdLocalEdits(generation) {
   stateWriteBlocked = true;
   stateResyncQueued = false;
   if (stateBanner) stateBanner.hidden = false;
-  if (stateMessage) stateMessage.textContent = 'Changes couldn’t be saved. Copy your edits before reloading the latest data.';
+  if (stateMessage) stateMessage.textContent = msg('detail.state.heldEdits');
 }
 
 onPreviewReset(() => {
@@ -246,7 +247,7 @@ window.addEventListener('message', async function (event) {
     // The page and frame load separately. The signed page policy also
     // binds the original state principal on both server requests.
     if (d.shared !== SHARED_STATE || !Number.isSafeInteger(d.deadline)) {
-      port.postMessage({ committed: false, code: 'version_changed', error: 'Reload the app before saving.' });
+      port.postMessage({ committed: false, code: 'version_changed', error: msg('detail.actions.reloadFirst') });
       return;
     }
     const remaining = d.deadline - Date.now();
@@ -264,7 +265,7 @@ window.addEventListener('message', async function (event) {
     cancelDiscovery = () => {
       retired = true;
       controller.abort();
-      port.postMessage({ committed: false, code: 'version_changed', error: 'The preview changed. Check your form and try again.' });
+      port.postMessage({ committed: false, code: 'version_changed', error: msg('detail.actions.previewChanged') });
     };
     pendingActionDiscoveries.add(cancelDiscovery);
     const list = await apiFetch(path, { headers, signal });
@@ -275,8 +276,8 @@ window.addEventListener('message', async function (event) {
     if (!list.ok) return port.postMessage(info);
     if (info.status !== 'ready') {
       port.postMessage({ committed: false, code: info.status, error: info.status === 'approval_required'
-        ? 'The owner needs to approve actions in Edit before changes can be saved.'
-        : 'Saving is unavailable for this app.' });
+        ? msg('detail.actions.approvalRequired')
+        : msg('detail.actions.unavailable') });
       return;
     }
     const body = JSON.stringify({
@@ -291,7 +292,7 @@ window.addEventListener('message', async function (event) {
     if (saved.ok || result.code === 'state_conflict') resyncState();
     port.postMessage(result);
   } catch {
-    if (!retired) port.postMessage({ error: 'Save unconfirmed. Check your data before trying again.' });
+    if (!retired) port.postMessage({ error: msg('detail.actions.unconfirmed') });
   } finally {
     pendingActionDiscoveries.delete(cancelDiscovery);
     clearTimeout(timer);
@@ -450,21 +451,21 @@ function refreshArtifact(discardConflict = false) {
 // as a saved Modify turn. Only the latter already has its own action notice.
 async function reloadArtifact({ discardConflict = false } = {}) {
   const status = document.getElementById('al-status');
-  status.textContent = 'Reloading artifact…';
+  status.textContent = msg('detail.reload.reloading');
   const answer = await refreshArtifact(discardConflict);
   if (answer === 'requested') {
     if (stateBanner && !stateWriteBlocked) stateBanner.hidden = true;
     status.textContent = '';
   } else if (answer === 'new-tab-required') {
-    status.textContent = 'Artifact permissions changed. ';
+    status.textContent = msg('detail.reload.permissionsChanged') + ' ';
     const link = document.createElement('a');
     link.href = '/artifacts/' + encodeURIComponent(ID);
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    link.textContent = 'Open in a new tab';
+    link.textContent = msg('detail.reload.openNewTab');
     status.appendChild(link);
   } else {
-    offerReload(status, 'Couldn’t load the artifact.');
+    offerReload(status, msg('detail.reload.failed'));
   }
 }
 
@@ -472,7 +473,7 @@ function offerReload(status, message) {
   status.textContent = message + ' ';
   const reload = document.createElement('button');
   reload.type = 'button';
-  reload.textContent = 'Reload artifact';
+  reload.textContent = msg('detail.reload.button');
   reload.addEventListener('click', reloadArtifact);
   status.appendChild(reload);
 }
@@ -503,44 +504,41 @@ document.addEventListener('exhibit:modify-preview-request', function (event) {
 // the first occurrence, and we only reveal the banner once.
 //
 // CAPABILITY_COPY maps a capability slug (set by the shim) to its support text:
-// the sentence shown in <details> and the label for the optional resource string
-// the shim attaches (e.g. a worker's script URL). Unknown slugs fall back to a
+// the sentence shown in <details> and a function naming the optional resource
+// string the shim attaches (e.g. a worker's script URL). Unknown slugs fall back to a
 // generic description so an added detection is never left with empty details.
 const CAPABILITY_COPY = {
   camera: {
-    detail: 'The preview can’t use your camera. Open this artifact in a new tab, where your browser can ask for permission.',
-    resourceLabel: 'Device'
+    detail: msg('detail.capability.cameraDetail'),
+    resource: resource => msgFragment('detail.capability.deviceResource', { resource })
   },
   microphone: {
-    detail: 'The preview can’t use your microphone. Open this artifact in a new tab, where your browser can ask for permission.',
-    resourceLabel: 'Device'
+    detail: msg('detail.capability.microphoneDetail'),
+    resource: resource => msgFragment('detail.capability.deviceResource', { resource })
   },
   'camera-microphone': {
-    detail: 'The preview can’t use your camera or microphone. Open this artifact in a new tab, where your browser can ask for permission.',
-    resourceLabel: 'Device'
+    detail: msg('detail.capability.cameraMicrophoneDetail'),
+    resource: resource => msgFragment('detail.capability.deviceResource', { resource })
   },
   geolocation: {
-    detail: 'The preview does not share your location. Open this artifact in a new tab, where your browser can ask for permission.',
-    resourceLabel: 'Request'
+    detail: msg('detail.capability.geolocationDetail'),
+    resource: resource => msgFragment('detail.capability.requestResource', { resource })
   },
   'redirected-origin': {
-    headline: 'A request was redirected to a site that is not allowed.',
+    headline: msg('detail.capability.redirectedHeadline'),
     hideDirectOpen: true,
-    detail: 'An allowed site redirected this request to another site. Your browser hides that destination from Exhibit. ' +
-      'If you know it, add it under Edit → Permissions. Opening a new tab does not bypass these permissions; ' +
-      'your browser’s Network panel can show the destination.',
-    recipientDetail: 'An allowed site redirected this request to another site. Your browser hides that destination from Exhibit. ' +
-      'Only the owner can allow this destination. Ask them to review this request. Opening a new tab does not bypass these permissions.',
-    resourceLabel: 'Blocked request'
+    detail: msg('detail.capability.redirectedDetail'),
+    recipientDetail: msg('detail.capability.redirectedRecipientDetail'),
+    resource: resource => msgFragment('detail.capability.blockedRequestResource', { resource })
   },
   'module-worker': {
-    detail: 'The preview can’t run this artifact’s background worker. Open it in a new tab to run it.',
-    resourceLabel: 'Worker script'
+    detail: msg('detail.capability.moduleWorkerDetail'),
+    resource: resource => msgFragment('detail.capability.workerScriptResource', { resource })
   }
 };
 const CAPABILITY_COPY_FALLBACK = {
-  detail: 'The preview can’t provide this browser feature. Try opening this artifact in a new tab.',
-  resourceLabel: 'Resource'
+  detail: msg('detail.capability.fallbackDetail'),
+  resource: resource => msgFragment('detail.capability.otherResource', { resource })
 };
 window.addEventListener('message', function(e) {
   const d = e.data;
@@ -558,7 +556,7 @@ window.addEventListener('message', function(e) {
     const connectedPreview = typeof CONNECTION_PROTECTED === 'boolean' && CONNECTION_PROTECTED;
     const explanation = READ_ONLY && copy.recipientDetail ? copy.recipientDetail : copy.detail;
     detail.textContent = connectedPreview && d.capability !== 'redirected-origin'
-      ? 'This feature is unavailable while the artifact uses connected accounts or private saved data in Exhibit.'
+      ? msg('detail.capability.connectedUnavailable')
       : explanation;
     // Most capabilities share the banner's headline ("open it directly to run
     // it"), which is true of every failure the sandbox causes. A capability
@@ -571,10 +569,9 @@ window.addEventListener('message', function(e) {
     if (d.resource) {
       const label = document.createElement('div');
       label.className = 'banner-detail-url';
-      label.textContent = copy.resourceLabel + ': ';
       const code = document.createElement('code');
       code.textContent = d.resource;
-      label.appendChild(code);
+      label.append(copy.resource(code));
       detail.appendChild(label);
     }
   }
@@ -643,7 +640,7 @@ function triggerDownload(dl) {
 // via PATCH (the single write path). Downloads and clipboard both ride this.
 // The viewer never surfaces a revoke control (that's now Edit-page-only,
 // av-hwx2) — this only grants on the artifact's first attempt.
-async function setCapabilityApproved(field, approved, label, stillPending = () => true) {
+async function setCapabilityApproved(field, approved, failureMessage, stillPending = () => true) {
   const st = document.getElementById('al-status');
   const promptID = { downloads_approved: 'dl-modal', clipboard_approved: 'clip-modal', links_approved: 'link-modal', camera_approved: 'media-modal', microphone_approved: 'media-modal', geolocation_approved: 'geo-modal' }[field];
   const promptStatus = document.getElementById(promptID)?.querySelector('[data-permission-status]');
@@ -654,7 +651,7 @@ async function setCapabilityApproved(field, approved, label, stillPending = () =
   }).catch(function() { return null; });
   if (!stillPending()) return false;
   if (!r || !r.ok) {
-    const message = '✗ Failed to update ' + label + ' permission';
+    const message = failureMessage;
     st.textContent = message;
     if (promptStatus) promptStatus.textContent = message;
     return false;
@@ -663,7 +660,7 @@ async function setCapabilityApproved(field, approved, label, stillPending = () =
 }
 
 async function setDownloadsApproved(approved, request) {
-  if (!(await setCapabilityApproved('downloads_approved', approved, 'download', () => pendingDownload === request && currentPreviewRequest(request)))) return false;
+  if (!(await setCapabilityApproved('downloads_approved', approved, msg('detail.permission.downloadFailed'), () => pendingDownload === request && currentPreviewRequest(request)))) return false;
   downloadsApproved = approved;
   return true;
 }
@@ -700,7 +697,7 @@ const clipModal = modalFor(clipDialog);
 function denyPendingClip() {
   const req = pendingClip;
   pendingClip = null;
-  if (req) replyClip(req, false, undefined, 'Clipboard access denied');
+  if (req) replyClip(req, false, undefined, msg("detail.clipboard.denied"));
 }
 for (const event of ['modal:closed', 'modal:disconnected']) clipDialog.addEventListener(event, denyPendingClip);
 onPreviewReset(() => {
@@ -719,12 +716,13 @@ window.addEventListener('message', function(e) {
   // Not ours to approve. Reject rather than drop: a clipboard call is a
   // promise the artifact is awaiting, so silence here is a hang, where a
   // rejection is the DOMException a blocked clipboard has always thrown.
-  if (!mayApprove() || !clipDialog.isConnected) { replyClip(req, false, undefined, 'Clipboard access denied'); return; }
+  if (!mayApprove() || !clipDialog.isConnected) { replyClip(req, false, undefined, msg("detail.clipboard.denied")); return; }
   if (pendingClip?.id === req.id && currentPreviewRequest(pendingClip)) return;
   denyPendingClip();
   if (clipDialog.open) clipModal.close();
   pendingClip = req;
-  document.getElementById('clip-direction').textContent = op === 'read' ? 'read' : 'write to';
+  // The page renders each wording whole; the request picks which one shows.
+  for (const sentence of clipDialog.querySelectorAll('[data-clipboard-op]')) sentence.hidden = sentence.dataset.clipboardOp !== op;
   document.getElementById('clip-allow').disabled = false;
   clipDialog.querySelector('[data-permission-status]').textContent = '';
   clipModal.show(frame);
@@ -749,7 +747,7 @@ async function clipboardResult(req) {
     await navigator.clipboard.writeText(req.text);
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err?.message || 'Clipboard operation failed' };
+    return { ok: false, error: err?.message || msg('detail.clipboard.failed') };
   }
 }
 async function performClipboard(req) {
@@ -757,7 +755,7 @@ async function performClipboard(req) {
   replyClip(req, result.ok, result.text, result.error);
 }
 async function setClipboardApproved(approved, request) {
-  if (!(await setCapabilityApproved('clipboard_approved', approved, 'clipboard', () => pendingClip === request && currentPreviewRequest(request)))) return false;
+  if (!(await setCapabilityApproved('clipboard_approved', approved, msg('detail.permission.clipboardFailed'), () => pendingClip === request && currentPreviewRequest(request)))) return false;
   clipboardApproved = approved;
   return true;
 }
@@ -810,10 +808,10 @@ async function checkedLinkDestination(destination) {
   try {
     const response = await window.apiNavigationCheck(ID, destination, document.body.dataset.relayHostPolicyValue);
     const result = await response.json();
-    if (!response.ok || typeof result.url !== 'string') throw new Error(result.error || 'This link is not permitted.');
+    if (!response.ok || typeof result.url !== 'string') throw new Error(result.error || msg('detail.linkNotPermitted'));
     return result.url;
   } catch (error) {
-    document.getElementById('al-status').textContent = error.message || 'Could not check this link. Try reopening the artifact.';
+    document.getElementById('al-status').textContent = error.message || msg('detail.linkCheckFailed');
     return null;
   }
 }
@@ -855,7 +853,7 @@ window.addEventListener('message', async function(e) {
 // viewer is read-only (av-hwx2) — like downloads/clipboard, it only grants on
 // the artifact's first attempt; the revoke control lives on the Edit page.
 async function setLinksApproved(approved, request) {
-  if (!(await setCapabilityApproved('links_approved', approved, 'link', () => pendingLink === request && currentPreviewRequest(request)))) return false;
+  if (!(await setCapabilityApproved('links_approved', approved, msg('detail.permission.linkFailed'), () => pendingLink === request && currentPreviewRequest(request)))) return false;
   linksApproved = approved;
   return true;
 }
@@ -875,7 +873,7 @@ document.getElementById('link-allow').addEventListener('click', async function()
     try { tab = window.open('', '_blank'); if (tab) tab.opener = null; }
     catch { tab?.close(); tab = null; }
     if (!tab) {
-      linkDialog.querySelector('[data-permission-status]').textContent = 'Your browser blocked the new tab. Allow popups and try again.';
+      linkDialog.querySelector('[data-permission-status]').textContent = msg('detail.popupBlocked');
       return false;
     }
     link.tab = tab;
@@ -921,7 +919,7 @@ const mediaModal = modalFor(mediaDialog);
 function denyPendingMedia() {
   const req = pendingMedia;
   pendingMedia = null;
-  if (req) replyMedia(req, false, 'Permission denied', 'NotAllowedError');
+  if (req) replyMedia(req, false, msg("detail.media.denied"), 'NotAllowedError');
 }
 for (const event of ['modal:closed', 'modal:disconnected']) mediaDialog.addEventListener(event, denyPendingMedia);
 onPreviewReset(() => {
@@ -929,10 +927,14 @@ onPreviewReset(() => {
   mediaModal.close();
 });
 
-// Prose for the devices a request named, for the prompt.
-function mediaDeviceLabel(req) {
-  if (req.video && req.audio) return 'your camera and microphone';
-  return req.video ? 'your camera' : 'your microphone';
+// Prose for the devices a request named, for the prompt. The prompt's sentence
+// comes from the server template; this names the devices in the same words its
+// own default does.
+// mediaDevices names the devices a request wants as the page's
+// data-media-devices values, so the dialog shows the one whole sentence for it.
+function mediaDevices(req) {
+  if (req.video && req.audio) return 'camera microphone';
+  return req.video ? 'camera' : 'microphone';
 }
 
 window.addEventListener('message', function(e) {
@@ -943,7 +945,7 @@ window.addEventListener('message', function(e) {
   const req = { id: String(d.id), audio: !!d.audio, video: !!d.video, frame, generation: previewGeneration };
   if (!req.audio && !req.video) return;
   if (typeof CONNECTION_PROTECTED === 'boolean' && CONNECTION_PROTECTED) {
-    replyMedia(req, false, 'Connected data must stay inside Exhibit; capture devices are unavailable in this preview.', 'NotAllowedError');
+    replyMedia(req, false, msg('detail.media.connected'), 'NotAllowedError');
     return;
   }
   // Approved means approved for every device this request named: a camera-only
@@ -953,7 +955,7 @@ window.addEventListener('message', function(e) {
     // Nothing to decide — the grant is already there, it just cannot be spent
     // in this frame. Ask the frame to raise the banner, which offers the
     // top-level render, and settle the call.
-    replyMedia(req, true, 'Capture devices are unavailable in the embedded preview; open the artifact directly',
+    replyMedia(req, true, msg('detail.media.openDirectly'),
       'NotSupportedError');
     return;
   }
@@ -967,16 +969,17 @@ window.addEventListener('message', function(e) {
   // gate is why an approved artifact is not a device grant, and why nothing
   // here needs to say more than "no".
   if (!mayApprove() || !mediaDialog.isConnected) {
-    replyMedia(req, false, 'Permission denied', 'NotAllowedError');
+    replyMedia(req, false, msg("detail.media.denied"), 'NotAllowedError');
     return;
   }
   // A second request arriving while the prompt is open displaces the first, so
   // settle the one being displaced rather than leaving its getUserMedia promise
   // pending forever — an artifact that never settles looks like a hang, which is
   // the failure mode this gate exists to remove.
-  if (pendingMedia) replyMedia(pendingMedia, false, 'Permission denied', 'NotAllowedError');
+  if (pendingMedia) replyMedia(pendingMedia, false, msg("detail.media.denied"), 'NotAllowedError');
   pendingMedia = req;
-  document.getElementById('media-devices').textContent = mediaDeviceLabel(req);
+  const devices = mediaDevices(req);
+  for (const sentence of mediaDialog.querySelectorAll('[data-media-devices]')) sentence.hidden = sentence.dataset.mediaDevices !== devices;
   document.getElementById('media-icon').className = req.video ? 'ph ph-camera' : 'ph ph-microphone';
   mediaDialog.querySelector('[data-permission-status]').textContent = '';
   mediaModal.show(frame);
@@ -999,11 +1002,11 @@ function replyMedia(req, banner, error, name) {
 // a dictation tool approved for a microphone never comes away with a camera.
 async function setMediaApproved(req) {
   if (req.video && !cameraApproved) {
-    if (!(await setCapabilityApproved('camera_approved', true, 'camera', () => pendingMedia === req && currentPreviewRequest(req)))) return false;
+    if (!(await setCapabilityApproved('camera_approved', true, msg('detail.permission.cameraFailed'), () => pendingMedia === req && currentPreviewRequest(req)))) return false;
     cameraApproved = true;
   }
   if (req.audio && !microphoneApproved) {
-    if (!(await setCapabilityApproved('microphone_approved', true, 'microphone', () => pendingMedia === req && currentPreviewRequest(req)))) return false;
+    if (!(await setCapabilityApproved('microphone_approved', true, msg('detail.permission.microphoneFailed'), () => pendingMedia === req && currentPreviewRequest(req)))) return false;
     microphoneApproved = true;
   }
   return true;
@@ -1019,7 +1022,7 @@ document.getElementById('media-allow').addEventListener('click', async function(
   pendingMedia = null;
   mediaModal.close();
   replyMedia(req, false,
-    'Capture devices are unavailable in the embedded preview; the artifact was opened directly',
+    msg('detail.media.openedDirectly'),
     'NotSupportedError');
 });
 
@@ -1054,7 +1057,7 @@ const geoModal = modalFor(geoDialog);
 function denyPendingGeolocation() {
   const req = pendingGeolocation;
   pendingGeolocation = null;
-  if (req) replyGeolocation(req, false, 'User denied Geolocation');
+  if (req) replyGeolocation(req, false, msg("detail.location.denied"));
 }
 for (const event of ['modal:closed', 'modal:disconnected']) geoDialog.addEventListener(event, denyPendingGeolocation);
 onPreviewReset(() => {
@@ -1069,28 +1072,28 @@ window.addEventListener('message', function(e) {
   if (!frame || e.source !== frame.contentWindow) return;
   const req = { id: d.id, frame, generation: previewGeneration };
   if (typeof CONNECTION_PROTECTED === 'boolean' && CONNECTION_PROTECTED) {
-    replyGeolocation(req, false, 'Connected data must stay inside Exhibit; location is unavailable in this preview.');
+    replyGeolocation(req, false, msg('detail.geolocation.connected'));
     return;
   }
   if (geolocationApproved) {
     // Nothing to decide. The approval exists; it just isn't spent in this
     // frame. Ask the frame to raise the banner, which offers the top-level
     // render.
-    replyGeolocation(req, true, 'Location is unavailable in the embedded preview; open the artifact directly');
+    replyGeolocation(req, true, msg('detail.geolocation.openDirectly'));
     return;
   }
   // Not ours to approve: settle it as the denial Block would produce. The
   // owner's approval would not have handed over the visitor's location anyway;
   // the browser asks its own question on the visitor's machine.
   if (!mayApprove() || !geoDialog.isConnected) {
-    replyGeolocation(req, false, 'User denied Geolocation');
+    replyGeolocation(req, false, msg("detail.location.denied"));
     return;
   }
   // A second request while the prompt is open displaces the first. Artifacts
   // commonly call getCurrentPosition and watchPosition back to back, and one
   // prompt for both is right, but the displaced one still gets its error
   // callback.
-  if (pendingGeolocation) replyGeolocation(pendingGeolocation, false, 'User denied Geolocation');
+  if (pendingGeolocation) replyGeolocation(pendingGeolocation, false, msg("detail.location.denied"));
   pendingGeolocation = req;
   geoDialog.querySelector('[data-permission-status]').textContent = '';
   geoModal.show(frame);
@@ -1107,7 +1110,7 @@ function replyGeolocation(req, banner, error) {
 }
 
 async function setGeolocationApproved(req) {
-  if (!(await setCapabilityApproved('geolocation_approved', true, 'location', () => pendingGeolocation === req && currentPreviewRequest(req)))) return false;
+  if (!(await setCapabilityApproved('geolocation_approved', true, msg('detail.permission.locationFailed'), () => pendingGeolocation === req && currentPreviewRequest(req)))) return false;
   geolocationApproved = true;
   return true;
 }
@@ -1121,7 +1124,7 @@ document.getElementById('geo-allow').addEventListener('click', async function() 
   if (!opened || pendingGeolocation !== req || !currentPreviewRequest(req)) return;
   pendingGeolocation = null;
   geoModal.close();
-  replyGeolocation(req, false, 'Location is unavailable in the embedded preview; the artifact was opened directly');
+  replyGeolocation(req, false, msg('detail.geolocation.openedDirectly'));
 });
 
 // What a blocked origin becomes when the visitor cannot approve it (av-awr4).
@@ -1153,9 +1156,8 @@ function explainBlockedOrigin(origin) {
   const headline = document.getElementById('origin-blocked-headline');
   if (headline) {
     headline.textContent = blockedOrigins.length === 1
-      ? 'This artifact tried to reach ' + origin + '. The owner has not allowed it.'
-      : 'This artifact tried to reach ' + blockedOrigins.length +
-        ' sites the owner has not allowed.';
+      ? msg('detail.blockedOrigin.single', { origin })
+      : msg('detail.blockedOrigin.several', { count: blockedOrigins.length });
   }
   const list = document.getElementById('origin-blocked-list');
   if (list) {
@@ -1188,14 +1190,10 @@ networkPrompt.install({
 // "Update from source" — only reachable from the controls' ⋮ menu, which the
 // server renders only for URL-ingested artifacts (SOURCE_URL is '' otherwise).
 async function refetchSource() {
-  const warning = 'Update from the source URL?\n\n' +
-    SOURCE_URL + '\n\n' +
-    'The fetched page and its files are saved as a new version. You can restore the current version from Edit → Versions. ' +
-    'Network permissions stay the same; new sites need your approval. ' +
-    'Saved data is kept, but may not work with the updated page.';
+  const warning = msg('detail.refetch.warning', { sourceUrl: SOURCE_URL });
   if (!confirm(warning)) return;
   const st = document.getElementById('al-status');
-  st.textContent = 'Fetching…';
+  st.textContent = msg('detail.refetch.fetching');
   try {
     const r = await apiFetch('/api/artifacts/' + ID + '/refetch', {
       method: 'POST',
@@ -1203,40 +1201,37 @@ async function refetchSource() {
     });
     if (!r.ok) {
       const txt = await r.text().catch(() => '');
-      st.textContent = 'Couldn’t update: ' + (txt.trim() || r.statusText);
+      st.textContent = msg('detail.refetch.failed', { error: txt.trim() || r.statusText });
       return;
     }
     const data = await r.json().catch(() => ({}));
     if (data.updated === false) {
-      st.textContent = 'Already up to date.';
+      st.textContent = msg('detail.refetch.upToDate');
       return;
     }
     liveArtifactFrame().dataset.sourceRevision = data.artifact.source_revision;
     const note = refetchNote(data);
-    if (note) offerReload(st, 'Updated. ' + note);
+    if (note) offerReload(st, note);
     else await reloadArtifact();
   } catch (e) {
-    st.textContent = 'Couldn’t update: ' + e.message;
+    st.textContent = msg('detail.refetch.failed', { error: e.message });
   }
 }
 
 // refetchNote names what a refetch left for the user to act on: new origins
 // nobody has allowed or refused yet (the response reports them and never
 // approves them, av-b17a), and assets that could not be saved into the file.
-// Empty when there is nothing to say.
+// Empty when there is nothing to say. Each combination is its own whole
+// message, so no sentence is assembled from pieces.
 function refetchNote(data) {
   const unapproved = data.footprint_changed ? (data.undecided_origins || []) : [];
   const failures = (data.snapshot && data.snapshot.failures) || [];
-  const parts = [];
-  if (unapproved.length > 0) {
-    parts.push('It now contacts ' + unapproved.join(', ') +
-      ', which will ask for approval when used.');
-  }
-  if (failures.length > 0) {
-    parts.push(failures.length + (failures.length === 1 ? ' asset' : ' assets') +
-      ' could not be saved into the file and still load from the source site.');
-  }
-  return parts.join(' ');
+  const origins = formatList(unapproved);
+  const count = failures.length;
+  if (unapproved.length > 0 && count > 0) return msg('detail.refetch.updatedOriginsAssets', { origins, count });
+  if (unapproved.length > 0) return msg('detail.refetch.updatedOrigins', { origins });
+  if (count > 0) return msg('detail.refetch.updatedAssets', { count });
+  return '';
 }
 
 // Existing server-rendered toolbar action.

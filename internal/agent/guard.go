@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // The usage-policy guardrail (av-gust).
@@ -27,7 +29,7 @@ import (
 // so no text the extension or a model produced ever reaches the user on a
 // block. A failed screen reads the same as a refusal, so the reply is no
 // oracle for probing the screen.
-const GuardrailBlockedReply = "This request isn't allowed under this instance's usage policy."
+var GuardrailBlockedReply = messages.Text(messages.EnglishUS, "server.agent.guardrailBlocked")
 
 // guardSignal prefixes every notify message ext/guard.ts sends. It must match
 // GUARD_SIGNAL there. The word after it says what the signal is: "blocked" and

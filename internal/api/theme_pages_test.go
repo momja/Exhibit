@@ -13,7 +13,7 @@ import (
 
 func assertThemedPage(t *testing.T, body, theme, page string) {
 	t.Helper()
-	assert.Contains(t, body, `<html lang="en" data-gallery-theme="`+theme+`">`, page)
+	assert.Contains(t, body, `<html lang="en-US" data-gallery-theme="`+theme+`">`, page)
 	assert.Contains(t, body, `<link rel="stylesheet" href="`+assetURL("gallery/themes.css")+`">`, page)
 	chrome := portableui.Chrome(theme)
 	assert.Contains(t, body, `<meta name="theme-color" media="(prefers-color-scheme: light)" content="`+chrome.Light+`">`, page)

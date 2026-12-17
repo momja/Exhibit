@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -31,7 +32,7 @@ func (ro *Router) connectionArtifactsPartial(w http.ResponseWriter, r *http.Requ
 		Query:        strings.TrimSpace(params.Get("q")),
 	}
 	if !ro.cfg.Relay.Enabled || ro.cfg.Connections == nil || view.ConnectionID == "" {
-		writeFragmentMessage(w, http.StatusNotFound, "Account unavailable. Choose another account.")
+		writeFragmentMessage(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.connectionArtifacts.accountUnavailable"))
 		return
 	}
 	active, err := ro.cfg.Connections.HasActiveConnection(r.Context(), view.ViewerID, view.ConnectionID)
@@ -40,13 +41,13 @@ func (ro *Router) connectionArtifactsPartial(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if !active {
-		writeFragmentMessage(w, http.StatusNotFound, "Account unavailable. Choose another account.")
+		writeFragmentMessage(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.connectionArtifacts.accountUnavailable"))
 		return
 	}
 	if raw := params.Get("offset"); raw != "" {
 		view.Offset, err = strconv.Atoi(raw)
 		if err != nil || view.Offset < 0 || view.Offset > math.MaxInt-connectionArtifactPageSize {
-			writeFragmentMessage(w, http.StatusBadRequest, "Invalid page. Search again.")
+			writeFragmentMessage(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.connectionArtifacts.invalidPage"))
 			return
 		}
 	}
