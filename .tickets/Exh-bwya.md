@@ -39,3 +39,7 @@ Round 2: gated the estimated 80px toolbar bleed to narrow iOS WebKit; clipped ho
 **2026-11-29T05:21:04Z**
 
 Round 3: sampled day/dusk portrait bottom-row averages into painting-ground tokens, clarified the iOS-family gate and architecture, and expanded the device checklist with a fallback. Physical device verification remains pending.
+
+**2026-12-17T06:18:56Z**
+
+Replaced the scroll spacer with a clipped root and a scene sized to the large viewport plus 64px for the compact toolbar (58px measured). The canvas now matches the sky. Restore the form after a focus pan when the visual viewport can show it in full. On an iPhone 18 Pro simulator in iOS 27.2 Safari, the 402×714 portrait viewport had an 818px scene with no solid strip in either theme. Swiping and focusing the local 280px and 520px provider fixtures preserved the layout after settling. The descent finished at the same edge and landscape retained its original geometry. Physical iOS 26 Safari with live Clerk and the onscreen keyboard still needs acceptance.

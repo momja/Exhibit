@@ -159,17 +159,6 @@
    * letting the form cover the figure. */
   .login-painted{--login-inset:20px;--login-painting-h:clamp(240px,40dvh,380px);min-height:100dvh;background:linear-gradient(var(--painting-sky-top),var(--painting-sky-bottom))}
   .login-scene{position:absolute;background:linear-gradient(var(--painting-sky-top),var(--painting-sky-bottom))}
-  /* iOS-family touch proxy, not a UA check: includes iPadOS WebKit (such
-   * as narrow Split View), but excludes desktop macOS Safari. Scrolling paint
-   * may appear behind the floating toolbar. */
-  @supports (-webkit-touch-callout:none){
-    html:has(.login-hosted){background:var(--painting-ground)}
-    .login-hosted{--login-toolbar-bleed:80px;overflow-x:clip;overflow-y:visible;contain:none}
-    /* Estimated toolbar bleed; confirm on a physical device. */
-    .login-hosted::after{content:"";position:absolute;top:100%;width:1px;height:var(--login-toolbar-bleed);pointer-events:none}
-    .login-hosted .login-scene{bottom:calc(-1 * var(--login-toolbar-bleed))}
-    .login-hosted .login-content-clip{display:flex;flex:1;min-height:0;overflow:clip;flex-direction:column}
-  }
   .login-scene-composite{inset:auto 0 0;height:var(--login-painting-h);-webkit-mask-image:linear-gradient(transparent 0,#000 28%);mask-image:linear-gradient(transparent 0,#000 28%)}
   .login-scene-image{object-position:50% 100%}
   .login-scene::after{background:linear-gradient(var(--painting-shade) 0,var(--painting-shade) 30%,transparent 62%)}
@@ -185,6 +174,24 @@
   .login-hosted .login-content{margin-block:0;gap:22px;padding-block:clamp(8px,1.8dvh,16px) 12px;transform-origin:top center}
   .login-hosted .login-headline{font-size:clamp(32px,min(12vw,6.2dvh),56px)}
   .login-hosted .login-clerk{padding-block:16px}
+}
+
+/* Narrow iOS WebKit, including iPad Split View. Safari paints document
+ * overflow behind its floating toolbar. Clip at the root so a swipe cannot
+ * scroll the form. Keep oversized Clerk steps inside the fitted page. */
+@media (max-width:600px) and (display-mode:browser){
+  @supports (-webkit-touch-callout:none) and (height:100lvh){
+    html:has(> .login-hosted){overflow:clip;background:var(--painting-sky-top)}
+    .login-hosted{overflow:visible;contain:none}
+    .login-hosted .login-content-clip{display:flex;flex-direction:column;flex:1;min-height:0;overflow:clip}
+    .login-hosted .login-scene{
+      /* Even the large viewport excludes the compact bar (58px measured).
+       * Allow 64px for it. Only the scene grows, so Clerk still fits 100dvh. */
+      bottom:auto;height:calc(100lvh + 64px);
+      /* Blend the shaded sky into the status bar's unshaded canvas. */
+      mask-image:linear-gradient(transparent,#000 var(--header-height));
+    }
+  }
 }
 
 @media (max-height:650px){
@@ -207,4 +214,4 @@
   .login-hosted .login-headline{font-size:clamp(32px,5vw,42px)}
 }
 
-@media (forced-colors:active){.login-hosted::after{content:none}.login-scene{display:none}.login-intro,.login-wordmark{color:CanvasText;text-shadow:none}}
+@media (forced-colors:active){.login-scene{display:none}.login-intro,.login-wordmark{color:CanvasText;text-shadow:none}}
