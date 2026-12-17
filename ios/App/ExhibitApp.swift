@@ -190,9 +190,9 @@ final class LibrarySession {
             pairingCode = ""
             message = detail
         } catch MobileError.incompatible where customAddress != nil {
-            message = String(localized: "This website doesn’t support sign-in with this app. Check the address or ask the server owner to update Exhibit.")
+            message = String(localized: "This website doesn’t support sign-in from this app. Check the address or ask the server owner to update Exhibit.")
         } catch MobileError.offline where customAddress != nil {
-            message = String(localized: "Couldn’t reach Exhibit. Check the address and your connection. For a local server, allow Local Network access in Settings.")
+            message = String(localized: "Couldn’t reach Exhibit. Check the server address and your connection. For a local server, allow Local Network access in Settings.")
         } catch { message = error.localizedDescription }
     }
 
@@ -315,7 +315,7 @@ final class LibrarySession {
               let binding = home.bindings.first(where: { enrollment.placementID(for: $0.id) == id }),
               let tool = tools.first(where: { $0.id == binding.artifactId }) else {
             path = []
-            message = String(localized: "That widget is no longer available. Review your tools or change the selection in Edit Widget.")
+            message = String(localized: "That widget is no longer available. Review your artifacts or change the selection in Edit Widget.")
             return
         }
         path = [tool]

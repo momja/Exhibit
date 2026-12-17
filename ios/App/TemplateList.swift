@@ -110,7 +110,7 @@ private struct TemplateSetup: View {
                     .pickerStyle(.segmented)
                 }
             } header: {
-                Text("Tool and widget")
+                Text("Artifact and widget")
             } footer: {
                 Text("Create both in your library. You can adjust labels, preview each size and review access before installing.")
             }
@@ -119,7 +119,7 @@ private struct TemplateSetup: View {
                 Button {
                     Task { if let tool = await model.create(options) { didCreate(tool) } }
                 } label: {
-                    if model.busy { ProgressView("Creating tool") }
+                    if model.busy { ProgressView("Creating artifact") }
                     else { Label("Create and preview", systemImage: "plus") }
                 }
                 .disabled(options.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || options.title.count > 56)

@@ -31,7 +31,7 @@ struct LibraryView: View {
             .background(.paper)
             .navigationTitle("Library")
             .refreshable { await session.refresh() }
-            .searchable(text: $query, prompt: "Search tools")
+            .searchable(text: $query, prompt: "Search artifacts")
             .overlay {
                 if session.message == nil && results.isEmpty {
                     emptyLibrary
@@ -42,7 +42,7 @@ struct LibraryView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("New tool", systemImage: "plus") { chat = ChatStart() }
+                    Button("New artifact", systemImage: "plus") { chat = ChatStart() }
                         .accessibilityIdentifier("new-tool")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -79,7 +79,7 @@ struct LibraryView: View {
         if session.busy {
             ProgressView("Loading library")
         } else if query.isEmpty {
-            ContentUnavailableView("No tools yet", systemImage: "square.grid.2x2")
+            ContentUnavailableView("No artifacts yet", systemImage: "square.grid.2x2")
         } else {
             ContentUnavailableView.search(text: query)
         }
@@ -108,9 +108,9 @@ struct ApprovedInstallation: View {
 private struct InstallationGuide: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Touch and hold an empty spot on the Home Screen. Tap Edit, then Add Widget, or tap +. Search for Exhibit and choose a size.")
-            Text("Touch and hold the widget and choose Edit Widget. Tap Tool and choose the code shown in Exhibit under Allowed on this device. Each copy can show a different tool.")
-            Text("To remove one copy, touch and hold it and choose Remove Widget. Other copies and schedules continue working.")
+            Text("Touch and hold an empty area on the Home Screen. Tap Edit, then Add Widget, or tap +. Search for Exhibit and choose a size.")
+            Text("Touch and hold the widget and choose Edit Widget. Tap Artifact and choose the code shown in Exhibit under Allowed on this device. Each copy can show a different artifact.")
+            Text("To remove one copy, touch and hold it, then choose Remove Widget. Other copies and scheduled refreshes keep working.")
         }
         .font(.callout).padding(.vertical, 6)
     }
@@ -136,7 +136,7 @@ struct SettingsView: View {
                 } else if session.client != nil {
                     Section("Connected account") {
                         if let server = session.accountServer { Text(verbatim: server) }
-                        Text("Reconnect to confirm the active account.").font(.callout)
+                        Text("Reconnect to confirm your account.").font(.callout)
                     }
                 }
                 if let home = session.home {
@@ -148,7 +148,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("Add a widget") {
-                    Text("Open a tool and review access to allow its widget on this device.")
+                    Text("Open an artifact and review access to allow its widget on this device.")
                         .font(.callout)
                     InstallationGuide()
                 }
@@ -157,7 +157,7 @@ struct SettingsView: View {
                         Task { await session.signOut() }
                     }
                 } footer: {
-                    Text("This clears local data and disconnects this device’s widgets. If you’re offline, also revoke the device in Settings on the web.")
+                    Text("Signing out deletes local data and disconnects this device’s widgets. If you’re offline, also revoke this device in Settings on the web.")
                 }
             }
             .navigationTitle("Settings")
@@ -183,20 +183,20 @@ private struct PrivacyDetails: View {
                 Link("Manage account on the web", destination: account.origin.url.appending(path: "settings"))
             } header: { Text("Connected account") } footer: {
                 if server != nil {
-                    Text("Confirm the signed-in account in your browser. Use Delete account in web Settings if your server supports it. For a server without accounts, contact its operator.")
+                    Text("Check the signed-in account in your browser. If your server supports it, use Delete account in Settings on the web. If your server has no accounts, contact its operator.")
                 } else {
-                    Text("Confirm the signed-in account in your browser. To delete it, choose Delete account in Settings on the web.")
+                    Text("Check which account is signed in on the web. To delete it, go to Settings → Delete account.")
                 }
             }
             Section("On this device") {
                 Text("The app keeps access tokens in Keychain and saves drafts and widget data in protected files. Sign out to remove this app’s local data. Website sign-in is separate.")
-                Text("iOS may show widgets while locked. Hide widget details in Settings to replace content and names after the next reload.")
+                Text("iOS may show widgets while your device is locked. Turn on Hide widget details in Settings to hide names and data after the next reload.")
             }
             Section("Agent and widgets") {
                 if server != nil {
-                    Text("When you allow a chat, your server may send messages, chat history, tool contents and saved data to its AI provider. Ask the operator which provider it uses before sharing sensitive information.")
+                    Text("When you allow a chat, your server may send messages, chat history, artifact contents and saved data to its AI provider. Ask the operator which provider it uses before sharing sensitive information.")
                 } else {
-                    Text("When you allow a chat, Exhibit may send messages, chat history, tool contents and saved data to its AI provider. Check which provider is used before sharing sensitive information.")
+                    Text("When you allow a chat, Exhibit may send messages, chat history, artifact contents and saved data to its AI provider. Check which provider is used before sharing sensitive information.")
                 }
                 Text("Templates and widget actions don’t call an AI model. The widget reads approved values and sends actions to Exhibit. Schedules can refresh connected data even without a placement.")
             }

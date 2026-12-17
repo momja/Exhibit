@@ -58,7 +58,7 @@ struct ChatUpdate: Decodable, Sendable {
     var notice: String? {
         switch phase {
         case "failed": String(localized: "The agent couldn’t finish. Check what was saved before trying again.")
-        case "blocked": String(localized: "The usage policy doesn’t allow this request. Try a different description.")
+        case "blocked": String(localized: "This request is blocked by the usage policy. Try a different description.")
         case "stopped": String(localized: "Stopped. Saved changes remain available in history.")
         case "allowance": String(localized: "The agent has reached its limit. Check Usage in Exhibit.")
         default: nil
@@ -112,7 +112,7 @@ enum AgentStatus: String, Decodable, Sendable {
     var detail: String? {
         switch self {
         case .ready: nil
-        case .configuration: String(localized: "Configure an agent key in Exhibit’s web Settings to use chat.")
+        case .configuration: String(localized: "Add an agent key in Settings on the web to use chat.")
         case .allowance: String(localized: "Your agent allowance is used up. Check Usage in Exhibit to see when it resets.")
         case .unavailable: String(localized: "The agent isn’t enabled.")
         }

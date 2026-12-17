@@ -144,7 +144,7 @@ struct HomePanel: View {
                     .lineLimit(size.isTall ? 2 : 1)
                 if let binding, size != .small, let url = ExhibitHome.route(binding).url {
                     Link(destination: url) { title }
-                        .accessibilityHint("Open this tool in Exhibit")
+                        .accessibilityHint("Open this artifact in Exhibit")
                 } else { title }
             }
             if let notice {
@@ -393,7 +393,7 @@ struct HomeExample: View {
             HomeProgress(number: 3, total: 4, ring: false)
             if size.isTall {
                 Text("Last 7 days").font(.caption).foregroundStyle(.secondary)
-                HistoryChart(points: [2, 5, 4, 3, 7, 4, 8], line: false, unit: "pages")
+                HistoryChart(points: [2, 5, 4, 3, 7, 4, 8], line: false, unit: String(localized: "pages"))
             }
         }.lineLimit(1).minimumScaleFactor(0.75)
     }

@@ -30,7 +30,7 @@ struct WidgetChange: Identifiable, Equatable {
                   claim.expires > now.seconds, seen.insert(claim.reference).inserted else { return }
             let label: String
             if let row, let checked = control.checked {
-                label = checked ? String(localized: "Uncheck “\(row)”") : String(localized: "Check off “\(row)”")
+                label = checked ? String(localized: "Uncheck “\(row)”") : String(localized: "Mark “\(row)” as complete")
             } else {
                 label = control.label
             }
@@ -68,10 +68,10 @@ struct WidgetControls: View {
     var body: some View {
         Section("Widget controls") {
             if options.isEmpty {
-                Text("No changes available. Refresh the widget or open the tool in your browser.")
+                Text("No changes available. Refresh the widget or open the artifact in your browser.")
             } else {
                 if binding.mode == "shared" {
-                    Text("Everyone using this shared data can see changes you make.")
+                    Text("Everyone who shares this data can see your changes.")
                 }
                 if showSizes {
                     Picker("Controls for", selection: $size) {
@@ -93,9 +93,9 @@ struct WidgetControls: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             if binding.mode == "shared" {
-                Text("Everyone using this shared data can see changes you make.")
+                Text("Everyone who shares this data can see your changes.")
             } else {
-                Text("This changes your saved data in the tool and its widgets.")
+                Text("This changes your saved data in the artifact and its widgets.")
             }
         }
     }

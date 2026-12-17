@@ -47,11 +47,11 @@ private struct ExhibitWidgetView: View {
         case .sample:
             HomeExample(size: size)
         case .choose:
-            hint("Choose a tool", message: "Allow one in Exhibit, then use Edit Widget.")
+            hint("Choose an artifact", message: "Allow one in Exhibit, then use Edit Widget.")
         case .reconnect:
             hint("Open Exhibit", message: "Reconnect or review this widget.")
         case .hidden:
-            hint("Details hidden", message: "Open Exhibit to view this tool.")
+            hint("Details hidden", message: "Open Exhibit to view this artifact.")
         case .unavailable:
             hint("No recent data", message: "Open Exhibit to refresh.")
         case .newDay(let zone):
@@ -90,7 +90,7 @@ struct ExhibitWidgets: Widget {
             ExhibitWidgetView(entry: entry)
         }
         .configurationDisplayName("Exhibit")
-        .description("See and update a tool you choose in Exhibit.")
+        .description("See and update an artifact you choose in Exhibit.")
         .supportedFamilies(families)
     }
 }

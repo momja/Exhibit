@@ -19,12 +19,12 @@ struct ConnectView: View {
                         Text("Exhibit")
                             .font(.system(.largeTitle, design: .serif, weight: .bold))
                             .accessibilityAddTraits(.isHeader)
-                        Text("Bring your tools to your Home Screen.")
+                        Text("Bring your artifacts to your Home Screen.")
                             .foregroundStyle(.mutedInk)
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         if !session.canSignIn {
-                            Text("This build supports self-hosted accounts only.")
+                            Text("Only self-hosted accounts can sign in here.")
                                 .font(.callout).fixedSize(horizontal: false, vertical: true)
                         }
                         if session.signIn != .standard && session.hostedWebsite != nil {
@@ -83,10 +83,10 @@ struct ConnectView: View {
                             .foregroundStyle(.panel)
                     }
                     if session.needsCode {
-                        Text("This code connects you as the server owner. You choose which widgets to allow on this device.")
+                        Text("This code signs you in as the server owner. You choose which widgets to allow on this device.")
                             .foregroundStyle(.mutedInk).font(.footnote)
                     } else if session.customAddress != nil {
-                        Text("You’ll sign in on your server. Choose which widgets to allow on this device after you connect.")
+                        Text("Sign in on your server. Then choose which widgets to allow on this device.")
                             .foregroundStyle(.mutedInk).font(.footnote)
                     }
                 }

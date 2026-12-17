@@ -25,7 +25,7 @@ struct ChatView: View {
                         }
                         if let update = model.update {
                             if update.omitted == true {
-                                Text("Showing recent messages. Find the full conversation in History.").font(.footnote)
+                                Text("Showing recent messages only. See the full conversation in History.").font(.footnote)
                             }
                             ConversationLines(lines: update.messages)
                             if let partial = update.partial { Text(verbatim: partial) }
@@ -87,7 +87,7 @@ struct ChatView: View {
             Button("Allow and send") { Task { await model.allow(submission) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("\(model.serviceName) may share your messages, chat history, tool contents and saved data with its AI provider. The agent can edit this tool and its data. Charges may apply.")
+            Text("\(model.serviceName) may share your messages, chat history, artifact contents and saved data with its AI provider. The agent can edit this artifact and its data. Charges may apply.")
         }
         .interactiveDismissDisabled(model.busy)
         .task { await model.enter() }
@@ -100,12 +100,12 @@ struct ChatView: View {
 
     @ViewBuilder private var introduction: some View {
         let creating = model.start.tool == nil
-        Text(creating ? "What would you like to track?" : "What would you like to change?")
+        Text(creating ? "What would you like to track?" : "What do you want to change?")
             .font(.system(.title2, design: .serif, weight: .bold))
             .accessibilityAddTraits(.isHeader)
         Text(creating
-             ? "Describe a tool and what you want to see or do on your Home Screen."
-             : "Describe the change. The agent can inspect and edit this tool, its widget and saved data.")
+             ? "Describe an artifact and what you want to see or do on your Home Screen."
+             : "Describe the change. The agent can inspect and edit this artifact, its widget and saved data.")
             .foregroundStyle(.mutedInk)
 
         if creating, let client = session.client {
@@ -126,14 +126,14 @@ struct ChatView: View {
         if let reason = model.availability?.detail {
             Text(reason).font(.callout)
             if let url = session.account?.origin.url.appending(component: "settings") {
-                Link("Open web Settings", destination: url)
+                Link("Open Settings on the web", destination: url)
             }
             Button("Check again") { Task { await model.reconnect() } }
         } else if model.availability == .ready {
             Text("Try asking").font(.subheadline.weight(.medium)).foregroundStyle(.mutedInk)
             let sample = creating
-                ? String(localized: "Make me a water tracker with a goal of eight glasses and a one-tap button.")
-                : String(localized: "Build a Home Screen widget for this tool using my saved data.")
+                ? String(localized: "Make a water tracker with a goal of eight glasses and a one-tap button.")
+                : String(localized: "Build a Home Screen widget for this artifact using my saved data.")
             suggestion(sample)
             if creating {
                 suggestion(String(localized: "Create a fictional savings goal with two fixed deposit buttons and a seven-day trend."))
@@ -159,14 +159,14 @@ struct ChatView: View {
     private var delivery: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Delivery unconfirmed").font(.headline)
-            Text("Check this chat and your tool before sending another message. We haven’t retried the request.")
+            Text("Check this chat and your artifact before sending another message. We haven’t retried the request.")
             Button("Check delivery") { Task { await model.reconnect() } }
             Button("I’ve checked the conversation") { discard = true }
         }.font(.callout)
         .confirmationDialog("Allow a new message?", isPresented: $discard) {
             Button("Keep draft and allow sending") { model.discardUnconfirmed() }
         } message: {
-            Text("If the first request reached the agent, resending it could make the change twice and use more allowance.")
+            Text("If the agent received your first message, sending it again could repeat the change and use more of your allowance.")
         }
     }
 
@@ -212,7 +212,7 @@ struct ChatView: View {
                 if model.message.utf8.count > 16_384 {
                     Text("Shorten the message to 16 KB.").font(.caption)
                 } else if model.update?.messages.isEmpty != false {
-                    Text("Sending uses the agent and may incur charges.")
+                    Text("Sending this message may incur agent charges.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } else if model.reconnecting { ProgressView("Checking agent") }
@@ -225,7 +225,7 @@ struct ChatView: View {
         VStack(alignment: .leading, spacing: 14) {
             Label(tool.title, systemImage: "checkmark.circle").font(.headline)
             if let review = model.review {
-                Text("Live preview · Taps here won’t save changes.").font(.footnote).foregroundStyle(.mutedInk)
+                Text("Preview only. Changes won’t be saved.").font(.footnote).foregroundStyle(.mutedInk)
                 WidgetPreview(value: review.projection, selection: $previewSelection) { tap in
                     guard let client = session.client else { throw MobileError.expired }
                     return try await client.review(tool, simulation: tap).projection
@@ -236,11 +236,11 @@ struct ChatView: View {
                     Button("Review access") { approval = review }
                         .buttonStyle(.borderedProminent).accessibilityIdentifier("chat-review")
                 } else {
-                    Text("Open the tool to check compatibility and repair the widget before allowing access.")
+                    Text("Open the artifact to check compatibility and repair the widget before allowing access.")
                         .font(.callout)
                 }
             }
-            Button("Open tool") { open(tool) }.disabled(model.busy || model.running)
+            Button("Open artifact") { open(tool) }.disabled(model.busy || model.running)
         }
         .padding(16).background(.panel, in: RoundedRectangle(cornerRadius: 20))
     }

@@ -81,7 +81,7 @@ private struct VersionDetail: View {
                 Section("Compared with version \(pair.now.headSeq)") {
                     Label(pair.widgetChanged ? "Different Home Screen definition" : "Same Home Screen definition",
                           systemImage: "rectangle.grid.2x2")
-                    Label(pair.sourceChanged ? "Different tool source" : "Same tool source", systemImage: "doc.text")
+                    Label(pair.sourceChanged ? "Different artifact source" : "Same artifact source", systemImage: "doc.text")
                     DefinitionText(label: "Version \(version.seq)", text: pair.past.body)
                     if pair.widgetChanged { DefinitionText(label: "Current definition", text: pair.now.body) }
                 }
@@ -89,23 +89,23 @@ private struct VersionDetail: View {
                     Section {
                         if pair.canReplaceWidget {
                             Button("Restore widget only") { onlyWidget = true }
-                                .confirmationDialog("Use this definition with today’s data?", isPresented: $onlyWidget) {
+                                .confirmationDialog("Use this definition with current data?", isPresented: $onlyWidget) {
                                     Button("Restore widget only") { restore(widgetOnly: true) }
                                 } message: {
-                                    Text("The tool, gallery tile and saved data stay as they are. Changes in access require a new review.")
+                                    Text("The artifact, its glance and saved data stay the same. Review access again if it changes.")
                                 }
                         }
                         Button("Restore entire version", role: .destructive) { restoring = true }
                             .confirmationDialog("Restore version \(version.seq)?", isPresented: $restoring) {
                                 Button("Restore entire version", role: .destructive) { restore(widgetOnly: false) }
                             } message: {
-                                Text("This replaces the tool, gallery tile, Home Screen definition and your saved data with that version. It can affect everyone using shared data. Your current version stays in history. Review device access again.")
+                                Text("This restores the artifact, its glance, the Home Screen widget layout and your saved data. It may affect everyone using shared data. The current version stays in history. Review device access again.")
                             }
                     } footer: {
                         if pair.sourceChanged {
-                            Text("The source has changed. Check the widget against the current tool in the editor before reusing it.")
+                            Text("The source has changed. Check the widget against the current artifact in the editor before reusing it.")
                         } else {
-                            Text("Restoring creates a new version. It never restores revoked access.")
+                            Text("Restoring creates a new version. Revoked access is not restored.")
                         }
                     }
                 }

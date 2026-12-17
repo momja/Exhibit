@@ -30,7 +30,7 @@ struct DefinitionView: View {
                             }
                         }
                     } footer: {
-                        Text("Check the storage keys and fields against your existing tool. This adds a definition only.")
+                        Text("Check the storage keys and fields against your existing artifact. This adds a definition only.")
                     }
                 }
                 if let design = model.fields { settings(design) }
@@ -46,7 +46,7 @@ struct DefinitionView: View {
                         Task { await model.check() }
                     }.disabled(model.text.isEmpty || model.newer != nil)
                 } footer: {
-                    Text("Drafts are stored on this device. Preview sends a copy to Exhibit without saving it. Changes to access require a new review.")
+                    Text("Drafts stay on this device. Preview sends a copy to Exhibit but does not save it. Access changes need a new review.")
                 }
                 if let value = model.preview { preview(value) }
                 if let problem = model.problem { Text(verbatim: problem).font(.callout).textSelection(.enabled) }
@@ -62,10 +62,10 @@ struct DefinitionView: View {
                             .confirmationDialog("Disconnect every device using this widget?", isPresented: $removing) {
                                 Button("Delete definition", role: .destructive) { Task { await model.save(remove: true) } }
                             } message: {
-                                Text("The tool, its gallery tile, saved data and schedules will remain. Restoring a version won’t restore device access.")
+                                Text("The artifact, its glance, saved data and schedules remain. Restoring a version won’t restore device access.")
                             }
                     } footer: {
-                        Text("You can manage schedules on the tool screen. Removing a copy in iOS leaves this definition available.")
+                        Text("You can manage schedules on the artifact screen. Removing a copy in iOS leaves this definition available.")
                     }
                 }
             } else if let problem = model.problem {
@@ -87,7 +87,7 @@ struct DefinitionView: View {
                     else { Task { await model.save() } }
                 }
                 .disabled(!model.canSave)
-                .confirmationDialog("Does this match the current tool?", isPresented: $confirming) {
+                .confirmationDialog("Does this match the current artifact?", isPresented: $confirming) {
                     Button("Confirm compatibility and save") { Task { await model.save(confirmed: true) } }
                 } message: {
                     Text("The source changed. Check that each storage key, field and operation still has the same meaning. Each device must review access again.")
@@ -136,7 +136,7 @@ struct DefinitionView: View {
 
     private func conflict(_ draft: DefinitionDraft, _ newer: HomeDocument) -> some View {
         Section {
-            Text("The saved version changed after you started editing. Compare both copies, then choose which one to keep editing.")
+            Text("The saved version changed while you edited. Compare both copies, then choose which to keep editing.")
             DefinitionText(label: "Saved version \(newer.headSeq)", text: newer.body)
             DefinitionText(label: "Your draft", text: draft.text)
             Button("Keep editing my draft") { model.keepDraft() }
@@ -148,12 +148,12 @@ struct DefinitionView: View {
         Section {
             WidgetPreview(value: value.projection, selection: $previewSelection, simulate: model.simulate)
         } footer: {
-            Text("Live preview against current data. Trying a control won’t save changes.")
+            Text("Preview with current data. Changes won’t be saved.")
         }
         Section("Uses") {
             ForEach(value.access.reads, id: \.self) { AccessRule(rule: $0) }
         }
-        Section("Can change") {
+        Section("Changes you can make") {
             if value.access.writes.isEmpty { Text("Read only") }
             ForEach(value.access.writes, id: \.self) { AccessRule(rule: $0) }
         }

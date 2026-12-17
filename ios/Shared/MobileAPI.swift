@@ -11,16 +11,16 @@ enum MobileError: LocalizedError, Equatable {
         case .unavailable: String(localized: "Exhibit is unavailable. Try again shortly.")
         case .expired: String(localized: "Device access ended. Connect again to review your widgets.")
         case .denied: String(localized: "This request wasn’t allowed. Check access in Settings.")
-        case .missing: String(localized: "This tool or widget is no longer available. Refresh your library.")
+        case .missing: String(localized: "This artifact or widget is no longer available. Refresh your library.")
         case .conflict: String(localized: "This changed elsewhere. Refresh before continuing.")
         case .invalid(let detail): detail
-        case .locked: String(localized: "Unlock this device to use Exhibit, then try again.")
+        case .locked: String(localized: "Unlock this device and try again.")
         case .throttled(let delay): String(localized: "Too many requests. Try again in \(delay) seconds.")
         case .offline: String(localized: "Couldn’t reach Exhibit. Check your internet connection and try again.")
         case .uncertain: String(localized: "The connection ended before Exhibit could confirm the response. Refresh to check.")
-        case .review: String(localized: "Review the current widget and its access before continuing.")
+        case .review: String(localized: "Review this widget and its access before continuing.")
         case .paused: String(localized: "Widget changes are temporarily paused.")
-        case .cancelled: String(localized: "Sign-in cancelled. You can try again.")
+        case .cancelled: String(localized: "Sign-in cancelled.")
         }
     }
 }
@@ -142,7 +142,7 @@ struct MobileAPI: Sendable {
             case 404: throw MobileError.missing
             case 409 where http.value(forHTTPHeaderField: "Exhibit-Widget-Status") == "review": throw MobileError.review
             case 412 where path == "/sessions":
-                throw MobileError.invalid(String(localized: "Add an agent key in Exhibit’s web Settings to use chat. Templates work without a key."))
+                throw MobileError.invalid(String(localized: "Add an agent key in Settings on the web to use chat. Templates do not need a key."))
             case 429 where path.hasPrefix("/sessions"):
                 throw MobileError.invalid(String(localized: "The agent has reached its allowance or session limit. Check Usage in Exhibit or try again later."))
             case 503 where path.hasPrefix("/sessions"):
