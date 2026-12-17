@@ -65,7 +65,7 @@ document.getElementById('share-close').click();document.getElementById('share-ad
 	b.eval(`document.getElementById('share-link-toggle').click()`)
 	b.wait(`document.getElementById('share-close').disabled && document.getElementById('share-status').textContent.includes('Changes saved')`)
 	failed <- 500
-	b.wait(`!document.getElementById('share-close').disabled && document.getElementById('share-status').textContent.includes('could not refresh')`)
+	b.wait(`!document.getElementById('share-close').disabled && document.getElementById('share-status').textContent.includes('Could not refresh sharing settings')`)
 	b.check(`document.getElementById('share-body').disabled && document.getElementById('share-add-input').value==='typo' && document.activeElement.id==='share-close'`)
 	b.eval(`document.getElementById('share-link-toggle').checked=false;document.getElementById('share-link-toggle').dispatchEvent(new Event('change',{bubbles:true}))`)
 	b.check(`shareCalls.length===2`)
@@ -79,7 +79,7 @@ document.getElementById('share-close').click();document.getElementById('share-ad
 	// with a short test timeout rather than adding another modal timer.
 	plans <- make(chan int)
 	b.eval(`htmx.config.defaultTimeout=100;document.getElementById('share-state-shared').click()`)
-	b.wait(`!document.getElementById('share-close').disabled && document.getElementById('share-status').textContent.includes('could not refresh')`)
+	b.wait(`!document.getElementById('share-close').disabled && document.getElementById('share-status').textContent.includes('Could not refresh sharing settings')`)
 	b.check(`document.getElementById('share-body').disabled && shareCalls.length===4`)
 	b.eval(`htmx.config.defaultTimeout=60000;document.getElementById('share-close').click();document.getElementById('share-open').click()`)
 	b.wait(`!document.getElementById('share-body').disabled && document.getElementById('share-state-mode').dataset.savedMode==='shared'`)

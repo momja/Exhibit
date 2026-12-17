@@ -225,7 +225,7 @@ func TestSnapshotRequiresURL(t *testing.T) {
 		"title": "Pasted", "body": "<html></html>", "snapshot": true,
 	})
 	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Contains(t, w.Body.String(), "snapshot requires a source url")
+	assert.Contains(t, w.Body.String(), "snapshot requires a source URL")
 }
 
 func TestPasteIngestGetsNoBaseTag(t *testing.T) {

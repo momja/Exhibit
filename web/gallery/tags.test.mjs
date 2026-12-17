@@ -190,6 +190,19 @@ test("Enter in the new tag name creates without consulting the dropdown", async 
   assert.deepEqual(t.api.calls.map(c => c.path), ["/api/tags", "/api/tags/new-tag/artifacts/art-1"]);
 });
 
+test("a missing attachment error leaves one retry instruction", async () => {
+  const t = await loadTags({
+    initial: { "tag-add-name": { value: "new" } },
+    responses: [
+      { ok: true, json: async () => ({ id: "new-tag" }) },
+      { ok: false, json: async () => ({}) }
+    ]
+  });
+  await t.clickById("tag-create-confirm");
+  assert.equal(t.byId("tag-add-error").textContent, "Tag created but not added. Choose Add tag to try again.");
+  assert.equal(t.byId("tag-status").textContent, "");
+});
+
 test("attachment errors after creation survive the panel refresh", async () => {
   const t = await loadTags({
     initial: { "tag-add-name": { value: "new" } },
@@ -199,11 +212,11 @@ test("attachment errors after creation survive the panel refresh", async () => {
     ]
   });
   await t.clickById("tag-create-confirm");
-  assert.equal(t.byId("tag-add-error").textContent, "Tag created, but not added. Could not attach");
+  assert.equal(t.byId("tag-add-error").textContent, "Tag created but not added. Choose Add tag to try again. Could not attach");
   t.byId("tag-add-error").textContent = "";
   t.byId("tag-add-select").options = [{ value: "new-tag" }];
   await t.byId("tags-panel").dispatchEvent({type: "htmx:after:swap", target: t.byId('tags-body'), detail: { ctx: { response: { status: 200 } } }});
-  assert.equal(t.byId("tag-add-error").textContent, "Tag created, but not added. Could not attach", "nearby feedback survives replacing its markup");
+  assert.equal(t.byId("tag-add-error").textContent, "Tag created but not added. Choose Add tag to try again. Could not attach", "nearby feedback survives replacing its markup");
   assert.equal(t.byId("tag-add-select").value, "new-tag");
   assert.equal(t.byId("tag-add-select").focused, true);
   assert.equal(t.byId("tag-add-confirm").disabled, false);

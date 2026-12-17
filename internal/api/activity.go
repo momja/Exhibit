@@ -62,9 +62,6 @@ func (ro *Router) loadActivity(r *http.Request, grid galleryGridData, offset int
 	}
 	for _, record := range records {
 		item := activityItem{Title: record.Title, Description: record.Message, Label: versionOriginLabel(requestLocale(r), record.Origin), Icon: "ph-pencil-simple", Version: record.Seq, URL: "/artifacts/" + record.ArtifactID + "/edit#versions-panel", When: messages.Date(requestLocale(r), record.CreatedAt.UTC(), messages.DateTimeUTC), WhenISO: record.CreatedAt.UTC().Format(time.RFC3339)}
-		if item.Description == "" {
-			item.Description = messages.Text(requestLocale(r), "server.api.activity.versionSaved")
-		}
 		if record.Origin == store.VersionAgent {
 			item.Label, item.Icon = messages.Text(requestLocale(r), "server.api.activity.agentChange"), "ph-robot"
 		}

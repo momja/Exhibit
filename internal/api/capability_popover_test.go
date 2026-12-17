@@ -253,14 +253,14 @@ func TestCapabilityPopoverManageLinkOnGalleryAndDetail(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), `<a class="capability-popover-manage" href="/artifacts/`+id+`/edit#security-panel">Edit permissions →</a>`)
+	assert.Contains(t, w.Body.String(), `<a class="capability-popover-manage" href="/artifacts/`+id+`/edit#security-panel">Edit permissions</a>`)
 
 	req2 := httptest.NewRequest("GET", "/artifacts/"+id, nil)
 	w2 := httptest.NewRecorder()
 	r.ServeHTTP(w2, req2)
 	require.Equal(t, http.StatusOK, w2.Code)
 	page2 := w2.Body.String()
-	assert.Contains(t, page2, `<a class="capability-popover-manage" href="/artifacts/`+id+`/edit#security-panel">Edit permissions →</a>`)
+	assert.Contains(t, page2, `<a class="capability-popover-manage" href="/artifacts/`+id+`/edit#security-panel">Edit permissions</a>`)
 	// The viewer's receipt is the same component, opened by the title.
 	assert.Contains(t, page2, `aria-controls="pip-info"`)
 }

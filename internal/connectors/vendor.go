@@ -274,7 +274,7 @@ func (s *Service) BeginVendorFor(ctx context.Context, ownerID int64, provider st
 		}
 	}
 	if repair == nil && limits.Vendor >= 0 && count >= limits.Vendor {
-		return nil, store.ErrConnectionLimit
+		return nil, &ConnectionLimitError{Limit: limits.Vendor}
 	}
 	id := randomToken()
 	request := VendorFlowRequest{ID: id, OwnerTag: ownerTag, Provider: provider, Spec: spec}

@@ -1124,7 +1124,7 @@ test('an automatically sent build brief clears from the open conversation reply'
   storeBuildBrief({ artifactId: 'abc123', title: 'Session timer', description: 'A timer for work and breaks.' });
   assert.equal(await startModifyBuild({ root: page.root, artifactId: 'abc123', shell, composer }), true);
 
-  assert.deepEqual(sent, ['Build this tool, replacing the placeholder page.\n\nTitle: Session timer\n\nA timer for work and breaks.']);
+  assert.deepEqual(sent, ['Build this artifact, replacing the placeholder page.\n\nTitle: Session timer\n\nA timer for work and breaks.']);
   assert.equal(replyDuringAdmission, sent[0], 'the reply holds the brief while admission is pending');
   assert.equal(request.value, '');
   assert.equal(reply.value, '', 'the conversation reply clears with the canonical draft');
@@ -1260,7 +1260,7 @@ test('a reply the composer skips while a change is queued says why', async () =>
   const page = await loadShell();
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
-  page.services.composer.sendDraft = async () => ({ kind: 'skipped', message: 'There is nothing to send yet.' });
+  page.services.composer.sendDraft = async () => ({ kind: 'skipped', message: 'Type a message first.' });
   page.shell.setRun({ phase: 'working', queued: true });
   const reply = page.byId('modify-reply-text');
   reply.value = 'And make it bigger';

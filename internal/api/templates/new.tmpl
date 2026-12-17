@@ -79,7 +79,7 @@
 <form class="card ingest-panel" id="agent-panel" novalidate{{if .AgentUnavailable}} data-agent-available="false"{{end}}>
   <div class="ingest-field">
     <label class="ingest-label" for="agent-title">{{msg "templates.new.titleLabel"}} <span class="ingest-label-opt">{{msg "templates.new.optional"}}</span></label>
-    <input class="field" type="text" id="agent-title" name="title" placeholder="{{msg "templates.new.titlePlaceholder"}}">
+    <input class="field" type="text" id="agent-title" name="title">
   </div>
   <div class="ingest-field">
     <label class="ingest-label" for="agent-description">{{msg "templates.new.descriptionLabel"}}</label>
@@ -113,7 +113,7 @@
        theme sets .cm-editor{display:flex!important}). */}}
   <div class="ingest-field" id="source-field">
     <label class="ingest-label" for="body">{{msg "templates.new.htmlSource"}}</label>
-    <textarea id="body" placeholder="{{msg "templates.new.pastePlaceholder"}}" aria-label="{{msg "templates.new.htmlSource"}}" aria-describedby="body-error"></textarea>
+    <textarea id="body" aria-label="{{msg "templates.new.htmlSource"}}" aria-describedby="body-error"></textarea>
     <p class="field-error" id="body-error" role="alert" hidden>{{msg "templates.new.pasteError"}}</p>
   </div>
   <div class="ingest-field" id="url-field" hidden>

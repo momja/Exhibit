@@ -50,8 +50,8 @@ test("restoring asks first, naming the version and what is kept", async () => {
   await t.clickRestore(3);
   assert.equal(t.seen.confirms.length, 1);
   assert.match(t.seen.confirms[0], /Restore v3\?/);
-  assert.match(t.seen.confirms[0], /code and its saved data/);
-  assert.match(t.seen.confirms[0], /kept as its own version/);
+  assert.match(t.seen.confirms[0], /code, glance, Home Screen widget layout and saved data/);
+  assert.match(t.seen.confirms[0], /current version stays in history/);
 });
 
 test("a confirmed restore posts to the version's restore route and reloads", async () => {
@@ -74,13 +74,13 @@ test("declining sends nothing and leaves the button alone", async () => {
 
 test("a refused restore says why, does not reload, and can be retried", async () => {
   const t = await load({
-    responses: [{ ok: false, status: 409, json: async () => ({ error: "that version is already the current one" }) }]
+    responses: [{ ok: false, status: 409, json: async () => ({ error: "that version is already current" }) }]
   });
   await t.clickRestore(3);
   await tick();
   assert.equal(t.seen.reloads, 0);
   assert.equal(t.restoreButton(3).disabled, false, "the button comes back");
-  assert.match(t.byId("versions-status").textContent, /already the current one/);
+  assert.match(t.byId("versions-status").textContent, /already current/);
 });
 
 // --- Looking at a version first ----------------------------------------------------

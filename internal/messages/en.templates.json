@@ -1,10 +1,6 @@
 {
-  "templates.activity.comingSoon": {
-    "message": "Coming soon",
-    "description": "Small badge beside the 'Data change history' heading on the Activity page: the feature is not built yet."
-  },
   "templates.activity.empty": {
-    "message": "No changes yet. Saved artifact versions and agent changes will appear here.",
+    "message": "No changes yet.",
     "description": "Shown on the Activity page when nothing has changed yet."
   },
   "templates.activity.heading": {
@@ -12,20 +8,16 @@
     "description": "Heading of the list of recent changes on the Activity page."
   },
   "templates.activity.idle": {
-    "message": "No agents are running right now.",
+    "message": "No agents running.",
     "description": "Shown on the Activity page when no agent conversation is running."
   },
   "templates.activity.openConversation": {
     "message": "Open conversation",
     "description": "Link on an Activity row that opens the agent conversation that made the change."
   },
-  "templates.activity.placeholderBody": {
-    "message": "Artifact versions are recorded below. A detailed audit of saved-data edits, deletions, and other account changes isn’t available yet.",
-    "description": "Explanation on the Activity page that a detailed history of saved-data and account changes is not available yet."
-  },
-  "templates.activity.placeholderTitle": {
-    "message": "Data change history",
-    "description": "Heading of the Activity page's placeholder for a future history of saved-data changes."
+  "templates.activity.historyScope": {
+    "message": "This list shows artifact versions. It doesn’t track individual edits to saved data, deletions or account changes.",
+    "description": "Scope of the history list under Recent changes on Activity."
   },
   "templates.activity.refresh": {
     "message": "Refresh",
@@ -36,7 +28,7 @@
     "description": "Heading of the list of agent conversations running now, on the Activity page."
   },
   "templates.activity.viewHistory": {
-    "message": "View artifact history",
+    "message": "View version history",
     "description": "Link on an Activity row that opens the tool's version history."
   },
   "templates.admin.account": {
@@ -60,7 +52,7 @@
     "description": "Status of an account that can sign in, in the admin accounts table."
   },
   "templates.admin.addAccount": {
-    "message": "Add an account",
+    "message": "Create an account",
     "description": "Heading of the form for creating an account on the admin page."
   },
   "templates.admin.admin": {
@@ -68,11 +60,11 @@
     "description": "Badge in the admin accounts table marking an administrator."
   },
   "templates.admin.bytesHelp": {
-    "message": "Bytes, exactly — 5368709120 is 5 GiB. Empty puts this account back on the instance default; it does not make it unlimited.",
+    "message": "Enter bytes. For 5 GiB, enter 5368709120. Leave blank to use the server default. A blank field doesn’t mean unlimited storage.",
     "description": "Help under the storage limit field on the admin page. Keep the number as is."
   },
   "templates.admin.clerkIntro": {
-    "message": "People sign up and manage their credentials through Clerk. Manage their Exhibit roles, access, and entitlements here.",
+    "message": "People sign up and manage their sign-in details through Clerk. Manage their Exhibit roles, access and entitlements here.",
     "description": "Introduction on the admin page of a hosted instance. 'Clerk' is the sign-in service; keep it as is."
   },
   "templates.admin.create": {
@@ -80,7 +72,7 @@
     "description": "Button that creates the account on the admin page."
   },
   "templates.admin.createHelp": {
-    "message": "The person signs in with this name and password. Tell them out of band — nothing is emailed.",
+    "message": "Give the person their username and password privately. Exhibit won’t email them.",
     "description": "Help under the create-account form: the new password is not emailed; tell the person yourself."
   },
   "templates.admin.custom": {
@@ -92,7 +84,7 @@
     "description": "Heading of the admin page's list of accounts with their own limits."
   },
   "templates.admin.customTitle": {
-    "message": "This account carries an entitlement of its own rather than the instance default",
+    "message": "This account has its own entitlement.",
     "description": "Tooltip on the 'Custom' badge in the admin accounts table."
   },
   "templates.admin.demote": {
@@ -104,7 +96,7 @@
     "description": "Button in the admin accounts table that stops an account from signing in."
   },
   "templates.admin.disableNote": {
-    "message": "Disabling an account signs it out everywhere immediately and refuses any further sign-in. Nothing is deleted — its Gallery stays where it is, and enabling the account restores access.",
+    "message": "Disabling an account signs the person out everywhere immediately and blocks sign-in. Their library stays intact. Enable the account to restore access.",
     "description": "Note under the admin accounts table explaining what disabling an account does. 'Gallery' is the account's library."
   },
   "templates.admin.disabled": {
@@ -116,11 +108,11 @@
     "description": "Button in the admin accounts table that lets a disabled account sign in again."
   },
   "templates.admin.enforced": {
-    "message": "Limits are switched on for this instance. An account with no entitlement of its own is on the default: {limit}.",
+    "message": "Limits are on. Accounts without a custom entitlement use the default of {limit}.",
     "description": "Admin page text when storage limits are on. {limit} is the default limit, e.g. 5 GiB, shown in bold."
   },
   "templates.admin.enforcedWithPlan": {
-    "message": "Limits are switched on for this instance. An account with no entitlement of its own is on the default: {limit}, plan {plan}.",
+    "message": "Limits are on. Accounts without a custom entitlement use the default of {limit} on plan {plan}.",
     "description": "Admin page text when storage limits are on and the default has a plan name. {limit} is the default limit; {plan} is the plan name; both shown in bold."
   },
   "templates.admin.entitlement": {
@@ -136,7 +128,7 @@
     "description": "Heading of the admin page's plans-and-limits section."
   },
   "templates.admin.everyDefault": {
-    "message": "Every account is on the instance default. Nothing has been set by hand or by anything outside Exhibit.",
+    "message": "All accounts use the server default.",
     "description": "Admin page text when no account has its own plan or limits."
   },
   "templates.admin.externalReference": {
@@ -156,7 +148,7 @@
     "description": "Shown in the Storage column for an account using the instance's default limit. Lowercase on purpose."
   },
   "templates.admin.localIntro": {
-    "message": "You are this instance's user directory. Create accounts here, reset a forgotten password, and switch an account off when someone should no longer have access. There is no registration form and no email anywhere in this.",
+    "message": "Create accounts, reset passwords and disable access here. People can’t register themselves. Exhibit doesn’t send email.",
     "description": "Introduction on the admin page when this instance manages its own accounts and passwords."
   },
   "templates.admin.loginName": {
@@ -184,11 +176,11 @@
     "description": "Hint shown in the empty password field on the create-account form."
   },
   "templates.admin.off": {
-    "message": "Limits are switched off for this instance, so every account is unlimited and nothing is refused. Entitlements set here are stored and take effect if limits are switched on ({setting}).",
+    "message": "Limits are off. All accounts have unlimited storage. Saved entitlements take effect when you enable limits ({setting}).",
     "description": "Admin page text when storage limits are off. {setting} is the name of the configuration variable that switches limits on, ENTITLEMENTS_ENABLED, shown as code. Do not translate it."
   },
   "templates.admin.outsideNote": {
-    "message": "Everyone else is on the instance default. If something outside Exhibit maintains these, this list is where a change it failed to deliver shows up.",
+    "message": "All other accounts use the server default. If you manage entitlements elsewhere, check this list for missing updates.",
     "description": "Note under the list of accounts with their own limits."
   },
   "templates.admin.password": {
@@ -200,15 +192,15 @@
     "description": "Column heading: the account's plan name."
   },
   "templates.admin.planPlaceholder": {
-    "message": "A label — leave empty for the instance default",
+    "message": "Leave blank to use the server default",
     "description": "Hint in the empty plan field of the limits dialog."
   },
   "templates.admin.refHelp": {
-    "message": "Exhibit stores this and never reads it. It is here so it survives the system that wrote it.",
+    "message": "Exhibit stores this ID for your records.",
     "description": "Help under the external reference field: Exhibit only stores it."
   },
   "templates.admin.refPlaceholder": {
-    "message": "Opaque — whatever your own system calls this account",
+    "message": "Account ID in your system",
     "description": "Hint in the empty external reference field."
   },
   "templates.admin.reference": {
@@ -244,7 +236,7 @@
     "description": "Form label in the limits dialog."
   },
   "templates.admin.storagePlaceholder": {
-    "message": "Leave empty for the instance default",
+    "message": "Leave blank to use the server default",
     "description": "Hint in the empty storage limit field."
   },
   "templates.admin.title": {
@@ -280,15 +272,15 @@
     "description": "How the key is sent, on the agent's proposed connection card. Keep 'Authorization' as is; it is a header name."
   },
   "templates.agentAPIConnector.creates": {
-    "message": "This creates a connection in your account. Allowing this artifact to use it is a separate step in {connections}. Requests may read or change data according to your key’s permissions.",
+    "message": "This creates the connection in your account. The artifact cannot use it until you allow it in {connections}. Requests can read or change data within your key’s permissions.",
     "description": "Explanation on the agent's proposed connection card. {connections} is a link to the Connections page whose text is 'Connections'."
   },
   "templates.agentAPIConnector.decisionExistsContinue": {
-    "message": "A decision already exists for this connection. Send its outcome to the agent to continue.",
+    "message": "A decision was already made. Send its result to the agent to continue.",
     "description": "Shown on the connection card when it was already decided; send the result to the agent."
   },
   "templates.agentAPIConnector.decisionSavedContinue": {
-    "message": "Your decision was saved. Send its outcome to the agent to continue.",
+    "message": "Your decision is saved. Send its result to the agent to continue.",
     "description": "Shown on the connection card when the decision was saved but not yet sent to the agent."
   },
   "templates.agentAPIConnector.decline": {
@@ -312,7 +304,7 @@
     "description": "Heading of the card where the person reviews an API connection the agent proposed."
   },
   "templates.agentAPIConnector.intro": {
-    "message": "The agent proposed this advanced API connection. Check the destination yourself before sharing a key.",
+    "message": "The agent suggested this API connection. Check the destination before sharing your key.",
     "description": "Introduction on the agent's proposed connection card."
   },
   "templates.agentAPIConnector.keyLabel": {
@@ -320,7 +312,7 @@
     "description": "Label of the field where the person types their API key."
   },
   "templates.agentAPIConnector.keyNote": {
-    "message": "Entered here, your key stays private from the agent and chat history.",
+    "message": "Your key stays out of the chat and is never shown to the agent.",
     "description": "Note under the key field: the agent never sees the key."
   },
   "templates.agentAPIConnector.keySentTo": {
@@ -340,7 +332,7 @@
     "description": "Checkbox the person ticks before approving. {origin} is the destination web address, shown in bold."
   },
   "templates.agentAPIConnector.trustWarning": {
-    "message": "An agent can be misled into suggesting a malicious domain. A familiar name is not proof that this destination is safe.",
+    "message": "An agent can be tricked into suggesting a harmful site. A familiar name does not prove the site is safe.",
     "description": "Warning on the connection card about misleading domain names."
   },
   "templates.agentConversation.continue": {
@@ -360,7 +352,7 @@
     "description": "Accessible label of the button that copies one message's text."
   },
   "templates.agentConversation.currentExplain": {
-    "message": "Leaves the artifact as it is now. The agent is told it may have changed, and reads it again before changing anything.",
+    "message": "Keep the current version. The agent checks it again before making changes.",
     "description": "Explanation under 'Continue with current version'."
   },
   "templates.agentConversation.history": {
@@ -373,7 +365,7 @@
     "description": "Shown in a saved conversation under a message that had images. {count} is the number of images."
   },
   "templates.agentConversation.lastUsed": {
-    "message": "This conversation last used {version}. The artifact is now at {head}.",
+    "message": "This conversation last used {version}. The current artifact version is {head}.",
     "description": "Explains that the tool changed since this conversation. {version} and {head} are version labels, e.g. v3 and v7."
   },
   "templates.agentConversation.messageActions": {
@@ -397,7 +389,7 @@
     "description": "Shown when a saved conversation has no messages."
   },
   "templates.agentConversation.older": {
-    "message": "This older conversation can be read but not continued.",
+    "message": "You can read this conversation but can’t continue it.",
     "description": "Note on an old conversation that cannot be continued."
   },
   "templates.agentConversation.preview": {
@@ -413,8 +405,8 @@
     "description": "Button that restores the tool to an earlier version and continues the conversation. {version} is a number."
   },
   "templates.agentConversation.restoreExplain": {
-    "message": "Puts the artifact’s code and saved data back as v{version} left them. It is recorded as a new version, so nothing is lost, and you can undo it from the Versions list.",
-    "description": "Explanation under the restore-and-continue button. {version} is a number."
+    "message": "Restore the code, glance, Home Screen widget layout and saved data from v{version}. This creates a new version. You can undo it in Versions.",
+    "description": "Explanation under the restore-and-continue button. {version} is a number. A glance is the read-only preview on a gallery card."
   },
   "templates.agentConversation.savedConversation": {
     "message": "Saved conversation",
@@ -457,7 +449,7 @@
     "description": "Status when the person skipped the agent's questions."
   },
   "templates.agentQuestions.chatHelp": {
-    "message": "You can also reply in chat to change direction.",
+    "message": "You can also reply in chat to change the request.",
     "description": "Help on the questions card: typing in the chat box also works."
   },
   "templates.agentQuestions.chooseOne": {
@@ -473,7 +465,7 @@
     "description": "Status when the agent's questions closed before they were answered."
   },
   "templates.agentQuestions.help": {
-    "message": "Answer each question, then send. You can change your answers first.",
+    "message": "Answer every question. You can edit your answers before sending.",
     "description": "Help at the top of the agent's questions card."
   },
   "templates.agentQuestions.historyLabel": {
@@ -501,7 +493,7 @@
     "description": "Button that returns from a typed answer to the list of choices."
   },
   "templates.agentQuestions.skipConfirm": {
-    "message": "Skip this set? Your drafted answers won’t be sent.",
+    "message": "Skip these questions? Your draft answers won’t be sent.",
     "description": "Confirmation shown before skipping the agent's questions."
   },
   "templates.agentQuestions.skipQuestions": {
@@ -525,7 +517,7 @@
     "description": "Option in the agent's thinking level menu."
   },
   "templates.agentSettings.intro": {
-    "message": "The agent builds and changes artifacts with your own AI provider key. Requests are billed to your provider account. The key is encrypted on the Exhibit server and is never shown again.",
+    "message": "The agent uses your AI key to build and edit artifacts. Your provider bills your account. Exhibit encrypts the key on the server and won’t show it again.",
     "description": "Introduction of the agent section on Settings."
   },
   "templates.agentSettings.low": {
@@ -585,7 +577,7 @@
     "description": "Label of the menu for how much the AI model reasons before answering."
   },
   "templates.agentSettings.thinkingHelp": {
-    "message": "Higher levels can take longer. Available levels depend on the model. Applies to new or resumed conversations.",
+    "message": "Higher levels may take longer. Options depend on the model. Changes apply to new or resumed conversations.",
     "description": "Help under the thinking level menu."
   },
   "templates.agentSettings.xhigh": {
@@ -645,7 +637,7 @@
     "description": "Accessible label of a dialog's close (×) button."
   },
   "templates.common.connectedDataUnavailable": {
-    "message": "Connected data is available in the isolated Exhibit preview.",
+    "message": "Use the Exhibit preview to access connected data.",
     "description": "Tooltip on a disabled 'open in new tab' button: tools using connected data only work in Exhibit's preview."
   },
   "templates.common.connectedPreviewOnly": {
@@ -684,10 +676,6 @@
     "message": "Download HTML",
     "description": "Menu item that downloads the tool as a single HTML file."
   },
-  "templates.common.downloadTitle": {
-    "message": "Downloads this artifact and its assets, without saved data or connected accounts. AI features are turned off in downloaded copies.",
-    "description": "Tooltip of 'Download HTML'."
-  },
   "templates.common.editArtifact": {
     "message": "Edit artifact",
     "description": "Accessible label of a button that opens the tool's editor."
@@ -709,7 +697,7 @@
     "description": "In the menu of the floating bar on a tool’s page. Item that explains or creates the tool’s iPhone and iPad Home Screen widget."
   },
   "templates.common.includesAssetsHelp": {
-    "message": "Includes assets. No saved data, account access or AI.",
+    "message": "Includes assets. Excludes saved data, account access and AI.",
     "description": "Short help beside 'Download HTML' in the tool's menu: what the downloaded file contains."
   },
   "templates.common.modify": {
@@ -717,7 +705,7 @@
     "description": "Button in the tool's bottom bar that opens Modify mode, where the agent changes the tool."
   },
   "templates.common.more": {
-    "message": "More",
+    "message": "More actions",
     "description": "Tooltip of the '…' button in the tool's bottom bar."
   },
   "templates.common.moreActions": {
@@ -789,7 +777,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Form label for the name Exhibit shows for the account."
   },
   "templates.connections.activityNote": {
-    "message": "Request bodies, responses, paths and query strings are never included in this activity log.",
+    "message": "This log does not store request bodies, responses, paths, or query strings.",
     "description": "In the Connections page's recent API request log. Note on what the log never records."
   },
   "templates.connections.addAnotherAccount": {
@@ -833,13 +821,13 @@
     "description": "On the Connections page (connected accounts and API access for tools). Checkbox that lets the tool send API requests through the Exhibit server (the relay)."
   },
   "templates.connections.allowSites": {
-    "one": "Allow {artifact} to contact the following site",
-    "other": "Allow {artifact} to contact the following sites",
+    "one": "Allow {artifact} to send requests to this site",
+    "other": "Allow {artifact} to send requests to these sites",
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. Checkbox label above a list of web addresses. {artifact} is the tool’s title."
   },
   "templates.connections.allowSitesQuestion": {
-    "one": "Allow {artifact} to contact the following site?",
-    "other": "Allow {artifact} to contact the following sites?",
+    "one": "Allow {artifact} to send requests to this site?",
+    "other": "Allow {artifact} to send requests to these sites?",
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. Question above a list of web addresses, for an account already linked. {artifact} is the tool’s title."
   },
   "templates.connections.allowedSites": {
@@ -852,17 +840,17 @@
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. Precedes a list of web addresses. The count is how many."
   },
   "templates.connections.alsoAllowSites": {
-    "one": "Also allow {artifact} to contact the following site",
-    "other": "Also allow {artifact} to contact the following sites",
+    "one": "Also allow {artifact} to send requests to this site",
+    "other": "Also allow {artifact} to send requests to these sites",
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. Checkbox label above a list of web addresses, when the tool may already contact some of the service’s sites. {artifact} is the tool’s title."
   },
   "templates.connections.alsoAllowSitesQuestion": {
-    "one": "Also allow {artifact} to contact the following site?",
-    "other": "Also allow {artifact} to contact the following sites?",
+    "one": "Also allow {artifact} to send requests to this site?",
+    "other": "Also allow {artifact} to send requests to these sites?",
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. Question above a list of web addresses, when the tool may already contact some of the service’s sites. {artifact} is the tool’s title."
   },
   "templates.connections.anySiteCopy": {
-    "message": "It can send data from your account to any website without asking again.",
+    "message": "This artifact can send your account data to any website without asking again.",
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. Follows that warning."
   },
   "templates.connections.anySiteTitle": {
@@ -902,7 +890,7 @@
     "description": "In the Connections page's recent API request log. Badge on a request answered from the stored copy rather than the provider. Lowercase."
   },
   "templates.connections.cachedNote": {
-    "message": "Cached responses use no provider calls. {link}.",
+    "message": "Reusing a response doesn’t contact the provider. {link}",
     "description": "Note under the operator-only usage table on the Connections page. {link} is a link to the raw counters."
   },
   "templates.connections.cancel": {
@@ -922,7 +910,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Button that erases the tool's saved data."
   },
   "templates.connections.conflict": {
-    "message": "This artifact already uses {account} for the same service. Unlink that account first if you want to switch.",
+    "message": "This artifact already uses {account} for this service. Unlink it before switching accounts.",
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. {account} is the other account’s name, in bold."
   },
   "templates.connections.connect": {
@@ -950,8 +938,8 @@
     "description": "On the Connections page (connected accounts and API access for tools). Button that goes to the service's own sign-in. {provider} is the service name, e.g. GitHub."
   },
   "templates.connections.credentialDestination": {
-    "message": "Credential destination: {origin}",
-    "description": "On the Connections page (connected accounts and API access for tools). Where the credential will be sent. {origin} is a web address, shown as code."
+    "message": "Your credentials go to {origin}",
+    "description": "Warning above the credentials field. {origin} is the destination address."
   },
   "templates.connections.credentialHeader": {
     "message": "Credential header",
@@ -978,7 +966,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Form label when repairing a connection: the credential URL, if one was used originally."
   },
   "templates.connections.customApiDisabled": {
-    "message": "Custom API connections are disabled by configuration.",
+    "message": "Custom connections are turned off on this instance.",
     "description": "On the Connections page (connected accounts and API access for tools). Shown when custom API connections are turned off on this instance."
   },
   "templates.connections.customCredentialsHelp": {
@@ -986,7 +974,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Help on the custom connection form."
   },
   "templates.connections.customDisabled": {
-    "message": "Custom connection setup is disabled. Ask the person running this instance to enable advanced custom connections before reconnecting.",
+    "message": "Custom connections are off. Ask the administrator to enable them before reconnecting.",
     "description": "On the Connections page (connected accounts and API access for tools). Shown when reconnecting a custom connection is impossible because custom connections are turned off."
   },
   "templates.connections.destination": {
@@ -1002,7 +990,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Accessible label of the Disconnect button. {name} is the account's name."
   },
   "templates.connections.disconnectSaved": {
-    "message": "Disconnecting stops future account access. Previously saved results remain.",
+    "message": "Disconnecting stops future access. Saved results remain.",
     "description": "On the Connections page (connected accounts and API access for tools). Note on what disconnecting keeps."
   },
   "templates.connections.dismiss": {
@@ -1010,7 +998,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Button that dismisses a request card."
   },
   "templates.connections.downloadBundle": {
-    "message": "Download app bundle (ZIP)",
+    "message": "Download artifact bundle (ZIP)",
     "description": "On the Connections page (connected accounts and API access for tools). Button that downloads the tool as a ZIP that runs on your own computer."
   },
   "templates.connections.durationMs": {
@@ -1022,7 +1010,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Link to the tool's network permission settings."
   },
   "templates.connections.engine": {
-    "message": "Engine",
+    "message": "Connection service",
     "description": "Column heading in the operator-only usage table: the managed connection service."
   },
   "templates.connections.every": {
@@ -1040,7 +1028,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). How often a scheduled refresh runs and its last result. {count} is seconds; {status} is an HTTP status, e.g. 200."
   },
   "templates.connections.expiredCopy": {
-    "message": "The app may have changed or the request may already be resolved. You can ask the agent for a new suggestion.",
+    "message": "The app may have changed or the request may be complete. Ask the agent for a new suggestion.",
     "description": "On the Connections page (connected accounts and API access for tools). Explanation under that heading."
   },
   "templates.connections.expiredTitle": {
@@ -1060,7 +1048,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Note for an account whose requests pass through Nango, a third-party service."
   },
   "templates.connections.forwarded": {
-    "message": "Forwarded",
+    "message": "Sent by vendor",
     "description": "Badge in the operator-only usage table: the vendor makes the request itself."
   },
   "templates.connections.heading": {
@@ -1084,7 +1072,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Option in the refresh interval menu."
   },
   "templates.connections.injected": {
-    "message": "Injected",
+    "message": "Added by Exhibit",
     "description": "Badge in the operator-only usage table: Exhibit adds the credential itself."
   },
   "templates.connections.intro": {
@@ -1092,7 +1080,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Page introduction."
   },
   "templates.connections.introAgent": {
-    "message": "Connect an app, link it to an artifact, then tell the agent what to build.",
+    "message": "Connect an app. Link it to an artifact. Tell the agent what to build.",
     "description": "On the Connections page (connected accounts and API access for tools). Page introduction when the AI agent is available."
   },
   "templates.connections.isLinked": {
@@ -1128,7 +1116,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Button that starts choosing a tool that may use this account."
   },
   "templates.connections.linkToArtifactAria": {
-    "message": "Link to artifact using {name}",
+    "message": "Link {name} to an artifact",
     "description": "On the Connections page (connected accounts and API access for tools). Accessible label of the Link to artifact button when no tool is chosen yet. {name} is the account’s name."
   },
   "templates.connections.linked": {
@@ -1145,7 +1133,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Status of an account. {count} is how many tools may use it."
   },
   "templates.connections.management": {
-    "message": "Management",
+    "message": "Management calls",
     "description": "Column heading in the operator-only usage table: how the connection's credential is handled."
   },
   "templates.connections.metadataOnly": {
@@ -1193,7 +1181,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Shown when the tool may contact no sites."
   },
   "templates.connections.noVendor": {
-    "message": "No managed connection activity this month.",
+    "message": "No connection activity through a vendor this month.",
     "description": "Empty state of the operator-only usage table."
   },
   "templates.connections.notLinked": {
@@ -1201,11 +1189,11 @@
     "description": "On the Connections page (connected accounts and API access for tools). Status of an account the tool may not use."
   },
   "templates.connections.offCopy": {
-    "message": "The person running Exhibit can enable connections. Your saved data stays in place.",
+    "message": "Ask the administrator to turn on connections. Your saved data stays in Exhibit.",
     "description": "On the Connections page (connected accounts and API access for tools). Explanation when the feature is turned off."
   },
   "templates.connections.offTitle": {
-    "message": "Connections are switched off.",
+    "message": "Connections are off.",
     "description": "On the Connections page (connected accounts and API access for tools). Heading when the feature is turned off."
   },
   "templates.connections.onceLinkedSites": {
@@ -1218,7 +1206,7 @@
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. Shown once linked. {artifact} is the tool’s title, in bold."
   },
   "templates.connections.onlyYouRecipients": {
-    "message": "Only you can use this account. Anyone with access to this artifact may see the results it saves.",
+    "message": "Only you can use this account. Anyone with artifact access may see saved results.",
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. Shown to someone using a tool shared with them."
   },
   "templates.connections.onlyYouShared": {
@@ -1226,11 +1214,11 @@
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. Shown to the tool’s owner."
   },
   "templates.connections.onlyYouUse": {
-    "message": "Only you can use your accounts, even when you share an artifact.",
+    "message": "Only you can use your accounts, even in a shared artifact.",
     "description": "On the Connections page (connected accounts and API access for tools). Reassurance at the foot of the page."
   },
   "templates.connections.openAdvancedReconnect": {
-    "message": "Open advanced reconnect",
+    "message": "Go to Advanced to reconnect",
     "description": "On the Connections page (connected accounts and API access for tools). Link to reconnect a custom connection on the advanced page."
   },
   "templates.connections.openArtifact": {
@@ -1271,7 +1259,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Note: the tool's owner can erase shared saved data."
   },
   "templates.connections.ownerMustAllow": {
-    "message": "The owner needs to allow this artifact to contact the service before it can use your account.",
+    "message": "Ask the owner to let this artifact contact the service before it uses your account.",
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. Shown to someone using a tool shared with them."
   },
   "templates.connections.password": {
@@ -1287,12 +1275,8 @@
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. Small print under the checkbox that lets the tool contact more of the service’s sites."
   },
   "templates.connections.portableCopy": {
-    "message": "Includes this artifact’s saved data, which may contain connected account results. Account access is never included. Reconnect your own accounts on your machine. AI features are turned off in the downloaded app.",
+    "message": "This bundle includes saved data, which may contain results from connected accounts. It excludes account access. Reconnect your accounts on your computer. AI is off in the downloaded copy.",
     "description": "On the Connections page (connected accounts and API access for tools). Explanation of the ZIP download."
-  },
-  "templates.connections.portableTitle": {
-    "message": "Take the app with you.",
-    "description": "On the Connections page (connected accounts and API access for tools). Bold title of the ZIP download section."
   },
   "templates.connections.provider": {
     "message": "Provider",
@@ -1307,7 +1291,7 @@
     "description": "In the Connections page's recent API request log. Result of a request refused for sending too many."
   },
   "templates.connections.recentActivity": {
-    "message": "Recent relay activity",
+    "message": "Recent server requests",
     "description": "On the Connections page (connected accounts and API access for tools). Heading of the recent API request log."
   },
   "templates.connections.reconnect": {
@@ -1327,11 +1311,11 @@
     "description": "On the Connections page (connected accounts and API access for tools). Details of an account whose service changed how sign-in works since it was connected."
   },
   "templates.connections.reconnectRestore": {
-    "message": "Sign in again to restore this account. Your existing links will stay in place.",
+    "message": "Sign in again to restore access. Your links won’t change.",
     "description": "On the Connections page (connected accounts and API access for tools). Introduction to the reconnect step."
   },
   "templates.connections.reconnectUse": {
-    "message": "Sign in again to use this account. Your existing links will stay in place.",
+    "message": "Sign in again to use this account. Your links won’t change.",
     "description": "On the Connections page (connected accounts and API access for tools). Shown when the chosen account has lost its sign-in. Links are the tools the account is linked to."
   },
   "templates.connections.refused": {
@@ -1343,8 +1327,8 @@
     "description": "On the Connections page (connected accounts and API access for tools). Introduction of the relay setting (API requests through the Exhibit server)."
   },
   "templates.connections.relayNote": {
-    "message": "Widgets read saved data and never use the relay. Public links and standalone render tabs cannot use your connection.",
-    "description": "On the Connections page (connected accounts and API access for tools). Where the relay cannot be used."
+    "message": "Glances can show saved data. They can’t use your connection. Public links and tabs opened outside Exhibit can’t use it either.",
+    "description": "On the Connections page (connected accounts and API access for tools). Where the relay cannot be used. A glance is the read-only preview on a gallery card."
   },
   "templates.connections.relayScope": {
     "message": "Requests can read or change data within the API’s and connected account’s permissions.",
@@ -1363,7 +1347,7 @@
     "description": "In the Connections page's recent API request log. Column heading: the HTTP method."
   },
   "templates.connections.requestsDay": {
-    "message": "Requests per UTC day",
+    "message": "Requests per day (UTC)",
     "description": "On the Connections page (connected accounts and API access for tools). Form label for a daily request limit."
   },
   "templates.connections.requestsToday": {
@@ -1401,7 +1385,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Link, or a button’s accessible label, that opens the access review for one connected account. {name} is the account’s name."
   },
   "templates.connections.sameService": {
-    "message": "Use the same service and base path as the original connection.",
+    "message": "Use the same service and base path as before.",
     "description": "On the Connections page (connected accounts and API access for tools). Help on the repair form."
   },
   "templates.connections.saveConnection": {
@@ -1425,15 +1409,15 @@
     "description": "On the Connections page (connected accounts and API access for tools). Form label: the saved data entry a scheduled refresh writes to."
   },
   "templates.connections.savedReview": {
-    "message": "Review saved data before sharing or exporting. Clearing it does not change account permissions. Open pages may still hold copies.",
+    "message": "Check saved data before you share or export this artifact. Clearing it does not change account permissions. Pages still open may keep copies.",
     "description": "On the Connections page (connected accounts and API access for tools). Help in the saved data section."
   },
   "templates.connections.savedScope": {
-    "message": "Public links and “Shared data” show the owner’s saved results. “Separate data” keeps signed-in people’s results separate. Data exports and app bundles include saved results; an HTML-only download does not.",
+    "message": "Public links and Shared data show the owner’s saved results. With Separate data, each signed-in person has their own results. Data exports and app bundles include saved results. HTML downloads exclude them.",
     "description": "On the Connections page (connected accounts and API access for tools). Explains who sees saved results. “Shared data” and “Separate data” are names of share panel options; keep them consistent."
   },
   "templates.connections.scheduleHelp": {
-    "message": "Refreshes start at a random minute within the interval. Failed requests keep the previous data.",
+    "message": "Refreshes start at a random minute in each interval. If a refresh fails, the previous data stays.",
     "description": "On the Connections page (connected accounts and API access for tools). Help under the scheduled refresh form."
   },
   "templates.connections.scheduleIntro": {
@@ -1473,11 +1457,11 @@
     "description": "On the Connections page (connected accounts and API access for tools). Shown when the tool belongs to someone else whose name is unknown."
   },
   "templates.connections.signInReview": {
-    "message": "Sign in to {service} and review the permissions. You’ll choose which artifacts can use it next.",
+    "message": "Sign in to {service} and review its permissions. Next, choose which artifacts can use this account.",
     "description": "On the Connections page (connected accounts and API access for tools). Introduction to the sign-in step. {service} is the service name, e.g. GitHub."
   },
   "templates.connections.signInReviewArtifact": {
-    "message": "Sign in to {service} and review the permissions. Then choose whether to link this account to {artifact}.",
+    "message": "Sign in to {service} and review its permissions. Then choose whether to link this account to {artifact}.",
     "description": "On the Connections page (connected accounts and API access for tools). Introduction to the sign-in step. {service} is the service name; {artifact} is the tool’s title, in bold."
   },
   "templates.connections.someSitesAllowed": {
@@ -1493,7 +1477,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Heading of connections the AI agent has asked for, or a bold label above the agent’s reason for one."
   },
   "templates.connections.tellAgentAdd": {
-    "message": "Tell the agent what you’d like to add to {artifact}.",
+    "message": "Tell the agent what to add to {artifact}.",
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. Shown once linked. {artifact} is the tool’s title, in bold. The agent is the AI assistant."
   },
   "templates.connections.time": {
@@ -1505,7 +1489,7 @@
     "description": "Browser tab title of the Connections page. 'Exhibit' is the product name."
   },
   "templates.connections.trustWarning": {
-    "message": "Only link an artifact you trust. It can read or change anything your account allows.",
+    "message": "Link only artifacts you trust. They can read or change anything your account allows.",
     "description": "In the access review on the Connections page, where a person links one of their accounts to a tool. Warning before linking."
   },
   "templates.connections.unlimited": {
@@ -1525,7 +1509,7 @@
     "description": "On the Connections page. Form label."
   },
   "templates.connections.vendorNote": {
-    "message": "{month}. These counts show attempts and saved connections. Your provider sets the actual charges.",
+    "message": "{month}. These numbers count call attempts and saved connections. The vendor sets the actual charges.",
     "description": "Note under the operator-only usage table on the Connections page. {month} is a month and year, e.g. December 2026."
   },
   "templates.connections.vendorUsage": {
@@ -1533,7 +1517,7 @@
     "description": "Heading of the operator-only usage table for managed connection vendors."
   },
   "templates.connections.viewCounters": {
-    "message": "View monthly counters as JSON",
+    "message": "View the monthly numbers (JSON)",
     "description": "Link to the operator-only usage counters as raw JSON."
   },
   "templates.connections.whereDataGoes": {
@@ -1581,27 +1565,27 @@
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. Title of the location dialog."
   },
   "templates.detail.clipboardCopy": {
-    "message": "Allowing lets this artifact read and write your clipboard from now on. You can change this under Edit → Permissions.",
+    "message": "This artifact will be able to read and write your clipboard. Change access in Edit → Permissions.",
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. Explanation in the clipboard dialog. 'Edit → Permissions' names the page and section; keep them consistent."
   },
   "templates.detail.deviceCopy": {
-    "message": "Allowing opens this artifact in a new tab to use the requested device. Your browser will also ask for permission. Exhibit remembers your approval; you can change it under Edit → Permissions.",
+    "message": "This artifact will open in a new tab. Your browser will ask for device access. Exhibit remembers your approval. Change access in Edit → Permissions.",
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. Explanation in the camera/microphone dialog."
   },
   "templates.detail.downloadsCopy": {
-    "message": "Allowing lets this artifact save files to your device from now on. You can change this under Edit → Permissions.",
+    "message": "This artifact will be able to save files to your device. Change access in Edit → Permissions.",
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. Explanation in the downloads dialog. 'Edit → Permissions' names the page and section."
   },
   "templates.detail.locationCopy": {
-    "message": "The preview does not share your location. Allowing opens this artifact in a new tab, where your browser will also ask for permission. Exhibit remembers your approval; you can change it under Edit → Permissions.",
+    "message": "The preview doesn’t share your location. This artifact will open in a new tab. Your browser will ask for location access. Exhibit remembers your approval. Change access in Edit → Permissions.",
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. Explanation in the location dialog."
   },
   "templates.detail.openingLink": {
-    "message": "You are opening a link to {host}. Allowing lets this artifact open external links from now on, including links to other sites. Only allow sites you trust; Exhibit cannot verify their safety. You can change this under Edit → Permissions.",
+    "message": "This link opens {host}. Approval lets this artifact open links to any site without asking again. Exhibit can’t verify site safety. Change access in Edit → Permissions.",
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. Explanation in the external links dialog. {host} is the link's host, shown in bold."
   },
   "templates.detail.ownerOnly": {
-    "message": "Only the owner can allow new sites for this artifact. Ask them to review the sites listed below.",
+    "message": "Only the owner can allow new sites. Ask them to review this list.",
     "description": "Shown to someone a tool was shared with when it tries to reach a site that is not allowed."
   },
   "templates.detail.reloadArtifact": {
@@ -1609,7 +1593,7 @@
     "description": "Button in a banner that reloads the tool."
   },
   "templates.detail.stateChanged": {
-    "message": "This artifact’s saved data changed elsewhere. Reload to use the latest data; unsaved input may be lost.",
+    "message": "Saved data changed elsewhere. Reload to see it. You may lose unsaved changes.",
     "description": "Banner when the tool's saved data was changed on another device or by another person."
   },
   "templates.detail.title": {
@@ -1617,7 +1601,7 @@
     "description": "Browser tab title of a tool's page. {title} is the tool's title; 'Exhibit' is the product name."
   },
   "templates.detail.unavailable": {
-    "message": "This artifact needs a feature the preview can’t provide. Open it in a new tab to use it.",
+    "message": "Open this artifact in a new tab to use this feature.",
     "description": "Banner when the tool uses something the embedded preview cannot provide."
   },
   "templates.detail.unavailableConnected": {
@@ -1645,7 +1629,7 @@
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. {title} is the tool's title; {filename} is the file's name; both shown in bold."
   },
   "templates.detail.wantsLocation": {
-    "message": "{title} wants to know your location.",
+    "message": "{title} wants to use your location.",
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. {title} is the tool's title, shown in bold."
   },
   "templates.detail.wantsMicrophone": {
@@ -1653,7 +1637,7 @@
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. {title} is the tool's title, shown in bold."
   },
   "templates.directOpenPrompt.body": {
-    "message": "This artifact will run outside the preview sandbox as a regular web page. It can download files, navigate to external sites, and use browser features restricted in the preview, subject to your browser’s normal controls.",
+    "message": "This artifact will open as a regular web page, outside the preview. It can download files, go to other sites, and use browser features that the preview blocks. Your browser controls still apply.",
     "description": "Explanation in the dialog asked before opening a tool on its own in a new tab."
   },
   "templates.directOpenPrompt.confirm": {
@@ -1673,7 +1657,7 @@
     "description": "Checkbox in the duplicate dialog: also copy the tool's saved data."
   },
   "templates.duplicateDialog.copyDataHelp": {
-    "message": "Includes saved results from connected accounts. Review the data before copying sharing settings.",
+    "message": "Includes saved results from connected accounts. Check the data before copying sharing settings.",
     "description": "Help under that checkbox."
   },
   "templates.duplicateDialog.copyOptions": {
@@ -1713,7 +1697,7 @@
     "description": "On a tool's edit page. Label of the AI permission menu."
   },
   "templates.edit.aiHint": {
-    "message": "Lets this tool send text and images, including its saved data, to an AI service. Each person who uses it pays from their own AI allowance.",
+    "message": "Lets this artifact send text and images, including its saved data, to an AI service. Each person who uses it pays from their own AI allowance.",
     "description": "On a tool's edit page. Help under the AI permission menu."
   },
   "templates.edit.allowAny": {
@@ -1729,15 +1713,15 @@
     "description": "On a tool's edit page. Option in the network access menu."
   },
   "templates.edit.anySiteBody": {
-    "message": "Only do this for a tool you trust. Your list of allowed sites is kept, and you can turn approval back on under Permissions. The change takes effect when you save.",
+    "message": "Allow only artifacts you trust. Save to apply this change. You can turn site approval back on in Permissions. Your list of allowed sites stays intact.",
     "description": "On a tool's edit page. Explanation in the dialog confirming 'Any site'. 'Permissions' is the section name."
   },
   "templates.edit.anySiteTitle": {
-    "message": "Allow requests to any site?",
+    "message": "Allow any site?",
     "description": "On a tool's edit page. Title of that dialog."
   },
   "templates.edit.anySiteWarning": {
-    "message": "{title} will be able to send and load data from any site on the internet, without asking. That includes its saved data and anything you type into it.",
+    "message": "{title} can send data to and load data from any website without asking. This includes saved data and anything you type.",
     "description": "On a tool's edit page. Warning in that dialog. {title} is the tool's title, shown in bold."
   },
   "templates.edit.appearance": {
@@ -1757,11 +1741,11 @@
     "description": "On a tool's edit page. Option in a permission menu: ask the first time."
   },
   "templates.edit.assetsDeleteHelp": {
-    "message": "Deleting a file is permanent and may break the artifact. Check its URL in the source before deleting it.",
+    "message": "Check the file URL in the source before deleting it. Deletion is permanent and may break the artifact.",
     "description": "On a tool's edit page. Help in the stored files section."
   },
   "templates.edit.assetsHelp": {
-    "message": "Files saved with this artifact so it can load them even if the original site changes.",
+    "message": "The artifact can still load these files if the original site changes.",
     "description": "On a tool's edit page. Introduction of the stored files section."
   },
   "templates.edit.camera": {
@@ -1769,12 +1753,12 @@
     "description": "On a tool's edit page. Label of the camera permission menu."
   },
   "templates.edit.cardWidgetCustom": {
-    "message": "Card widget — custom",
-    "description": "On a tool's edit page. Heading of the widget section when the tool has its own widget."
+    "message": "Custom glance",
+    "description": "On a tool's edit page. Heading of the glance section when the tool has its own glance."
   },
   "templates.edit.cardWidgetDefault": {
-    "message": "Card widget — default",
-    "description": "On a tool's edit page. Heading of the widget section when the tool uses the default tile."
+    "message": "Default glance",
+    "description": "On a tool's edit page. Heading of the glance section when the tool uses the default tile."
   },
   "templates.edit.clipboard": {
     "message": "Clipboard",
@@ -1793,8 +1777,8 @@
     "description": "On a tool's edit page. Label of the downloads permission menu."
   },
   "templates.edit.enterWidgetManually": {
-    "message": "You can still enter Widget HTML manually.",
-    "description": "Tooltip on the disabled Generate widget button on a tool’s settings page, after a sentence saying why the AI agent cannot run. “Widget HTML” is the name of a field."
+    "message": "You can still enter the glance HTML yourself.",
+    "description": "Tooltip on the disabled Generate glance button on a tool’s settings page, after a sentence saying why the AI agent cannot run. “Glance HTML” is the name of a field."
   },
   "templates.edit.eraseData": {
     "message": "Erase current data",
@@ -1813,7 +1797,7 @@
     "description": "On a tool's edit page. Button that downloads the tool's saved data as a JSON file."
   },
   "templates.edit.exportHelp": {
-    "message": "Includes saved results from connected accounts, but no credentials or unsaved edits. Review the data before sharing the file.",
+    "message": "Includes saved results from connected accounts. Excludes credentials and unsaved edits. Review the data before sharing the file.",
     "description": "On a tool's edit page. Help under that button."
   },
   "templates.edit.externalLinks": {
@@ -1825,19 +1809,19 @@
     "description": "On a tool's edit page. Heading of the permissions for device features."
   },
   "templates.edit.generateWidget": {
-    "message": "Generate widget",
-    "description": "On a tool's edit page. Button that asks the agent to make a widget."
+    "message": "Generate glance",
+    "description": "On a tool's edit page. Button that asks the agent to make a glance."
   },
   "templates.edit.importAssets": {
     "message": "Import assets (ZIP)",
     "description": "On a tool's edit page. Button that replaces the stored files from a ZIP."
   },
   "templates.edit.importAssetsAria": {
-    "message": "Import stored assets ZIP",
+    "message": "Import stored assets (ZIP)",
     "description": "On a tool's edit page. Accessible label of the hidden file input for that ZIP."
   },
   "templates.edit.importAssetsHelp": {
-    "message": "Replaces saved files with a ZIP exported from this artifact.",
+    "message": "Replaces saved files with files from a ZIP exported from this artifact.",
     "description": "On a tool's edit page. Help under that button."
   },
   "templates.edit.importData": {
@@ -1845,11 +1829,11 @@
     "description": "On a tool's edit page. Button that replaces the saved data from a JSON file."
   },
   "templates.edit.importHelp": {
-    "message": "Replaces saved data with an exported JSON file and discards unsaved data edits.",
+    "message": "Replaces saved data with an exported JSON file. Unsaved data edits are discarded.",
     "description": "On a tool's edit page. Help under that button."
   },
   "templates.edit.importSavedAria": {
-    "message": "Import saved data JSON",
+    "message": "Import saved data (JSON)",
     "description": "On a tool's edit page. Accessible label of the hidden file input for that JSON file."
   },
   "templates.edit.library": {
@@ -1869,7 +1853,7 @@
     "description": "On a tool's edit page. Label of the network access menu."
   },
   "templates.edit.networkUnrestrictedNote": {
-    "message": "Site approval is off. This tool can send and load data from any site, including its saved data.",
+    "message": "Site approval is off. This artifact can send and load data from any site, including its saved data.",
     "description": "On a tool's edit page. Warning when site approval is off."
   },
   "templates.edit.newKey": {
@@ -1877,7 +1861,7 @@
     "description": "On a tool's edit page. Hint in the empty field for a new saved data entry's name."
   },
   "templates.edit.noThemeSupport": {
-    "message": "This artifact does not support themes. You can automatically update it.",
+    "message": "This artifact doesn’t support themes yet.",
     "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Shown when the tool’s code has no theme support; the button below asks the AI agent to add it."
   },
   "templates.edit.onlyAllowed": {
@@ -1894,18 +1878,18 @@
   },
   "templates.edit.regenerate": {
     "message": "Regenerate",
-    "description": "On a tool's edit page. Button that asks the agent to make the widget again."
+    "description": "On an artifact’s edit page. Button that asks the agent to make the glance again."
   },
   "templates.edit.remove": {
     "message": "Remove",
-    "description": "On a tool's edit page. Button that removes the tool's own widget."
+    "description": "On an artifact’s edit page. Button that removes the artifact’s own glance."
   },
   "templates.edit.returnTo": {
     "message": "Return to {destination}",
     "description": "On a tool's edit page. Button that leaves the editor. {destination} is a page name, e.g. Search or Starred."
   },
   "templates.edit.runsAgent": {
-    "message": "Runs an agent",
+    "message": "Runs the agent",
     "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Note next to the Update Artifact button: pressing it runs the AI agent, which can use the person’s agent allowance."
   },
   "templates.edit.saveData": {
@@ -1937,11 +1921,11 @@
     "description": "On a tool's edit page. Accessible label of the tag controls."
   },
   "templates.edit.tagRefreshError": {
-    "message": "Tags could not refresh. Refresh the tags to continue.",
+    "message": "Couldn’t refresh tags.",
     "description": "On a tool's edit page. Error when the tag controls failed to reload."
   },
   "templates.edit.tagStatus": {
-    "message": "Adding or removing a tag saves immediately.",
+    "message": "Tags save automatically when you add or remove them.",
     "description": "On a tool's edit page. Note under the tags."
   },
   "templates.edit.tags": {
@@ -1981,7 +1965,7 @@
     "description": "On a tool's edit page. Value type option in the saved data editor (a yes/no value)."
   },
   "templates.edit.updateArtifact": {
-    "message": "Update Artifact",
+    "message": "Update artifact",
     "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Button that asks the AI agent to add theme support to the tool’s code."
   },
   "templates.edit.useLibraryTheme": {
@@ -1993,20 +1977,20 @@
     "description": "On a tool's edit page. Heading of the version history section."
   },
   "templates.edit.versionsHelp": {
-    "message": "Versions keep the source, both widgets and saved data. Restoring adds a new version and keeps the current one in history.",
-    "description": "On a tool’s edit page. Introduction of the version history. The two widgets are the gallery card and the Home Screen widget."
+    "message": "Each version includes the source, glance, Home Screen widget layout and saved data. Restoring creates a new version and keeps the current one in history.",
+    "description": "Help in Versions. A glance is the preview on a gallery card. The Home Screen widget layout is for iPhone or iPad."
   },
   "templates.edit.widgetHelp": {
-    "message": "Enter a complete HTML document for the card widget. To use the default widget instead, choose Remove.",
-    "description": "On a tool's edit page. Help under the widget source field. 'Remove' is the button's name."
+    "message": "Enter a complete HTML document. Choose Remove to restore the default glance.",
+    "description": "On a tool's edit page. Help under the glance source field. 'Remove' is the button's name."
   },
   "templates.edit.widgetHtml": {
-    "message": "Widget HTML",
-    "description": "On a tool's edit page. Label of the widget source field."
+    "message": "Glance HTML",
+    "description": "On a tool's edit page. Label of the glance source field."
   },
   "templates.edit.widgetPreview": {
-    "message": "A read-only preview on this artifact’s Gallery card. It can show saved data; clicking it opens the artifact.",
-    "description": "On a tool's edit page. Help under the widget preview. 'Gallery' is the person's library."
+    "message": "A glance is a read-only preview on the artifact’s gallery card. It can show saved data. Select the card to open the artifact.",
+    "description": "Help below the glance editor preview. A glance is the read-only preview on the gallery card."
   },
   "templates.editOrigins.allow": {
     "message": "Allow {origin}",
@@ -2029,7 +2013,7 @@
     "description": "On a tool's edit page. Accessible label of that button. {origin} is a web address."
   },
   "templates.editOrigins.askAgainHelp": {
-    "message": "Ask again removes the saved block. Requests stay blocked until you allow them.",
+    "message": "Ask again clears the saved block. Requests stay blocked until you allow them.",
     "description": "On a tool's edit page. Help under the blocked sites list."
   },
   "templates.editOrigins.blocked": {
@@ -2070,7 +2054,7 @@
     "description": "Button in that dialog that stays in the editor."
   },
   "templates.editVersionRows.leaveBody": {
-    "message": "Your unsaved edits will be discarded if you leave without saving.",
+    "message": "Leaving without saving discards your edits.",
     "description": "Explanation in that dialog."
   },
   "templates.editVersionRows.leaveTitle": {
@@ -2090,7 +2074,7 @@
     "description": "On a tool's edit page. Button that previews an earlier version."
   },
   "templates.gallery.actionError": {
-    "message": "Couldn’t update your starred artifacts. Please try again.",
+    "message": "Couldn’t update starred artifacts. Try again.",
     "description": "Error in the library when starring or unstarring failed."
   },
   "templates.gallery.filter": {
@@ -2152,17 +2136,9 @@
     "message": "Couldn’t load activity.",
     "description": "Error when the Activity list failed to load."
   },
-  "templates.galleryGrid.errorActivityRetry": {
-    "message": "Couldn’t load activity. Try again.",
-    "description": "Error when the Activity list failed to load, with a retry button."
-  },
   "templates.galleryGrid.errorArtifacts": {
     "message": "Couldn’t load artifacts.",
     "description": "In the library (gallery). Error when the tools failed to load."
-  },
-  "templates.galleryGrid.errorArtifactsRetry": {
-    "message": "Couldn’t load artifacts. Try again.",
-    "description": "In the library (gallery). Error when the tools failed to load, with a retry button."
   },
   "templates.galleryGrid.filters": {
     "message": "Filters",
@@ -2189,7 +2165,7 @@
     "description": "In the library (gallery). Accessible label of an active filter chip. {label} is a tag, collection or owner name."
   },
   "templates.galleryGrid.searching": {
-    "message": "Searching your Gallery…",
+    "message": "Searching your library…",
     "description": "In the library (gallery). Status while a search runs. 'Gallery' is the person's library."
   },
   "templates.gallerySpaces.label": {
@@ -2201,7 +2177,7 @@
     "description": "AI permissions and usage. Button on Settings that goes to the AI key field."
   },
   "templates.inference.addKey": {
-    "message": "Add a key",
+    "message": "Add an AI key",
     "description": "AI permissions and usage. Button in the AI permission dialog that goes to the AI key field."
   },
   "templates.inference.allow": {
@@ -2213,7 +2189,7 @@
     "description": "AI permissions and usage. Heading on Settings above the monthly AI allowance meter."
   },
   "templates.inference.allowancePaused": {
-    "message": "AI in tools and the agent are paused until {date}.",
+    "message": "AI in artifacts and the agent are paused until {date}.",
     "description": "AI permissions and usage. Under the allowance meter when all of it is used, after the sentence saying how much is used. {date} is the date this month’s allowance resets."
   },
   "templates.inference.allowancePercent": {
@@ -2229,7 +2205,7 @@
     "description": "AI permissions and usage. Accessible label of the allowance meter."
   },
   "templates.inference.allowedTools": {
-    "message": "Tools allowed to use AI",
+    "message": "Artifacts allowed to use AI",
     "description": "AI permissions and usage. Heading on Settings of the list of tools allowed to use AI."
   },
   "templates.inference.available": {
@@ -2237,15 +2213,15 @@
     "description": "AI permissions and usage. Value in the list of AI features on Settings."
   },
   "templates.inference.bodyOwner": {
-    "message": "{title} wants to send text, and any images you give it, to an AI service and use the answer.",
+    "message": "{title} wants to send text and any images you give it to an AI service, then use the answer.",
     "description": "AI permissions and usage. Sentence in the dialog asking the tool's owner whether it may use AI. {title} is the tool's title, shown in bold."
   },
   "templates.inference.bodyRecipient": {
-    "message": "{title} was shared with you and uses AI. Its owner has allowed that.",
+    "message": "{title} is shared with you. Its owner allows it to use AI.",
     "description": "AI permissions and usage. Same dialog, for a person the tool was shared with. {title} is the tool's title, shown in bold."
   },
   "templates.inference.images": {
-    "message": "Images you give it leave your device. Exhibit removes location and camera details from them first.",
+    "message": "Images you give it leave your device. Exhibit removes location and camera details first.",
     "description": "AI permissions and usage. Point in the AI permission dialog about images."
   },
   "templates.inference.kind": {
@@ -2253,15 +2229,15 @@
     "description": "AI permissions and usage. Column heading in the usage table on Settings."
   },
   "templates.inference.noKey": {
-    "message": "Tools in your Gallery can use AI once you add your own AI key. Requests are then billed to your provider account.",
+    "message": "Add your AI key to use AI in artifacts. Your provider bills your account.",
     "description": "AI permissions and usage. Settings text when the person has no AI key. 'Gallery' is the person's library."
   },
   "templates.inference.noPermissions": {
-    "message": "No tools are allowed to use AI at your expense. A tool asks the first time it needs AI.",
+    "message": "No artifacts are allowed to use AI at your expense. An artifact asks the first time it needs AI.",
     "description": "AI permissions and usage. Shown on Settings when no tool may use AI."
   },
   "templates.inference.noUsage": {
-    "message": "No tool has used AI this month.",
+    "message": "No artifact has used AI this month.",
     "description": "AI permissions and usage. Shown on Settings when no tool used AI this month."
   },
   "templates.inference.notAvailable": {
@@ -2277,15 +2253,15 @@
     "description": "AI permissions and usage. Point in the AI permission dialog about who pays."
   },
   "templates.inference.payerOwnShared": {
-    "message": "Tools you allow can use AI with your own AI key. Requests are billed to your provider account. A tool shared with you uses your allowance, never its owner’s.",
+    "message": "Artifacts you approve use your AI key. Your provider bills you. Shared artifacts use your allowance, never the owner’s.",
     "description": "AI permissions and usage. Settings text when each person pays with their own AI key."
   },
   "templates.inference.payerPlatformShared": {
-    "message": "Tools you allow can use AI. Requests come out of your Exhibit AI allowance, which the agent also uses. A tool shared with you uses your allowance, never its owner’s.",
+    "message": "Artifacts you approve and the agent use the same Exhibit AI allowance. Shared artifacts use your allowance, never the owner’s.",
     "description": "AI permissions and usage. Settings text when the instance provides an AI allowance."
   },
   "templates.inference.pending": {
-    "message": "The available AI features are checked when a tool requests them.",
+    "message": "The available AI features are checked when an artifact requests them.",
     "description": "AI permissions and usage. Settings text before the AI features have been checked."
   },
   "templates.inference.quickJudgments": {
@@ -2301,7 +2277,7 @@
     "description": "AI permissions and usage. Column heading in the usage table."
   },
   "templates.inference.revokeOwner": {
-    "message": "You can turn this off under Edit → Permissions, or in Settings.",
+    "message": "You can stop this under Edit → Permissions or in Settings.",
     "description": "AI permissions and usage. Point in the AI permission dialog. 'Edit → Permissions' and 'Settings' are names of pages and sections."
   },
   "templates.inference.revokeRecipient": {
@@ -2309,7 +2285,7 @@
     "description": "AI permissions and usage. Point in the AI permission dialog for a person the tool was shared with."
   },
   "templates.inference.sends": {
-    "message": "What it sends is up to the tool, and can include data you have saved in it.",
+    "message": "The artifact decides what to send. It may include your saved data.",
     "description": "AI permissions and usage. Point in the AI permission dialog about what is sent."
   },
   "templates.inference.settingsHeading": {
@@ -2333,11 +2309,11 @@
     "description": "AI permissions and usage. Name of an AI feature on Settings: written answers."
   },
   "templates.inference.titleOwner": {
-    "message": "Let this tool use AI?",
+    "message": "Let this artifact use AI?",
     "description": "AI permissions and usage. Title of the AI permission dialog for the tool's owner."
   },
   "templates.inference.titleRecipient": {
-    "message": "Use your AI allowance for this tool?",
+    "message": "Use your AI allowance for this artifact?",
     "description": "AI permissions and usage. Title of the AI permission dialog for a person the tool was shared with."
   },
   "templates.inference.tokens": {
@@ -2345,15 +2321,15 @@
     "description": "AI permissions and usage. Column heading in the usage table: the amount of AI text processed. 'Tokens' is the AI term."
   },
   "templates.inference.tool": {
-    "message": "Tool",
+    "message": "Artifact",
     "description": "AI permissions and usage. Column heading in the usage table."
   },
   "templates.inference.unavailable": {
-    "message": "AI is not available right now. Tools that use it will say so and keep working without it.",
+    "message": "AI is unavailable. Artifacts can still run without it.",
     "description": "AI permissions and usage. Settings text when AI is down."
   },
   "templates.inference.unreadable": {
-    "message": "A tool you can no longer open",
+    "message": "An artifact you can no longer open",
     "description": "AI permissions and usage. Shown in the usage table for a tool the person can no longer open."
   },
   "templates.inference.usedIn": {
@@ -2377,7 +2353,7 @@
     "description": "Heading of the page shown when someone whose sign-in lapsed opens a public link."
   },
   "templates.login.shareSignInHint": {
-    "message": "If this artifact was shared with you, sign in to open it with your own access and saved data.",
+    "message": "Sign in to use your own access and saved data if this artifact was shared with you.",
     "description": "Text under that heading, above the Sign in button."
   },
   "templates.login.continuePublic": {
@@ -2403,14 +2379,6 @@
   "templates.login.sso": {
     "message": "Sign in with SSO",
     "description": "Button that signs in through the organization's identity provider. 'SSO' is single sign-on."
-  },
-  "templates.login.sub": {
-    "message": "Sign in to your library",
-    "description": "Subheading of the sign-in form."
-  },
-  "templates.login.tagline": {
-    "message": "Build apps instantly, use them,<br>\n    share them, repaint them any time",
-    "description": "Tagline under the sign-in headline. Keep <br> where the line should break."
   },
   "templates.login.title": {
     "message": "Sign in — Exhibit",
@@ -2469,11 +2437,11 @@
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Tooltip of the History button."
   },
   "templates.modify.earlierVersion": {
-    "message": "Earlier version",
+    "message": "Earlier artifact version",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Heading of the earlier version preview dialog."
   },
   "templates.modify.floatHint": {
-    "message": "Drag or use the arrow keys to move it to another corner, or against a side to tuck it away.",
+    "message": "Drag or use the arrow keys to move it. Move it to an edge to collapse it.",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Hint for moving the floating conversation panel."
   },
   "templates.modify.history": {
@@ -2537,8 +2505,8 @@
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button in the undo dialog that restores the earlier version."
   },
   "templates.modify.restoreCopy": {
-    "message": "This restores code and saved data to an earlier version and may discard data saved since then.",
-    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Explanation in the undo dialog."
+    "message": "This restores the code, glance, Home Screen widget layout and saved data from the earlier version. You may lose newer data.",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Explanation in the undo dialog. A glance is the read-only preview on a gallery card."
   },
   "templates.modify.restoreDraft": {
     "message": "Restore to draft",
@@ -2561,7 +2529,7 @@
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button that shows the build request the conversation started from."
   },
   "templates.modify.sayChange": {
-    "message": "Say a change",
+    "message": "Speak a message",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Accessible label of the microphone button for voice input."
   },
   "templates.modify.send": {
@@ -2601,7 +2569,7 @@
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button that opens the saved copy of the conversation."
   },
   "templates.modify.voiceDisclosure": {
-    "message": "Speech is recognized by your browser, which may send the audio to its speech service. Typing always works.",
+    "message": "Your browser may send audio to its speech service. You can type instead.",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Privacy note shown the first time voice input is used."
   },
   "templates.modify.whatChanged": {
@@ -2661,7 +2629,7 @@
     "description": "In the AI agent conversation, on a card where the agent suggests connecting an account at another service so the tool can use it. Card title when the person’s account must sign in again. {service} is the service name, e.g. GitHub."
   },
   "templates.network.review": {
-    "message": "Review this artifact's requests",
+    "message": "Review this artifact’s requests",
     "description": "Warning heading when a tool's code has risky requests."
   },
   "templates.network.reviewService": {
@@ -2689,19 +2657,19 @@
     "description": "On the page for adding a tool. Note under the agent tab."
   },
   "templates.new.agentWide": {
-    "message": "Build with agent",
+    "message": "Build with an agent",
     "description": "On the page for adding a tool. Tab label on wide screens."
   },
   "templates.new.creationMethod": {
-    "message": "Creation method",
+    "message": "Ways to add an artifact",
     "description": "On the page for adding a tool. Accessible label of the three tabs."
   },
   "templates.new.descriptionError": {
-    "message": "Describe what you want the artifact to do.",
+    "message": "Describe what the artifact should do.",
     "description": "On the page for adding a tool. Error when the description is empty."
   },
   "templates.new.descriptionHelp": {
-    "message": "Describe what it should remember. Ask for a Home Screen widget to use it on iPhone or iPad.",
+    "message": "What should it remember? You can also ask for a Home Screen widget for iPhone or iPad.",
     "description": "On the page for adding a tool. Help under the description field."
   },
   "templates.new.descriptionLabel": {
@@ -2713,7 +2681,7 @@
     "description": "On the page for adding a tool. Example in the empty description field."
   },
   "templates.new.heading": {
-    "message": "Add to Gallery",
+    "message": "Add artifact",
     "description": "On the page for adding a tool. Large headline. 'Gallery' is the person's library."
   },
   "templates.new.htmlSource": {
@@ -2733,27 +2701,23 @@
     "description": "On the page for adding a tool. Short tab label on phones for pasting HTML."
   },
   "templates.new.pasteError": {
-    "message": "Paste HTML first.",
+    "message": "Paste the HTML.",
     "description": "On the page for adding a tool. Error when nothing was pasted."
   },
   "templates.new.pasteNote": {
     "message": "Save HTML you already have.",
     "description": "On the page for adding a tool. Note under the paste tab."
   },
-  "templates.new.pastePlaceholder": {
-    "message": "Paste HTML…",
-    "description": "On the page for adding a tool. Hint in the empty paste field."
-  },
   "templates.new.pasteWide": {
     "message": "Paste HTML",
     "description": "On the page for adding a tool. Tab label on wide screens."
   },
   "templates.new.snapshot": {
-    "message": "Save images, styles, and scripts with the page (recommended)",
+    "message": "Save copies of the page’s images, styles and scripts (recommended)",
     "description": "On the page for adding a tool. Checkbox for saving a full copy of a web page's files."
   },
   "templates.new.snapshotHelp": {
-    "message": "Some files may still require network access.",
+    "message": "Some files may still need network access.",
     "description": "On the page for adding a tool. Help under that checkbox."
   },
   "templates.new.start": {
@@ -2768,10 +2732,6 @@
     "message": "Title",
     "description": "On the page for adding a tool. Label of the title field."
   },
-  "templates.new.titlePlaceholder": {
-    "message": "Session timer",
-    "description": "On the page for adding a tool. Example in the empty title field."
-  },
   "templates.new.untitled": {
     "message": "Untitled",
     "description": "On the page for adding a tool. Hint in the empty title field when pasting HTML."
@@ -2781,7 +2741,7 @@
     "description": "On the page for adding a tool. Short tab label on phones for adding from a URL."
   },
   "templates.new.urlError": {
-    "message": "Enter a URL first.",
+    "message": "Enter a URL.",
     "description": "On the page for adding a tool. Error when the URL field is empty."
   },
   "templates.new.urlNote": {
@@ -2789,7 +2749,7 @@
     "description": "On the page for adding a tool. Note under the URL tab."
   },
   "templates.new.urlPlaceholder": {
-    "message": "https://example.com/tool.html",
+    "message": "https://example.com/timer.html",
     "description": "Example in the empty URL field on the page for adding a tool. Keep it a valid URL."
   },
   "templates.new.urlWide": {
@@ -2797,39 +2757,27 @@
     "description": "Tab label on wide screens on the page for adding a tool."
   },
   "templates.notFound.back": {
-    "message": "Back to Gallery",
+    "message": "Go to Starred",
     "description": "Button on the 404 page. 'Gallery' is the person's library."
   },
-  "templates.notFound.body": {
-    "message": "This page may have moved or been deleted. Check the link or search your Gallery.",
-    "description": "Explanation on the 404 page."
-  },
   "templates.notFound.details": {
-    "message": "Technical details",
+    "message": "Requested address",
     "description": "Expander on the 404 page that shows the requested path."
-  },
-  "templates.notFound.error": {
-    "message": "ERROR 404",
-    "description": "Small all-caps label above the 404 headline."
   },
   "templates.notFound.headline": {
     "message": "Page not found",
     "description": "Large headline of the 404 page."
   },
   "templates.notFound.search": {
-    "message": "Or search the Gallery",
+    "message": "Search artifacts",
     "description": "Label of the search field on the 404 page."
-  },
-  "templates.notFound.searchPlaceholder": {
-    "message": "Search artifacts…",
-    "description": "Hint in the empty search field on the 404 page."
   },
   "templates.notFound.title": {
     "message": "Not found — Exhibit",
     "description": "Browser tab title of the 404 page."
   },
   "templates.oauthConsent.application": {
-    "message": "An application calling itself “{name}”, returning to {host}, wants access to your whole Gallery.",
+    "message": "An app calling itself “{name}” wants access to your entire library. After approval, you’ll return to {host}.",
     "description": "On the page approving an external AI agent. {name} is the name the agent gave itself; {host} is where it returns; both shown in bold. 'Gallery' is the person's library."
   },
   "templates.oauthConsent.approve": {
@@ -2837,15 +2785,15 @@
     "description": "Button on the agent approval page."
   },
   "templates.oauthConsent.approving": {
-    "message": "Approving lets it search, create, read and edit artifacts and widgets, and read saved data. It cannot share or delete artifacts. Changing saved data requires a separate approval for actions in each app.",
-    "description": "What approving allows, on the agent approval page. Actions are approved changes to a tool’s saved data."
+    "message": "It can search your library and read, create and edit artifacts, glances and Home Screen widget layouts. It can read saved data. It can’t share or delete artifacts. You must approve actions separately for each artifact before it can change saved data.",
+    "description": "What the connected agent can do. Glances appear on gallery cards. Home Screen widgets run on iPhone and iPad."
   },
   "templates.oauthConsent.deny": {
     "message": "Deny",
     "description": "Button on the agent approval page."
   },
   "templates.oauthConsent.stays": {
-    "message": "It stays connected until you revoke it in {place}.",
+    "message": "Access lasts until you revoke it in {place}.",
     "description": "On the agent approval page. {place} names where to revoke it, shown in bold, e.g. 'Settings → Connected agents'."
   },
   "templates.oauthConsent.staysTarget": {
@@ -2865,7 +2813,7 @@
     "description": "In the tag dialog. Label of the menu of existing tags."
   },
   "templates.partials.addHelp": {
-    "message": "Enter existing Exhibit usernames or emails, separated by commas.",
+    "message": "Enter Exhibit usernames or email addresses. Separate them with commas.",
     "description": "In the share panel. Help under the field for adding people."
   },
   "templates.partials.addPeople": {
@@ -2881,11 +2829,11 @@
     "description": "In a tool's permissions popover (the status icons on its card and page). Screen reader sentence: the tool may use AI."
   },
   "templates.partials.aiDetail": {
-    "message": "AI — Can send text and images, including saved data, to an AI service; each person pays for their own use",
+    "message": "AI — Can send text, images and saved data to an AI service. Each person pays for their own use",
     "description": "In a tool's permissions popover (the status icons on its card and page). One permission line: name, dash, what it allows."
   },
   "templates.partials.allTagsAdded": {
-    "message": "All existing tags are already on this artifact.",
+    "message": "All tags are already on this artifact.",
     "description": "In the tag dialog. Shown when the tool already has every tag."
   },
   "templates.partials.allowNetwork": {
@@ -2893,7 +2841,7 @@
     "description": "Title of the dialog shown when a tool tries to reach a site that is not allowed."
   },
   "templates.partials.allowNetworkHelp": {
-    "message": "Allowing lets this artifact contact this site from now on and reloads it to retry. You can remove access under Edit → Permissions.",
+    "message": "This artifact can contact the site from now on. It will reload and try again. Revoke access in Edit → Permissions.",
     "description": "Explanation in that dialog. 'Edit → Permissions' names the page and section."
   },
   "templates.partials.allowSite": {
@@ -2962,7 +2910,7 @@
     "description": "In the tag dialog. Label of the colour choice."
   },
   "templates.partials.colorHint": {
-    "message": "Use the picker or a six-digit hex color.",
+    "message": "Pick a color or enter its code.",
     "description": "In the tag dialog. Help under the custom colour field."
   },
   "templates.partials.confirmTagDeletion": {
@@ -2998,7 +2946,7 @@
     "description": "In the tag dialog. Button that confirms deleting a tag."
   },
   "templates.partials.deleteTagConfirm": {
-    "message": "Delete {name} from your Gallery?",
+    "message": "Delete {name} from your library?",
     "description": "In the tag dialog. Confirmation question. {name} is the tag name, shown in bold. 'Gallery' is the person's library."
   },
   "templates.partials.deleteTagEllipsis": {
@@ -3006,7 +2954,7 @@
     "description": "In the tag dialog. Button that starts deleting a tag; the ellipsis means a confirmation follows."
   },
   "templates.partials.deleteTagHelp": {
-    "message": "It will be removed from every artifact. Your artifacts will be kept.",
+    "message": "This removes the tag from every artifact. It won’t delete any artifacts.",
     "description": "In the tag dialog. Note in the delete confirmation."
   },
   "templates.partials.downloadsAllowed": {
@@ -3018,7 +2966,7 @@
     "description": "In a tool's permissions popover (the status icons on its card and page). One permission line: name, dash, what it allows."
   },
   "templates.partials.editPermissions": {
-    "message": "Edit permissions →",
+    "message": "Edit permissions",
     "description": "In a tool's permissions popover (the status icons on its card and page). Link to the permissions on the edit page. The arrow is decorative."
   },
   "templates.partials.editTag": {
@@ -3034,12 +2982,12 @@
     "description": "In the tag dialog. Tooltip of a tag's edit button."
   },
   "templates.partials.embedHelp": {
-    "message": "A read-only card widget showing this artifact’s saved data.",
-    "description": "In the share panel. Help in the widget embed section."
+    "message": "This read-only glance can show saved data. It works while the public link is active.",
+    "description": "Explanation under the public embed code. A glance is the preview on a gallery card."
   },
   "templates.partials.embedWidget": {
-    "message": "Embed widget",
-    "description": "In the share panel. Expander with the widget embed code."
+    "message": "Embed glance",
+    "description": "In the share panel. Expander with the glance embed code."
   },
   "templates.partials.fullyContained": {
     "message": "Fully contained — no network, download, clipboard, external link, camera, microphone, location, or AI access",
@@ -3070,11 +3018,11 @@
     "description": "In the tag dialog. Button that cancels deleting a tag."
   },
   "templates.partials.linkPermissions": {
-    "message": "Turning this on gives you a new link to share; turning it off stops that link working. Public visitors can view your saved data without signing in and cannot change it.",
+    "message": "Anyone with the public link can view your saved data without signing in. They can’t change it. Turning this on creates a new link. Turning it off disables that link.",
     "description": "In the share panel. Note under the public view switch."
   },
   "templates.partials.linkStops": {
-    "message": "The current link and embeds stop working, for everyone. People you add keep access through the artifact link.",
+    "message": "The link and all embeds will stop working. People you added can still use the artifact link.",
     "description": "In the share panel. Warning beside 'Replace link'."
   },
   "templates.partials.linksAllowed": {
@@ -3114,7 +3062,7 @@
     "description": "In a tool's permissions popover (the status icons on its card and page). Permission line when the tool may contact any site."
   },
   "templates.partials.networkAnyDetail": {
-    "message": "Site approval is off: can send and load data from any site on the internet",
+    "message": "Site approval is off. This artifact can send data to and load data from any website.",
     "description": "In a tool's permissions popover (the status icons on its card and page). Explanation under that line."
   },
   "templates.partials.networkAnySentence": {
@@ -3164,11 +3112,11 @@
     "description": "In the tag dialog. Accessible label of the preset colour swatches."
   },
   "templates.partials.previewDetail": {
-    "message": "This preview uses v{version} and its saved data. Changes are discarded when you leave. Restore it to save changes as usual.",
+    "message": "This preview uses v{version} and its saved data. Changes are discarded when you leave. Restore it to save changes.",
     "description": "In the earlier version preview. {version} is a number; 'v' abbreviates 'version'."
   },
   "templates.partials.previewNote": {
-    "message": "A preview — nothing you do here is saved.",
+    "message": "This is a preview. Nothing here is saved.",
     "description": "Banner in the earlier version preview."
   },
   "templates.partials.publicView": {
@@ -3248,7 +3196,7 @@
     "description": "In the share panel. Button that opens the device's share sheet with the artifact's link."
   },
   "templates.partials.shareSavedNote": {
-    "message": "Sharing can expose saved results from connected accounts, but never grants account access.",
+    "message": "People may see saved results from connected accounts. They won’t get access to those accounts.",
     "description": "In the share panel. Note about connected account results."
   },
   "templates.partials.sharedData": {
@@ -3256,7 +3204,7 @@
     "description": "In the share panel. Name of a saved data option. Other messages refer to it in quotes; keep them consistent."
   },
   "templates.partials.sharedDataDetail": {
-    "message": "People you add can view and update your saved data. Changes affect everyone with access.",
+    "message": "People you add can view and edit your saved data. Everyone with access sees the changes.",
     "description": "In the share panel. Description of 'Shared data'."
   },
   "templates.partials.sharing": {
@@ -3268,7 +3216,7 @@
     "description": "In the share panel. Accessible label of the panel's controls."
   },
   "templates.partials.accessPublicAndPeople": {
-    "message": "Anyone with this link can open the public view. People you add open the artifact itself when they’re signed in.",
+    "message": "Anyone with this link can open the public view. People you add can open the artifact when signed in.",
     "description": "In the share panel, under the artifact link, when the public view is on and the instance has sign-in."
   },
   "templates.partials.accessPublic": {
@@ -3276,11 +3224,11 @@
     "description": "In the share panel, under the artifact link, when the public view is on and the instance has no sign-in."
   },
   "templates.partials.accessPeople": {
-    "message": "People you add can open this link after signing in. Nobody else can.",
+    "message": "Only people you add can open this link. They must sign in.",
     "description": "In the share panel, under the artifact link, when the public view is off and the instance has sign-in."
   },
   "templates.partials.accessInstance": {
-    "message": "Anyone who can reach this Exhibit can open this link.",
+    "message": "Anyone who can reach this site can open this link.",
     "description": "In the share panel, under the artifact link, when the public view is off and the instance has no sign-in, so anyone who reaches it can open the artifact."
   },
   "templates.partials.show": {
@@ -3292,11 +3240,11 @@
     "description": "In the tag dialog. Accessible label of a colour swatch. {name} is the colour's name; {color} is its hex code."
   },
   "templates.partials.switchSeparate": {
-    "message": "<strong>Switch to separate data:</strong> you keep using your saved data. Each person returns to their own previously saved data, or starts empty if they have none. Your shared data is not copied to them.",
+    "message": "<strong>Switch to separate data:</strong> You keep using your saved data. Each person uses their own saved data again, or starts with none. Your shared data is not copied to them.",
     "description": "In the share panel. Explains what switching to 'Separate data' does. The lead-in is bold, in <strong>."
   },
   "templates.partials.switchShared": {
-    "message": "<strong>Switch to shared data:</strong> people you add use your saved data. Their separate data is kept and becomes visible to them again if you switch back.",
+    "message": "<strong>Switch to shared data:</strong> People you add use your saved data. Their separate data is kept. If you switch back, they can use it again.",
     "description": "In the share panel. Explains what switching to 'Shared data' does. The lead-in is bold, in <strong>."
   },
   "templates.partials.tagDetails": {
@@ -3304,11 +3252,11 @@
     "description": "In the tag dialog. Accessible label of the tag fields."
   },
   "templates.partials.tagScope": {
-    "message": "Changes apply to this tag on every artifact in your Gallery.",
+    "message": "This changes the tag on every artifact in your library.",
     "description": "In the tag dialog. Note: tag changes apply everywhere. 'Gallery' is the person's library."
   },
   "templates.partials.tagToAdd": {
-    "message": "Tag to add",
+    "message": "Add existing tag",
     "description": "In the tag dialog. Accessible label of the tag menu."
   },
   "templates.partials.tags": {
@@ -3320,7 +3268,7 @@
     "description": "In the site permission dialog. {origin} is the site's address, shown in bold."
   },
   "templates.partials.unsavedPreview": {
-    "message": "Changes aren't saved while you preview v{version}. Restore v{version} to make it the active version.",
+    "message": "Changes to v{version} won’t be saved. Restore v{version} to make it active.",
     "description": "Warning in the earlier version preview after the tool tried to save. {version} is a number."
   },
   "templates.partials.upTo60": {
@@ -3340,13 +3288,13 @@
     "description": "In the share panel. Expander explaining the saved data options."
   },
   "templates.partials.widgetTitle": {
-    "message": "{title} widget",
-    "description": "Accessible title of a card's widget frame. {title} is the tool's title."
+    "message": "{title} glance",
+    "description": "Accessible title of the frame showing the gallery card preview, called a glance. {title} is the artifact title."
   },
   "templates.profile.accountHolds": {
-    "=0": "This account holds <strong>no artifacts</strong>.",
-    "one": "This account holds <strong>{count} artifact</strong>.",
-    "other": "This account holds <strong>{count} artifacts</strong>.",
+    "=0": "This account has <strong>no artifacts</strong>.",
+    "one": "This account has <strong>{count} artifact</strong>.",
+    "other": "This account has <strong>{count} artifacts</strong>.",
     "description": "On Settings, in the account deletion warning. {count} is the number of artifacts (tools) in the account; the count is bold."
   },
   "templates.profile.accounts": {
@@ -3354,7 +3302,7 @@
     "description": "On Settings. Heading of the accounts administration link."
   },
   "templates.profile.addRemote": {
-    "message": "Add the remote connection to Claude Code:",
+    "message": "Add this connection to Claude Code:",
     "description": "On Settings. Instruction before the Claude Code command. 'Claude Code' is a product name."
   },
   "templates.profile.administration": {
@@ -3362,7 +3310,7 @@
     "description": "On Settings. Heading of the administration section."
   },
   "templates.profile.agentsCopy": {
-    "message": "Connect your own agent to find, create and edit artifacts in your Gallery. Each connection stays active until you revoke it.",
+    "message": "Connect an agent to find, create and edit artifacts in your library. Access lasts until you revoke it.",
     "description": "On Settings. Introduction of the Connected agents section."
   },
   "templates.profile.agentsDisabled": {
@@ -3382,11 +3330,11 @@
     "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Section heading. A theme restyles Exhibit’s pages and tools that support themes."
   },
   "templates.profile.appearanceHelp": {
-    "message": "Applies to your gallery and compatible artifacts.",
+    "message": "Applies to the gallery and artifacts that support themes.",
     "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Says what the chosen theme changes: the gallery pages and tools that support themes."
   },
   "templates.profile.appearanceNeedsScript": {
-    "message": "Enable JavaScript to save appearance on this instance.",
+    "message": "Turn on JavaScript to save your appearance.",
     "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Shown only when JavaScript is off on a server that needs it to save the choice."
   },
   "templates.profile.artifacts": {
@@ -3402,7 +3350,7 @@
     "description": "On Settings. Column heading in the connected agents table: the agent program's name."
   },
   "templates.profile.configureOther": {
-    "message": "Or configure another client as a remote MCP server:",
+    "message": "Or add this configuration to another MCP client:",
     "description": "On Settings. Instruction before the remote server configuration. 'MCP' is a protocol name."
   },
   "templates.profile.connectedAccounts": {
@@ -3426,7 +3374,7 @@
     "description": "On Settings. Expander showing the account's connection limits."
   },
   "templates.profile.connectionsCopy": {
-    "message": "Choose which artifacts can use your accounts. Account access stays personal when you share an artifact.",
+    "message": "Choose which artifacts can use your connected accounts. Sharing an artifact does not share your accounts.",
     "description": "On Settings. Introduction of the connected accounts section."
   },
   "templates.profile.created": {
@@ -3446,31 +3394,31 @@
     "description": "On Settings. Button that deletes the hosted account."
   },
   "templates.profile.deleteClerkConfirm": {
-    "message": "Your Exhibit Gallery and your sign-in account will be permanently deleted. You will be signed out on every device. This does not delete your Google, Apple, or other provider accounts.",
+    "message": "Your Exhibit library and sign-in account will be permanently deleted. You’ll be signed out everywhere. Your Google, Apple and other provider accounts won’t be deleted.",
     "description": "On Settings. Final confirmation before deleting a hosted account. 'Gallery' is the person's library."
   },
   "templates.profile.deleteClerkCopy": {
-    "message": "Your profile and sign-in methods stored with Clerk will also be deleted. Your Google, Apple, or other provider accounts are unaffected.",
+    "message": "This also deletes your Clerk profile and sign-in methods. You keep your Google, Apple and other provider accounts.",
     "description": "On Settings. Explanation of what deleting a hosted account removes. 'Clerk' is the sign-in service."
   },
   "templates.profile.deleteConnectedCopy": {
-    "message": "Connected services are disconnected first. If a service is unavailable, deletion pauses so you can retry. Some services may already be disconnected.",
+    "message": "Exhibit disconnects services first. If one is unavailable, deletion pauses. Try again later. Some services may already be disconnected.",
     "description": "On Settings. Note on what happens to connected accounts during deletion."
   },
   "templates.profile.deleteCopy": {
-    "message": "Permanently delete your Exhibit account, Gallery, saved data, and share links.",
+    "message": "Permanently delete your Exhibit account, library, saved data and share links.",
     "description": "On Settings. Introduction of the account deletion section."
   },
   "templates.profile.deleteGalleryPermanently": {
-    "message": "Delete my Gallery permanently",
+    "message": "Delete my library permanently",
     "description": "On Settings. Button that deletes the library on an instance with its own sign-in."
   },
   "templates.profile.deleteIdentityConfirm": {
-    "message": "Signing in again will still work via your identity provider. You will arrive at a new account, with an empty Gallery.",
+    "message": "If you sign in again with your identity provider, you’ll get a new account with an empty library.",
     "description": "On Settings. Account deletion confirmation on an instance using an external identity provider. 'Gallery' is the person's library."
   },
   "templates.profile.deleteIdentityCopy": {
-    "message": "Next time you sign in with your identity provider, you will be treated as a new user.",
+    "message": "Signing in again with your identity provider creates a new account with an empty library.",
     "description": "On Settings. Account deletion note on an instance using an external identity provider."
   },
   "templates.profile.deletePasswordConfirm": {
@@ -3483,7 +3431,7 @@
     "description": "On Settings, in the account deletion warning. Follows the sentence saying how many artifacts the account holds; shown only when the account has shares. {count} is the number of shares (links and people given access); the count is bold."
   },
   "templates.profile.devicesCopy": {
-    "message": "Revoking a device stops app and widget access. A widget may keep its last view until iOS refreshes it.",
+    "message": "Revoking a device stops app and widget access. Widgets may still show old data until iOS refreshes them.",
     "description": "On Settings. Introduction of the connected devices section."
   },
   "templates.profile.done": {
@@ -3499,12 +3447,12 @@
     "description": "On Settings. Example name in the empty agent connection label field."
   },
   "templates.profile.galleryDeleted": {
-    "message": "Your Gallery will be permanently deleted.",
+    "message": "Your library will be permanently deleted.",
     "description": "On Settings. Account deletion warning when the library is empty. 'Gallery' is the person's library."
   },
   "templates.profile.galleryDeletedIncluding": {
-    "one": "Your Gallery will be permanently deleted, including {count} artifact and everything saved inside.",
-    "other": "Your Gallery will be permanently deleted, including {count} artifacts and everything saved inside.",
+    "one": "Your library, including {count} artifact and all its saved data, will be permanently deleted.",
+    "other": "Your library, including {count} artifacts and all their saved data, will be permanently deleted.",
     "description": "On Settings, in the account deletion warning. Shown when the library has artifacts. {count} is their number. ‘Gallery’ is the person’s library."
   },
   "templates.profile.heading": {
@@ -3556,7 +3504,7 @@
     "description": "On Settings. Empty state of the connected agents table."
   },
   "templates.profile.noSignIn": {
-    "message": "Sign-in is not configured. Anyone who can reach this Exhibit instance can access its Gallery.",
+    "message": "Sign-in is off. Anyone who can reach this server can access its library.",
     "description": "On Settings. Shown on an instance without sign-in. 'Gallery' is the library."
   },
   "templates.profile.password": {
@@ -3580,7 +3528,7 @@
     "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Button that saves the chosen theme when JavaScript is off."
   },
   "templates.profile.scheduledFetches": {
-    "message": "Scheduled fetches",
+    "message": "Scheduled refreshes",
     "description": "On Settings. Label in the connection limits: scheduled refreshes."
   },
   "templates.profile.serviceAccounts": {
@@ -3598,11 +3546,7 @@
   },
   "templates.profile.signOut": {
     "message": "Sign out",
-    "description": "On Settings. Button that signs out."
-  },
-  "templates.profile.signOutCopy": {
-    "message": "Sign out on this device.",
-    "description": "On Settings. Text beside the sign-out button."
+    "description": "Heading above the button that ends the session on this device."
   },
   "templates.profile.signedInAs": {
     "message": "Signed in as",
@@ -3617,8 +3561,8 @@
     "description": "On Settings. Heading of the storage section."
   },
   "templates.profile.storageNote": {
-    "message": "Includes artifact files, widgets, versions, and assets.",
-    "description": "On Settings. Note on what counts toward storage."
+    "message": "Includes artifact files, glances, Home Screen widget layouts, versions and assets.",
+    "description": "On Settings. Note on what counts toward storage. A glance is the read-only preview on a gallery card."
   },
   "templates.profile.storageUsed": {
     "message": "Storage used",
@@ -3633,12 +3577,12 @@
     "description": "Browser tab title of the Settings page."
   },
   "templates.profile.tokenCopy": {
-    "message": "Copy this token now and keep it private. Exhibit cannot show it again.",
+    "message": "Copy this token now. Keep it private. Exhibit won’t show it again.",
     "description": "On Settings. Warning shown with a newly issued agent token."
   },
   "templates.profile.tokenScope": {
-    "message": "Anyone with this token can search, create, read, and edit artifacts and widgets throughout your Gallery, and read saved data. They cannot share or delete artifacts. Changing saved data requires a separate approval for actions in each app. Access lasts until you revoke it.",
-    "description": "On Settings. What an agent token allows. ‘Gallery’ is the person’s library; actions are approved changes to a tool’s saved data."
+    "message": "Anyone with this token can search your library and read, create and edit artifacts, glances and Home Screen widget layouts. They can read saved data. They can’t share or delete artifacts. You must approve actions separately for each artifact before they can change saved data. Access lasts until you revoke it.",
+    "description": "Scope of an agent token. A glance is a gallery card preview. Home Screen widgets run on iPhone and iPad."
   },
   "templates.profile.typeToConfirm": {
     "message": "Type {phrase} to confirm",
@@ -3651,6 +3595,10 @@
   "templates.profile.yourToken": {
     "message": "Your connection token",
     "description": "On Settings. Heading above a newly issued agent token."
+  },
+  "templates.profile.signOutDevice": {
+    "message": "Sign out on this device",
+    "description": "Button below the Sign out heading. Ends only this device’s session."
   },
   "templates.relayConsent.allowBody": {
     "message": "This lets the artifact use Exhibit to reach all its approved sites. It can read or change data within the permissions of your linked accounts.",
@@ -3725,15 +3673,15 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Label above the list of AI agents that may run the actions."
   },
   "templates.actionSettings.appAndAgents": {
-    "message": "App and selected agents",
+    "message": "Artifact and selected agents",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Who may run one action: the tool itself and the AI agents ticked below."
   },
   "templates.actionSettings.appOnly": {
-    "message": "App only",
+    "message": "Artifact only",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Who may run one action: only the tool itself."
   },
   "templates.actionSettings.approvalNote": {
-    "message": "Approval permanently turns off direct edits to saved data for this app. Its forms must use actions to save.",
+    "message": "Approval permanently disables direct edits to this artifact’s saved data. Forms must use actions to save.",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Warning before the first approval."
   },
   "templates.actionSettings.approve": {
@@ -3757,7 +3705,7 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Status beside the title when this server has actions turned off."
   },
   "templates.actionSettings.intro": {
-    "message": "Review how the saved app can change {key}. A change to the app’s code requires a new approval.",
+    "message": "Review how this artifact can change {key}. If its code changes, approve the actions again.",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. {key} is the name of the saved data the actions change, shown as code."
   },
   "templates.actionSettings.modify": {
@@ -3773,7 +3721,7 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Status beside the title when approved actions are paused."
   },
   "templates.actionSettings.protected": {
-    "message": "This app protects saved data. You can still import a backup or restore a version.",
+    "message": "This artifact protects saved data. You can still import a backup or restore a version.",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Note when direct edits to saved data are turned off."
   },
   "templates.actionSettings.removesRecord": {
@@ -3781,7 +3729,7 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. What one action does. {collection} is the name of a list in the saved data, shown as code."
   },
   "templates.actionSettings.reviewCode": {
-    "message": "Review saved handler code",
+    "message": "View code that runs the actions",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Label of an expandable block showing the code that runs the actions."
   },
   "templates.actionSettings.reviewRequired": {
@@ -3793,7 +3741,7 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Button that saves which agents may run the actions."
   },
   "templates.actionSettings.serverDisabled": {
-    "message": "Hosted actions are disabled on this server.",
+    "message": "Actions are disabled on this server.",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Shown instead of the panel’s contents."
   },
   "templates.actionSettings.title": {
@@ -3805,7 +3753,7 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. What one action does. {collection} is the name of a list in the saved data, shown as code."
   },
   "templates.mobile.appScope": {
-    "message": "The app can browse your library, create and edit tools and widgets, stop your schedules, and run the agent when you ask. Agent use may cost money.",
+    "message": "The app can browse your library, create and edit artifacts and widgets, stop schedules and run the agent on request. Agent use may cost money.",
     "description": "On the page where the Exhibit iPhone or iPad app asks to connect to the person’s account. What the app may do. The agent is the AI assistant."
   },
   "templates.mobile.cancel": {
@@ -3813,16 +3761,12 @@
     "description": "On the page where the Exhibit iPhone or iPad app asks to connect to the person’s account. Button that refuses the connection."
   },
   "templates.mobile.checkAccount": {
-    "message": "Check browser account",
+    "message": "Check account in Settings",
     "description": "Button to Settings, where the person can see which account the browser uses."
   },
   "templates.mobile.connect": {
     "message": "Connect {device}",
     "description": "On the page where the Exhibit iPhone or iPad app asks to connect to the person’s account. Button that connects the app. {device} is the kind of device, e.g. iPhone."
-  },
-  "templates.mobile.connectionDetails": {
-    "message": "Connection details",
-    "description": "On the page where the Exhibit iPhone or iPad app asks to connect to the person’s account. Label of an expandable section with technical details."
   },
   "templates.mobile.consentQuestion": {
     "message": "Connect Exhibit for {device} to {account}?",
@@ -3853,19 +3797,19 @@
     "description": "In Settings, in the list of iPhones and iPads connected to the account. Confirmation before disconnecting a device."
   },
   "templates.mobile.serverAddress": {
-    "message": "Server address {address}",
-    "description": "On the page where the Exhibit iPhone or iPad app asks to connect to the person’s account. {address} is this Exhibit server’s web address."
+    "message": "Server address",
+    "description": "Expandable label on the iPhone and iPad sign-in page. Opens the address of the server the device will connect to."
   },
   "templates.mobile.unavailable": {
     "message": "This widget isn’t available for the current account.",
     "description": "Shown when a Home Screen widget opens a tool in the browser but the browser is signed in to a different account."
   },
   "templates.mobile.unavailableHelp": {
-    "message": "Check that the browser and the Exhibit app use the same account. If they match, open the tool in the app and review its widget access.",
+    "message": "Check that your browser and the Exhibit app use the same account. If they do, open the artifact in the app and review widget access.",
     "description": "Follows “This widget isn’t available for the current account.”"
   },
   "templates.mobile.widgetScope": {
-    "message": "Home Screen widgets can only read and change the data you approve separately. Revoke this device at any time in Settings.",
+    "message": "Home Screen widgets need separate approval to read or edit data. Revoke device access in Settings.",
     "description": "On the page where the Exhibit iPhone or iPad app asks to connect to the person’s account. What the app’s Home Screen widgets may do."
   },
   "templates.home.accessHelp": {
@@ -3901,15 +3845,15 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of an expandable section comparing earlier saves of the widget."
   },
   "templates.home.compatibility": {
-    "message": "I checked the changed tool. Its storage keys, fields and actions still have the same meaning. Each device must review access again.",
+    "message": "I checked the updated artifact. Its storage keys, fields and actions still mean the same thing. Each device needs a new access review.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Checkbox the owner ticks after the tool’s code changed, before saving the widget again."
   },
   "templates.home.conflictTitle": {
-    "message": "Review a newer save",
+    "message": "Someone saved a newer version",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Heading shown when someone saved the widget while the person was editing it."
   },
   "templates.home.createTool": {
-    "message": "Create tool and widget",
+    "message": "Create artifact and widget",
     "description": "In the “Start with a Home Screen template” panel, which creates a ready-made tool together with its iPhone and iPad widget. Submit button."
   },
   "templates.home.currentDefinition": {
@@ -3925,7 +3869,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of the text area holding the widget’s JSON."
   },
   "templates.home.definitionHelp": {
-    "message": "Use schema 1 with a small, medium, large and extraLarge layout. Only approved changes to Exhibit data can run. Location, model calls and outside writes need the full tool.",
+    "message": "Use schema 1 with a small, medium, large and extraLarge layout. Only approved changes to Exhibit data can run. Location, model calls and outside writes need the full artifact.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Help under the text area. small, medium, large and extraLarge are JSON names; keep them as they are."
   },
   "templates.home.delete": {
@@ -3937,8 +3881,8 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button in the confirmation dialog that deletes the widget."
   },
   "templates.home.deleteCopy": {
-    "message": "Every device loses access to this widget. The tool, gallery tile, saved data and scheduled refreshes remain.",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Text of the confirmation dialog."
+    "message": "Every device loses access to this widget. The artifact, glance, saved data and scheduled updates remain.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Text of the confirmation dialog. A glance is the read-only preview on a gallery card."
   },
   "templates.home.deleteTitle": {
     "message": "Delete the Home Screen definition?",
@@ -3957,8 +3901,8 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Follows a sentence explaining why the AI agent cannot write the widget."
   },
   "templates.home.editorIntro": {
-    "message": "Design an interactive widget for iPhone and iPad. This uses the tool’s saved data. The gallery card stays separate.",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Introduction. The gallery card is the tool’s separate tile in the library."
+    "message": "Design a Home Screen widget for iPhone or iPad using this artifact’s saved data. The glance on its gallery card stays separate.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Introduction. The gallery card is the tool’s separate tile in the library. A glance is the read-only preview on a gallery card."
   },
   "templates.home.editorTitle": {
     "message": "Home Screen",
@@ -3969,15 +3913,15 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that asks the AI agent to write the widget."
   },
   "templates.home.generateNote": {
-    "message": "Generation can use your agent allowance. It only edits the saved Home Screen definition.",
+    "message": "Generation may use your agent allowance. It changes only the saved Home Screen widget definition.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Note under the Generate button. The allowance is the person’s spending limit for the AI agent."
   },
   "templates.home.guideApp": {
-    "message": "In Exhibit on your iPhone or iPad, open this tool, check the preview and choose Review access. Allow it on that device.",
+    "message": "In Exhibit on your iPhone or iPad, open this artifact, check the preview and choose Review access. Allow it on that device.",
     "description": "Instructions for adding a tool’s Home Screen widget on iPhone or iPad. “Review access” is a button in the Exhibit app; use the app’s wording."
   },
   "templates.home.guideHomeScreen": {
-    "message": "Touch and hold the Home Screen, then choose Edit → Add Widget or tap +. Find Exhibit, add a size, then hold the widget and choose Edit Widget to select this tool.",
+    "message": "Touch and hold the Home Screen, then choose Edit → Add Widget or tap +. Find Exhibit, add a size, then hold the widget and choose Edit Widget to select this artifact.",
     "description": "Instructions for adding a tool’s Home Screen widget on iPhone or iPad. Edit, Add Widget and Edit Widget are iOS menu items; use the words iOS uses in the language."
   },
   "templates.home.installRemove": {
@@ -3993,7 +3937,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that keeps the person’s unsaved changes."
   },
   "templates.home.layoutHelp": {
-    "message": "Match its keys and field names to this tool’s storage before saving.",
+    "message": "Match its keys and field names to this artifact’s storage before saving.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Help beside the example layouts."
   },
   "templates.home.manageSchedules": {
@@ -4001,7 +3945,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Link to the settings for scheduled data refreshes."
   },
   "templates.home.missing": {
-    "message": "This tool has no Home Screen widget yet. Add a layout in the editor or ask the agent for one.",
+    "message": "This artifact has no Home Screen widget yet. Add a layout in the editor or ask the agent for one.",
     "description": "In the Home Screen dialog, when the tool has no widget. The agent is the AI assistant."
   },
   "templates.home.noWidget": {
@@ -4021,23 +3965,23 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Accessible label of the preview."
   },
   "templates.home.previewNote": {
-    "message": "Uses live data. Preview buttons never write. Check the final layout in the iOS app.",
+    "message": "This preview uses live data. Buttons don’t save changes. Check the final layout in the iOS app.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Note under the preview."
   },
   "templates.home.removeHelp": {
-    "message": "Remove one copy from the Home Screen to leave the others in place. Manage access in the app. Deleting the definition disconnects every copy and leaves the tool, gallery tile, saved data and schedules intact.",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Instructions for removing a widget."
+    "message": "Removing a widget from your Home Screen affects only that copy. Manage access in the app. Deleting the layout disconnects every copy. The artifact, glance, saved data and schedules remain.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Instructions for removing a widget. A glance is the read-only preview on a gallery card."
   },
   "templates.home.restoreHelp": {
-    "message": "To restore source, gallery card and saved data together, use Versions below. Restoring never reinstates revoked access.",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Help in the comparison. “Versions” is the name of another panel on the page."
+    "message": "Use Versions to restore the code, glance, Home Screen widget layout and saved data together. Revoked access stays revoked.",
+    "description": "Help in the Home Screen editor. Restoring a version also replaces the glance on the gallery card."
   },
   "templates.home.reuse": {
     "message": "Use earlier definition as draft",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that loads the earlier JSON into the editor."
   },
   "templates.home.save": {
-    "message": "Save Home Screen",
+    "message": "Save Home Screen widget",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that saves the widget."
   },
   "templates.home.serverDefinition": {
@@ -4077,7 +4021,7 @@
     "description": "In the “Start with a Home Screen template” panel, which creates a ready-made tool together with its iPhone and iPad widget. Label of the menu of ready-made tools."
   },
   "templates.home.templatesIntro": {
-    "message": "Create a working tool and an iPhone or iPad widget without using the agent.",
+    "message": "Create a working artifact and an iPhone or iPad widget without using the agent.",
     "description": "In the “Start with a Home Screen template” panel, which creates a ready-made tool together with its iPhone and iPad widget. The agent is the AI assistant."
   },
   "templates.home.templatesTitle": {
@@ -4093,7 +4037,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that puts the chosen example layout into the editor."
   },
   "templates.home.useServer": {
-    "message": "Discard mine and use server version",
+    "message": "Discard my draft and use the server version",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that throws away unsaved changes and loads the newer save."
   }
 }

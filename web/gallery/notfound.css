@@ -20,7 +20,6 @@ body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
  * than pushing the fold on short viewports. */
 .exhibit-404{
   --nf-slate:var(--color-slate-ink); /* secondary button label, requested path */
-  --nf-body:var(--color-slate-body); /* body copy */
   --nf-medium:var(--color-slate-medium); /* wall label medium line */
   --nf-muted:var(--color-slate-muted); /* 11-13px muted labels */
   --nf-placeholder:var(--color-slate-placeholder); /* search placeholder + its icon */
@@ -75,11 +74,7 @@ body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
 
 /* --- copy + controls --------------------------------------------------- */
 .exhibit-404__copy{display:flex;flex-direction:column;align-items:flex-start;gap:22px}
-.exhibit-404__eyebrow{font-family:monospace;font-size:13px;font-weight:700;letter-spacing:.18em;color:var(--brand-blue)}
-/* max-width, not a <br>: the headline is meant to break after "hanging", and
- * a measure does that without hard-coding the break into the markup. */
 .exhibit-404__headline{max-width:520px;font-size:56px;letter-spacing:-.02em;line-height:60px;color:var(--color-ink)}
-.exhibit-404__body{max-width:472px;font-size:17px;line-height:28px;color:var(--nf-body)}
 .exhibit-404__path{display:inline-flex;align-items:center;gap:10px;max-width:100%;background:var(--color-panel);border:1px solid var(--color-hairline);border-radius:var(--radius-md);padding:9px 12px}
 .exhibit-404__path-label{flex:0 0 auto;font-size:12px;font-weight:600;letter-spacing:.08em;color:var(--nf-muted)}
 .exhibit-404__path code{font-family:monospace;font-size:13px;color:var(--nf-slate);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -119,7 +114,6 @@ body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
   .exhibit-404__label-medium{display:none}
   .exhibit-404__copy{margin-top:36px;gap:18px}
   .exhibit-404__headline{font-size:36px;line-height:38px}
-  .exhibit-404__body{font-size:15px;line-height:24px;max-width:none}
   /* Down to one way out plus search: the requested path, the secondary
      button and the divider/label around the search are all desktop detail
      that would otherwise stack into a wall of controls on a phone. */

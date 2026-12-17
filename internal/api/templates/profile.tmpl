@@ -134,9 +134,8 @@
 {{if .Account.CanSignOut}}
 <div class="card">
   <h3 class="settings-h3"><i class="ph ph-sign-out" aria-hidden="true"></i> {{msg "templates.profile.signOut"}}</h3>
-  <p class="settings-copy">{{msg "templates.profile.signOutCopy"}}</p>
   <form class="settings-foot" method="post" action="/auth/logout">
-    <button class="btn btn-sec" type="submit"><i class="ph ph-sign-out" aria-hidden="true"></i> {{msg "templates.profile.signOut"}}</button>
+    <button class="btn btn-sec" type="submit"><i class="ph ph-sign-out" aria-hidden="true"></i> {{msg "templates.profile.signOutDevice"}}</button>
   </form>
 </div>
 {{end}}

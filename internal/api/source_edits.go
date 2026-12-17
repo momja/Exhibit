@@ -39,7 +39,7 @@ func (ro *Router) expandSourceEdits(w http.ResponseWriter, r *http.Request, arti
 	field := "expected_" + resource + "_revision"
 	value, present := updates[field]
 	if !present {
-		writePreconditionRequired(w, resource)
+		writePreconditionRequired(w, r, resource)
 		return false
 	}
 	expected, ok := value.(string)
@@ -61,7 +61,11 @@ func (ro *Router) expandSourceEdits(w http.ResponseWriter, r *http.Request, arti
 		return false
 	}
 	if blobID == "" {
-		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.sourceedits.thereNoResourceEditSaveComplete", "resource", resource))
+		if widget {
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.sourceedits.glanceRequired"))
+		} else {
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.sourceedits.sourceRequired"))
+		}
 		return false
 	}
 	reader, err := ro.cfg.Blob.Get(r.Context(), blobID)

@@ -436,7 +436,7 @@
   "payload": {
    "messages": []
   },
-  "error": "complete() needs between 1 and 40 messages."
+  "error": "complete() needs 1 to 40 messages."
  },
  {
   "name": "too many messages",
@@ -608,7 +608,7 @@
     }
    ]
   },
-  "error": "complete() needs between 1 and 40 messages."
+  "error": "complete() needs 1 to 40 messages."
  },
  {
   "name": "a role that is neither",
@@ -665,7 +665,7 @@
     }
    ]
   },
-  "error": "A message's content must be non-empty text."
+  "error": "A message's text cannot be empty."
  },
  {
   "name": "null content",
@@ -677,14 +677,14 @@
     }
    ]
   },
-  "error": "A message's content must be non-empty text."
+  "error": "A message's text cannot be empty."
  },
  {
   "name": "blank prompt",
   "payload": {
    "prompt": "\u3000"
   },
-  "error": "A message's content must be non-empty text."
+  "error": "A message's text cannot be empty."
  },
  {
   "name": "missing content",
@@ -879,7 +879,7 @@
     }
    ]
   },
-  "error": "A message's content list needs between 1 and 16 parts."
+  "error": "A message's content list needs 1 to 16 parts."
  },
  {
   "name": "too many parts",
@@ -961,7 +961,7 @@
     }
    ]
   },
-  "error": "A message's content list needs between 1 and 16 parts."
+  "error": "A message's content list needs 1 to 16 parts."
  },
  {
   "name": "a text part carrying data",
@@ -1036,7 +1036,7 @@
     }
    ]
   },
-  "error": "Only user messages may carry images."
+  "error": "Only user messages can contain images."
  },
  {
   "name": "an image with text",
@@ -1177,7 +1177,7 @@
     }
    ]
   },
-  "error": "complete() images are limited to 4 MB in total. Downscale them in a canvas before sending."
+  "error": "complete() images are limited to 4 MB in total. Make them smaller before sending."
  },
  {
   "name": "total counted before stripping",
@@ -1205,7 +1205,7 @@
     }
    ]
   },
-  "error": "complete() images are limited to 4 MB in total. Downscale them in a canvas before sending."
+  "error": "complete() images are limited to 4 MB in total. Make them smaller before sending."
  },
  {
   "name": "the same total with the JPEG already stripped",
@@ -1406,7 +1406,7 @@
     }
    ]
   },
-  "error": "Each image is limited to 2 MB. Downscale it in a canvas before sending."
+  "error": "Each image is limited to 2 MB. Make it smaller before sending."
  },
  {
   "name": "over 2 MB by its length alone",
@@ -1424,7 +1424,7 @@
     }
    ]
   },
-  "error": "Each image is limited to 2 MB. Downscale it in a canvas before sending."
+  "error": "Each image is limited to 2 MB. Make it smaller before sending."
  },
  {
   "name": "not base64",
@@ -1442,7 +1442,7 @@
     }
    ]
   },
-  "error": "An image's data must be non-empty base64."
+  "error": "An image's data must be base64 and not empty."
  },
  {
   "name": "unpadded base64",
@@ -1460,7 +1460,7 @@
     }
    ]
   },
-  "error": "An image's data must be non-empty base64."
+  "error": "An image's data must be base64 and not empty."
  },
  {
   "name": "empty data",
@@ -1478,7 +1478,7 @@
     }
    ]
   },
-  "error": "An image's data must be non-empty base64."
+  "error": "An image's data must be base64 and not empty."
  },
  {
   "name": "an empty data: URL",
@@ -1496,7 +1496,7 @@
     }
    ]
   },
-  "error": "An image's data must be non-empty base64."
+  "error": "An image's data must be base64 and not empty."
  },
  {
   "name": "non-ASCII data",
@@ -1514,7 +1514,7 @@
     }
    ]
   },
-  "error": "An image's data must be non-empty base64."
+  "error": "An image's data must be base64 and not empty."
  },
  {
   "name": "mislabelled",
@@ -1604,7 +1604,7 @@
     }
    ]
   },
-  "error": "An image's data is not a well-formed image/jpeg file."
+  "error": "An image's data is not a valid image/jpeg file."
  },
  {
   "name": "a PNG without IDAT",
@@ -1622,7 +1622,7 @@
     }
    ]
   },
-  "error": "An image's data is not a well-formed image/png file."
+  "error": "An image's data is not a valid image/png file."
  },
  {
   "name": "a WebP without an image",
@@ -1640,7 +1640,7 @@
     }
    ]
   },
-  "error": "An image's data is not a well-formed image/webp file."
+  "error": "An image's data is not a valid image/webp file."
  },
  {
   "name": "a WebP whose first chunk is not an image chunk",
@@ -1658,7 +1658,7 @@
     }
    ]
   },
-  "error": "An image's data is not a well-formed image/webp file."
+  "error": "An image's data is not a valid image/webp file."
  },
  {
   "name": "a JPEG with a reserved marker",
@@ -1676,7 +1676,7 @@
     }
    ]
   },
-  "error": "An image's data is not a well-formed image/jpeg file."
+  "error": "An image's data is not a valid image/jpeg file."
  },
  {
   "name": "a WebP's VP8X is cut to its 10 bytes",
@@ -1726,7 +1726,7 @@
    ],
    "schema": "$nest(5000)"
   },
-  "error": "An image's data is not a well-formed image/webp file."
+  "error": "An image's data is not a valid image/webp file."
  },
  {
   "name": "the first refusal wins: a role before an image",

@@ -158,7 +158,7 @@ func TestPersonalConnectionsBrowser(t *testing.T) {
 			before, err := ro.cfg.Store.(*store.SQLiteStore).GetConnection(ctx, 1, connectionID)
 			require.NoError(t, err)
 			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(base+"&reconnect="+connectionID), chromedp.WaitVisible(chromedp.CSS(`#connection-setup a.btn`))))
-			check(`!document.querySelector('#repair-secret') && document.querySelector('#connection-setup a.btn').textContent === 'Open advanced reconnect'`, "custom repair credentials are confined to advanced setup")
+			check(`!document.querySelector('#repair-secret') && document.querySelector('#connection-setup a.btn').textContent === 'Go to Advanced to reconnect'`, "custom repair credentials are confined to advanced setup")
 			followConnectionStep(t, ctx, `#connection-setup a.btn`)
 			require.NoError(t, chromedp.Do(ctx,
 				chromedp.WaitVisible(chromedp.CSS(`#repair-secret`)),

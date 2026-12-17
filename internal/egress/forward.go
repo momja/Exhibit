@@ -8,6 +8,8 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 type preparedRequest struct {
@@ -164,7 +166,7 @@ func (g *Gate) checkForwardAddresses(ctx context.Context, target *url.URL) error
 	}
 	for _, ip := range addresses {
 		if !publicAddress(ip) {
-			return &DeniedError{Reason: "destination address is not publicly routable"}
+			return &DeniedError{Reason: messages.Text(messages.EnglishUS, "server.relay.privateAddress")}
 		}
 	}
 	return ctx.Err()

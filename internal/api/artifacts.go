@@ -37,11 +37,8 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
-// serverError logs err at error level with the operation label and request
-// context, then responds 500. The label makes the log line greppable without
-// a stack; the response body keeps the raw error to preserve existing client
-// behavior. This is the seam that turns a bare 500 into diagnosable feedback
-// in test environments (the request middleware already records the status).
+// serverError keeps diagnostics in the log. Private routes also omit the
+// original error and user-supplied path from the log.
 func serverError(w http.ResponseWriter, r *http.Request, label string, err error) {
 	if route := logging.PrivateRoute(r); route != "" {
 		slog.ErrorContext(r.Context(), label, "method", r.Method, "path", route, "error_type", fmt.Sprintf("%T", err))
@@ -53,7 +50,7 @@ func serverError(w http.ResponseWriter, r *http.Request, label string, err error
 		slog.String("method", r.Method),
 		slog.String("path", r.URL.Path),
 	)
-	http.Error(w, err.Error(), http.StatusInternalServerError)
+	http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.requestFailed"), http.StatusInternalServerError)
 }
 
 // writeArtifactError maps a store error from an artifact mutation to a
@@ -65,15 +62,16 @@ func writeArtifactError(w http.ResponseWriter, r *http.Request, label string, er
 		connectionError(w, err)
 		return
 	}
-	var resource string
-	if errors.Is(err, store.ErrSourceChanged) {
-		resource = "source"
-	}
-	if errors.Is(err, store.ErrWidgetChanged) {
-		resource = "widget"
+	var resource, message string
+	switch {
+	case errors.Is(err, store.ErrSourceChanged):
+		resource, message = "source", messages.Text(requestLocale(r), "server.api.artifacts.sourceConflict")
+	case errors.Is(err, store.ErrWidgetChanged):
+		// Keep the resource and code stable for clients that edit glances.
+		resource, message = "widget", messages.Text(requestLocale(r), "server.api.artifacts.glanceConflict")
 	}
 	if resource != "" {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": resource + "_conflict", "resource": resource})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": message, "code": resource + "_conflict", "resource": resource})
 		return
 	}
 	var quota *storageQuotaError
@@ -82,15 +80,15 @@ func writeArtifactError(w http.ResponseWriter, r *http.Request, label string, er
 		return
 	}
 	if errors.Is(err, store.ErrActionRequired) {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "action_required"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": messages.Text(requestLocale(r), "server.api.artifacts.actionRequired"), "code": "action_required"})
 		return
 	}
 	if errors.Is(err, store.ErrStateChanged) {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "state_changed"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": messages.Text(requestLocale(r), "server.api.artifacts.dataChanged"), "code": "state_changed"})
 		return
 	}
 	if errors.Is(err, store.ErrVersionChanged) {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "version_changed"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": messages.Text(requestLocale(r), "server.api.artifacts.versionChanged"), "code": "version_changed"})
 		return
 	}
 	if errors.Is(err, store.ErrNotFound) {
@@ -98,7 +96,7 @@ func writeArtifactError(w http.ResponseWriter, r *http.Request, label string, er
 		return
 	}
 	if errors.Is(err, store.ErrNotUpdatable) {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.artifacts.fieldReadOnly"), http.StatusBadRequest)
 		return
 	}
 	serverError(w, r, label, err)

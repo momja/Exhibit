@@ -57,11 +57,9 @@
   <div class="login-scene-grain grain"></div>
 </div>{{end}}
 
-{{/* Headline and tagline, over the painting. Copy overlaps Exh-s7kn's onboarding
-     copy; see the note on Exh-90b2. */}}
+{{/* Headline over the painting on the local and hosted sign-in pages. */}}
 {{define "loginIntro"}}<div class="login-intro">
   {{template "loginHeadline" loginHeadline}}
-  <p class="login-tagline">{{msgHTML "templates.login.tagline"}}</p>
 </div>{{end}}
 
 {{/* Each headline variant is one whole message; loginHeadlineView keeps the
@@ -95,15 +93,13 @@
 <div class="login-content">
 {{template "loginIntro"}}
 <main class="login">
-  <p class="login-sub">{{msg "templates.login.sub"}}</p>
-
   {{if .Error}}
   {{/* role=alert so the message is announced when the page reloads into it —
        a failed sign-in is a page render here, not a live region update. */}}
   <p class="login-error" role="alert"><i class="ph ph-warning-circle" aria-hidden="true"></i> {{.Error}}</p>
   {{end}}
 
-  <form class="login-form" method="post" action="/auth/local">
+  <form class="login-form" method="post" action="/auth/local" aria-label="{{msg "templates.login.signIn"}}">
     {{/* Carried through the form rather than a cookie: this path has no round
          trip to an external authority to survive, so there is nothing to park.
          The value was already run through safeNext before it got here. */}}

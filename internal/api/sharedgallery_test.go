@@ -181,7 +181,7 @@ func TestSharedGalleryEmptyStates(t *testing.T) {
 		fragment := getPage(t, ro, "/partials/gallery-grid/"+space.path)
 		assert.Contains(t, full, space.message)
 		assert.Contains(t, fragment, space.message)
-		assert.Contains(t, fragment, "Share one of your artifacts, or ask someone to share with you.")
+		assert.Contains(t, fragment, "Share an artifact or ask someone to share one with you.")
 		// The empty space offers the next step, as Starred and a search miss do:
 		// the library, where an artifact can be shared from. It is not a create
 		// action, which belongs to Search alone.

@@ -161,7 +161,7 @@ func TestResumeStillRequiresFreshSource(t *testing.T) {
 	assert.Contains(t, resumedNotice, "if none is available, call get_artifact before changing anything")
 }
 
-// A widget-only session (av-fafu — the edit page's "Generate widget" button)
+// A widget-only session (av-fafu — the edit page's "Generate glance" button)
 // must be scoped to set_widget and nothing else. In particular it must NOT
 // inherit the ordinary edit-an-artifact paragraph, which instructs the model to
 // save with edit_artifact/write_artifact — the one thing this session must never do, since

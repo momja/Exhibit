@@ -44,7 +44,7 @@ func TestAgentQuestionsRoundTripAndHistory(t *testing.T) {
 	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	w = doJSON(t, h.router, http.MethodPost, "/api/agent/sessions/"+session+"/prompt", map[string]string{"message": "an accidental message while answering"})
 	assert.Equal(t, http.StatusConflict, w.Code)
-	assert.Contains(t, w.Body.String(), "answer the questions above")
+	assert.Contains(t, w.Body.String(), "Answer the questions or reply in chat.")
 
 	w = doJSON(t, h.router, http.MethodPost, path, map[string]any{"answers": []agent.QuestionAnswer{{ID: "view", Selected: []string{"not a suggestion"}}}})
 	require.Equal(t, http.StatusBadRequest, w.Code)

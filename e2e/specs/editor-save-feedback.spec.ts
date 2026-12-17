@@ -76,7 +76,7 @@ test('failed editor Save keeps its explanation visible and supports a successful
       : route.continue());
     const save = page.locator('#save-button');
     await save.click();
-    await expect(page.locator('.app-header [role=status]')).toHaveText('Review');
+    await expect(page.locator('.app-header [role=status]')).toHaveText('Needs review');
     const explanation = page.locator('.editor-save-message');
     await expect(explanation).toBeVisible();
     await expect(explanation).toContainText('Temporary save failure');

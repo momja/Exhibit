@@ -146,7 +146,7 @@ func TestAppHeaderAccountStatesBrowser(t *testing.T) {
 					document.querySelector('[data-clerk-target="mount"]').replaceChildren();
 					document.querySelector('.account-control').dataset.clerkState = 'error';
 					document.querySelector('[data-clerk-target="status"]').classList.remove('sr-only');
-					document.querySelector('[data-clerk-target="status"]').textContent = 'The account service did not respond. Reload this page to retry. If this continues, check whether your browser or network is blocking Clerk.';
+					document.querySelector('[data-clerk-target="status"]').textContent = 'The account service did not respond. If this does not stop, check whether your browser or network is blocking the sign-in service.';
 					document.querySelector('[data-clerk-target="recovery"]').hidden = false;
 				`)))
 				fits, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {

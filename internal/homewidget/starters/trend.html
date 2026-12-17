@@ -17,7 +17,7 @@ function render(data) {
   byID('total').textContent = km.toFixed(1) + ' km';
   const rows = byID('entries');
   rows.replaceChildren();
-  if (!data.runs.length) rows.append(node('li','Log a run to start your chart.'));
+  if (!data.runs.length) rows.append(node('li','No runs yet.'));
   for (const run of [...data.runs].sort((a,b) => b.date.localeCompare(a.date))) {
     const row = node('li',run.date);
     row.append(node('strong',run.km + ' km'));

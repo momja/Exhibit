@@ -356,7 +356,7 @@ func TestEditPageGenerateButtonDisabledWithReason(t *testing.T) {
 	assert.Contains(t, page, `id="widget-generate"`)
 	assert.Contains(t, page, `disabled title="The agent is unavailable.`)
 	// No widget yet, so the button offers to make one rather than replace one.
-	assert.Contains(t, page, `<span id="widget-generate-label">Generate widget</span>`)
+	assert.Contains(t, page, `<span id="widget-generate-label">Generate glance</span>`)
 }
 
 // With a widget already saved the same button reads as a replacement.

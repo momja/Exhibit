@@ -94,7 +94,7 @@ func TestAConversationKeptBeforeSessionFilesCannotBeResumed(t *testing.T) {
 
 	code, body := resumeReq(t, r, map[string]string{"artifact_id": id, "resume_session_id": "old"})
 	assert.Equal(t, http.StatusConflict, code, body)
-	assert.Contains(t, body, "can only be read")
+	assert.Contains(t, body, "You can read this older conversation but can’t continue it.")
 }
 
 // --- Against a real Pi --------------------------------------------------------

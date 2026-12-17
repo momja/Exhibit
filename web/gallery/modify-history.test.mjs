@@ -440,7 +440,7 @@ test('an uncertain restore checks the artifact again and is never retried', asyn
   assert.equal(page.session.calls.resume.length, 1, 'no automatic second restore');
   assert.equal(page.records.calls.length, 2, 'the head is read again before anything else is offered');
   assert.equal(page.records.calls[1].url, transcriptUrl('sess-1'));
-  assert.match(page.byId('resume-status').textContent, /may not have completed/);
+  assert.match(page.byId('resume-status').textContent, /may not have finished/);
 });
 
 test('a refusal keeps History open and says why, with the choice still usable', async () => {
@@ -466,7 +466,7 @@ test('a session that throws is treated as an answer that was lost', async () => 
   await page.history.click(target);
 
   assert.equal(page.records.calls.length, 2, 'where the artifact is gets checked again');
-  assert.match(page.byId('resume-status').textContent, /may not have completed/);
+  assert.match(page.byId('resume-status').textContent, /may not have finished/);
 });
 
 test('a conversation this page cannot continue says so instead of guessing', async () => {

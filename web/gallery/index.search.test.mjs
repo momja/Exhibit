@@ -202,7 +202,8 @@ test('Activity paging displays connection failures and hides them on retry witho
   const {root, byId, controller} = await loadIndex({search: false});
   const error = byId('activity-load-error');
   error.hidden = true;
-  const more = {querySelector: () => error};
+  const button = {textContent: 'Load more', dataset: {retryLabel: 'Try again'}};
+  const more = {querySelector: selector => selector === '[data-gallery-page]' ? button : error};
   const source = {closest: selector => selector === '[data-gallery]' ? root : selector === '.gallery-more' ? more : null};
   const request = () => ({sourceElement: source,
     request: {action: '/partials/gallery-grid/activity?offset=24', signal: {aborted: false}}});
@@ -210,6 +211,7 @@ test('Activity paging displays connection failures and hides them on retry witho
   await root.dispatchEvent(htmxEvent('htmx:before:request', failed));
   await root.dispatchEvent(htmxEvent('htmx:error', failed));
   assert.equal(error.hidden, false);
+  assert.equal(button.textContent, 'Try again');
   const retry = request();
   await root.dispatchEvent(htmxEvent('htmx:before:request', retry));
   assert.equal(error.hidden, true);

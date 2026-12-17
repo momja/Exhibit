@@ -247,7 +247,7 @@ test("a failed forget is reported rather than passed off as a clean save", async
   page.clickRow("forget", BLOCKED);
   await saveButton(page)();
 
-  assert.match(page.byId("status").textContent, /couldn’t reset the block on/,
+  assert.match(page.byId("status").textContent, /could not remove the block on/,
     "the row is already gone from the panel; silence would show it as undecided");
 });
 

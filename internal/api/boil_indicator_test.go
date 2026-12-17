@@ -59,7 +59,7 @@ func TestModifyCarriesTheBoilingIndicator(t *testing.T) {
 	assert.NotContains(t, page, "modify-conversation-dot", "the brush replaced the pulsing dot")
 }
 
-// The edit page's Update Artifact button swaps its sparkle for a boiling copy
+// The edit page's Update artifact button swaps its sparkle for a boiling copy
 // while busy, using the same shared filmstrip and keyframes as Modify's brush.
 func TestThemeUpdateCarriesTheBoilingSparkle(t *testing.T) {
 	ro := newTestRouter(t)
@@ -77,7 +77,7 @@ func TestThemeUpdateCarriesTheBoilingSparkle(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(page, svg), "the baked SVG, inlined verbatim")
 
 	rest := `<i class="ph ph-sparkle boil-rest" aria-hidden="true"></i>`
-	assert.Contains(t, page, rest+svg+` Update Artifact</button>`,
+	assert.Contains(t, page, rest+svg+` Update artifact</button>`,
 		"the glyph at rest, the boiling sparkle beside it for CSS to swap in")
 
 	css, err := embeddedAssets.ReadFile("assets/gallery/edit.css")

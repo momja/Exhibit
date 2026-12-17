@@ -1,23 +1,23 @@
 {
   "server.agent.cap.instance": {
-    "message": "The instance's monthly agent budget is exhausted ({used} of {limit} used); agent runs stop until it resets on {reset}.",
+    "message": "This server has reached its monthly agent budget ({used} of {limit}). Agent runs resume on {reset}.",
     "description": "Shown in the agent conversation when the whole instance's monthly AI budget is used up. {used} and {limit} are amounts of money, e.g. $12.50; {reset} is the date and time it resets."
   },
   "server.agent.cap.owner": {
-    "message": "Agent budget reached: {used} of your {limit} monthly agent budget is used. It resets on {reset}. Your message was not sent.",
+    "message": "You’ve used your monthly agent budget ({used} of {limit}). It resets on {reset}. Your message wasn’t sent.",
     "description": "Shown in the agent conversation when the person's own monthly AI budget is used up. {used} and {limit} are amounts of money; {reset} is the date and time it resets."
   },
   "server.agent.cap.session": {
-    "message": "This conversation reached its spend ceiling ({used} of {limit}). Start a new conversation to keep going.",
+    "message": "This conversation has reached its spending limit ({used} of {limit}). Start a new conversation.",
     "description": "Shown when one agent conversation reached its spending limit. {used} and {limit} are amounts of money."
   },
   "server.agent.cap.turn": {
-    "one": "A single agent turn ran past the {count}-second wall-clock ceiling and was stopped. Try a smaller request.",
-    "other": "A single agent turn ran past the {count}-second wall-clock ceiling and was stopped. Try a smaller request.",
+    "one": "The agent exceeded the {count}-second limit. Try a smaller request.",
+    "other": "The agent exceeded the {count}-second limit. Try a smaller request.",
     "description": "Shown when one agent reply ran longer than the time limit and was stopped. {count} is a number of seconds."
   },
   "server.agent.cap.unresolved": {
-    "message": "The agent spend limit could not be checked, so the request was refused. Try again later.",
+    "message": "Exhibit couldn’t check the spending limit. Your request was declined. Try again later.",
     "description": "Shown when the spending limit could not be checked, so the agent request was refused."
   },
   "server.agent.guardrailBlocked": {
@@ -25,7 +25,7 @@
     "description": "Agent reply when the safety screen blocks a message under the instance's usage policy."
   },
   "server.agent.platformFailure": {
-    "message": "The agent could not complete your request. Please try again.",
+    "message": "The agent could not complete your request. Try again.",
     "description": "Agent reply when the AI provider fails on an instance that supplies its own key; details are hidden."
   },
   "server.agent.tool.askingYou": {
@@ -45,15 +45,15 @@
     "description": "Status line while the agent edits the tool's source code. 'Artifact' is Exhibit's name for a saved tool."
   },
   "server.agent.tool.editingWidget": {
-    "message": "Editing widget",
-    "description": "Status line while the agent edits the tool's widget (the small live tile shown on its gallery card)."
+    "message": "Editing glance",
+    "description": "Status line while the agent edits the tool's glance (the small live tile shown on its gallery card)."
   },
   "server.agent.tool.erasingState": {
     "message": "Erasing saved data",
     "description": "Status line while the agent erases the tool's saved data."
   },
   "server.agent.tool.readingActions": {
-    "message": "Reading app actions",
+    "message": "Reading artifact actions",
     "description": "Status line in the AI agent conversation while the agent reads the tool’s approved actions (changes to its saved data)."
   },
   "server.agent.tool.readingArtifact": {
@@ -81,15 +81,15 @@
     "description": "Status line while the agent reads the tool's saved data."
   },
   "server.agent.tool.readingWidget": {
-    "message": "Reading widget",
-    "description": "Status line in the AI agent conversation while the agent reads the tool’s gallery card widget."
+    "message": "Reading glance",
+    "description": "Status line in the AI agent conversation while the agent reads the tool’s gallery glance."
   },
   "server.agent.tool.runningAction": {
-    "message": "Running {name}",
+    "message": "Running action \"{name}\"",
     "description": "Status line in the AI agent conversation while the agent runs one of the tool’s approved actions. {name} is the action’s name, as the tool’s author wrote it."
   },
   "server.agent.tool.runningAppAction": {
-    "message": "Running app action",
+    "message": "Running artifact action",
     "description": "Status line in the AI agent conversation while the agent runs one of the tool’s approved actions, when the action has no name."
   },
   "server.agent.tool.savingHomeWidget": {
@@ -97,8 +97,8 @@
     "description": "Status line in the AI agent conversation while the agent saves the tool’s iPhone and iPad Home Screen widget."
   },
   "server.agent.tool.savingWidget": {
-    "message": "Saving widget",
-    "description": "Status line while the agent saves the tool's widget."
+    "message": "Saving glance",
+    "description": "Status line while the agent saves the tool's glance."
   },
   "server.agent.tool.settingKey": {
     "message": "Setting saved data key \"{key}\"",
@@ -107,6 +107,18 @@
   "server.agent.tool.writingArtifact": {
     "message": "Writing artifact",
     "description": "Status line while the agent writes the tool's whole source code."
+  },
+  "server.agent.answerQuestions": {
+    "message": "Answer the questions or reply in chat.",
+    "description": "An agent is waiting for answers to its questions."
+  },
+  "server.agent.reviewConnection": {
+    "message": "Approve or decline the connection request. Never send a key in chat.",
+    "description": "An agent is waiting for a decision on a connection."
+  },
+  "server.agent.changeRunning": {
+    "message": "Wait for the current change to finish.",
+    "description": "The person must wait before starting another change in this conversation."
   },
   "server.api.actionmenu.actionsFor": {
     "message": "Actions for {title}",
@@ -130,11 +142,7 @@
   },
   "server.api.activity.title": {
     "message": "Activity",
-    "description": "Heading of the Activity page (recent changes to your tools)."
-  },
-  "server.api.activity.versionSaved": {
-    "message": "Artifact version saved.",
-    "description": "Description on an Activity page row when a version was saved without a message."
+    "description": "Heading of the Activity page (recent changes to your artifacts)."
   },
   "server.api.admin.accounts": {
     "message": "Accounts",
@@ -145,7 +153,7 @@
     "description": "API error on the admin page: a connection or schedule limit must be a whole number from 0 to 1000000. Keep 'null' as is; it is the JSON value."
   },
   "server.api.admin.hostedAccountsSignUpThroughClerk": {
-    "message": "hosted accounts sign up through Clerk; local account creation is disabled",
+    "message": "Create accounts in Clerk. Local sign-up is disabled.",
     "description": "API error on the admin page: on a hosted instance, people create accounts through Clerk (the sign-in provider), not here. Keep 'Clerk' as is."
   },
   "server.api.admin.hostedPasswordsManagedThroughClerk": {
@@ -153,29 +161,29 @@
     "description": "API error on the admin page: on a hosted instance, passwords are changed through Clerk. Keep 'Clerk' as is."
   },
   "server.api.admin.lastAdminWhoStillSignPromote": {
-    "message": "this is the last admin who can still sign in — promote or enable another account first",
+    "message": "This is the last administrator who can sign in. Make another user an administrator or enable another administrator account first.",
     "description": "API error on the admin page: the last administrator who can sign in cannot be demoted or disabled."
   },
   "server.api.admin.loginNameAlreadyHasAccount": {
-    "message": "that login name already has an account",
+    "message": "That username is taken.",
     "description": "API error on the admin page when creating an account whose login name is taken."
   },
   "server.api.admin.loginNameRequired": {
-    "message": "a login name is required",
+    "message": "Enter a username.",
     "description": "API error on the admin page when creating an account without a login name."
   },
   "server.api.admin.onlyClerkAccountAdministerHostedDeployment": {
-    "message": "only a Clerk account can administer a hosted deployment",
+    "message": "only a Clerk account can be an admin on a hosted instance",
     "description": "API error: on a hosted instance, only an account that signs in through Clerk can be an administrator."
   },
   "server.api.admin.passwordTooLong": {
-    "one": "a password of at most {count} character is required",
-    "other": "a password of at most {count} characters is required",
+    "one": "password must be at most {count} character",
+    "other": "password must be at most {count} characters",
     "description": "API error when a new password is too long. {count} is the maximum number of characters."
   },
   "server.api.admin.passwordTooShort": {
-    "one": "a password of at least {count} character is required",
-    "other": "a password of at least {count} characters is required",
+    "one": "password must be at least {count} character",
+    "other": "password must be at least {count} characters",
     "description": "API error when a new password is too short. {count} is the minimum number of characters."
   },
   "server.api.admin.storageLimitNumberBytesCannotNegative": {
@@ -191,7 +199,7 @@
     "description": "Shown in the admin page's storage limit column when the account's limit could not be determined."
   },
   "server.api.agent.activeElsewhere": {
-    "message": "this conversation is active on another device, start a new chat or wait for it to close",
+    "message": "This conversation is active on another device. Start a new conversation, or wait for it to close.",
     "description": "API error when an AI agent conversation is already open on another device."
   },
   "server.api.agent.agentStreamHasEnded": {
@@ -211,11 +219,11 @@
     "description": "API error in agent settings when the API key is missing. 'api_key' is the field name; keep it as is."
   },
   "server.api.agent.apiKeyRequiredWhenChangingProvider": {
-    "message": "api_key is required when changing provider",
+    "message": "api_key is required when you change the provider",
     "description": "API error in agent settings: changing the AI provider needs a new API key. 'api_key' is the field name."
   },
   "server.api.agent.conversationWasKeptBeforeConversationsCould": {
-    "message": "that conversation was kept before conversations could be continued, so it can only be read",
+    "message": "You can read this older conversation but can’t continue it.",
     "description": "API error when trying to continue an old agent conversation that was saved before conversations could be continued; it can only be read."
   },
   "server.api.agent.invalidAgentStreamCursor": {
@@ -223,7 +231,7 @@
     "description": "API error when the page asks to resume an agent conversation's stream from a position that is not valid."
   },
   "server.api.agent.noAPIKeyConfiguredAddOne": {
-    "message": "no API key configured — add one in Settings",
+    "message": "No API key is set up. Add one in Settings.",
     "description": "API error when starting the agent without an AI provider key. 'Settings' is the name of the settings page."
   },
   "server.api.agent.resumeSessionIdNeedsArtifactId": {
@@ -231,11 +239,11 @@
     "description": "API error: continuing a conversation requires naming its tool. Keep the field names as is."
   },
   "server.api.agent.sessionNotFoundMayHaveBeen": {
-    "message": "session not found (it may have been closed)",
+    "message": "Conversation not found. It may have been closed.",
     "description": "API error when an agent conversation no longer exists, usually because it was closed."
   },
   "server.api.agent.storedAPIKeyUnreadableReEnter": {
-    "message": "stored API key is unreadable — re-enter it in Settings",
+    "message": "Exhibit couldn’t read the saved API key. Enter it again in Settings.",
     "description": "API error when the saved AI provider key cannot be decrypted; enter it again on the Settings page."
   },
   "server.api.agent.streamingUnsupported": {
@@ -259,7 +267,7 @@
     "description": "API error when the experimental account-connection feature is turned off."
   },
   "server.api.agentconnections.reasonMost1000CharactersRequiredNever": {
-    "message": "a reason of at most 1000 characters is required; never include credentials",
+    "message": "include a reason of at most 1000 characters, without credentials",
     "description": "Error returned to the agent when it proposes a connection without a reason, or with one over 1000 characters."
   },
   "server.api.agentconnections.thisApp": {
@@ -271,7 +279,7 @@
     "description": "API error when a request that only connected agents may make comes without an agent credential."
   },
   "server.api.agentgrants.agentGrantsIssuedSignedSession": {
-    "message": "agent grants are issued from a signed-in session",
+    "message": "Sign in to issue an agent token.",
     "description": "API error: connecting an external agent requires being signed in."
   },
   "server.api.agentgrants.agentGrantsRequireSignedSession": {
@@ -360,15 +368,15 @@
     "description": "Error when too many images are attached to an agent message. {count} is the maximum."
   },
   "server.api.agentquestions.couldNotSendAnswersPleaseTry": {
-    "message": "Could not send your answers. Please try again.",
+    "message": "Couldn’t send your answers. Try again.",
     "description": "Error in the agent conversation when the person's answers to the agent's questions could not be delivered."
   },
   "server.api.agentquestions.couldNotSendResponsePleaseTry": {
-    "message": "Could not send your response. Please try again.",
+    "message": "Couldn’t send your response. Try again.",
     "description": "Error in the agent conversation when the person's response to an agent request could not be delivered."
   },
   "server.api.agentquestions.interactionBusy": {
-    "message": "A response is already being sent. Please try again shortly.",
+    "message": "Sending a response. Try again in a moment.",
     "description": "Error in the agent conversation when a response to the same request is already being sent."
   },
   "server.api.agentquestions.interactionClosed": {
@@ -376,11 +384,11 @@
     "description": "Error in the agent conversation when the agent's question or request has already closed."
   },
   "server.api.agentquestions.interactionDeliveryPending": {
-    "message": "Your decision was saved. Send it to the agent to continue.",
+    "message": "Your choice was saved. Send it to the agent to continue.",
     "description": "Notice in the agent conversation: the person's decision was saved but has not reached the agent yet; sending it lets the agent continue."
   },
   "server.api.agentquestions.interactionInvalid": {
-    "message": "Review the fields and choose a valid action.",
+    "message": "Check the form and choose an allowed action.",
     "description": "Error in the agent conversation when an answer form has invalid fields or an action that is not allowed."
   },
   "server.api.agentquestions.interactionNotFound": {
@@ -432,7 +440,7 @@
     "description": "Button in the edit page's header that opens the tool itself."
   },
   "server.api.artifacts.artifactHasNoSourceURLRe": {
-    "message": "artifact has no source URL to re-fetch from",
+    "message": "this artifact has no source URL",
     "description": "API error when asking to re-fetch a tool that was not added from a web address."
   },
   "server.api.artifacts.bodyUrlRequired": {
@@ -440,27 +448,27 @@
     "description": "API error when adding a tool without either its HTML or a web address. Keep 'body' and 'url' as is; they are field names."
   },
   "server.api.artifacts.failedToFetchURL": {
-    "message": "failed to fetch URL: {error}",
+    "message": "could not download URL: {error}",
     "description": "API error when the web address given for a new tool could not be downloaded. {error} is the technical reason, in English."
   },
   "server.api.artifacts.failedToReadURLContent": {
-    "message": "failed to read URL content: {error}",
+    "message": "could not read downloaded page: {error}",
     "description": "API error when the page downloaded from a web address could not be read. {error} is the technical reason, in English."
   },
   "server.api.artifacts.fieldMustBeBoolean": {
-    "message": "{field} must be a boolean",
+    "message": "{field} must be true or false",
     "description": "API error when a field that must be true or false has another value. {field} is the field name."
   },
   "server.api.artifacts.inferenceApprovedSetArtifactSOwner": {
-    "message": "inference_approved is set by the artifact's owner, not by an agent",
+    "message": "Only the artifact's owner can set inference_approved",
     "description": "API error: only the tool's owner, not an agent, can allow it to use AI. Keep the field name as is."
   },
   "server.api.artifacts.inferenceApprovedSetOnlyExhibitItself": {
-    "message": "inference_approved is set only in Exhibit itself",
+    "message": "inference_approved can only be set in Exhibit",
     "description": "API error: allowing a tool to use AI can only be done in Exhibit's own pages. Keep the field name as is."
   },
   "server.api.artifacts.lookSetByOwner": {
-    "message": "look is set by the artifact's owner, not by an agent",
+    "message": "Only the artifact's owner can set look",
     "description": "API error: only the tool’s owner, not an agent, can choose the tool’s theme. Keep the field name “look” as is. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
   },
   "server.api.artifacts.lookUnsupported": {
@@ -472,15 +480,15 @@
     "description": "API error: the list of allowed sites must be a list of text values. Keep the field name as is."
   },
   "server.api.artifacts.networkUnrestrictedBoolean": {
-    "message": "network_unrestricted must be a boolean",
+    "message": "network_unrestricted must be true or false",
     "description": "API error: the unrestricted-network setting must be true or false. Keep the field name as is."
   },
   "server.api.artifacts.networkUnrestrictedSetArtifactSOwner": {
-    "message": "network_unrestricted is set by the artifact's owner, not by an agent",
+    "message": "Only the artifact's owner can set network_unrestricted",
     "description": "API error: only the tool's owner, not an agent, can give it unrestricted network access. Keep the field name as is."
   },
   "server.api.artifacts.networkUnrestrictedSetOnlyExhibitItself": {
-    "message": "network_unrestricted is set only in Exhibit itself",
+    "message": "network_unrestricted can only be set in Exhibit",
     "description": "API error: unrestricted network access can only be given in Exhibit's own pages. Keep the field name as is."
   },
   "server.api.artifacts.refetchCouldNotRefreshAsset": {
@@ -504,12 +512,12 @@
     "description": "API error when re-fetching a tool: the address answered with an HTTP error; nothing changed. {status} is the status, e.g. '404 Not Found'."
   },
   "server.api.artifacts.reloadPageChangeAIApprovalSigned": {
-    "message": "Reload the page to change AI approval as the signed-in viewer",
+    "message": "Reload the page, then change AI approval while signed in as the viewer.",
     "description": "API error when the page's sign-in changed: reload before changing whether the tool may use AI."
   },
   "server.api.artifacts.requestFailed": {
-    "message": "request failed",
-    "description": "API error for an unexpected server failure on a private page, where the details are logged instead of shown."
+    "message": "Exhibit couldn’t complete the request.",
+    "description": "Generic failure shown instead of an internal server error."
   },
   "server.api.artifacts.shareAttributionInheritShowHide": {
     "message": "share_attribution must be inherit, show or hide",
@@ -520,31 +528,55 @@
     "description": "API error: only the tool's owner can change its share attribution. Keep the field name as is."
   },
   "server.api.artifacts.shareStateModeSetArtifactS": {
-    "message": "share_state_mode is set by the artifact's owner, not by an agent session",
+    "message": "Only the artifact's owner can set share_state_mode",
     "description": "API error: only the tool's owner, not an agent, can choose whose saved data people the tool is shared with use. Keep the field name as is."
   },
   "server.api.artifacts.snapshotRequiresSourceUrl": {
-    "message": "snapshot requires a source url",
+    "message": "snapshot requires a source URL",
     "description": "API error: saving a full copy of a page's files requires a web address. Keep 'url' as is."
   },
   "server.api.artifacts.sourceBodyNotFound": {
-    "message": "source body not found",
+    "message": "saved source file not found",
     "description": "API error when the tool's stored source file is missing."
   },
   "server.api.artifacts.themeUpdateEditsOnly": {
     "message": "Theme updates can only apply edits to a specific source revision.",
     "description": "API error returned to the agent that adds theme support to a tool, when it tries to change anything other than the tool’s source at one known version."
   },
+  "server.api.artifacts.sourceConflict": {
+    "message": "The source changed. Your edits weren’t saved. Copy your edits before reloading.",
+    "description": "The artifact source changed before the user could save edits."
+  },
+  "server.api.artifacts.glanceConflict": {
+    "message": "The glance changed. Your edits weren’t saved. Copy your edits before reloading.",
+    "description": "The HTML for the read-only preview on the gallery card changed before the user could save edits."
+  },
+  "server.api.artifacts.versionChanged": {
+    "message": "The artifact changed. Reload it before saving.",
+    "description": "A version changed while the user was editing."
+  },
+  "server.api.artifacts.dataChanged": {
+    "message": "Saved data changed elsewhere. Copy your edits, then reload before saving.",
+    "description": "Another device changed saved data before the current edit could be saved."
+  },
+  "server.api.artifacts.actionRequired": {
+    "message": "Use an approved action to change this artifact’s saved data.",
+    "description": "Direct changes to saved data are disabled for this artifact."
+  },
+  "server.api.artifacts.fieldReadOnly": {
+    "message": "You can’t edit this field.",
+    "description": "The requested field cannot be updated."
+  },
   "server.api.auth.accountCannotAccessExhibitContactAdministrator": {
     "message": "Your account cannot access Exhibit. Contact the administrator.",
     "description": "Error page when a signed-in account is disabled or not allowed to use this instance."
   },
   "server.api.auth.accountCannotSignIn": {
-    "message": "This account cannot sign in. Contact the person who manages this Exhibit instance.",
+    "message": "This account cannot sign in. Contact the administrator.",
     "description": "Sign-in error when the account is disabled."
   },
   "server.api.auth.couldNotSignIn": {
-    "message": "Could not sign in. Return to sign in and try again.",
+    "message": "Couldn’t sign in.",
     "description": "Sign-in error page for an unexpected failure; the person should return to the sign-in page and try again."
   },
   "server.api.auth.formUnreadable": {
@@ -552,23 +584,23 @@
     "description": "Sign-in error when the submitted form could not be read."
   },
   "server.api.auth.loginCheckFailed": {
-    "message": "Could not check that login. Try again.",
+    "message": "Couldn’t check your username and password. Try again.",
     "description": "Sign-in error when the username and password could not be checked because of a server problem."
   },
   "server.api.auth.loginMismatch": {
-    "message": "That username and password don't match.",
+    "message": "Incorrect username or password.",
     "description": "Sign-in error when the username and password are wrong."
   },
   "server.api.auth.loginUnavailable": {
-    "message": "login unavailable",
+    "message": "Sign-in is unavailable.",
     "description": "Error page when sign-in is not available on this instance."
   },
   "server.api.auth.providerDeclined": {
-    "message": "Your sign-in provider declined the request. Return to sign in to try again.",
+    "message": "Your sign-in provider declined the request.",
     "description": "Sign-in error when the external sign-in provider (for example a company's identity service) refused the request."
   },
   "server.api.auth.sessionStartFailed": {
-    "message": "Could not start a session. Try again.",
+    "message": "Couldn’t sign you in. Try again.",
     "description": "Sign-in error when the password was right but the signed-in session could not be created."
   },
   "server.api.auth.signIn": {
@@ -576,7 +608,7 @@
     "description": "Heading of the sign-in page."
   },
   "server.api.auth.signInExpired": {
-    "message": "Your sign-in attempt expired or could not be verified. Start sign-in again.",
+    "message": "Your sign-in expired or couldn’t be verified. Sign in again.",
     "description": "Sign-in error when the person took too long or the sign-in could not be verified."
   },
   "server.api.auth.signInFailed": {
@@ -592,7 +624,7 @@
     "description": "Startup error when a size setting is not a positive number of bytes. {name} is the environment variable name; {value} is what it was set to. {value} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.bodylimit.tooLarge": {
-    "message": "request body too large: this instance accepts at most {size} per request",
+    "message": "request too large: the limit is {size} per request",
     "description": "API error when a request is larger than the instance accepts. {size} is the limit, e.g. '32 MiB'."
   },
   "server.api.clerk.createAccount": {
@@ -624,11 +656,11 @@
     "description": "API error when a connected account or the tool it is for does not exist."
   },
   "server.api.connections.couldNotBeginManagedConnection": {
-    "message": "could not begin managed connection",
+    "message": "could not start connecting this account",
     "description": "API error when connecting an account through the managed connection service could not start."
   },
   "server.api.connections.couldNotBeginOAuthConnection": {
-    "message": "could not begin OAuth connection",
+    "message": "could not start the OAuth connection",
     "description": "API error when connecting an account through OAuth could not start. Keep 'OAuth' as is."
   },
   "server.api.connections.credentialMismatch": {
@@ -644,7 +676,7 @@
     "description": "Error when an account connection finished in a different browser than the one that started it."
   },
   "server.api.connections.needsReconnect": {
-    "message": "This account needs to be connected again in Connections.",
+    "message": "Reconnect this account in Connections.",
     "description": "Error when a connected account's access expired and must be connected again. 'Connections' is the page name."
   },
   "server.api.connections.oauthConnectionDidNotMatchBrowser": {
@@ -656,11 +688,11 @@
     "description": "Error when the service that manages connected accounts is receiving too many requests."
   },
   "server.api.connections.providerRefused": {
-    "message": "The managed provider refused this request. Review the connection permissions.",
+    "message": "The connection service refused this request. Check what this connection is allowed to do.",
     "description": "Error when the service that manages connected accounts refused the request; the person should check what the connection is allowed to do."
   },
   "server.api.connections.providerUnavailable": {
-    "message": "The managed provider is unavailable. Try again later.",
+    "message": "The connection service is unavailable. Try again later.",
     "description": "Error when the service that manages connected accounts is down."
   },
   "server.api.connections.signAgainBeforeCompletingConnection": {
@@ -668,11 +700,15 @@
     "description": "Error when the person's sign-in expired while connecting an account."
   },
   "server.api.connections.suggestionExpired": {
-    "message": "This suggestion is no longer available. Ask the agent for a new suggestion.",
+    "message": "This suggestion has expired. Ask the agent for a new one.",
     "description": "Error when someone acts on a connection the AI agent suggested after it expired or was handled."
   },
+  "server.api.connections.limitReached": {
+    "message": "You’ve reached your connection limit.",
+    "description": "The person tried to connect more accounts than allowed."
+  },
   "server.api.connectionsPage.accountUnavailable": {
-    "message": "This account is no longer available. Choose another account.",
+    "message": "This account is unavailable. Choose another account.",
     "description": "Notice on the Connections page when the chosen account no longer exists."
   },
   "server.api.connectionsPage.back": {
@@ -700,7 +736,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Name shown for a connection set up by hand (API key, token or password) instead of a named service."
   },
   "server.api.connectionsPage.disconnected": {
-    "message": "This account was disconnected. You can sign in again to add a new account.",
+    "message": "This account was disconnected. Sign in again to add a new account.",
     "description": "Notice on the Connections page when the account being reconnected no longer exists."
   },
   "server.api.connectionsPage.neverUsed": {
@@ -708,7 +744,7 @@
     "description": "Shown as the 'last used' time of a connected account that has not been used."
   },
   "server.api.connectionsPage.notConnected": {
-    "message": "The account was not connected. Your existing access has not changed. You can try again.",
+    "message": "The account was not connected. Your access has not changed. Try again.",
     "description": "Notice when connecting an account failed or was cancelled."
   },
   "server.api.connectionsPage.reconnect": {
@@ -739,9 +775,13 @@
     "message": "{name} must be a non-empty string",
     "description": "API error when a revision field is missing or empty. {name} is the field name."
   },
-  "server.api.contentRevision.readAndRetry": {
-    "message": "read the {resource} and retry with expected_{resource}_revision; changes were not saved",
-    "description": "API error when someone else changed the tool since it was read: read it again and retry; nothing was saved. {resource} is 'source' or 'widget'. Keep 'expected_{resource}_revision' as is; it is a field name."
+  "server.api.contentRevision.sourceRequired": {
+    "message": "Your changes weren’t saved. Read the current source and try again with expected_source_revision.",
+    "description": "API error when a client tries to save the source without a revision. Keep expected_source_revision as written."
+  },
+  "server.api.contentRevision.glanceRequired": {
+    "message": "Your changes weren’t saved. Read the current glance and try again with expected_widget_revision.",
+    "description": "API error when a client tries to save the glance without a revision. Keep expected_widget_revision as written."
   },
   "server.api.duplicate.requestIdNonzeroUUID": {
     "message": "request_id must be a nonzero UUID",
@@ -756,11 +796,11 @@
     "description": "Error when the edit page's list of allowed sites cannot be read."
   },
   "server.api.entitlements.nonNegativeCount": {
-    "message": "{name} must be a non-negative count",
+    "message": "{name} must be a whole number greater than or equal to zero",
     "description": "Startup error when a limit setting is not a whole number of zero or more. {name} is the environment variable name."
   },
   "server.api.entitlements.nonNegativeNumberBytes": {
-    "message": "{name} must be a non-negative number of bytes, got {value}",
+    "message": "{name} must be zero or more bytes, got {value}",
     "description": "Startup error when a storage limit setting is not a number of bytes of zero or more. {name} is the environment variable name; {value} is what it was set to. {value} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.gallery.addArtifact": {
@@ -776,8 +816,8 @@
     "description": "Button in the share panel that copies the artifact link."
   },
   "server.api.gallery.copyWidgetEmbed": {
-    "message": "Copy widget embed code",
-    "description": "Button in the share panel that copies HTML for embedding the tool's widget in another site."
+    "message": "Copy glance embed code",
+    "description": "Button in the share panel that copies HTML for embedding the tool's glance in another site."
   },
   "server.api.gallery.fragmentFailed": {
     "message": "Something went wrong.",
@@ -800,23 +840,23 @@
     "description": "Error when a library page’s address asks to filter by a tag or collection that does not exist."
   },
   "server.api.gallery.shareGrantsOwnData": {
-    "one": "{count} person can open this artifact. Each keeps their own data.",
-    "other": "{count} people can open this artifact. Each keeps their own data.",
+    "one": "{count} person can open this artifact with their own saved data.",
+    "other": "{count} people can open this artifact with their own saved data.",
     "description": "Sharing summary in a tool's status popover: people it is shared with each keep their own saved data. {count} is the number of people."
   },
   "server.api.gallery.shareGrantsOwnDataAndLink": {
-    "one": "{count} person can open this artifact. Each keeps their own data. Anyone with its public link can open it and read the owner’s saved data, but cannot save changes.",
-    "other": "{count} people can open this artifact. Each keeps their own data. Anyone with its public link can open it and read the owner’s saved data, but cannot save changes.",
+    "one": "{count} person can open this artifact with their own saved data. Anyone with the public link can read the owner’s saved data but can’t save changes.",
+    "other": "{count} people can open this artifact with their own saved data. Anyone with the public link can read the owner’s saved data but can’t save changes.",
     "description": "Sharing summary: people it is shared with each keep their own saved data, and it also has a public link. {count} is the number of people."
   },
   "server.api.gallery.shareGrantsSharedData": {
-    "one": "{count} person can open this artifact and view and update the owner’s saved data.",
-    "other": "{count} people can open this artifact and view and update the owner’s saved data.",
+    "one": "{count} person can open this artifact and view and edit the owner’s saved data.",
+    "other": "{count} people can open this artifact and view and edit the owner’s saved data.",
     "description": "Sharing summary: people it is shared with use the owner's saved data. {count} is the number of people."
   },
   "server.api.gallery.shareGrantsSharedDataAndLink": {
-    "one": "{count} person can open this artifact and view and update the owner’s saved data. Anyone with its public link can open it and read the owner’s saved data, but cannot save changes.",
-    "other": "{count} people can open this artifact and view and update the owner’s saved data. Anyone with its public link can open it and read the owner’s saved data, but cannot save changes.",
+    "one": "{count} person can open this artifact and view and edit the owner’s saved data. Anyone with the public link can read the owner’s saved data but can’t save changes.",
+    "other": "{count} people can open this artifact and view and edit the owner’s saved data. Anyone with the public link can read the owner’s saved data but can’t save changes.",
     "description": "Sharing summary: people it is shared with use the owner's saved data, and it also has a public link. {count} is the number of people."
   },
   "server.api.gallery.shareLabelGranted": {
@@ -832,7 +872,7 @@
     "description": "Short label beside the sharing icon on a gallery card: people use the owner's saved data."
   },
   "server.api.gallery.sharePublicLink": {
-    "message": "Anyone with its public link can open it and read the owner’s saved data, but cannot save changes.",
+    "message": "Anyone with the public link can read the owner’s saved data but can’t save changes.",
     "description": "Sharing summary in a tool's status popover when it has only a public link."
   },
   "server.api.gallery.versionAgent": {
@@ -848,7 +888,7 @@
     "description": "Label in a tool's version history for its first version."
   },
   "server.api.gallery.versionRefetch": {
-    "message": "Refetched",
+    "message": "Updated from source",
     "description": "Label in a tool's version history for a version downloaded again from its web address."
   },
   "server.api.gallery.versionRestore": {
@@ -856,8 +896,8 @@
     "description": "Label in a tool's version history for a version made by restoring an earlier one."
   },
   "server.api.gallery.widgetEmbed": {
-    "message": "Shared widget embed code",
-    "description": "Label of the field showing HTML for embedding the tool's widget in another site."
+    "message": "Glance embed code",
+    "description": "Label of the field showing HTML for embedding the tool's glance in another site."
   },
   "server.api.galleryfilters.collections": {
     "message": "Collections",
@@ -887,10 +927,6 @@
     "message": "No artifacts in this gallery.",
     "description": "Shown when a library page has no tools. 'Artifacts' is Exhibit's name for saved tools."
   },
-  "server.api.gallerygrid.filterHint": {
-    "message": "Remove a filter to see more of your library.",
-    "description": "Hint under the empty library state when filters hide everything."
-  },
   "server.api.gallerygrid.invalidGalleryOffset": {
     "message": "Invalid gallery offset",
     "description": "Error when the library is asked for a page position that is not valid."
@@ -904,7 +940,7 @@
     "description": "Empty library state when a search matches no tools."
   },
   "server.api.gallerygrid.searchHint": {
-    "message": "Try another title, keyword, or tag.",
+    "message": "Search for a different title, keyword, or tag.",
     "description": "Hint under the empty search results."
   },
   "server.api.gallerygrid.star": {
@@ -932,24 +968,24 @@
     "description": "Library tab listing the tools you starred. The home page."
   },
   "server.api.import.assetArchiveHasTooManyEntries": {
-    "one": "asset archive has too many entries (maximum {count} asset)",
-    "other": "asset archive has too many entries (maximum {count} assets)",
+    "one": "assets ZIP has too many files (maximum {count} file)",
+    "other": "assets ZIP has too many files (maximum {count} files)",
     "description": "Error when an imported assets ZIP holds too many files. {count} is the maximum."
   },
   "server.api.import.assetConflict": {
-    "message": "an imported asset id already identifies different stored content",
+    "message": "an imported asset has the same ID as a different stored asset",
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. A file in the assets ZIP has the same id as a different stored file."
   },
   "server.api.import.assetSizeDoesNotMatchManifest": {
-    "message": "asset size does not match manifest: {path}",
+    "message": "size of {path} does not match the manifest",
     "description": "Error when a file in an imported assets ZIP is not the size its manifest says. {path} is the file's path in the ZIP. {path} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.import.chooseAssetsExport": {
-    "message": "Choose a ZIP exported from Stored assets.",
+    "message": "Choose a ZIP file exported from Stored assets.",
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The chosen file is not a ZIP archive. “Stored assets” is the name of that section."
   },
   "server.api.import.chooseStateExport": {
-    "message": "Choose a JSON object of string values exported from Stored state.",
+    "message": "Choose a JSON file exported from Saved data.",
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The chosen file is not a state export. “Stored state” is the name of that section."
   },
   "server.api.import.confirmReplace": {
@@ -957,44 +993,44 @@
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The artifact already has saved data that the import would replace, so the person must confirm first."
   },
   "server.api.import.duplicateStateKey": {
-    "message": "state import contains the key {key} twice",
+    "message": "saved data contains {key} twice",
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The state file names one saved value twice. {key} is that value’s name. {key} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.import.entriesDoNotMatchManifest": {
-    "message": "archive entries do not match its manifest",
+    "message": "files in the ZIP do not match the manifest",
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The files in the assets ZIP are not the ones its manifest lists."
   },
   "server.api.import.expandedAssetArchiveExceedsSizeLimit": {
-    "message": "expanded asset archive exceeds its size limit at {path}",
+    "message": "{path} exceeds the size limit when unpacked",
     "description": "Error when an imported assets ZIP is too large once unpacked. {path} is the file where the limit was reached. {path} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.import.invalidArchiveEntryChecksumMismatch": {
-    "message": "invalid archive entry {path}: checksum mismatch",
+    "message": "damaged file in ZIP: {path}",
     "description": "Error when a file in an imported assets ZIP is damaged (its checksum does not match). {path} is the file's path. {path} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.import.invalidAssetMetadata": {
-    "message": "invalid or duplicate asset metadata in manifest",
+    "message": "manifest lists a file incorrectly or twice",
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. A file described in the assets ZIP’s manifest is invalid or listed twice."
   },
   "server.api.import.invalidDuplicateArchivePath": {
-    "message": "invalid or duplicate archive path: {path}",
+    "message": "unsafe or repeated path in ZIP: {path}",
     "description": "Error when an imported assets ZIP has an unsafe or repeated file path. {path} is that path. {path} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.import.invalidManifest": {
-    "message": "invalid asset manifest",
+    "message": "invalid manifest.json in the ZIP",
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The assets ZIP’s manifest file cannot be read."
   },
   "server.api.import.missingManifest": {
-    "message": "asset archive is missing manifest.json",
+    "message": "ZIP is missing manifest.json",
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The assets ZIP has no manifest file. Keep “manifest.json” as is; it is a file name."
   },
   "server.api.import.otherArtifactsAssets": {
-    "message": "This asset ZIP belongs to a different artifact. Choose an export of this artifact.",
+    "message": "This ZIP belongs to a different artifact. Choose a ZIP exported from this artifact.",
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The assets ZIP was exported from another artifact."
   },
   "server.api.import.tooManyStateKeys": {
-    "one": "state import exceeds the maximum of {count} key",
-    "other": "state import exceeds the maximum of {count} keys",
+    "one": "saved data has too many keys (maximum {count} key)",
+    "other": "saved data has too many keys (maximum {count} keys)",
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The state file holds too many saved values. {count} is the maximum."
   },
   "server.api.import.uniqueAssetsTooLarge": {
@@ -1002,7 +1038,7 @@
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. The distinct files in the assets ZIP are larger in total than an artifact may store."
   },
   "server.api.import.unreadableArchiveEntry": {
-    "message": "invalid archive entry {path}",
+    "message": "could not unpack {path} from the ZIP",
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. A file in the assets ZIP cannot be unpacked. {path} is the file’s path in the ZIP. {path} arrives already in quotation marks, with any special characters escaped."
   },
   "server.api.inference.aiConsentGivenOnlyExhibitItself": {
@@ -1014,11 +1050,11 @@
     "description": "Error a tool receives when an AI request does not come from Exhibit's own page."
   },
   "server.api.inference.noConsent": {
-    "message": "You have not allowed this tool to use your AI allowance.",
+    "message": "You have not allowed this artifact to use your AI allowance.",
     "description": "Error a tool receives when the person has not agreed to let it spend their AI allowance."
   },
   "server.api.inference.notApproved": {
-    "message": "This tool has not been allowed to use AI.",
+    "message": "This artifact has not been allowed to use AI.",
     "description": "Error a tool receives when its owner has not allowed it to use AI."
   },
   "server.api.inference.ownerApprovesAIUseInferenceApproved": {
@@ -1056,15 +1092,15 @@
     "description": "AI allowance summary under the usage meter on Settings: one sentence, followed by a separate sentence about when the allowance resets. {count} is the whole percentage of this month’s allowance used. The “=0” form is used when something was spent but less than 1%. Shown when the agent spent all of it."
   },
   "server.api.inferenceSettings.usedAllByTools": {
-    "=0": "Less than 1% used, all of it by tools.",
-    "one": "{count}% used, all of it by tools.",
-    "other": "{count}% used, all of it by tools.",
+    "=0": "Less than 1% used, all of it by artifacts.",
+    "one": "{count}% used, all of it by artifacts.",
+    "other": "{count}% used, all of it by artifacts.",
     "description": "AI allowance summary under the usage meter on Settings: one sentence, followed by a separate sentence about when the allowance resets. {count} is the whole percentage of this month’s allowance used. The “=0” form is used when something was spent but less than 1%. Shown when tools spent all of it."
   },
   "server.api.inferenceSettings.usedSplit": {
-    "=0": "Less than 1% used, {toolShare}% of that by tools and the rest by the agent.",
-    "one": "{count}% used, {toolShare}% of that by tools and the rest by the agent.",
-    "other": "{count}% used, {toolShare}% of that by tools and the rest by the agent.",
+    "=0": "Less than 1% used, {toolShare}% of that by artifacts and the rest by the agent.",
+    "one": "{count}% used, {toolShare}% of that by artifacts and the rest by the agent.",
+    "other": "{count}% used, {toolShare}% of that by artifacts and the rest by the agent.",
     "description": "AI allowance summary under the usage meter on Settings: one sentence, followed by a separate sentence about when the allowance resets. {count} is the whole percentage of this month’s allowance used. The “=0” form is used when something was spent but less than 1%. {toolShare} is the whole percentage of the spending that tools made; the agent made the rest."
   },
   "server.api.loginratelimit.throttledMinutes": {
@@ -1090,7 +1126,7 @@
     "description": "Error when a tool tries to open a link that is not http/https or has a password in it."
   },
   "server.api.navigation.reopenArtifactThroughExhibitRefreshAccess": {
-    "message": "Reopen the artifact through Exhibit to refresh its access.",
+    "message": "Reopen this artifact in Exhibit to refresh access.",
     "description": "Error page when a tool's access expired; open it again from Exhibit."
   },
   "server.api.navigation.reopenAsViewer": {
@@ -1110,7 +1146,7 @@
     "description": "Error when the agent consent form was submitted from another site."
   },
   "server.api.oauth.defaultClientName": {
-    "message": "MCP client",
+    "message": "Unnamed agent",
     "description": "Name shown for an external agent that did not give its own name. 'MCP' is a protocol name."
   },
   "server.api.oauth.invalidForm": {
@@ -1154,11 +1190,11 @@
     "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. “response_type” and “code” are OAuth protocol values; keep them as is."
   },
   "server.api.oauth.signInToConnect": {
-    "message": "Sign in to connect an agent to your Gallery.",
+    "message": "Sign in to connect an agent to your library.",
     "description": "Shown on the agent consent page when the person is not signed in. 'Gallery' is the person's library."
   },
   "server.api.oauth.tooManyPendingAuthorizations": {
-    "message": "Too many pending authorizations for your account. Complete a pending connection or wait five minutes and try again.",
+    "message": "Too many unfinished agent connections. Finish one, or wait five minutes and try again.",
     "description": "Error when too many agent connections were started and not finished."
   },
   "server.api.oauth.unknownClient": {
@@ -1182,7 +1218,7 @@
     "description": "API error: deleting an account requires being signed in."
   },
   "server.api.profile.accountDeletionPending": {
-    "message": "Your Exhibit account and Gallery have been deleted. Your sign-in account is still being deleted; Exhibit will retry automatically. You can sign out now.",
+    "message": "Exhibit deleted your account and library. Exhibit will keep trying to delete your sign-in account. You can sign out now.",
     "description": "Confirmation after deleting an account: the Exhibit data is gone, and the sign-in account at the provider is still being deleted. 'Gallery' is the person's library."
   },
   "server.api.profile.artifactCount": {
@@ -1201,15 +1237,15 @@
     "description": "A limit on connected accounts, shown on Settings. {count} is the number."
   },
   "server.api.profile.externalAccountConnectionsCouldNotAll": {
-    "message": "External account connections could not all be revoked. Your account and Gallery remain. Some connections may already have been disconnected. Re-enable any disabled connector phase, check the provider, and retry deletion.",
+    "message": "Exhibit couldn’t revoke all connections. Your account and library remain. Some connections may already be revoked. Ask the administrator to check the provider and enable any disabled connectors. Then retry deletion.",
     "description": "Error when deleting an account: some connected accounts could not be disconnected, so nothing was deleted."
   },
   "server.api.profile.lastAdminDeleteBlocked": {
-    "message": "You are the only account that can administer this instance. Deleting it would leave nobody able to create an account, re-enable one, or reset a password — and no account left to promote. Make someone else an admin first.",
+    "message": "You’re the only administrator. Make another account an administrator before deleting yours.",
     "description": "Explanation on Settings of why the account cannot be deleted: it is the only administrator."
   },
   "server.api.profile.noLoginDeleteBlocked": {
-    "message": "This instance has no login configured, so there is no account to delete. Its Gallery belongs to whoever can reach the origin; removing it is the operator's to do on the host.",
+    "message": "This server has no sign-in accounts. Anyone who can reach it can access the library. Ask the administrator to remove the library.",
     "description": "Explanation on Settings of why there is no account to delete on an instance without sign-in."
   },
   "server.api.profile.noSuchAccount": {
@@ -1217,11 +1253,11 @@
     "description": "API error when the account does not exist."
   },
   "server.api.profile.onlyAccountAdministerInstanceMakeAnother": {
-    "message": "this is the only account that can administer this instance. Make another account an admin first, then delete this one.",
+    "message": "This is the only administrator account. Make another account an administrator before deleting this one.",
     "description": "API error when deleting the only administrator account."
   },
   "server.api.profile.onlyAccountAdministerInstanceMakeAnother2": {
-    "message": "this is the only account that can administer this instance. Make another account an admin first, then delete this one.",
+    "message": "This is the only administrator account. Make another account an administrator before deleting this one.",
     "description": "API error when deleting the only administrator account (hosted sign-in)."
   },
   "server.api.profile.scheduleCount": {
@@ -1234,7 +1270,7 @@
     "description": "Shown on Settings for a limit that does not apply."
   },
   "server.api.relay.accessChanged": {
-    "message": "Artifact access changed. Reload the app to continue.",
+    "message": "Artifact access changed. Reload the artifact to continue.",
     "description": "Error a tool receives when its access changed; it must be reloaded before making API requests."
   },
   "server.api.relay.apiRequestFailed": {
@@ -1242,19 +1278,19 @@
     "description": "Error a tool receives when its API request through Exhibit failed."
   },
   "server.api.relay.connectionDailyLimit": {
-    "message": "This connection has reached its daily request limit.",
+    "message": "This connection reached its daily request limit.",
     "description": "Error a tool receives when a connected account used up its requests for the day."
   },
   "server.api.relay.connectionNotPermitted": {
-    "message": "The connection does not permit this request or redirect.",
+    "message": "This request or redirect is not allowed for this connection.",
     "description": "Error a tool receives when a connected account may not be used for that request or redirect."
   },
   "server.api.relay.connectionsDisabled": {
-    "message": "Connections are disabled for this instance. Ask the operator to re-enable them before using this connection.",
+    "message": "Connections are off. Ask the administrator to enable them.",
     "description": "Error a tool receives when connected accounts are turned off on this instance."
   },
   "server.api.relay.consentRequired": {
-    "message": "This artifact needs your permission to use the relay.",
+    "message": "This artifact needs permission to send requests through Exhibit.",
     "description": "Error a tool receives when the person has not allowed it to send API requests through Exhibit (the relay)."
   },
   "server.api.relay.credentialMisuse": {
@@ -1262,11 +1298,11 @@
     "description": "Error a tool receives when it used a credential placeholder somewhere it is not approved for."
   },
   "server.api.relay.crossSiteRelayRequestsRefused": {
-    "message": "cross-site relay requests are refused",
+    "message": "requests from other sites are refused",
     "description": "API error when an API request through Exhibit came from another site."
   },
   "server.api.relay.disabled": {
-    "message": "Experimental relay is disabled.",
+    "message": "Experimental server requests are disabled.",
     "description": "Error a tool receives when the experimental relay (API requests through Exhibit) is turned off."
   },
   "server.api.relay.getHEADRequestsCannotCarryBody": {
@@ -1274,11 +1310,11 @@
     "description": "Error a tool receives when it sends a body with a GET or HEAD request. Keep GET and HEAD as is."
   },
   "server.api.relay.invalidRelayBodyEncoding": {
-    "message": "invalid relay body encoding",
+    "message": "invalid request body encoding",
     "description": "Error when an API request through Exhibit has a body that cannot be decoded."
   },
   "server.api.relay.invalidRelayURL": {
-    "message": "invalid relay URL",
+    "message": "invalid request URL",
     "description": "Error when an API request through Exhibit has a URL that is not valid."
   },
   "server.api.relay.rateLimited": {
@@ -1287,11 +1323,11 @@
     "description": "Error a tool receives when it sent too many API requests through Exhibit. {count} is a number of seconds to wait."
   },
   "server.api.relay.relayHeaderTooLarge": {
-    "message": "relay header is too large",
+    "message": "request header is too large",
     "description": "Error when an API request through Exhibit has a header that is too large."
   },
   "server.api.relay.relayRequestExceeds1MiB": {
-    "message": "relay request exceeds 1 MiB",
+    "message": "request exceeds 1 MiB",
     "description": "Error when an API request through Exhibit is over 1 MiB."
   },
   "server.api.relay.relayStorageUnavailable": {
@@ -1299,11 +1335,11 @@
     "description": "Error when Exhibit cannot read the settings for API requests."
   },
   "server.api.relay.signUseConnectionsExperimentalRelay": {
-    "message": "sign in to use connections and the experimental relay",
+    "message": "sign in to use connections and server requests",
     "description": "API error: connected accounts and API requests through Exhibit require being signed in."
   },
   "server.api.relay.tooManyRelayHeaders": {
-    "message": "too many relay headers",
+    "message": "too many request headers",
     "description": "Error when an API request through Exhibit has too many headers."
   },
   "server.api.relay.trueFalse": {
@@ -1311,11 +1347,11 @@
     "description": "Startup error when a setting is not true or false. {name} is the environment variable name."
   },
   "server.api.relay.unsupportedRelayMethod": {
-    "message": "unsupported relay method",
+    "message": "unsupported request method",
     "description": "Error when an API request through Exhibit uses an HTTP method that is not forwarded."
   },
   "server.api.relay.useExhibitConfigureConnectionsRelayAccess": {
-    "message": "use Exhibit to configure connections and relay access",
+    "message": "use Exhibit to configure connections and server requests",
     "description": "API error: connections and relay access can only be changed in Exhibit's own pages."
   },
   "server.api.relay.useHttpsUrl": {
@@ -1331,19 +1367,19 @@
     "description": "Status of a scheduled refresh: the connected account changed while it ran, so the result was not saved."
   },
   "server.api.relayschedules.accountUnavailable": {
-    "message": "Account access is no longer available or could not be verified.",
+    "message": "Account access is unavailable or could not be checked.",
     "description": "Status of a scheduled refresh: the connected account is gone or could not be checked."
   },
   "server.api.relayschedules.allowRelayRequestsBeforeSchedulingRefresh": {
-    "message": "allow relay requests before scheduling a refresh",
+    "message": "allow server requests before scheduling a refresh",
     "description": "API error: allow the tool to send API requests through Exhibit before scheduling a refresh."
   },
   "server.api.relayschedules.allowanceExceeded": {
-    "message": "The schedule allowance has been exceeded.",
+    "message": "The limit for scheduled refreshes has been reached.",
     "description": "Status of a scheduled refresh: the account's allowance of scheduled refreshes is used up."
   },
   "server.api.relayschedules.apiReturnedHTTP": {
-    "message": "The API returned HTTP {status}. The previous data was kept.",
+    "message": "API returned HTTP {status}. Previous data was kept.",
     "description": "Status of a scheduled refresh: the API answered with an HTTP error, so the previous data was kept. {status} is the status code, e.g. 503."
   },
   "server.api.relayschedules.approveHTTPSOriginArtifactSNetwork": {
@@ -1351,11 +1387,11 @@
     "description": "API error: the site must first be allowed in the tool's network settings."
   },
   "server.api.relayschedules.artifactUnavailable": {
-    "message": "Access to this artifact is no longer available.",
+    "message": "This artifact is no longer available.",
     "description": "Status of a scheduled refresh: the tool can no longer be accessed."
   },
   "server.api.relayschedules.changedKept": {
-    "message": "Schedule or access changed. The previous data was kept.",
+    "message": "Schedule or access changed, so previous data was kept.",
     "description": "Status of a scheduled refresh: the schedule or the tool’s access changed while it ran, so the previous data was kept."
   },
   "server.api.relayschedules.chooseIntervalBetween1Hour1": {
@@ -1379,11 +1415,11 @@
     "description": "Status when scheduled refreshes could not be read."
   },
   "server.api.relayschedules.refreshRefused": {
-    "message": "Refresh was refused or the API was unavailable. Review relay access and connection limits.",
+    "message": "Refresh was refused or the API was unavailable. Check server request access and connection limits.",
     "description": "Status of a scheduled refresh: it was refused or the API was down; check relay access and connection limits."
   },
   "server.api.relayschedules.responseTooLarge": {
-    "message": "The response must be text or JSON no larger than 1 MiB. The previous data was kept.",
+    "message": "The response must be text or JSON, at most 1 MiB. Previous data was kept.",
     "description": "Status of a scheduled refresh: the API's answer was not text or JSON, or was over 1 MiB, so the previous data was kept."
   },
   "server.api.relayschedules.saveFailed": {
@@ -1391,7 +1427,7 @@
     "description": "Status of a scheduled refresh: the answer could not be saved, so the previous data was kept."
   },
   "server.api.relayschedules.stateKeyTooLongInvalid": {
-    "message": "state key is too long or invalid",
+    "message": "saved data key is too long or invalid",
     "description": "API error: the saved data entry name for a scheduled refresh is too long or not valid."
   },
   "server.api.relayschedules.useAPIURLWithoutCredentialsFragment": {
@@ -1403,7 +1439,7 @@
     "description": "Status of a scheduled refresh: the tool's current access could not be checked."
   },
   "server.api.relayschedules.verifyAllowanceFailed": {
-    "message": "Could not verify the schedule allowance.",
+    "message": "Could not check the scheduled refresh limit.",
     "description": "Status of a scheduled refresh: the account's allowance could not be checked."
   },
   "server.api.searchgallery.createFirstArtifact": {
@@ -1418,10 +1454,6 @@
     "message": "Welcome to Exhibit",
     "description": "Heading shown in an empty library. 'Exhibit' is the product name."
   },
-  "server.api.searchgallery.welcomeHint": {
-    "message": "Build with an agent, paste HTML, or start from a URL.",
-    "description": "Hint in an empty library listing the three ways to add a tool."
-  },
   "server.api.sharelink.openSharedArtifact": {
     "message": "Open shared artifact",
     "description": "Page name in the header of the page shown when someone whose sign-in lapsed opens a public link."
@@ -1431,7 +1463,7 @@
     "description": "Empty state of the Shared tab."
   },
   "server.api.sharedgallery.emptyHint": {
-    "message": "Share one of your artifacts, or ask someone to share with you.",
+    "message": "Share an artifact or ask someone to share one with you.",
     "description": "Hint under the empty Shared tab."
   },
   "server.api.sharedgallery.emptyAction": {
@@ -1483,7 +1515,7 @@
     "description": "Error returned to an agent: one edit's text was not found in the source. {index} is the edit's position in the list, from 0. Keep 'edits[…]' as is."
   },
   "server.api.sourceedits.editsLeaveNonemptyDocument": {
-    "message": "edits must leave a nonempty document",
+    "message": "edits would leave the document empty",
     "description": "Error returned to an agent: the edits would leave the source empty."
   },
   "server.api.sourceedits.editsMatchedMoreThanOnceInclude": {
@@ -1507,16 +1539,20 @@
     "description": "Error returned to an agent: a field of one edit is not text. {index} is the edit's position; {field} is the field name."
   },
   "server.api.sourceedits.fieldNonEmptyString": {
-    "message": "{field} must be a non-empty string",
+    "message": "{field} must be a string and cannot be empty",
     "description": "API error when a field is missing or empty. {field} is the field name."
   },
   "server.api.sourceedits.sendEitherBodyEditsNotBoth": {
     "message": "send either body or edits, not both",
     "description": "API error when a save sends both the whole source and a list of edits. Keep 'body' and 'edits' as is."
   },
-  "server.api.sourceedits.thereNoResourceEditSaveComplete": {
-    "message": "there is no {resource} to edit; save a complete document first",
-    "description": "API error when edits are sent for something that does not exist yet. {resource} is 'source' or 'widget'."
+  "server.api.sourceedits.sourceRequired": {
+    "message": "Save a complete HTML document before editing the source.",
+    "description": "API error when a client tries to edit the source before creating it."
+  },
+  "server.api.sourceedits.glanceRequired": {
+    "message": "Save a complete HTML document before editing the glance.",
+    "description": "API error when a client tries to edit the glance before creating it."
   },
   "server.api.starredgallery.browse": {
     "message": "Browse your artifacts",
@@ -1527,11 +1563,11 @@
     "description": "Empty state of the Starred tab."
   },
   "server.api.starredgallery.emptyHint": {
-    "message": "Choose Star in an artifact’s action menu to keep it here.",
+    "message": "Open an artifact’s menu and choose Star.",
     "description": "Hint under the empty Starred tab. 'Star' is the menu item's name."
   },
   "server.api.starredgallery.starredBoolean": {
-    "message": "starred must be a boolean",
+    "message": "starred must be true or false",
     "description": "API error when the starred value is not true or false."
   },
   "server.api.starredgallery.title": {
@@ -1607,15 +1643,15 @@
     "description": "API error on the admin usage page when connector usage could not be read."
   },
   "server.api.versions.alreadyCurrent": {
-    "message": "that version is already the current one",
+    "message": "that version is already current",
     "description": "API error when restoring the version the tool already shows."
   },
   "server.api.versions.changed": {
-    "message": "the tool changed, compare again before restoring",
+    "message": "The artifact changed. Compare the versions again before restoring.",
     "description": "API error when the tool changed while a version was being compared for restoring."
   },
   "server.api.versions.checkCurrent": {
-    "message": "check the current version before restoring",
+    "message": "compare with the current version before restoring",
     "description": "API error when a version is restored without first comparing it with the current one."
   },
   "server.api.versions.invalidVersionNumber": {
@@ -1639,24 +1675,24 @@
     "description": "Shown in the version preview when the version does not exist."
   },
   "server.api.widget.artifactHasNoWidget": {
-    "message": "artifact has no widget",
-    "description": "API error when a tool has no widget (the small live tile on its gallery card)."
+    "message": "This artifact has no custom glance.",
+    "description": "API error when a tool has no glance (the small live tile on its gallery card)."
   },
   "server.api.widget.bodyRequired": {
     "message": "body is required",
-    "description": "API error when saving a widget with no HTML. Keep 'body' as is."
+    "description": "API error when saving a glance with no HTML. Keep 'body' as is."
   },
   "server.api.widget.invalidEdits": {
     "message": "invalid edits",
-    "description": "API error when a list of widget edits cannot be read."
+    "description": "API error when a list of glance edits cannot be read."
   },
   "server.api.widget.invalidExpectedWidgetRevision": {
     "message": "invalid expected_widget_revision",
-    "description": "API error when the widget revision token is not valid. Keep the field name as is."
+    "description": "API error when the glance revision token is not valid. Keep the field name as is."
   },
   "server.api.widget.widgetBodyNotFound": {
-    "message": "widget body not found",
-    "description": "API error when the widget's stored file is missing."
+    "message": "Couldn’t find the saved glance HTML.",
+    "description": "API error when the glance's stored file is missing."
   },
   "server.color.amber": {
     "message": "Amber",
@@ -1743,7 +1779,7 @@
     "description": "Name of a connection type on the Connections page: a secret key sent in a request header."
   },
   "server.connectors.provider.apiKeyDescription": {
-    "message": "A key injected into a reviewed header at the origin you choose.",
+    "message": "The key goes in an approved header, sent to the site you choose.",
     "description": "Description of the API key connection type on the Connections page."
   },
   "server.connectors.provider.basic": {
@@ -1751,7 +1787,7 @@
     "description": "Name of a connection type: HTTP Basic authentication (username and password). Usually kept as is."
   },
   "server.connectors.provider.basicDescription": {
-    "message": "A username and password, or a pasted HTTPS URL containing both. Credentials are sent only to that origin.",
+    "message": "Enter a username and password, or paste an HTTPS URL that contains both. They are sent only to that site.",
     "description": "Description of the HTTP Basic connection type on the Connections page."
   },
   "server.connectors.provider.bearer": {
@@ -1759,7 +1795,7 @@
     "description": "Name of a connection type: a bearer token."
   },
   "server.connectors.provider.bearerDescription": {
-    "message": "A token sent in the Authorization header to one origin.",
+    "message": "A token sent in the Authorization header to one site.",
     "description": "Description of the bearer token connection type. Keep 'Authorization' as is; it is a header name."
   },
   "server.connectors.provider.github": {
@@ -1775,7 +1811,7 @@
     "description": "Name of a connection type: OAuth sign-in handled by a managed service."
   },
   "server.connectors.provider.vendorDescription": {
-    "message": "Connect a provider approved by this instance's operator.",
+    "message": "Connect a provider approved by your administrator.",
     "description": "Description of the managed OAuth connection type."
   },
   "server.inference.allowanceUnchecked": {
@@ -1795,7 +1831,7 @@
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Describes the expected shape of a yes/no question in decide(). Keep the code-like part as is."
   },
   "server.inference.busy": {
-    "message": "AI is busy right now. Try again in a moment.",
+    "message": "AI is busy. Try again in a moment.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Too many requests right now."
   },
   "server.inference.choiceCriteria": {
@@ -1811,11 +1847,11 @@
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. One of a question's criteria is too long."
   },
   "server.inference.decideQuestions": {
-    "message": "decide() takes between 1 and {count} questions.",
+    "message": "decide() needs 1 to {count} questions.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. decide() needs 1 to {count} questions. Keep 'decide()' as is."
   },
   "server.inference.formatMismatch": {
-    "message": "The AI's answer did not match the requested format.",
+    "message": "The AI answer did not match the requested format.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The AI's answer did not match the schema the tool asked for."
   },
   "server.inference.guardrailFailed": {
@@ -1835,7 +1871,7 @@
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Also shown to the person. AI is paused on the whole instance until {date}, e.g. Jan 1, 2027."
   },
   "server.inference.instructionsLength": {
-    "message": "Each question needs instructions of up to {count} characters.",
+    "message": "Each question's instructions must be at most {count} characters.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Each question's instructions may be up to {count} characters."
   },
   "server.inference.keyUnreadable": {
@@ -1855,7 +1891,7 @@
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The AI model here cannot read images. Keep 'available().images' as is; it is code."
   },
   "server.inference.noKey": {
-    "message": "Add your own AI key to use AI in artifacts.",
+    "message": "Add your AI key to use AI in this artifact.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Also shown to the person. They need to add their own AI provider key."
   },
   "server.inference.outOfRoom": {
@@ -1875,7 +1911,7 @@
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. An image's declared type does not match its data: URL. Keep 'mimeType' and 'data:' as is."
   },
   "server.inference.payload.emptyText": {
-    "message": "A message's content must be non-empty text.",
+    "message": "A message's text cannot be empty.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. A message's text is empty."
   },
   "server.inference.payload.imageAnimated": {
@@ -1883,7 +1919,7 @@
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Animated images are not accepted."
   },
   "server.inference.payload.imageBase64": {
-    "message": "An image's data must be non-empty base64.",
+    "message": "An image's data must be base64 and not empty.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. An image's data is empty or not base64."
   },
   "server.inference.payload.imageCount": {
@@ -1891,7 +1927,7 @@
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Too many images. {count} is the maximum. Keep 'complete()' as is."
   },
   "server.inference.payload.imageMalformed": {
-    "message": "An image's data is not a well-formed {mimeType} file.",
+    "message": "An image's data is not a valid {mimeType} file.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. An image file is damaged. {mimeType} is its type, e.g. image/png."
   },
   "server.inference.payload.imageMislabel": {
@@ -1903,15 +1939,15 @@
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Describes the shape of an image part. Keep the code-like part as is."
   },
   "server.inference.payload.imageRole": {
-    "message": "Only user messages may carry images.",
+    "message": "Only user messages can contain images.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Only messages with the role 'user' may contain images."
   },
   "server.inference.payload.imageSize": {
-    "message": "Each image is limited to {size} MB. Downscale it in a canvas before sending.",
+    "message": "Each image is limited to {size} MB. Make it smaller before sending.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. One image is too large. {size} is the limit in megabytes."
   },
   "server.inference.payload.imageTotal": {
-    "message": "complete() images are limited to {size} MB in total. Downscale them in a canvas before sending.",
+    "message": "complete() images are limited to {size} MB in total. Make them smaller before sending.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The images together are too large. {size} is the limit in megabytes. Keep 'complete()' as is."
   },
   "server.inference.payload.imageType": {
@@ -1923,7 +1959,7 @@
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The last message must have the role 'user'."
   },
   "server.inference.payload.messageCount": {
-    "message": "complete() needs between 1 and {count} messages.",
+    "message": "complete() needs 1 to {count} messages.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. complete() needs 1 to {count} messages."
   },
   "server.inference.payload.messageShape": {
@@ -1931,7 +1967,7 @@
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Describes the shape of a message. Keep the code-like part as is."
   },
   "server.inference.payload.partCount": {
-    "message": "A message's content list needs between 1 and {count} parts.",
+    "message": "A message's content list needs 1 to {count} parts.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. A message's content list needs 1 to {count} parts."
   },
   "server.inference.payload.partType": {
@@ -1971,7 +2007,7 @@
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The JSON schema is too large. {size} is the limit in kilobytes."
   },
   "server.inference.scoreCriteria": {
-    "message": "A score question's criteria list between 2 and {count} levels, lowest first.",
+    "message": "A score question needs 2 to {count} levels, lowest first.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. A score question needs 2 to {count} levels, from lowest to highest."
   },
   "server.inference.scoreLevel": {
@@ -1987,7 +2023,7 @@
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The AI request took too long and was stopped."
   },
   "server.inference.tooMany": {
-    "message": "Too many AI requests. Try again shortly.",
+    "message": "Too many AI requests. Try again in a moment.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Too many AI requests in a short time."
   },
   "server.inference.tooManyAtOnce": {
@@ -2007,8 +2043,20 @@
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The tool called an AI method that does not exist."
   },
   "server.inference.usageNotRecorded": {
-    "message": "The AI request could not continue because usage could not be recorded.",
+    "message": "The AI request stopped: its use could not be recorded.",
     "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The request stopped because its cost could not be recorded."
+  },
+  "server.inference.completeTextLimit": {
+    "message": "Limit the text in complete() to {limit} KB.",
+    "description": "AI validation error. {limit} is the maximum size of the text in KB. Keep complete() as written."
+  },
+  "server.inference.decideStateObject": {
+    "message": "Pass a JSON object as the state for decide().",
+    "description": "AI validation error. Keep decide() and JSON as written."
+  },
+  "server.inference.decideStateLimit": {
+    "message": "Limit the state for decide() to {limit} KB.",
+    "description": "AI validation error. {limit} is the maximum size in KB. Keep decide() as written."
   },
   "server.scanner.warning.noCors": {
     "message": "mode: 'no-cors' creates an opaque, unreadable response and is deliberately not routed through Exhibit's relay. Remove it to read the API response.",
@@ -2031,7 +2079,7 @@
     "description": "Shown in place of the artifact list, while choosing a tool for an account, when the next page of results cannot be read."
   },
   "server.api.actions.backgroundSession": {
-    "message": "Background sessions cannot run app actions.",
+    "message": "Background sessions cannot run this artifact's actions.",
     "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). Sent when the request comes from a background agent session scoped to one document, such as one writing a widget or updating a theme."
   },
   "server.api.actions.busy": {
@@ -2039,7 +2087,7 @@
     "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). Sent when the server is running too many actions at once; the caller may retry."
   },
   "server.api.actions.disabled": {
-    "message": "Hosted actions are disabled.",
+    "message": "Artifact actions are disabled.",
     "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). Sent when this server has actions turned off."
   },
   "server.api.actions.invalidArguments": {
@@ -2055,7 +2103,7 @@
     "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). Sent when the AI agent’s Modify session that asked for the action has closed. Modify is the name of Exhibit’s built-in agent."
   },
   "server.api.actions.noActions": {
-    "message": "This artifact has no declared actions.",
+    "message": "This artifact has no actions.",
     "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once)."
   },
   "server.api.actions.notAllowed": {
@@ -2139,7 +2187,7 @@
     "description": "API error returned to the Exhibit iPhone and iPad app. Sent when an app credential is used on a route it may not use."
   },
   "server.api.mobileagent.checkChat": {
-    "message": "check this chat before sending another message",
+    "message": "check this conversation before sending another message",
     "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the previous message may still be in progress."
   },
   "server.api.mobileagent.checkQuestion": {
@@ -2147,7 +2195,7 @@
     "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the server cannot tell whether an answer to the AI agent’s question was received."
   },
   "server.api.mobileagent.checkStop": {
-    "message": "check this conversation before stopping again",
+    "message": "check this conversation before trying to stop it again",
     "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the server cannot tell whether the AI agent stopped."
   },
   "server.api.mobileagent.ended": {
@@ -2179,7 +2227,7 @@
     "description": "Error on the page connecting the iPhone or iPad app, when the app’s request cannot be read."
   },
   "server.api.mobileconsent.signIn": {
-    "message": "sign in to pair a device",
+    "message": "sign in to connect a device",
     "description": "Error on the page connecting the iPhone or iPad app, when the person is not signed in."
   },
   "server.api.mobileconsent.title": {
@@ -2215,11 +2263,11 @@
     "description": "Name of a ready-made Home Screen template for a task checklist; also the new tool’s default title."
   },
   "server.homewidget.starter.checklistSummary": {
-    "message": "Check off individual tasks by name.",
+    "message": "Add tasks and check them off.",
     "description": "Summary of the Checklist Home Screen template."
   },
   "server.homewidget.starter.goalRange": {
-    "message": "use a goal from 1 through 100 on a daily tracker",
+    "message": "Enter a goal from 1 to 100.",
     "description": "Error when the daily goal for a Home Screen template is out of range, or the template has no goal."
   },
   "server.homewidget.starter.reading": {
@@ -2227,7 +2275,7 @@
     "description": "Name of a ready-made Home Screen template that tracks the book being read; also the new tool’s default title. A noun, as in a reading log."
   },
   "server.homewidget.starter.readingSummary": {
-    "message": "Follow a current book and advance one page.",
+    "message": "Choose a book and track pages read.",
     "description": "Summary of the Reading Home Screen template."
   },
   "server.homewidget.starter.runLog": {
@@ -2235,7 +2283,7 @@
     "description": "Name of a ready-made Home Screen template that logs running distance; also the new tool’s default title."
   },
   "server.homewidget.starter.runLogSummary": {
-    "message": "Track distance over 30 days and eight rolling weeks.",
+    "message": "Log runs and see distances over the last 30 days and 8 weeks.",
     "description": "Summary of the Run Log Home Screen template."
   },
   "server.homewidget.starter.unknownStyle": {
@@ -2251,20 +2299,24 @@
     "description": "Name of a ready-made Home Screen template that counts glasses of water; also the new tool’s default title."
   },
   "server.homewidget.starter.waterSummary": {
-    "message": "Count glasses today and see the last seven days.",
+    "message": "Count glasses today and see the last 7 days.",
     "description": "Summary of the Water Home Screen template."
   },
+  "server.homewidget.definitionTooLarge": {
+    "message": "Reduce the widget definition to {limit} bytes or less.",
+    "description": "Error editing Home Screen widget JSON. {limit} is the maximum size in bytes."
+  },
   "server.api.widgetWrapper.frameTitle": {
-    "message": "Connected widget",
-    "description": "Accessible name of the frame that shows a tool’s card widget when the widget uses the person’s connected accounts or protected data. Read by screen readers."
+    "message": "Connected glance",
+    "description": "Accessible name of the frame that shows a tool’s glance when the glance uses the person’s connected accounts or protected data. Read by screen readers."
   },
   "server.api.artifactAgent.addAgentKey": {
     "message": "Add an agent API key in Settings.",
-    "description": "Shown on a tool’s settings page when the AI agent cannot run there, e.g. to generate a widget or add theme support. Usually followed by a sentence saying what still works. Shown when the person has not added a key for an AI provider. “Settings” is a page name."
+    "description": "Shown on an artifact’s settings page when the AI agent cannot run there, e.g. to generate a glance or add theme support. Usually followed by a sentence saying what still works. Shown when the person has not added a key for an AI provider. “Settings” is a page name."
   },
   "server.api.artifactAgent.agentUnavailable": {
     "message": "The agent is unavailable.",
-    "description": "Shown on a tool’s settings page when the AI agent cannot run there, e.g. to generate a widget or add theme support. Usually followed by a sentence saying what still works. Shown when this server has no AI agent set up."
+    "description": "Shown on an artifact’s settings page when the AI agent cannot run there, e.g. to generate a glance or add theme support. Usually followed by a sentence saying what still works. Shown when this server has no AI agent set up."
   },
   "server.api.artifactAgent.alreadyThemed": {
     "message": "This artifact already supports themes.",
@@ -2279,7 +2331,7 @@
     "description": "API error: only the library’s owner, not an agent, can choose the library’s theme. Keep the field name “look” as is. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
   },
   "server.api.libraryLook.setInExhibit": {
-    "message": "look is set only in Exhibit itself",
+    "message": "set the look in Exhibit Settings",
     "description": "API error: the library’s theme can only be changed on Exhibit’s own Settings page. Keep the field name “look” as is. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
   },
   "server.api.themes.folio": {
@@ -2329,5 +2381,55 @@
   "server.api.storageQuota.exceeded": {
     "message": "storage quota exceeded: limit {limit} B, current usage {usage} B, refused write {write} B ({additional} B additional)",
     "description": "API error when saving would go over the account's storage limit; nothing was saved. {limit}, {usage}, {write} and {additional} are numbers of bytes, already formatted, each followed by the byte unit symbol B."
+  },
+  "server.relay.httpsOnly": {
+    "message": "Use an HTTPS address.",
+    "description": "A connection can send requests only to a secure address. Keep HTTPS as written."
+  },
+  "server.relay.privateAddress": {
+    "message": "This address isn’t reachable from the public internet.",
+    "description": "A request was blocked because its destination is not public."
+  },
+  "server.relay.redirectLimit": {
+    "message": "The site redirected too many times.",
+    "description": "A request failed after too many redirects."
+  },
+  "server.actions.invalidInput": {
+    "message": "Check the values for this action.",
+    "description": "An artifact action received invalid values."
+  },
+  "server.actions.missingHandler": {
+    "message": "This artifact has no code to run that action.",
+    "description": "No function exists for the requested artifact action."
+  },
+  "server.actions.timedOut": {
+    "message": "The action timed out.",
+    "description": "An artifact action took too long."
+  },
+  "server.actions.invalidOutput": {
+    "message": "The action returned an invalid result.",
+    "description": "An artifact action returned an invalid value."
+  },
+  "server.actions.synchronous": {
+    "message": "An action must return a synchronous change.",
+    "description": "An error returned to an artifact when an action cannot run."
+  },
+  "server.actions.startFailed": {
+    "message": "The action couldn’t start.",
+    "description": "An error returned to an artifact when an action cannot run."
+  },
+  "server.actions.failed": {
+    "message": "The action failed or exceeded its resource limits.",
+    "description": "An error returned to an artifact when an action cannot run."
+  },
+  "server.actions.inputTooLarge": {
+    "message": "The action input is too large or invalid.",
+    "description": "An error returned to an artifact when an action cannot run."
+  },
+  "server.api.connections.limitForType": {
+    "=0": "Your account doesn’t allow connections of this type.",
+    "one": "You can have {count} connection of this type.",
+    "other": "You can have up to {count} connections of this type.",
+    "description": "Error when adding a connection. {count} is the limit for this type of connection."
   }
 }

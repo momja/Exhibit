@@ -351,7 +351,7 @@ send(tagged).then(function (answer) {
 	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/artifacts/"+id)))
 	require.Eventually(t, func() bool { return getState(t, ro, id)["refused"] != "" }, 20*time.Second, 50*time.Millisecond)
 	assert.Equal(t, "a summary", getState(t, ro, id)["answer"])
-	assert.Equal(t, "invalid_request: An image's data is not a well-formed image/jpeg file.", getState(t, ro, id)["broken"])
+	assert.Equal(t, "invalid_request: An image's data is not a valid image/jpeg file.", getState(t, ro, id)["broken"])
 	var refused []string
 	require.NoError(t, json.Unmarshal([]byte(getState(t, ro, id)["refused"]), &refused))
 	assert.Equal(t, []string{
@@ -359,7 +359,7 @@ send(tagged).then(function (answer) {
 		"invalid_request: An image's data is not the image/png its mimeType says.",
 		"invalid_request: complete() takes { messages, system?, schema?, maxTokens? }.",
 		"invalid_request: A message's content must be text, or a list of { type: 'text', text } and { type: 'image', mimeType, data } parts.",
-		"invalid_request: complete() images are limited to 4 MB in total. Downscale them in a canvas before sending.",
+		"invalid_request: complete() images are limited to 4 MB in total. Make them smaller before sending.",
 	}, refused)
 
 	mu.Lock()
@@ -438,6 +438,6 @@ window.exhibit.ai.complete({ messages: [{ role: 'user', content: [
 
 	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/artifacts/"+id)))
 	require.Eventually(t, func() bool { return getState(t, ro, id)["answer"] != "" }, 20*time.Second, 50*time.Millisecond)
-	assert.Equal(t, "invalid_request: This AI request is too large for this Exhibit. Send less with it, such as fewer or smaller images.", getState(t, ro, id)["answer"])
+	assert.Equal(t, "invalid_request: This AI request is too large. Send less text or fewer or smaller images.", getState(t, ro, id)["answer"])
 	assert.Zero(t, rt.calls())
 }

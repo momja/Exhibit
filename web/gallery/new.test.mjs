@@ -148,7 +148,7 @@ test("a server the page says has no agent turns Build off and says why", async (
 
   assert.equal(page.submit.disabled, true);
   assert.equal(page.submit.getAttribute("aria-disabled"), "true");
-  assert.match(page.status.textContent, /not available on this server/);
+  assert.match(page.status.textContent, /not available here/);
   assert.equal(page.description.disabled, false, "the brief is still the person's to edit for another route");
 
   await page.submitForm();

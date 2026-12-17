@@ -88,7 +88,7 @@ test('tag editing keeps color samples intact, controls aligned and validation lo
     await page.goto(`/artifacts/${artifact.id}/edit`);
     await page.locator('#tags-panel > summary').click();
     await expect(page.locator('#tag-add-select')).toHaveCount(0);
-    await expect(page.locator('.tag-available-note')).toHaveText('All existing tags are already on this artifact.');
+    await expect(page.locator('.tag-available-note')).toHaveText('All tags are already on this artifact.');
     for (const width of [1280, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       for (const colorScheme of ['light', 'dark'] as const) {
@@ -107,7 +107,7 @@ test('tag editing keeps color samples intact, controls aligned and validation lo
         await edit.click();
         const modal = page.locator('#tag-edit-modal');
         await expect(modal).toBeVisible();
-        await expect(modal.locator('#tag-edit-scope')).toContainText('every artifact in your Gallery');
+        await expect(modal.locator('#tag-edit-scope')).toContainText('every artifact in your library');
         const save = modal.locator('#tag-edit-save');
         await expect(save).toHaveText('Save tag');
         await expect(save).toBeDisabled();
@@ -165,7 +165,7 @@ test('tag editing keeps color samples intact, controls aligned and validation lo
         await modal.locator('#tag-edit-delete').click();
         await expect(modal.locator('h2')).toHaveText('Delete tag?');
         await expect(modal.locator('#tag-delete-cancel')).toBeFocused();
-        await expect(modal.locator('#tag-delete-help')).toContainText('Your artifacts will be kept.');
+        await expect(modal.locator('#tag-delete-help')).toContainText('It won’t delete any artifacts.');
         await modal.locator('#tag-delete-cancel').click();
         await expect(name).toHaveValue(`${tags[0].name} draft`);
         await modal.locator('#tag-edit-cancel').click();
@@ -228,7 +228,7 @@ test('partial tag creation retains nearby attach error and retries the same tag'
       await expect(select).toHaveValue(created.id);
       await expect(select).toBeFocused();
       await expect(page.locator('#tag-add-confirm')).toBeEnabled();
-      await expect(page.locator('#tag-add-error')).toHaveText('Tag created, but not added. Temporary attach failure. Try again.');
+      await expect(page.locator('#tag-add-error')).toHaveText('Tag created but not added. Choose Add tag to try again. Temporary attach failure. Try again.');
       expect(await page.locator('#tag-add-error').evaluate(element => {
         const error = element.getBoundingClientRect(), row = document.querySelector('.tag-add-row')!.getBoundingClientRect(), create = document.getElementById('tag-create-heading')!.getBoundingClientRect();
         return error.top >= row.bottom && error.top - row.bottom <= 12 && error.bottom < create.top;
@@ -299,7 +299,7 @@ test('tag changes persist with clear pending, local failure and retry feedback w
       await expect(modal).not.toBeVisible();
       expect(writes).toBe(1);
       await page.unroute(tagURL);
-      await expect(page.locator('#tag-status')).toHaveText('Tag saved across your Gallery.');
+      await expect(page.locator('#tag-status')).toHaveText('Tag updated across your library.');
       for (const artifact of [first, second]) {
         const saved = await (await api.get(`/api/artifacts/${artifact.id}`)).json();
         expect(saved.tags.find((tag: { id: string }) => tag.id === created.id)).toMatchObject({ name: renamed, color: '#527cb0' });
@@ -369,7 +369,7 @@ test('tag changes persist with clear pending, local failure and retry feedback w
       await expect(modal.locator('#tag-delete-error')).toBeHidden();
       await modal.locator('#tag-edit-confirm-delete').click();
       await expect(modal).not.toBeVisible();
-      await expect(page.locator('#tag-status')).toHaveText('Tag deleted from your Gallery.');
+      await expect(page.locator('#tag-status')).toHaveText('Tag deleted from your library.');
       remaining.delete(created.id);
       for (const artifact of [first, second]) expect((await (await api.get(`/api/artifacts/${artifact.id}`)).json()).tags).toHaveLength(0);
       await page.screenshot({ path: test.info().outputPath(`tag-deleted-${colorScheme}.png`) });

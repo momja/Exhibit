@@ -192,8 +192,8 @@ func TestImageLimitsAreRefusedBeforeAnyCall(t *testing.T) {
 		{"unknown part type", imageMessage(map[string]any{"type": "audio", "data": png1}), "type must be"},
 		{"empty text part", imageMessage(textPart("  "), imgPart("image/png", png1)), "non-empty text"},
 		{"text and data", imageMessage(map[string]any{"type": "image", "text": "x", "mimeType": "image/png", "data": png1}), "image part is"},
-		{"empty list", map[string]any{"messages": []any{map[string]any{"role": "user", "content": []any{}}}}, "between 1 and"},
-		{"too many parts", imageMessage(manyParts...), "between 1 and"},
+		{"empty list", map[string]any{"messages": []any{map[string]any{"role": "user", "content": []any{}}}}, "1 to 16 parts"},
+		{"too many parts", imageMessage(manyParts...), "1 to 16 parts"},
 		{"object content", map[string]any{"messages": []any{map[string]any{"role": "user", "content": map[string]any{"type": "text"}}}}, "content must be text"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

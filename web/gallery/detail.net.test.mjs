@@ -332,7 +332,7 @@ test("a connected preview explains unavailable features without prescribing a di
   for (const capability of ["camera", "geolocation", "module-worker", "future-feature"]) {
     const { byId, postFromFrame } = await loadDetail({ protectedPreview: true });
     await postFromFrame({ __avCapabilityWarning: true, artifactId: ID, capability });
-    assert.match(byId("capability-warning-detail").textContent, /unavailable while the artifact uses connected accounts or private saved data/);
+    assert.match(byId("capability-warning-detail").textContent, /unavailable when the artifact uses connected accounts or private saved data/);
     assert.doesNotMatch(byId("capability-warning-detail").textContent, /new tab/);
   }
   const { byId, postFromFrame } = await loadDetail({ protectedPreview: true });

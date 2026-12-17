@@ -12,11 +12,11 @@
     "description": "Help text for the -addr flag of exhibit-run, the local runner for an exported app: the network address it listens on."
   },
   "cmd.exhibitRun.credentialsHint": {
-    "message": "Open Connections in the page to enter local credentials; saved data: {path}",
+    "message": "Open Connections to enter local credentials. Saved data: {path}",
     "description": "Log line printed when exhibit-run starts. Tells the operator to open the Connections page in the app to enter credentials. {path} is the file where the app's saved data is written."
   },
   "cmd.exhibitRun.publicHostFlag": {
-    "message": "additional exact host:port accepted by the local runner",
+    "message": "Another exact host:port this runner accepts",
     "description": "Help text for the -public-host flag of exhibit-run: an extra host:port the runner accepts requests for."
   },
   "cmd.exhibitRun.running": {
@@ -28,7 +28,7 @@
     "description": "exhibit-run command-line usage line. Keep the command name, flags and argument syntax as is."
   },
   "cmd.server.createdFirstAdmin": {
-    "message": "created {name} (owner id {id}) — the first account on an instance is its admin\n",
+    "message": "created {name} (owner id {id}). The first account is the administrator.\n",
     "description": "Printed by the 'user add' operator command after creating the first account on an instance, which becomes its administrator. {name} is the login name; {id} is the numeric account id."
   },
   "cmd.server.createdUser": {
@@ -40,11 +40,11 @@
     "description": "Printed by the 'user disable' operator command. {account} describes the account; {name} is its login name, used in the 'user enable' command that undoes it. Keep the command in backticks as is."
   },
   "cmd.server.enabledUser": {
-    "message": "enabled {name} — they can sign in again with their existing password\n",
+    "message": "enabled {name}. They can sign in again with their existing password.\n",
     "description": "Printed by the 'user enable' operator command. {name} is the login name."
   },
   "cmd.server.lastAdmin": {
-    "message": "{name} is the last admin who can still sign in — promote or enable another account first",
+    "message": "{name} is the last administrator who can sign in. Promote another user or enable another administrator first.",
     "description": "Operator command error: the account cannot be demoted or disabled because it is the last administrator who can sign in. {name} is the login name. {name} arrives already in quotation marks, with any special characters escaped."
   },
   "cmd.server.legacyProxyNeedsToken": {
@@ -64,7 +64,7 @@
     "description": "Operator command error: 'user add' was run without a login name."
   },
   "cmd.server.noAccountOnInstance": {
-    "message": "{name} has no account on this instance — `user list` shows the ones that do",
+    "message": "{name} has no account on this instance. `user list` shows existing accounts.",
     "description": "Operator command error: no account has this name. {name} is the name typed. Keep the `user list` command as is. {name} arrives already in quotation marks, with any special characters escaped."
   },
   "cmd.server.noAccountsYet": {
@@ -72,7 +72,7 @@
     "description": "Printed by 'user list' when the instance has no accounts yet."
   },
   "cmd.server.noLocalAccount": {
-    "message": "{name} has no local account — `user add` creates one",
+    "message": "{name} has no local account. Use `user add` to create one.",
     "description": "Operator command error: the account has no password-based (local) login. {name} is the login name. Keep the `user add` command as is. {name} arrives already in quotation marks, with any special characters escaped."
   },
   "cmd.server.nothingStored": {
@@ -96,7 +96,7 @@
     "description": "Terminal prompt asking the operator to type a password for an account. {name} is the login name. Keep 'ctrl-D' as is."
   },
   "cmd.server.restartForLogin": {
-    "message": "restart the server so it starts requiring a login",
+    "message": "Restart the server to require sign-in.",
     "description": "Printed after creating the first local account: the server must be restarted before it requires sign-in."
   },
   "cmd.server.revokeNeedsDevice": {
@@ -144,7 +144,7 @@
     "description": "The server binary's subcommand help. Translate the descriptions only; keep each command, its arguments and the column alignment."
   },
   "cmd.server.userAlreadyHasAccount": {
-    "message": "{name} already has an account — `user passwd` changes its password",
+    "message": "{name} already has an account. `user passwd` changes the password.",
     "description": "Operator command error from 'user add': the name already has an account. {name} is the login name. Keep the `user passwd` command as is. {name} arrives already in quotation marks, with any special characters escaped."
   },
   "cmd.server.userNeedsSubcommand": {

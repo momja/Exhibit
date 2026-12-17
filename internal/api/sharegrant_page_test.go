@@ -175,7 +175,7 @@ func TestOnlyTheRecipientsPageCarriesTheBlockedOriginExplanation(t *testing.T) {
 	assert.Contains(t, recipient, `id="origin-blocked-banner"`)
 	assert.Contains(t, recipient, `id="origin-blocked-headline"`)
 	assert.Contains(t, recipient, `id="origin-blocked-list"`)
-	assert.Contains(t, recipient, "Only the owner can allow new sites for this artifact",
+	assert.Contains(t, recipient, "Only the owner can allow new sites. Ask them to review this list.",
 		"the failure this page exists to prevent is a tool that silently does nothing")
 
 	owner := in.get(t, "/artifacts/"+in.artifactOne, in.cookieOne).Body.String()

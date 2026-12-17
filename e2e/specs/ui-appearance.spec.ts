@@ -18,8 +18,9 @@ test('source editor remains legible through actual light/dark changes', async ({
   for (const colorScheme of ['light', 'dark'] as const) {
     await editorScheme(page, colorScheme);
     await source.fill('');
-    await expect(page.locator('.cm-placeholder')).toBeVisible();
-    const placeholderContrast = await page.locator('.cm-placeholder').evaluate(element => {
+    await expect(page.locator('.cm-placeholder')).toHaveCount(0);
+    await expect(source).toHaveAccessibleName('HTML source');
+    const textContrast = await source.evaluate(element => {
       const luminance = (color: string) => {
         const channels = color.match(/[\d.]+/g)!.slice(0, 3).map(Number).map(value => {
           value /= 255;
@@ -39,7 +40,7 @@ test('source editor remains legible through actual light/dark changes', async ({
         return (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05);
       }));
     });
-    expect(placeholderContrast).toBeGreaterThanOrEqual(4.5);
+    expect(textContrast).toBeGreaterThanOrEqual(4.5);
     await source.fill('<!doctype html>\n<!-- Keep this draft across theme changes -->');
     await page.emulateMedia({ colorScheme: colorScheme === 'dark' ? 'light' : 'dark' });
     await expect(source).toContainText('Keep this draft across theme changes');

@@ -125,7 +125,7 @@ func TestAgentAvailabilityIsReportedBeforeAnyKey(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 }
 
-// The edit page's "Generate widget" button gates on a key, and in platform
+// The edit page's "Generate glance" button gates on a key, and in platform
 // mode there is none to find — and no screen to add one on. A disabled button
 // telling the user to add an API key would send them somewhere that does not
 // exist (av-fafu's affordance, av-siqf's mode).

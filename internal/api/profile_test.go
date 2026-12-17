@@ -37,7 +37,7 @@ func TestProfileShowsResolvedConnectionAndScheduleLimits(t *testing.T) {
 	page := in.page(t)
 	assert.Contains(t, page, `id="agent-grants-panel"`, "agent grants remain available alongside personal service connections")
 	assert.Contains(t, page, "Connected accounts")
-	for _, text := range []string{"Custom connections", "25 connections", "Service accounts", "10 connections", "Managed accounts", "3 connections", "Scheduled fetches", "10 schedules", `href="/connections"`} {
+	for _, text := range []string{"Custom connections", "25 connections", "Service accounts", "10 connections", "Managed accounts", "3 connections", "Scheduled refreshes", "10 schedules", `href="/connections"`} {
 		assert.Contains(t, page, text)
 	}
 	native, oauth, vendor, schedules := int64(4), int64(2), int64(1), int64(0)
@@ -267,7 +267,7 @@ func TestProfileNeedsASessionAndNothingMore(t *testing.T) {
 // record, so the page says so rather than 500ing or inventing an account.
 func TestProfileOnAnInstanceWithNoLogin(t *testing.T) {
 	page := getPage(t, newTestRouter(t), "/profile")
-	assert.Contains(t, page, "no login configured")
+	assert.Contains(t, page, "This server has no sign-in accounts.")
 	assert.NotContains(t, page, "Signed in as")
 }
 

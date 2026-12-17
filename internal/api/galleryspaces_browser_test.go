@@ -142,27 +142,28 @@ func TestGalleryEmptyPresentationBrowser(t *testing.T) {
 		for _, scheme := range []string{"light", "dark"} {
 			_, err = chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}}})
 			require.NoError(t, err)
-			for _, state := range []struct{ path, heading, action string }{
-				{"/", "No starred artifacts yet", "/search"},
-				{"/shared", "Nothing shared yet", "/search"},
-				{"/search", "Welcome to Exhibit", "/new"},
-				{"/search?q=missing", "No artifacts match your search.", "/search"},
-				{"/search?tag=Empty", "No artifacts match your filters.", "/search"},
+			for _, state := range []struct{ path, heading, hint, action string }{
+				{"/", "No starred artifacts yet", "Open an artifact’s menu and choose Star.", "/search"},
+				{"/shared", "Nothing shared yet", "Share an artifact or ask someone to share one with you.", "/search"},
+				{"/search", "Welcome to Exhibit", "", "/new"},
+				{"/search?q=missing", "No artifacts match your search.", "Search for a different title, keyword, or tag.", "/search"},
+				{"/search?tag=Empty", "No artifacts match your filters.", "", "/search"},
 			} {
 				t.Logf("%d %s %s", width, scheme, state.path)
 				require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+state.path), chromedp.WaitVisible(chromedp.CSS(`.gallery-spaces`)), chromedp.Evaluate[chromedp.Void](`document.fonts.ready`, chromedp.EvalAwaitPromise)))
 				ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
  const state = document.querySelector('.gallery-empty');
  const heading = state?.querySelector('h2.empty'), helper = state?.querySelector('.empty-hint'), action = state?.querySelector('a');
- if (!heading || !helper || heading.textContent !== %q || !helper.textContent.trim()) return false;
- const titleStyle = getComputedStyle(heading), helperStyle = getComputedStyle(helper);
- return titleStyle.fontWeight === '600' && helperStyle.fontWeight === '400' && titleStyle.textTransform === 'none'
-   && helper.getBoundingClientRect().top >= heading.getBoundingClientRect().bottom + 8
+ if (!heading || heading.textContent !== %q || (helper?.textContent ?? '') !== %q) return false;
+ const titleStyle = getComputedStyle(heading);
+ return titleStyle.fontWeight === '600' && titleStyle.textTransform === 'none'
+   && (!helper || (helper.textContent.trim() && getComputedStyle(helper).fontWeight === '400'))
+   && (helper || action).getBoundingClientRect().top >= heading.getBoundingClientRect().bottom + 8
    && (!action || Math.abs(action.getBoundingClientRect().height - 44) < 1)
    && (action?.getAttribute('href') || '') === %q
    && matchMedia('(prefers-color-scheme: dark)').matches === %t
    && document.documentElement.scrollWidth <= innerWidth;
-})()`, state.heading, state.action, scheme == "dark")))
+})()`, state.heading, state.hint, state.action, scheme == "dark")))
 				require.NoError(t, err)
 				require.True(t, ok, "empty destinations keep a readable heading/helper hierarchy and standard action")
 				if strings.Contains(state.path, "?") {
@@ -212,7 +213,7 @@ func TestGalleryEmptySpacesBrowser(t *testing.T) {
 			_, err = chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}}})
 			require.NoError(t, err)
 			visit("/shared")
-			check(`document.querySelector('.empty').textContent === 'Nothing shared yet' && document.querySelector('.empty-hint').textContent === 'Share one of your artifacts, or ask someone to share with you.' && document.querySelector('#gallery-content').dataset.galleryReadOnly === 'false' && !document.querySelector('.card-actions')`)
+			check(`document.querySelector('.empty').textContent === 'Nothing shared yet' && document.querySelector('.empty-hint').textContent === 'Share an artifact or ask someone to share one with you.' && document.querySelector('#gallery-content').dataset.galleryReadOnly === 'false' && !document.querySelector('.card-actions')`)
 			check(`Array.from(document.querySelectorAll('.space-label')).map(el=>el.textContent).join('|') === 'Starred|Search|Shared|Activity'`)
 			check(`document.documentElement.scrollWidth <= innerWidth && Array.from(document.querySelectorAll('.gallery-spaces a')).filter(a => a.getClientRects().length).every(a=>a.getBoundingClientRect().width >= 44 && a.getBoundingClientRect().height >= 44)`)
 			check(`Array.from(document.querySelectorAll('.space-label')).filter(el => el.getClientRects().length).every(el=>getComputedStyle(el).visibility === 'visible' && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)`)
@@ -223,7 +224,7 @@ func TestGalleryEmptySpacesBrowser(t *testing.T) {
 				require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("empty-%d-%s.png", width, scheme)), shot, 0644))
 			}
 			visit("/activity")
-			check(`document.querySelector('.activity-placeholder').textContent.includes('Coming soon') && document.querySelector('#gallery-content').dataset.galleryReadOnly === 'false'`)
+			check(`!document.querySelector('.activity-placeholder') && document.querySelector('.activity-scope').textContent.includes('This list shows artifact versions.') && document.querySelector('#gallery-content').dataset.galleryReadOnly === 'false'`)
 			visit("/")
 			check(`document.querySelector('header') === originalHeader && document.querySelectorAll('.gallery-spaces a').length === 4`)
 		}
@@ -241,5 +242,5 @@ func TestGalleryEmptySpacesBrowser(t *testing.T) {
 	require.NoError(t, in.ro.cfg.Store.DeleteGrant(ctx, in.ownerOne, in.artifactOne, in.ownerTwo))
 	visit("/")
 	visit("/shared")
-	check(`document.querySelectorAll('.card').length === 0 && document.querySelector('.empty').textContent === 'Nothing shared yet' && document.querySelector('.empty-hint').textContent === 'Share one of your artifacts, or ask someone to share with you.' && document.querySelectorAll('.gallery-spaces a').length === 4`)
+	check(`document.querySelectorAll('.card').length === 0 && document.querySelector('.empty').textContent === 'Nothing shared yet' && document.querySelector('.empty-hint').textContent === 'Share an artifact or ask someone to share one with you.' && document.querySelectorAll('.gallery-spaces a').length === 4`)
 }

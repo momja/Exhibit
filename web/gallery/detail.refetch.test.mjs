@@ -109,6 +109,6 @@ test("assets that could not be vendored are reported", async () => {
     snapshot: { applied: true, failures: [{ ref: "img/a.png", kind: "status" }] }
   });
 
-  assert.match(status.textContent, /1 asset could not be saved into the file/);
+  assert.match(status.textContent, /1 file couldn’t be saved with the artifact/);
   assert.equal(reloads(), 0);
 });

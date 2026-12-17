@@ -79,15 +79,15 @@
 .login-painted .app-header .logo{height:40px}
 .login-wordmark{font-size:1.25rem;font-weight:700;color:var(--color-on-painting);text-shadow:0 1px 8px var(--painting-text-shadow)}
 
-/* One left edge, --login-inset, for the logo, headline, tagline and card. The
+/* One left edge, --login-inset, for the logo, headline and card. The
  * stack is centred vertically in the space under the header, so the hill shows
  * below the card on any screen tall enough to hold it. */
 .login-painted .login-content{flex-direction:column;align-items:flex-start;justify-content:center;gap:clamp(28px,5vh,48px);padding:5vh var(--login-inset) 40px}
 /* No box behind the text. A feathered shade over the sky (the scene's ::after,
  * above the painting and below the text) holds the cream type above 3:1 over
  * any part of the sky strip, so it does not depend on which pixels the art
- * (or Exh-vsw0's sliding sky layer) puts behind it. The tagline and wordmark
- * are sized as large text (>=18.66px semibold/bold), as is the headline. */
+ * (or Exh-vsw0's sliding sky layer) puts behind it. The wordmark and headline
+ * are sized as large text (>=18.66px semibold/bold). */
 .login-intro{max-width:34rem}
 /* The ending always starts the second line. Fraunces's italic y overhangs its
  * origin by about .12em, so indent it by that much: the ink, not the glyph box,
@@ -127,10 +127,9 @@
   0%,58%,61%,71%,74%,84%,87%,97%,100%{--login-word-feather:0%}
   59%,60%,72%,73%,85%,86%,98%,99%{--login-word-feather:24%}
 }
-.login-tagline{margin-block-start:16px;max-width:36ch;font-size:1.1875rem;font-weight:700;line-height:1.35;text-wrap:balance;color:var(--color-on-painting);text-shadow:0 1px 8px var(--painting-text-shadow)}
 .login-painted .login{max-width:340px;align-items:stretch;padding:22px 24px 24px}
-.login-painted .login-sub{margin:0;font-weight:700;color:var(--color-ink)}
-.login-painted .login-form{margin-top:14px}
+.login-painted .login-form{margin-top:0}
+.login-painted .login-error+.login-form{margin-top:14px}
 .login-painted .login-clerk{max-width:400px;background:var(--color-panel);box-shadow:var(--shadow-panel);padding:22px 24px 24px;gap:var(--space-4)}
 /* Clerk draws its own card; inside our box it is flattened so there is one box,
  * not two. Class selectors (cl-*) are Clerk's stable element hooks. */
@@ -156,7 +155,6 @@
   transform:scale(var(--login-fit,1));transform-origin:var(--login-inset) 0;
 }
 .login-hosted .login-headline{font-size:clamp(38px,min(6.4vw,8.6dvh),92px)}
-.login-hosted .login-tagline{margin-top:clamp(14px,2.6dvh,26px)}
 .login-hosted .login-clerk{padding-block:18px}
 
 @media (max-height:920px){
@@ -182,9 +180,8 @@
 
   .login-painted .login-content{justify-content:flex-start;padding:2vh var(--login-inset) calc(var(--login-painting-h) - 12px);gap:22px}
   .login-headline{font-size:clamp(40px,12vw,56px)}
-  .login-tagline{margin-top:12px}
   .login-painted .login{max-width:none;padding:16px 18px 18px}
-  .login-painted .login-form{margin-top:8px;gap:4px}
+  .login-painted .login-form{gap:4px}
   .login-painted .login-form .login-label+.field{margin-bottom:6px}
   .login-hosted .login-content{margin-block:0;gap:22px;padding-block:clamp(8px,1.8dvh,16px) 12px;transform-origin:top center}
   .login-hosted .login-headline{font-size:clamp(32px,min(12vw,6.2dvh),56px)}
@@ -193,14 +190,9 @@
 
 @media (max-height:650px){
   .login-hosted .login-content{gap:12px}
-  .login-hosted .login-tagline{font-size:1rem;margin-top:10px}
   .login-hosted .cl-card{gap:12px}
   .login-hosted .cl-main,.login-hosted .cl-form{gap:10px}
   .login-hosted :is(.cl-footerAction,.cl-footerItem){padding-block:7px}
-}
-
-@media (max-width:360px){
-  .login-tagline br{display:none}
 }
 
 @media (min-width:601px) and (max-height:480px){

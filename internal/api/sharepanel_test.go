@@ -304,7 +304,7 @@ func TestTheSharedLinkCarriesARotatableCredential(t *testing.T) {
 	owner = assertResponse(path, in.cookieOne, http.StatusOK, "")
 	assert.Contains(t, owner.Body.String(), ">"+linkURL+"</textarea>", "the panel hands out the share link")
 	assert.Contains(t, owner.Body.String(), `id="share-link-replace"`)
-	assert.Contains(t, owner.Body.String(), "People you add open the artifact itself when they’re signed in.")
+	assert.Contains(t, owner.Body.String(), "People you add can open the artifact when signed in.")
 
 	// The share link routes each holder.
 	shared := assertResponse(linkPath, nil, http.StatusFound, publicURL)
@@ -349,7 +349,7 @@ func TestNoLoginInstancesShareTheRenderOriginLink(t *testing.T) {
 	// With Public view off the panel must not promise a sign-in this
 	// instance does not have.
 	private := getPage(t, ro, "/artifacts/"+artifactID)
-	assert.Contains(t, private, "Anyone who can reach this Exhibit can open this link.")
+	assert.Contains(t, private, "Anyone who can reach this site can open this link.")
 	assert.NotContains(t, private, "Nobody else can.")
 
 	link, err := ro.cfg.Store.CreateAnonymousLink(context.Background(), 1, artifactID)
@@ -373,11 +373,11 @@ func TestTheStateModeChoicesTrackSavedMode(t *testing.T) {
 	assert.Contains(t, page, `data-saved-mode="own"`)
 	assert.Contains(t, page, `id="state-how-it-works">`)
 	assert.Contains(t, page, "What happens when I switch?")
-	assert.Contains(t, page, "People you add can view and update your saved data. Changes affect everyone with access.")
-	assert.Contains(t, page, "Turning this on gives you a new link to share; turning it off stops that link working.")
+	assert.Contains(t, page, "People you add can view and edit your saved data. Everyone with access sees the changes.")
+	assert.Contains(t, page, "Turning this on creates a new link. Turning it off disables that link.")
 	assert.Contains(t, page, "Anyone with the link can open a public view")
 	assert.Contains(t, page, `id="share-close" data-modal-dismiss>Done</button>`)
-	assert.Contains(t, page, "Sharing can expose saved results from connected accounts, but never grants account access.")
+	assert.Contains(t, page, "People may see saved results from connected accounts. They won’t get access to those accounts.")
 	assert.Contains(t, page, `aria-describedby="share-add-help"`)
 	assert.Contains(t, page, "Review your saved data before sharing.")
 	assert.NotContains(t, page, `data-counter=`)
@@ -411,7 +411,7 @@ func TestThePanelEmbedsTheWidgetWheneverTheLinkExists(t *testing.T) {
 		"a link to an artifact with no widget embeds its default tile")
 	assert.Contains(t, got, `<details class="state-how-it-works" id="share-widget-details">`,
 		"embed controls start collapsed behind a native disclosure")
-	assert.Contains(t, got, "Embed widget</summary>")
+	assert.Contains(t, got, "Embed glance</summary>")
 	assert.Contains(t, got, `/widget`, "the snippet must name the shared-widget route")
 	assert.Contains(t, got, `&lt;iframe`, "the snippet is an iframe, escaped into the value attribute")
 
@@ -440,7 +440,7 @@ func TestTheCardBadgeNamesTheStrongestThingTrue(t *testing.T) {
 			name:  "one grant",
 			a:     store.Artifact{ShareGrantCount: 1, ShareStateMode: store.ShareStateOwn},
 			level: "granted", icon: "ph-user-circle", label: "Shared with 1",
-			detail: "1 person can open this artifact. Each keeps their own data.",
+			detail: "1 person can open this artifact with their own saved data.",
 		},
 		{
 			name: "the public link outranks grants, and still names them",
@@ -448,15 +448,15 @@ func TestTheCardBadgeNamesTheStrongestThingTrue(t *testing.T) {
 			// A link, not a globe: the globe beside it in the card's
 			// cluster means network origins (av-uvc6).
 			level: "public", icon: "ph-link-simple", label: "Public link",
-			detail: "3 people can open this artifact. Each keeps their own data. " +
-				"Anyone with its public link can open it and read the owner’s saved data, but cannot save changes.",
+			detail: "3 people can open this artifact with their own saved data. " +
+				"Anyone with the public link can read the owner’s saved data but can’t save changes.",
 		},
 		{
 			name:  "writing the owner's data outranks anyone reading it",
 			a:     store.Artifact{ShareGrantCount: 2, SharePublicLink: link, ShareStateMode: store.ShareStateShared},
 			level: "shared-data", icon: "ph-users-three", label: "Shared data",
-			detail: "2 people can open this artifact and view and update the owner’s saved data. " +
-				"Anyone with its public link can open it and read the owner’s saved data, but cannot save changes.",
+			detail: "2 people can open this artifact and view and edit the owner’s saved data. " +
+				"Anyone with the public link can read the owner’s saved data but can’t save changes.",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -495,7 +495,7 @@ func TestASharedArtifactsCardCarriesItsMarkInTheMarkup(t *testing.T) {
 	// The popover keeps its posture receipt and adds a Sharing section with
 	// the strongest level and every fact that is true.
 	assert.Contains(t, after, "Fully contained")
-	assert.Contains(t, after, `<div class="capability-popover-section"><div class="capability-popover-header">Sharing</div><div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-link-simple"></i></span><div><div class="capability-popover-label">Public link</div><div>Anyone with its public link can open it and read the owner’s saved data, but cannot save changes.</div></div></div></div>`)
+	assert.Contains(t, after, `<div class="capability-popover-section"><div class="capability-popover-header">Sharing</div><div class="capability-popover-row"><span class="capability-glyph"><i class="ph ph-link-simple"></i></span><div><div class="capability-popover-label">Public link</div><div>Anyone with the public link can read the owner’s saved data but can’t save changes.</div></div></div></div>`)
 	assert.NotContains(t, after, "share-badge", "the separate badge is gone from the card")
 }
 

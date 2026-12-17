@@ -138,6 +138,7 @@ var (
 	msgEmptyText     = messages.Text(messages.EnglishUS, "server.inference.payload.emptyText")
 	msgContentShape  = messages.Text(messages.EnglishUS, "server.inference.payload.contentShape")
 	msgPartCount     = messages.Text(messages.EnglishUS, "server.inference.payload.partCount", "count", MaxContentParts)
+	msgTextLimit     = messages.Text(messages.EnglishUS, "server.inference.completeTextLimit", "limit", messages.Number(messages.EnglishUS, MaxCompleteTextBytes>>10))
 	msgTextPart      = messages.Text(messages.EnglishUS, "server.inference.payload.textPart")
 	msgImageRole     = messages.Text(messages.EnglishUS, "server.inference.payload.imageRole")
 	msgImagePart     = messages.Text(messages.EnglishUS, "server.inference.payload.imagePart")
@@ -271,7 +272,7 @@ func prepareComplete(payload json.RawMessage) (*prepared, error) {
 		req.Messages = append(req.Messages, completeMessage{Role: m.Role, Parts: parts})
 	}
 	if size > MaxCompleteTextBytes {
-		return nil, invalid(fmt.Sprintf("complete() input is limited to %d KB of text.", MaxCompleteTextBytes>>10))
+		return nil, invalid(msgTextLimit)
 	}
 	req.images = budget.count
 	if maxTokens != nil {
@@ -831,11 +832,11 @@ func prepareDecide(payload json.RawMessage) (*prepared, error) {
 	}
 	var state map[string]any
 	if len(in.State) == 0 || json.Unmarshal(in.State, &state) != nil || state == nil {
-		return nil, invalid("decide() state must be a JSON object: the thing being judged.")
+		return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.decideStateObject"))
 	}
 	compactState, _ := json.Marshal(state)
 	if len(compactState) > MaxDecideStateBytes {
-		return nil, invalid(fmt.Sprintf("decide() state is limited to %d KB.", MaxDecideStateBytes>>10))
+		return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.decideStateLimit", "limit", messages.Number(messages.EnglishUS, MaxDecideStateBytes>>10)))
 	}
 	if len(in.Questions) == 0 || len(in.Questions) > MaxDecideQuestions {
 		return nil, invalid(messages.Text(messages.EnglishUS, "server.inference.decideQuestions", "count", MaxDecideQuestions))

@@ -217,7 +217,7 @@ test('failed grants retain typed names and can be retried after reconciliation',
   const page = await loadShare({ responses: [{ ok: false, status: 500 }, grant('alice')] });
   await page.names('alice');
   await page.submit();
-  assert.match(page.byId('share-status').textContent, /Could not grant access/);
+  assert.match(page.byId('share-status').textContent, /Could not give access/);
   await page.refresh();
   assert.equal(page.byId('share-add-input').value, 'alice');
   await page.submit();
@@ -243,7 +243,7 @@ test('failed mode and link changes restore saved choices and permit retry', asyn
   const page = await loadShare({ responses: [{ ok: false, status: 500 }, response(), { ok: false, status: 500 }, response({ share: { id: 'new' } })] });
   await page.mode('shared');
   assert.equal(page.byId('share-state-own').checked, true);
-  assert.match(page.byId('share-status').textContent, /Could not change the data mode/);
+  assert.match(page.byId('share-status').textContent, /Could not change how saved data is shared/);
   await page.refresh();
   await page.mode('shared');
   await page.refresh({ stateMode: 'shared' });
@@ -262,7 +262,7 @@ test('failed revoke and rotation retain the saved list and old link', async () =
   page.byId('share-grants').children = rows;
   await page.revoke('42');
   assert.strictEqual(page.byId('share-grants').children, rows);
-  assert.match(page.byId('share-status').textContent, /Could not revoke access/);
+  assert.match(page.byId('share-status').textContent, /Could not remove access/);
   await page.refresh();
   await page.click('share-link-replace');
   await page.refresh();
@@ -290,7 +290,7 @@ test('network refresh errors also permit closing and retrying', async () => {
   await page.mode('shared');
   await page.panel.dispatchEvent({ type: 'htmx:error', target: page.byId('share-body') });
   await page.settle();
-  assert.match(page.byId('share-status').textContent, /could not refresh/);
+  assert.match(page.byId('share-status').textContent, /Could not refresh sharing settings/);
   await page.click('share-close');
   assert.equal(page.byId('share-panel').open, false);
 });
@@ -373,10 +373,10 @@ test('404 responses to grants and mode changes still report failure', async () =
   await page.names('alice');
   await page.submit();
   await page.refresh();
-  assert.match(page.byId('share-status').textContent, /Could not grant access/);
+  assert.match(page.byId('share-status').textContent, /Could not give access/);
   assert.equal(page.byId('share-add-input').value, 'alice');
   await page.mode('shared');
   await page.refresh();
-  assert.match(page.byId('share-status').textContent, /Could not change the data mode/);
+  assert.match(page.byId('share-status').textContent, /Could not change how saved data is shared/);
   assert.equal(page.byId('share-state-own').checked, true);
 });

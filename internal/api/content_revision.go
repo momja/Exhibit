@@ -14,7 +14,7 @@ func contentPrecondition(w http.ResponseWriter, r *http.Request, fields map[stri
 	value, present := fields[name]
 	if !present {
 		if required && agentGrantFromCtx(r.Context()) != nil {
-			writePreconditionRequired(w, strings.TrimSuffix(strings.TrimPrefix(name, "expected_"), "_revision"))
+			writePreconditionRequired(w, r, strings.TrimSuffix(strings.TrimPrefix(name, "expected_"), "_revision"))
 			return nil, false
 		}
 		return &fallback, true
@@ -38,9 +38,14 @@ func contentPrecondition(w http.ResponseWriter, r *http.Request, fields map[stri
 	return &token, true
 }
 
-func writePreconditionRequired(w http.ResponseWriter, resource string) {
+func writePreconditionRequired(w http.ResponseWriter, r *http.Request, resource string) {
+	var message string
+	if resource == "widget" {
+		message = messages.Text(requestLocale(r), "server.api.contentRevision.glanceRequired")
+	} else {
+		message = messages.Text(requestLocale(r), "server.api.contentRevision.sourceRequired")
+	}
 	writeJSON(w, http.StatusPreconditionRequired, map[string]string{
-		"error": messages.Text(messages.EnglishUS, "server.api.contentRevision.readAndRetry", "resource", resource),
-		"code":  "precondition_required", "resource": resource,
+		"error": message, "code": "precondition_required", "resource": resource,
 	})
 }

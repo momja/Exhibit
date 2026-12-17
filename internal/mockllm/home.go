@@ -83,7 +83,7 @@ func homePlan(messages []chatMessage, system, prompt, source string, bound bool)
 	}
 	// The web creation flow first commits an inert page, then submits the
 	// user's brief on that same artifact. Never replace an existing tool.
-	placeholder := !oneShot && strings.Contains(prompt, "Build this tool, replacing the placeholder page.") &&
+	placeholder := !oneShot && strings.Contains(prompt, "Build this artifact, replacing the placeholder page.") &&
 		strings.Contains(source, "<title>Waiting for its first build</title>") && (water || savings)
 	if placeholder {
 		if saved, ok := results["write_artifact"]; ok {

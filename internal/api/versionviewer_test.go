@@ -59,7 +59,7 @@ func TestTheVersionViewerShowsAnEarlierVersionRunning(t *testing.T) {
 
 	assert.Contains(t, frag, "Viewing <strong>v1</strong>")
 	assert.Contains(t, frag, "Created", "it says what the version is, in the Versions panel's words")
-	assert.Contains(t, frag, "A preview — nothing you do here is saved.")
+	assert.Contains(t, frag, "This is a preview. Nothing here is saved.")
 	assert.Contains(t, frag, `sandbox="allow-scripts allow-forms"`)
 	assert.NotContains(t, frag, "allow-same-origin")
 	assert.Contains(t, frag, `data-action="close-version-viewer"`)
@@ -96,16 +96,16 @@ func TestTheVersionViewerHasAHiddenWarningForAToolThatTriesToSave(t *testing.T) 
 		// in the same style (and picks up any change to it).
 		assert.Contains(t, frag, `class="banner banner-warn" id="version-viewer-unsaved" role="alert" hidden>`, name)
 		assert.Contains(t, frag, `<i class="ph ph-warning" aria-hidden="true"></i>`, name)
-		assert.Contains(t, html.UnescapeString(frag), "Changes aren't saved while you preview v2.", name)
-		assert.Contains(t, frag, "to make it the active version.", name)
+		assert.Contains(t, html.UnescapeString(frag), "Changes to v2 won’t be saved.", name)
+		assert.Contains(t, frag, "to make it active.", name)
 		assert.Contains(t, frag, `<details class="banner-details">`, name)
 	}
 
 	// Each page names the way back to a version as it offers it: the edit page's
 	// Restore sits beside the view, the chat's rollback is its History card's.
-	assert.Contains(t, edit, "Restore v2 to make it the active version.")
+	assert.Contains(t, edit, "Restore v2 to make it active.")
 	assert.NotContains(t, edit, "Roll back to v2")
-	assert.Contains(t, chat, "Restore v2 to make it the active version.")
+	assert.Contains(t, chat, "Restore v2 to make it active.")
 	assert.NotContains(t, chat, "Roll back to v2")
 
 	// The warning sits between the bar and the frame, so it reads as part of what

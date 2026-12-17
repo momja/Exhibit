@@ -35,7 +35,13 @@ func credentialMismatchMessage(loc messages.Locale, mismatch *connectors.Credent
 func connectionError(w http.ResponseWriter, err error) {
 	status := connectors.ErrorStatus(err)
 	message := err.Error()
-	if errors.Is(err, store.ErrNotFound) {
+	var limit *connectors.ConnectionLimitError
+	switch {
+	case errors.As(err, &limit):
+		message = limit.Error()
+	case errors.Is(err, store.ErrConnectionLimit):
+		message = messages.Text(messages.EnglishUS, "server.api.connections.limitReached")
+	case errors.Is(err, store.ErrNotFound):
 		message = messages.Text(messages.EnglishUS, "server.api.connections.connectionOrArtifactNotFound")
 	}
 	// A destination mismatch is answerable rather than fatal: the response

@@ -49,8 +49,8 @@
 {{end}}
 
 {{define "galleryMore"}}<div class="gallery-more">
-  <p class="gallery-error" data-gallery-load-error{{if not .RetryURL}} hidden{{end}}>{{if .Activity}}{{msg "templates.galleryGrid.errorActivityRetry"}}{{else}}{{msg "templates.galleryGrid.errorArtifactsRetry"}}{{end}}</p>
-  <button class="btn btn-sec" type="button" data-gallery-page
+  <p class="gallery-error" data-gallery-load-error role="alert"{{if not .RetryURL}} hidden{{end}}>{{if .Activity}}{{msg "templates.galleryGrid.errorActivity"}}{{else}}{{msg "templates.galleryGrid.errorArtifacts"}}{{end}}</p>
+  <button class="btn btn-sec" type="button" data-retry-label="{{msg "templates.common.tryAgain"}}" data-gallery-page
           hx-get="{{if .RetryURL}}{{.RetryURL}}{{else}}{{.NextURL}}{{end}}"
           hx-trigger="{{if .RetryURL}}click{{else}}revealed, click{{end}}"
           hx-target="closest .gallery-more" hx-swap="outerHTML"

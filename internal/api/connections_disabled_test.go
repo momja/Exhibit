@@ -43,7 +43,7 @@ func TestDisabledConnectionManagerKeepsRetainedDataControlsAvailable(t *testing.
 	w = doJSON(t, ro, http.MethodGet, "/connections?artifact="+id, nil)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `data-action="connections#clearData"`, "cleanup stays available without a network lock")
-	assert.Contains(t, w.Body.String(), "Connections are switched off.")
+	assert.Contains(t, w.Body.String(), "Connections are off.")
 	state, err := ro.cfg.Store.GetStateAsViewer(ctx, 1, id)
 	require.NoError(t, err)
 	assert.Empty(t, state)

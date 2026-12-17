@@ -92,7 +92,7 @@ func TestAccountDeletionRevokesRemoteConnectionsAndCanRetryProviderOutage(t *tes
 	seedAccountOAuthConnection(t, in, "b-remote", "remote-two-private-token", in.member.ID)
 	w := in.deleteAccount(t)
 	require.Equal(t, 503, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), "Some connections may already have been disconnected")
+	assert.Contains(t, w.Body.String(), "Some connections may already be revoked")
 	assert.NotContains(t, w.Body.String(), "remote-two-private-token")
 	_, err := in.st.GetUser(context.Background(), in.member.ID)
 	require.NoError(t, err)
@@ -116,7 +116,7 @@ func TestAccountDeletionDoesNotOrphanDisabledRemoteConnectors(t *testing.T) {
 	seedAccountOAuthConnection(t, in, "oauth-disabled", "private-token", in.member.ID)
 	w := in.deleteAccount(t)
 	assert.Equal(t, 503, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), "Re-enable any disabled connector phase")
+	assert.Contains(t, w.Body.String(), "enable any disabled connectors")
 	_, err := in.st.GetUser(context.Background(), in.member.ID)
 	require.NoError(t, err)
 }
@@ -265,9 +265,9 @@ func TestProfileDeleteSectionSaysSigningInAgainGivesAnEmptyAccount(t *testing.T)
 	// Both halves, in both steps. The claim is not "signing in still works" —
 	// on its own that reads as "nothing was deleted" — it is that signing in
 	// works *and lands somewhere empty*.
-	assert.Contains(t, page, "you will be treated as a new user")
-	assert.Contains(t, page, "Signing in again will still work via your identity provider")
-	assert.Contains(t, page, "You will arrive at a new account, with an empty Gallery")
+	assert.Contains(t, page, "Signing in again with your identity provider creates a new account with an empty library.")
+	assert.Contains(t, page, "If you sign in again with your identity provider")
+	assert.Contains(t, page, "you’ll get a new account with an empty library.")
 }
 
 // A local account gets the opposite sentence, because it has no provider to
@@ -315,7 +315,7 @@ func TestProfileDeleteSectionCountsLiveShares(t *testing.T) {
 	// And again in the confirmation itself, which is the last thing read
 	// before the phrase is typed — the count is not left behind on the step
 	// somebody has already scrolled past.
-	assert.Contains(t, page, "including 1 artifact and everything saved inside")
+	assert.Contains(t, page, "including 1 artifact and all its saved data")
 	assert.Contains(t, page, "2 shares will stop working")
 }
 
@@ -337,8 +337,8 @@ func TestProfileDeleteSectionOmitsSharesWhenThereAreNone(t *testing.T) {
 	// The confirmation's clauses are each guarded by their own count, so an
 	// empty library gets a sentence rather than one built around "your no
 	// artifacts" — which is how a confirmation stops being read.
-	assert.Contains(t, page, "Your Gallery will be permanently deleted.")
-	assert.NotContains(t, page, "everything saved inside")
+	assert.Contains(t, page, "Your library will be permanently deleted.")
+	assert.NotContains(t, page, "all its saved data")
 }
 
 // The instance's only enabled admin cannot delete itself: the store refuses
@@ -359,7 +359,7 @@ func TestProfileDeleteControlIsBlockedForTheLastAdmin(t *testing.T) {
 	assert.Contains(t, page, `id="delete-account" disabled`)
 	assert.Contains(t, page, `aria-describedby="delete-account-reason"`,
 		"the reason must be attached to the control, not merely printed near it")
-	assert.Contains(t, page, "only account that can administer this instance")
+	assert.Contains(t, page, "You’re the only administrator.")
 	assert.NotContains(t, page, `id="delete-confirm"`,
 		"no confirmation panel behind a control that cannot act")
 }
@@ -570,7 +570,7 @@ func TestDeleteAccountRefusesTheLastEnabledAdmin(t *testing.T) {
 	w := httptest.NewRecorder()
 	in.ro.ServeHTTP(w, req)
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), "administer this instance")
+	assert.Contains(t, w.Body.String(), "only administrator")
 
 	still, err := in.st.GetUser(context.Background(), admin.ID)
 	require.NoError(t, err)

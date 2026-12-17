@@ -220,7 +220,7 @@ func testClerkAccountBrowser(t *testing.T, pending bool) {
 	}
 	if pending {
 		run(chromedp.WaitVisible(chromedp.CSS(`[data-account-deletion-target="finish"]`)))
-		check(`document.querySelector('#profile-status').textContent.includes('retry automatically') && document.querySelector('#delete-account').disabled`)
+		check(`document.querySelector('#profile-status').textContent.includes('keep trying to delete your sign-in account') && document.querySelector('#delete-account').disabled`)
 		_, err := chromedp.RunResponse(ctx, click(`[data-account-deletion-target="finish"]`))
 		require.NoError(t, err)
 	}

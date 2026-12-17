@@ -134,7 +134,7 @@
        back in, depending on no origin and no running instance. A plain link,
        because the response is an attachment — no JS, and it works from the
        page a visitor is already on. */}}
-  <a href="/api/artifacts/{{.ID}}/export" download title="{{msg "templates.common.downloadTitle"}}" data-artifact-export-target="download"><i class="ph ph-download-simple" aria-hidden="true"></i> <span>{{msg "templates.common.downloadHtml"}}<small class="action-menu-help">{{msg "templates.common.includesAssetsHelp"}}</small></span></a>
+  <a href="/api/artifacts/{{.ID}}/export" download data-artifact-export-target="download"><i class="ph ph-download-simple" aria-hidden="true"></i> <span>{{msg "templates.common.downloadHtml"}}<small class="action-menu-help">{{msg "templates.common.includesAssetsHelp"}}</small></span></a>
   <button type="button" hidden data-artifact-export-target="open" data-action="artifact-export#open" aria-haspopup="dialog"><i class="ph ph-share-network" aria-hidden="true"></i> <span>{{msg "templates.common.saveOrShareHtml"}}<small class="action-menu-help">{{msg "templates.common.includesAssetsHelp"}}</small></span></button>
   {{if .SourceURL}}<button type="button" onclick="refetchSource()"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i> {{msg "templates.common.updateFromSource"}}</button>{{end}}
   {{end}}

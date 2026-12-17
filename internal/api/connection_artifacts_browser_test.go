@@ -37,8 +37,8 @@ func TestConnectionArtifactPickerBrowser(t *testing.T) {
 	for _, width := range []int64{1280, 390, 320} {
 		journey.viewport(width)
 		run(chromedp.Navigate(app.URL + "/connections"))
-		wait(`document.querySelector('[aria-label="Link to artifact using Reading list"]')?.innerText.trim() === 'Link to artifact'`)
-		followConnectionStep(t, ctx, `[aria-label="Link to artifact using Reading list"]`)
+		wait(`document.querySelector('[aria-label="Link Reading list to an artifact"]')?.innerText.trim() === 'Link to artifact'`)
+		followConnectionStep(t, ctx, `[aria-label="Link Reading list to an artifact"]`)
 		wait(`document.querySelectorAll('#connection-artifacts a').length === 10 && document.activeElement.type === 'search'`)
 		wait(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.connection-picker :is(a, button, input[type=search])')].every(e => e.offsetHeight >= 44)`)
 		journey.capture("picker", width)

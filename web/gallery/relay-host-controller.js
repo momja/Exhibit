@@ -146,7 +146,7 @@ export default class extends Controller {
         path += '/' + encodeURIComponent(data.connection_id) + '/standin';
         options.method = 'POST';
         options.body = '{}';
-      } else if (data.action !== 'list') throw new Error('Unknown connection request.');
+      } else if (data.action !== 'list') throw new Error(msg('relay.unknownRequest'));
       const response = await viewerFetch(path, options);
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || msg('relay.connectionRefused'));

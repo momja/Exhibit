@@ -423,15 +423,32 @@ function snapshotHasProblems(rep) {
   return !rep.applied || (rep.failures || []).length > 0;
 }
 
-// snapshotFailureHTML is one failed asset's list item: its reference as code,
-// then why it failed, as one message.
+function snapshotFailureReason(kind) {
+  switch (kind) {
+    case 'bad-ref': return msg('new.snapshot.badAddress');
+    case 'blocked-address': return msg('new.snapshot.blockedAddress');
+    case 'too-large': return msg('new.snapshot.tooLarge');
+    case 'budget-exhausted': return msg('new.snapshot.totalLimit');
+    case 'http-status': return msg('new.snapshot.httpStatus');
+    case 'too-many-redirects': return msg('new.snapshot.redirects');
+    case 'network': return msg('new.snapshot.network');
+    default: return msg('new.snapshotUnknown');
+  }
+}
+
+// Keep the server's technical detail available without leading with it.
 function snapshotFailureHTML(failure) {
   const ref = document.createElement('code');
   ref.textContent = failure.ref;
   const item = document.createElement('li');
-  item.append(failure.detail
-    ? msgFragment('new.snapshotFailureDetail', { ref, kind: failure.kind, detail: failure.detail })
-    : msgFragment('new.snapshotFailure', { ref, kind: failure.kind }));
+  item.append(msgFragment('new.snapshotFailure', { ref, kind: snapshotFailureReason(failure.kind) }));
+  if (failure.detail) {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = msg('new.snapshot.details');
+    details.append(summary, failure.detail);
+    item.append(details);
+  }
   return item.outerHTML;
 }
 
@@ -465,7 +482,7 @@ function renderSnapshotReport(rep) {
       fails.map(snapshotFailureHTML).join('') +
       '</ul>';
   }
-  if ((rep.residual_origins || []).length === 0) {
+  if (!fails.length && (rep.residual_origins || []).length === 0) {
     html += '<div class="snapshot-good">' + esc(msg("new.snapshotComplete")) + '</div>';
   }
   return html + '</div>';
