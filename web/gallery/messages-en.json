@@ -400,7 +400,7 @@
     "description": "On the page for adding a tool. Error after creating. 'Search' is the library tab."
   },
   "new.thisBrowserIsBlockingTheStorage": {
-    "message": "This browser is blocking the storage that carries your brief to the new artifact. Allow site data for this site, then try again.",
+    "message": "Your browser couldn’t save the description. Allow site data for Exhibit and try again.",
     "description": "On the page for adding a tool. Error when the browser blocks site data."
   },
   "new.untitled": {
@@ -472,7 +472,7 @@
     "description": "Placeholder in the request box of Modify, Exhibit’s built-in agent chat, while a connected account is attached to the request. “Exhibit” is the product name."
   },
   "modify.composer.heldUntilYouReviewItYour": {
-    "message": "Held until you review it — your draft is still here.",
+    "message": "Message not sent. Review your draft and try again.",
     "description": "Notice in Modify when a message was held back for review."
   },
   "modify.composer.insertMarkLabel": {
@@ -480,7 +480,7 @@
     "description": "Tooltip of a drawn mark's number badge. {number} is the mark's number. The quoted text must match markReference."
   },
   "modify.composer.keptNothingWasSent": {
-    "message": "Kept — nothing was sent.",
+    "message": "Nothing was sent.",
     "description": "Notice in Modify after cancelling a send."
   },
   "modify.composer.markLabel": {
@@ -508,8 +508,8 @@
     "description": "Modify mode (the agent conversation on a tool's page). Send button label."
   },
   "modify.composer.sendingInASecondCancelTo": {
-    "message": "Sending in a second — Cancel to keep it.",
-    "description": "Modify mode (the agent conversation on a tool's page). Notice during the short delay before a message is sent. 'Cancel' is the button's name."
+    "message": "Sending in a second.",
+    "description": "Modify mode (the agent conversation on a tool's page). Notice beside Cancel during the one-second delay before sending a dictated message."
   },
   "modify.composer.thereIsNothingToSendYet": {
     "message": "Type a message first.",
@@ -647,10 +647,6 @@
     "message": "Starting…",
     "description": "Modify mode (the agent conversation on a tool's page). Status while a past conversation is continued."
   },
-  "modify.history.thatConversationWasNotContinued": {
-    "message": "That conversation was not continued.",
-    "description": "Modify mode (the agent conversation on a tool's page). Status when continuing failed."
-  },
   "modify.history.theRestoreMayNotHaveCompleted": {
     "message": "The restore may not have finished. Check the artifact before trying again.",
     "description": "Modify mode (the agent conversation on a tool's page). Warning when it is unknown whether a restore worked."
@@ -770,7 +766,7 @@
     "description": "Modify mode, a notice or refusal in the conversation. 'Exhibit' is the agent here."
   },
   "modify.session.changeAlreadyQueued": {
-    "message": "A change is already waiting to be sent.",
+    "message": "A change is waiting. Send or remove it first.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.checkLatestFailed": {
@@ -784,10 +780,6 @@
   "modify.session.confirmUnsent": {
     "message": "Your unsent reply will be lost. Continue to review access?",
     "description": "Modify mode (the agent conversation on a tool’s page). Confirmation before opening the Connections page when the unsent reply cannot be saved for the return."
-  },
-  "modify.session.couldNotCheckTheArtifactS": {
-    "message": "Could not check the artifact’s current version. Try again.",
-    "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.couldNotContinueThatConversation": {
     "message": "Could not continue that conversation.",
@@ -826,15 +818,15 @@
     "description": "Modify mode, a notice or refusal in the conversation. 'Exhibit' is the agent here."
   },
   "modify.session.finishOrClearTheDraftIn": {
-    "message": "Finish or clear the draft in the composer first.",
+    "message": "Copy any text you want to keep. Clear the message box and remove any attached app, then try again.",
     "description": "Modify mode, a notice or refusal in the conversation. The composer is the message box."
   },
   "modify.session.finishOrStopTheChangeIn": {
-    "message": "Finish or stop the change in flight before continuing another conversation.",
+    "message": "Wait for the current change to finish or stop it before switching conversations.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.heldAfterDisconnect": {
-    "message": "Held: the connection to the agent dropped.",
+    "message": "Lost the connection to the agent. This change won’t send automatically.",
     "description": "Modify mode, a notice or refusal in the conversation. Reason a waiting message was held."
   },
   "modify.session.lossAttachment": {
@@ -870,7 +862,7 @@
     "description": "Line added to the message sent to the agent for each drawn mark with a note. {mark} is the mark's number; {note} is what the person wrote."
   },
   "modify.session.oneChangeIsAlreadyWaitingRemove": {
-    "message": "One change is already waiting. Remove it before queueing another.",
+    "message": "One change is already waiting. Try again after it’s sent or removed.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.reconnectedToYourConversation": {
@@ -894,7 +886,7 @@
     "description": "Modify mode, a notice or refusal in the conversation. When trying to send while reading History."
   },
   "modify.session.sendsWhenThisChangeSettles": {
-    "message": "Sends when this change settles.",
+    "message": "Sends if the current change succeeds.",
     "description": "Modify mode, a notice or refusal in the conversation. Status of a waiting message."
   },
   "modify.session.someEarlierLiveUpdatesAreNo": {
@@ -942,7 +934,7 @@
     "description": "Modify mode, a notice or refusal in the conversation. Reason a waiting message was held."
   },
   "modify.session.thePreviousChangeDidNotFinish": {
-    "message": "The previous change did not finish cleanly.",
+    "message": "The previous change may be incomplete. Check the artifact before sending this change.",
     "description": "Modify mode, a notice or refusal in the conversation. Reason a waiting message was held."
   },
   "modify.session.thePreviousChangeWasNotAccepted": {
@@ -974,7 +966,7 @@
     "description": "Modify mode, a notice or refusal in the conversation. While watching a conversation running elsewhere."
   },
   "modify.session.thisConversationIsBeingRunSomewhere": {
-    "message": "This conversation is being run somewhere else. Watch it, or continue it once it settles.",
+    "message": "This conversation is running elsewhere. Wait for the current change to finish before continuing.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.thisIsANewConversationThe": {
@@ -982,7 +974,7 @@
     "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.thisPageIsAlreadyInA": {
-    "message": "This page is already in a conversation. Finish it before attaching to another.",
+    "message": "Finish the current conversation before opening another one here.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.thisPageIsClosing": {
@@ -1002,7 +994,7 @@
     "description": "Modify mode, a notice or refusal in the conversation. Status of a held message."
   },
   "modify.session.watchingAConversationAnotherTabIs": {
-    "message": "Watching a conversation another tab is running. You can answer Exhibit’s questions here.",
+    "message": "This conversation is running in another tab. You can answer Exhibit’s questions here.",
     "description": "Modify mode, a notice or refusal in the conversation. 'Exhibit' is the agent here."
   },
   "modify.session.youStoppedThisChange": {
@@ -1021,10 +1013,6 @@
     "one": "{count} mark on the artifact goes with this change.",
     "other": "{count} marks on the artifact go with this change.",
     "description": "Modify mode (the agent conversation on a tool's page). Note above the message box. {count} is the number of drawn marks sent with the message."
-  },
-  "modify.shell.oneChangeIsAlreadyWaitingThis": {
-    "message": "One change is already waiting. This one can go once it has.",
-    "description": "Modify mode (the agent conversation on a tool's page). Note when a message is already waiting."
   },
   "modify.shell.reply": {
     "message": "Reply…",
@@ -1055,7 +1043,7 @@
     "description": "Modify mode, voice input notice."
   },
   "modify.voice.scratchedOnlyWhatYouTypedIs": {
-    "message": "Scratched. Only what you typed is left.",
+    "message": "Removed only the words you spoke.",
     "description": "Modify mode, voice input notice. After discarding the spoken text."
   },
   "modify.voice.speechRecognitionIsNotAllowedHere": {
@@ -1223,7 +1211,7 @@
     "description": "Shown when leaving the editor and saving failed. {error} is the reason."
   },
   "sessionPreparation.timeout": {
-    "message": "Agent session startup timed out. Send again to retry.",
+    "message": "The agent took too long to start. Send your message again.",
     "description": "Error in Modify when the agent took too long to start."
   },
   "stateExport.exporting": {

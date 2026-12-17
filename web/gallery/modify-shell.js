@@ -1284,7 +1284,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       // still in flight: the composer's own line saying so is on the artifact.
       if (sharedDraft().trim() === '') return;
       setReplyStatus(runQueued && state.run !== 'idle'
-        ? msg("modify.shell.oneChangeIsAlreadyWaitingThis")
+        ? msg("modify.session.oneChangeIsAlreadyWaitingRemove")
         : msg("modify.shell.stillSendingTheLastChangeTry"));
       return;
     }

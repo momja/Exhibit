@@ -288,11 +288,11 @@ test('a second Send waits in the one slot and a third is refused', async () => {
   assert.equal(second.kind, 'queued');
   assert.equal(h.api.prompts().length, 1, 'no second prompt while the turn runs');
   assert.equal(h.queueRow.hidden(), false);
-  assert.equal(h.queueRow.status(), 'Sends when this change settles.');
+  assert.equal(h.queueRow.status(), 'Sends if the current change succeeds.');
 
   const third = await h.session.submit(draft('Third change'));
   assert.equal(third.kind, 'rejected');
-  assert.match(third.message, /already waiting/);
+  assert.equal(third.message, 'One change is already waiting. Try again after it’s sent or removed.');
   assert.equal(h.api.prompts().length, 1);
   h.dispose();
 });
@@ -348,7 +348,7 @@ test('a dropped stream holds the queue and reports the run as incomplete', async
   h.stream().fail();
   await h.settle();
   assert.equal(h.queueRow.hidden(), false);
-  assert.match(h.queueRow.status(), /dropped/);
+  assert.equal(h.queueRow.status(), 'Lost the connection to the agent. This change won’t send automatically.');
   assert.equal(h.lastRun().phase, 'working', 'a lost connection is not an idle result');
 
   // The reconnect replays the backlog: this turn has to prove itself again.
@@ -392,7 +392,7 @@ test('a failed turn holds queued work for the person', async () => {
 
   assert.equal(h.finished[0].outcome, 'failed');
   assert.equal(h.queueRow.hidden(), false);
-  assert.match(h.queueRow.status(), /did not finish cleanly/);
+  assert.equal(h.queueRow.status(), 'The previous change may be incomplete. Check the artifact before sending this change.');
   assert.equal(h.api.prompts().length, 1);
   h.dispose();
 });
@@ -672,7 +672,7 @@ test('a waiting request shows its own words, and held offers its two review acti
   assert.equal(h.queueRow.prompt(), 'Rename the heading to “To read”');
   assert.equal(h.queueRow.restoreHidden(), false, 'held work can go back to the composer…');
   assert.equal(h.queueRow.sendHidden(), false, '…or be sent after review');
-  assert.match(h.queueRow.status(), /did not finish cleanly/);
+  assert.equal(h.queueRow.status(), 'The previous change may be incomplete. Check the artifact before sending this change.');
   h.dispose();
 });
 
@@ -696,6 +696,24 @@ test('Stop aborts the turn, waits for the settle and reports a stopped run', asy
   assert.equal(h.finished[0].outcome, 'stopped');
   assert.equal(h.queueRow.hidden(), false);
   assert.equal(h.queueRow.sendHidden(), false, 'once it settles, the held request can be sent');
+  assert.equal(h.api.prompts().length, 1);
+  h.dispose();
+});
+
+test('a draft in the message box keeps the queued change available for another restore attempt', async () => {
+  const h = await harness({ restore: () => false });
+  await h.session.submit(draft('First change'));
+  await h.session.submit(draft('Second change'));
+  h.echo('First change');
+  h.emit({ type: 'agent_end', willRetry: false,
+    messages: [{ role: 'assistant', stopReason: 'error', errorMessage: 'provider unavailable' }] });
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+
+  await h.queueRow.restore();
+  assert.equal(h.queueRow.status(), 'Copy any text you want to keep. Clear the message box and remove any attached app, then try again.');
+  assert.equal(h.queueRow.prompt(), 'Second change');
+  assert.equal(h.queueRow.restoreHidden(), false);
   assert.equal(h.api.prompts().length, 1);
   h.dispose();
 });
@@ -918,7 +936,7 @@ test('a watching page attaches after the server’s prefix and resumes after its
   assert.equal(of('user').length, 1);
   assert.equal(of('assistant').length, 1);
   assert.deepEqual(notices(), [
-    'Watching a conversation another tab is running. You can answer Exhibit’s questions here.',
+    'This conversation is running in another tab. You can answer Exhibit’s questions here.',
     'Saved a change to the artifact.'
   ]);
 
@@ -1566,7 +1584,7 @@ test('switching waits for everything this page has in flight', async () => {
   await h.session.submit(draft('First change'));
   const running = await h.session.resume({ conversationId: 'session-1' });
   assert.equal(running.kind, 'rejected');
-  assert.match(running.message, /Finish or stop/);
+  assert.equal(running.message, 'Wait for the current change to finish or stop it before switching conversations.');
 
   await h.session.submit(draft('Second change'));
   const queued = await h.session.resume({ conversationId: 'session-1' });

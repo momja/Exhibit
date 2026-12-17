@@ -1615,7 +1615,7 @@
     "description": "Generic API error (HTTP 404)."
   },
   "server.api.status.readOnlyVisitorMayNotMutate": {
-    "message": "read-only visitor may not mutate",
+    "message": "read-only access does not allow this change",
     "description": "API error when a visitor with read-only access tries to change something."
   },
   "server.api.status.unauthorized": {
@@ -1659,7 +1659,7 @@
     "description": "API error when an old version cannot be restored because its files are no longer stored."
   },
   "server.api.versionviewer.current": {
-    "message": "v{version} is the current version — it is what the artifact shows now.",
+    "message": "v{version} is the current version.",
     "description": "Shown when previewing the version the tool already shows. {version} is its number; 'v' abbreviates 'version'."
   },
   "server.api.versionviewer.notFound": {
@@ -2319,7 +2319,7 @@
     "description": "API error when the library theme form on Settings cannot be read."
   },
   "server.api.libraryLook.setByOwner": {
-    "message": "look is set by the library owner, not by an agent",
+    "message": "only the library owner can set the look",
     "description": "API error: only the library’s owner, not an agent, can choose the library’s theme. Keep the field name “look” as is. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
   },
   "server.api.libraryLook.setInExhibit": {

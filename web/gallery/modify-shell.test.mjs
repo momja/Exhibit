@@ -1267,7 +1267,7 @@ test('a reply the composer skips while a change is queued says why', async () =>
   reply.fire('input');
   page.byId('modify-reply').fire('submit');
   await new Promise((resolve) => setImmediate(resolve));
-  assert.match(page.byId('modify-reply-status').textContent, /already waiting/);
+  assert.equal(page.byId('modify-reply-status').textContent, 'One change is already waiting. Try again after it’s sent or removed.');
   reply.fire('input');
   assert.equal(page.byId('modify-reply-status').textContent, '', 'typing clears it');
 });

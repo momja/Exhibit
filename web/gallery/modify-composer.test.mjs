@@ -435,7 +435,7 @@ test("a held send is recoverable: the words stay", async () => {
   assert.equal(f.chips().length, 1);
   assert.equal(f.request.value, "Rename it");
   assert.deepEqual(f.marks.removed, []);
-  assert.match(f.status.textContent, /held/i);
+  assert.equal(f.status.textContent, "Message not sent. Review your draft and try again.");
 });
 
 test("text typed while the send is in flight survives it", async () => {
@@ -736,7 +736,7 @@ test("'scratch that' drops only the unsubmitted spoken words", async () => {
   recognition.speak(1, "Scratch that", true);
   assert.equal(f.request.value, "Rename", "typed text is kept, spoken words are not");
   assert.equal(f.submissions.length, 0);
-  assert.match(f.captionPart("text").textContent, /Scratched|scratch/i);
+  assert.equal(f.captionPart("text").textContent, "Removed only the words you spoke.");
 });
 
 test("'send it' sends through the same gate after a cancellable pause", async () => {

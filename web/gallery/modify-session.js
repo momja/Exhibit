@@ -504,15 +504,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       gate = await beforeSend(draft);
     } catch (refusal) {
       // The preflight refuses with a reason the person can act on.
-      return { ok: false, reason: refusal?.message || msg("modify.session.couldNotCheckTheArtifactS") };
+      return { ok: false, reason: refusal?.message || msg("modify.session.checkLatestFailed") };
     }
     if (!gate || typeof gate !== 'object') {
-      return { ok: false, reason: msg("modify.session.couldNotCheckTheArtifactS") };
+      return { ok: false, reason: msg("modify.session.checkLatestFailed") };
     }
     const marked = Array.isArray(draft?.marks) && draft.marks.length > 0;
     if (marked) {
       if (!Number.isFinite(gate.headSeq)) {
-        return { ok: false, reason: msg("modify.session.couldNotCheckTheArtifactS") };
+        return { ok: false, reason: msg("modify.session.checkLatestFailed") };
       }
       // Marks are captured against one document version. A version that is no
       // longer the head means the code they point at may have moved, and old

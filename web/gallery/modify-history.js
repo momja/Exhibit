@@ -324,7 +324,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
         return false;
       default:
         unlock();
-        setStatus(result.message || msg("modify.history.thatConversationWasNotContinued"));
+        setStatus(result.message || msg("modify.session.couldNotContinueThatConversation"));
         return false;
     }
   }
