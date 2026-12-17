@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
@@ -40,13 +41,8 @@ func TestGalleryPhoneChromeBrowser(t *testing.T) {
 	_, err = chromedp.Call(ctx, network.SetCookie, network.SetCookieParams{Name: in.cookieTwo.Name, Value: in.cookieTwo.Value, URL: app.URL, Path: "/"})
 	require.NoError(t, err)
 
-	// Without the slide the bars settle in the frame the decision is made,
-	// so the positions below need no waiting on a transition.
 	_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: 390, Height: 844, DeviceScaleFactor: 1, Mobile: true})
 	require.NoError(t, err)
-	_, err = chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-reduced-motion", Value: "reduce"}}})
-	require.NoError(t, err)
-
 	const (
 		shown = `(() => { const h = document.querySelector('[data-app-header]').getBoundingClientRect(), r = document.querySelector('.gallery-rail').getBoundingClientRect();
 			return Math.abs(h.top) < 1 && Math.abs(r.bottom - innerHeight) < 1; })()`
@@ -57,7 +53,12 @@ func TestGalleryPhoneChromeBrowser(t *testing.T) {
 		t.Helper()
 		pollCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		require.NoError(t, chromedp.Do(pollCtx, chromedp.Poll[chromedp.Void](script)), message)
+		err := chromedp.Do(pollCtx, chromedp.Poll[chromedp.Void](script))
+		if err != nil {
+			state, _ := chromedp.Run(ctx, chromedp.Evaluate[string](`JSON.stringify({y:scrollY, first:window.firstY, top:document.querySelector('[data-app-header]').getBoundingClientRect().top, bottom:document.querySelector('.gallery-rail').getBoundingClientRect().bottom-innerHeight, url:location.pathname, finished:window.navigationFinished})`))
+			t.Log(state)
+		}
+		require.NoError(t, err, message)
 	}
 	// GALLERY_CHROME_SCREENSHOT_DIR keeps the docs' screenshots current.
 	capture := func(name string) {
@@ -77,6 +78,75 @@ func TestGalleryPhoneChromeBrowser(t *testing.T) {
 	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/shared"), chromedp.WaitVisible(chromedp.CSS(`.gallery-more button`))))
 	poll(shown, "both bars start on screen")
 
+	// Keep a real touch down across several frames. A timed transition
+	// would run ahead of the cards during the pause or lag on reversal.
+	_, err = chromedp.Call(ctx, emulation.SetTouchEmulationEnabled, emulation.SetTouchEmulationEnabledParams{Enabled: true, MaxTouchPoints: 1})
+	require.NoError(t, err)
+	touch := func(kind input.DispatchTouchEventType, y float64) {
+		t.Helper()
+		params := input.DispatchTouchEventParams{Type: kind}
+		if kind != input.DispatchTouchEventTypeTouchEnd {
+			params.TouchPoints = []*input.TouchPoint{{X: 180, Y: y}}
+		}
+		_, err := chromedp.Call(ctx, input.DispatchTouchEvent, params)
+		require.NoError(t, err)
+	}
+	const tracking = `(() => {
+		const h = document.querySelector('[data-app-header]').getBoundingClientRect();
+		const r = document.querySelector('.gallery-rail').getBoundingClientRect();
+		return Math.abs(h.top + scrollY) < 1 && Math.abs(r.bottom - innerHeight - scrollY) < 1;
+	})()`
+	capture("drag-start")
+	touch(input.DispatchTouchEventTypeTouchStart, 500)
+	touch(input.DispatchTouchEventTypeTouchMove, 464)
+	poll(`scrollY > 0 && scrollY < 40 && `+tracking, "both bars follow the first drag")
+	time.Sleep(100 * time.Millisecond)
+	eval(`window.firstY = scrollY`)
+	touch(input.DispatchTouchEventTypeTouchMove, 454)
+	poll(`scrollY > window.firstY && `+tracking, "another ten pixels move both bars with the cards")
+	time.Sleep(100 * time.Millisecond)
+	capture("drag-down")
+	touch(input.DispatchTouchEventTypeTouchMove, 469)
+	poll(`scrollY > 0 && scrollY < window.firstY && `+tracking, "reversing the drag immediately reverses both bars")
+	time.Sleep(250 * time.Millisecond)
+	ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](tracking))
+	require.NoError(t, err)
+	require.True(t, ok, "holding a finger still keeps the partial offsets")
+	capture("drag-reversed")
+	touch(input.DispatchTouchEventTypeTouchEnd, 0)
+	poll(shown, "releasing a short drag restores the bars")
+	eval(`window.scrollTo(0, 0)`)
+	poll(`scrollY === 0 && `+shown, "back at the start")
+	_, err = chromedp.Call(ctx, emulation.SetTouchEmulationEnabled, emulation.SetTouchEmulationEnabledParams{Enabled: false})
+	require.NoError(t, err)
+
+	// At the endpoints the header preserves the top inset, while the
+	// bottom tabs move their full height including the home indicator.
+	top, bottom := int64(24), int64(34)
+	_, err = chromedp.Call(ctx, emulation.SetSafeAreaInsetsOverride, emulation.SetSafeAreaInsetsOverrideParams{Insets: &emulation.SafeAreaInsets{Top: &top, Bottom: &bottom}})
+	require.NoError(t, err)
+	eval(`window.scrollTo(0, 600)`)
+	const insetHidden = `document.querySelector('[data-app-header]').getBoundingClientRect().bottom === 24 &&
+		document.querySelector('.gallery-rail').getBoundingClientRect().top >= innerHeight`
+	poll(insetHidden, "scrolling down keeps the status area covered and fully hides the taller tabs")
+	eval(`window.scrollBy(0, -12)`)
+	poll(`document.querySelector('[data-app-header]').getBoundingClientRect().bottom === 36 &&
+		document.querySelector('.gallery-rail').getBoundingClientRect().top === innerHeight - 12`, "the first twelve pixels reveal twelve pixels of each bar")
+	poll(insetHidden, "small reversals settle back out of view")
+	eval(`window.scrollBy(0, -48)`)
+	poll(shown, "longer reversals settle fully into view")
+	top, bottom = 0, 0
+	_, err = chromedp.Call(ctx, emulation.SetSafeAreaInsetsOverride, emulation.SetSafeAreaInsetsOverrideParams{Insets: &emulation.SafeAreaInsets{Top: &top, Bottom: &bottom}})
+	require.NoError(t, err)
+	eval(`window.scrollTo(0, 0)`)
+	poll(`scrollY === 0 && `+shown, "back at the start without insets")
+
+	// Reduced motion retains instant changes with a small direction tolerance.
+	_, err = chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-reduced-motion", Value: "reduce"}}})
+	require.NoError(t, err)
+
+	// Let the media query change reset the controller before scrolling.
+	require.NoError(t, chromedp.Do(ctx, chromedp.Evaluate[chromedp.Void](`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`, chromedp.EvalAwaitPromise)))
 	eval(`window.scrollTo(0, 600)`)
 	poll(hidden, "scrolling down moves the header above the viewport and the tabs below it")
 	capture("01-scrolling-down-390")
@@ -105,10 +175,20 @@ func TestGalleryPhoneChromeBrowser(t *testing.T) {
 	poll(hidden, "once focus leaves, scrolling down hides them again")
 
 	// A space switch swaps in new tabs, which must follow the same state.
-	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/shared-by-me"), chromedp.WaitVisible(chromedp.CSS(`.gallery-spaces`))))
+	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/"), chromedp.WaitVisible(chromedp.CSS(`.gallery-spaces`))))
 	poll(shown, "a short gallery shows its bars")
-	eval(`window.oldRail = document.querySelector('.gallery-rail'); document.querySelector('.gallery-spaces a[href="/shared"]').click()`)
-	poll(`document.querySelector('.gallery-rail') !== window.oldRail && document.querySelector('.gallery-more button') !== null`, "the switch replaced the tabs")
+	// Navigation resets scroll in its final request handler, after the swap.
+	eval(`window.oldRail = document.querySelector('.gallery-rail');
+		const link = document.querySelector('.gallery-spaces a[href="/shared"]');
+		let navigation;
+		document.addEventListener('htmx:before:request', event => {
+			if (event.detail.ctx.sourceElement === link) navigation = event.detail.ctx;
+		});
+		document.addEventListener('htmx:finally:request', event => {
+			if (event.detail.ctx === navigation) window.navigationFinished = true;
+		});
+		link.click()`)
+	poll(`window.navigationFinished && document.querySelector('.gallery-rail') !== window.oldRail && document.querySelector('.gallery-more button') !== null`, "the switch finished replacing the tabs")
 	eval(`window.scrollTo(0, 600)`)
 	poll(hidden, "the swapped-in tabs hide with the header")
 
