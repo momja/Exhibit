@@ -2,7 +2,8 @@
 // slightly different drawings of the same outline, the classic hand-drawn line
 // boil. The frames sit side by side in one SVG, a filmstrip one cell (256
 // units) apart, and the root's viewBox shows one cell. CSS slides the strip a
-// whole cell at a time (web/gallery/boil.css, `.boil`).
+// whole cell at a time (web/gallery/components.css, `.boil` and `@keyframes
+// boil`).
 //
 // A strip moved by one animation, rather than three frames each toggled by its
 // own, is what makes "exactly one frame shows" true by construction: one
@@ -29,10 +30,13 @@ const TOLERANCE = 0.3;     // RDP: keep a point only if dropping it moves the li
 export const FRAME_SEEDS = [7, 24, 41];
 const CELL = 256;          // one filmstrip cell: the source's viewBox
 
-// The pinned upstream drawing the agent's indicator is baked from: the brush
-// Modify's notice already carries (ph-paint-brush-household).
+// The pinned upstream drawings the working indicators are baked from: the
+// brush Modify's notice carries (ph-paint-brush-household) and the sparkle on
+// the edit page's Update Artifact button (ph-sparkle).
 export const PAINT_BRUSH_SOURCE = new URL(
   "./node_modules/@phosphor-icons/core/assets/regular/paint-brush-household.svg", import.meta.url);
+export const SPARKLE_SOURCE = new URL(
+  "./node_modules/@phosphor-icons/core/assets/regular/sparkle.svg", import.meta.url);
 
 // A seeded 2D Perlin noise field: the same (x, y) always gives the same value
 // in about [-1, 1], and nearby points give nearby values. The permutation is a

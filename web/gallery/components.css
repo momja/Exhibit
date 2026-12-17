@@ -59,6 +59,24 @@ body{font-family:var(--font-sans)}
 .btn-danger:disabled,.btn-danger:disabled:hover{opacity:1;background:var(--color-danger-tint);color:var(--color-danger-ink)}
 .btn-sec:disabled:hover{background:var(--color-panel);border-color:var(--color-border);color:var(--color-ink-soft)}
 
+/* --- the boiling working indicator (Exh-s8yu) ---------------------------
+ * Three baked drawings of an icon (web/icons/boil.mjs) sit side by side in one
+ * SVG filmstrip, one 256-unit cell apart, with the root's viewBox showing one
+ * cell. Boiling slides the strip a whole cell at a time, three steps in 375ms
+ * (8 fps). One animation has one value at any instant, so exactly one frame
+ * shows; three frames toggled by their own animations hand over at a keyframe
+ * offset that cannot be exactly 1/3, and WebKit draws the gap that leaves as a
+ * blank frame. In SVG a CSS px is a user unit, so 768px is three cells, and
+ * every step lands on a whole cell. Each place that uses it shows the ordinary
+ * Phosphor glyph (.boil-rest) instead until its working state swaps them.
+ *
+ * No prefers-reduced-motion override, on purpose (av-90ej): a stopped
+ * indicator reads as a frozen turn. A small drawing redrawn in place is not the
+ * sweeping motion Reduce Motion exists to suppress, and the iOS activity
+ * indicator keeps moving with the setting on too. */
+.boil{display:none;flex-shrink:0;overflow:hidden}
+@keyframes boil{to{transform:translateX(-768px)}}
+
 /* --- app bar ---------------------------------------------------------- */
 /* Every standard header shares a 56px band and 44px controls. Class-based sizing
  * works both directly under body and inside a gallery controller root. */
