@@ -245,13 +245,13 @@ test('source find and line-navigation controls follow the shared UI in both them
         await expect(source).toContainText('Preserve it twice');
         await page.emulateMedia({ colorScheme });
         await panel.locator('[name=next]').click();
-        await expect(panel.locator('[name=next]')).toHaveText('Next');
+        await expect(panel.locator('[name=next]')).toHaveText('Next match');
         await panel.getByRole('button', { name: 'Close', exact: true }).click();
         await expect(panel).toHaveCount(0);
         await source.press('ControlOrMeta+Alt+g');
         const dialog = editor.locator('.cm-dialog');
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByRole('button', { name: 'Go', exact: true })).toBeVisible();
+        await expect(dialog.getByRole('button', { name: 'Go to line', exact: true })).toBeVisible();
         await dialog.locator('input[name=line]').fill('2');
         await dialog.locator('input[name=line]').press('Enter');
         await expect(dialog).toHaveCount(0);
