@@ -10,9 +10,27 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { SCROLL_CHROME_TOLERANCE: TOL, initialScrollChrome, nextScrollChrome } =
+const { barOffset, SCROLL_CHROME_TOLERANCE: TOL, initialScrollChrome, nextScrollChrome } =
   await import(pathToFileURL(path.join(here, '../../internal/api/assets/gallery/scroll-chrome.js')).href);
 
+test('slow scrolling preserves fractional travel and reverses at once', () => {
+  assert.equal(barOffset(0, 0.5, 56, 400), 0.5);
+  assert.equal(barOffset(14, -3, 56, 400), 11);
+  assert.equal(barOffset(10, -20, 56, 400), 0);
+});
+
+test('different heights stop independently and discard excess travel', () => {
+  assert.equal(barOffset(0, 70, 56, 400), 56);
+  assert.equal(barOffset(0, 70, 90, 400), 70);
+  assert.equal(barOffset(56, -1, 56, 400), 55);
+});
+
+test('bars return progressively over the last pixels of the list', () => {
+  assert.equal(barOffset(56, 10, 56, 46), 46);
+  assert.equal(barOffset(46, 46, 56, 0), 0);
+});
+
+// Reduced motion uses discrete endpoints.
 const MAX = 5000;
 const TOP = 56;
 

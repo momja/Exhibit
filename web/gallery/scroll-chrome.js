@@ -1,12 +1,11 @@
-// Whether a phone gallery's header and space tabs should be out of the way,
-// given where the page has scrolled. Pure, so it is tested without a browser;
-// scroll-chrome-controller.js feeds it positions and applies the answer.
-//
-// The bars hide after a deliberate scroll down and return after a deliberate
-// scroll up, the way mobile browsers treat their own toolbars. "Deliberate"
-// is a distance measured from the furthest point reached in the current
-// direction, so a hand resting on the glass cannot flicker them.
+// Move each bar one pixel per pixel scrolled. Discard excess travel at
+// either limit so reversing direction moves it immediately. In the last
+// bar-height of the list, bring the controls back at the same speed.
+export function barOffset(offset, delta, height, edgeDistance) {
+  return Math.max(0, Math.min(offset + delta, height, edgeDistance));
+}
 
+// Reduced motion keeps the two discrete states with no sliding.
 // Pixels of travel against the current state before it flips.
 export const SCROLL_CHROME_TOLERANCE = 12;
 
