@@ -3111,10 +3111,6 @@
     "message": "Preset colors",
     "description": "In the tag dialog. Accessible label of the preset colour swatches."
   },
-  "templates.partials.previewDetail": {
-    "message": "This preview uses v{version} and its saved data. Changes are discarded when you leave. Restore it to save changes.",
-    "description": "In the earlier version preview. {version} is a number; 'v' abbreviates 'version'."
-  },
   "templates.partials.previewNote": {
     "message": "This is a preview. Nothing here is saved.",
     "description": "Banner in the earlier version preview."
@@ -3268,7 +3264,7 @@
     "description": "In the site permission dialog. {origin} is the site's address, shown in bold."
   },
   "templates.partials.unsavedPreview": {
-    "message": "Changes to v{version} won’t be saved. Restore v{version} to make it active.",
+    "message": "Changes in this preview won’t be saved. Restore v{version}, then make your changes again.",
     "description": "Warning in the earlier version preview after the tool tried to save. {version} is a number."
   },
   "templates.partials.upTo60": {
