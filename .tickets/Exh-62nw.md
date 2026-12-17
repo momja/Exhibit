@@ -1,6 +1,6 @@
 ---
 id: Exh-62nw
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-17T19:09:53Z
@@ -16,4 +16,3 @@ Apply the complete product copy review across the web interface, iOS app, shippe
 ## Acceptance Criteria
 
 Review all recommended edits and draft suggestions in context. Use consistent product terms. Preserve recovery instructions, accessible names, data-loss and permission warnings, placeholders, identifiers and existing behavior. Check translations, tests and representative screens.
-
