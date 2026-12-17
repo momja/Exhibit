@@ -46,6 +46,9 @@ import (
 // All five moved when the message catalogs replaced the embedded JavaScript
 // string literals with their JSON-encoded forms (mct-r71q), and the
 // geolocation callback error became one whole message. Nothing else changed.
+//
+// Only the shared artifact changed when its link preview began calling the
+// shared item an artifact (Exh-62nw).
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -64,7 +67,7 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"artifact-and-direct-open": "8dc15c852f68d40deaaa5a3764dc916ac59b00155626017263a4c84e19abf9e7",
 		"widget":                   "58fbdde9235406b6d5ee1b82c2a39dcb056d1fa45c106c06c136e3d5afbdd7fb",
 		"share-widget":             "b8d9a409a0bffbd4609a1eee092633705664a5b167f7f6e3409348b9958b7e70",
-		"share":                    "31e74717eb68fb4681b3cfaa4bd141b56ba3b6a9ce64e347cc5fd42ab469ca0c",
+		"share":                    "bdd55cf604728c84e93feb1fe3ce8426d260055ceb95a8c968f594648c759bed",
 		"version":                  "707efd49102595d769fa613464a6d8c50846b8f13bcfed213dba79187ff73b6e",
 	}
 	for name, response := range cases {

@@ -633,7 +633,7 @@
   },
   "runtime.render.preview.description": {
     "message": "An interactive artifact shared from Exhibit.",
-    "description": "Description shown in the link preview when a shared tool's link is pasted into a chat."
+    "description": "Description in the link preview when someone shares an artifact in a chat."
   },
   "runtime.render.preview.genericDescription": {
     "message": "A library of self-contained web apps.",

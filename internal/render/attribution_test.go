@@ -17,10 +17,10 @@ func TestShareAttributionOwnerChoiceAndLegacyBytes(t *testing.T) {
 	link, err := st.CreateAnonymousLink(context.Background(), 1, "attribution")
 	require.NoError(t, err)
 	baseline := serveShare(t, rd, link.ID)
-	// The legacy body hash includes the English messages embedded in the
-	// runtime scripts as JSON string literals.
+	// The legacy body hash includes the English link preview description
+	// and the messages embedded in the runtime scripts.
 	baselineBody := strings.ReplaceAll(baseline.Body.String(), link.ID, "public")
-	require.Equal(t, "a11f668edf6f84db729c7fe9f70e102df0925318b523835524ad3d94f5926dc2", fmt.Sprintf("%x", sha256.Sum256([]byte(baselineBody))), "re-measured with JSON-encoded catalog messages in the runtime scripts (mct-r71q)")
+	require.Equal(t, "a67838cbfec58cd5b73d2e18037577f1d30bb031687af6b38f9df51febdf5d5d", fmt.Sprintf("%x", sha256.Sum256([]byte(baselineBody))), "re-measured with the revised artifact link preview (Exh-62nw)")
 	require.Equal(t, "31b51fb4673416e2c321dae18b3e0f5e9a456a4df42f02d0ada2e094dc5198f9", fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(baseline.Header())))))
 	private := serve(t, rd, "attribution")
 	for _, instance := range []bool{false, true} {
