@@ -336,7 +336,7 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if last {
-		writeError(w, 409, messages.Text(requestLocale(r), "server.api.profile.onlyAccountAdministerInstanceMakeAnother"))
+		writeError(w, 409, messages.Text(requestLocale(r), "server.api.profile.lastAdminDeleteBlocked"))
 		return
 	}
 	if err := ro.revokeAccountConnections(ctx, ownerID); err != nil {
@@ -365,7 +365,7 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.profile.noSuchAccount"))
 		return
 	case errors.Is(err, store.ErrLastAdmin):
-		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.profile.onlyAccountAdministerInstanceMakeAnother2"))
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.profile.lastAdminDeleteBlocked"))
 		return
 	case err != nil:
 		serverError(w, r, "delete account", err)

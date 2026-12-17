@@ -113,8 +113,8 @@
     "description": "An agent is waiting for answers to its questions."
   },
   "server.agent.reviewConnection": {
-    "message": "Approve or decline the connection request. Never send a key in chat.",
-    "description": "An agent is waiting for a decision on a connection."
+    "message": "Review the connection request in the conversation. Never send a key in chat.",
+    "description": "A connection request needs attention. The person may have already answered it and only need to continue."
   },
   "server.agent.changeRunning": {
     "message": "Wait for the current change to finish.",
@@ -1241,8 +1241,8 @@
     "description": "Error when deleting an account: some connected accounts could not be disconnected, so nothing was deleted."
   },
   "server.api.profile.lastAdminDeleteBlocked": {
-    "message": "You’re the only administrator. Make another account an administrator before deleting yours.",
-    "description": "Explanation on Settings of why the account cannot be deleted: it is the only administrator."
+    "message": "You’re the only administrator who can sign in. Enable another administrator or make someone else an administrator before deleting your account.",
+    "description": "On Settings and in the account deletion response. No other enabled administrator can sign in."
   },
   "server.api.profile.noLoginDeleteBlocked": {
     "message": "This server has no sign-in accounts. Anyone who can reach it can access the library. Ask the administrator to remove the library.",
@@ -1251,14 +1251,6 @@
   "server.api.profile.noSuchAccount": {
     "message": "no such account",
     "description": "API error when the account does not exist."
-  },
-  "server.api.profile.onlyAccountAdministerInstanceMakeAnother": {
-    "message": "This is the only administrator account. Make another account an administrator before deleting this one.",
-    "description": "API error when deleting the only administrator account."
-  },
-  "server.api.profile.onlyAccountAdministerInstanceMakeAnother2": {
-    "message": "This is the only administrator account. Make another account an administrator before deleting this one.",
-    "description": "API error when deleting the only administrator account (hosted sign-in)."
   },
   "server.api.profile.scheduleCount": {
     "one": "{count} schedule",

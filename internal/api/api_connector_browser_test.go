@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -103,6 +104,9 @@ func TestAPIConnectorDeliveryPendingContinueBrowser(t *testing.T) {
 			return agent.APIConnectorCompletion("denied")
 		})
 	require.ErrorIs(t, err, agent.ErrInteractionDeliveryPending)
+	w := doJSON(t, h.router, http.MethodPost, "/api/agent/sessions/"+session+"/prompt", map[string]string{"message": "continue"})
+	require.Equal(t, http.StatusConflict, w.Code)
+	require.Contains(t, w.Body.String(), "Review the connection request in the conversation. Never send a key in chat.")
 	app := httptest.NewServer(h.router)
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)

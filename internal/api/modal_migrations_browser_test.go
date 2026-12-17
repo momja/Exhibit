@@ -390,6 +390,7 @@ func TestDownloadModalBrowser(t *testing.T) {
 			b.dialogCycle("#dl-modal", report, "#dl-block")
 			b.eval(report)
 			checkModalVisuals(t, b.ctx, "#dl-modal")
+			b.check(`document.getElementById('dl-modal').innerText.includes('Exhibit remembers your approval across devices.')`)
 			b.capture("Exh-fvzb", width)
 			// A late grant can persist, but cannot download discarded or replaced bytes.
 			b.eval(`window.downloads=[];HTMLAnchorElement.prototype.click=function(){downloads.push(this.download)};window.savedFetch=window.fetch;window.fetch=(url,opts)=>opts?.method==='PATCH'?new Promise(resolve=>window.finishDownload=(ok=true)=>resolve(new Response('{}',{status:ok?200:503}))):savedFetch(url,opts);document.getElementById('dl-allow').click()`)
@@ -422,6 +423,7 @@ func TestClipboardModalBrowser(t *testing.T) {
 			b.dialogCycle("#clip-modal", report, "#clip-block")
 			b.eval(report)
 			checkModalVisuals(t, b.ctx, "#clip-modal")
+			b.check(`document.getElementById('clip-modal').innerText.includes('Exhibit remembers your approval across devices.')`)
 			b.capture("Exh-3917", width)
 			b.eval(`window.clipGestures=[];Object.defineProperty(navigator,'clipboard',{value:{readText(){clipGestures.push(navigator.userActivation.isActive);return Promise.resolve('test clipboard')},writeText(){clipGestures.push(navigator.userActivation.isActive);return Promise.resolve()}}});window.savedFetch=window.fetch;window.fetch=(url,opts)=>opts?.method==='PATCH'?new Promise(resolve=>window.finishClip=()=>resolve(new Response('{}',{status:200}))):savedFetch(url,opts);permissionReplies=[]`)
 			b.run(chromedp.Click(chromedp.CSS(`#clip-allow`)))

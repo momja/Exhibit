@@ -89,7 +89,6 @@ body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
 .exhibit-404__search{position:relative;display:flex;align-items:center}
 .exhibit-404__search i{position:absolute;left:14px;font-size:18px;color:var(--nf-placeholder);pointer-events:none}
 .exhibit-404__search .field{padding:12px 14px 12px 44px;font-size:15px}
-.exhibit-404__search .field::placeholder{color:var(--nf-placeholder)}
 
 /* --- responsive ------------------------------------------------------- */
 /* Below a wide window there is no room for a 293px frame beside a 520px
@@ -114,13 +113,10 @@ body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
   .exhibit-404__label-medium{display:none}
   .exhibit-404__copy{margin-top:36px;gap:18px}
   .exhibit-404__headline{font-size:36px;line-height:38px}
-  /* Down to one way out plus search: the requested path, the secondary
-     button and the divider/label around the search are all desktop detail
-     that would otherwise stack into a wall of controls on a phone. */
+  /* Keep the search label visible even when the divider is hidden. */
   .exhibit-404__path{display:none}
   .exhibit-404__actions{width:100%}
   .exhibit-404__actions .btn{width:100%;justify-content:center}
   .exhibit-404__actions .btn-sec{display:none}
   .exhibit-404__find{max-width:none;padding-top:0;border-top:none}
-  .exhibit-404__find-label{display:none}
 }

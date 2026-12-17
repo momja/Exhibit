@@ -359,7 +359,7 @@ func TestProfileDeleteControlIsBlockedForTheLastAdmin(t *testing.T) {
 	assert.Contains(t, page, `id="delete-account" disabled`)
 	assert.Contains(t, page, `aria-describedby="delete-account-reason"`,
 		"the reason must be attached to the control, not merely printed near it")
-	assert.Contains(t, page, "You’re the only administrator.")
+	assert.Contains(t, page, "You’re the only administrator who can sign in. Enable another administrator")
 	assert.NotContains(t, page, `id="delete-confirm"`,
 		"no confirmation panel behind a control that cannot act")
 }
@@ -570,7 +570,7 @@ func TestDeleteAccountRefusesTheLastEnabledAdmin(t *testing.T) {
 	w := httptest.NewRecorder()
 	in.ro.ServeHTTP(w, req)
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), "only administrator")
+	assert.Contains(t, w.Body.String(), "only administrator who can sign in")
 
 	still, err := in.st.GetUser(context.Background(), admin.ID)
 	require.NoError(t, err)

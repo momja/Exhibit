@@ -423,16 +423,16 @@ function snapshotHasProblems(rep) {
   return !rep.applied || (rep.failures || []).length > 0;
 }
 
-function snapshotFailureReason(kind) {
+function snapshotFailureMessage(kind, ref) {
   switch (kind) {
-    case 'bad-ref': return msg('new.snapshot.badAddress');
-    case 'blocked-address': return msg('new.snapshot.blockedAddress');
-    case 'too-large': return msg('new.snapshot.tooLarge');
-    case 'budget-exhausted': return msg('new.snapshot.totalLimit');
-    case 'http-status': return msg('new.snapshot.httpStatus');
-    case 'too-many-redirects': return msg('new.snapshot.redirects');
-    case 'network': return msg('new.snapshot.network');
-    default: return msg('new.snapshotUnknown');
+    case 'bad-ref': return msgFragment('new.snapshot.badAddress', { ref });
+    case 'blocked-address': return msgFragment('new.snapshot.blockedAddress', { ref });
+    case 'too-large': return msgFragment('new.snapshot.tooLarge', { ref });
+    case 'budget-exhausted': return msgFragment('new.snapshot.totalLimit', { ref });
+    case 'http-status': return msgFragment('new.snapshot.httpStatus', { ref });
+    case 'too-many-redirects': return msgFragment('new.snapshot.redirects', { ref });
+    case 'network': return msgFragment('new.snapshot.network', { ref });
+    default: return msgFragment('new.snapshotUnknown', { ref });
   }
 }
 
@@ -441,7 +441,7 @@ function snapshotFailureHTML(failure) {
   const ref = document.createElement('code');
   ref.textContent = failure.ref;
   const item = document.createElement('li');
-  item.append(msgFragment('new.snapshotFailure', { ref, kind: snapshotFailureReason(failure.kind) }));
+  item.append(snapshotFailureMessage(failure.kind, ref));
   if (failure.detail) {
     const details = document.createElement('details');
     const summary = document.createElement('summary');

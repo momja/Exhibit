@@ -19,6 +19,7 @@ const DETAIL_JS = [
 // Runs one refetch against a queued response and returns what the page did.
 async function refetchWith(body) {
   const api = recordingApi([{ ok: true, status: 200, json: async () => body }]);
+  let warning;
   const page = loadPageScript(DETAIL_JS, {
     TOKEN: "",
     READ_ONLY: false,
@@ -34,7 +35,7 @@ async function refetchWith(body) {
     microphoneApproved: false,
     apiFetch: api.apiFetch,
     apiStateFetch: api.apiStateFetch,
-    confirm: () => true,
+    confirm: text => { warning = text; return true; },
     CustomEvent
   });
   const { calls } = mockPreview(page);
@@ -49,10 +50,10 @@ async function refetchWith(body) {
   await page.loadModule(path.join(ASSETS, 'detail.js'));
   await page.window.refetchSource();
   const status = page.byId("al-status");
-  return { api, status, reloads: () => calls.length };
+  return { api, status, warning, reloads: () => calls.length };
 }
 
-const artifact = { id: "art-1", source_revision: "source-v2" };
+const artifact = { id: "art-1", source_revision: "source-v2", network_unrestricted: false };
 
 test("an unchanged source says so and does not reload", async () => {
   const { api, status, reloads } = await refetchWith({
@@ -89,6 +90,7 @@ test("only undecided origins are named, and the reload waits for the user", asyn
   });
 
   assert.match(status.textContent, /https:\/\/new\.example\.com/);
+  assert.match(status.textContent, /needs your approval/);
   assert.doesNotMatch(status.textContent, /approved\.example\.com/,
     "an origin already decided needs no approval");
   assert.equal(reloads(), 0, "the page must not reload while the user is reading");
@@ -98,6 +100,26 @@ test("only undecided origins are named, and the reload waits for the user", asyn
   await button.click();
   assert.equal(reloads(), 1);
 });
+
+for (const unrestricted of [true, false]) {
+  for (const failedFiles of [0, 1, 2]) {
+    test(`new sites after update with unrestricted access ${unrestricted} and ${failedFiles} failed files`, async () => {
+      const { status, warning, reloads } = await refetchWith({
+        artifact: { ...artifact, network_unrestricted: unrestricted },
+        updated: true,
+        footprint_changed: true,
+        undecided_origins: ["https://new.example.com"],
+        snapshot: { applied: true, failures: Array.from({ length: failedFiles }, () => ({ kind: "network" })) },
+      });
+      assert.match(warning, /If “Allow any site” is on, the page can contact new sites without asking/);
+      assert.match(status.textContent, /https:\/\/new\.example\.com/);
+      assert.equal(status.textContent.includes("without asking"), unrestricted);
+      assert.equal(status.textContent.includes("needs your approval"), !unrestricted);
+      assert.equal(status.textContent.includes("couldn’t be saved"), failedFiles > 0);
+      assert.equal(reloads(), 0);
+    });
+  }
+}
 
 test("assets that could not be vendored are reported", async () => {
   const { status, reloads } = await refetchWith({

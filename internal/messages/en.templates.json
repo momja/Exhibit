@@ -1565,16 +1565,16 @@
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. Title of the location dialog."
   },
   "templates.detail.clipboardCopy": {
-    "message": "This artifact will be able to read and write your clipboard. Change access in Edit → Permissions.",
-    "description": "Permission dialog on a tool's page, shown the first time the tool asks. Explanation in the clipboard dialog. 'Edit → Permissions' names the page and section; keep them consistent."
+    "message": "This artifact will be able to read and write your clipboard. Exhibit remembers your approval across devices. Change access in Edit → Permissions.",
+    "description": "First request to read and write your clipboard. Approval persists across devices. Keep “Edit → Permissions” consistent with the editor."
   },
   "templates.detail.deviceCopy": {
     "message": "This artifact will open in a new tab. Your browser will ask for device access. Exhibit remembers your approval. Change access in Edit → Permissions.",
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. Explanation in the camera/microphone dialog."
   },
   "templates.detail.downloadsCopy": {
-    "message": "This artifact will be able to save files to your device. Change access in Edit → Permissions.",
-    "description": "Permission dialog on a tool's page, shown the first time the tool asks. Explanation in the downloads dialog. 'Edit → Permissions' names the page and section."
+    "message": "This artifact will be able to save files to your device. Exhibit remembers your approval across devices. Change access in Edit → Permissions.",
+    "description": "First request to save files to your device. Approval persists across devices. Keep “Edit → Permissions” consistent with the editor."
   },
   "templates.detail.locationCopy": {
     "message": "The preview doesn’t share your location. This artifact will open in a new tab. Your browser will ask for location access. Exhibit remembers your approval. Change access in Edit → Permissions.",

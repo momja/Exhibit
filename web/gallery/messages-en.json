@@ -370,10 +370,6 @@
     "other": "Couldn’t save {count} files. The page may still need network access.",
     "description": "On the page for adding a tool. Report line. {count} is the number of files not saved; a list follows."
   },
-  "new.snapshotFailure": {
-    "message": "{ref} — {kind}",
-    "description": "A file that could not be saved during URL import. {ref} is the file address and {kind} explains why it failed."
-  },
   "new.snapshotSaved": {
     "one": "{count} asset saved with the artifact ({size}).",
     "other": "{count} assets saved with the artifact ({size}).",
@@ -412,36 +408,36 @@
     "description": "On the page for adding a tool. Link text inserted as {link} after saving."
   },
   "new.snapshotUnknown": {
-    "message": "Couldn’t save the file.",
-    "description": "Fallback reason when a page file cannot be saved during URL import."
+    "message": "{ref} — Couldn’t save the file.",
+    "description": "A file could not be saved during URL import. {ref} is its address, shown as code."
   },
   "new.snapshot.badAddress": {
-    "message": "Invalid file address.",
-    "description": "Reason a file could not be saved during URL import. Shown beside its address."
+    "message": "{ref} — Invalid file address.",
+    "description": "A file could not be saved during URL import. {ref} is its address, shown as code."
   },
   "new.snapshot.blockedAddress": {
-    "message": "Exhibit blocked this address.",
-    "description": "Reason a file could not be saved during URL import. Shown beside its address."
+    "message": "{ref} — Exhibit blocked this address.",
+    "description": "A file could not be saved during URL import. {ref} is its address, shown as code."
   },
   "new.snapshot.tooLarge": {
-    "message": "File exceeds the size limit.",
-    "description": "Reason a file could not be saved during URL import. Shown beside its address."
+    "message": "{ref} — File exceeds the size limit.",
+    "description": "A file could not be saved during URL import. {ref} is its address, shown as code."
   },
   "new.snapshot.totalLimit": {
-    "message": "The import reached its limit.",
-    "description": "Reason a file could not be saved during URL import. Shown beside its address."
+    "message": "{ref} — The import reached its limit.",
+    "description": "A file could not be saved during URL import. {ref} is its address, shown as code."
   },
   "new.snapshot.httpStatus": {
-    "message": "The site returned an error.",
-    "description": "Reason a file could not be saved during URL import. Shown beside its address."
+    "message": "{ref} — The site returned an error.",
+    "description": "A file could not be saved during URL import. {ref} is its address, shown as code."
   },
   "new.snapshot.redirects": {
-    "message": "The site redirected too many times.",
-    "description": "Reason a file could not be saved during URL import. Shown beside its address."
+    "message": "{ref} — The site redirected too many times.",
+    "description": "A file could not be saved during URL import. {ref} is its address, shown as code."
   },
   "new.snapshot.network": {
-    "message": "Couldn’t reach the site.",
-    "description": "Reason a file could not be saved during URL import. Shown beside its address."
+    "message": "{ref} — Couldn’t reach the site.",
+    "description": "A file could not be saved during URL import. {ref} is its address, shown as code."
   },
   "new.snapshot.details": {
     "message": "Technical details",
@@ -1860,8 +1856,8 @@
     "description": "Same, for several sites. {count} is the number of sites."
   },
   "detail.refetch.warning": {
-    "message": "Update from {sourceUrl}?\n\nExhibit saves the page and its files as a new version. Restore the previous version in Edit → Versions if needed. Your network permissions stay the same. New sites need approval. Your saved data stays, but the new page may not support it.",
-    "description": "Browser confirmation before downloading a tool again from its source. {sourceUrl} is the address. Keep the blank lines."
+    "message": "Update from {sourceUrl}?\n\nExhibit saves a new version and keeps your data. The new page may not support that data. You can restore the previous version in Edit → Versions.\n\nNetwork permissions stay the same. If “Allow any site” is on, the page can contact new sites without asking.",
+    "description": "Confirmation before updating an artifact from {sourceUrl}, its original address. “Allow any site” is the network access setting. Keep the blank lines."
   },
   "detail.refetch.fetching": {
     "message": "Fetching…",
@@ -1876,18 +1872,27 @@
     "description": "Status when nothing changed."
   },
   "detail.refetch.updatedOrigins": {
-    "message": "Updated. You’ll be asked before the artifact contacts {origins}.",
-    "description": "Status after downloading a tool again. {origins} is a list of web addresses."
+    "message": "Updated. The artifact needs your approval to contact {origins}.",
+    "description": "After an update with site approval on. {origins} lists sites the artifact cannot contact yet."
   },
   "detail.refetch.updatedAssets": {
-    "one": "Updated. {count} file couldn’t be saved with the artifact and still loads from the source site.",
-    "other": "Updated. {count} files couldn’t be saved with the artifact and still load from the source site.",
+    "one": "Updated. {count} file couldn’t be saved with the artifact and may still load from the source site.",
+    "other": "Updated. {count} files couldn’t be saved with the artifact and may still load from the source site.",
     "description": "Status after downloading a tool again. {count} is the number of files that could not be saved."
   },
   "detail.refetch.updatedOriginsAssets": {
-    "one": "Updated. You’ll be asked before the artifact contacts {origins}. {count} file couldn’t be saved with the artifact and still loads from the source site.",
-    "other": "Updated. You’ll be asked before the artifact contacts {origins}. {count} files couldn’t be saved with the artifact and still load from the source site.",
-    "description": "Status after downloading a tool again. {origins} is a list of web addresses; {count} is the number of files that could not be saved."
+    "one": "Updated. The artifact needs your approval to contact {origins}. {count} file couldn’t be saved with the artifact and may still load from the source site.",
+    "other": "Updated. The artifact needs your approval to contact {origins}. {count} files couldn’t be saved with the artifact and may still load from the source site.",
+    "description": "After an update with site approval on. {origins} lists sites that need approval. {count} is the number of files that could not be saved."
+  },
+  "detail.refetch.unrestrictedOrigins": {
+    "message": "Updated. This artifact can contact {origins} without asking.",
+    "description": "After an update with “Allow any site” on. {origins} lists sites found in the updated page."
+  },
+  "detail.refetch.unrestrictedOriginsAssets": {
+    "one": "Updated. This artifact can contact {origins} without asking. {count} file couldn’t be saved with the artifact and may still load from the source site.",
+    "other": "Updated. This artifact can contact {origins} without asking. {count} files couldn’t be saved with the artifact and may still load from the source site.",
+    "description": "After an update with “Allow any site” on. {origins} lists sites found in the updated page. {count} is the number of files that could not be saved."
   },
   "inference.unavailable": {
     "message": "AI is not available here.",

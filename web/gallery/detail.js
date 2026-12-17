@@ -1228,8 +1228,15 @@ function refetchNote(data) {
   const failures = (data.snapshot && data.snapshot.failures) || [];
   const origins = formatList(unapproved);
   const count = failures.length;
-  if (unapproved.length > 0 && count > 0) return msg('detail.refetch.updatedOriginsAssets', { origins, count });
-  if (unapproved.length > 0) return msg('detail.refetch.updatedOrigins', { origins });
+  if (unapproved.length > 0) {
+    // The server reports undecided sites even when the owner allows any site.
+    if (data.artifact.network_unrestricted) {
+      return count ? msg('detail.refetch.unrestrictedOriginsAssets', { origins, count })
+        : msg('detail.refetch.unrestrictedOrigins', { origins });
+    }
+    return count ? msg('detail.refetch.updatedOriginsAssets', { origins, count })
+      : msg('detail.refetch.updatedOrigins', { origins });
+  }
   if (count > 0) return msg('detail.refetch.updatedAssets', { count });
   return '';
 }

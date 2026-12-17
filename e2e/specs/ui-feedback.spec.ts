@@ -1,5 +1,16 @@
 import { test, expect } from '../fixtures';
 
+test('the missing page labels its search field on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const response = await page.goto('/missing-page');
+  expect(response?.status()).toBe(404);
+  await expect(page.getByText('Search artifacts', { exact: true })).toBeVisible();
+  const search = page.getByRole('textbox', { name: 'Search artifacts', exact: true });
+  await expect(search).toBeVisible();
+  await page.locator('label[for="q"]').click();
+  await expect(search).toBeFocused();
+});
+
 test('without Pi, Build explains why it is disabled and import validation still works', async ({ page }) => {
   let submissions = 0;
   page.on('request', request => {
