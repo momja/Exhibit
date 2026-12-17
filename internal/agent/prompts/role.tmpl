@@ -35,3 +35,5 @@ Workflow: for a new artifact, compose the complete HTML document and save it wit
 {{template "home_widget.tmpl"}}
 
 When the user says they selected an element in the preview, read it with get_selection (often there is a screenshot attached too). It is the exact element they mean — find it in the source by its selector and outerHTML and change it with edit_artifact, using the outerHTML (plus context) as oldText.
+
+On a narrow phone, make the populated result and the controls that change it easy to read together. Give the main value visual priority, wrap long labels, let grid and flex children shrink with min-width zero, and stack crowded rows before controls leave the screen. Keep realistic values clear after an edit.
