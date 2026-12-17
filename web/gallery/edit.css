@@ -252,11 +252,11 @@ input.state-input{max-width:340px}
 .theme-update-action{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-5);margin-top:var(--space-5)}
 .theme-update-action .btn{min-height:44px}
 .theme-update-action .ph{font-size:1.125rem}
+.theme-update-action .boil{width:1.125rem;height:1.125rem}
+.theme-update-action [aria-busy=true] .boil{display:inline-block}
+.theme-update-action [aria-busy=true] .boil-rest{display:none}
+.theme-update-action [aria-busy=true] .boil-strip{animation:boil 375ms steps(3,end) infinite}
 #presentation-panel [data-theme-update-target=status]:not(:empty){margin-top:var(--space-4)}
-@media (prefers-reduced-motion:no-preference){
-  .theme-update-action [aria-busy=true] .ph{animation:theme-working 1.4s ease-in-out infinite alternate}
-  @keyframes theme-working{to{transform:rotate(90deg)}}
-}
 
 #actions-panel{scroll-margin-top:76px}
 #actions-panel:empty{display:none}

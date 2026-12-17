@@ -469,7 +469,10 @@ let networkUnrestricted = {{if .NetworkUnrestricted}}true{{else}}false{{end}};
   {{else}}
     <p class="form-help" id="artifact-theme-hint">{{msg "templates.edit.noThemeSupport"}}</p>
     <div class="theme-update-action">
-      <button type="button" class="btn btn-sm" data-action="theme-update#start" data-theme-update-target="button" aria-describedby="theme-agent-hint"{{if not .CanRunAgent}} disabled{{end}}><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.edit.updateArtifact"}}</button>
+      {{/* The sparkle boils while the button is busy (Exh-s8yu): edit.css swaps
+           the glyph for three baked drawings it cycles from aria-busy. Inline
+           so it takes the button's text colour. Otherwise, the glyph. */}}
+      <button type="button" class="btn btn-sm" data-action="theme-update#start" data-theme-update-target="button" aria-describedby="theme-agent-hint"{{if not .CanRunAgent}} disabled{{end}}><i class="ph ph-sparkle boil-rest" aria-hidden="true"></i>{{inlineSVG "phosphor/sparkle-boil.svg"}} {{msg "templates.edit.updateArtifact"}}</button>
       <span class="form-help" id="theme-agent-hint" data-theme-update-target="hint" role="status">{{if .CanRunAgent}}{{msg "templates.edit.runsAgent"}}{{else}}{{.GenerateHint}}{{end}}</span>
     </div>
   {{end}}
