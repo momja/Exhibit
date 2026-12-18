@@ -120,6 +120,45 @@ func TestWidgetInheritsArtifactAllowlist(t *testing.T) {
 	assert.Empty(t, resp.Unapproved)
 }
 
+// Manual saves and Pi generation use the same response to explain blocked sites.
+func TestGlanceReportsBlockedSitesForTheSavedNetworkMode(t *testing.T) {
+	r, reg := newScopedTestRouter(t)
+	id := createTestArtifact(t, r, "Run Log")
+	pi, err := reg.Issue(defaultOwnerID, id, "")
+	require.NoError(t, err)
+	path := "/api/artifacts/" + id
+	const site = "https://cdn.example.com"
+	for _, mode := range []struct {
+		name         string
+		unrestricted bool
+		want         []string
+	}{
+		{"any site", true, []string{}},
+		{"site approval", false, []string{site}},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			w := doJSON(t, r, http.MethodPatch, path, map[string]bool{"network_unrestricted": mode.unrestricted})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			for _, author := range []string{"editor", "agent"} {
+				body := `<img src="https://cdn.example.com/` + author + `.png">`
+				if author == "editor" {
+					w = putWidgetReq(t, r, id, body)
+				} else {
+					w = doWithToken(t, r, http.MethodPut, path+"/widget", pi.Token(), map[string]string{
+						"body": body, "expected_widget_revision": widgetSnapshot(t, r, id).WidgetRevision,
+					})
+				}
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				var saved widgetResponse
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &saved))
+				assert.Equal(t, []string{site}, saved.NetworkFootprint, author)
+				assert.Equal(t, mode.want, saved.Unapproved, author)
+				assert.Equal(t, mode.want, widgetSnapshot(t, r, id).Unapproved, author)
+			}
+		})
+	}
+}
+
 // Removing the widget detaches it; the card falls back to the default tile.
 func TestWidgetDelete(t *testing.T) {
 	r := newTestRouter(t)
@@ -356,7 +395,7 @@ func TestEditPageGenerateButtonDisabledWithReason(t *testing.T) {
 	assert.Contains(t, page, `id="widget-generate"`)
 	assert.Contains(t, page, `disabled title="The agent is unavailable.`)
 	// No widget yet, so the button offers to make one rather than replace one.
-	assert.Contains(t, page, `<span id="widget-generate-label">Generate widget</span>`)
+	assert.Contains(t, page, `<span id="widget-generate-label">Generate glance</span>`)
 }
 
 // With a widget already saved the same button reads as a replacement.

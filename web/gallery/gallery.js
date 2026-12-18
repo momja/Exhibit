@@ -90,8 +90,10 @@ export function initializeGallery(root) {
   events.on(root, 'htmx:error', (event) => {
     const { ctx } = event.detail;
     if (!requests.has(ctx) || requests.get(ctx) !== revision || ctx.request.signal.aborted) return;
-    const error = ctx.sourceElement.closest('.gallery-more')?.querySelector('[data-gallery-load-error]');
-    const notice = error || searchError;
+    const more = ctx.sourceElement.closest('.gallery-more');
+    const button = more?.querySelector('[data-gallery-page]');
+    if (button) button.textContent = button.dataset.retryLabel;
+    const notice = more?.querySelector('[data-gallery-load-error]') || searchError;
     if (notice) notice.hidden = false;
   });
 

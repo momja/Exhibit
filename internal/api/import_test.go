@@ -324,7 +324,7 @@ func TestImportZIPRejectsCRCFailureAndExpandedOverrun(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, archive.Close())
 	_, err = readAssetsImport(messages.EnglishUS, buf.Bytes(), "artifact")
-	require.ErrorContains(t, err, "checksum")
+	require.ErrorContains(t, err, `damaged file in ZIP: "assets/asset/payload"`)
 	_, err = readImportEntry(messages.EnglishUS, &zip.File{FileHeader: zip.FileHeader{Name: "oversized", UncompressedSize64: 49 << 20}}, 48<<20)
 	require.ErrorContains(t, err, "size limit")
 }
@@ -435,7 +435,7 @@ func TestImportStateBoundsEntriesBeforeReplacement(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, state, got)
 	_, err = readStateImport(messages.EnglishUS, []byte(`{"a":"one","a":"two"}`))
-	require.ErrorContains(t, err, `contains the key "a" twice`)
+	require.ErrorContains(t, err, `contains "a" twice`)
 }
 
 func TestImportAssetsRetainsUniquePayloadAndEntryLimits(t *testing.T) {
@@ -459,5 +459,5 @@ func TestImportAssetsRetainsUniquePayloadAndEntryLimits(t *testing.T) {
 		files[path] = nil
 	}
 	_, err = readAssetsImport(messages.EnglishUS, makeImportZIP(t, manifest, files), "artifact")
-	require.ErrorContains(t, err, "too many entries")
+	require.ErrorContains(t, err, "too many files")
 }

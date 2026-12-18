@@ -152,7 +152,7 @@ test("a failed head read blocks the send with something to try again", async () 
 
   await assert.rejects(
     () => outcome.beforeSend({ id: "d1", text: "rename it" }),
-    /Couldn’t check the artifact’s latest version/);
+    /Could not check the artifact’s current version/);
 });
 
 test("a mark from a preview that has since reloaded is not sent", async () => {
@@ -192,7 +192,7 @@ test("a render pinned to an older version blocks the marked send even with no lo
     () => outcome.beforeSend({
       id: "d1", text: "", frameGeneration: 2, frameVersionSeq: 7, marks: [{ id: "m1" }]
     }),
-    /The preview changed since you marked it/);
+    /The preview changed\. Load the update and mark it again/);
 });
 
 test("a mark whose target has detached blocks the send and keeps the notes", async () => {
@@ -231,7 +231,7 @@ test("a slow preview permits text follow-ups, holds marks and cannot overwrite t
 
   await assert.rejects(
     () => page.outcome.beforeSend({ id: "d2", text: "the next change", marks: [{ id: "m1" }] }),
-    /Finish the current restore or refresh first/,
+    /Wait for the current restore or refresh to finish/,
     "a send during the reload would capture a document that is being replaced");
 
   page.outcome.setRun({ phase: "sending" });
@@ -311,7 +311,7 @@ test("a turn that saved nothing says so, and goes away on its own", async () => 
 
   await outcome.showResult(done({ artifactSaved: false }));
 
-  assert.equal(byId("modify-status").textContent, "Finished without a save");
+  assert.equal(byId("modify-status").textContent, "Finished. Nothing was saved.");
   assert.deepEqual(clock.delays(), [6000]);
   await clock.run();
   assert.equal(byId("modify-notice").hidden, true);
@@ -460,9 +460,9 @@ test("a marked send against a preview behind the head offers the update it needs
 
   await assert.rejects(
     () => outcome.beforeSend({ id: "d1", text: "", frameGeneration: 2, frameVersionSeq: 7, marks: [{ id: "m1" }] }),
-    /The preview changed since you marked it/);
+    /The preview changed\. Load the update and mark it again/);
 
-  assert.equal(byId("modify-status").textContent, "The preview is behind the artifact");
+  assert.equal(byId("modify-status").textContent, "Preview out of date");
   assert.equal(byId("modify-load-update").hidden, false);
 });
 
@@ -670,7 +670,7 @@ test("Undo confirms, restores the baseline and reloads what it restored", async 
 
   assert.equal(dialog.open, true, "a restore is confirmed, never taken from a single press");
   assert.equal(byId("modify-undo-copy").textContent,
-    "Restore v7? This restores code and saved data and may discard data saved since that version.");
+    "Restore v7? This restores the code, glance, Home Screen widget layout and saved data. You may lose newer data.");
 
   await byId("modify-undo-confirm").click();
   await Promise.resolve();

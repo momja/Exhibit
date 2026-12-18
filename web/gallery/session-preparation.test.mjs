@@ -147,7 +147,7 @@ test('a stalled POST claimed by Send times out, permits retry, and disposes its 
   await clock.advance(60);
   const claimed = preparation.claim();
   assert.equal(claimed, eager, 'Send reuses the same bounded startup');
-  const rejected = assert.rejects(claimed, /startup timed out/);
+  const rejected = assert.rejects(claimed, /The agent took too long to start\. Send your message again\./);
   await clock.advance(30);
   await rejected;
   assert.equal(starts, 1);
@@ -211,7 +211,7 @@ test('a response after the deadline cannot cancel an overdue timer when Send is 
   const preparation = createSessionPreparation({start: () => startup.promise,
     close: session => closed.push(session.id), expireAfter: 90, ...clock});
   const pending = preparation.claim();
-  const rejected = assert.rejects(pending, /startup timed out/);
+  const rejected = assert.rejects(pending, /The agent took too long to start\. Send your message again\./);
   await flush();
   clock.elapse(91);
   startup.resolve({id: 'already-expired'});
@@ -239,7 +239,7 @@ test('a timed-out request rejecting late cannot disturb a newer pending claim', 
   let starts = 0;
   const preparation = createSessionPreparation({start: () => ++starts === 1 ? old.promise : next.promise,
     close() {}, expireAfter: 90, ...clock});
-  const rejected = assert.rejects(preparation.claim(), /startup timed out/);
+  const rejected = assert.rejects(preparation.claim(), /The agent took too long to start\. Send your message again\./);
   await flush();
   await clock.advance(90);
   await rejected;

@@ -170,7 +170,7 @@ final class DefinitionEditor {
         guard !complete, let draft else { return }
         if !draft.changed { file.remove(); return }
         do { try file.save(draft) }
-        catch { problem = String(localized: "Unlock this device to save the draft locally.") }
+        catch { problem = String(localized: "Unlock this device to save the draft.") }
     }
 
     func reset(to doc: HomeDocument) {

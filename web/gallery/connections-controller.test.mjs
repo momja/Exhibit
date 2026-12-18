@@ -194,7 +194,7 @@ test('saved-data cleanup is optional and does not change connection grants or or
   await page.clear();
   assert.deepEqual(page.calls, [{ path: '/api/artifacts/connected-app/connection-data', method: 'DELETE', data: null }]);
   assert.deepEqual(page.approvals, []);
-  assert.match(page.confirmations[0], /Account and network permissions stay unchanged/);
+  assert.match(page.confirmations[0], /Account and network permissions stay the same/);
   assert.equal(page.controller.feedbackTarget.textContent, 'Saved data cleared.');
 });
 
@@ -341,6 +341,16 @@ test('a suggestion handoff follows account setup and grant but is absent in the 
   page.window.location.href = 'https://app.example.test/connections?artifact=connected-app';
   await page.grant({ connection: 'home' });
   assert.equal(new URL(page.window.location.href).searchParams.has('handoff'), false);
+});
+
+test('a blocked provider window asks for popup permission on Exhibit', async () => {
+  const page = await setupCreate();
+  page.window.open = () => null;
+  page.provider.value = 'vendor:calendar';
+  page.elements.name.value = 'Work';
+  await page.create();
+  assert.equal(page.controller.createErrorTarget.textContent, 'Allow popups for Exhibit, then try again.');
+  assert.equal(page.calls.length, 0);
 });
 
 test('a setup page sends the original suggestion ID before opening the provider', async () => {

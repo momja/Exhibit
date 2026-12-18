@@ -144,7 +144,7 @@ func (b *Bundle) validate() error {
 	// A look is a key into the canonical stylesheet list, so anything the
 	// normalization would rewrite is not an ID this runner can resolve.
 	if b.Manifest.Look != portableui.NormalizeLook(b.Manifest.Look) {
-		return errors.New("unsupported bundle look")
+		return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.unsupportedLook"))
 	}
 	if b.State == nil {
 		b.State = map[string]string{}

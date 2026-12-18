@@ -458,9 +458,15 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		descriptors = append(descriptors, descriptor)
 	}
 	if err := prompt(r.Context(), req.Message, images, descriptors, req.TimeZone); err != nil {
-		if errors.Is(err, agent.ErrQuestionPending) || errors.Is(err, agent.ErrConnectorPending) ||
-			errors.Is(err, agent.ErrInteractionStopping) || errors.Is(err, agent.ErrPromptWhileRunning) {
-			writeError(w, http.StatusConflict, err.Error())
+		switch {
+		case errors.Is(err, agent.ErrQuestionPending):
+			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.answerQuestions"))
+			return
+		case errors.Is(err, agent.ErrConnectorPending):
+			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.reviewConnection"))
+			return
+		case errors.Is(err, agent.ErrInteractionStopping), errors.Is(err, agent.ErrPromptWhileRunning):
+			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.changeRunning"))
 			return
 		}
 		// A spend cap saying no is a refusal with a message about a limit and

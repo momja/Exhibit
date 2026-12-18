@@ -79,7 +79,7 @@ func (grid galleryGridData) EmptyState() galleryEmptyState {
 		return galleryEmptyState{Icon: "ph-magnifying-glass", Message: messages.Text(messages.EnglishUS, "server.api.gallerygrid.noSearchMatches"), Hint: messages.Text(messages.EnglishUS, "server.api.gallerygrid.searchHint"), ActionURL: grid.ResetURL, ActionLabel: label, ResetAction: true}
 	}
 	if len(grid.Filters.Chips) > 0 {
-		return galleryEmptyState{Icon: "ph-sliders", Message: messages.Text(messages.EnglishUS, "server.api.gallerygrid.noFilterMatches"), Hint: messages.Text(messages.EnglishUS, "server.api.gallerygrid.filterHint"), ActionURL: grid.ResetURL, ActionLabel: messages.Text(messages.EnglishUS, "server.api.gallerygrid.clearFilters"), ResetAction: true}
+		return galleryEmptyState{Icon: "ph-sliders", Message: messages.Text(messages.EnglishUS, "server.api.gallerygrid.noFilterMatches"), ActionURL: grid.ResetURL, ActionLabel: messages.Text(messages.EnglishUS, "server.api.gallerygrid.clearFilters"), ResetAction: true}
 	}
 	return grid.Empty
 }

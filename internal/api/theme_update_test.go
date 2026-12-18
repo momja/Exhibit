@@ -25,11 +25,11 @@ func TestThemeUpdateRequiresAnUnmarkedArtifact(t *testing.T) {
 		page := getPage(t, ro, "/artifacts/"+id+"/edit")
 		if tc.compatible {
 			require.Contains(t, page, `id="artifact-themes"`)
-			require.NotContains(t, page, "> Update Artifact</button>")
+			require.NotContains(t, page, "> Update artifact</button>")
 		} else {
 			require.NotContains(t, page, `name="artifact-look"`)
 			require.NotContains(t, page, `id="artifact-themes"`)
-			require.Contains(t, page, "> Update Artifact</button>")
+			require.Contains(t, page, "> Update artifact</button>")
 			require.Contains(t, page, `id="theme-agent-hint" data-theme-update-target="hint" role="status">The agent is unavailable.`)
 		}
 		require.Equal(t, tc.status, doJSON(t, ro, "POST", "/api/artifacts/"+id+"/themes/update", nil).Code)
@@ -123,7 +123,7 @@ func TestThemeUpdateWithoutSaveBrowser(t *testing.T) {
 		};
 	})()`)
 	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
-	b.run(chromedp.Poll[chromedp.Void](`document.querySelector('[data-theme-update-target=status]').textContent.includes('without adding theme support')`, chromedp.WithPollingTimeout(35*time.Second)))
+	b.run(chromedp.Poll[chromedp.Void](`document.querySelector('[data-theme-update-target=status]').textContent.includes('did not add theme support')`, chromedp.WithPollingTimeout(35*time.Second)))
 	b.check(`!document.querySelector('[data-theme-update-target=button]').disabled && !document.getElementById('artifact-themes')`)
 	b.check(`(() => {
 		const job = window.startedJob;

@@ -139,7 +139,7 @@ func TestWrongCredentialIsRejected(t *testing.T) {
 			assert.Equal(t, http.StatusUnauthorized, w.Code)
 			assert.Nil(t, cookiesFrom(w)[sessionCookieName], "no session is issued")
 			// One message whichever field was wrong.
-			assert.Contains(t, w.Body.String(), "don&#39;t match")
+			assert.Contains(t, w.Body.String(), "Incorrect username or password.")
 		})
 	}
 

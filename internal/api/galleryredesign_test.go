@@ -63,9 +63,11 @@ func TestActivityOwnerScopeAndConversationLinks(t *testing.T) {
 	body := page.Body.String()
 	assert.Contains(t, body, "Agent change")
 	assert.Contains(t, body, "Update the chart colors")
+	assert.NotContains(t, body, "Artifact version saved.")
 	assert.Contains(t, body, `activity-version">v3`)
-	assert.Contains(t, body, "Data change history")
-	assert.Contains(t, body, "Coming soon")
+	assert.Contains(t, body, "Recent changes")
+	assert.Contains(t, body, "It doesn’t track individual edits to saved data, deletions or account changes.")
+	assert.NotContains(t, body, "Coming soon")
 	assert.NotContains(t, body, "foreign-session")
 
 	// A conversation is an address on its artifact page now, not a page of its

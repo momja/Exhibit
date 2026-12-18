@@ -15,7 +15,7 @@ struct ChatStart: Identifiable {
     var title: String {
         if repair { return String(localized: "Fix with agent") }
         if let tool { return tool.title }
-        return String(localized: "New tool")
+        return String(localized: "New artifact")
     }
 }
 
@@ -94,7 +94,7 @@ final class ChatModel {
             do {
                 if let stored = try file.load(ChatDraft.self) { draft = stored }
                 if start.repair && draft.message.isEmpty {
-                    draft.message = String(localized: "Check my Home Screen widget against this tool’s current source and saved data. Repair any errors and preserve my history. Explain any change in access.")
+                    draft.message = String(localized: "Check my Home Screen widget against this artifact’s current source and saved data. Repair any errors and preserve my history. Explain any change in access.")
                 }
             } catch { fail(error) }
         }
@@ -140,7 +140,7 @@ final class ChatModel {
                 preview.clear()
                 result = nil
                 persist()
-                problem = String(localized: "This chat has ended. Check the tool and its history before sending a new message.")
+                problem = String(localized: "This chat has ended. Check the artifact and its history before sending a new message.")
                 availability = try? await client.chatStatus()
             } else { fail(error) }
         }

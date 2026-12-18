@@ -106,6 +106,18 @@ async function newPage({ briefStored = true, agentAvailable = true } = {}) {
   return { ...page, panel, title, description, submit, status, posted, submitForm };
 }
 
+test("blocked site data leaves the description editable and creates no artifact", async () => {
+  const page = await newPage();
+  page.window.sessionStorage.setItem = () => { throw new Error("storage denied"); };
+
+  await page.submitForm();
+
+  assert.equal(page.posted.length, 0);
+  assert.equal(page.description.value, DESCRIPTION);
+  assert.equal(page.description.readOnly, false);
+  assert.equal(page.status.textContent, "Your browser couldn’t save the description. Allow site data for Exhibit and try again.");
+});
+
 // Created, but the browser would not store the brief: the artifact is saved and
 // there is no second create. What the person needs is their own words, which is
 // why the field is read-only rather than disabled — a disabled input cannot be
@@ -148,7 +160,7 @@ test("a server the page says has no agent turns Build off and says why", async (
 
   assert.equal(page.submit.disabled, true);
   assert.equal(page.submit.getAttribute("aria-disabled"), "true");
-  assert.match(page.status.textContent, /not available on this server/);
+  assert.match(page.status.textContent, /not available here/);
   assert.equal(page.description.disabled, false, "the brief is still the person's to edit for another route");
 
   await page.submitForm();

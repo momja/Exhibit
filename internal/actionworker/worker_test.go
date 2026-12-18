@@ -52,7 +52,7 @@ func TestIsolatedWorker(t *testing.T) {
 	require.ErrorAs(t, err, &refusal)
 	require.Same(t, child, r.child)
 	_, err = invoke("for (;;) {}")
-	require.ErrorContains(t, err, "time limit")
+	require.ErrorContains(t, err, "The action timed out.")
 	out, err := invoke("return {ok:true}")
 	require.NoError(t, err)
 	require.JSONEq(t, `{"ok":true}`, string(out))

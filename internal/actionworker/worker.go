@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"sync"
 	"time"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 const (
@@ -52,7 +54,7 @@ func (e *engine) invoke(in Invocation) response {
 	defer cancel()
 	r, err := e.newRealm(ctx)
 	if err != nil {
-		return response{Error: "The action could not start."}
+		return response{Error: messages.Text(messages.EnglishUS, "server.actions.startFailed")}
 	}
 	defer r.close()
 	// Parse arguments as JSON data, even special object keys. Never splice an
@@ -61,17 +63,17 @@ func (e *engine) invoke(in Invocation) response {
 	in.Program = ""
 	payload, err := json.Marshal(in)
 	if err != nil {
-		return response{Error: "Invalid action input."}
+		return response{Error: messages.Text(messages.EnglishUS, "server.actions.invalidInput")}
 	}
 	literal, _ := json.Marshal(string(payload))
 	if _, err = r.eval(program, "exhibit-handlers.js"); err == nil {
 		var result string
 		result, err = r.evalString(`(function(input) {
     const handlers = globalThis.exhibitActions;
-    if (!handlers || !Object.hasOwn(handlers, input.name)) throw new Error('Missing action handler.');
+    if (!handlers || !Object.hasOwn(handlers, input.name)) throw new Error(`+messages.ScriptLiteral(messages.EnglishUS, "server.actions.missingHandler")+`);
     const value = handlers[input.name](input.arguments, input.context);
     if (!value || typeof value !== 'object' || typeof value.then === 'function')
-      throw new Error('An action must return a synchronous change.');
+      throw new Error(`+messages.ScriptLiteral(messages.EnglishUS, "server.actions.synchronous")+`);
     return JSON.stringify(value);
   })(JSON.parse(`+string(literal)+`))`, "invoke.js")
 		if err == nil && json.Valid([]byte(result)) {
@@ -80,12 +82,12 @@ func (e *engine) invoke(in Invocation) response {
 	}
 	var js *jsError
 	if ctx.Err() != nil {
-		return response{Error: "The action exceeded its time limit."}
+		return response{Error: messages.Text(messages.EnglishUS, "server.actions.timedOut")}
 	}
 	if errors.As(err, &js) && len(js.message) > 0 && len(js.message) <= 1024 {
 		return response{Error: js.message}
 	}
-	return response{Error: "The action failed or exceeded its resource limits."}
+	return response{Error: messages.Text(messages.EnglishUS, "server.actions.failed")}
 }
 
 // Serve runs only in the child. Both message readers have a fixed upper bound.
@@ -233,7 +235,7 @@ func (r *Runner) Run(ctx context.Context, in Invocation) (json.RawMessage, error
 	}
 	data, err := json.Marshal(in)
 	if err != nil || len(data) >= maxInput {
-		return nil, Refusal("Action input is too large or invalid.")
+		return nil, Refusal(messages.Text(messages.EnglishUS, "server.actions.inputTooLarge"))
 	}
 	limit := executionLimit + 2*time.Second
 	if r.child == nil {
@@ -268,7 +270,7 @@ func (r *Runner) Run(ctx context.Context, in Invocation) (json.RawMessage, error
 		return nil, Refusal(reply.Error)
 	}
 	if len(reply.Proposal) == 0 || len(reply.Proposal) > maxOutput {
-		return nil, Refusal("Invalid action output.")
+		return nil, Refusal(messages.Text(messages.EnglishUS, "server.actions.invalidOutput"))
 	}
 	return reply.Proposal, nil
 }

@@ -87,7 +87,7 @@ struct ScheduleSection: View {
             if model.problem != nil || model.schedules?.isEmpty == false { Text("Your scheduled sources") }
         } footer: {
             if model.schedules?.isEmpty == false {
-                Text("Exhibit updates this tool’s saved data. Removing a widget or disconnecting this device leaves these schedules running.")
+                Text("Exhibit updates this artifact’s saved data. Removing a widget or disconnecting this device leaves these schedules running.")
             }
         }
         .confirmationDialog("Stop future refreshes?", isPresented: Binding(
@@ -96,6 +96,6 @@ struct ScheduleSection: View {
             Button("Stop schedule", role: .destructive) {
                 Task { await model.update(tool, using: client, library: library, stopping: job) }
             }
-        } message: { _ in Text("Saved values remain. This stops this source for your account.") }
+        } message: { _ in Text("Saved data remains. This stops this source for your account.") }
     }
 }

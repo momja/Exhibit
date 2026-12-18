@@ -184,13 +184,16 @@ exec cat >/dev/null
 
 	// Every row appears exactly once, in turn order. The two settled rows come
 	// from the transcript the stream vouched for; nothing replays them again.
-	// The page's own notice (watching, reconnected) is not a transcript row.
+	// The page adds one status notice between the saved and live messages.
 	rows, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("#messages > *")]
-		.filter(row => !/^(Watching a conversation|Reconnected to your conversation)/.test(row.textContent.trim()))
 		.map(row => (row.querySelector("[data-message-source]")?.dataset.messageSource ?? row.textContent).trim())`))
 	require.NoError(t, err)
+	notice := "This conversation is running in another tab. You can answer Exhibit’s questions here."
+	if entry == "Reload" {
+		notice = "Reconnected to your conversation."
+	}
 	require.Equal(t, []string{
-		"Settled prompt", "Settled reply", "In-flight prompt",
+		"Settled prompt", "Settled reply", notice, "In-flight prompt",
 		"Editing artifact", "Saved a change to the artifact.", "**In-flight reply**",
 	}, rows)
 

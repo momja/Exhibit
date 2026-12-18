@@ -54,7 +54,7 @@ func TestModifyHistoryLatestIntentBrowser(t *testing.T) {
 		fmt.Fprint(w, fragments[r.URL.Query().Get("session")])
 	})
 	mux.HandleFunc("GET /partials/version-viewer", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `<p id="version-preview">Earlier version</p>`)
+		fmt.Fprint(w, `<p id="version-preview">Earlier artifact version</p>`)
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `<!doctype html><html lang="en"><meta charset="utf-8">

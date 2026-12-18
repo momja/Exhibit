@@ -94,7 +94,7 @@ func TestToolLabelsMatchTheLiveChat(t *testing.T) {
 		"get_state":      "Reading saved data",
 		"get_selection":  "Reading selected elements",
 		"codemode":       "Computing",
-		"set_widget":     "Saving widget",
+		"set_widget":     "Saving glance",
 		"unheard_of":     "unheard_of",
 	} {
 		assert.Equal(t, want, toolLabel(name, nil), name)

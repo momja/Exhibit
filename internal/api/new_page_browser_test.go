@@ -171,7 +171,7 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 			check(`document.activeElement.getAttribute('aria-invalid') === 'true' &&
 				document.activeElement.getAttribute('aria-describedby').split(' ').includes('agent-description-error') &&
 				!document.querySelector('#agent-description-error').hidden &&
-				document.querySelector('#agent-description-error').textContent === 'Describe what you want the artifact to do.' &&
+				document.querySelector('#agent-description-error').textContent === 'Describe what the artifact should do.' &&
 				document.querySelector('#agent-status').textContent === ''`)
 			run(chromedp.SendKeys(chromedp.CSS(`#agent-title`), "Session timer"), chromedp.SendKeys(chromedp.CSS(`#agent-description`), "Keep my session time"),
 				chromedp.Focus(chromedp.CSS(`[data-mode="agent"]`)), chromedp.KeyEvent(kb.Tab))
@@ -179,13 +179,13 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 			run(chromedp.KeyEvent(kb.Enter), chromedp.WaitVisible(chromedp.CSS(`.cm-editor`)))
 			check(`document.activeElement.dataset.mode === 'paste' && document.querySelector('#snapshot-row').hidden && document.querySelector('#url-field').hidden`)
 			run(chromedp.Click(chromedp.CSS(`#ingest-panel .ingest-foot button`)))
-			check(`document.querySelector('#body-error').textContent === 'Paste HTML first.' && !document.querySelector('#body-error').hidden && document.activeElement.getAttribute('aria-label') === 'HTML source'`)
+			check(`document.querySelector('#body-error').textContent === 'Paste the HTML.' && !document.querySelector('#body-error').hidden && document.activeElement.getAttribute('aria-label') === 'HTML source'`)
 			run(chromedp.SendKeys(chromedp.CSS(`#title`), "Saved source"), chromedp.SendKeys(chromedp.CSS(`.cm-content`), "Preserved source"),
 				chromedp.Evaluate[chromedp.Void](`window.originalEditor = document.querySelector('.cm-editor')`),
 				chromedp.Focus(chromedp.CSS(`[data-mode="paste"]`)), chromedp.KeyEvent(kb.Tab), chromedp.KeyEvent(" "))
 			check(`document.activeElement.dataset.mode === 'url' && !document.querySelector('#snapshot-row').hidden && document.querySelector('#source-field').hidden`)
 			run(chromedp.Click(chromedp.CSS(`#ingest-panel .ingest-foot button`)))
-			check(`document.querySelector('#url-input-error').textContent === 'Enter a URL first.' && !document.querySelector('#url-input-error').hidden && document.activeElement.id === 'url-input'`)
+			check(`document.querySelector('#url-input-error').textContent === 'Enter a URL.' && !document.querySelector('#url-input-error').hidden && document.activeElement.id === 'url-input'`)
 			run(chromedp.SendKeys(chromedp.CSS(`#url-input`), "https://example.test/tool.html"), chromedp.Click(chromedp.CSS(`#snapshot-toggle`)),
 				chromedp.Click(chromedp.CSS(`[data-mode="agent"]`)))
 			check(`document.querySelector('#agent-title').value === 'Session timer' && document.querySelector('#agent-description').value === 'Keep my session time'`)
@@ -212,7 +212,7 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 				t.Fatal("URL did not submit")
 			}
 			run(chromedp.Click(chromedp.CSS(`[data-mode="agent"]`)))
-			// Build with agent creates the artifact here and hands its brief to
+			// Build with an agent creates the artifact here and hands its brief to
 			// the artifact page in Modify. A definite refusal spends nothing, so
 			// the brief and the form stay exactly as they were.
 			run(chromedp.Click(chromedp.CSS(`#agent-panel button[type="submit"]`)),

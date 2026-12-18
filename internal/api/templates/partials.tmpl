@@ -130,11 +130,9 @@
 
      The close button carries only data-action="close-version-viewer": what
      closing means is the page's (the chat re-renders its preview pane; the
-     edit page empties the slot), so each page's script owns it. Restorable is
-     the edit page asking for the restore beside the view, where it is decided;
-     it also decides what the notice tells a person to press, since each page
-     names the way back to a version differently (the edit page's Restore, the
-     chat card's Roll back). */}}
+     edit page empties the slot), so each page's script owns it. Restorable
+     shows the Restore button here on the edit page. Chat offers Restore on
+     the history card. */}}
 {{define "versionViewer"}}<div class="version-viewer" id="version-viewer">
   <div class="version-viewer-bar" role="status">
     <i class="ph ph-eye" aria-hidden="true"></i>
@@ -149,13 +147,7 @@
   </div>
   <div class="banner banner-warn" id="version-viewer-unsaved" role="alert" hidden>
     <i class="ph ph-warning" aria-hidden="true"></i>
-    <div class="banner-body">
-      <span>{{msg "templates.partials.unsavedPreview" "version" .Seq}}</span>
-      <details class="banner-details">
-        <summary>{{msg "templates.common.details"}}</summary>
-        <p>{{msg "templates.partials.previewDetail" "version" .Seq}}</p>
-      </details>
-    </div>
+    <div class="banner-body">{{msg "templates.partials.unsavedPreview" "version" .Seq}}</div>
   </div>
   <div class="version-viewer-body"><iframe class="version-viewer-frame" src="{{.FrameURL}}" sandbox="allow-scripts allow-forms" title="{{msg "templates.partials.versionTitle" "title" .Title "version" .Seq}}" data-ai-frame data-artifact-channel="{{.ArtifactChannel}}"></iframe></div>
 </div>{{end}}

@@ -117,7 +117,7 @@ test('a widget conflict preserves its buffer and read token', async()=>{
  assert.equal(p.byId('widget-src').value,'<b>my tile</b>');
  assert.equal(p.byId('widget-src').dataset.revision,'widget-v1');
  assert.match(p.byId('widget-status').textContent,/Copy them before reloading/);
- assert.match(p.byId('status').textContent,/Artifact saved, but the widget was not saved/);
+ assert.match(p.byId('status').textContent,/Artifact saved\. Couldn’t save the glance/);
  assert.match(p.byId('status').textContent,/Copy them before reloading/);
  assert.equal(p.timers.length,0);
 });
@@ -178,7 +178,7 @@ test('clearing an existing widget requires explicit removal', async()=>{
  p.byId('widget-src').value='';
  await p.context.save();
  assert.equal(p.api.calls.length,1);
- assert.match(p.byId('status').textContent,/Choose Remove/);
+ assert.match(p.byId('status').textContent,/choose Remove/);
  assert.equal(p.timers.length,0);
 });
 

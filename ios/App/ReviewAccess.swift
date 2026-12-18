@@ -51,10 +51,10 @@ struct ReviewAccess: View {
                     }
                 }
                 if review.review.mode == "shared" {
-                    Label("Everyone using this shared data can see changes you make.", systemImage: "person.2")
+                    Label("Everyone who shares this data can see your changes.", systemImage: "person.2")
                         .font(.callout.bold())
                 } else {
-                    Text("Uses your own saved data for this tool.").font(.callout)
+                    Text("Uses your own saved data for this artifact.").font(.callout)
                 }
             }
             Section("Visible or used to calculate the preview") {
@@ -66,7 +66,7 @@ struct ReviewAccess: View {
             }
             Section("On this device") {
                 Text("iOS can show widgets while locked, in StandBy and in other system views. Exhibit marks your data as private and requires authentication for changes. Hide all widget details in Settings for more privacy.")
-                Text("Allowing this widget doesn’t add a placement, run an agent or connect an external service.")
+                Text("Allowing this widget won’t add it to your Home Screen, run an agent or connect a service.")
             }.font(.callout)
             if let problem { Text(problem).font(.callout).accessibilityIdentifier("approval-error") }
             Section {

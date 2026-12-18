@@ -298,7 +298,7 @@ func TestDisablingTerminatesLiveSessions(t *testing.T) {
 	// gets, so being switched off is not something an outsider can detect.
 	refused := submitLogin(t, in.ro, memberName, goodPass, "")
 	assert.Equal(t, http.StatusUnauthorized, refused.Code)
-	assert.Contains(t, refused.Body.String(), "don&#39;t match",
+	assert.Contains(t, refused.Body.String(), "Incorrect username or password.",
 		"a disabled account is refused in the same words as a wrong password")
 
 	// Re-enabling restores access with the password they already had; nothing

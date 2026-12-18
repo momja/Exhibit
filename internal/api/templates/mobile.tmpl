@@ -25,8 +25,8 @@
   <p class="login-sub">{{msg "templates.mobile.appScope"}}</p>
   <p class="login-sub">{{msg "templates.mobile.widgetScope"}}</p>
   <details class="mobile-connection">
-    <summary>{{msg "templates.mobile.connectionDetails"}}</summary>
-    <p class="login-sub">{{msgHTML "templates.mobile.serverAddress" "address" (tag "bdi" .Issuer)}}</p>
+    <summary>{{msg "templates.mobile.serverAddress"}}</summary>
+    <p class="login-sub"><bdi>{{.Issuer}}</bdi></p>
   </details>
   <form class="login-form" method="post" action="/mobile/authorize">
     <input type="hidden" name="request" value="{{.Request}}">

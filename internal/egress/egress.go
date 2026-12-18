@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/origin"
 )
 
@@ -150,16 +151,16 @@ func (g *Gate) check(u *url.URL) error {
 		return &DeniedError{Reason: "request requires an absolute URL without credentials or fragment"}
 	}
 	if u.Scheme != "https" && !(g.test && u.Scheme == "http") {
-		return &DeniedError{Reason: "only https requests are allowed"}
+		return &DeniedError{Reason: messages.Text(messages.EnglishUS, "server.relay.httpsOnly")}
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if !g.test {
 		if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.Contains(host, "%") {
-			return &DeniedError{Reason: "destination address is not publicly routable"}
+			return &DeniedError{Reason: messages.Text(messages.EnglishUS, "server.relay.privateAddress")}
 		}
 		if ip, err := netip.ParseAddr(host); err == nil {
 			if !publicAddress(ip) {
-				return &DeniedError{Reason: "destination address is not publicly routable"}
+				return &DeniedError{Reason: messages.Text(messages.EnglishUS, "server.relay.privateAddress")}
 			}
 		} else if numericHost(host) {
 			return &DeniedError{Reason: "ambiguous numeric destination is not allowed"}
@@ -248,7 +249,7 @@ func (g *Gate) dialContext(ctx context.Context, network, address string) (net.Co
 	}
 	for _, ip := range addresses {
 		if !publicAddress(ip) {
-			return nil, &DeniedError{Reason: "destination address is not publicly routable"}
+			return nil, &DeniedError{Reason: messages.Text(messages.EnglishUS, "server.relay.privateAddress")}
 		}
 	}
 	var last error
@@ -364,7 +365,7 @@ func (g *Gate) DoAuthorized(ctx context.Context, req *http.Request, authorize fu
 		if isRedirect(resp.StatusCode) && resp.Header.Get("Location") != "" {
 			resp.Body.Close()
 			if hop >= g.limits.MaxRedirects {
-				return nil, &DeniedError{Reason: "too many redirects"}
+				return nil, &DeniedError{Reason: messages.Text(messages.EnglishUS, "server.relay.redirectLimit")}
 			}
 			next, err := target.Parse(resp.Header.Get("Location"))
 			if err != nil {

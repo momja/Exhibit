@@ -23,19 +23,19 @@ func getPage(t *testing.T, r *Router, path string) string {
 }
 
 // av-qo0j: /new is a real server-rendered page carrying the three routes in.
-// nw-d1dd made all three panel modes and put Build with agent first, selected
+// nw-d1dd made all three panel modes and put Build with an agent first, selected
 // on load — it is no longer a bare link to /agent.
 func TestNewPageOffersThreeRoutes(t *testing.T) {
 	r := newTestRouter(t)
 	page := getPage(t, r, "/new")
 
 	assert.Contains(t, page, "<title>Add artifact — Exhibit</title>")
-	assert.Contains(t, page, `<h2 class="font-headline">Add to Gallery</h2>`)
+	assert.Contains(t, page, `<h2 class="font-headline">Add artifact</h2>`)
 
 	assert.Contains(t, page, `<button type="button" class="route is-selected" data-mode="agent" aria-pressed="true">`)
 	assert.Contains(t, page, `<button type="button" class="route" data-mode="paste" aria-pressed="false">`)
 	assert.Contains(t, page, `<button type="button" class="route" data-mode="url" aria-pressed="false">`)
-	assert.Contains(t, page, `role="group" aria-label="Creation method"`)
+	assert.Contains(t, page, `role="group" aria-label="Ways to add an artifact"`)
 	assert.Contains(t, page, `<span class="route-label-compact">Agent</span>`)
 	assert.Contains(t, page, `id="route-description" aria-live="polite"`)
 
@@ -59,7 +59,7 @@ func TestNewPageOrdersAgentFirst(t *testing.T) {
 	require.NotEqual(t, -1, agent)
 	require.NotEqual(t, -1, paste)
 	require.NotEqual(t, -1, url)
-	assert.Less(t, agent, paste, "Build with agent leads the routes")
+	assert.Less(t, agent, paste, "Build with an agent leads the routes")
 	assert.Less(t, paste, url, "Paste HTML sits between the agent and URL tiles")
 }
 
@@ -106,7 +106,7 @@ func TestNewPageHandsTheBuildBriefOffOutOfBandOfTheURL(t *testing.T) {
 	assert.Less(t, probe, create, "the hand-off storage is checked before anything is created")
 }
 
-// Build with agent creates first and hands off second. The artifact starts as a
+// Build with an agent creates first and hands off second. The artifact starts as a
 // fixed, self-contained placeholder that says what it is waiting for, carries no
 // part of the brief, and is what the first build replaces.
 func TestNewPageCreatesAPlaceholderArtifactBeforeHandingOff(t *testing.T) {
@@ -180,14 +180,14 @@ func TestNewPageCarriesTheIngestPanel(t *testing.T) {
 	page := getPage(t, r, "/new")
 
 	assert.Contains(t, page, `<input class="field" type="text" id="title"`)
-	assert.Contains(t, page, `<textarea id="body" placeholder=`)
+	assert.Contains(t, page, `<label class="ingest-label" for="body">HTML source</label>`)
 	assert.Contains(t, page, `<input class="field" type="url" id="url-input"`)
 	assert.Contains(t, page, `<input type="checkbox" id="snapshot-toggle" checked>`)
 	assert.Contains(t, page, `<div id="scan-result">`)
 	assert.Contains(t, page, `id="network-approval" hx-get="/partials/network-approval"`)
 	assert.Contains(t, page, `<div id="status" role="status" aria-live="polite" aria-atomic="true"></div>`)
 	assert.Contains(t, page, `id="ingest-panel" novalidate hidden`)
-	assert.Contains(t, page, `Add to Gallery`)
+	assert.Contains(t, page, `Add artifact`)
 	// Cancel goes back to the library, which is also where a finished ingest
 	// leaves from.
 	assert.Contains(t, page, `<a class="btn btn-sec" href="/">Cancel</a>`)

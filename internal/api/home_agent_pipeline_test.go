@@ -63,7 +63,7 @@ func TestPiHomeWebBuildFromPlaceholder(t *testing.T) {
 	session := startSessionFor(t, h.router, id)
 	path := "/api/agent/sessions/" + session
 	require.Equal(t, 404, doJSON(t, h.router, "DELETE", path+"?stream_id=older", nil).Code)
-	got, doc := homeAgentTurn(t, h, session, "Build this tool, replacing the placeholder page.\n\nMake me a water tracker with a goal of eight glasses and a one-tap button")
+	got, doc := homeAgentTurn(t, h, session, "Build this artifact, replacing the placeholder page.\n\nMake me a water tracker with a goal of eight glasses and a one-tap button")
 	require.Equal(t, id, got)
 	require.Contains(t, artifactBody(t, h.router, id), "water.v1")
 	require.Contains(t, doc.Body, "water.v1")

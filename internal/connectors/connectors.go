@@ -32,6 +32,14 @@ var (
 	ErrStandin  = errors.New("stand-in credential used outside its authorized position or origin")
 )
 
+// ConnectionLimitError preserves the account limit when it is known.
+type ConnectionLimitError struct{ Limit int }
+
+func (e *ConnectionLimitError) Error() string {
+	return messages.Text(messages.EnglishUS, "server.api.connections.limitForType", "count", e.Limit)
+}
+func (e *ConnectionLimitError) Unwrap() error { return store.ErrConnectionLimit }
+
 type Limits struct {
 	Native int `json:"native"`
 	OAuth  int `json:"oauth"`
@@ -337,7 +345,7 @@ func (s *Service) save(ctx context.Context, ownerID int64, name, provider, kind 
 	}
 	if err = s.cfg.Store.CreateConnection(ctx, rec, limits.For(kind)); err != nil {
 		if errors.Is(err, store.ErrConnectionLimit) {
-			return nil, fmt.Errorf("%w: this account allows %d %s connections", err, limits.For(kind), kind)
+			return nil, &ConnectionLimitError{Limit: limits.For(kind)}
 		}
 		return nil, err
 	}

@@ -295,7 +295,7 @@ func TestTranscriptBrowserInModify(t *testing.T) {
 	check(`document.getElementById('modify-version-dialog').open && document.querySelector('#modify-version-viewer-slot .version-viewer-frame').getAttribute('sandbox') === 'allow-scripts allow-forms'`)
 	check(`document.querySelector('iframe').matches('.version-viewer-frame') && window.liveFrame === document.getElementById('live-artifact-frame')`)
 	check(`document.getElementById('modify-version-dialog').getBoundingClientRect().width <= innerWidth`)
-	check(`document.querySelector('#modify-version-viewer-slot').textContent.includes('nothing you do here is saved')`)
+	check(`document.querySelector('#modify-version-viewer-slot').textContent.includes('Nothing here is saved.')`)
 	capture("09-phone-version-preview.png")
 
 	checkVersionPreviewStateIsolation(t, ctx, router, id)

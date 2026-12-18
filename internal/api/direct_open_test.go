@@ -25,7 +25,7 @@ func TestDirectOpenPromptForEveryViewer(t *testing.T) {
 		assert.Contains(t, page, `aria-labelledby="direct-open-title" aria-describedby="direct-open-body"`)
 		assert.Contains(t, page, `<dialog id="direct-open-modal"`)
 		assert.Contains(t, page, `Open in a new tab?</h2>`)
-		assert.Contains(t, page, `This artifact will run outside the preview sandbox as a regular web page. It can download files, navigate to external sites, and use browser features restricted in the preview, subject to your browser’s normal controls.</p>`)
+		assert.Contains(t, page, `This artifact will open as a regular web page, outside the preview. It can download files, go to other sites, and use browser features that the preview blocks. Your browser controls still apply.</p>`)
 		assert.Contains(t, page, `<input type="checkbox" id="direct-open-remember"> Do not ask again for this artifact`)
 		assert.Contains(t, page, `id="direct-open-cancel" autofocus data-modal-dismiss>Cancel</button>`)
 		assert.Contains(t, page, `id="direct-open-confirm">Open in new tab</button>`)
@@ -37,7 +37,8 @@ func TestDirectOpenPromptForEveryViewer(t *testing.T) {
 		if readOnly {
 			assert.NotContains(t, page, `href="/api/artifacts/art-1/export"`)
 		} else {
-			assert.Contains(t, page, `download title="Downloads this artifact and its assets, without saved data or connected accounts. AI features are turned off in downloaded copies."`)
+			assert.Contains(t, page, `download data-artifact-export-target="download"`)
+			assert.Contains(t, page, "Includes assets. Excludes saved data, account access and AI.")
 		}
 		protected, err := renderDetailPage(a, urls, creds, nil, detailNetworkPolicy{Protected: true})
 		require.NoError(t, err)

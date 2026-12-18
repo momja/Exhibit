@@ -31,9 +31,7 @@
     <img class="exhibit-404__frame" src="{{.LogoImage}}" width="293" height="363" alt="">
   </figure>
   <div class="exhibit-404__copy">
-    <p class="exhibit-404__eyebrow">{{msg "templates.notFound.error"}}</p>
     <h2 class="exhibit-404__headline font-headline">{{msg "templates.notFound.headline"}}</h2>
-    <p class="exhibit-404__body">{{msg "templates.notFound.body"}}</p>
     <details class="exhibit-404__path"><summary>{{msg "templates.notFound.details"}}</summary><code>{{.RequestedPath}}</code></details>
     <div class="exhibit-404__actions">
       <a class="btn" href="/"><i class="ph ph-arrow-left"></i> {{msg "templates.notFound.back"}}</a>
@@ -50,7 +48,7 @@
         {{/* type=text, not type=search: the gallery's own search box is a
              text input, and Safari's search-field appearance ignores the
              padding that makes room for the leading icon. */}}
-        <input class="field" type="text" id="q" name="q" placeholder="{{msg "templates.notFound.searchPlaceholder"}}" autocomplete="off" aria-label="{{msg "templates.common.searchArtifacts"}}">
+        <input class="field" type="text" id="q" name="q" autocomplete="off">
       </div>
     </form>
   </div>

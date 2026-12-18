@@ -229,7 +229,7 @@ test('a failed send keeps the draft and can be retried using Send answers', asyn
   assert.equal(p.fields.every(field => !field.disabled), true);
   assert.equal(p.questions[0].choices[0].pressed, 'true');
 
-  assert.equal(p.status.textContent, 'Could not send. Please try again.');
+  assert.equal(p.status.textContent, 'Could not send. Try again.');
   await p.submit();
   assert.equal(p.calls.filter(call => call.method === 'POST').length, 2);
 });
@@ -293,7 +293,7 @@ test('a saved decision awaiting delivery refreshes instead of re-enabling inputs
   await p.choose();
   await p.submit();
   assert.equal(p.fields.every(field => field.disabled), true);
-  assert.match(p.status.textContent, /decision was saved/);
+  assert.match(p.status.textContent, /choice was saved/);
   assert.equal(p.swaps.length, 1);
 });
 

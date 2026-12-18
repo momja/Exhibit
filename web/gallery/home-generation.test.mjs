@@ -20,7 +20,7 @@ async function harness() {
     },
     apiEventSource(path, ticket) {
       const source = { path, ticket, closed: false, close() { this.closed = true; },
-        emit(id, type, artifactId = 'tool') { this.onmessage({ lastEventId: String(id), data: JSON.stringify({ type, artifactId }) }); }
+        emit(id, type, artifactId = 'tool', message) { this.onmessage({ lastEventId: String(id), data: JSON.stringify({ type, artifactId, message }) }); }
       };
       sources.push(source);
       return source;
@@ -62,12 +62,20 @@ test('one job reconnects at its cursor with a new ticket, ignoring peers and sta
   ]);
 });
 
-test('disconnect, exhausted allowance and a turn with no save close only this process', async () => {
+test('widget generation reports the reason the server stopped the agent', async () => {
+  for (const message of ['The agent timed out.', 'This server has reached its limit.', 'Couldn’t check usage.']) {
+    const h = await harness();
+    h.sources[0].emit(1, 'exhibit_spend_cap', 'tool', message);
+    await assert.rejects(h.done, { message });
+  }
+});
+
+test('disconnect, an unexplained limit and a turn with no save close only this process', async () => {
   for (const event of ['abort', 'exhibit_spend_cap', 'agent_settled']) {
     const h = await harness();
     if (event === 'abort') h.controller.abort();
     else h.sources[0].emit(1, event);
-    await assert.rejects(h.done, /Stopped|allowance|did not confirm/);
+    await assert.rejects(h.done, event === 'exhibit_spend_cap' ? /Widget generation stopped/ : /Stopped|did not confirm/);
     assert.equal(h.sources[0].closed, true);
     assert.equal(h.timers.size, 0);
     assert.equal(h.calls.filter(call => call[1] === 'DELETE').length, 1);

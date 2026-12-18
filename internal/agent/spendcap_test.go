@@ -67,10 +67,10 @@ func TestCapRefusalMessagesNameTheLimitAndItsReset(t *testing.T) {
 	assert.Contains(t, session.Message(), "Start a new conversation")
 
 	instance := &CapRefusal{Which: "instance", LimitMicros: 100_000_000, UsedMicros: 101_000_000, ResetAt: reset}
-	assert.Contains(t, instance.Message(), "agent runs stop until it resets")
+	assert.Contains(t, instance.Message(), "Agent runs resume on")
 
 	unresolved := &CapRefusal{Which: "unresolved"}
-	assert.Contains(t, unresolved.Message(), "could not be checked")
+	assert.Contains(t, unresolved.Message(), "couldn’t check the spending limit")
 	assert.NotContains(t, unresolved.Message(), "budget reached")
 }
 
@@ -135,7 +135,7 @@ func TestInstanceCeilingCountsGuardrailSpend(t *testing.T) {
 	refusal := s.mgr.ProbeCaps(context.Background(), s.OwnerID)
 	require.NotNil(t, refusal, "the backstop protects the operator whatever session spent the money")
 	assert.Equal(t, "instance", refusal.Which)
-	assert.Contains(t, refusal.Message(), "resets on")
+	assert.Contains(t, refusal.Message(), "Agent runs resume on")
 }
 
 // A BYO-key session is never limited by the operator's defaults, on any
@@ -184,7 +184,7 @@ done:
 	require.ErrorAs(t, err, &refusal)
 	assert.Equal(t, "owner", refusal.Which)
 	assert.Contains(t, refusal.Message(), "resets on", "the message names the limit and its reset")
-	assert.Contains(t, refusal.Message(), "was not sent")
+	assert.Contains(t, refusal.Message(), "wasn’t sent")
 }
 
 // The instance ceiling is the one budget layer that is still a hard stop:
@@ -206,7 +206,7 @@ func TestTheInstanceCeilingStopsARunningRun(t *testing.T) {
 		select {
 		case raw := <-events:
 			if strings.Contains(string(raw.Data), "exhibit_spend_cap") {
-				assert.Contains(t, string(raw.Data), "agent runs stop until it resets")
+				assert.Contains(t, string(raw.Data), "Agent runs resume on")
 				assert.Error(t, s.capBeforePrompt(), "the next prompt is refused while the ceiling holds")
 				return
 			}

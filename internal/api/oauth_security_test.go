@@ -188,7 +188,7 @@ func TestOAuthPendingCodeLimitIsPerOwner(t *testing.T) {
 	page := readBody(t, resp)
 	assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode, page)
 	assert.Empty(t, resp.Header.Get("Location"))
-	assert.Contains(t, page, "Too many pending authorizations for your account")
+	assert.Contains(t, page, "Too many unfinished agent connections.")
 	other := sessionCookieFor(t, in.ro.cfg.Store, in.ownerTwo, "session-code-limit-two")
 	require.NotEmpty(t, in.code(t, id, challenge, other))
 	status, out := in.exchange(t, in.tokenForm(id, first, verifier))

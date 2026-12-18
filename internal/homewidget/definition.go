@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 //go:embed schema.json
@@ -81,7 +82,7 @@ func (d *Definition) Daily() bool    { return d.daily }
 
 func Parse(data []byte) (*Definition, error) {
 	if len(data) > MaxDefinition {
-		return nil, fmt.Errorf("$: shorten the definition to %d bytes", MaxDefinition)
+		return nil, fmt.Errorf("$: %s", messages.Text(messages.EnglishUS, "server.homewidget.definitionTooLarge", "limit", messages.Number(messages.EnglishUS, MaxDefinition)))
 	}
 	raw, err := decode(data, false)
 	if err != nil {

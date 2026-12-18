@@ -218,8 +218,9 @@ function connectTags(panel) {
         byId('tag-add-name').value = '';
         const attached = await attach(created.id);
         if (!attached?.ok) {
-          setError('tag-add-error', msg('tags.createdNotAdded', { error: await errorOf(attached, msg('tags.chooseToRetry')) }));
-          status(msg('tags.createdChoose'));
+          const error = await errorOf(attached, '');
+          setError('tag-add-error', error ? msg('tags.createdNotAdded', { error }) : msg('tags.chooseToRetry'));
+          status('');
           // The new tag must become available, and the nearby error must survive.
           refresh(created.id);
           return;

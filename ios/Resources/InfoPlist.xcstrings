@@ -8,13 +8,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exhibit connects to your server on this network to load your library and update your widgets."
+            "value": "Exhibit uses your local network to load your library and update widgets from your server."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exhibit se conecta a tu servidor en esta red para cargar tu biblioteca y actualizar tus widgets."
+            "value": "Exhibit usa tu red local para cargar la biblioteca y actualizar los widgets desde tu servidor."
           }
         }
       }

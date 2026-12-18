@@ -106,7 +106,7 @@ func TestClerkIdentityDeletionFailureIsDurableAndRetried(t *testing.T) {
 	w := httptest.NewRecorder()
 	ro.ServeHTTP(w, r)
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-	require.Contains(t, w.Body.String(), "retry automatically")
+	require.Contains(t, w.Body.String(), "Exhibit will keep trying to delete your sign-in account")
 	_, err = st.GetUser(ctx, member.ID)
 	require.ErrorIs(t, err, store.ErrNotFound)
 	pending, err := st.PendingHostedIdentityDeletions(ctx)

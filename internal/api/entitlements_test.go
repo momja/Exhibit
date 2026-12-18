@@ -468,7 +468,7 @@ func TestAStoredCeilingIsShownEvenWhereLimitsAreOff(t *testing.T) {
 	body := w.Body.String()
 	assert.Contains(t, body, "10.0 GiB", "the ceiling this account carries, whatever the instance enforces")
 	assert.Contains(t, body, "Accounts on their own entitlement")
-	assert.Contains(t, body, "Limits are switched off", "and the mode said once, above the table")
+	assert.Contains(t, body, "Limits are off.", "and the mode said once, above the table")
 
 	// An account with none of its own still reads as what it resolves to.
 	view := in.ro.adminUserView(in.reload(t, in.admin.ID))

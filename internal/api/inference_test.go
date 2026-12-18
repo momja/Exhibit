@@ -252,7 +252,7 @@ func TestSettingsListsAndRevokesAIPermissions(t *testing.T) {
 	require.Equal(t, http.StatusOK, page.Code)
 	body := page.Body.String()
 	assert.Zero(t, rt.lookups, "loading Settings should not query the inference worker")
-	assert.Contains(t, body, "The available AI features are checked when a tool requests them.")
+	assert.Contains(t, body, "The available AI features are checked when an artifact requests them.")
 	assert.Contains(t, body, "AI in artifacts")
 	assert.Contains(t, body, "Shared with you")
 	assert.Contains(t, body, `data-ai-revoke="`+in.granted+`"`)
@@ -279,9 +279,9 @@ func TestAllowanceUsedSentence(t *testing.T) {
 		want string
 	}{
 		{inference.Allowance{}, "Nothing used yet."},
-		{inference.Allowance{Spent: true, InferenceShare: 100}, "Less than 1% used, all of it by tools."},
+		{inference.Allowance{Spent: true, InferenceShare: 100}, "Less than 1% used, all of it by artifacts."},
 		{inference.Allowance{Spent: true, UsedPercent: 12}, "12% used, all of it by the agent."},
-		{inference.Allowance{Spent: true, UsedPercent: 40, InferenceShare: 25}, "40% used, 25% of that by tools and the rest by the agent."},
+		{inference.Allowance{Spent: true, UsedPercent: 40, InferenceShare: 25}, "40% used, 25% of that by artifacts and the rest by the agent."},
 	} {
 		assert.Equal(t, tc.want, allowanceUsed(messages.EnglishUS, tc.a))
 	}

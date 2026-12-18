@@ -88,7 +88,7 @@ function boundNames(objectBody) {
 
 test('a message renders its English phrase with the caller\'s values', () => {
   assert.equal(msg('tags.added'), 'Tag added.');
-  assert.equal(msg('payload.imageSize', { size: 4 }), 'Each image is limited to 4 MB. Downscale it in a canvas before sending.');
+  assert.equal(msg('payload.imageSize', { size: 4 }), 'Each image is limited to 4 MB. Make it smaller before sending.');
 });
 
 test('an unknown key is shown, not blanked', () => {
@@ -96,13 +96,13 @@ test('an unknown key is shown, not blanked', () => {
 });
 
 test('a placeholder with no value stays visible', () => {
-  assert.equal(msg('payload.imageSize', { bytes: 4 }), 'Each image is limited to {size} MB. Downscale it in a canvas before sending.');
-  assert.equal(msg('payload.imageSize'), 'Each image is limited to {size} MB. Downscale it in a canvas before sending.');
+  assert.equal(msg('payload.imageSize', { bytes: 4 }), 'Each image is limited to {size} MB. Make it smaller before sending.');
+  assert.equal(msg('payload.imageSize'), 'Each image is limited to {size} MB. Make it smaller before sending.');
 });
 
 test('values may be any type and are not re-scanned for placeholders', () => {
-  assert.equal(msg('payload.imageSize', { size: 4.5 }), 'Each image is limited to 4.5 MB. Downscale it in a canvas before sending.');
-  assert.equal(msg('payload.imageSize', { size: '{scope}' }), 'Each image is limited to {scope} MB. Downscale it in a canvas before sending.');
+  assert.equal(msg('payload.imageSize', { size: 4.5 }), 'Each image is limited to 4.5 MB. Make it smaller before sending.');
+  assert.equal(msg('payload.imageSize', { size: '{scope}' }), 'Each image is limited to {scope} MB. Make it smaller before sending.');
 });
 
 test('a plural message picks its form from count, in the page locale', () => {

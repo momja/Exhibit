@@ -111,7 +111,7 @@ func TestConnectionConsentShowsPartialSiteAccessBeforeAndAfterLink(t *testing.T)
 		require.Contains(t, before, "Once linked, this artifact can use your account right away")
 		require.Contains(t, before, "<code>"+allowed+"</code>")
 		require.NotContains(t, before, "Required to use this account")
-		require.NotContains(t, before, "before it can use your account")
+		require.NotContains(t, before, "Ask the owner to let this artifact contact the service")
 		if who.owner == in.ownerOne {
 			require.Contains(t, before, `name="origin" value="`+blocked+`"`)
 			require.NotContains(t, before, `name="origin" value="`+allowed+`"`)

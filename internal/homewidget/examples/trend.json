@@ -47,7 +47,7 @@
     },
     "caption": {
       "kind": "text",
-      "label": "8 rolling weeks",
+      "label": "Last 8 weeks",
       "emphasis": "secondary"
     }
   },
@@ -73,5 +73,5 @@
       "bars"
     ]
   },
-  "empty": "Record a run in Exhibit"
+  "empty": "Log a run in Exhibit"
 }

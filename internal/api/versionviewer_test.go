@@ -59,7 +59,7 @@ func TestTheVersionViewerShowsAnEarlierVersionRunning(t *testing.T) {
 
 	assert.Contains(t, frag, "Viewing <strong>v1</strong>")
 	assert.Contains(t, frag, "Created", "it says what the version is, in the Versions panel's words")
-	assert.Contains(t, frag, "A preview — nothing you do here is saved.")
+	assert.Contains(t, frag, "This is a preview. Nothing here is saved.")
 	assert.Contains(t, frag, `sandbox="allow-scripts allow-forms"`)
 	assert.NotContains(t, frag, "allow-same-origin")
 	assert.Contains(t, frag, `data-action="close-version-viewer"`)
@@ -76,12 +76,8 @@ func TestTheVersionViewerShowsAnEarlierVersionRunning(t *testing.T) {
 	assert.Contains(t, withRestore, `data-action="restore" data-seq="1"`)
 }
 
-// A tool that tries to save in a preview is told it did not (av-vw7r). The words
-// are the page's, written into the fragment and hidden until the frame reports a
-// refused write, so what is checked here is that the banner is there, hidden,
-// drawn as the capability warning is, and says the true thing for the page that
-// asked: that nothing is saved until the version is the active one, and which
-// button makes it so.
+// The frame reports a refused write so the page can show this warning (av-vw7r).
+// Restoring a snapshot discards preview edits on both the chat and edit pages.
 func TestTheVersionViewerHasAHiddenWarningForAToolThatTriesToSave(t *testing.T) {
 	r, id := versionedFixture(t)
 
@@ -96,17 +92,9 @@ func TestTheVersionViewerHasAHiddenWarningForAToolThatTriesToSave(t *testing.T) 
 		// in the same style (and picks up any change to it).
 		assert.Contains(t, frag, `class="banner banner-warn" id="version-viewer-unsaved" role="alert" hidden>`, name)
 		assert.Contains(t, frag, `<i class="ph ph-warning" aria-hidden="true"></i>`, name)
-		assert.Contains(t, html.UnescapeString(frag), "Changes aren't saved while you preview v2.", name)
-		assert.Contains(t, frag, "to make it the active version.", name)
-		assert.Contains(t, frag, `<details class="banner-details">`, name)
+		assert.Contains(t, html.UnescapeString(frag), "Changes in this preview won’t be saved. Restore v2, then make your changes again.", name)
+		assert.NotContains(t, frag, "Roll back to v2", name)
 	}
-
-	// Each page names the way back to a version as it offers it: the edit page's
-	// Restore sits beside the view, the chat's rollback is its History card's.
-	assert.Contains(t, edit, "Restore v2 to make it the active version.")
-	assert.NotContains(t, edit, "Roll back to v2")
-	assert.Contains(t, chat, "Restore v2 to make it the active version.")
-	assert.NotContains(t, chat, "Roll back to v2")
 
 	// The warning sits between the bar and the frame, so it reads as part of what
 	// the person is looking at and not as a banner for the whole page.

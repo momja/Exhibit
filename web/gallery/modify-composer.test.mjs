@@ -435,7 +435,7 @@ test("a held send is recoverable: the words stay", async () => {
   assert.equal(f.chips().length, 1);
   assert.equal(f.request.value, "Rename it");
   assert.deepEqual(f.marks.removed, []);
-  assert.match(f.status.textContent, /held/i);
+  assert.equal(f.status.textContent, "Message not sent. Review your draft and try again.");
 });
 
 test("text typed while the send is in flight survives it", async () => {
@@ -515,7 +515,7 @@ test("a stale mark still says it needs re-marking, and blocks the send it would 
   const f = await fixture();
   f.setMarks({ marks: [mark("m1", 1, { detached: true })] });
   assert.equal(f.chips()[0].classList.contains("is-stale"), true);
-  assert.match(f.status.textContent, /mark it again/);
+  assert.match(f.status.textContent, /Mark it again/);
   await f.cue("Rename it");
   await f.pressSend();
   assert.equal(f.submissions[0].marks[0].detached, true);
@@ -661,7 +661,7 @@ test("the microphone is hidden where the browser cannot dictate", async () => {
   const unsupported = await fixture({ recognition: null });
   assert.equal(unsupported.micButton.hidden, true);
   assert.equal(unsupported.micButton.disabled, true);
-  assert.match(unsupported.micButton.getAttribute("title"), /cannot transcribe/);
+  assert.match(unsupported.micButton.getAttribute("title"), /cannot recognize speech/);
 
   const insecure = await fixture({ secure: false });
   assert.equal(insecure.micButton.hidden, true);
@@ -736,7 +736,7 @@ test("'scratch that' drops only the unsubmitted spoken words", async () => {
   recognition.speak(1, "Scratch that", true);
   assert.equal(f.request.value, "Rename", "typed text is kept, spoken words are not");
   assert.equal(f.submissions.length, 0);
-  assert.match(f.captionPart("text").textContent, /Scratched|scratch/i);
+  assert.equal(f.captionPart("text").textContent, "Removed only the words you spoke.");
 });
 
 test("'send it' sends through the same gate after a cancellable pause", async () => {

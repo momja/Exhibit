@@ -316,6 +316,6 @@ func TestProtectedActionPanelWhenWorkerDisabled(t *testing.T) {
 	w := doJSON(t, r, "GET", "/partials/edit-actions?artifact="+id, nil)
 	require.Equal(t, 200, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), `id="action-protected"`)
-	require.Contains(t, w.Body.String(), "Hosted actions are disabled")
+	require.Contains(t, w.Body.String(), "Actions are disabled on this server")
 	require.NotContains(t, w.Body.String(), "action-settings#save")
 }

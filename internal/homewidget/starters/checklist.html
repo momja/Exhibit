@@ -1,6 +1,6 @@
 {{define "content"}}
 <section>
-<form id="new-item"><label>New task<input id="task" required maxlength="100" autocomplete="off"></label><button class="primary">Add task</button></form>
+<form id="new-item"><label>Task<input id="task" required maxlength="100" autocomplete="off"></label><button class="primary">Add task</button></form>
 <p id="count" aria-live="polite"></p>
 <ul id="tasks"></ul>
 </section>
@@ -10,7 +10,7 @@ const tasks = start('checklist.v1', () => ({items:[]}), data =>
   Array.isArray(data.items) && new Set(data.items.map(item => item.id)).size === data.items.length &&
   data.items.every(item => typeof item.id === 'string' && typeof item.title === 'string' && typeof item.done === 'boolean'), render);
 function render(data) {
-  byID('count').textContent = data.items.length ? data.items.filter(item => item.done).length + ' of ' + data.items.length + ' completed' : 'Add a task to start your list.';
+  byID('count').textContent = data.items.length ? data.items.filter(item => item.done).length + ' of ' + data.items.length + ' completed' : '';
   const list = byID('tasks');
   list.replaceChildren();
   data.items.forEach((item, index) => {

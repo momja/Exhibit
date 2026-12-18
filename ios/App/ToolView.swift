@@ -59,7 +59,7 @@ struct ToolView: View {
                     } header: {
                         Text("Home Screen")
                     } footer: {
-                        Text("Live preview. Trying a control here won’t change your saved data.")
+                        Text("Preview only. Changes won’t be saved.")
                     }
                     if let binding, binding.active {
                         approved(binding)
@@ -74,8 +74,8 @@ struct ToolView: View {
                                 .accessibilityIdentifier("review-access")
                             } else {
                                 Text(review.review.compatible
-                                    ? "Check the tool’s saved data before allowing this widget."
-                                    : "The tool has changed. Check its storage format and confirm compatibility before allowing this widget.")
+                                    ? "Check the artifact’s saved data before allowing this widget."
+                                    : "The artifact has changed. Check its storage format and confirm compatibility before allowing this widget.")
                             }
                         }
                     }
@@ -83,11 +83,11 @@ struct ToolView: View {
             }
             Section {
                 if let url = destination {
-                    Link(destination: url) { Label("Open tool in browser", systemImage: "safari") }
+                    Link(destination: url) { Label("Open artifact in browser", systemImage: "safari") }
                 }
             }
             if live.owned {
-                Section("Make changes") {
+                Section {
                     NavigationLink {
                         DefinitionView(tool: live, client: client, library: session)
                     } label: {
@@ -99,7 +99,7 @@ struct ToolView: View {
                         Label("History", systemImage: "clock.arrow.circlepath")
                     }
                     Button { chat = ChatStart(tool: live) } label: {
-                        Label(live.hasHomeWidget ? "Modify" : "Ask for a widget", systemImage: "bubble.left")
+                        Label(live.hasHomeWidget ? "Modify" : "Ask the agent for a widget", systemImage: "bubble.left")
                     }
                     if live.hasHomeWidget {
                         Button { chat = ChatStart(tool: live, repair: true) } label: {
@@ -118,7 +118,7 @@ struct ToolView: View {
                     }
                     Button("Remove device access", role: .destructive) { removing = true }
                 } footer: {
-                    Text("Pausing keeps the selection for a later review. Removing access disconnects every copy on this device. Your tool and saved data stay in Exhibit.")
+                    Text("Pausing keeps the selection for a later review. Removing access disconnects every copy on this device. Your artifact and saved data stay in Exhibit.")
                 }
                 .confirmationDialog("Remove access for all copies on this device?", isPresented: $removing) {
                     Button("Remove access", role: .destructive) {
@@ -173,10 +173,10 @@ struct ToolView: View {
             if let status = home.statuses[binding.id] {
                 Label { Text(status.text) } icon: { Image(systemName: "exclamationmark.circle") }
                 if status == .pending {
-                    Text("Exhibit is checking the original request. Refresh to confirm the result before tapping again.")
+                    Text("Exhibit has not confirmed your last request yet. Refresh to check the result before tapping again.")
                         .font(.callout)
                 } else if status == .unknown {
-                    Text("Check the latest saved data in the tool before making another change.")
+                    Text("Check the latest saved data in the artifact before making another change.")
                         .font(.callout)
                 }
             }
@@ -298,7 +298,7 @@ private struct PreviewCanvas: View {
                 after = try await simulate(tap)
                 message = String(localized: "Preview only · \(control.label)")
             } catch {
-                message = String(localized: "Refresh the preview to try this action again.")
+                message = String(localized: "Refresh the preview, then try again.")
             }
         }
     }

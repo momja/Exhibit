@@ -55,9 +55,9 @@ struct ApprovedQuery: EntityStringQuery {
 }
 
 struct WidgetSelection: WidgetConfigurationIntent {
-    static let title: LocalizedStringResource = "Choose a tool"
-    static let description = IntentDescription("Select a widget you allowed in Exhibit on this device.")
+    static let title: LocalizedStringResource = "Choose an artifact"
+    static let description = IntentDescription("Select a widget you allowed on this device in Exhibit.")
 
-    @Parameter(title: "Tool")
+    @Parameter(title: "Artifact")
     var tool: ApprovedWidget?
 }

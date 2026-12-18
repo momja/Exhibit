@@ -75,7 +75,16 @@ func TestConcurrentConditionalContentSaves(t *testing.T) {
 				if got.response.Code == http.StatusOK {
 					winner = got.body
 				} else {
-					assert.Contains(t, got.response.Body.String(), resource+"_conflict")
+					var conflict struct{ Code, Resource, Error string }
+					require.NoError(t, json.Unmarshal(got.response.Body.Bytes(), &conflict))
+					assert.Equal(t, resource+"_conflict", conflict.Code)
+					assert.Equal(t, resource, conflict.Resource)
+					if resource == "widget" {
+						assert.Contains(t, conflict.Error, "The glance changed.")
+					} else {
+						assert.Contains(t, conflict.Error, "The source changed.")
+					}
+					assert.Contains(t, conflict.Error, "Copy your edits before reloading.")
 				}
 			}
 			require.ElementsMatch(t, []int{http.StatusOK, http.StatusConflict}, codes)
@@ -170,6 +179,11 @@ func TestAgentContentWritesRequireReadRevision(t *testing.T) {
 		w := doWithToken(t, r, tc.method, "/api/artifacts/"+id+tc.suffix, grant.Token(), map[string]any{"body": "<p>agent</p>"})
 		assert.Equal(t, http.StatusPreconditionRequired, w.Code, w.Body.String())
 		assert.Contains(t, w.Body.String(), "precondition_required")
+		assert.Contains(t, w.Body.String(), tc.field)
+		if tc.suffix == "/widget" {
+			assert.Contains(t, w.Body.String(), "Read the current glance")
+			assert.Contains(t, w.Body.String(), `"resource":"widget"`)
+		}
 		w = doWithToken(t, r, tc.method, "/api/artifacts/"+id+tc.suffix, grant.Token(), map[string]any{"body": "<p>agent</p>", tc.field: tc.revision})
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	}
