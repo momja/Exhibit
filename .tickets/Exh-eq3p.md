@@ -2,7 +2,7 @@
 id: Exh-eq3p
 status: open
 deps: []
-links: []
+links: [Exh-wlr5]
 created: 2026-11-02T15:59:31Z
 type: feature
 priority: 1

@@ -39,4 +39,4 @@ Run the briefing journey above, including sign-in, partial setup, a repeat visit
 
 ## Related work
 
-Build on [MCP library access](Exh-17a5.md), [Connections](Exh-8v43.md) and [artifact AI](Exh-zue3.md). [Suspending grants on source changes](Exh-eq3p.md) is a separate policy proposal. This epic reflects the effective grants the server reports. It does not decide which source changes should suspend them.
+Build on [MCP library access](Exh-17a5.md), [Connections](Exh-8v43.md) and [artifact AI](Exh-zue3.md). This epic uses the access decisions the server currently enforces. A [separate future task](Exh-wlr5.md) will evaluate [suspending grants on source changes](Exh-eq3p.md). It does not block this epic.
