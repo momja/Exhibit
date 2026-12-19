@@ -1747,8 +1747,9 @@ Neither control is reachable by an agent:
 - The default is an owner-only PATCH field. An agent credential is refused it,
   and a browser may set it only from Exhibit's own page (`fromAppPage`), like
   `network_unrestricted`.
-- The conversation's choice is held on the session's grant in memory. It is
-  set by the prompt's `private_state` field or `PUT
+- The conversation's choice is held on the session's grant in memory and kept
+  on the conversation's record, so a resumed conversation is held to it too.
+  It is set by the prompt's `private_state` field or `PUT
   /api/agent/sessions/{id}/privacy`, both under `/api/agent/sessions`, which no
   agent credential can reach.
 
@@ -1761,9 +1762,16 @@ What it does not cover:
   artifact. That code runs under the artifact's own network policy (§2), and
   the change shows up as an agent version; private mode stops the agent
   reading the data, not the artifact.
-- **A turn already past its read.** Turning private mode on mid-turn refuses
-  the next request. Data the model has already read in that turn stays in
-  its context.
+- **Data already read.** Private mode stops reads from now on. Whatever an
+  agent read before it was on stays in that conversation's history: in the
+  turn's context, in Pi's session file, and in the context of a resumed
+  conversation, possibly with another provider. Keep the artifact private
+  before its data is first read if it must never reach a model.
+
+The choice a prompt carries is applied when the prompt is admitted, so a
+prompt refused because a turn is running or waiting changes nothing for that
+turn. A page sends its choices and prompts one at a time, so a slow prompt
+cannot undo a later change.
 
 ## Native app and Home Screen
 

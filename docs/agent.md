@@ -531,13 +531,24 @@ Two controls decide it, and the API enforces both in one place
 - **The artifact's default**, `agent_state_private`, set in Edit under
   Permissions → Agents. It applies to every credential that has no conversation
   choice: MCP grants, widget/home-widget/theme jobs and mobile sessions.
-- **The Modify conversation's choice**, the lock in the pill. It starts at the
-  default and overrides it in either direction for that session. Every prompt
-  carries it as `private_state`, read when the prompt goes out, and a change
-  during a running turn is sent at once with `PUT
-  /api/agent/sessions/:id/privacy`, so the turn's next state read is refused.
-  The choice lives on the session's grant (`agentscope.Grant`), which no agent
-  credential can reach. A restarted session starts from the default again.
+- **The Modify conversation's choice**, the lock in the pill. It overrides the
+  default in either direction for that session. A press is sent at once with
+  `PUT /api/agent/sessions/:id/privacy`, so a running turn's next state read
+  is refused, or with the next prompt as `private_state` when there is no
+  conversation yet or the change could not be confirmed. The page sends prompts
+  and changes one at a time, so they arrive in the order they were made. An
+  untouched lock sends nothing, so the conversation follows the artifact's
+  current default. The choice lives on the session's grant
+  (`agentscope.Grant`), which no agent credential can reach, and is applied to
+  a prompt only when the prompt is admitted. It is also kept on the
+  conversation's record (`agent_transcripts.state_private`, NULL when it made
+  none): each save carries it, and a change between turns updates the record
+  at once, so continuing the conversation later holds it to the same choice.
+
+  The lock shows what the server holds the conversation to: session starts,
+  tickets and admitted prompts report `private_state`. Moving to another
+  conversation (a new one, History's Continue, watching another tab) shows that
+  conversation's value and drops a press made for the last one.
 
 The refusal is a 403 with `code: "agent_state_private"`. The Pi extension and
 the MCP server turn it into one plain instruction: the data is private, nothing
@@ -545,7 +556,9 @@ was read or changed, work from the source, don't retry unless the person says
 it is off. MCP passes it on as that text, never as an action result to act on.
 
 Not covered: text the person sends themselves. Marked elements, snippets and
-screenshots in a prompt are what they chose to share, and may show data.
+screenshots in a prompt are what they chose to share, and may show data. Nor
+is what an agent read before the data was made private: it stays in the
+conversation's history, including after a resume.
 
 ## Widgets (av-fafu)
 

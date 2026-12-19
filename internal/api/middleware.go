@@ -357,16 +357,19 @@ var libraryAgentSubResources = map[string][]string{
 }
 
 // urlParamID returns the decoded path parameter named key, so store lookups
-// resolve the same canonical id that agentScopeAllows already authorized.
-// chi routes off the escaped path (RoutePath falls back to r.URL.RawPath),
-// so chi.URLParam returns the raw, still-percent-encoded segment — exactly
-// what agentScopeAllows unescapes before comparing against scope.ArtifactID.
-// A caller that skipped this and used chi.URLParam directly could authorize
-// against one decoding of an id and look up another. A malformed escape is
-// returned unchanged: it won't match any stored id, so the lookup fails
-// closed as a 404 rather than erroring.
+// resolve the same canonical id that agentScopeAllows already authorized:
+// r.URL.EscapedPath() decoded once. chi routes off r.URL.RawPath when the
+// request has one, and its parameter is then still percent-encoded; without
+// one, chi routes off the already-decoded r.URL.Path, and decoding again
+// would turn an id escaped twice into a different id than the middleware
+// checked (Exh-uf6a). A malformed escape is returned unchanged: it won't
+// match any stored id, so the lookup fails closed as a 404 rather than
+// erroring.
 func urlParamID(r *http.Request, key string) string {
 	raw := chi.URLParam(r, key)
+	if r.URL.RawPath == "" {
+		return raw
+	}
 	if decoded, err := url.PathUnescape(raw); err == nil {
 		return decoded
 	}
@@ -400,9 +403,13 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 
 	// Compare the decoded segment, not the raw path: an id escaped past a
 	// literal-prefix check would otherwise read as a different route.
+	// An id that still carries an escape once decoded names no artifact and
+	// reads differently to whichever code decodes it again, so an agent's
+	// request is refused rather than resolved one way here and another way
+	// downstream.
 	idSeg, sub, hasSub := strings.Cut(rest, "/")
 	id, err := url.PathUnescape(idSeg)
-	if err != nil || id == "" || strings.Contains(id, "/") || (!scope.Library && (scope.ArtifactID == "" || id != scope.ArtifactID)) {
+	if err != nil || id == "" || strings.ContainsAny(id, "/%") || (!scope.Library && (scope.ArtifactID == "" || id != scope.ArtifactID)) {
 		return false
 	}
 

@@ -131,3 +131,35 @@ func TestConversationsGoWithTheirArtifact(t *testing.T) {
 	require.NoError(t, s.db.QueryRow(`SELECT COUNT(*) FROM agent_transcripts`).Scan(&n))
 	assert.Equal(t, 0, n)
 }
+
+// A conversation keeps its own choice about the artifact's saved data
+// (Exh-uf6a): none until it makes one, then whichever it made last, whether a
+// save or a change between saves recorded it. Another owner cannot set it.
+func TestAConversationKeepsItsPrivacyChoice(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	putVersioned(t, s, "a1")
+	choice := func() *bool {
+		t.Helper()
+		tr, err := s.GetTranscript(ctx, 1, "a1", "s1")
+		require.NoError(t, err)
+		require.NotNil(t, tr)
+		return tr.StatePrivate
+	}
+
+	require.NoError(t, s.SetTranscriptStatePrivate(ctx, 1, "a1", "s1", true), "nothing kept yet is left alone")
+	saveConversation(t, s, "a1", "s1", "a\n")
+	assert.Nil(t, choice(), "no choice: it follows the artifact")
+
+	private := true
+	require.NoError(t, s.SaveTranscript(ctx, 1, Transcript{ArtifactID: "a1", SessionID: "s1", SessionFile: "a\nb\n", StatePrivate: &private}))
+	require.NotNil(t, choice())
+	assert.True(t, *choice())
+
+	require.NoError(t, s.SetTranscriptStatePrivate(ctx, 1, "a1", "s1", false))
+	require.NotNil(t, choice())
+	assert.False(t, *choice())
+
+	require.NoError(t, s.SetTranscriptStatePrivate(ctx, 2, "a1", "s1", true))
+	assert.False(t, *choice(), "another owner's change does nothing")
+}

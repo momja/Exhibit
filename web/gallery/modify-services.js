@@ -61,7 +61,7 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
   session = connectModifySession({
     root,
     artifactId,
-    isPrivate: () => privacy.enabled,
+    privacy,
     beforeSend: draft => outcome.beforeSend(draft),
     onRun: run => shell.setRun(run),
     onFinished: result => outcome.showResult(result),

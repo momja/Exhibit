@@ -64,6 +64,7 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"modify-outcome.test.mjs",
 		"modify-history.test.mjs",
 		"modify-build.test.mjs",
+		"modify-services.test.mjs",
 		"components.popover.test.mjs",
 		"components.versionviewer.test.mjs",
 		"components.widgethealth.test.mjs",

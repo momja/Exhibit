@@ -12,5 +12,12 @@
 -- this was written; rebase and renumber if main has moved past it.
 ALTER TABLE artifacts ADD COLUMN agent_state_private INTEGER NOT NULL DEFAULT 0;
 
+-- A kept conversation remembers its own choice, so continuing it later holds
+-- it to what it was held to before. NULL means it made none and follows the
+-- artifact's setting. It goes with the conversation's row, which account and
+-- artifact deletion already remove.
+ALTER TABLE agent_transcripts ADD COLUMN state_private INTEGER CHECK (state_private IN (0, 1));
+
 -- +goose Down
+ALTER TABLE agent_transcripts DROP COLUMN state_private;
 ALTER TABLE artifacts DROP COLUMN agent_state_private;

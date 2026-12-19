@@ -104,8 +104,9 @@ test("the same send on an ordinary Modify page still reaches the session", async
 });
 
 // Private saved data (Exh-uf6a): the lock starts at the artifact's default,
-// every prompt says what it shows, and a change reaches the running session.
-test("the lock starts at the artifact's default and travels with the conversation", async () => {
+// a press reaches the running session, and an untouched lock sends nothing,
+// so the conversation follows the default the server holds now.
+test("the lock starts at the artifact's default and a press reaches the conversation", async () => {
   const page = await servicesPage({ noAgent: false, modifyPrivate: true });
   const lock = page.byId("modify-private-toggle");
   assert.equal(lock.getAttribute("aria-pressed"), "true");
@@ -113,7 +114,7 @@ test("the lock starts at the artifact's default and travels with the conversatio
 
   assert.equal((await page.send("Tidy the layout")).kind, "accepted");
   const prompt = page.posts.find((call) => call.path.includes("/prompt"));
-  assert.equal(JSON.parse(prompt.body).private_state, true);
+  assert.equal("private_state" in JSON.parse(prompt.body), false, "untouched, so the default applies");
 
   lock.click();
   await new Promise((resolve) => setImmediate(resolve));
@@ -121,6 +122,29 @@ test("the lock starts at the artifact's default and travels with the conversatio
   assert.equal(page.byId("modify-private-note").hidden, true);
   const change = page.posts.find((call) => call.path.endsWith("/privacy"));
   assert.deepEqual([change.method, JSON.parse(change.body)], ["PUT", { private_state: false }]);
+  assert.equal(page.services.privacy.choice, undefined, "confirmed, so later prompts carry nothing");
+  page.services.dispose();
+});
+
+test("the lock shows what the server reports and keeps a press until it is confirmed", async () => {
+  const page = await servicesPage({ noAgent: false });
+  const { privacy } = page.services;
+  const lock = page.byId("modify-private-toggle");
+
+  privacy.confirm(true);
+  assert.equal(lock.getAttribute("aria-pressed"), "true", "an untouched lock follows the server");
+  lock.click();
+  assert.equal(privacy.choice, false);
+  privacy.confirm(true);
+  assert.equal(lock.getAttribute("aria-pressed"), "false", "a report from before the press does not undo it");
+  assert.equal(privacy.choice, false);
+  privacy.confirm(false);
+  assert.equal(privacy.choice, undefined);
+
+  lock.click();
+  privacy.adopt(false);
+  assert.equal(lock.getAttribute("aria-pressed"), "false", "another conversation has its own choice");
+  assert.equal(privacy.choice, undefined, "and the press made for the last one does not carry over");
   page.services.dispose();
 });
 

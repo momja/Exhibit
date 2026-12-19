@@ -878,6 +878,9 @@ type AgentStore interface {
 	SaveTranscript(ctx context.Context, ownerID int64, t Transcript) error
 	ListTranscripts(ctx context.Context, ownerID int64, artifactID string) ([]Transcript, error)
 	GetTranscript(ctx context.Context, ownerID int64, artifactID, sessionID string) (*Transcript, error)
+	// SetTranscriptStatePrivate records a kept conversation's privacy choice
+	// between saves (Exh-uf6a); a conversation not kept yet is left alone.
+	SetTranscriptStatePrivate(ctx context.Context, ownerID int64, artifactID, sessionID string, private bool) error
 
 	// Agent usage metering (av-2yws). RecordAgentUsage appends one usage
 	// event. The three sums below are the three questions spend enforcement

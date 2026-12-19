@@ -98,6 +98,18 @@ func (g *Grant) SetStatePrivate(private bool) {
 	g.stateChoice = &private
 }
 
+// StateChoice is the conversation's own choice, or nil when it has made none
+// and follows the artifact's setting. The conversation keeps it (Exh-uf6a).
+func (g *Grant) StateChoice() *bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.stateChoice == nil {
+		return nil
+	}
+	choice := *g.stateChoice
+	return &choice
+}
+
 // StatePrivate reports whether this credential must be kept from its
 // artifact's saved data. The conversation's choice wins when it has made one;
 // otherwise artifactDefault, the owner's setting for the artifact, decides

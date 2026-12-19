@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -199,14 +200,34 @@ func TestPrivateConversationKeepsSavedDataFromTheModel(t *testing.T) {
 	// turns' settlements and stop waiting too soon.
 	events, unsubscribe, _ := r.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
 	defer unsubscribe()
-	send := func(body map[string]any) {
+	// Each admitted prompt reports what its turn is held to, and so does a
+	// fresh ticket, which is how a page joining the conversation learns it.
+	reported := func(w *httptest.ResponseRecorder) bool {
+		t.Helper()
+		var got struct {
+			PrivateState *bool `json:"private_state"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got), w.Body.String())
+		require.NotNil(t, got.PrivateState, w.Body.String())
+		return *got.PrivateState
+	}
+	send := func(body map[string]any, wantPrivate bool) {
 		t.Helper()
 		w := doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/prompt", body)
 		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+		assert.Equal(t, wantPrivate, reported(w), "the prompt reports its turn's privacy")
 		settles(t, events, 1)
 	}
+	ticket := func() bool {
+		t.Helper()
+		w := doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/ticket", nil)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		return reported(w)
+	}
+	assert.False(t, ticket(), "the artifact's default, before any choice")
 
-	send(map[string]any{"message": "show state", "private_state": true})
+	send(map[string]any{"message": "show state", "private_state": true}, true)
+	assert.True(t, ticket(), "the conversation's choice")
 	tools := strings.Join(h.llm.messagesInRole("tool"), "\n")
 	assert.Contains(t, tools, "private from agents")
 	assert.NotContains(t, tools, privateSecret)
@@ -215,10 +236,10 @@ func TestPrivateConversationKeepsSavedDataFromTheModel(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code, "the route needs an answer")
 	w = doJSON(t, r, "PUT", "/api/agent/sessions/"+session+"/privacy", map[string]any{"private_state": false})
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
-	send(map[string]any{"message": "show state"})
+	send(map[string]any{"message": "show state"}, false)
 	assert.Contains(t, strings.Join(h.llm.messagesInRole("tool"), "\n"), privateSecret)
 
-	send(map[string]any{"message": "set state secret to leaked", "private_state": true})
+	send(map[string]any{"message": "set state secret to leaked", "private_state": true}, true)
 	w = doJSON(t, r, "GET", "/api/artifacts/"+id+"/state", nil)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), privateSecret, "a private write changed nothing")
@@ -254,14 +275,12 @@ func TestMCPToolsTellAConnectedAgentTheDataIsPrivate(t *testing.T) {
 	assert.Contains(t, out, privateSecret)
 }
 
-// The owner's two controls: Edit shows the default only where an agent can
-// reach the instance, and Modify's toggle starts from it.
+// The owner's two controls: Edit always shows the default, since a grant
+// issued earlier outlives the instance's MCP setting, and Modify's toggle
+// starts from it.
 func TestPagesOfferPrivateSavedDataFromTheDefault(t *testing.T) {
 	r := newTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Journal", "body": "<html><body>j</body></html>"})
-	assert.NotContains(t, getPage(t, r, "/artifacts/"+id+"/edit"), `id="agent-state-select"`, "no agent can reach this instance")
-
-	r.cfg.MCPURL = "https://agents.example.test/mcp"
 	edit := getPage(t, r, "/artifacts/"+id+"/edit")
 	assert.Contains(t, edit, `id="agent-state-select"`)
 	assert.Contains(t, edit, "let agentStatePrivate = false;")
@@ -273,4 +292,104 @@ func TestPagesOfferPrivateSavedDataFromTheDefault(t *testing.T) {
 	modify := getPage(t, r, "/artifacts/"+id+"?modify=1")
 	assert.Contains(t, modify, `data-modify-private="true"`)
 	assert.Contains(t, modify, `id="modify-private-toggle" aria-pressed="false"`, "the page script presses it from the default")
+}
+
+// chi routes on the decoded path when the request needs no RawPath, and the
+// handler decodes its id segment again. An id escaped twice therefore reads as
+// one artifact to the middleware and another to the handler, so an agent
+// credential is refused any id that still carries an escape once decoded:
+// otherwise the privacy check would look up a missing artifact while the
+// handler served the private one.
+func TestATwiceEscapedIDCannotSlipPastThePrivacyCheck(t *testing.T) {
+	r, reg := newScopedTestRouter(t)
+	r.cfg.MCPURL = "https://agents.example.test/mcp"
+	id := createArtifact(t, r, map[string]any{"title": "Journal", "body": "<html><body>j</body></html>"})
+	savePrivateSecret(t, r, id)
+	setArtifactStatePrivate(t, r, id, true)
+	library := issueAgentGrant(t, r, "agent")
+	pi, err := reg.Issue(defaultOwnerID, id, "")
+	require.NoError(t, err)
+
+	twice := fmt.Sprintf("%%25%02X", id[0]) + id[1:]
+	for name, token := range map[string]string{"library": library.Token, "pi": pi.Token()} {
+		for _, path := range []string{"/api/artifacts/" + twice + "/state", "/api/artifacts/" + twice + "/actions", "/api/artifacts/" + twice} {
+			w := doWithToken(t, r, "GET", path, token, nil)
+			assert.Equal(t, http.StatusForbidden, w.Code, name+" "+path)
+			assert.NotContains(t, w.Body.String(), privateSecret, name+" "+path)
+		}
+	}
+}
+
+// The choice a prompt carries is applied only when the prompt is admitted:
+// one refused because the turn is waiting on the person (another tab, say)
+// leaves the conversation's privacy as it was.
+func TestARefusedPromptLeavesTheConversationPrivate(t *testing.T) {
+	h := newPiHarness(t)
+	r := h.router
+	id := createArtifact(t, r, map[string]any{"title": "Planner", "body": counterBody})
+	savePrivateSecret(t, r, id)
+	session := startSessionFor(t, r, id)
+	events, unsubscribe, _ := r.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
+	defer unsubscribe()
+	prompt := "/api/agent/sessions/" + session + "/prompt"
+
+	w := doJSON(t, r, "POST", prompt, map[string]any{"message": "mock-ask-questions", "private_state": true})
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	awaitEvent(t, events, func(line string) bool { return strings.Contains(line, `"exhibit_interaction"`) }, "the agent to ask questions")
+	w = doJSON(t, r, "POST", prompt, map[string]any{"message": "show state", "private_state": false})
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+
+	w = doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/abort", nil)
+	require.Less(t, w.Code, 300, w.Body.String())
+	settles(t, events, 1)
+	w = doJSON(t, r, "POST", prompt, map[string]any{"message": "show state"})
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	settles(t, events, 1)
+	tools := strings.Join(h.llm.messagesInRole("tool"), "\n")
+	assert.Contains(t, tools, "private from agents")
+	assert.NotContains(t, tools, privateSecret)
+}
+
+// reportedPrivate is what a page joining the conversation is told it is held
+// to: a fresh ticket's private_state.
+func reportedPrivate(t *testing.T, r *Router, session string) bool {
+	t.Helper()
+	w := doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/ticket", nil)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var got struct {
+		PrivateState *bool `json:"private_state"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got), w.Body.String())
+	require.NotNil(t, got.PrivateState, w.Body.String())
+	return *got.PrivateState
+}
+
+// A conversation continued after its process ended is held to the choice it
+// made, not to the artifact's setting: a choice a prompt carried, and one made
+// between turns.
+func TestAContinuedConversationKeepsItsPrivacyChoice(t *testing.T) {
+	h := newPiHarness(t)
+	r := h.router
+	id := createArtifact(t, r, map[string]any{"title": "Counter", "body": counterBody})
+	savePrivateSecret(t, r, id)
+	session := startSessionFor(t, r, id)
+	events, unsubscribe, _ := r.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
+	w := doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/prompt", map[string]any{"message": "show state", "private_state": true})
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	settles(t, events, 1)
+	unsubscribe()
+	keptConversation(t, r, id, session, 1)
+	closeAndWait(t, r, session)
+
+	resumed := resume(t, r, id, session)
+	assert.True(t, reportedPrivate(t, r, resumed), "the choice outlives the process")
+	prompt(t, r, resumed, "show state")
+	tools := strings.Join(h.llm.messagesInRole("tool"), "\n")
+	assert.Contains(t, tools, "private from agents")
+	assert.NotContains(t, tools, privateSecret, "the continued turn was refused too")
+
+	w = doJSON(t, r, "PUT", "/api/agent/sessions/"+resumed+"/privacy", map[string]any{"private_state": false})
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	closeAndWait(t, r, resumed)
+	assert.False(t, reportedPrivate(t, r, resume(t, r, id, session)), "a change between turns is kept too")
 }

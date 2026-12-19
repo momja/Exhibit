@@ -706,10 +706,15 @@ is no general file upload. See [Selection and images](agent.md#selection-and-ima
 `private_state` is the conversation's private mode (Exh-uf6a). `true` keeps
 the artifact's saved data from this session's agent; `false` lets it in even
 when the artifact's default is private. Omitted, the session keeps its last
-choice, or the default if it has none. The prompt field sets it for the turn
-it starts; `PUT …/privacy` changes it during a running turn, so the turn's next
-state or action request is refused or allowed accordingly. A missing value is
-`400`. See **Private saved data** under State.
+choice, or follows the artifact's current default if it has none. The prompt
+field takes effect only if the prompt is admitted, for the turn it starts; a
+refused prompt changes nothing. `PUT …/privacy` changes it during a running
+turn, so the turn's next state or action request is refused or allowed
+accordingly; a missing value is `400`. Session starts, tickets and accepted
+prompts (`{"accepted": true, "private_state": …}`) report the value the
+session is held to now. The conversation keeps its choice, so continuing it
+with `resume_session_id` starts from the same one. See **Private saved data**
+under State.
 
 ## Artifact AI (experimental, Exh-zue3)
 

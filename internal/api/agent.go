@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -309,7 +310,7 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 		}
 		return
 	}
-	resp, err := ro.streamResponse(s, opts.ResumeSessionID != "" || attached)
+	resp, err := ro.streamResponse(r.Context(), s, opts.ResumeSessionID != "" || attached)
 	if err != nil {
 		if !attached {
 			// The caller never learned the ID of the process we created.
@@ -331,11 +332,16 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 	writeJSON(w, status, resp)
 }
 
-func (ro *Router) streamResponse(s *agent.Session, includeBaseline bool) (map[string]any, error) {
+func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeBaseline bool) (map[string]any, error) {
 	state := s.AttachmentState()
+	private, err := ro.sessionStatePrivate(ctx, s)
+	if err != nil {
+		return nil, err
+	}
 	resp := map[string]any{
 		"stream_id": s.StreamID, "running": state.Running,
 		"stream_sequence": state.Sequence, "prepared": state.Prepared,
+		"private_state": private,
 	}
 	if includeBaseline {
 		snapshot := state.Transcript
@@ -354,6 +360,16 @@ func (ro *Router) streamResponse(s *agent.Session, includeBaseline bool) (map[st
 	return resp, nil
 }
 
+// sessionStatePrivate is whether the session's agent is kept from its
+// artifact's saved data right now (Exh-uf6a): the conversation's own choice,
+// or the artifact's default when it has made none. The page shows it, so a
+// conversation it joins or continues reads as what the server enforces.
+func (ro *Router) sessionStatePrivate(ctx context.Context, s *agent.Session) (bool, error) {
+	return s.StatePrivate(func() (bool, error) {
+		return ro.cfg.Store.AgentStatePrivate(ctx, s.OwnerID, s.ArtifactID())
+	})
+}
+
 // agentSessionTicket mints a fresh SSE ticket for an existing session. A ticket
 // is single-use, so every (re)connect needs one; this is the route a client
 // calls when EventSource's automatic retry would otherwise replay a spent one.
@@ -365,7 +381,7 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 	if _, ok := agentStreamCursor(w, r, s); !ok {
 		return
 	}
-	resp, err := ro.streamResponse(s, !r.URL.Query().Has("since"))
+	resp, err := ro.streamResponse(r.Context(), s, !r.URL.Query().Has("since"))
 	if err != nil {
 		serverError(w, r, "prepare agent stream", err)
 		return
@@ -453,11 +469,6 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		req.Message = agent.WithConnectionNotice(req.Message, app)
 	}
-	// Before the prompt goes out, so the turn it starts can only use the
-	// saved data the person agreed to when they sent it.
-	if req.PrivateState != nil {
-		s.SetStatePrivate(*req.PrivateState)
-	}
 	descriptors := make([]string, 0, len(req.Snippets))
 	for _, descriptor := range req.Snippets {
 		if strings.TrimSpace(descriptor) == "" {
@@ -465,7 +476,7 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		descriptors = append(descriptors, descriptor)
 	}
-	if err := prompt(r.Context(), req.Message, images, descriptors, req.TimeZone); err != nil {
+	if err := prompt(r.Context(), req.Message, images, descriptors, req.TimeZone, req.PrivateState); err != nil {
 		switch {
 		case errors.Is(err, agent.ErrQuestionPending):
 			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.answerQuestions"))
@@ -489,7 +500,14 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
+	// What the turn just admitted is held to, so a page whose lock the person
+	// left alone shows the artifact's current default.
+	private, err := ro.sessionStatePrivate(r.Context(), s)
+	if err != nil {
+		serverError(w, r, "read agent saved-data privacy", err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true, "private_state": private})
 }
 
 type agentPrivacyRequest struct {

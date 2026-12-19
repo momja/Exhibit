@@ -190,7 +190,7 @@ async function harness(options = {}) {
     },
     onRestoreDraft: draft => { restored.push(draft); return options.restore?.(draft) ?? true; },
     hasConnection: options.hasConnection,
-    isPrivate: options.isPrivate,
+    privacy: options.privacy,
     onQuestionReady: question => ready.push(question),
     onAdmitted: draft => admitted.push(draft),
     onObserverEnded: id => observerEnds.push(id),
@@ -794,49 +794,114 @@ test('closing the page releases the session and stops reconnecting', async () =>
 
 // --- private saved data (Exh-uf6a) ------------------------------------------
 
-test('every prompt carries private mode as the person has it when it goes out', async () => {
-  let enabled = true;
-  const h = await harness({ isPrivate: () => enabled });
+// What modify-privacy.js gives the session: the person's unconfirmed press,
+// and the two ways the server's answer comes back. A confirmation of the
+// press clears it, as the real module does.
+function privacyStub(choice) {
+  const calls = [];
+  return {
+    choice, calls,
+    confirm(value) { calls.push(['confirm', value]); if (this.choice === value) this.choice = undefined; },
+    adopt(value) { calls.push(['adopt', value]); this.choice = undefined; }
+  };
+}
+
+test('a prompt carries an unconfirmed press, read when it goes out, and nothing otherwise', async () => {
+  const privacy = privacyStub(true);
+  // The server holds the turn to what the prompt carried.
+  const held = call => json(202, { accepted: true, private_state: JSON.parse(call.body).private_state ?? false });
+  const h = await harness({ privacy, responses: { prompt: held } });
   await h.session.submit(draft('Tidy the layout'));
   assert.equal(h.api.promptBodies()[0].private_state, true);
-  enabled = false;
+  await h.settle();
+  assert.deepEqual(privacy.calls.at(-1), ['confirm', true], 'what the turn is held to comes back');
+
   await h.session.submit(draft('Now the colors'));
+  privacy.choice = false;
   h.echo('Tidy the layout');
   h.emit({ type: 'agent_settled', ok: true });
   await h.settle();
-  assert.equal(h.api.promptBodies().length, 2, 'the queued request went out after the settle');
-  assert.equal(h.api.promptBodies()[1].private_state, false, 'the choice is read when it is sent, not queued');
+  assert.equal(h.api.promptBodies()[1].private_state, false, 'the press is read when it is sent, not queued');
+
+  await h.session.submit(draft('And the spacing'));
+  h.echo('Now the colors', 2);
+  h.emit({ type: 'agent_settled', ok: true });
+  await h.settle();
+  assert.equal('private_state' in h.api.promptBodies()[2], false,
+    'an untouched lock sends nothing, so the conversation keeps the server’s choice or the current default');
   h.dispose();
 });
 
 test('a change to private mode reaches a running conversation at once', async () => {
-  const h = await harness({ isPrivate: () => false });
+  const privacy = privacyStub();
+  const h = await harness({ privacy });
   const privacyPuts = () => h.api.calls.filter(call => call.method === 'PUT' && call.path.endsWith('/privacy'));
+  privacy.choice = true;
   await h.session.setPrivate(true);
   assert.equal(privacyPuts().length, 0, 'before a conversation exists the next prompt carries it');
 
   await h.session.submit(draft('Tidy the layout'));
-  await h.session.setPrivate(true);
+  privacy.choice = false;
+  await h.session.setPrivate(false);
   assert.deepEqual(privacyPuts().map(call => [call.path, JSON.parse(call.body)]),
-    [['/api/agent/sessions/session-1/privacy', { private_state: true }]]);
+    [['/api/agent/sessions/session-1/privacy', { private_state: false }]]);
+  assert.deepEqual(privacy.calls.at(-1), ['confirm', false]);
+  h.dispose();
+});
+
+test('a press made while a prompt is on its way goes out after it, never before', async () => {
+  const privacy = privacyStub();
+  const answer = deferred();
+  const h = await harness({ privacy, responses: { prompt: () => answer.promise } });
+  const sending = h.session.submit(draft('Tidy the layout'));
+  await h.settle();
+  assert.equal(h.api.prompts().length, 1);
+  privacy.choice = true;
+  const changing = h.session.setPrivate(true);
+  await h.settle();
+  const order = () => h.api.calls.filter(call => call.path.endsWith('/prompt') || call.path.endsWith('/privacy')).map(call => call.method);
+  assert.deepEqual(order(), ['POST'], 'the change waits for the prompt that left first');
+  answer.resolve(json(202, { accepted: true, private_state: false }));
+  await sending;
+  await changing;
+  assert.deepEqual(order(), ['POST', 'PUT']);
+  assert.equal(JSON.parse(h.api.calls.at(-1).body).private_state, true, 'so the later press is the one the server keeps');
   h.dispose();
 });
 
 test('a change to private mode that cannot be confirmed says so in the conversation', async () => {
-  const h = await harness({ isPrivate: () => true, responses: { privacy: () => json(500) } });
+  const privacy = privacyStub();
+  const h = await harness({ privacy, responses: { privacy: () => json(500) } });
   await h.session.submit(draft('Tidy the layout'));
   const notices = () => h.messages().filter(node => node.classList?.contains('modify-message-notice')).map(node => node.textContent);
+  privacy.choice = true;
   await h.session.setPrivate(true);
+  privacy.choice = false;
   await h.session.setPrivate(false);
   assert.deepEqual(notices(), [
     'Private mode couldn’t be confirmed for the reply in progress. It applies from your next message.',
     'Turning off private mode couldn’t be confirmed for the reply in progress. It applies from your next message.'
   ]);
+  assert.equal(privacy.choice, false, 'still unconfirmed, so the next prompt carries it');
+  h.dispose();
+});
+
+test('a page watching another tab’s run shows its privacy and leaves it alone', async () => {
+  const privacy = privacyStub(false);
+  const h = await harness({ privacy });
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live', private_state: true }));
+  await h.session.attachExisting('session-9');
+  assert.deepEqual(privacy.calls, [['adopt', true]], 'the lock shows what that conversation is held to');
+  privacy.choice = false;
+  await h.session.setPrivate(false);
+  assert.deepEqual(h.api.calls.filter(call => call.method === 'PUT'), [], 'Like Stop, it belongs to the tab running the turn');
+  const notices = h.messages().filter(node => node.classList?.contains('modify-message-notice')).map(node => node.textContent);
+  assert.equal(notices.at(-1), 'Turning off private mode couldn’t be confirmed for the reply in progress. It applies from your next message.');
   h.dispose();
 });
 
 test('a private refusal reads as the person’s choice, never as the model’s instruction', async () => {
-  const h = await harness({ isPrivate: () => true });
+  const h = await harness();
   await h.session.submit(draft('Summarize my entries'));
   h.echo('Summarize my entries');
   h.emit({ type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'get_state', args: {} });
@@ -848,17 +913,6 @@ test('a private refusal reads as the person’s choice, never as the model’s i
   assert.deepEqual(kinds.filter(Boolean), ['tool', 'notice']);
   assert.equal(h.messages().at(-1).textContent, 'Saved data is private, so the agent didn’t read or change it.');
   assert.ok(!h.messages().some(node => /Do not retry/.test(node.textContent || '')));
-  h.dispose();
-});
-
-test('a page watching another tab’s run leaves its privacy alone and says so', async () => {
-  const h = await harness({ isPrivate: () => true });
-  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
-  await h.session.attachExisting('session-9');
-  await h.session.setPrivate(true);
-  assert.deepEqual(h.api.calls.filter(call => call.method === 'PUT'), [], 'Like Stop, it belongs to the tab running the turn');
-  const notices = h.messages().filter(node => node.classList?.contains('modify-message-notice')).map(node => node.textContent);
-  assert.equal(notices.at(-1), 'Private mode couldn’t be confirmed for the reply in progress. It applies from your next message.');
   h.dispose();
 });
 

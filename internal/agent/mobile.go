@@ -258,7 +258,7 @@ func (s *Session) MobilePrompt(ctx context.Context, id, message, zone string) er
 	o.chat.Phase = "sending"
 	o.notify()
 	s.mu.Unlock()
-	err := s.PromptIdle(ctx, message, nil, nil, zone)
+	err := s.PromptIdle(ctx, message, nil, nil, zone, nil)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err == nil {

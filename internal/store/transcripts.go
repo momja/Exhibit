@@ -31,6 +31,10 @@ type Transcript struct {
 	// Pi's messages, which can be read and nothing more.
 	Resumable bool      `json:"resumable"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// StatePrivate is the conversation's own choice about the artifact's
+	// saved data (Exh-uf6a): nil when it made none and follows the artifact's
+	// setting. Continuing the conversation keeps it.
+	StatePrivate *bool `json:"-"`
 
 	// What a conversation is made of, loaded by GetTranscript alone. They are
 	// the bulk of a row, and a list has no use for them.
@@ -46,12 +50,25 @@ func (s *SQLiteStore) SaveTranscript(ctx context.Context, ownerID int64, t Trans
 		return err
 	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO agent_transcripts (artifact_id, session_id, title, session_file, version_seq, updated_at)
-		 VALUES (?, ?, ?, ?, (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = ?), datetime('now'))
+		`INSERT INTO agent_transcripts (artifact_id, session_id, title, session_file, version_seq, state_private, updated_at)
+		 VALUES (?, ?, ?, ?, (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = ?), ?, datetime('now'))
 		 ON CONFLICT(artifact_id, session_id) DO UPDATE SET
 		     title=excluded.title, session_file=excluded.session_file,
-		     version_seq=excluded.version_seq, updated_at=excluded.updated_at`,
-		t.ArtifactID, t.SessionID, t.Title, t.SessionFile, t.ArtifactID)
+		     version_seq=excluded.version_seq, state_private=excluded.state_private,
+		     updated_at=excluded.updated_at`,
+		t.ArtifactID, t.SessionID, t.Title, t.SessionFile, t.ArtifactID, t.StatePrivate)
+	return err
+}
+
+// SetTranscriptStatePrivate records a choice the conversation makes between
+// saves, so it holds even if the conversation is continued before its next
+// turn is kept. A conversation not kept yet has nothing to continue from; its
+// first save carries the choice.
+func (s *SQLiteStore) SetTranscriptStatePrivate(ctx context.Context, ownerID int64, artifactID, sessionID string, private bool) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE agent_transcripts SET state_private = ?
+		  WHERE artifact_id = ? AND session_id = ? AND `+ownedArtifact("agent_transcripts"),
+		private, artifactID, sessionID, ownerID)
 	return err
 }
 
@@ -94,12 +111,13 @@ func (s *SQLiteStore) ListTranscripts(ctx context.Context, ownerID int64, artifa
 func (s *SQLiteStore) GetTranscript(ctx context.Context, ownerID int64, artifactID, sessionID string) (*Transcript, error) {
 	t := &Transcript{ArtifactID: artifactID, SessionID: sessionID}
 	var file sql.NullString
+	var private sql.NullBool
 	var updatedAt any
 	err := s.db.QueryRowContext(ctx,
-		`SELECT title, version_seq, session_file, messages, updated_at
+		`SELECT title, version_seq, session_file, messages, state_private, updated_at
 		   FROM agent_transcripts
 		  WHERE artifact_id = ? AND session_id = ? AND `+ownedArtifact("agent_transcripts"),
-		artifactID, sessionID, ownerID).Scan(&t.Title, &t.VersionSeq, &file, &t.Messages, &updatedAt)
+		artifactID, sessionID, ownerID).Scan(&t.Title, &t.VersionSeq, &file, &t.Messages, &private, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -107,6 +125,9 @@ func (s *SQLiteStore) GetTranscript(ctx context.Context, ownerID int64, artifact
 		return nil, err
 	}
 	t.SessionFile, t.Resumable = file.String, file.Valid
+	if private.Valid {
+		t.StatePrivate = &private.Bool
+	}
 	t.UpdatedAt = anyToTime(updatedAt)
 	return t, nil
 }

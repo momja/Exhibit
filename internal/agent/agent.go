@@ -121,6 +121,7 @@ var ErrSessionLimit = fmt.Errorf("this instance keeps at most %d agent conversat
 type agentStore interface {
 	SaveTranscript(ctx context.Context, ownerID int64, t store.Transcript) error
 	GetTranscript(ctx context.Context, ownerID int64, artifactID, sessionID string) (*store.Transcript, error)
+	SetTranscriptStatePrivate(ctx context.Context, ownerID int64, artifactID, sessionID string, private bool) error
 	RecordAgentUsage(ctx context.Context, u store.AgentUsage) error
 	OwnerAgentSpend(ctx context.Context, ownerID int64, since time.Time) (store.UsageTotals, error)
 	SessionAgentSpend(ctx context.Context, ownerID int64, sessionID string) (store.UsageTotals, error)
@@ -399,6 +400,11 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 			_ = os.RemoveAll(workDir)       // and nothing to keep the directory for
 		}
 	}()
+	// A continued conversation is held to the choice it made about saved data
+	// (Exh-uf6a), not to whatever the artifact's setting now is.
+	if resume != nil && resume.StatePrivate != nil {
+		grant.SetStatePrivate(*resume.StatePrivate)
+	}
 	sysPrompt := buildSystemPrompt(m.cfg.SystemPrompt, m.cfg.InferenceKinds, opts)
 	sessionFile := filepath.Join(workDir, sessionFileName)
 	resumeNotice := ""
@@ -938,8 +944,37 @@ func (s *Session) ArtifactID() string { return s.grant.Scope().ArtifactID }
 
 // SetStatePrivate records the owner's choice, in this conversation, about
 // whether the agent may use the artifact's saved data (Exh-uf6a). It takes
-// effect on the agent's next request, including in a turn already running.
-func (s *Session) SetStatePrivate(private bool) { s.grant.SetStatePrivate(private) }
+// effect on the agent's next request, including in a turn already running,
+// and is kept with the conversation so continuing it later keeps it too.
+func (s *Session) SetStatePrivate(private bool) {
+	s.grant.SetStatePrivate(private)
+	s.keepStateChoice(private)
+}
+
+// keepStateChoice writes the conversation's choice to its kept record now,
+// rather than at the next save, so a conversation continued before another
+// turn is kept is held to it. persistMu orders it with persistTranscript,
+// which writes the grant's choice as it reads it: whichever runs last has
+// read the latest choice.
+func (s *Session) keepStateChoice(private bool) {
+	artifactID := s.ArtifactID()
+	if artifactID == "" {
+		return
+	}
+	s.persistMu.Lock()
+	defer s.persistMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := s.mgr.st.SetTranscriptStatePrivate(ctx, s.OwnerID, artifactID, s.ID, private); err != nil {
+		slog.Warn("keep conversation privacy choice", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+	}
+}
+
+// StatePrivate reports whether the agent is kept from the artifact's saved
+// data now: the conversation's choice, or artifactDefault when it has none.
+func (s *Session) StatePrivate(artifactDefault func() (bool, error)) (bool, error) {
+	return s.grant.StatePrivate(artifactDefault)
+}
 
 // Done is closed when the subprocess exits.
 func (s *Session) Done() <-chan struct{} { return s.done }
@@ -1087,18 +1122,23 @@ const sessionCwd = "/"
 //
 // timeZone is the IANA zone the person's browser reported with this prompt, or
 // "" when it sent none; get_current_time reads it (Exh-yv8y).
-func (s *Session) Prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
-	return s.prompt(ctx, message, images, selection, timeZone, false)
+//
+// statePrivate, when set, is the conversation's private-data choice as the
+// person had it when they sent this (Exh-uf6a). It takes effect only when the
+// prompt is admitted, so a refused prompt changes nothing for a turn already
+// running.
+func (s *Session) Prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, statePrivate *bool) error {
+	return s.prompt(ctx, message, images, selection, timeZone, statePrivate, false)
 }
 
 var ErrPromptWhileRunning = errors.New("a change is already running in this conversation")
 
 // PromptIdle is used by Modify, whose queue starts new turns and never steers.
-func (s *Session) PromptIdle(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
-	return s.prompt(ctx, message, images, selection, timeZone, true)
+func (s *Session) PromptIdle(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, statePrivate *bool) error {
+	return s.prompt(ctx, message, images, selection, timeZone, statePrivate, true)
 }
 
-func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool) error {
+func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, statePrivate *bool, idleOnly bool) error {
 	s.promptMu.Lock()
 	defer s.promptMu.Unlock()
 	if s.grant != nil && s.grant.Scope().Document != "" {
@@ -1189,6 +1229,7 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		cmd["streamingBehavior"] = "steer"
 	}
 
+	chose := false
 	response, err := s.callWithAdmission(ctx, cmd, func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -1199,8 +1240,15 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 			return ErrPromptWhileRunning
 		}
 		s.interactionsStopped = false
+		if statePrivate != nil {
+			s.grant.SetStatePrivate(*statePrivate)
+			chose = true
+		}
 		return nil
 	})
+	if chose {
+		s.keepStateChoice(*statePrivate)
+	}
 	resp := response.line
 	if err != nil {
 		return err
@@ -1695,6 +1743,7 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	// instead of writing across the tenant boundary.
 	err = s.mgr.st.SaveTranscript(ctx, s.OwnerID, store.Transcript{
 		ArtifactID: artifactID, SessionID: s.ID, Title: title, SessionFile: file,
+		StatePrivate: s.grant.StateChoice(),
 	})
 	if err != nil {
 		slog.Warn("transcript save failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
