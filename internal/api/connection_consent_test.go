@@ -93,14 +93,10 @@ func TestConnectionConsentShowsPartialSiteAccessBeforeAndAfterLink(t *testing.T)
 		owner  int64
 		cookie *http.Cookie
 	}{{"mine", in.ownerOne, in.cookieOne}, {"shared", in.ownerTwo, in.cookieTwo}} {
-		secret, err := in.ro.cfg.Secrets.Encrypt(`{"vendor_connection_id":"private-` + who.id + `"}`)
-		require.NoError(t, err)
-		record := &store.ConnectionRecord{
+		seedSavedConnection(t, in.ro, store.ConnectionRecord{
 			ID: who.id, OwnerID: who.owner, Name: "My notes", Provider: "notes", Kind: "vendor", Engine: "nango",
-			RecipeJSON:      `{"origins":["https://read.example.test","https://write.example.test"],"vendor_provider":"notes"}`,
-			EncryptedSecret: secret,
-		}
-		require.NoError(t, st.CreateConnection(ctx, record, -1))
+			RecipeJSON: `{"origins":["https://read.example.test","https://write.example.test"],"vendor_provider":"notes"}`,
+		}, `{"vendor_connection_id":"private-`+who.id+`"}`)
 		get := func() string {
 			t.Helper()
 			w := in.get(t, "/connections?artifact="+in.granted+"&connection="+who.id, who.cookie)
@@ -119,7 +115,7 @@ func TestConnectionConsentShowsPartialSiteAccessBeforeAndAfterLink(t *testing.T)
 			require.Contains(t, before, "Only the owner can allow")
 			require.NotContains(t, before, `name="approve_origins"`)
 		}
-		_, err = service.Grant(ctx, who.owner, in.granted, connectors.GrantRequest{ConnectionID: who.id})
+		_, err := service.Grant(ctx, who.owner, in.granted, connectors.GrantRequest{ConnectionID: who.id})
 		require.NoError(t, err)
 		after := get()
 		require.Contains(t, after, "This artifact can already use your account")

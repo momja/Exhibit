@@ -35,12 +35,10 @@ func newConnectionDirectory(t *testing.T) (*Router, string) {
 		Vendor: connectors.VendorConfig{ComposioAPIKey: "fixture-only", UserNamespace: "fixture", Providers: apps}})
 	ro.cfg.ConnectionPolicy = ro.cfg.Connections
 	id := createArtifact(t, ro, map[string]any{"title": "Team planner", "body": "<h1>Team planner</h1>"})
-	sealed, err := ro.cfg.Secrets.Encrypt(`{"vendor_connection_id":"ca_private_fixture"}`)
-	require.NoError(t, err)
-	require.NoError(t, st.CreateConnection(t.Context(), &store.ConnectionRecord{
+	seedSavedConnection(t, ro, store.ConnectionRecord{
 		ID: "linear-team", OwnerID: 1, Name: "Linear", Provider: "work", Kind: "vendor", Engine: "composio", ExternalRef: "ca_private_fixture",
-		RecipeJSON: `{"origins":["https://api.linear.app"],"vendor_provider":"work","vendor_spec":{"engine":"composio","delivery_mode":"forward","origins":["https://api.linear.app"]}}`, EncryptedSecret: sealed,
-	}, -1))
+		RecipeJSON: `{"origins":["https://api.linear.app"],"vendor_provider":"work","vendor_spec":{"engine":"composio","delivery_mode":"forward","origins":["https://api.linear.app"]}}`,
+	}, `{"vendor_connection_id":"ca_private_fixture"}`)
 	return ro, id
 }
 

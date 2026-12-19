@@ -96,15 +96,10 @@ func enableCalendarConnections(ro *Router) {
 
 func saveCalendarAccount(t *testing.T, ro *Router, id, name string) *store.ConnectionRecord {
 	t.Helper()
-	secret, err := ro.cfg.Secrets.Encrypt(`{"vendor_connection_id":"private-ref-` + id + `"}`)
-	require.NoError(t, err)
-	record := &store.ConnectionRecord{
+	return seedSavedConnection(t, ro, store.ConnectionRecord{
 		ID: id, OwnerID: 1, Name: name, Provider: "team-calendar", Kind: "vendor", Engine: "nango", ExternalRef: "private-ref-" + id,
-		RecipeJSON:      `{"origins":["https://calendar.example.test"],"vendor_provider":"team-calendar","vendor_spec":{"engine":"nango","origins":["https://calendar.example.test"]}}`,
-		EncryptedSecret: secret,
-	}
-	require.NoError(t, ro.cfg.Store.(*store.SQLiteStore).CreateConnection(context.Background(), record, -1))
-	return record
+		RecipeJSON: `{"origins":["https://calendar.example.test"],"vendor_provider":"team-calendar","vendor_spec":{"engine":"nango","origins":["https://calendar.example.test"]}}`,
+	}, `{"vendor_connection_id":"private-ref-`+id+`"}`)
 }
 
 func TestAgentConnectionSuggestionLifecycle(t *testing.T) {

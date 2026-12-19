@@ -86,12 +86,10 @@ func TestConnectionSameNameServicesIdentifyTheirSite(t *testing.T) {
 	for key, host := range map[string]string{"project": "api.example.test:8443", "personal": "api.example.test:9443"} {
 		origin := "https://" + host
 		apps[key] = connectors.VendorProvider{Name: "Tasks", Toolkit: "tasks", Origins: []string{origin}}
-		secret, err := ro.cfg.Secrets.Encrypt(`{"vendor_connection_id":"test-` + key + `"}`)
-		require.NoError(t, err)
-		require.NoError(t, st.CreateConnection(ctx, &store.ConnectionRecord{
+		seedSavedConnection(t, ro, store.ConnectionRecord{
 			ID: key, OwnerID: 1, Name: key, Provider: key, Kind: "vendor", Engine: "nango",
-			RecipeJSON: `{"origins":["` + origin + `"],"vendor_provider":"` + key + `"}`, EncryptedSecret: secret,
-		}, -1))
+			RecipeJSON: `{"origins":["` + origin + `"],"vendor_provider":"` + key + `"}`,
+		}, `{"vendor_connection_id":"test-`+key+`"}`)
 		require.NoError(t, st.SetOriginDecision(ctx, 1, id, origin, store.DecisionAllow, "test"))
 	}
 	service := connectors.New(connectors.Config{Store: st, Box: ro.cfg.Secrets, VendorEnabled: true,

@@ -38,9 +38,9 @@
 #   APP_ORIGIN           https://exhibit.example.com
 #   RENDER_ORIGIN        https://artifacts.example.com   (a different hostname)
 #   AUTH_TOKEN           the API bearer token
-#   EXHIBIT_SECRET       set it explicitly. Left unset it is generated onto the
-#                        volume, and a volume rebuild then destroys every stored
-#                        agent key. See docs/deployment.md §5.2
+#   EXHIBIT_SECRET       set a stable Fly secret. All connectors require this
+#                        or EXHIBIT_SECRET_FILE on a separate secret mount.
+#                        Preserve the existing key. See docs/deployment.md §5.2
 #   LOGIN_PASSWORD_HASH  with LOGIN_USERNAME, if you want a password login
 #   OIDC_CLIENT_SECRET   if you delegate login to an identity provider
 #   AGENT_API_KEY        only for platform mode; read §4.1 first

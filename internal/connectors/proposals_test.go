@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"strings"
@@ -185,6 +186,74 @@ func TestAPIProposalReusesConnectionWithoutReplacingKey(t *testing.T) {
 	assert.Equal(t, existing.ID, other.ConnectionID)
 	_, err = s.Create(ctx, 1, CreateRequest{Name: "Duplicate", Recipe: "bearer", Origin: p.Spec.Origin, Secret: "another-key"}, UnlimitedLimits())
 	assert.ErrorIs(t, err, store.ErrConnectionDuplicate)
+}
+
+func TestAPIProposalRequiresVerifiedAccountForReuse(t *testing.T) {
+	s, _ := testService(t)
+	ctx := t.Context()
+	spec := proposalSpec()
+	pending, err := s.ProposeAPI(ctx, 1, "app", spec)
+	require.NoError(t, err)
+	req := CreateRequest{Name: "Weather", Recipe: spec.Auth, Origin: spec.Origin, Header: spec.Header, Secret: "original"}
+	account, err := s.Create(ctx, 1, req, UnlimitedLimits())
+	require.NoError(t, err)
+	for _, id := range []string{"approved", "new"} {
+		require.NoError(t, s.cfg.Store.PutArtifact(ctx, &store.Artifact{ID: id, OwnerID: 1, Title: id, SourceBlobID: "body", Tier: store.Tier1}))
+	}
+	approved, err := s.ProposeAPI(ctx, 1, "approved", spec)
+	require.NoError(t, err)
+	require.Equal(t, account.ID, approved.ConnectionID)
+	row, err := s.cfg.Store.GetConnection(ctx, 1, account.ID)
+	require.NoError(t, err)
+	require.NoError(t, s.cfg.Store.UpdateConnectionSecret(ctx, 1, account.ID, credentialFormat+"unavailable"))
+
+	// A new proposal, a pending approval and a replay must all stop before
+	// reporting a broken account as ready, even with an active database row.
+	_, err = s.ProposeAPI(ctx, 1, "new", spec)
+	require.ErrorIs(t, err, ErrNeedsReconnect)
+	_, err = s.ResolveAPIProposal(ctx, 1, "app", pending.ID, true, spec.Origin, "replacement", UnlimitedLimits())
+	require.ErrorIs(t, err, ErrNeedsReconnect)
+	unchanged, err := s.GetAPIProposal(ctx, 1, "app", pending.ID)
+	require.NoError(t, err)
+	require.Equal(t, pending, unchanged)
+	_, err = s.GetAPIProposal(ctx, 1, "approved", approved.ID)
+	require.ErrorIs(t, err, ErrNeedsReconnect)
+	_, err = s.ProposeAPI(ctx, 1, "approved", spec)
+	require.ErrorIs(t, err, ErrNeedsReconnect)
+	_, err = s.Create(ctx, 1, req, UnlimitedLimits())
+	require.ErrorIs(t, err, store.ErrConnectionDuplicate)
+
+	require.NoError(t, s.cfg.Store.UpdateConnectionSecret(ctx, 1, account.ID, row.EncryptedSecret))
+	retry, err := s.ResolveAPIProposal(ctx, 1, "app", pending.ID, true, spec.Origin, "replacement", Limits{})
+	require.NoError(t, err)
+	require.Equal(t, account.ID, retry.ConnectionID)
+}
+
+func TestAPIProposalAndCreateIgnoreUnrelatedMalformedPolicy(t *testing.T) {
+	s, path := testService(t)
+	ctx := t.Context()
+	broken, err := s.Create(ctx, 1, CreateRequest{Name: "Broken", Recipe: "bearer", Origin: "https://other.weather.com", Secret: "fixture"}, UnlimitedLimits())
+	require.NoError(t, err)
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.ExecContext(ctx, `UPDATE connections SET recipe_json='{' WHERE id=?`, broken.ID)
+	require.NoError(t, err)
+	spec := proposalSpec()
+	good, err := s.Create(ctx, 1, CreateRequest{Name: spec.Name, Recipe: spec.Auth, Origin: spec.Origin, Header: spec.Header, Secret: "fixture"}, UnlimitedLimits())
+	require.NoError(t, err)
+	p, err := s.ProposeAPI(ctx, 1, "app", spec)
+	require.NoError(t, err)
+	require.Equal(t, "approved", p.State)
+	require.Equal(t, good.ID, p.ConnectionID)
+	spec.Origin = "https://another.weather.com"
+	p, err = s.ProposeAPI(ctx, 1, "app", spec)
+	require.NoError(t, err)
+	require.Equal(t, "pending", p.State)
+	p, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, spec.Origin, "fixture", UnlimitedLimits())
+	require.NoError(t, err)
+	require.Equal(t, "approved", p.State)
+	require.NotEqual(t, broken.ID, p.ConnectionID)
 }
 
 func TestAPIProposalConcurrentApprovalAndNormalCreate(t *testing.T) {

@@ -289,26 +289,30 @@ func TestLegacyNativeBasicShapeMigratesWithoutLosingCredentialOrProvenance(t *te
 	require.NoError(t, err)
 	record := &store.ConnectionRecord{ID: "legacy-basic", OwnerID: 1, Name: "Earlier API", Provider: "legacy-native-service", Kind: "native", RecipeJSON: string(policy), EncryptedSecret: sealed}
 	require.NoError(t, s.cfg.Store.CreateConnection(ctx, record, -1))
-	_, err = s.Grant(ctx, 1, "app", GrantRequest{ConnectionID: record.ID})
-	require.NoError(t, err)
+	require.NoError(t, s.cfg.Store.PutConnectionGrant(ctx, store.ConnectionGrantRecord{ArtifactID: "app", ConnectionID: record.ID, ViewerID: 1}))
 	require.NoError(t, s.cfg.Store.ReserveConnectionRequest(ctx, record.ID, 24, s.cfg.Now()))
 	require.NoError(t, s.cfg.Store.PutConnectionCache(ctx, record.ID, "preserved", "encrypted-fixture", s.cfg.Now(), s.cfg.Now().Add(time.Hour)))
-	// Run the shipped migration against a pre-upgrade record shape. Reading
-	// its Up section also keeps this fixture independent of later migrations.
-	migration, err := os.ReadFile("../store/migrations/048_generic_basic_connections.sql")
-	require.NoError(t, err)
-	up, _, found := strings.Cut(string(migration), "-- +goose Down")
-	require.True(t, found)
+	// Replay the two shipped upgrades that affect this old Basic shape.
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	_, err = db.Exec(up)
-	require.NoError(t, err)
+	for _, name := range []string{"048_generic_basic_connections.sql", "072_connector_custody.sql"} {
+		migration, err := os.ReadFile("../store/migrations/" + name)
+		require.NoError(t, err)
+		up, _, found := strings.Cut(string(migration), "-- +goose Down")
+		require.True(t, found)
+		_, err = db.Exec(up)
+		require.NoError(t, err)
+	}
 	require.NoError(t, db.Close())
 	upgraded := s.cfg.Store
+	count, unreadable, err := UpgradeLegacyCredentials(ctx, upgraded, s.cfg.Box, nil)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	require.Zero(t, unreadable)
 	record, err = upgraded.GetConnection(ctx, 1, record.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "basic", record.Provider)
-	assert.Equal(t, sealed, record.EncryptedSecret)
+	assert.NotEqual(t, sealed, record.EncryptedSecret)
 	meta, err := s.metadata(ctx, record)
 	require.NoError(t, err)
 	assert.Equal(t, 24, meta.DailyLimit)
@@ -507,9 +511,13 @@ func TestPersonalConnectionCacheScrubsForCurrentStandin(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(response.Body), ownerHandle.Value)
 	assert.NotContains(t, string(response.Body), originalSecret)
-	// Rotation after a provider call must not lose the secret needed to scrub
-	// a still-fresh cached response that reflected the previous access token.
-	rotated, err := s.cfg.Box.Encrypt(`{"value":"rotated-credential-5061"}`)
+	// Cached echoes must use the viewer's current stand-in even when
+	// the credential has rotated since the original provider call.
+	rec, err := s.cfg.Store.GetConnection(ctx, 1, c.ID)
+	require.NoError(t, err)
+	policy, _, err := s.readCredential(rec)
+	require.NoError(t, err)
+	rotated, err := sealCredential(s.cfg.Box, rec, policy, credential{Value: "rotated-credential-5061"})
 	require.NoError(t, err)
 	require.NoError(t, s.cfg.Store.UpdateConnectionSecret(ctx, 1, c.ID, rotated))
 	now = now.Add(61 * time.Minute)
@@ -735,15 +743,21 @@ func TestLegacyAmbiguousBindingsRefuseBeforeNetwork(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.Grant(ctx, 1, "app", GrantRequest{ConnectionID: first.ID})
 	require.NoError(t, err)
-	// Simulate previously deployed or externally edited duplicate accounts and
-	// ambiguous grants. Current creation and attachment both reject duplicates.
+	// Simulate two valid grants from before duplicate checks. Each credential
+	// must be sealed for its own account for both to be matches.
+	rec, err := s.cfg.Store.GetConnection(ctx, 1, first.ID)
+	require.NoError(t, err)
+	policy, _, err := s.readCredential(rec)
+	require.NoError(t, err)
+	second, err := s.newConnection(1, "Second", rec.Provider, rec.Kind, policy, credential{Value: "second-secret"})
+	require.NoError(t, err)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	defer db.Close()
 	_, err = db.Exec(`INSERT INTO connections(id,owner_id,name,provider,kind,recipe_json,encrypted_secret)
-	 SELECT 'legacy-second',owner_id,'Second',provider,kind,recipe_json,encrypted_secret FROM connections WHERE id=?`, first.ID)
+	 VALUES(?,?,?,?,?,?,?)`, second.ID, second.OwnerID, second.Name, second.Provider, second.Kind, second.RecipeJSON, second.EncryptedSecret)
 	require.NoError(t, err)
-	_, err = db.Exec(`INSERT INTO artifact_connection_grants(artifact_id,connection_id,viewer_id) VALUES('app','legacy-second',1)`)
+	_, err = db.Exec(`INSERT INTO artifact_connection_grants(artifact_id,connection_id,viewer_id) VALUES('app',?,1)`, second.ID)
 	require.NoError(t, err)
 	_, err = doRequest(t, s, 1, testGate(t, provider.URL), provider.URL+"/data")
 	assert.ErrorIs(t, err, store.ErrConnectionOverlap)

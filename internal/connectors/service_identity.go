@@ -114,11 +114,11 @@ func serviceFingerprint(provider, kind, engine, toolkit string, sites []string) 
 	return base64.RawURLEncoding.EncodeToString(digest[:])
 }
 
-// Match inside the store transaction without reading account secrets or
-// performing further database work.
+// Authenticate the saved settings inside the store transaction. No database
+// or provider calls are made here, and no credentials enter the request.
 func (s *Service) matchesConnectionRequest(rec *store.ConnectionRecord) bool {
-	var policy recipe
-	return json.Unmarshal([]byte(rec.RecipeJSON), &policy) == nil && s.requestProvider(rec, policy) != ""
+	policy, ok := s.verifiedPolicy(rec)
+	return ok && s.requestProvider(rec, policy) != ""
 }
 
 // Requests checks active grants against this instance's provider configuration.
@@ -126,5 +126,5 @@ func (s *Service) Requests() store.ConnectionRequestStore {
 	if s == nil || s.cfg.Store == nil {
 		return nil
 	}
-	return s.cfg.Store.ConnectionRequests(s.matchesConnectionRequest, s.requestFingerprint)
+	return s.cfg.Store.VerifiedConnectionRequests(s.matchesConnectionRequest, s.requestFingerprint)
 }

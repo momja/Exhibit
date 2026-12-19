@@ -89,3 +89,40 @@ func TestConnectionConsentChecksActiveGrantAndOriginInTransaction(t *testing.T) 
 	require.Len(t, sites, 1)
 	require.Equal(t, "runtime", sites[0].Source)
 }
+
+func TestConnectionConsentIsolatesMalformedGrantedRecipe(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	putVersioned(t, s, "planner")
+	const original = "https://calendar.example.test"
+	const other = "https://tasks.example.test"
+	putPolicyConnection(t, s, alice, "calendar", original)
+	putPolicyConnection(t, s, alice, "tasks", other)
+	require.NoError(t, s.CreateConnection(ctx, &ConnectionRecord{
+		ID: "conflict", OwnerID: alice, Name: "Tasks", Provider: "tasks", Kind: "vendor",
+		RecipeJSON: `{"origins":["https://tasks.example.test"]}`, EncryptedSecret: "fixture",
+	}, -1))
+	broken := ConnectionGrantRecord{ViewerID: alice, ArtifactID: "planner", ConnectionID: "calendar", PermittedEgress: []string{"https://metadata.example.test"}}
+	require.NoError(t, s.PutConnectionGrant(ctx, broken))
+	before, err := s.ListConnectionDataPolicies(ctx, alice, "planner")
+	require.NoError(t, err)
+	require.Len(t, before, 1)
+	healthy := ConnectionGrantRecord{ViewerID: alice, ArtifactID: "planner", ConnectionID: "tasks"}
+	conflict := ConnectionGrantRecord{ViewerID: alice, ArtifactID: "planner", ConnectionID: "conflict"}
+	broken.PermittedEgress = nil
+	for _, malformed := range []string{"{", `[]`, `{"origins":"https://calendar.example.test"}`, `{"origins":["https://calendar.example.test",1]}`} {
+		_, err = s.db.ExecContext(ctx, `UPDATE connections SET recipe_json=? WHERE id='calendar'`, malformed)
+		require.NoError(t, err)
+		require.NoError(t, s.SaveConnectionConsent(ctx, healthy, ConnectionConsent{ApproveOrigins: []string{other}}))
+		require.ErrorIs(t, s.PutConnectionGrant(ctx, conflict), ErrConnectionOverlap)
+		require.ErrorIs(t, s.PutConnectionGrant(ctx, broken), ErrNotFound)
+		require.ErrorIs(t, s.SaveConnectionConsent(ctx, broken, ConnectionConsent{LinkedOnly: true, ApproveOrigins: []string{original}}), ErrNotFound)
+	}
+	allowed, err := s.AllowedOrigins(ctx, alice, "planner")
+	require.NoError(t, err)
+	require.Equal(t, []string{other}, allowed)
+	after, err := s.ListConnectionDataPolicies(ctx, alice, "planner")
+	require.NoError(t, err)
+	require.Len(t, after, 2)
+	require.Contains(t, after, before[0])
+}
