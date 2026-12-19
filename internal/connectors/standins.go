@@ -63,6 +63,16 @@ func (s *Service) Standin(ctx context.Context, viewerID int64, artifactID, id st
 	if err != nil {
 		return nil, err
 	}
+	var access *url.URL
+	if rec.Provider == "basic" {
+		if !validStoredOrigins(r.Origins) {
+			return nil, ErrNeedsReconnect
+		}
+		access, err = url.Parse(r.Origins[0])
+		if err != nil {
+			return nil, ErrNeedsReconnect
+		}
+	}
 	token := standinPrefix + randomToken()
 	expires := s.cfg.Now().Add(time.Hour)
 	s.mu.Lock()
@@ -78,11 +88,9 @@ func (s *Service) Standin(ctx context.Context, viewerID int64, artifactID, id st
 	s.standins[token] = standinBinding{viewerID: viewerID, connectionID: id, origins: append([]string{}, r.Origins...), expires: expires}
 	s.mu.Unlock()
 	result := &Standin{ConnectionID: id, Value: token, ExpiresAt: expires}
-	if rec.Provider == "basic" {
-		u, _ := url.Parse(r.Origins[0])
-		u.User = url.UserPassword("exhibit", token)
-		u.Path = "" // The stand-in always names the public virtual root.
-		result.AccessURL = u.String()
+	if access != nil {
+		access.User = url.UserPassword("exhibit", token)
+		result.AccessURL = access.String()
 	}
 	return result, nil
 }

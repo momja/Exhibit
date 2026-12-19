@@ -52,10 +52,9 @@ func (s *SQLiteStore) upgradeConnections(ctx context.Context, batch []*Connectio
 		if row.EncryptedSecret == before.EncryptedSecret {
 			continue
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE connections SET encrypted_secret=?,external_ref=?
- WHERE id=? AND owner_id=? AND kind=? AND provider=? AND engine=? AND external_ref=? AND recipe_json=? AND encrypted_secret=? AND status=?`,
-			row.EncryptedSecret, row.ExternalRef,
-			before.ID, before.OwnerID, before.Kind, before.Provider, before.Engine, before.ExternalRef, before.RecipeJSON, before.EncryptedSecret, before.Status)
+		where, args := unchangedConnection(&before)
+		result, err := tx.ExecContext(ctx, `UPDATE connections SET encrypted_secret=?,external_ref=? WHERE `+where,
+			append([]any{row.EncryptedSecret, row.ExternalRef}, args...)...)
 		if err != nil {
 			return err
 		}
@@ -68,4 +67,14 @@ func (s *SQLiteStore) upgradeConnections(ctx context.Context, batch []*Connectio
 		}
 	}
 	return tx.Commit()
+}
+
+// Both offline operations must compare the same account and policy they read.
+// A concurrent upgrade or repair must never be overwritten or deleted.
+func unchangedConnection(rec *ConnectionRecord) (string, []any) {
+	return `id=? AND owner_id=? AND kind=? AND provider=? AND engine=? AND external_ref=?
+ AND recipe_json=? AND encrypted_secret=? AND status=?`, []any{
+			rec.ID, rec.OwnerID, rec.Kind, rec.Provider, rec.Engine, rec.ExternalRef,
+			rec.RecipeJSON, rec.EncryptedSecret, rec.Status,
+		}
 }

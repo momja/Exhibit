@@ -40,7 +40,10 @@ func legacyCredential(box *secrets.Box, rec *store.ConnectionRecord) (recipe, cr
 	var policy recipe
 	var c credential
 	encoded, ok := strings.CutPrefix(rec.EncryptedSecret, "legacy:")
-	if !ok || json.Unmarshal([]byte(rec.RecipeJSON), &policy) != nil || len(policy.Origins) == 0 {
+	if !ok || json.Unmarshal([]byte(rec.RecipeJSON), &policy) != nil || !validStoredOrigins(policy.Origins) {
+		return policy, c, false
+	}
+	if policy.VendorSpec != nil && !validStoredOrigins(policy.VendorSpec.Origins) {
 		return policy, c, false
 	}
 	raw, err := box.Decrypt(encoded)
@@ -79,4 +82,15 @@ func legacyCredential(box *secrets.Box, rec *store.ConnectionRecord) (recipe, cr
 		return policy, c, false
 	}
 	return policy, c, true
+}
+
+// The relay matches exact, canonical HTTPS origins. Do not silently rewrite a
+// stored destination that the user would need to review again.
+func validStoredOrigins(origins []string) bool {
+	for _, site := range origins {
+		if normalized, err := normalizeHTTPSOrigin(site); err != nil || normalized != site {
+			return false
+		}
+	}
+	return len(origins) > 0
 }

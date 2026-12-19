@@ -121,3 +121,39 @@ func TestCredentialChangesRequireAValidBinding(t *testing.T) {
 	_, err = s.Reconnect(ctx, 1, c.ID, ReconnectRequest{Secret: "replacement"})
 	require.Equal(t, VendorNeedsReconnect, ErrorCode(err), "repair cannot re-authorize unverified settings")
 }
+
+func TestUpgradeLeavesInvalidDestinationsUnavailable(t *testing.T) {
+	s, _ := testService(t)
+	ctx := t.Context()
+	db := s.cfg.Store
+	sealed, err := s.cfg.Box.Encrypt(`{"vendor_connection_id":"legacy-account"}`)
+	require.NoError(t, err)
+	policies := map[string]string{
+		"no-origins":     `{"origins":[]}`,
+		"malformed":      `{"origins":["https://%"]}`,
+		"non-https":      `{"origins":["http://localhost"]}`,
+		"noncanonical":   `{"origins":["https://API.example.test"]}`,
+		"invalid-second": `{"origins":["https://api.example.test","https://calendar.example.test/path"]}`,
+		"pinned":         `{"origins":["https://api.example.test"],"vendor_spec":{"origins":["invalid"]}}`,
+	}
+	for id, policy := range policies {
+		row := &store.ConnectionRecord{ID: id, OwnerID: 1, Name: "Notes", Kind: "vendor", Provider: "notes", Engine: "nango", RecipeJSON: policy, EncryptedSecret: "legacy:" + sealed}
+		require.NoError(t, db.CreateConnection(ctx, row, -1))
+	}
+
+	upgraded, unreadable, err := UpgradeLegacyCredentials(ctx, db, s.cfg.Box)
+	require.NoError(t, err)
+	require.Zero(t, upgraded)
+	require.Equal(t, len(policies), unreadable)
+	for id, policy := range policies {
+		row, err := db.GetConnection(ctx, 1, id)
+		require.NoError(t, err)
+		require.Equal(t, "legacy:"+sealed, row.EncryptedSecret, id)
+		require.Equal(t, policy, row.RecipeJSON, id)
+		require.Empty(t, row.ExternalRef, id)
+		account, err := s.metadata(ctx, row)
+		require.NoError(t, err)
+		require.Equal(t, VendorNeedsReconnect, account.Status, id)
+		require.Empty(t, account.Origins, id)
+	}
+}
