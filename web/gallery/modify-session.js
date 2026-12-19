@@ -37,10 +37,14 @@
  *
  * Private mode (Exh-uf6a): the server holds a conversation's choice about
  * saved data, and `privacy` (modify-privacy.js) shows what it reports — on a
- * start, an attach, a continue, a ticket, and the `exhibit_privacy` event every
- * watching page hears. `setPrivate(enabled)` is the lock's press: it changes
- * the choice of this page's conversation, starting one first if there is none,
- * and a prompt sent meanwhile waits for it, so the turn is held to it.
+ * start, an attach, a continue, a ticket, and the `exhibit_privacy` line that
+ * opens every stream and follows every change. `setPrivate(enabled)` is the
+ * lock's press: it changes the choice of this page's conversation, starting
+ * one first if there is none. Each request remembers what the lock meant when
+ * the person sent it and the prompt names that (`expect_private_state`); the
+ * server refuses a prompt sent under anything else, and the request is held to
+ * send again. A press still on its way settles before a prompt leaves, so the
+ * ordinary press-then-send is not refused.
  *
  * An observer owns nothing: it never prompts, never queues and never Stops, so
  * `submit` answers a pending question (lead decision 2) and refuses everything
@@ -460,7 +464,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function fillSlot(entry, { held, reason }) {
     slot = { draft: entry.draft, request: entry.request, display: entry.display,
-      held, reason: reason || '' };
+      privacyIntent: entry.privacyIntent, held, reason: reason || '' };
     renderSlot();
     publishRun();
   }
@@ -580,34 +584,27 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       publishRun();
       return rejectedSwitch(startRefusal || startupFailure);
     }
+    if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
     // The first send is what starts the session, so the run learns its id now.
     run.sessionId = sessionId;
     const query = new URLSearchParams({ idle_only: '1' });
     if (streamId) query.set('stream_id', streamId);
 
-    // A lock change still on its way lands first, so the turn is held to it.
-    // One that failed, or a Stop pressed meanwhile, keeps this change here
-    // rather than sending it under access the person was taking away.
-    const privacyLanded = await privacyWrite;
+    // A lock change still on its way settles first, so a press made before
+    // this left is what the turn runs under. Whether it took is the server's
+    // to say: the prompt names what the person meant, below.
+    await privacyWrite;
     if (disposed || leaving) return rejectedSwitch(PAGE_CLOSING);
     if (admitted !== run || sessionId !== run.sessionId) {
       return rejectedSwitch(msg("modify.session.theConversationChangedTryAgain"));
     }
-    if (!privacyLanded || run.stopRequested) {
-      const reason = run.stopRequested
-        ? msg("modify.session.youStoppedThisChange")
-        : msg("modify.session.privacyChangeHeldThisMessage");
-      admitted = null;
-      setPhase('idle');
-      holdQueuedSlot(reason);
-      publishRun();
-      return rejectedSwitch(reason);
-    }
+    if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
+    const expected = typeof entry.privacyIntent === 'boolean' ? { expect_private_state: entry.privacyIntent } : {};
     let response = null;
     let uncertain = false;
     try {
       response = await apiFetch(sessionPath() + '/prompt?' + query,
-        { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone() }) });
+        { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone(), ...expected }) });
     } catch {
       uncertain = true;
     }
@@ -633,6 +630,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return { kind: 'held', message: UNCERTAIN_STATUS };
     }
     const failure = await response.json().catch(() => ({}));
+    if (failure.code === 'privacy_changed' && admitted === run && !disposed && !leaving) {
+      // The conversation is held to something the lock did not show when the
+      // person sent this: show what it is, and keep the request.
+      privacy?.show(failure.private_state, failure.privacy_revision);
+      return holdUnsent(msg("modify.session.privacyChangeHeldThisMessage"));
+    }
     if (admitted === run && !disposed && !leaving) {
       admitted = null;
       setPhase('idle');
@@ -640,6 +643,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       publishRun();
     }
     return rejectedSwitch(failure.error || msg("modify.session.theAgentCouldNotAcceptThis"));
+  }
+
+  // A request that did not leave goes back to wait, saying why.
+  function holdUnsent(reason) {
+    admitted = null;
+    setPhase('idle');
+    holdQueuedSlot(reason);
+    publishRun();
+    return rejectedSwitch(reason);
   }
 
   // The lock's press. It changes this page's conversation, which starts one
@@ -651,21 +663,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   //
   // `privacyWrite` is the change on its way, published before anything is
   // awaited, so a prompt that leaves after the press — even one whose startup
-  // began first — waits for it. It resolves to whether the change landed; a
-  // failure holds only the prompts that waited for it.
-  let privacyWrite = Promise.resolve(true);
+  // began first — waits for it to settle.
+  let privacyWrite = Promise.resolve();
   function setPrivate(enabled) {
-    if (disposed) return Promise.resolve(false);
-    const write = changePrivacy(enabled);
-    privacyWrite = write;
-    write.then(() => { if (privacyWrite === write) privacyWrite = Promise.resolve(true); });
-    return write;
+    if (disposed) return Promise.resolve();
+    privacyWrite = changePrivacy(enabled);
+    return privacyWrite;
   }
 
   async function changePrivacy(enabled) {
     if (!sessionId && !(await openSession())) {
       if (!disposed) transcript.addNotice(privacyNotChanged(enabled));
-      return false;
+      return;
     }
     // The process is named as well as the conversation: a continued
     // conversation keeps its id, and neither the change nor its answer may
@@ -676,13 +685,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       { method: 'PUT', body: JSON.stringify({ private_state: enabled }) })
       .then(response => response.ok ? response.json() : null)
       .catch(() => null);
-    if (disposed || sessionId !== id || streamId !== stream) return false;
+    if (disposed || sessionId !== id || streamId !== stream) return;
     if (typeof answer?.private_state === 'boolean') {
       privacy?.show(answer.private_state, answer.privacy_revision);
-      return true;
+      return;
     }
     transcript.addNotice(privacyNotChanged(enabled));
-    return false;
   }
 
   function privacyNotChanged(enabled) {
@@ -836,6 +844,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // Once an event has been applied the prefix is confirmed; a later stream
       // cannot replace rows the page may have built on.
       if (attachment && attachmentRows === null) return;
+      // What the conversation is held to is ordered by its own revision, not
+      // the cursor: the line that opens every stream carries no id.
+      if (payload?.type === 'exhibit_privacy') {
+        privacy?.show(payload.private_state, payload.privacy_revision);
+        if (!event.lastEventId) return;
+      }
       if (payload?.type === 'exhibit_message') {
         // A coalesced Markdown snapshot carries no id of its own: it updates an
         // open block without advancing the cursor.
@@ -1221,8 +1235,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // vouched for: its echo may be among what was lost (design §0.1 item 1).
         transcript.dropOpenAssistant();
         transcript.addNotice(msg("modify.session.someEarlierLiveUpdatesAreNo"));
-        // A lost privacy change is restated here.
-        privacy?.show(ev.private_state, ev.privacy_revision);
         if (admitted && !admitted.finished) { admitted.complete = false; admitted.gapped = true; }
         // What was lost may include a turn's start. A watching page assumes one
         // is running until a settle says otherwise, so a reload never sends
@@ -1243,9 +1255,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         break;
       case 'exhibit_interaction':
         handleInteraction(ev);
-        break;
-      case 'exhibit_privacy':
-        privacy?.show(ev.private_state, ev.privacy_revision);
         break;
       case 'exhibit_artifact_saved':
         if (ev.artifactId === artifact) {
@@ -1439,6 +1448,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (refusal) return rejectedSwitch(refusal);
     const entry = buildModifyRequest(draft);
     if (!entry.ok) return { kind: 'rejected', message: entry.reason };
+    // What the person meant this to run under, as the lock stood when they sent
+    // it; a request that waits in the queue keeps it.
+    entry.privacyIntent = privacy?.intended;
     // Watching somebody else's run, the one thing this page may still send is
     // an answer to the agent's own question (Exh-xj41 lead decision 2): the
     // question route is its own and cannot collide with the run. A reload of
@@ -1478,11 +1490,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   async function stop() {
     const run = admitted;
     // Stop is the run owner's control; an observer stops nothing.
-    if (observing || !sessionId || !run || run.finished) return;
+    if (observing || !run || run.finished) return;
     run.stopRequested = true;
     if (slot && !slot.held) fillSlot(slot, { held: true, reason: msg("modify.session.youStoppedThisChange") });
     stageLabel = msg("modify.session.stopping");
     publishRun();
+    // Still starting, there is nothing to abort: the send sees the Stop
+    // before its request leaves.
+    if (!sessionId) return;
     try {
       await apiFetch(sessionPath() + '/abort', { method: 'POST' });
     } catch {
@@ -1878,6 +1893,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     });
     listen(ui.queueSend, 'click', async () => {
       if (!slot || admitted || observing || admissionRefusal()) return;
+      // Sending it again is sending it now, under the lock as it stands.
+      slot.privacyIntent = privacy?.intended;
       await admitSlot(slot);
     });
   }

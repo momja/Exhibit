@@ -238,6 +238,14 @@
     "message": "resume_session_id needs artifact_id",
     "description": "API error: continuing a conversation requires naming its tool. Keep the field names as is."
   },
+  "server.api.agent.privacyChanged": {
+    "message": "Private mode changed before this message reached the agent, so it wasn’t sent. Check the lock and send it again.",
+    "description": "API error: a message to the agent was refused because the conversation's setting for keeping the artifact's saved data private was not what the person's page showed when they sent it."
+  },
+  "server.api.agent.privacyStreamRequired": {
+    "message": "stream_id is required to change a conversation’s privacy",
+    "description": "API error: a request to change a conversation's private-data setting did not name the agent process it was meant for. Keep the field name as is."
+  },
   "server.api.agent.privateStateRequired": {
     "message": "private_state must be true or false",
     "description": "API error: the request to change a conversation's private-data setting did not say whether it is on or off. Keep the field name as is."

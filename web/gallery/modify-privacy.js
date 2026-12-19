@@ -15,7 +15,12 @@
  * hears, and from a conversation's start or ticket. Each carries the choice's
  * revision, and a report older than the one shown is ignored, so replies and
  * events arriving in either order, from this tab or another, settle on the
- * latest. `adopt` starts over for another conversation, or none.
+ * latest. `adopt` starts over for another conversation, or none, and forgets
+ * a press made for the last one.
+ *
+ * `intended` is what the person means a message sent now to run under: the
+ * setting a press is changing to, or else the one shown. A message carries it,
+ * and the server refuses one sent under anything else.
  */
 export function connectModifyPrivacy({ root, onChange }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById?.(id) || null;
@@ -25,6 +30,8 @@ export function connectModifyPrivacy({ root, onChange }) {
   let enabled = artifactDefault;
   let revision = -1;
   let busy = false;
+  let target;
+  let press = 0;
   let disposed = false;
 
   // A change still on its way when the page is torn down must not draw over
@@ -38,13 +45,18 @@ export function connectModifyPrivacy({ root, onChange }) {
 
   async function toggle() {
     if (busy) return;
+    const mine = ++press;
     busy = true;
+    target = !enabled;
     render();
     try {
-      await onChange?.(!enabled);
+      await onChange?.(target);
     } finally {
-      busy = false;
-      render();
+      if (press === mine) {
+        busy = false;
+        target = undefined;
+        render();
+      }
     }
   }
 
@@ -56,6 +68,9 @@ export function connectModifyPrivacy({ root, onChange }) {
   }
 
   function adopt(value, at) {
+    press++;
+    busy = false;
+    target = undefined;
     enabled = artifactDefault;
     revision = -1;
     show(value, at);
@@ -67,6 +82,7 @@ export function connectModifyPrivacy({ root, onChange }) {
   return {
     get enabled() { return enabled; },
     get busy() { return busy; },
+    get intended() { return busy ? target : enabled; },
     show,
     adopt,
     dispose() {

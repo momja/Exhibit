@@ -334,9 +334,7 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 
 func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeBaseline bool) (map[string]any, error) {
 	state := s.AttachmentState()
-	private, revision, err := s.StatePrivate(func() (bool, error) {
-		return ro.cfg.Store.AgentStatePrivate(ctx, s.OwnerID, s.ArtifactID())
-	})
+	private, revision, err := ro.sessionPrivacy(ctx, s)
 	if err != nil {
 		return nil, err
 	}
@@ -360,6 +358,14 @@ func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeB
 	}
 	resp["sse_ticket"] = ticket
 	return resp, nil
+}
+
+// sessionPrivacy is what the session's agent is held to about its artifact's
+// saved data now, and the revision of that answer (Exh-uf6a).
+func (ro *Router) sessionPrivacy(ctx context.Context, s *agent.Session) (bool, uint64, error) {
+	return s.StatePrivate(func() (bool, error) {
+		return ro.cfg.Store.AgentStatePrivate(ctx, s.OwnerID, s.ArtifactID())
+	})
 }
 
 // agentSessionTicket mints a fresh SSE ticket for an existing session. A ticket
@@ -416,6 +422,12 @@ type agentPromptRequest struct {
 	// TimeZone is the browser's IANA zone at send time, which
 	// get_current_time answers in (Exh-yv8y). Optional.
 	TimeZone string `json:"time_zone"`
+	// ExpectPrivateState is what the page's lock showed, or was changing to,
+	// when the person sent this (Exh-uf6a). It changes nothing: a prompt sent
+	// under one privacy is refused if the conversation is held to the other,
+	// so a lock change that failed, or one the page had not heard of, never
+	// lets a turn start with access the person did not see. Optional.
+	ExpectPrivateState *bool `json:"expect_private_state"`
 }
 
 type agentPromptImage struct {
@@ -465,6 +477,20 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		descriptors = append(descriptors, descriptor)
 	}
+	if req.ExpectPrivateState != nil {
+		private, revision, err := ro.sessionPrivacy(r.Context(), s)
+		if err != nil {
+			serverError(w, r, "read agent saved-data privacy", err)
+			return
+		}
+		if private != *req.ExpectPrivateState {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"error": messages.Text(requestLocale(r), "server.api.agent.privacyChanged"),
+				"code":  "privacy_changed", "private_state": private, "privacy_revision": revision,
+			})
+			return
+		}
+	}
 	if err := prompt(r.Context(), req.Message, images, descriptors, req.TimeZone); err != nil {
 		switch {
 		case errors.Is(err, agent.ErrQuestionPending):
@@ -506,6 +532,10 @@ type agentPrivacyRequest struct {
 func (ro *Router) agentPrivacy(w http.ResponseWriter, r *http.Request) {
 	s := ro.agentSession(w, r)
 	if s == nil {
+		return
+	}
+	if r.URL.Query().Get("stream_id") == "" {
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.privacyStreamRequired"))
 		return
 	}
 	if _, ok := agentStreamCursor(w, r, s); !ok {
@@ -716,24 +746,21 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "event: exhibit_attachment\nid: %d\ndata: %s\n\n", since, attachment)
 		flusher.Flush()
 	}
-	// Events the page lost may include a privacy change (Exh-uf6a), so the gap
-	// says what the conversation is held to. Read after subscribing: any later
-	// change arrives as an event with a higher revision.
-	gap := []byte(`{"type":"exhibit_stream_gap"}`)
-	private, revision, err := s.StatePrivate(func() (bool, error) {
-		return ro.cfg.Store.AgentStatePrivate(r.Context(), s.OwnerID, s.ArtifactID())
-	})
-	if err == nil {
-		gap = agent.PrivacyEvent("exhibit_stream_gap", private, revision)
+	// Every stream opens with what the conversation is held to (Exh-uf6a):
+	// whatever this page missed — a gap, a replaced prefix, a change made
+	// before it subscribed — the lock starts from the truth. Read after
+	// subscribing, so a later change arrives as an event with a higher
+	// revision. It carries no id: it is ordered by its revision, not the cursor.
+	if private, revision, err := ro.sessionPrivacy(r.Context(), s); err == nil {
+		fmt.Fprintf(w, "data: %s\n\n", agent.PrivacyEvent(private, revision))
+		flusher.Flush()
 	} else {
-		slog.Warn("read agent saved-data privacy for a stream gap", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+		slog.Warn("read agent saved-data privacy for a stream", slog.String("session_id", s.ID), slog.String("err", err.Error()))
 	}
-	streamAgentEvents(w, r, flusher, events, oldest, since, gap)
+	streamAgentEvents(w, r, flusher, events, oldest, since)
 }
 
-// streamAgentEvents replays and follows a session's events. gap is the line
-// sent in place of events retention already dropped.
-func streamAgentEvents(w http.ResponseWriter, r *http.Request, flusher http.Flusher, events <-chan agent.StreamEvent, oldest, since uint64, gap []byte) {
+func streamAgentEvents(w http.ResponseWriter, r *http.Request, flusher http.Flusher, events <-chan agent.StreamEvent, oldest, since uint64) {
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	// Replay up to the cursor only into the Markdown accumulator. A reconnect
@@ -741,7 +768,7 @@ func streamAgentEvents(w http.ResponseWriter, r *http.Request, flusher http.Flus
 	markdown := agentMarkdownStream{incomplete: oldest > 1}
 	next := oldest
 	if since < oldest-1 {
-		fmt.Fprintf(w, "id: %d\ndata: %s\n\n", oldest-1, gap)
+		fmt.Fprintf(w, "id: %d\ndata: %s\n\n", oldest-1, `{"type":"exhibit_stream_gap"}`)
 		flusher.Flush()
 	}
 	markdownTicker := time.NewTicker(agentMarkdownInterval)

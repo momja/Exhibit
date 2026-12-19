@@ -726,7 +726,7 @@ func (m *Manager) reserveProcess(ctx context.Context, ownerID int64) (func(), er
 
 // ArtifactStatePrivateChanged reaches the live conversations on an artifact
 // whose owner just changed its saved-data default (Exh-uf6a).
-func (m *Manager) ArtifactStatePrivateChanged(ownerID int64, artifactID string, private bool) {
+func (m *Manager) ArtifactStatePrivateChanged(ownerID int64, artifactID string, artifactDefault func() (bool, error)) {
 	m.mu.Lock()
 	var affected []*Session
 	for _, s := range m.sessions {
@@ -736,7 +736,7 @@ func (m *Manager) ArtifactStatePrivateChanged(ownerID int64, artifactID string, 
 	}
 	m.mu.Unlock()
 	for _, s := range affected {
-		s.artifactStatePrivateChanged(private)
+		s.artifactStatePrivateChanged(artifactDefault)
 	}
 }
 
@@ -1004,8 +1004,9 @@ func (s *Session) SetStatePrivate(ctx context.Context, private bool) (uint64, er
 // artifactStatePrivateChanged tells a conversation that has made no choice of
 // its own that the artifact's default it follows has changed, so every page
 // watching it shows what it is now held to. One that has made a choice is
-// unaffected.
-func (s *Session) artifactStatePrivateChanged(private bool) {
+// unaffected. The default is read after the revision is taken, so when two
+// changes race, the higher revision carries the one saved last.
+func (s *Session) artifactStatePrivateChanged(artifactDefault func() (bool, error)) {
 	s.mu.Lock()
 	if s.closed || s.grant.StateChoice() != nil {
 		s.mu.Unlock()
@@ -1014,18 +1015,23 @@ func (s *Session) artifactStatePrivateChanged(private bool) {
 	s.privacyRevision++
 	revision := s.privacyRevision
 	s.mu.Unlock()
+	private, err := artifactDefault()
+	if err != nil {
+		slog.Warn("read the artifact's saved-data default", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+		return
+	}
 	s.broadcastPrivacy(private, revision)
 }
 
 // PrivacyEvent is the stream line that tells a page what the conversation is
 // held to; a page shows the one with the highest revision.
-func PrivacyEvent(eventType string, private bool, revision uint64) []byte {
-	event, _ := json.Marshal(map[string]any{"type": eventType, "private_state": private, "privacy_revision": revision})
+func PrivacyEvent(private bool, revision uint64) []byte {
+	event, _ := json.Marshal(map[string]any{"type": "exhibit_privacy", "private_state": private, "privacy_revision": revision})
 	return event
 }
 
 func (s *Session) broadcastPrivacy(private bool, revision uint64) {
-	s.broadcast(PrivacyEvent("exhibit_privacy", private, revision))
+	s.broadcast(PrivacyEvent(private, revision))
 }
 
 // StatePrivate reports whether the agent is kept from the artifact's saved

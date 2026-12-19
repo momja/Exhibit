@@ -221,12 +221,27 @@ func TestPrivateConversationKeepsSavedDataFromTheModel(t *testing.T) {
 	private, revision = reportedPrivacy(t, r, session)
 	assert.True(t, private, "the conversation's choice")
 	assert.Equal(t, uint64(1), revision)
-	send("show state")
+
+	asked := len(h.llm.messagesInRole("user"))
+	w = doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/prompt",
+		map[string]any{"message": "show state", "expect_private_state": false})
+	require.Equal(t, http.StatusConflict, w.Code, "sent while the lock showed open, so not started private")
+	assert.Contains(t, w.Body.String(), `"code":"privacy_changed"`)
+	private, revision = decodePrivacy(t, w)
+	assert.True(t, private, "the answer says what the conversation is held to")
+	assert.Equal(t, uint64(1), revision)
+	assert.Len(t, h.llm.messagesInRole("user"), asked, "the model was sent nothing")
+	w = doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/prompt",
+		map[string]any{"message": "show state", "expect_private_state": true})
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	settles(t, events, 1)
 	tools := strings.Join(h.llm.messagesInRole("tool"), "\n")
 	assert.Contains(t, tools, "private from agents")
 	assert.NotContains(t, tools, privateSecret)
 
-	w = doJSON(t, r, "PUT", "/api/agent/sessions/"+session+"/privacy", map[string]any{})
+	w = doJSON(t, r, "PUT", "/api/agent/sessions/"+session+"/privacy", map[string]any{"private_state": false})
+	assert.Equal(t, http.StatusBadRequest, w.Code, "the route needs to know which process the page is on")
+	w = doJSON(t, r, "PUT", privacyRoute(t, r, session), map[string]any{})
 	assert.Equal(t, http.StatusBadRequest, w.Code, "the route needs an answer")
 	assert.Equal(t, uint64(2), setConversationPrivate(t, r, session, false))
 	send("show state")
@@ -323,11 +338,20 @@ func reportedPrivacy(t *testing.T, r *Router, session string) (bool, uint64) {
 	return decodePrivacy(t, w)
 }
 
+// privacyRoute is the page's route for changing the conversation's choice,
+// naming the process the conversation is running in now.
+func privacyRoute(t *testing.T, r *Router, session string) string {
+	t.Helper()
+	s := r.cfg.Agent.Get(defaultOwnerID, session)
+	require.NotNil(t, s, "the conversation is running")
+	return "/api/agent/sessions/" + session + "/privacy?stream_id=" + s.StreamID
+}
+
 // setConversationPrivate makes the conversation's choice through the page's
 // route and returns the choice's revision.
 func setConversationPrivate(t *testing.T, r *Router, session string, private bool) uint64 {
 	t.Helper()
-	w := doJSON(t, r, "PUT", "/api/agent/sessions/"+session+"/privacy", map[string]any{"private_state": private})
+	w := doJSON(t, r, "PUT", privacyRoute(t, r, session), map[string]any{"private_state": private})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	got, revision := decodePrivacy(t, w)
 	require.Equal(t, private, got, "the answer is the choice now held")
@@ -381,8 +405,9 @@ func TestAContinuedConversationKeepsItsPrivacyChoice(t *testing.T) {
 	assert.NotContains(t, tools, privateSecret, "the continued turn was refused too")
 
 	setConversationPrivate(t, r, resumed, false)
+	route := privacyRoute(t, r, resumed)
 	closeAndWait(t, r, resumed)
-	w := doJSON(t, r, "PUT", "/api/agent/sessions/"+resumed+"/privacy", map[string]any{"private_state": true})
+	w := doJSON(t, r, "PUT", route, map[string]any{"private_state": true})
 	assert.Equal(t, http.StatusNotFound, w.Code, "an ended conversation is not changed")
 	private, _ = reportedPrivacy(t, r, resume(t, r, id, session))
 	assert.False(t, private, "a change between turns is kept too")

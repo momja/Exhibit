@@ -1770,9 +1770,14 @@ What it does not cover:
   before its data is first read if it must never reach a model.
 
 Prompts never carry the choice, so no prompt, however late or refused, can
-change it. Every page on the conversation shows what the server reports,
-ordered by the choice's revision, so a page never shows protection that was
-not confirmed, and two tabs agree on the latest choice.
+change it. Each prompt from the Modify page names the privacy the person saw
+when sending it, and the server refuses one whose conversation is held to the
+other (`409 privacy_changed`), so a lock change that failed or that the page
+had not heard of never starts a turn with access the person did not see.
+Every page on the conversation shows what the server reports, ordered by the
+choice's revision and restated at the start of every stream, so a page never
+shows protection that was not confirmed, and two tabs agree on the latest
+choice.
 
 ## Native app and Home Screen
 

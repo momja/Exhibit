@@ -794,12 +794,13 @@ test('closing the page releases the session and stops reconnecting', async () =>
 
 // --- private saved data (Exh-uf6a) ------------------------------------------
 
-// What modify-privacy.js gives the session: the two ways it hears what the
-// server holds the conversation to.
-function privacyStub() {
+// What modify-privacy.js gives the session: what the person means a message
+// to run under, and the two ways it hears what the server holds the
+// conversation to.
+function privacyStub(intended) {
   const calls = [];
   return {
-    calls,
+    calls, intended,
     show(value, at) { calls.push(['show', value, at]); },
     adopt(value, at) { calls.push(['adopt', value, at]); }
   };
@@ -919,50 +920,71 @@ test('a send whose startup began first still waits for a press made meanwhile', 
   h.dispose();
 });
 
-test('a message waiting on a lock change that fails, or on a Stop, is kept rather than sent', async () => {
-  const privacy = privacyStub();
-  let answer = deferred();
-  const h = await harness({ privacy, responses: { privacy: () => answer.promise } });
+test('a prompt names what the lock meant, and one the server refuses for it is kept', async () => {
+  const privacy = privacyStub(true);
+  const h = await harness({ privacy, responses: {
+    prompt: () => json(409, { code: 'privacy_changed', error: 'Private mode changed.', private_state: false, privacy_revision: 3 })
+  } });
+  const result = await h.session.submit(draft('Summarize my entries'));
+  assert.equal(h.api.promptBodies()[0].expect_private_state, true, 'sent meaning private');
+  assert.equal(result.kind, 'rejected');
+  assert.equal(result.message,
+    'This message wasn’t sent, because private mode changed or didn’t switch as the lock showed when you sent it. Check the lock and send it again.');
+  assert.deepEqual(privacy.calls.at(-1), ['show', false, 3], 'the lock shows what the conversation is held to');
+  assert.equal(h.lastRun().phase, 'idle');
+  h.dispose();
+});
+
+test('a queued request keeps what the lock meant when it was sent', async () => {
+  const privacy = privacyStub(false);
+  const h = await harness({ privacy });
   await h.session.submit(draft('Tidy the layout'));
+  privacy.intended = true;
+  assert.equal((await h.session.submit(draft('Summarize my entries'))).kind, 'queued');
+  privacy.intended = false;
   h.echo('Tidy the layout');
   h.emit({ type: 'agent_settled', ok: true });
   await h.settle();
+  assert.deepEqual(h.api.promptBodies().map(body => body.expect_private_state), [false, true]);
+  h.dispose();
+});
 
-  const failing = h.session.setPrivate(true);
-  const held = h.session.submit(draft('Summarize my entries'));
+test('Stop pressed while the conversation starts, or while a lock change settles, keeps the request', async () => {
+  const privacy = privacyStub();
+  const started = deferred();
+  const answer = deferred();
+  const h = await harness({ privacy, responses: { create: () => started.promise, privacy: () => answer.promise } });
+  const starting = h.session.submit(draft('Tidy the layout'));
   await h.settle();
-  answer.resolve(json(500));
-  await failing;
-  const heldResult = await held;
-  assert.equal(heldResult.kind, 'rejected');
-  assert.equal(heldResult.message,
-    'This message wasn’t sent, because the change to private mode didn’t go through. Send it again when you’re ready.');
-  assert.equal(h.api.prompts().length, 1, 'the waiting message did not leave');
+  await h.page.byId('modify-stop').click();
+  started.resolve(json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1' }));
+  const first = await starting;
+  assert.equal(first.kind, 'rejected');
+  assert.equal(first.message, 'You stopped this change.');
+  assert.equal(h.api.prompts().length, 0, 'nothing left');
+  assert.equal(h.api.posts('/abort').length, 0, 'and there was nothing to abort');
 
-  answer = deferred();
   const changing = h.session.setPrivate(true);
-  const stopped = h.session.submit(draft('Summarize my entries'));
+  const waiting = h.session.submit(draft('Summarize my entries'));
   await h.settle();
   await h.page.byId('modify-stop').click();
   await h.settle();
   answer.resolve(json(200, { private_state: true, privacy_revision: 1 }));
   await changing;
-  const stoppedResult = await stopped;
-  assert.equal(stoppedResult.kind, 'rejected');
-  assert.equal(stoppedResult.message, 'You stopped this change.');
-  assert.equal(h.api.prompts().length, 1);
-
-  assert.equal((await h.session.submit(draft('Summarize my entries'))).kind, 'accepted',
-    'a later message is not held by an earlier failure');
+  const second = await waiting;
+  assert.equal(second.message, 'You stopped this change.');
+  assert.equal(h.api.prompts().length, 0);
   h.dispose();
 });
 
-test('a stream gap restates what the conversation is held to', async () => {
+test('the line that opens a stream says what the conversation is held to', async () => {
   const privacy = privacyStub();
   const h = await harness({ privacy });
   await h.session.submit(draft('Tidy the layout'));
-  h.emit({ type: 'exhibit_stream_gap', private_state: true, privacy_revision: 2 });
+  h.emit({ type: 'exhibit_privacy', private_state: true, privacy_revision: 2 });
   assert.deepEqual(privacy.calls.at(-1), ['show', true, 2]);
+  h.stream().deliver({ type: 'exhibit_privacy', private_state: false, privacy_revision: 3 }, { id: 4 });
+  assert.deepEqual(privacy.calls.at(-1), ['show', false, 3], 'and a change on the stream, which has an id');
   h.dispose();
 });
 

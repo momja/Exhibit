@@ -17,7 +17,7 @@ func recordedAgentStream(oldest, since uint64, records ...agent.StreamEvent) str
 	}
 	close(events)
 	response := httptest.NewRecorder()
-	streamAgentEvents(response, httptest.NewRequest(http.MethodGet, "/events", nil), response, events, oldest, since, []byte(`{"type":"exhibit_stream_gap"}`))
+	streamAgentEvents(response, httptest.NewRequest(http.MethodGet, "/events", nil), response, events, oldest, since)
 	return response.Body.String()
 }
 
