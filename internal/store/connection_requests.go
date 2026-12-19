@@ -38,21 +38,33 @@ type ConnectionRequestStore interface {
 // pending suggestions. A raw store has no operator catalog.
 type connectionRequests struct {
 	*SQLiteStore
-	matches     func(*ConnectionRecord) bool
-	fingerprint func(string) string
+	matches           func(*ConnectionRecord) bool
+	fingerprint       func(string) string
+	verifyCredentials bool
 }
 
 func (s *SQLiteStore) ConnectionRequests(matches func(*ConnectionRecord) bool, fingerprint func(string) string) ConnectionRequestStore {
 	return connectionRequests{SQLiteStore: s, matches: matches, fingerprint: fingerprint}
 }
 
+// VerifiedConnectionRequests allows the connector verifier to authenticate
+// a saved account inside the transaction. Ordinary metadata matchers never
+// receive ciphertext or a managed account reference.
+func (s *SQLiteStore) VerifiedConnectionRequests(verify func(*ConnectionRecord) bool, fingerprint func(string) string) ConnectionRequestStore {
+	return connectionRequests{SQLiteStore: s, matches: verify, fingerprint: fingerprint, verifyCredentials: true}
+}
+
 // Reconcile a request with the owner's active, named grants in the same
 // transaction that inserts it and counts the remaining eight slots. Retire
 // legacy requests left by old repairs, so unlinking never revives them.
-// No credential material is read. Unrelated services can use the same native
-// recipe and must always be resolved by a specific, reviewed grant.
+// Unrelated services can use the same native recipe and must always be
+// resolved by a specific, reviewed grant.
 func (s connectionRequests) reconcile(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID, provider string) (bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT c.provider,c.kind,c.engine,c.recipe_json
+	columns := "c.provider,c.kind,c.engine,c.recipe_json"
+	if s.verifyCredentials {
+		columns = prefixedConnectionColumns()
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT `+columns+`
  FROM artifact_connection_grants g
  JOIN connections c ON c.id=g.connection_id AND c.owner_id=g.viewer_id
  JOIN artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
@@ -67,11 +79,16 @@ func (s connectionRequests) reconcile(ctx context.Context, tx *sql.Tx, ownerID i
 	var resolved []string
 	linked := false
 	for rows.Next() {
-		var c ConnectionRecord
-		if err := rows.Scan(&c.Provider, &c.Kind, &c.Engine, &c.RecipeJSON); err != nil {
+		c := &ConnectionRecord{}
+		if s.verifyCredentials {
+			c, err = scanConnection(rows)
+		} else {
+			err = rows.Scan(&c.Provider, &c.Kind, &c.Engine, &c.RecipeJSON)
+		}
+		if err != nil {
 			return false, err
 		}
-		if s.matches == nil || s.matches(&c) {
+		if s.matches == nil || s.matches(c) {
 			resolved = append(resolved, c.Provider)
 			linked = linked || c.Provider == provider
 		}

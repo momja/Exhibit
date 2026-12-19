@@ -14,10 +14,15 @@ Every phase is off by default. The relay requires a signed-in browser session
 or the instance's service token; anonymous pass-through use, public-link
 visitors, top-level render pages and widgets cannot spend relay authority.
 Use the existing app/render origins, database, blob store and server secret.
-For a separate development instance on T3 Code:
+For a new development instance on T3 Code, create a private key once and
+reuse it on every start. Keep the key directory separate from the database.
 
 ```bash
-DATA_DIR=/tmp/exhibit-connectors \
+install -d -m 700 "$HOME/.config/exhibit-dev"
+key="$HOME/.config/exhibit-dev/connector.key"
+if [ ! -e "$key" ]; then (umask 077 && openssl rand 32 > "$key"); fi
+
+DATA_DIR=/tmp/exhibit-connectors EXHIBIT_SECRET_FILE="$key" \
 ADDR=:18080 RENDER_ADDR=:18081 \
 APP_ORIGIN=http://t3code:18080 RENDER_ORIGIN=http://t3code:18081 \
 AUTH_TOKEN=your-dev-service-token \
@@ -27,15 +32,16 @@ go run ./cmd/server
 ```
 
 Production uses the normal two HTTPS origins and authentication configuration.
-`EXHIBIT_SECRET`, or the generated `secret.key` beside the database, encrypts
-credentials and connector response caches with the same AES-GCM facility used
-for agent keys. Keep the secret with backups; changing or losing it prevents
-decryption of existing connections.
+All connector modes, including Composio alone, require one external server key.
+See [Upgrading saved connections](#upgrading-saved-connections) before enabling
+connectors on an existing instance.
 
 | Variable | Purpose |
 | --- | --- |
 | `RELAY_ENABLED` | Enable the authenticated API relay and its permission UI. |
 | `CONNECTORS_ENABLED` | Enable the experimental connection framework. |
+| `EXHIBIT_SECRET` | Stable secret from the deployment secret store. With connectors enabled, at least 16 bytes after trimming outer whitespace. Use a random value, such as the output of `openssl rand -hex 32`. |
+| `EXHIBIT_SECRET_FILE` | Alternative to `EXHIBIT_SECRET`. Supply an existing file containing exactly 32 raw bytes on a separate mount outside `DATA_DIR`. |
 | `CONNECTORS_CUSTOM_ENABLED` | Also enable advanced custom API key, Bearer and Basic setup; off by default. |
 | `CONNECTORS_OAUTH_ENABLED` | Enable the reviewed native GitHub OAuth flow. |
 | `CONNECTORS_VENDOR_ENABLED` | Enable operator-reviewed managed OAuth providers. |
@@ -52,6 +58,105 @@ approved tools when custom setup is disabled; creating or repairing one requires
 the custom flag.
 Origins and viewer grants remain necessary after enabling any flag. No
 pre-existing allow row silently becomes a relay or connection grant.
+
+## Upgrading saved connections
+
+1. Stop Exhibit and keep a trusted pre-upgrade database backup. Back up the
+   original server key separately. Protect both backups against modification.
+2. If your existing `EXHIBIT_SECRET` is shorter than 16 bytes after trimming
+   outer whitespace, follow [the short secret procedure](#replacing-a-short-server-secret)
+   below in place of steps 2 and 3. Otherwise keep its exact value. If
+   Exhibit generated `DATA_DIR/secret.key`, move the original 32-byte file
+   unchanged to a separate secret mount and set `EXHIBIT_SECRET_FILE` to its
+   path. Restrict read access to the server. Leave no copy on the data volume.
+   The file contains binary key material. Pasting its hex or base64 encoding
+   into `EXHIBIT_SECRET` would produce a different key.
+3. For an existing database with saved connections, run
+   `server connection upgrade` once with the new binary, the original
+   `DATA_DIR` and exactly one external key source. Use the stopped,
+   trusted database. The old format cannot prove which destinations were
+   originally approved. Inspect the saved accounts and settings first if
+   there is any doubt. Never put this command in a restart script.
+4. Check the reported counts. The command runs database migrations,
+   clears the old response cache and binds readable credentials to their
+   saved owner, account and settings. It exits without contacting providers
+   or starting a listener. If interrupted, rerun it on the same trusted
+   snapshot. It skips accounts already upgraded.
+5. Start Exhibit normally. Verify a known account before resuming scheduled
+   work. The first requests fetch fresh responses. The server checks key
+   length and file location. Operators must ensure randomness, separate
+   storage and independent backups.
+
+Fresh installations skip the upgrade command. With connectors disabled and
+neither key setting, Exhibit retains the generated-key behavior. Opening a
+database with the new binary, even with connectors disabled, applies the
+schema migration and clears pre-upgrade response caches. Ordinary startup
+never converts an old credential. Old or unreadable accounts appear as
+`needs_reconnect` with `recovery_required` set and their unverified settings
+hidden. The Connections page offers **Get help** and the local connection
+ID so the owner can identify the account for an administrator.
+
+### Replacing a short server secret
+
+Older releases allowed short values of `EXHIBIT_SECRET`. A new key alone
+cannot open the data encrypted with that value. For this case only, convert
+the saved connections and all personal agent provider keys together.
+
+1. Keep Exhibit stopped. Preserve the trusted backup and the old secret
+   separately. Configure a new, stable random `EXHIBIT_SECRET` or an external
+   32-byte `EXHIBIT_SECRET_FILE` as the destination. Use this new key for
+   the command and every subsequent startup.
+2. Supply the original, nonempty environment value through a protected pipe
+   or file outside the data volume, preserving every byte. The following
+   example assumes the old secret is mounted at `/run/secrets/exhibit-previous`.
+   An extra newline changes the key. Keep both secrets out of command arguments.
+
+   ```sh
+   server connection upgrade --legacy-secret-stdin < /run/secrets/exhibit-previous
+   ```
+
+3. The command accepts the old secret only during this offline conversion.
+   If any connection or agent key cannot be verified, the credential writes
+   roll back together. Schema migrations and cache cleanup have already run.
+   Check both keys and the trusted backup before retrying. Repeating the
+   command with the same destination leaves converted records unchanged.
+4. After success remove the old input from the server. Resume the main
+   procedure at step 4. Check a saved agent key as well as a connection.
+   OAuth clients must register again, existing grants remain valid, and
+   users should reload open tabs and refresh Home widgets to renew signed
+   references.
+
+### Recovering an unreadable account
+
+Check the original server key first. A wrong key can make healthy accounts
+appear unreadable. A failed conversion leaves the encrypted bytes and
+provider status intact. Restore the correct key and repeat the upgrade on
+the trusted snapshot. Restoring the correct key alone suffices for accounts
+already upgraded. Rollback requires the pre-upgrade database and matching
+key. Earlier backups may still contain keys and cached responses.
+
+If the saved settings cannot be verified, avoid entering replacement
+credentials. Restore a trusted copy or revoke access independently at the
+provider. Use Disconnect for readable accounts. An unreadable account cannot
+prove whether it had a remote authorization, even when its stored type says
+it was local. An operator can release the local slot and unblock profile
+deletion after independently confirming that no remote access remains.
+
+1. Confirm the account and revocation independently of the damaged row.
+   For an advanced connection, confirm that the provider key was revoked
+   or that there was no remote access to revoke.
+   Stop Exhibit and keep a backup. Check the configured key against a known
+   working account and confirm the local owner and connection IDs.
+2. With the same `DATA_DIR` and external key, run
+   `server connection forget-unreadable <owner-id> <connection-id> --remote-revoked`.
+   The flag records the operator's confirmation for this invocation.
+   The command makes no provider calls. It removes the selected local
+   connection and its grants only if it is unreadable with the supplied key.
+   A wrong key can cause data loss.
+3. Restart Exhibit. The owner can now add a new connection and approve its
+   destinations or complete profile deletion.
+
+## Provider setup
 
 For GitHub, set `CONNECTORS_GITHUB_CLIENT_ID` and
 `CONNECTORS_GITHUB_CLIENT_SECRET`, then register
@@ -121,16 +226,19 @@ inject to forward mode.
 Connections persist their engine, external reference and reviewed provider
 settings. Changing a provider's configured engine affects new connections and
 new flows only. Existing connections keep their original engine and policy;
-the UI reports changed configuration. Unusable credentials report `needs_reconnect`
-and show a reconnect action. Reconnection repairs the existing connection under
-its pinned engine and reviewed policy. It preserves the connection ID, tool
-grants, schedules and request quota; no second connection slot is needed.
+the UI reports changed configuration. When a provider requests a new sign-in,
+a verified account can reconnect under its pinned engine and reviewed policy.
+If the settings themselves cannot be verified, use
+[account recovery](#recovering-an-unreadable-account) instead. Reconnection
+preserves the connection ID, tool grants, schedules and request quota without
+using another connection slot.
 Cached responses and stand-ins are invalidated when the credential is replaced.
 It does not move an existing account to another vendor or expand its API origins.
 Keep the original engine's operator key configured until its connections are
 removed. Failure to retire the previous remote account leaves repair retryable.
-Migration 049 pins earlier managed connections to Nango and resolves their
-legacy encrypted reference without transferring credentials between vendors.
+Migration 049 pins earlier managed connections to Nango. The credential
+upgrade recovers any missing account reference from the encrypted record
+and checks that an existing reference matches before sealing it.
 
 Migration 052 records unfinished managed authorizations before authentication
 starts. If consent succeeds but local completion fails (for example, because
@@ -288,13 +396,18 @@ again. An operator provider map that still sets `allow_writes` refuses to load,
 naming the provider, until the field is deleted.
 
 **Connection grants are additive.** The artifact's approved origins remain its
-network boundary. A connection supplies credentials only to its matching API
-origin; attaching it does not narrow unrelated traffic. An artifact may use two
-connections at different origins alongside an approved public API, stylesheet,
-font or CDN. Each matching API receives only its own credential; approved
-standalone requests carry no connector credential. Unapproved origins still
-require the ordinary network approval, and operator policy remains enforced.
-The artifact page and its conversation use the same origin-approval flow.
+network boundary. A verified connection supplies credentials only to its matching
+API origin. An artifact may use two connections at different origins alongside
+an approved public API, stylesheet, font or CDN. Each matching API receives only
+its own credential. Approved standalone requests carry no connector credential.
+Unapproved origins still require the ordinary network approval, and operator
+policy remains enforced. The artifact page and its conversation use the same
+origin-approval flow.
+
+If a linked account cannot be verified, Exhibit cannot tell which destination
+it used to cover. For that viewer and artifact, the server pauses anonymous
+relay requests and public cache hits until the account is recovered or unlinked.
+Other verified connections still work. The saved network approvals stay intact.
 
 Credential custody protects the secret. Once an API response reaches artifact
 code, that code can process it, save it and send it to other approved origins.
@@ -445,7 +558,10 @@ maintenance runs at startup and every six hours even with connectors disabled.
 Deleted SQLite pages can be reused; these limits bound retained cache data,
 not the database file's historical high-water size.
 
-Connector responses scrub reflected credential material before delivery.
+Exhibit scrubs known reflected credentials and private paths before sealing
+a cached response. A per-entry marker lets a later hit substitute the
+current viewer’s active stand-in or a neutral redaction. Operator keys
+always receive a neutral redaction. The cache stores no credential snapshot.
 Activity and relay logs contain
 only owner/artifact, origin, method, status, bytes and latency: no bodies, access
 URLs, request paths or query strings.

@@ -1,9 +1,5 @@
-// Package secrets provides at-rest encryption for small secrets (the BYO
-// agent API keys, Exh-ky6e). AES-256-GCM under a single server secret: either
-// EXHIBIT_SECRET from the environment, or a random key generated once and
-// persisted next to the database. The threat model is the key at rest — the
-// artifact sandbox already cannot reach the app origin, so a leaked database
-// or blob volume should not leak provider keys in the clear.
+// Package secrets protects short secrets at rest. The server root key also
+// derives separate keys for connectors and other application purposes.
 package secrets
 
 import (
@@ -72,6 +68,17 @@ func (b *Box) DeriveKey(purpose string) [32]byte {
 
 // Encrypt seals plaintext and returns base64(nonce || ciphertext).
 func (b *Box) Encrypt(plaintext string) (string, error) {
+	return b.encrypt([]byte(plaintext), nil)
+}
+
+// EncryptFor authenticates a record's context alongside the encrypted bytes.
+// Each purpose uses its own key, independent of the unscoped storage format.
+func (b *Box) EncryptFor(purpose string, plaintext, context []byte) (string, error) {
+	scoped := Box{key: b.DeriveKey(purpose)}
+	return scoped.encrypt(plaintext, context)
+}
+
+func (b *Box) encrypt(plaintext, context []byte) (string, error) {
 	gcm, err := b.gcm()
 	if err != nil {
 		return "", err
@@ -80,12 +87,22 @@ func (b *Box) Encrypt(plaintext string) (string, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return "", err
 	}
-	sealed := gcm.Seal(nonce, nonce, []byte(plaintext), nil)
+	sealed := gcm.Seal(nonce, nonce, plaintext, context)
 	return base64.StdEncoding.EncodeToString(sealed), nil
 }
 
 // Decrypt reverses Encrypt.
 func (b *Box) Decrypt(encoded string) (string, error) {
+	return b.decrypt(encoded, nil)
+}
+
+// DecryptFor requires the same purpose and context as EncryptFor.
+func (b *Box) DecryptFor(purpose, encoded string, context []byte) (string, error) {
+	scoped := Box{key: b.DeriveKey(purpose)}
+	return scoped.decrypt(encoded, context)
+}
+
+func (b *Box) decrypt(encoded string, context []byte) (string, error) {
 	sealed, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		return "", fmt.Errorf("decode secret: %w", err)
@@ -97,7 +114,7 @@ func (b *Box) Decrypt(encoded string) (string, error) {
 	if len(sealed) < gcm.NonceSize() {
 		return "", errors.New("ciphertext too short")
 	}
-	plain, err := gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], nil)
+	plain, err := gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], context)
 	if err != nil {
 		return "", fmt.Errorf("decrypt secret: %w", err)
 	}

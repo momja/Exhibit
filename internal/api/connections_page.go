@@ -253,13 +253,33 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	if q.Get("connection") != "" && v.Preview == nil {
 		v.SetupFailed = true
 		v.Notice = messages.Text(requestLocale(r), "server.api.connectionsPage.accountUnavailable")
-	} else if q.Get("connected") != "" && v.Preview != nil {
+	} else if q.Get("connected") != "" && v.Preview != nil && !v.Preview.RecoveryRequired {
 		v.Notice = messages.Text(requestLocale(r), "server.api.connectionsPage.connected")
 	}
 	if v.Setup != nil || v.Reconnect != nil || v.Preview != nil || v.Advanced {
 		v.Header.Back = &appHeaderBack{URL: v.BaseURL, Label: messages.Text(requestLocale(r), "server.api.connectionsPage.back")}
 	}
 	return v, nil
+}
+
+// Old links to sign-in and grant review must reach the same recovery page
+// as the directory when the server can no longer verify the saved account.
+func (v connectionPageView) RecoveryAccount() *connectionCard {
+	if v.Reconnect != nil && v.Reconnect.RecoveryRequired {
+		return v.Reconnect
+	}
+	if v.Preview != nil && v.Preview.RecoveryRequired {
+		return v.Preview
+	}
+	return nil
+}
+
+func (v connectionPageView) RecoveryIDField() copyFieldView {
+	return copyFieldView{
+		ID: "recovery-connection-id", Value: v.RecoveryAccount().ID,
+		Label:     messages.Text(v.loc, "server.api.connectionsPage.recoveryID"),
+		CopyLabel: messages.Text(v.loc, "server.api.connectionsPage.copyRecoveryID"),
+	}
 }
 
 // A suggestion link can outlive a catalog change. Check the actual pending
@@ -462,7 +482,7 @@ func (ro *Router) connectionsPartial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := "connectionsBody"
-	if r.URL.Query().Get("preview") == "true" {
+	if r.URL.Query().Get("preview") == "true" && v.RecoveryAccount() == nil {
 		name = "connectionGrantPreview"
 	}
 	page, err := renderPage(requestLocale(r), name, v)

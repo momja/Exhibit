@@ -1832,6 +1832,35 @@ account results, which the share and export interfaces explain separately.
 Legacy destination fields are inert compatibility metadata. Optional cleanup erases saved state,
 without changing network approvals or grants; open pages may still hold copies.
 
+With connectors enabled, the server key must come from an external secret
+or a separate key file. Exhibit derives independent AES-GCM keys in memory
+for saved connections and their response cache. The versioned connection
+format authenticates the owner and connection IDs, kind, provider, managed
+engine and external account, and a digest of the typed recipe. That recipe
+includes destinations, header, scheme and the saved provider configuration.
+A private Basic base path stays inside the authenticated encrypted payload.
+Moving a credential to another record or editing these settings causes
+verification to fail before the credential can be used. Display name,
+usage counters and health status can change independently.
+
+A Composio connection stores the connected-account reference locally.
+Composio supplies the provider token. Exhibit uses its own project key to
+contact Composio. Cached responses omit credential snapshots and redact
+known echoes before storage. A separate authenticated context binds each
+entry to the owner, connection, managed account and request.
+
+This protects stored credentials after upgrade. Legacy records have no
+authenticated policy history. An operator must run `server connection upgrade`
+on a trusted database while Exhibit is stopped. A normal restart cannot
+authorize a legacy credential, even if the database marks it for upgrade.
+Only the offline upgrade with `--legacy-secret-stdin` accepts an old short
+environment secret as an input for conversion. Its destination must meet
+the normal external key requirements. It converts saved connections and
+agent keys in one transaction.
+These checks cannot detect restoration of an entire older valid record or
+protect an already compromised server process. See
+[upgrading saved connections](relay-connectors.md#upgrading-saved-connections).
+
 The shared HTTPS gate checks each redirect, rejects non-public DNS answers and
 dials a checked literal, applies a guest header allowlist, caps decoded bytes
 and time, and never inherits an environment proxy. First-party injection runs

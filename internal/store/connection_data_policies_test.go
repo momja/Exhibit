@@ -91,6 +91,56 @@ func TestClearConnectionDataClearsStateAndHistoryButRetainsActivePolicies(t *tes
 	require.NoError(t, shareErr)
 }
 
+func TestClearConnectionDataPreservesMalformedGrantPolicies(t *testing.T) {
+	f := newSharedFixture(t, ShareStateOwn)
+	s, id := f.s, f.artifactID
+	ctx := t.Context()
+	putPolicyConnection(t, s, alice, "owner", "https://owner.example.test")
+	require.NoError(t, s.PutConnectionGrant(ctx, ConnectionGrantRecord{ArtifactID: id, ViewerID: alice, ConnectionID: "owner"}))
+	ownerPolicies, err := s.ListConnectionDataPolicies(ctx, alice, id)
+	require.NoError(t, err)
+	for _, account := range []string{"active", "reconnect"} {
+		require.NoError(t, s.CreateConnection(ctx, &ConnectionRecord{
+			ID: account, OwnerID: bob, Kind: "vendor", Provider: "example", Name: account,
+			RecipeJSON: `{"origins":["https://` + account + `.example.test"]}`, EncryptedSecret: "fixture",
+		}, -1))
+		require.NoError(t, s.PutConnectionGrant(ctx, ConnectionGrantRecord{ArtifactID: id, ViewerID: bob, ConnectionID: account, PermittedEgress: []string{"https://metadata.example.test"}}))
+	}
+	before, err := s.ListConnectionDataPolicies(ctx, bob, id)
+	require.NoError(t, err)
+	require.Len(t, before, 2)
+	require.NoError(t, s.MarkVendorConnectionReconnect(ctx, bob, "reconnect"))
+	_, err = s.db.ExecContext(ctx, `UPDATE connections SET recipe_json='{' WHERE owner_id=?`, bob)
+	require.NoError(t, err)
+	require.NoError(t, s.SetStateAsViewer(ctx, ViewerID(bob), id, "tasks", "saved"))
+	require.ErrorIs(t, s.ClearConnectionData(ctx, 99999, id), ErrNotFound)
+	require.NoError(t, s.ClearConnectionData(ctx, bob, id))
+	state, err := s.GetStateAsViewer(ctx, ViewerID(bob), id)
+	require.NoError(t, err)
+	require.Empty(t, state)
+	after, err := s.ListConnectionDataPolicies(ctx, bob, id)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	ownerState, err := s.GetStateAsViewer(ctx, ViewerID(alice), id)
+	require.NoError(t, err)
+	require.Equal(t, "value", ownerState["seed"])
+	retained, err := s.ListConnectionDataPolicies(ctx, alice, id)
+	require.NoError(t, err)
+	require.Equal(t, ownerPolicies, retained)
+
+	// If a policy is missing, preserve the provenance of the grant without
+	// inferring any destinations from the unreadable record.
+	_, err = s.db.ExecContext(ctx, `DELETE FROM artifact_connection_data_policies WHERE artifact_id=? AND viewer_id=? AND connection_id='active'`, id, bob)
+	require.NoError(t, err)
+	require.NoError(t, s.ClearConnectionData(ctx, bob, id))
+	rebuilt, err := s.ListConnectionDataPolicies(ctx, bob, id)
+	require.NoError(t, err)
+	require.Len(t, rebuilt, 2)
+	require.Equal(t, "active", rebuilt[0].ConnectionID)
+	require.Empty(t, rebuilt[0].Origins)
+	require.Equal(t, before[1], rebuilt[1])
+}
+
 func TestClearConnectionDataIsAtomicOnPolicyFailure(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()

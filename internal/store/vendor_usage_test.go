@@ -21,9 +21,12 @@ func TestVendorConnectionEngineAndExternalAccountStayPinned(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "composio", stored.Engine)
 	assert.Equal(t, "external-account-private", stored.ExternalRef)
-	assert.ErrorIs(t, s.UpdateVendorConnectionRef(ctx, connection.ID, "nango", "different-account"), ErrNotFound)
-	assert.ErrorIs(t, s.UpdateVendorConnectionRef(ctx, connection.ID, "composio", "different-account"), ErrNotFound)
-	require.NoError(t, s.UpdateVendorConnectionRef(ctx, connection.ID, "composio", stored.ExternalRef))
+	wrongEngine := *stored
+	wrongEngine.Engine = "nango"
+	assert.ErrorIs(t, s.RepairConnection(ctx, &wrongEngine, "replacement", "different-account"), ErrNotFound)
+	wrongAccount := *stored
+	wrongAccount.ExternalRef = "different-account"
+	assert.ErrorIs(t, s.RepairConnection(ctx, &wrongAccount, "replacement", "different-account"), ErrNotFound)
 	raw, err := json.Marshal(stored)
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), "external-account-private")
@@ -33,7 +36,7 @@ func TestVendorConnectionEngineAndExternalAccountStayPinned(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNotFound)
 }
 
-func TestVendorEngineMigrationPinsOriginalEngineAndLazilyAddsExternalRef(t *testing.T) {
+func TestVendorEngineMigrationPinsEngineBeforeCredentialUpgrade(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 	require.NoError(t, goose.DownToContext(ctx, s.db, "migrations", 48))
@@ -48,11 +51,7 @@ func TestVendorEngineMigrationPinsOriginalEngineAndLazilyAddsExternalRef(t *test
 	assert.Equal(t, "nango", legacy.Engine)
 	assert.Equal(t, "slack", legacy.Provider)
 	assert.Empty(t, legacy.ExternalRef)
-	assert.Equal(t, "old-encrypted-id", legacy.EncryptedSecret)
-	require.NoError(t, s.UpdateVendorConnectionRef(ctx, "legacy", "nango", "recovered-external-id"))
-	legacy, err = s.GetConnection(ctx, alice, "legacy")
-	require.NoError(t, err)
-	assert.Equal(t, "recovered-external-id", legacy.ExternalRef)
+	assert.Equal(t, "legacy:old-encrypted-id", legacy.EncryptedSecret)
 	native, err := s.GetConnection(ctx, alice, "native")
 	require.NoError(t, err)
 	assert.Empty(t, native.Engine)

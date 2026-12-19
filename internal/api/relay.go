@@ -268,8 +268,8 @@ func (ro *Router) performRelay(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, connectors.ErrStandin) {
 				status, code, message = 403, "credential_misuse", messages.Text(requestLocale(r), "server.api.relay.credentialMisuse")
 			}
-			if vendorCode := managedErrorCode(err); vendorCode != "" {
-				status, code, message, denied = connectors.ErrorStatus(err), vendorCode, vendorErrorMessage(vendorCode), ""
+			if connectionCode := connectionErrorCode(err); connectionCode != "" {
+				status, code, message, denied = connectors.ErrorStatus(err), connectionCode, connectionErrorMessage(connectionCode), ""
 			}
 		}
 		writeJSON(w, status, map[string]any{"error": message, "code": code, "origin": denied})
@@ -303,14 +303,12 @@ func (ro *Router) executeRelay(ctx context.Context, viewer int64, a *store.Artif
 		return nil, &relayRefusal{status: 400, code: "invalid_url", message: messages.Text(requestLocale(req), "server.api.relay.useHttpsUrl")}
 	}
 	if ro.cfg.Connections == nil && ro.cfg.ConnectionPolicy != nil {
-		grants, grantErr := ro.cfg.ConnectionPolicy.Grants(ctx, viewer, a.ID)
+		reserved, grantErr := ro.cfg.ConnectionPolicy.ReservesOrigin(ctx, viewer, a.ID, o)
 		if grantErr != nil {
 			return nil, grantErr
 		}
-		for _, grant := range grants {
-			if slices.Contains(grant.Connection.Origins, o) {
-				return nil, &relayRefusal{status: 403, code: "connections_disabled", message: messages.Text(requestLocale(req), "server.api.relay.connectionsDisabled")}
-			}
+		if reserved {
+			return nil, &relayRefusal{status: 403, code: "connections_disabled", message: messages.Text(requestLocale(req), "server.api.relay.connectionsDisabled")}
 		}
 	}
 	if delay := ro.relayRuntime.reserveRequest(viewer, a.ID, o); delay > 0 {
@@ -347,27 +345,18 @@ func (ro *Router) executeRelay(ctx context.Context, viewer int64, a *store.Artif
 		if errors.Is(err, connectors.ErrStandin) {
 			code = "credential_misuse_blocked"
 		}
-		if vendorCode := managedErrorCode(err); vendorCode != "" {
-			code, status = vendorCode, connectors.ErrorStatus(err)
+		if connectionCode := connectionErrorCode(err); connectionCode != "" {
+			code, status = connectionCode, connectors.ErrorStatus(err)
 		}
 		_ = s.RecordRelayActivity(ctx, viewer, a.ID, store.RelayActivity{Origin: o, Method: req.Method, Status: status, Bytes: size, DurationMS: duration, Cached: cached, ErrorCode: code})
 		slog.InfoContext(ctx, "artifact relay", slog.Int64("viewer_id", viewer), slog.String("artifact_id", a.ID), slog.String("origin", o), slog.String("method", req.Method), slog.Int("status", status), slog.Int("bytes", size), slog.Int64("duration_ms", duration))
 	}()
-	canCache := req.Method == "GET" && req.Header.Get("Authorization") == "" && req.Header.Get("Range") == "" && req.Header.Get("Cache-Control") == "" && gate.Allows(req.URL)
-	if canCache && ro.cfg.Connections != nil {
-		grants, readErr := ro.cfg.Connections.Grants(ctx, viewer, a.ID)
-		if readErr != nil {
-			return nil, readErr
+	// Keep both public cache operations inside the anonymous route. A grant
+	// can change while a request is being prepared for delivery.
+	standalone := func(ctx context.Context, req *http.Request) (*egress.Response, error) {
+		if req.Method != http.MethodGet || req.Header.Get("Authorization") != "" || req.Header.Get("Range") != "" || req.Header.Get("Cache-Control") != "" || !gate.Allows(req.URL) {
+			return gate.Do(ctx, req)
 		}
-		for _, grant := range grants {
-			if slices.Contains(grant.Connection.Origins, o) {
-				canCache = false
-				break
-			}
-		}
-	}
-	var cacheKey [32]byte
-	if canCache {
 		// Public unauthenticated cache entries depend on the artifact's origin
 		// approvals, not unrelated credential grants or saved provenance.
 		origins := append([]string{}, allowed...)
@@ -378,16 +367,21 @@ func (ro *Router) executeRelay(ctx context.Context, viewer int64, a *store.Artif
 			Origins          []string
 		}{viewer, a.ID, a.SourceBlobID, origins})
 		digest := requestDigest(req)
-		cacheKey = sha256.Sum256(append(scope, digest[:]...))
+		cacheKey := sha256.Sum256(append(scope, digest[:]...))
 		if hit := ro.relayRuntime.cached(cacheKey); hit != nil {
 			cached = true
 			return hit, nil
 		}
+		res, err := gate.Do(ctx, req)
+		if err == nil && res != nil {
+			ro.relayRuntime.cacheResponse(cacheKey, res)
+		}
+		return res, err
 	}
 	if ro.cfg.Connections != nil {
-		response, err = ro.cfg.Connections.Do(ctx, viewer, a.ID, req, gate)
+		response, err = ro.cfg.Connections.DoWithStandalone(ctx, viewer, a.ID, req, gate, standalone)
 	} else {
-		response, err = gate.Do(ctx, req)
+		response, err = standalone(ctx, req)
 	}
 	if response != nil && response.Status == 429 {
 		ro.relayRuntime.backoff(o, response.Header.Get("Retry-After"))
@@ -398,9 +392,6 @@ func (ro *Router) executeRelay(ctx context.Context, viewer int64, a *store.Artif
 	var vendorError *connectors.VendorError
 	if errors.As(err, &vendorError) && vendorError.Code == connectors.VendorRateLimited {
 		ro.relayRuntime.backoff(o, vendorError.RetryAfter)
-	}
-	if err == nil && canCache && response != nil {
-		ro.relayRuntime.cacheResponse(cacheKey, response)
 	}
 	return response, err
 }

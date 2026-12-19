@@ -16,14 +16,10 @@ func TestConnectionBindingsKeepTheirPinnedService(t *testing.T) {
 	ro.cfg.Relay.Enabled = true
 	st := ro.cfg.Store.(*store.SQLiteStore)
 	id := createOwnArtifact(t, ro)
-	account := &store.ConnectionRecord{
+	account := seedSavedConnection(t, ro, store.ConnectionRecord{
 		ID: "original", Name: "Work", Kind: "vendor", Provider: "team", Engine: "composio", OwnerID: 1,
 		RecipeJSON: `{"origins":["https://api.linear.app"],"vendor_provider":"team","vendor_spec":{"name":"Linear","toolkit":"linear","engine":"composio","delivery_mode":"forward","origins":["https://api.linear.app"]}}`,
-	}
-	sealed, err := ro.cfg.Secrets.Encrypt(`{"vendor_connection_id":"ca_fixture"}`)
-	require.NoError(t, err)
-	account.EncryptedSecret = sealed
-	require.NoError(t, st.CreateConnection(ctx, account, -1))
+	}, `{"vendor_connection_id":"ca_fixture"}`)
 	require.NoError(t, st.SetOriginDecision(ctx, 1, id, "https://api.linear.app", store.DecisionAllow, "test"))
 	configure := func(label, toolkit, origin string) {
 		ro.cfg.Connections = connectors.New(connectors.Config{Store: st, Box: ro.cfg.Secrets, VendorEnabled: true,
@@ -38,7 +34,7 @@ func TestConnectionBindingsKeepTheirPinnedService(t *testing.T) {
 	}
 	configure("Linear for Teams", "linear", "https://api.linear.app")
 	grant := connectors.GrantRequest{ConnectionID: account.ID}
-	_, err = ro.cfg.Connections.Grant(ctx, 1, id, grant)
+	_, err := ro.cfg.Connections.Grant(ctx, 1, id, grant)
 	require.NoError(t, err)
 	label, err := ro.promptConnection(ctx, 1, id, account.ID)
 	require.NoError(t, err)
@@ -93,12 +89,11 @@ func TestConnectionDirectoryResolvesProviderCollisions(t *testing.T) {
 	require.Contains(t, directory.apps, "vendor:github")
 	// Already having a direct GitHub link must not satisfy the managed
 	// request, or offer the direct account for that review.
-	sealed, err := ro.cfg.Secrets.Encrypt(`{"oauth_token":{"access_token":"fixture"}}`)
-	require.NoError(t, err)
-	direct := &store.ConnectionRecord{ID: "direct", OwnerID: 1, Name: "GitHub", Provider: "github", Kind: "oauth",
-		RecipeJSON: `{"origins":["https://api.github.com"]}`, EncryptedSecret: sealed}
-	require.NoError(t, st.CreateConnection(t.Context(), direct, -1))
-	_, err = service.Grant(t.Context(), 1, id, connectors.GrantRequest{ConnectionID: direct.ID})
+	direct := seedSavedConnection(t, ro, store.ConnectionRecord{
+		ID: "direct", OwnerID: 1, Name: "GitHub", Provider: "github", Kind: "oauth",
+		RecipeJSON: `{"origins":["https://api.github.com"]}`,
+	}, `{"oauth_token":{"access_token":"fixture"}}`)
+	_, err := service.Grant(t.Context(), 1, id, connectors.GrantRequest{ConnectionID: direct.ID})
 	require.NoError(t, err)
 	bearer, err := service.Create(t.Context(), 1, connectors.CreateRequest{Name: "Other", Recipe: "bearer", Origin: "https://custom.example.test", Secret: "fixture"}, connectors.UnlimitedLimits())
 	require.NoError(t, err)
