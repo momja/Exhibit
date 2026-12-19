@@ -136,17 +136,30 @@ func retainSharedConnectionDataPoliciesTx(ctx context.Context, tx *sql.Tx, viewe
 	return err
 }
 
-// connectionDataPolicySelect is shared by grant creation and reset. A grant's
-// trusted UI consent and its durable data policy always commit together.
+// Keep unreadable accounts in the grant set with NULL destinations. They
+// cannot receive new grants or site approvals, and json_each sees no rows.
+// Older recipes without an origins field have an empty destination list.
+const connectionGrantAccounts = `(SELECT id,owner_id,status,
+ CASE
+  WHEN NOT json_valid(recipe_json) THEN NULL
+  WHEN json_type(recipe_json)!='object' THEN NULL
+  WHEN json_type(recipe_json,'$.origins') IS NULL THEN '[]'
+  WHEN json_type(recipe_json,'$.origins')!='array' THEN NULL
+  WHEN EXISTS (SELECT 1 FROM json_each(recipe_json,'$.origins') WHERE type!='text') THEN NULL
+  ELSE json_extract(recipe_json,'$.origins')
+ END AS origins_json FROM connections)`
+
+// Grant creation and reset commit consent and provenance together. If an
+// unreadable grant is missing its policy, retain it without any destinations.
 const connectionDataPolicySelect = `SELECT g.artifact_id,g.viewer_id,g.connection_id,
- (SELECT json_group_array(value) FROM (
-   SELECT value FROM json_each(c.recipe_json,'$.origins')
+ CASE WHEN c.origins_json IS NULL THEN '[]' ELSE (SELECT json_group_array(value) FROM (
+   SELECT value FROM json_each(c.origins_json)
    UNION SELECT value FROM json_each(g.permitted_egress_json) ORDER BY value
- )),0
- FROM artifact_connection_grants g JOIN connections c ON c.id=g.connection_id`
+ )) END,0
+ FROM artifact_connection_grants g JOIN ` + connectionGrantAccounts + ` c ON c.id=g.connection_id`
 
 // ClearConnectionData clears a viewer's effective saved state and releases
-// only their obsolete data policies in one transaction. Active grants retain
+// only their obsolete data policies in one transaction. Bound grants retain
 // their policies, and recipients cannot clear shared state for everybody or
 // release the owner's shared policies. No standalone policy-delete operation
 // is exposed: removing restrictions while retaining old data is unsafe.
@@ -182,14 +195,14 @@ func (s *SQLiteStore) ClearConnectionData(ctx context.Context, viewerID int64, a
  WHERE artifact_id=? AND viewer_id=? AND NOT EXISTS (
   SELECT 1 FROM artifact_connection_grants g JOIN connections c ON c.id=g.connection_id
   WHERE g.artifact_id=artifact_connection_data_policies.artifact_id
-   AND g.connection_id=artifact_connection_data_policies.connection_id AND c.status='active'
+   AND g.connection_id=artifact_connection_data_policies.connection_id AND c.status IN ('active','reconnect')
    AND g.viewer_id=artifact_connection_data_policies.viewer_id)`, artifactID, viewerID); err != nil {
 		return err
 	}
 	// Preserve the existing policy if present; the UI may have narrowed it
-	// since the grant was first made. Rebuild only a missing active policy.
+	// since the grant was first made. Rebuild only missing grant policies.
 	if _, err = tx.ExecContext(ctx, `INSERT INTO artifact_connection_data_policies(artifact_id,viewer_id,connection_id,origins_json,share_with_recipients) `+connectionDataPolicySelect+`
- WHERE g.artifact_id=? AND g.viewer_id=? AND c.status='active'
+ WHERE g.artifact_id=? AND g.viewer_id=? AND c.status IN ('active','reconnect')
  ON CONFLICT(artifact_id,viewer_id,connection_id) DO NOTHING`, artifactID, viewerID); err != nil {
 		return err
 	}
@@ -399,11 +412,11 @@ func approveConnectionOriginsTx(ctx context.Context, tx *sql.Tx, g ConnectionGra
 	// can allow sites. Check the active grant and its pinned destinations
 	// inside this transaction, including when a stale page asks to finish setup.
 	var raw string
-	err := tx.QueryRowContext(ctx, `SELECT json_extract(c.recipe_json,'$.origins')
+	err := tx.QueryRowContext(ctx, `SELECT c.origins_json
  FROM artifact_connection_grants g
  JOIN artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
- JOIN connections c ON c.id=g.connection_id AND c.owner_id=g.viewer_id AND c.status='active'
- WHERE g.artifact_id=? AND g.connection_id=? AND g.viewer_id=?`, g.ArtifactID, g.ConnectionID, g.ViewerID).Scan(&raw)
+ JOIN `+connectionGrantAccounts+` c ON c.id=g.connection_id AND c.owner_id=g.viewer_id AND c.status='active'
+ WHERE g.artifact_id=? AND g.connection_id=? AND g.viewer_id=? AND c.origins_json IS NOT NULL`, g.ArtifactID, g.ConnectionID, g.ViewerID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -436,11 +449,11 @@ func putConnectionGrantTx(ctx context.Context, tx *sql.Tx, g ConnectionGrantReco
 	// account keeps its binding reserved until repaired or explicitly removed.
 	var overlap bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifacts a
-	 JOIN connections nc ON nc.id=? AND nc.owner_id=?
-	 JOIN json_each(nc.recipe_json,'$.origins') no
+	 JOIN `+connectionGrantAccounts+` nc ON nc.id=? AND nc.owner_id=?
+	 JOIN json_each(nc.origins_json) no
 	 JOIN artifact_connection_grants og ON og.artifact_id=a.id AND og.connection_id!=nc.id
-	 JOIN connections oc ON oc.id=og.connection_id AND oc.status IN ('active','reconnect')
-	 JOIN json_each(oc.recipe_json,'$.origins') oo ON oo.value=no.value
+	 JOIN `+connectionGrantAccounts+` oc ON oc.id=og.connection_id AND oc.status IN ('active','reconnect')
+	 JOIN json_each(oc.origins_json) oo ON oo.value=no.value
 	 WHERE a.id=? AND og.viewer_id=? AND oc.owner_id=og.viewer_id)`, g.ConnectionID, g.ViewerID, g.ArtifactID, g.ViewerID).Scan(&overlap)
 	if err != nil {
 		return err
@@ -450,8 +463,8 @@ func putConnectionGrantTx(ctx context.Context, tx *sql.Tx, g ConnectionGrantReco
 	}
 	// An account is usable only by its owner, including on shared tools.
 	err = execOwnedTx(ctx, tx, `INSERT INTO artifact_connection_grants(artifact_id,connection_id,viewer_id,permitted_egress_json,share_with_recipients)
- SELECT ?,c.id,?,?,0 FROM connections c JOIN artifacts a ON a.id=?
- WHERE c.id=? AND c.owner_id=? AND c.status='active'
+ SELECT ?,c.id,?,?,0 FROM `+connectionGrantAccounts+` c JOIN artifacts a ON a.id=?
+ WHERE c.id=? AND c.owner_id=? AND c.status='active' AND c.origins_json IS NOT NULL
  ON CONFLICT(artifact_id,connection_id,viewer_id) DO UPDATE SET permitted_egress_json=excluded.permitted_egress_json,share_with_recipients=0`, g.ArtifactID, g.ViewerID, raw, g.ArtifactID, g.ConnectionID, g.ViewerID)
 	if err != nil {
 		return err
