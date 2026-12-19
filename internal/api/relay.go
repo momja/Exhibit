@@ -268,8 +268,8 @@ func (ro *Router) performRelay(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, connectors.ErrStandin) {
 				status, code, message = 403, "credential_misuse", messages.Text(requestLocale(r), "server.api.relay.credentialMisuse")
 			}
-			if vendorCode := managedErrorCode(err); vendorCode != "" {
-				status, code, message, denied = connectors.ErrorStatus(err), vendorCode, vendorErrorMessage(vendorCode), ""
+			if connectionCode := connectionErrorCode(err); connectionCode != "" {
+				status, code, message, denied = connectors.ErrorStatus(err), connectionCode, connectionErrorMessage(connectionCode), ""
 			}
 		}
 		writeJSON(w, status, map[string]any{"error": message, "code": code, "origin": denied})
@@ -345,8 +345,8 @@ func (ro *Router) executeRelay(ctx context.Context, viewer int64, a *store.Artif
 		if errors.Is(err, connectors.ErrStandin) {
 			code = "credential_misuse_blocked"
 		}
-		if vendorCode := managedErrorCode(err); vendorCode != "" {
-			code, status = vendorCode, connectors.ErrorStatus(err)
+		if connectionCode := connectionErrorCode(err); connectionCode != "" {
+			code, status = connectionCode, connectors.ErrorStatus(err)
 		}
 		_ = s.RecordRelayActivity(ctx, viewer, a.ID, store.RelayActivity{Origin: o, Method: req.Method, Status: status, Bytes: size, DurationMS: duration, Cached: cached, ErrorCode: code})
 		slog.InfoContext(ctx, "artifact relay", slog.Int64("viewer_id", viewer), slog.String("artifact_id", a.ID), slog.String("origin", o), slog.String("method", req.Method), slog.Int("status", status), slog.Int("bytes", size), slog.Int64("duration_ms", duration))

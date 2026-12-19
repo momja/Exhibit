@@ -59,14 +59,14 @@ func connectionError(w http.ResponseWriter, err error) {
 		})
 		return
 	}
-	if code := managedErrorCode(err); code != "" {
-		writeJSON(w, status, map[string]string{"error": vendorErrorMessage(code), "code": code})
+	if code := connectionErrorCode(err); code != "" {
+		writeJSON(w, status, map[string]string{"error": connectionErrorMessage(code), "code": code})
 		return
 	}
 	writeError(w, status, message)
 }
 
-func managedErrorCode(err error) string {
+func connectionErrorCode(err error) string {
 	var vendorError *connectors.VendorError
 	if errors.Is(err, connectors.ErrNeedsReconnect) || errors.As(err, &vendorError) {
 		return connectors.ErrorCode(err)
@@ -74,7 +74,7 @@ func managedErrorCode(err error) string {
 	return ""
 }
 
-func vendorErrorMessage(code string) string {
+func connectionErrorMessage(code string) string {
 	switch code {
 	case "needs_reconnect":
 		return messages.Text(messages.EnglishUS, "server.api.connections.needsReconnect")
