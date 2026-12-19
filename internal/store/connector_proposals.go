@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/momja/Exhibit/internal/origin"
@@ -48,7 +49,11 @@ func lockProposalArtifact(ctx context.Context, tx *sql.Tx, ownerID int64, artifa
 	return err
 }
 
-func (s *SQLiteStore) CreateConnectorProposal(ctx context.Context, p *ConnectorProposalRecord) (*ConnectorProposalRecord, error) {
+// ProposalCredentialVerifier checks a matching sealed account in the approval
+// transaction. Only the credential service can verify it, without database I/O.
+type ProposalCredentialVerifier func(*ConnectionRecord) error
+
+func (s *SQLiteStore) CreateConnectorProposal(ctx context.Context, p *ConnectorProposalRecord, verify ProposalCredentialVerifier) (*ConnectorProposalRecord, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -65,7 +70,7 @@ func (s *SQLiteStore) CreateConnectorProposal(ctx context.Context, p *ConnectorP
 		return nil, err
 	}
 	p.State = "pending"
-	p.ConnectionID, err = findNativeCredentialDestination(ctx, tx, p.OwnerID, []string{p.Origin}, p.Header)
+	p.ConnectionID, err = verify.reusableAccount(ctx, tx, p.OwnerID, []string{p.Origin}, p.Header)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +100,7 @@ func (s *SQLiteStore) GetConnectorProposal(ctx context.Context, ownerID int64, a
 // ResolveConnectorProposal commits the new account and approval together.
 // Repeated decisions return the original terminal result, including denial.
 // The service must validate and seal c before calling this persistence method.
-func (s *SQLiteStore) ResolveConnectorProposal(ctx context.Context, ownerID int64, artifactID, id string, approve bool, c *ConnectionRecord, limit int) (*ConnectorProposalRecord, error) {
+func (s *SQLiteStore) ResolveConnectorProposal(ctx context.Context, ownerID int64, artifactID, id string, approve bool, c *ConnectionRecord, limit int, verify ProposalCredentialVerifier) (*ConnectorProposalRecord, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -120,7 +125,7 @@ func (s *SQLiteStore) ResolveConnectorProposal(ctx context.Context, ownerID int6
 		if err != nil || len(origins) != 1 || origins[0] != p.Origin || !strings.EqualFold(header, p.Header) {
 			return nil, errors.New("connector proposal approval changed its destination")
 		}
-		p.ConnectionID, err = findNativeCredentialDestination(ctx, tx, ownerID, origins, header)
+		p.ConnectionID, err = verify.reusableAccount(ctx, tx, ownerID, origins, header)
 		if err != nil {
 			return nil, err
 		}
@@ -164,34 +169,59 @@ func nativeCredentialDestination(c *ConnectionRecord) ([]string, string, error) 
 	return origins, strings.ToLower(policy.Header), err
 }
 
-func findNativeCredentialDestination(ctx context.Context, tx *sql.Tx, ownerID int64, origins []string, header string) (string, error) {
-	if len(origins) == 0 || header == "" {
-		return "", nil
+// Unverified metadata can reserve a destination against duplicate creation,
+// but only a verified account can satisfy a proposal. Older databases may
+// have multiple accounts at the same destination.
+func (verify ProposalCredentialVerifier) reusableAccount(ctx context.Context, tx *sql.Tx, ownerID int64, origins []string, header string) (string, error) {
+	if verify == nil {
+		return "", errors.New("missing proposal credential verifier")
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id,provider,recipe_json FROM connections WHERE owner_id=? AND kind='native' AND status='active' ORDER BY created_at,id`, ownerID)
+	ids, err := nativeCredentialMatches(ctx, tx, ownerID, origins, header)
 	if err != nil {
 		return "", err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		c := ConnectionRecord{Kind: "native"}
-		if err := rows.Scan(&c.ID, &c.Provider, &c.RecipeJSON); err != nil {
-			return "", err
-		}
-		otherOrigins, otherHeader, err := nativeCredentialDestination(&c)
+	var unavailable error
+	for _, id := range ids {
+		c, err := scanConnection(tx.QueryRowContext(ctx, `SELECT `+connectionColumns+` FROM connections WHERE id=? AND owner_id=?`, id, ownerID))
 		if err != nil {
 			return "", err
 		}
-		if !strings.EqualFold(header, otherHeader) {
+		if err := verify(c); err != nil {
+			unavailable = err
+			continue
+		}
+		return id, nil
+	}
+	return "", unavailable
+}
+
+func nativeCredentialMatches(ctx context.Context, tx *sql.Tx, ownerID int64, origins []string, header string) ([]string, error) {
+	if len(origins) == 0 || header == "" {
+		return nil, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id,provider,recipe_json FROM connections WHERE owner_id=? AND kind='native' AND status='active' ORDER BY created_at,id`, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		c := ConnectionRecord{Kind: "native"}
+		if err := rows.Scan(&c.ID, &c.Provider, &c.RecipeJSON); err != nil {
+			return nil, err
+		}
+		otherOrigins, otherHeader, err := nativeCredentialDestination(&c)
+		if err != nil || !strings.EqualFold(header, otherHeader) {
+			// Malformed saved policies have no usable destination. They must
+			// not prevent creation or reuse of other accounts.
 			continue
 		}
 		for _, candidate := range origins {
-			for _, existing := range otherOrigins {
-				if candidate == existing {
-					return c.ID, nil
-				}
+			if slices.Contains(otherOrigins, candidate) {
+				ids = append(ids, c.ID)
+				break
 			}
 		}
 	}
-	return "", rows.Err()
+	return ids, rows.Err()
 }

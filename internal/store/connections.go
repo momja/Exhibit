@@ -293,11 +293,11 @@ func createConnectionTx(ctx context.Context, tx *sql.Tx, c *ConnectionRecord, li
 	if err != nil {
 		return err
 	}
-	id, err := findNativeCredentialDestination(ctx, tx, c.OwnerID, origins, header)
+	matches, err := nativeCredentialMatches(ctx, tx, c.OwnerID, origins, header)
 	if err != nil {
 		return err
 	}
-	if id != "" {
+	if len(matches) != 0 {
 		return ErrConnectionDuplicate
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO connections(id,owner_id,name,provider,kind,engine,external_ref,recipe_json,encrypted_secret,status) VALUES(?,?,?,?,?,?,?,?,?,'active')`, c.ID, c.OwnerID, c.Name, c.Provider, c.Kind, c.Engine, c.ExternalRef, c.RecipeJSON, c.EncryptedSecret)
