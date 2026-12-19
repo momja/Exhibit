@@ -10,17 +10,16 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
-// BackfillCredentials runs after the SQL migrations, before any connector
-// traffic. This is the only place that accepts the old encryption format.
-func BackfillCredentials(ctx context.Context, db *store.SQLiteStore, box *secrets.Box) error {
-	return db.BackfillConnectionCredentials(ctx, func(rec *store.ConnectionRecord) error {
+// UpgradeLegacyCredentials is an offline operation on a trusted snapshot.
+// The old format authenticated no settings. A database value alone must
+// never authorize conversion during normal server startup or a request.
+func UpgradeLegacyCredentials(ctx context.Context, db *store.SQLiteStore, box *secrets.Box) (upgraded, unreadable int, err error) {
+	err = db.BackfillConnectionCredentials(ctx, func(rec *store.ConnectionRecord) error {
 		policy, c, ok := legacyCredential(box, rec)
 		if !ok {
-			// Keep the original bytes for recovery. A bad row must neither stop
-			// unrelated accounts nor silently turn into an anonymous request.
-			if rec.Status == "active" {
-				rec.Status = "reconnect"
-			}
+			// Leave both bytes and provider status intact. Reads report
+			// needs_reconnect until a trusted retry succeeds with the old key.
+			unreadable++
 			return nil
 		}
 		if rec.Kind == "vendor" {
@@ -31,8 +30,10 @@ func BackfillCredentials(ctx context.Context, db *store.SQLiteStore, box *secret
 			return err
 		}
 		rec.EncryptedSecret = sealed
+		upgraded++
 		return nil
 	})
+	return upgraded, unreadable, err
 }
 
 func legacyCredential(box *secrets.Box, rec *store.ConnectionRecord) (recipe, credential, bool) {

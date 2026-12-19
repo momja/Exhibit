@@ -162,3 +162,45 @@ func TestConnectionsAddCredentialsWithoutNarrowingApprovedTraffic(t *testing.T) 
 	require.NoError(t, err)
 	assert.Equal(t, `{"source":"second"}`, state["second-data"])
 }
+
+func TestUnreadableGrantNeverFallsBackToAnonymousRelayOrPublicCache(t *testing.T) {
+	var calls atomic.Int64
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Cache-Control", "public, max-age=120")
+		fmt.Fprint(w, "public response")
+	}))
+	defer provider.Close()
+	ctx := t.Context()
+	ro := newTestRouter(t)
+	ro.cfg.Relay = RelayConfig{Enabled: true, GateFactory: egress.NewForTests}
+	db := ro.cfg.Store.(*store.SQLiteStore)
+	ro.cfg.Connections = connectors.New(connectors.Config{CustomEnabled: true, Store: db, Box: ro.cfg.Secrets})
+	ro.cfg.ConnectionPolicy = ro.cfg.Connections
+	id := createOwnArtifact(t, ro)
+	require.NoError(t, db.SetOriginDecision(ctx, 1, id, provider.URL, store.DecisionAllow, "test"))
+	require.NoError(t, db.SetRelayGrant(ctx, 1, id, store.RelayGrant{Allowed: true}))
+	call := func() *httptest.ResponseRecorder {
+		return relayCall(t, ro, id, relayRequest{URL: provider.URL}, "")
+	}
+	for range 2 {
+		require.Equal(t, http.StatusOK, call().Code)
+	}
+	require.EqualValues(t, 1, calls.Load(), "fixture must have a public response cached before linking")
+	c, err := ro.cfg.Connections.Create(ctx, 1, connectors.CreateRequest{
+		Name: "Saved API", Recipe: "bearer", Origin: provider.URL, Secret: "only-a-fixture",
+	}, connectors.UnlimitedLimits())
+	require.NoError(t, err)
+	_, err = ro.cfg.Connections.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: c.ID})
+	require.NoError(t, err)
+	require.NoError(t, db.UpdateConnectionSecret(ctx, 1, c.ID, "unreadable"))
+
+	w := call()
+	assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "needs_reconnect")
+	ro.cfg.Connections = nil
+	w = call()
+	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "connections_disabled")
+	assert.EqualValues(t, 1, calls.Load(), "no anonymous retry is allowed")
+}

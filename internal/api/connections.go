@@ -68,7 +68,7 @@ func connectionError(w http.ResponseWriter, err error) {
 
 func managedErrorCode(err error) string {
 	var vendorError *connectors.VendorError
-	if errors.As(err, &vendorError) {
+	if errors.Is(err, connectors.ErrNeedsReconnect) || errors.As(err, &vendorError) {
 		return connectors.ErrorCode(err)
 	}
 	return ""

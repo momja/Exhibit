@@ -57,7 +57,7 @@ func (s *Service) Standin(ctx context.Context, viewerID int64, artifactID, id st
 		return nil, err
 	}
 	if rec.Status == "reconnect" {
-		return nil, vendorFailure(rec.Engine, VendorNeedsReconnect)
+		return nil, ErrNeedsReconnect
 	}
 	r, _, err := s.readCredential(rec)
 	if err != nil {

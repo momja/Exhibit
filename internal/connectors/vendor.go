@@ -263,13 +263,15 @@ func (s *Service) BeginVendorFor(ctx context.Context, ownerID int64, provider st
 	if engine.ID() == "composio" && spec.AuthConfigID == "" {
 		return nil, ErrInvalid
 	}
-	list, err := s.List(ctx, ownerID)
+	// An unreadable account still occupies a slot even though its public
+	// metadata omits the provider and account type. Match the store's limit.
+	list, err := s.cfg.Store.ListConnections(ctx, ownerID)
 	if err != nil {
 		return nil, err
 	}
 	count := 0
 	for _, c := range list {
-		if c.Kind == "vendor" && (c.Status == "active" || c.Status == VendorNeedsReconnect || c.Status == "reconnect") {
+		if c.Kind == "vendor" && (c.Status == "active" || c.Status == "reconnect") {
 			count++
 		}
 	}
@@ -431,11 +433,11 @@ func (s *Service) completeVendorFlow(ctx context.Context, flow vendorFlow, name 
 		if current.EncryptedSecret != flow.repair.EncryptedSecret || current.RecipeJSON != flow.repair.RecipeJSON {
 			return nil, ErrInvalid
 		}
-		r, old, readErr := s.readCredential(current)
+		repair, old, readErr := s.prepareRepair(current)
 		if readErr != nil {
 			return nil, readErr
 		}
-		previous, specErr := s.vendorConnectionSpec(current, r, old)
+		previous, specErr := s.vendorConnectionSpec(current, repair.policy, old)
 		if specErr != nil {
 			return nil, specErr
 		}
@@ -446,7 +448,7 @@ func (s *Service) completeVendorFlow(ctx context.Context, flow vendorFlow, name 
 				return nil, &vendorRetirementPending{err}
 			}
 		}
-		c, err = s.repairCredential(ctx, flow.repair, credential{VendorConnectionID: ref})
+		c, err = s.repairCredential(ctx, repair, credential{VendorConnectionID: ref})
 	} else {
 		c, err = s.saveVendor(ctx, ownerID, name, flow.request.Provider, flow.request.OwnerTag, ref, flow.request.Spec, limits)
 	}

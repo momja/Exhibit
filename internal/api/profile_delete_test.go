@@ -112,6 +112,25 @@ func TestAccountDeletionRevokesRemoteConnectionsAndCanRetryProviderOutage(t *tes
 	assert.ErrorIs(t, err, store.ErrNotFound)
 }
 
+func TestAccountDeletionRequiresRecoveryOfUnreadableManagedConnection(t *testing.T) {
+	in := newDeleteInstance(t)
+	ctx := t.Context()
+	db := in.st.(*store.SQLiteStore)
+	in.ro.cfg.Connections = connectors.New(connectors.Config{Store: db, Box: in.ro.cfg.Secrets, VendorEnabled: true})
+	account := &store.ConnectionRecord{
+		ID: "lost", OwnerID: in.member.ID, Name: "Notes", Kind: "vendor", Engine: "composio", Provider: "notes",
+		RecipeJSON: `{"origins":["https://api.example.test"]}`, EncryptedSecret: "legacy:unreadable",
+	}
+	require.NoError(t, db.CreateConnection(ctx, account, 1))
+	require.Equal(t, http.StatusServiceUnavailable, in.deleteAccount(t).Code)
+	_, err := db.GetUser(ctx, in.member.ID)
+	require.NoError(t, err)
+	require.NoError(t, connectors.ForgetUnreadableConnection(ctx, db, in.ro.cfg.Secrets, in.member.ID, account.ID))
+	require.Equal(t, http.StatusNoContent, in.deleteAccount(t).Code)
+	_, err = db.GetUser(ctx, in.member.ID)
+	require.ErrorIs(t, err, store.ErrNotFound)
+}
+
 func TestAccountDeletionDoesNotOrphanDisabledRemoteConnectors(t *testing.T) {
 	in := newDeleteInstance(t)
 	seedAccountOAuthConnection(t, in, "oauth-disabled", "private-token", in.member.ID)

@@ -305,7 +305,10 @@ func TestLegacyNativeBasicShapeMigratesWithoutLosingCredentialOrProvenance(t *te
 	}
 	require.NoError(t, db.Close())
 	upgraded := s.cfg.Store
-	require.NoError(t, BackfillCredentials(ctx, upgraded, s.cfg.Box))
+	count, unreadable, err := UpgradeLegacyCredentials(ctx, upgraded, s.cfg.Box)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	require.Zero(t, unreadable)
 	record, err = upgraded.GetConnection(ctx, 1, record.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "basic", record.Provider)

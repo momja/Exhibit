@@ -5,7 +5,7 @@ import "context"
 // BackfillConnectionCredentials visits only the records tagged by migration
 // 072. Keep the credential and its managed reference in the same transaction,
 // without changing grants, budgets, or the service's existing reconnect state.
-// A failed batch can be retried at startup without resealing completed rows.
+// An interrupted offline upgrade can resume without resealing completed rows.
 func (s *SQLiteStore) BackfillConnectionCredentials(ctx context.Context, upgrade func(*ConnectionRecord) error) error {
 	var after string
 	for {
@@ -49,9 +49,12 @@ func (s *SQLiteStore) upgradeConnections(ctx context.Context, batch []*Connectio
 		if err := upgrade(row); err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE connections SET encrypted_secret=?,external_ref=?,status=?
+		if row.EncryptedSecret == before.EncryptedSecret {
+			continue
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE connections SET encrypted_secret=?,external_ref=?
  WHERE id=? AND owner_id=? AND kind=? AND provider=? AND engine=? AND external_ref=? AND recipe_json=? AND encrypted_secret=? AND status=?`,
-			row.EncryptedSecret, row.ExternalRef, row.Status,
+			row.EncryptedSecret, row.ExternalRef,
 			before.ID, before.OwnerID, before.Kind, before.Provider, before.Engine, before.ExternalRef, before.RecipeJSON, before.EncryptedSecret, before.Status)
 		if err != nil {
 			return err

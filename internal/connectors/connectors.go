@@ -25,10 +25,11 @@ import (
 )
 
 var (
-	ErrDisabled = errors.New("this experimental connector phase is disabled")
-	ErrInvalid  = errors.New("invalid connection configuration")
-	ErrEgress   = errors.New("connection does not permit this request")
-	ErrStandin  = errors.New("stand-in credential used outside its authorized position or origin")
+	ErrNeedsReconnect = errors.New("connection needs to be reconnected")
+	ErrDisabled       = errors.New("this experimental connector phase is disabled")
+	ErrInvalid        = errors.New("invalid connection configuration")
+	ErrEgress         = errors.New("connection does not permit this request")
+	ErrStandin        = errors.New("stand-in credential used outside its authorized position or origin")
 )
 
 // ConnectionLimitError preserves the account limit when it is known.
@@ -349,13 +350,6 @@ func (s *Service) List(ctx context.Context, ownerID int64) ([]Connection, error)
 	}
 	out := []Connection{}
 	for _, rec := range rows {
-		// An unreadable legacy account can have a malformed policy. Expose
-		// its identity for recovery without using the unverified settings.
-		if rec.Status == "reconnect" && !strings.HasPrefix(rec.EncryptedSecret, credentialFormat) {
-			out = append(out, Connection{ID: rec.ID, Name: rec.Name, Provider: rec.Provider, Kind: rec.Kind, Engine: rec.Engine,
-				Status: VendorNeedsReconnect, ReconnectRecommended: true, CreatedAt: rec.CreatedAt})
-			continue
-		}
 		c, err := s.metadata(ctx, rec)
 		if err != nil {
 			return nil, err
@@ -364,11 +358,25 @@ func (s *Service) List(ctx context.Context, ownerID int64) ([]Connection, error)
 	}
 	return out, nil
 }
+
+// A readable policy is required to describe or match an account, including
+// while an older installation awaits its offline upgrade.
+func (s *Service) verifiedPolicy(rec *store.ConnectionRecord) (recipe, bool) {
+	policy, _, err := s.readCredential(rec)
+	return policy, err == nil
+}
+
 func (s *Service) metadata(ctx context.Context, rec *store.ConnectionRecord) (*Connection, error) {
-	var r recipe
-	if err := json.Unmarshal([]byte(rec.RecipeJSON), &r); err != nil {
-		return nil, errors.New("invalid stored connection policy")
+	if policy, ok := s.verifiedPolicy(rec); ok {
+		return s.verifiedMetadata(ctx, rec, policy)
 	}
+	// Keep a broken account visible for recovery without presenting its
+	// unverified provider, credential settings or destinations as trusted.
+	return &Connection{ID: rec.ID, Name: rec.Name, CreatedAt: rec.CreatedAt, Origins: []string{},
+		Status: VendorNeedsReconnect, ReconnectRecommended: true, ProviderChanged: true}, nil
+}
+
+func (s *Service) verifiedMetadata(ctx context.Context, rec *store.ConnectionRecord, r recipe) (*Connection, error) {
 	used, err := s.cfg.Store.ConnectionRequestsToday(ctx, rec.ID, s.cfg.Now())
 	if err != nil {
 		return nil, err
@@ -586,7 +594,7 @@ func (s *Service) Grant(ctx context.Context, viewerID int64, artifactID string, 
 	}
 	// Prepare the response before committing, so a failed metadata lookup
 	// cannot report a failed link after changing site access.
-	result, err := s.describeGrant(ctx, g, rec)
+	meta, err := s.verifiedMetadata(ctx, rec, policy)
 	if err != nil {
 		return nil, err
 	}
@@ -597,29 +605,24 @@ func (s *Service) Grant(ctx context.Context, viewerID int64, artifactID string, 
 	if err := s.cfg.Store.SaveConnectionConsent(ctx, g, consent); err != nil {
 		return nil, err
 	}
-	return result, nil
-}
-func (s *Service) grantMetadata(ctx context.Context, g store.ConnectionGrantRecord) (*Grant, error) {
-	rec, err := s.cfg.Store.GetGrantedConnection(ctx, g.ViewerID, g.ArtifactID, g.ConnectionID)
-	if err != nil {
-		return nil, err
-	}
-	return s.describeGrant(ctx, g, rec)
+	return describeGrant(g, meta), nil
 }
 
-func (s *Service) describeGrant(ctx context.Context, g store.ConnectionGrantRecord, rec *store.ConnectionRecord) (*Grant, error) {
-	meta, err := s.metadata(ctx, rec)
-	if err != nil {
-		return nil, err
+func describeGrant(g store.ConnectionGrantRecord, meta *Connection) *Grant {
+	grant := &Grant{Connection: *meta, ArtifactID: g.ArtifactID, ViewerID: g.ViewerID}
+	if len(meta.Origins) == 0 {
+		return grant
 	}
+	grant.PermittedEgress = g.PermittedEgress
 	loc := messages.EnglishUS
 	origins := messages.List(loc, meta.Origins)
-	consent := messages.Text(loc, "server.connectors.consent", "name", meta.Name, "origins", origins)
+	grant.Consent = messages.Text(loc, "server.connectors.consent", "name", meta.Name, "origins", origins)
 	if meta.DeliveryMode == VendorForward {
-		consent = messages.Text(loc, "server.connectors.consentForward", "name", meta.Name, "origins", origins, "engine", meta.Engine)
+		grant.Consent = messages.Text(loc, "server.connectors.consentForward", "name", meta.Name, "origins", origins, "engine", meta.Engine)
 	}
-	return &Grant{Connection: *meta, ArtifactID: g.ArtifactID, ViewerID: g.ViewerID, PermittedEgress: g.PermittedEgress, Consent: consent}, nil
+	return grant
 }
+
 func (s *Service) Grants(ctx context.Context, viewerID int64, artifactID string) ([]Grant, error) {
 	rows, err := s.cfg.Store.ListConnectionGrants(ctx, viewerID, artifactID)
 	if err != nil {
@@ -627,11 +630,15 @@ func (s *Service) Grants(ctx context.Context, viewerID int64, artifactID string)
 	}
 	out := []Grant{}
 	for _, g := range rows {
-		meta, err := s.grantMetadata(ctx, g)
+		rec, err := s.cfg.Store.GetGrantedConnection(ctx, viewerID, artifactID, g.ConnectionID)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, *meta)
+		meta, err := s.metadata(ctx, rec)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *describeGrant(g, meta))
 	}
 	return out, nil
 }
@@ -683,33 +690,67 @@ func (NativeEngine) Authorize(_ context.Context, req *http.Request, _ *store.Con
 	return nil
 }
 
+// ReservesOrigin tells the relay when to withhold anonymous delivery and
+// public cache hits, even for a connection whose credentials are unavailable.
+func (s *Service) ReservesOrigin(ctx context.Context, viewerID int64, artifactID, target string) (bool, error) {
+	_, reserved, err := s.connectionCandidate(ctx, viewerID, artifactID, target)
+	return reserved, err
+}
+
+// The stored origins are only a routing hint. A match reserves the target,
+// but Do must authenticate the selected account before any use. If a grant's
+// destinations are unreadable, keep other matches available and refuse an
+// otherwise anonymous fallback.
+func (s *Service) connectionCandidate(ctx context.Context, viewerID int64, artifactID, target string) (id string, reserved bool, err error) {
+	grants, err := s.cfg.Store.ListConnectionGrants(ctx, viewerID, artifactID)
+	if err != nil {
+		return "", false, err
+	}
+	for _, g := range grants {
+		rec, err := s.cfg.Store.GetGrantedConnection(ctx, viewerID, artifactID, g.ConnectionID)
+		if err != nil {
+			return "", false, err
+		}
+		var hint struct {
+			Origins []string `json:"origins"`
+		}
+		if json.Unmarshal([]byte(rec.RecipeJSON), &hint) != nil || len(hint.Origins) == 0 {
+			reserved = true
+			continue
+		}
+		for _, site := range hint.Origins {
+			if normalized, err := normalizeHTTPSOrigin(site); err != nil || normalized != site {
+				reserved = true
+				continue
+			}
+			if site != target {
+				continue
+			}
+			if id != "" && id != rec.ID {
+				return "", true, store.ErrConnectionOverlap
+			}
+			id, reserved = rec.ID, true
+		}
+	}
+	return id, reserved, nil
+}
+
 func (s *Service) Do(ctx context.Context, viewerID int64, artifactID string, req *http.Request, gate *egress.Gate) (*egress.Response, error) {
-	grants, err := s.Grants(ctx, viewerID, artifactID)
+	target := requestOrigin(req.URL)
+	if err := s.checkStandinMisuse(viewerID, artifactID, req, target); err != nil {
+		return nil, err
+	}
+	id, reserved, err := s.connectionCandidate(ctx, viewerID, artifactID, target)
 	if err != nil {
 		return nil, err
 	}
-	target := requestOrigin(req.URL)
-	if err = s.checkStandinMisuse(viewerID, artifactID, req, target); err != nil {
-		return nil, err
-	}
-	var chosen *Grant
-	for i := range grants {
-		if slices.Contains(grants[i].Connection.Origins, target) {
-			if chosen != nil && chosen.Connection.ID != grants[i].Connection.ID {
-				return nil, store.ErrConnectionOverlap
-			}
-			chosen = &grants[i]
-		}
-	}
-	if chosen == nil {
-		// The artifact's gate owns origin approval, including redirects. An
-		// unrelated approved request never acquires a connector credential,
+	if !reserved {
+		// An independently approved request never acquires a credential,
 		// even if it redirects to an origin that has a connection attached.
 		return gate.Do(ctx, req)
 	}
-	rec, err := s.cfg.Store.GetGrantedConnection(ctx, viewerID, artifactID, chosen.Connection.ID)
-	if err != nil {
-		return nil, err
+	if id == "" || s.cfg.Box == nil {
+		return nil, ErrNeedsReconnect
 	}
 	artifact, err := s.cfg.Store.GetArtifactReadableBy(ctx, store.ViewerID(viewerID), artifactID)
 	if err != nil {
@@ -718,24 +759,27 @@ func (s *Service) Do(ctx context.Context, viewerID int64, artifactID string, req
 	if artifact == nil {
 		return nil, store.ErrNotFound
 	}
-	if rec.OwnerID != viewerID || chosen.ViewerID != viewerID {
-		return nil, store.ErrNotFound
-	}
-	lock, _ := s.locks.LoadOrStore(rec.ID, &sync.Mutex{})
+	lock, _ := s.locks.LoadOrStore(id, &sync.Mutex{})
 	mu := lock.(*sync.Mutex)
 	mu.Lock()
 	defer mu.Unlock()
 	// Recheck revocation after waiting for another request's quota/cache work.
-	rec, err = s.cfg.Store.GetGrantedConnection(ctx, viewerID, artifactID, rec.ID)
+	rec, err := s.cfg.Store.GetGrantedConnection(ctx, viewerID, artifactID, id)
 	if err != nil {
 		return nil, err
 	}
+	if rec.OwnerID != viewerID {
+		return nil, store.ErrNotFound
+	}
 	if rec.Status == "reconnect" {
-		return nil, vendorFailure(rec.Engine, VendorNeedsReconnect)
+		return nil, ErrNeedsReconnect
 	}
 	r, c, err := s.readCredential(rec)
 	if err != nil {
 		return nil, err
+	}
+	if !slices.Contains(r.Origins, target) {
+		return nil, ErrEgress
 	}
 	if rec.Kind == "oauth" && !s.cfg.OAuthEnabled || rec.Kind == "vendor" && !s.cfg.VendorEnabled {
 		return nil, ErrDisabled

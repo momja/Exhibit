@@ -66,7 +66,7 @@ type oauthFlow struct {
 	verifier, name, redirect string
 	expires                  time.Time
 	setup                    SetupContext
-	repair                   *store.ConnectionRecord
+	repair                   *credentialRepair
 }
 
 func randomToken() string {
@@ -98,21 +98,20 @@ func (s *Service) BeginOAuthFor(ctx context.Context, ownerID int64, binding, nam
 	if err := s.validateSetup(ctx, ownerID, setup); err != nil {
 		return "", err
 	}
-	var repair *store.ConnectionRecord
+	var repair *credentialRepair
 	if setup.ConnectionID != "" {
-		var err error
-		repair, err = s.cfg.Store.GetConnection(ctx, ownerID, setup.ConnectionID)
+		rec, err := s.cfg.Store.GetConnection(ctx, ownerID, setup.ConnectionID)
 		if err != nil {
 			return "", err
 		}
-		policy, _, err := s.readCredential(repair)
+		repair, _, err = s.prepareRepair(rec)
 		if err != nil {
 			return "", err
 		}
-		if repair.Kind != "oauth" || repair.Provider != "github" || len(policy.Origins) != 1 || policy.Origins[0] != s.cfg.GitHub.APIOrigin {
+		if rec.Kind != "oauth" || rec.Provider != "github" || len(repair.policy.Origins) != 1 || repair.policy.Origins[0] != s.cfg.GitHub.APIOrigin {
 			return "", fmt.Errorf("%w: the saved service must match this sign-in provider", ErrInvalid)
 		}
-		name = repair.Name
+		name = rec.Name
 	}
 	flow := oauthFlow{ownerID: ownerID, binding: sha256.Sum256([]byte(binding)), verifier: oauth2.GenerateVerifier(), name: name, redirect: redirect, expires: s.cfg.Now().Add(10 * time.Minute), setup: setup, repair: repair}
 	state := randomToken()
@@ -172,7 +171,7 @@ func (s *Service) CompleteOAuthFor(ctx context.Context, ownerID int64, binding, 
 	}
 	var c *Connection
 	if flow.repair != nil {
-		lock, _ := s.locks.LoadOrStore(flow.repair.ID, &sync.Mutex{})
+		lock, _ := s.locks.LoadOrStore(flow.repair.record.ID, &sync.Mutex{})
 		mu := lock.(*sync.Mutex)
 		mu.Lock()
 		defer mu.Unlock()
@@ -318,6 +317,9 @@ func (s *Service) Revoke(ctx context.Context, ownerID int64, id string) error {
 
 // These helpers keep callers' error mapping independent of provider messages.
 func ErrorStatus(err error) int {
+	if errors.Is(err, ErrNeedsReconnect) {
+		return http.StatusConflict
+	}
 	var vendorErr *VendorError
 	if errors.As(err, &vendorErr) {
 		switch vendorErr.Code {
@@ -355,6 +357,9 @@ func ErrorStatus(err error) int {
 
 // ErrorCode is stable across vendor engines and never exposes provider text.
 func ErrorCode(err error) string {
+	if errors.Is(err, ErrNeedsReconnect) {
+		return VendorNeedsReconnect
+	}
 	var vendorErr *VendorError
 	if errors.As(err, &vendorErr) {
 		return vendorErr.Code

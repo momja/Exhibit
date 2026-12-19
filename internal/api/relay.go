@@ -303,14 +303,12 @@ func (ro *Router) executeRelay(ctx context.Context, viewer int64, a *store.Artif
 		return nil, &relayRefusal{status: 400, code: "invalid_url", message: messages.Text(requestLocale(req), "server.api.relay.useHttpsUrl")}
 	}
 	if ro.cfg.Connections == nil && ro.cfg.ConnectionPolicy != nil {
-		grants, grantErr := ro.cfg.ConnectionPolicy.Grants(ctx, viewer, a.ID)
+		reserved, grantErr := ro.cfg.ConnectionPolicy.ReservesOrigin(ctx, viewer, a.ID, o)
 		if grantErr != nil {
 			return nil, grantErr
 		}
-		for _, grant := range grants {
-			if slices.Contains(grant.Connection.Origins, o) {
-				return nil, &relayRefusal{status: 403, code: "connections_disabled", message: messages.Text(requestLocale(req), "server.api.relay.connectionsDisabled")}
-			}
+		if reserved {
+			return nil, &relayRefusal{status: 403, code: "connections_disabled", message: messages.Text(requestLocale(req), "server.api.relay.connectionsDisabled")}
 		}
 	}
 	if delay := ro.relayRuntime.reserveRequest(viewer, a.ID, o); delay > 0 {
@@ -355,16 +353,11 @@ func (ro *Router) executeRelay(ctx context.Context, viewer int64, a *store.Artif
 	}()
 	canCache := req.Method == "GET" && req.Header.Get("Authorization") == "" && req.Header.Get("Range") == "" && req.Header.Get("Cache-Control") == "" && gate.Allows(req.URL)
 	if canCache && ro.cfg.Connections != nil {
-		grants, readErr := ro.cfg.Connections.Grants(ctx, viewer, a.ID)
+		reserved, readErr := ro.cfg.Connections.ReservesOrigin(ctx, viewer, a.ID, o)
 		if readErr != nil {
 			return nil, readErr
 		}
-		for _, grant := range grants {
-			if slices.Contains(grant.Connection.Origins, o) {
-				canCache = false
-				break
-			}
-		}
+		canCache = !reserved
 	}
 	var cacheKey [32]byte
 	if canCache {

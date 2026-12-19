@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/require"
 )
@@ -38,7 +39,22 @@ func TestBackfillPreservesSavedAccountsAndIsolatesUnreadableCredentials(t *testi
 	malformed.RecipeJSON = "{"
 	require.NoError(t, db.CreateConnection(ctx, &malformed, -1))
 
-	require.NoError(t, BackfillCredentials(ctx, db, s.cfg.Box))
+	// A mistaken key must not convert an active account into a permanent
+	// provider reconnect or reactivate an account flagged by its provider.
+	wrong, err := secrets.Load("wrong-key-for-upgrade", "")
+	require.NoError(t, err)
+	count, unreadable, err := UpgradeLegacyCredentials(ctx, db, wrong)
+	require.NoError(t, err)
+	require.Zero(t, count)
+	require.Equal(t, 5, unreadable)
+	before, err := db.GetConnection(ctx, 1, native.ID)
+	require.NoError(t, err)
+	require.Equal(t, "active", before.Status)
+	require.Equal(t, native.EncryptedSecret, before.EncryptedSecret)
+	count, unreadable, err = UpgradeLegacyCredentials(ctx, db, s.cfg.Box)
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+	require.Equal(t, 3, unreadable)
 	saved, err := db.GetGrantedConnection(ctx, 1, "app", native.ID)
 	require.NoError(t, err)
 	require.Equal(t, "active", saved.Status)
@@ -52,7 +68,10 @@ func TestBackfillPreservesSavedAccountsAndIsolatesUnreadableCredentials(t *testi
 	require.Equal(t, "old-account", old.ExternalRef)
 	_, _, err = s.readCredential(old)
 	require.NoError(t, err)
-	require.NoError(t, BackfillCredentials(ctx, db, s.cfg.Box))
+	count, unreadable, err = UpgradeLegacyCredentials(ctx, db, s.cfg.Box)
+	require.NoError(t, err)
+	require.Zero(t, count)
+	require.Equal(t, 3, unreadable)
 	again, err := db.GetConnection(ctx, 1, native.ID)
 	require.NoError(t, err)
 	require.Equal(t, saved.EncryptedSecret, again.EncryptedSecret, "startup must not rewrite an upgraded credential")
@@ -94,7 +113,9 @@ func TestCredentialChangesRequireAValidBinding(t *testing.T) {
 	unversioned, err := s.cfg.Box.Encrypt(`{"value":"old fixture"}`)
 	require.NoError(t, err)
 	require.NoError(t, s.cfg.Store.UpdateConnectionSecret(ctx, 1, c.ID, unversioned))
-	require.NoError(t, BackfillCredentials(ctx, s.cfg.Store, s.cfg.Box))
+	count, _, err := UpgradeLegacyCredentials(ctx, s.cfg.Store, s.cfg.Box)
+	require.NoError(t, err)
+	require.Zero(t, count)
 	_, err = s.Grant(ctx, 1, "app", GrantRequest{ConnectionID: c.ID})
 	require.Equal(t, VendorNeedsReconnect, ErrorCode(err))
 	_, err = s.Reconnect(ctx, 1, c.ID, ReconnectRequest{Secret: "replacement"})

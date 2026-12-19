@@ -1,6 +1,6 @@
 -- +goose Up
--- Only credentials present at the upgrade need the old, unbound decoder.
--- The server supplies the key after opening SQLite, before serving requests.
+-- Identify old records for the offline operator command. A database tag
+-- never authorizes the running server to use the old, unbound decoder.
 UPDATE connections SET encrypted_secret='legacy:' || encrypted_secret
 WHERE instr(encrypted_secret, ':')=0;
 

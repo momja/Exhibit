@@ -34,9 +34,7 @@ func main() {
 		return
 	}
 	// A small subcommand surface, and only for what must not be configuration:
-	// a password, which never becomes an environment variable (av-q30x), and
-	// the accounts an operator provisions before there is a UI to provision
-	// them from (av-rzvf). Everything else here is driven by the environment.
+	// passwords, account provisioning and explicit maintenance operations.
 	if len(os.Args) > 1 {
 		runSubcommand(os.Args[1:])
 		return
@@ -318,9 +316,8 @@ func main() {
 
 	var connectionService *connectors.Service
 	if connectionConfig != nil {
-		if err := connectors.BackfillCredentials(context.Background(), st, box); err != nil {
-			fatal("upgrade connection credentials", err)
-		}
+		// Only the explicit offline upgrade may import legacy credentials.
+		// A normal restart cannot vouch for the database's saved destinations.
 		connectionConfig.Store = st
 		connectionConfig.Box = box
 		connectionConfig.GateFactory = func(origins []string) (*egress.Gate, error) { return relayConfig.Gate(origins, appOrigin) }
@@ -585,6 +582,11 @@ func runSubcommand(args []string) {
 		mobileCommand(args[1:])
 	case "storage":
 		storageCommand(args[1:])
+	case "connection":
+		logging.Configure(slog.LevelWarn)
+		if err := connectionCommand(context.Background(), args[1:]); err != nil {
+			fatal("connection", err)
+		}
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		fatal("unknown argument", fmt.Errorf("%q", args[0]))

@@ -71,8 +71,8 @@ func (s *Service) readCredential(rec *store.ConnectionRecord) (recipe, credentia
 	var policy recipe
 	var c credential
 	encoded, ok := strings.CutPrefix(rec.EncryptedSecret, credentialFormat)
-	if !ok || json.Unmarshal([]byte(rec.RecipeJSON), &policy) != nil {
-		return recipe{}, credential{}, vendorFailure(rec.Engine, VendorNeedsReconnect)
+	if !ok || s.cfg.Box == nil || json.Unmarshal([]byte(rec.RecipeJSON), &policy) != nil {
+		return recipe{}, credential{}, ErrNeedsReconnect
 	}
 	context, err := credentialContext(rec, policy)
 	if err != nil {
@@ -80,7 +80,7 @@ func (s *Service) readCredential(rec *store.ConnectionRecord) (recipe, credentia
 	}
 	raw, err := s.cfg.Box.DecryptFor(credentialFormat, encoded, context)
 	if err != nil || json.Unmarshal([]byte(raw), &c) != nil {
-		return recipe{}, credential{}, vendorFailure(rec.Engine, VendorNeedsReconnect)
+		return recipe{}, credential{}, ErrNeedsReconnect
 	}
 	return policy, c, nil
 }
