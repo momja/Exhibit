@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -171,36 +172,66 @@ func TestUnreadableGrantNeverFallsBackToAnonymousRelayOrPublicCache(t *testing.T
 		fmt.Fprint(w, "public response")
 	}))
 	defer provider.Close()
+	changed := httptest.NewTLSServer(provider.Config.Handler)
+	defer changed.Close()
 	ctx := t.Context()
-	ro := newTestRouter(t)
+	ro, _, path := newTestRouterAt(t)
 	ro.cfg.Relay = RelayConfig{Enabled: true, GateFactory: egress.NewForTests}
 	db := ro.cfg.Store.(*store.SQLiteStore)
 	ro.cfg.Connections = connectors.New(connectors.Config{CustomEnabled: true, Store: db, Box: ro.cfg.Secrets})
 	ro.cfg.ConnectionPolicy = ro.cfg.Connections
 	id := createOwnArtifact(t, ro)
-	require.NoError(t, db.SetOriginDecision(ctx, 1, id, provider.URL, store.DecisionAllow, "test"))
+	targets := []string{provider.URL, changed.URL}
+	for _, target := range targets {
+		require.NoError(t, db.SetOriginDecision(ctx, 1, id, target, store.DecisionAllow, "test"))
+	}
 	require.NoError(t, db.SetRelayGrant(ctx, 1, id, store.RelayGrant{Allowed: true}))
-	call := func() *httptest.ResponseRecorder {
-		return relayCall(t, ro, id, relayRequest{URL: provider.URL}, "")
+	call := func(target string) *httptest.ResponseRecorder {
+		return relayCall(t, ro, id, relayRequest{URL: target}, "")
 	}
-	for range 2 {
-		require.Equal(t, http.StatusOK, call().Code)
+	for _, target := range targets {
+		for range 2 {
+			require.Equal(t, http.StatusOK, call(target).Code)
+		}
 	}
-	require.EqualValues(t, 1, calls.Load(), "fixture must have a public response cached before linking")
+	require.EqualValues(t, 2, calls.Load(), "each destination must have a public response cached before linking")
 	c, err := ro.cfg.Connections.Create(ctx, 1, connectors.CreateRequest{
 		Name: "Saved API", Recipe: "bearer", Origin: provider.URL, Secret: "only-a-fixture",
 	}, connectors.UnlimitedLimits())
 	require.NoError(t, err)
 	_, err = ro.cfg.Connections.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: c.ID})
 	require.NoError(t, err)
-	require.NoError(t, db.UpdateConnectionSecret(ctx, 1, c.ID, "unreadable"))
+	// The edited policy still parses. Its claimed destination cannot tell
+	// us where the account was originally meant to send credentials.
+	fixture, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	defer fixture.Close()
+	_, err = fixture.ExecContext(ctx, `UPDATE connections SET recipe_json=json_set(recipe_json,'$.origins[0]',?) WHERE id=?`, changed.URL, c.ID)
+	require.NoError(t, err)
+	row, err := db.GetConnection(ctx, 1, c.ID)
+	require.NoError(t, err)
+	require.Contains(t, row.RecipeJSON, changed.URL)
+	require.NotContains(t, row.RecipeJSON, provider.URL)
 
-	w := call()
-	assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), "needs_reconnect")
+	checkBlocked := func(status int, code string) {
+		t.Helper()
+		for _, target := range targets {
+			for _, url := range []string{target, target + "/uncached"} {
+				w := call(url)
+				assert.Equal(t, status, w.Code, "request to %s", url)
+				assert.Contains(t, w.Body.String(), code)
+			}
+		}
+	}
+	checkBlocked(http.StatusConflict, "needs_reconnect")
 	ro.cfg.Connections = nil
-	w = call()
-	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), "connections_disabled")
-	assert.EqualValues(t, 1, calls.Load(), "no anonymous retry is allowed")
+	checkBlocked(http.StatusForbidden, "connections_disabled")
+	assert.EqualValues(t, 2, calls.Load(), "no anonymous retry is allowed")
+
+	ro.cfg.Connections = ro.cfg.ConnectionPolicy
+	require.NoError(t, ro.cfg.Connections.Ungrant(ctx, 1, id, c.ID))
+	for _, target := range targets {
+		require.Equal(t, http.StatusOK, call(target+"/restored").Code)
+	}
+	assert.EqualValues(t, 4, calls.Load(), "unlinking the unavailable grant restores public requests")
 }

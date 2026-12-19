@@ -731,6 +731,14 @@
     "message": "Account connected.",
     "description": "Notice on the Connections page after an account was connected."
   },
+  "server.api.connectionsPage.copyRecoveryID": {
+    "message": "Copy connection ID",
+    "description": "Button to copy the local ID of an unavailable connection so the owner can give it to an administrator."
+  },
+  "server.api.connectionsPage.recoveryID": {
+    "message": "Connection ID",
+    "description": "Label for the local connection identifier on the account recovery screen."
+  },
   "server.api.connectionsPage.customConnection": {
     "message": "Custom connection",
     "description": "On the Connections page (connected accounts and API access for tools). Name shown for a connection set up by hand (API key, token or password) instead of a named service."

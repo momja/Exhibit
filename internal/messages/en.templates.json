@@ -1318,6 +1318,34 @@
     "message": "Sign in again to use this account. Your links won’t change.",
     "description": "On the Connections page (connected accounts and API access for tools). Shown when the chosen account has lost its sign-in. Links are the tools the account is linked to."
   },
+  "templates.connections.recoveryAction": {
+    "message": "Get help",
+    "description": "Button to open recovery instructions for a saved connection whose settings Exhibit cannot verify."
+  },
+  "templates.connections.recoveryHelp": {
+    "message": "Exhibit can’t verify this account’s saved settings. Give your administrator the connection ID below and ask them to check the server key and the connection upgrade.",
+    "description": "Shown when signing in again is unsafe because the saved connection settings could not be verified. The server key is the encryption key managed by the administrator."
+  },
+  "templates.connections.recoveryHelpAria": {
+    "message": "Get help with {name}",
+    "description": "Accessible label of the recovery button. {name} is the label of the unavailable account."
+  },
+  "templates.connections.recoveryLinked": {
+    "message": "Requests without a verified account are paused for this artifact. Unlink or recover this account to resume them.",
+    "description": "Explains how an unavailable connection affects other requests for the current artifact, and how to resume those requests."
+  },
+  "templates.connections.recoverySummary": {
+    "message": "Exhibit can’t verify this account’s saved settings. Choose Get help for recovery instructions.",
+    "description": "Short explanation in the details of an unavailable account. Get help is the adjacent button."
+  },
+  "templates.connections.recoveryStatus": {
+    "message": "Account unavailable",
+    "description": "Directory status for a saved connection whose settings cannot be verified."
+  },
+  "templates.connections.recoveryTitle": {
+    "message": "Help with {name}",
+    "description": "Heading for connection recovery instructions. {name} is the saved account label."
+  },
   "templates.connections.refused": {
     "message": "Refused",
     "description": "In the Connections page's recent API request log. Result of a refused request."

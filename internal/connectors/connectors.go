@@ -128,6 +128,10 @@ type Connection struct {
 	Engine               string     `json:"engine"`
 	DeliveryMode         string     `json:"delivery_mode"`
 	ReconnectRecommended bool       `json:"reconnect_recommended"`
+	// A failed verification needs operator help. The usual provider sign-in
+	// and credential replacement actions require authenticated settings.
+	RecoveryRequired bool `json:"recovery_required,omitempty"`
+	LocalOnly        bool `json:"-"`
 	// The original display identity is only for the connection UI. The
 	// caller cannot use these fields as authorization or as prompt text.
 	ProviderChanged bool   `json:"-"`
@@ -373,7 +377,8 @@ func (s *Service) metadata(ctx context.Context, rec *store.ConnectionRecord) (*C
 	// Keep a broken account visible for recovery without presenting its
 	// unverified provider, credential settings or destinations as trusted.
 	return &Connection{ID: rec.ID, Name: rec.Name, CreatedAt: rec.CreatedAt, Origins: []string{},
-		Status: VendorNeedsReconnect, ReconnectRecommended: true, ProviderChanged: true}, nil
+		Status: VendorNeedsReconnect, ReconnectRecommended: true, ProviderChanged: true,
+		RecoveryRequired: true, LocalOnly: rec.Kind == "native"}, nil
 }
 
 func (s *Service) verifiedMetadata(ctx context.Context, rec *store.ConnectionRecord, r recipe) (*Connection, error) {
@@ -697,10 +702,8 @@ func (s *Service) ReservesOrigin(ctx context.Context, viewerID int64, artifactID
 	return reserved, err
 }
 
-// The stored origins are only a routing hint. A match reserves the target,
-// but Do must authenticate the selected account before any use. If a grant's
-// destinations are unreadable, keep other matches available and refuse an
-// otherwise anonymous fallback.
+// An unverified policy may have lost or changed its original destinations.
+// Block anonymous fallback in that case, but let other verified grants match.
 func (s *Service) connectionCandidate(ctx context.Context, viewerID int64, artifactID, target string) (id string, reserved bool, err error) {
 	grants, err := s.cfg.Store.ListConnectionGrants(ctx, viewerID, artifactID)
 	if err != nil {
@@ -711,26 +714,18 @@ func (s *Service) connectionCandidate(ctx context.Context, viewerID int64, artif
 		if err != nil {
 			return "", false, err
 		}
-		var hint struct {
-			Origins []string `json:"origins"`
-		}
-		if json.Unmarshal([]byte(rec.RecipeJSON), &hint) != nil || len(hint.Origins) == 0 {
+		policy, verified := s.verifiedPolicy(rec)
+		if !verified || len(policy.Origins) == 0 {
 			reserved = true
 			continue
 		}
-		for _, site := range hint.Origins {
-			if normalized, err := normalizeHTTPSOrigin(site); err != nil || normalized != site {
-				reserved = true
-				continue
-			}
-			if site != target {
-				continue
-			}
-			if id != "" && id != rec.ID {
-				return "", true, store.ErrConnectionOverlap
-			}
-			id, reserved = rec.ID, true
+		if !slices.Contains(policy.Origins, target) {
+			continue
 		}
+		if id != "" && id != rec.ID {
+			return "", true, store.ErrConnectionOverlap
+		}
+		id, reserved = rec.ID, true
 	}
 	return id, reserved, nil
 }

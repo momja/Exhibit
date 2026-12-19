@@ -90,7 +90,9 @@ neither key setting, Exhibit retains the generated-key behavior. Opening a
 database with the new binary, even with connectors disabled, applies the
 schema migration and clears pre-upgrade response caches. Ordinary startup
 never converts an old credential. Old or unreadable accounts appear as
-`needs_reconnect` with their unverified settings hidden.
+`needs_reconnect` with `recovery_required` set and their unverified settings
+hidden. The Connections page offers **Get help** and the local connection
+ID so the owner can identify the account for an administrator.
 
 ### Recovering an unreadable account
 
@@ -359,13 +361,18 @@ again. An operator provider map that still sets `allow_writes` refuses to load,
 naming the provider, until the field is deleted.
 
 **Connection grants are additive.** The artifact's approved origins remain its
-network boundary. A connection supplies credentials only to its matching API
-origin; attaching it does not narrow unrelated traffic. An artifact may use two
-connections at different origins alongside an approved public API, stylesheet,
-font or CDN. Each matching API receives only its own credential; approved
-standalone requests carry no connector credential. Unapproved origins still
-require the ordinary network approval, and operator policy remains enforced.
-The artifact page and its conversation use the same origin-approval flow.
+network boundary. A verified connection supplies credentials only to its matching
+API origin. An artifact may use two connections at different origins alongside
+an approved public API, stylesheet, font or CDN. Each matching API receives only
+its own credential. Approved standalone requests carry no connector credential.
+Unapproved origins still require the ordinary network approval, and operator
+policy remains enforced. The artifact page and its conversation use the same
+origin-approval flow.
+
+If a linked account cannot be verified, Exhibit cannot tell which destination
+it used to cover. For that viewer and artifact, the server pauses anonymous
+relay requests and public cache hits until the account is recovered or unlinked.
+Other verified connections still work. The saved network approvals stay intact.
 
 Credential custody protects the secret. Once an API response reaches artifact
 code, that code can process it, save it and send it to other approved origins.

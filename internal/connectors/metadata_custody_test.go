@@ -20,6 +20,8 @@ func TestUnreadableGrantDoesNotExposeSettingsOrDisableOtherAccounts(t *testing.T
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer unavailable.Close()
+	changed := httptest.NewTLSServer(unavailable.Config.Handler)
+	defer changed.Close()
 	healthy := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture" {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -43,18 +45,22 @@ func TestUnreadableGrantDoesNotExposeSettingsOrDisableOtherAccounts(t *testing.T
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	defer db.Close()
-	gate := testGate(t, unavailable.URL, healthy.URL)
-	disabled := New(Config{Store: s.cfg.Store})
+	gate := testGate(t, unavailable.URL, changed.URL, healthy.URL)
+	disabled := New(Config{Store: s.cfg.Store, Box: s.cfg.Box})
+	reserved, err := s.ReservesOrigin(ctx, 1, "app", changed.URL)
+	require.NoError(t, err)
+	require.False(t, reserved, "healthy grants allow independent destinations")
 	for _, tc := range []struct {
 		name, status, policy, sealed string
-		unknownDestinations          bool
 	}{
-		{"pending upgrade", "active", row.RecipeJSON, "legacy:unreadable", false},
-		{"legacy reconnect", "reconnect", row.RecipeJSON, "legacy:unreadable", false},
-		{"damaged credential", "active", row.RecipeJSON, credentialFormat + "unreadable", false},
-		{"mismatched settings", "active", strings.Replace(row.RecipeJSON, "Authorization", "X-Changed", 1), row.EncryptedSecret, false},
-		{"malformed policy", "active", "{", row.EncryptedSecret, true},
-		{"invalid destination", "active", `{"origins":["invalid"]}`, row.EncryptedSecret, true},
+		{"pending upgrade", "active", row.RecipeJSON, "legacy:unreadable"},
+		{"legacy reconnect", "reconnect", row.RecipeJSON, "legacy:unreadable"},
+		{"damaged credential", "active", row.RecipeJSON, credentialFormat + "unreadable"},
+		{"mismatched settings", "active", strings.Replace(row.RecipeJSON, "Authorization", "X-Changed", 1), row.EncryptedSecret},
+		{"malformed policy", "active", "{", row.EncryptedSecret},
+		{"invalid destination", "active", `{"origins":["invalid"]}`, row.EncryptedSecret},
+		{"changed destination", "active", strings.Replace(row.RecipeJSON, unavailable.URL, changed.URL, 1), row.EncryptedSecret},
+		{"claims healthy destination", "active", strings.Replace(row.RecipeJSON, unavailable.URL, healthy.URL, 1), row.EncryptedSecret},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := db.ExecContext(ctx, "UPDATE connections SET status=?,recipe_json=?,encrypted_secret=? WHERE id=?", tc.status, tc.policy, tc.sealed, bad.ID)
@@ -92,17 +98,16 @@ func TestUnreadableGrantDoesNotExposeSettingsOrDisableOtherAccounts(t *testing.T
 					require.Empty(t, g.PermittedEgress)
 				}
 			}
-			reserved, err := disabled.ReservesOrigin(ctx, 1, "app", unavailable.URL)
-			require.NoError(t, err)
-			require.True(t, reserved, "a disabled connector still reserves its destination")
-			reserved, err = s.ReservesOrigin(ctx, 1, "app", "https://public.example.test")
-			require.NoError(t, err)
-			require.Equal(t, tc.unknownDestinations, reserved, "known unrelated destinations stay independent")
 			response, err := doRequest(t, s, 1, gate, healthy.URL+"/"+strings.ReplaceAll(tc.name, " ", "-"))
 			require.NoError(t, err)
 			require.Equal(t, http.StatusNoContent, response.Status)
-			_, err = doRequest(t, s, 1, gate, unavailable.URL)
-			require.Equal(t, VendorNeedsReconnect, ErrorCode(err))
+			for _, target := range []string{unavailable.URL, changed.URL} {
+				reserved, err := disabled.ReservesOrigin(ctx, 1, "app", target)
+				require.NoError(t, err)
+				require.True(t, reserved, "an unverifiable grant cannot establish that a destination is independent")
+				_, err = doRequest(t, s, 1, gate, target)
+				require.Equal(t, VendorNeedsReconnect, ErrorCode(err))
+			}
 			require.Zero(t, calls.Load(), "a broken grant must never become an anonymous request")
 		})
 	}

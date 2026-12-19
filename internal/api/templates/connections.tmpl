@@ -26,6 +26,8 @@
       <p>{{msg "templates.connections.expiredCopy"}}</p>
     </div>
     <a class="btn btn-sec" data-connections-target="cancel" data-provider="{{if .SelectedProvider}}{{.SelectedProvider}}{{else if .Preview}}{{.Preview.Provider}}{{end}}" href="{{.BaseURL}}">{{msg "templates.connections.openConnections"}}</a>
+  {{else if .RecoveryAccount}}
+    {{template "connectionRecovery" .}}
   {{else if .Reconnect}}
     {{template "connectionRepair" .}}
   {{else if .Setup}}
@@ -44,7 +46,7 @@
   {{else}}
     {{template "connectionDirectory" .}}
   {{end}}
-  {{if and .Advanced .Operator}}{{template "connectionUsage" .}}{{end}}
+  {{if and .Advanced .Operator (not .RecoveryAccount)}}{{template "connectionUsage" .}}{{end}}
 {{end}}
 
 {{define "connectionOwner"}}
@@ -104,8 +106,9 @@
             <span class="connect-copy">
               <strong>{{.Label}} <i class="ph ph-caret-down" aria-hidden="true"></i></strong>
               <span>
-                {{if ne .App.Name .Label}}{{.App.Name}} · {{end}}
-                {{if ne .Status "active"}}{{msg "templates.connections.reconnectNeeded"}}
+                {{if and .App.Name (ne .App.Name .Label)}}{{.App.Name}} · {{end}}
+                {{if .RecoveryRequired}}{{msg "templates.connections.recoveryStatus"}}
+                {{else if ne .Status "active"}}{{msg "templates.connections.reconnectNeeded"}}
                 {{else if and .Linked .MissingOrigins}}{{if .ApprovedOrigins}}{{msg "templates.connections.someSitesAllowed"}}{{else}}{{msg "templates.connections.needsPermission"}}{{end}}
                 {{else if .Linked}}<span class="connect-linked"><i class="ph ph-check" aria-hidden="true"></i> {{msg "templates.connections.linked"}}</span>
                 {{else if $.Artifact}}{{msg "templates.connections.notLinked"}}
@@ -117,19 +120,26 @@
           <div class="connect-details-body">
             {{if .Usage}}<p>{{msgHTML "templates.connections.linkedTo" "artifacts" (.UsageLinks lang)}}</p>{{end}}
             {{if and .ReconnectRecommended (eq .Status "active")}}<p>{{msg "templates.connections.reconnectRecommended"}}</p>{{end}}
-            <p>{{.LastUsed}}{{if .DailyLimit}} · {{msg "templates.connections.requestsToday" "used" (number .RequestsToday) "count" .DailyLimit}}{{end}}</p>
-            {{if .CacheMinutes}}<p>{{msg "templates.connections.reuseFor" "count" .CacheMinutes}}</p>{{end}}
-            {{range .Origins}}<code>{{.}}</code>{{end}}
-            {{template "connectionDelivery" .Connection}}
+            {{if .RecoveryRequired}}
+              <p>{{msg "templates.connections.recoverySummary"}}</p>
+              {{if .Linked}}<p>{{msg "templates.connections.recoveryLinked"}}</p>{{end}}
+            {{else}}
+              <p>{{.LastUsed}}{{if .DailyLimit}} · {{msg "templates.connections.requestsToday" "used" (number .RequestsToday) "count" .DailyLimit}}{{end}}</p>
+              {{if .CacheMinutes}}<p>{{msg "templates.connections.reuseFor" "count" .CacheMinutes}}</p>{{end}}
+              {{range .Origins}}<code>{{.}}</code>{{end}}
+              {{template "connectionDelivery" .Connection}}
+            {{end}}
             <div class="connect-actions">
               {{if .Linked}}<button type="button" class="connect-text" data-action="connections#ungrant" data-connection-id="{{.ID}}">{{msg "templates.connections.unlinkFromArtifact"}}</button>{{end}}
               {{if .App.ID}}<a class="connect-text" href="{{$.BaseURL}}&amp;provider={{.App.ID}}">{{msg "templates.connections.addAnotherAccount"}}</a>{{end}}
               {{if eq .Status "active"}}<a class="connect-text" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">{{msg "templates.connections.reconnect"}}</a>{{end}}
-              <button type="button" class="connect-text connect-danger" data-action="connections#revoke" data-connection-id="{{.ID}}" data-connection-name="{{.Label}}" aria-label="{{msg "templates.connections.disconnectAria" "name" .Label}}">{{msg "templates.connections.disconnect"}}</button>
+              {{if or (not .RecoveryRequired) .LocalOnly}}<button type="button" class="connect-text connect-danger" data-action="connections#revoke" data-connection-id="{{.ID}}" data-connection-name="{{.Label}}" aria-label="{{msg "templates.connections.disconnectAria" "name" .Label}}">{{msg "templates.connections.disconnect"}}</button>{{end}}
             </div>
           </div>
         </details>
-        {{if ne .Status "active"}}
+        {{if .RecoveryRequired}}
+          <a class="btn btn-sec" href="{{$.BaseURL}}&amp;connection={{.ID}}" aria-label="{{msg "templates.connections.recoveryHelpAria" "name" .Label}}">{{msg "templates.connections.recoveryAction"}}</a>
+        {{else if ne .Status "active"}}
           <a class="btn btn-sec" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">{{msg "templates.connections.reconnect"}}</a>
         {{else if .Linked}}
           {{if and $.AgentEnabled $.IsOwner .CanChat}}
@@ -291,6 +301,20 @@
         <a class="connect-text" data-connections-target="cancel" data-provider="{{.Setup.ID}}" href="{{.BaseURL}}">{{msg "templates.connections.cancel"}}</a>
       </div>
     </form>
+  </section>
+{{end}}
+
+{{define "connectionRecovery"}}
+  <section id="connection-setup" class="connect-step">
+    {{with .RecoveryAccount}}
+      <div class="lede">
+        <h2 class="font-headline">{{msg "templates.connections.recoveryTitle" "name" .Label}}</h2>
+        <p>{{msg "templates.connections.recoveryHelp"}}</p>
+      </div>
+      {{if .Linked}}<p>{{msg "templates.connections.recoveryLinked"}}</p>{{end}}
+    {{end}}
+    {{template "copyField" .RecoveryIDField}}
+    <a class="btn btn-sec" href="{{.BaseURL}}">{{msg "templates.connections.openConnections"}}</a>
   </section>
 {{end}}
 

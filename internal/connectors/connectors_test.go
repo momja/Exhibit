@@ -743,15 +743,21 @@ func TestLegacyAmbiguousBindingsRefuseBeforeNetwork(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.Grant(ctx, 1, "app", GrantRequest{ConnectionID: first.ID})
 	require.NoError(t, err)
-	// Simulate previously deployed or externally edited duplicate accounts and
-	// ambiguous grants. Current creation and attachment both reject duplicates.
+	// Simulate two valid grants from before duplicate checks. Each credential
+	// must be sealed for its own account for both to be matches.
+	rec, err := s.cfg.Store.GetConnection(ctx, 1, first.ID)
+	require.NoError(t, err)
+	policy, _, err := s.readCredential(rec)
+	require.NoError(t, err)
+	second, err := s.newConnection(1, "Second", rec.Provider, rec.Kind, policy, credential{Value: "second-secret"})
+	require.NoError(t, err)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	defer db.Close()
 	_, err = db.Exec(`INSERT INTO connections(id,owner_id,name,provider,kind,recipe_json,encrypted_secret)
-	 SELECT 'legacy-second',owner_id,'Second',provider,kind,recipe_json,encrypted_secret FROM connections WHERE id=?`, first.ID)
+	 VALUES(?,?,?,?,?,?,?)`, second.ID, second.OwnerID, second.Name, second.Provider, second.Kind, second.RecipeJSON, second.EncryptedSecret)
 	require.NoError(t, err)
-	_, err = db.Exec(`INSERT INTO artifact_connection_grants(artifact_id,connection_id,viewer_id) VALUES('app','legacy-second',1)`)
+	_, err = db.Exec(`INSERT INTO artifact_connection_grants(artifact_id,connection_id,viewer_id) VALUES('app',?,1)`, second.ID)
 	require.NoError(t, err)
 	_, err = doRequest(t, s, 1, testGate(t, provider.URL), provider.URL+"/data")
 	assert.ErrorIs(t, err, store.ErrConnectionOverlap)
