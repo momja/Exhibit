@@ -2,7 +2,6 @@ package connectors
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -193,19 +192,10 @@ func (s *Service) ResolveAPIProposal(ctx context.Context, ownerID int64, artifac
 		if spec.Auth == "bearer" {
 			r.Scheme = "Bearer "
 		}
-		policy, err := json.Marshal(r)
+		c, err = s.newConnection(ownerID, spec.Name, spec.Auth, "native", r, credential{Value: secret})
 		if err != nil {
 			return nil, err
 		}
-		raw, err := json.Marshal(credential{Value: secret})
-		if err != nil {
-			return nil, err
-		}
-		sealed, err := s.cfg.Box.Encrypt(string(raw))
-		if err != nil {
-			return nil, fmt.Errorf("encrypt connection credential")
-		}
-		c = &store.ConnectionRecord{ID: uuid.NewString(), OwnerID: ownerID, Name: spec.Name, Provider: spec.Auth, Kind: "native", RecipeJSON: string(policy), EncryptedSecret: sealed}
 	}
 	resolved, err := s.cfg.Store.ResolveConnectorProposal(ctx, ownerID, artifactID, id, approve, c, limits.Native)
 	if err != nil {

@@ -289,26 +289,27 @@ func TestLegacyNativeBasicShapeMigratesWithoutLosingCredentialOrProvenance(t *te
 	require.NoError(t, err)
 	record := &store.ConnectionRecord{ID: "legacy-basic", OwnerID: 1, Name: "Earlier API", Provider: "legacy-native-service", Kind: "native", RecipeJSON: string(policy), EncryptedSecret: sealed}
 	require.NoError(t, s.cfg.Store.CreateConnection(ctx, record, -1))
-	_, err = s.Grant(ctx, 1, "app", GrantRequest{ConnectionID: record.ID})
-	require.NoError(t, err)
+	require.NoError(t, s.cfg.Store.PutConnectionGrant(ctx, store.ConnectionGrantRecord{ArtifactID: "app", ConnectionID: record.ID, ViewerID: 1}))
 	require.NoError(t, s.cfg.Store.ReserveConnectionRequest(ctx, record.ID, 24, s.cfg.Now()))
 	require.NoError(t, s.cfg.Store.PutConnectionCache(ctx, record.ID, "preserved", "encrypted-fixture", s.cfg.Now(), s.cfg.Now().Add(time.Hour)))
-	// Run the shipped migration against a pre-upgrade record shape. Reading
-	// its Up section also keeps this fixture independent of later migrations.
-	migration, err := os.ReadFile("../store/migrations/048_generic_basic_connections.sql")
-	require.NoError(t, err)
-	up, _, found := strings.Cut(string(migration), "-- +goose Down")
-	require.True(t, found)
+	// Replay the two shipped upgrades that affect this old Basic shape.
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	_, err = db.Exec(up)
-	require.NoError(t, err)
+	for _, name := range []string{"048_generic_basic_connections.sql", "072_connector_custody.sql"} {
+		migration, err := os.ReadFile("../store/migrations/" + name)
+		require.NoError(t, err)
+		up, _, found := strings.Cut(string(migration), "-- +goose Down")
+		require.True(t, found)
+		_, err = db.Exec(up)
+		require.NoError(t, err)
+	}
 	require.NoError(t, db.Close())
 	upgraded := s.cfg.Store
+	require.NoError(t, BackfillCredentials(ctx, upgraded, s.cfg.Box))
 	record, err = upgraded.GetConnection(ctx, 1, record.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "basic", record.Provider)
-	assert.Equal(t, sealed, record.EncryptedSecret)
+	assert.NotEqual(t, sealed, record.EncryptedSecret)
 	meta, err := s.metadata(ctx, record)
 	require.NoError(t, err)
 	assert.Equal(t, 24, meta.DailyLimit)
@@ -507,9 +508,13 @@ func TestPersonalConnectionCacheScrubsForCurrentStandin(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(response.Body), ownerHandle.Value)
 	assert.NotContains(t, string(response.Body), originalSecret)
-	// Rotation after a provider call must not lose the secret needed to scrub
-	// a still-fresh cached response that reflected the previous access token.
-	rotated, err := s.cfg.Box.Encrypt(`{"value":"rotated-credential-5061"}`)
+	// Cached echoes must use the viewer's current stand-in even when
+	// the credential has rotated since the original provider call.
+	rec, err := s.cfg.Store.GetConnection(ctx, 1, c.ID)
+	require.NoError(t, err)
+	policy, _, err := s.readCredential(rec)
+	require.NoError(t, err)
+	rotated, err := sealCredential(s.cfg.Box, rec, policy, credential{Value: "rotated-credential-5061"})
 	require.NoError(t, err)
 	require.NoError(t, s.cfg.Store.UpdateConnectionSecret(ctx, 1, c.ID, rotated))
 	now = now.Add(61 * time.Minute)

@@ -243,7 +243,7 @@ func (s *Service) BeginVendorFor(ctx context.Context, ownerID int64, provider st
 		if err != nil {
 			return nil, err
 		}
-		pinned, err := s.vendorConnectionSpec(ctx, repair, r, c)
+		pinned, err := s.vendorConnectionSpec(repair, r, c)
 		if err != nil {
 			return nil, err
 		}
@@ -435,7 +435,7 @@ func (s *Service) completeVendorFlow(ctx context.Context, flow vendorFlow, name 
 		if readErr != nil {
 			return nil, readErr
 		}
-		previous, specErr := s.vendorConnectionSpec(ctx, current, r, old)
+		previous, specErr := s.vendorConnectionSpec(current, r, old)
 		if specErr != nil {
 			return nil, specErr
 		}
@@ -446,7 +446,7 @@ func (s *Service) completeVendorFlow(ctx context.Context, flow vendorFlow, name 
 				return nil, &vendorRetirementPending{err}
 			}
 		}
-		c, err = s.repairCredential(ctx, flow.repair, credential{VendorConnectionID: ref}, ref)
+		c, err = s.repairCredential(ctx, flow.repair, credential{VendorConnectionID: ref})
 	} else {
 		c, err = s.saveVendor(ctx, ownerID, name, flow.request.Provider, flow.request.OwnerTag, ref, flow.request.Spec, limits)
 	}
@@ -480,7 +480,7 @@ func (s *Service) saveVendor(ctx context.Context, ownerID int64, name, provider,
 	return s.save(ctx, ownerID, name, provider, "vendor", r, credential{VendorConnectionID: ref}, limits)
 }
 
-func (s *Service) vendorConnectionSpec(ctx context.Context, rec *store.ConnectionRecord, r recipe, c credential) (VendorConnectionSpec, error) {
+func (s *Service) vendorConnectionSpec(rec *store.ConnectionRecord, r recipe, c credential) (VendorConnectionSpec, error) {
 	provider := r.VendorProvider
 	if provider == "" {
 		provider = rec.Provider
@@ -496,20 +496,13 @@ func (s *Service) vendorConnectionSpec(ctx context.Context, rec *store.Connectio
 		spec.Engine = r.VendorEngine
 	}
 	spec = spec.defaults(provider)
+	// Migration of older references completes before any vendor calls.
 	ref := rec.ExternalRef
-	if ref == "" {
-		ref = c.VendorConnectionID
-		if ref != "" {
-			if err := s.cfg.Store.UpdateVendorConnectionRef(ctx, rec.ID, spec.Engine, ref); err != nil {
-				return VendorConnectionSpec{}, err
-			}
-		}
-	}
 	tag := r.VendorOwnerTag
 	if tag == "" {
 		tag = s.cfg.Vendor.ownerTag(rec.OwnerID)
 	}
-	if ref == "" {
+	if ref == "" || ref != c.VendorConnectionID {
 		return VendorConnectionSpec{}, vendorFailure(spec.Engine, VendorNeedsReconnect)
 	}
 	return VendorConnectionSpec{OwnerTag: tag, Provider: provider, ExternalRef: ref, Spec: spec}, nil
@@ -530,7 +523,7 @@ func (s *Service) VendorStatus(ctx context.Context, ownerID int64, id string) (s
 	if err != nil {
 		return "", err
 	}
-	spec, err := s.vendorConnectionSpec(ctx, rec, r, c)
+	spec, err := s.vendorConnectionSpec(rec, r, c)
 	if err != nil {
 		return "", err
 	}
@@ -617,7 +610,7 @@ func (s *Service) deleteVendor(ctx context.Context, rec *store.ConnectionRecord)
 	if err != nil {
 		return err
 	}
-	spec, err := s.vendorConnectionSpec(ctx, rec, r, c)
+	spec, err := s.vendorConnectionSpec(rec, r, c)
 	if err != nil {
 		return err
 	}

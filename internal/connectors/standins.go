@@ -56,7 +56,7 @@ func (s *Service) Standin(ctx context.Context, viewerID int64, artifactID, id st
 	if err != nil {
 		return nil, err
 	}
-	if rec.Kind == "vendor" && rec.Status == "reconnect" {
+	if rec.Status == "reconnect" {
 		return nil, vendorFailure(rec.Engine, VendorNeedsReconnect)
 	}
 	r, _, err := s.readCredential(rec)
@@ -155,16 +155,20 @@ func (s *Service) standinAlert(viewerID int64, id, target string) error {
 	return ErrStandin
 }
 
-func (s *Service) responseScrubber(rec *store.ConnectionRecord, viewerID int64, r recipe, c credential) *strings.Replacer {
-	replacement := "[credential redacted]"
+const redactedCredential = "[credential redacted]"
+
+func (s *Service) standinOrRedaction(connectionID string, viewerID int64) string {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	for token, b := range s.standins {
-		if b.viewerID == viewerID && b.connectionID == rec.ID && b.expires.After(s.cfg.Now()) {
-			replacement = token
-			break
+		if b.viewerID == viewerID && b.connectionID == connectionID && b.expires.After(s.cfg.Now()) {
+			return token
 		}
 	}
-	s.mu.Unlock()
+	return redactedCredential
+}
+
+func responseScrubber(r recipe, c credential, replacement string) *strings.Replacer {
 	values := []string{c.Value, c.Password, c.Username, c.Username + ":" + c.Password, r.Scheme + c.Value}
 	if c.Username != "" || c.Password != "" {
 		values = append(values, base64.StdEncoding.EncodeToString([]byte(c.Username+":"+c.Password)))
@@ -205,7 +209,7 @@ func (s *Service) responseScrubber(rec *store.ConnectionRecord, viewerID int64, 
 	}
 	for _, secret := range c.ExtraSecrets {
 		if secret != "" {
-			addPattern(secret, "[credential redacted]")
+			addPattern(secret, redactedCredential)
 		}
 	}
 	ordered := make([]string, 0, len(patterns))
@@ -288,10 +292,14 @@ func responseSizeAllowed(response *egress.Response) error {
 }
 
 func (s *Service) scrubResponse(rec *store.ConnectionRecord, viewerID int64, r recipe, c credential, response *egress.Response) error {
+	replacement := s.standinOrRedaction(rec.ID, viewerID)
+	return replaceResponse(response, responseScrubber(r, c, replacement))
+}
+
+func replaceResponse(response *egress.Response, replacer *strings.Replacer) error {
 	if err := responseSizeAllowed(response); err != nil {
 		return err
 	}
-	replacer := s.responseScrubber(rec, viewerID, r, c)
 	body, err := boundedReplace(replacer, string(response.Body), maxConnectionResponseBytes)
 	if err != nil {
 		return err

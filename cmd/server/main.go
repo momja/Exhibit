@@ -147,6 +147,12 @@ func main() {
 		fatal("create data dir", err)
 	}
 
+	// Validate the key source before applying any database upgrades.
+	box, err := secrets.LoadServer(dataDir, connectionConfig != nil)
+	if err != nil {
+		fatal("load server secret", err)
+	}
+
 	st, err := store.OpenSQLite(dbPath)
 	if err != nil {
 		fatal("open store", err)
@@ -193,13 +199,6 @@ func main() {
 		slog.Warn("backfill blob sizes", slog.String("err", err.Error()))
 	}
 
-	// Agent support (Exh-yvhp): BYO keys are sealed with the server secret;
-	// each chat session runs a `pi --mode rpc` sidecar. Degrades gracefully —
-	// no pi binary just disables the agent surface.
-	box, err := secrets.LoadServer(dataDir, connectionConfig != nil)
-	if err != nil {
-		fatal("load server secret", err)
-	}
 	mockLLMURL := os.Getenv("MOCK_LLM_URL")
 	// Platform mode (av-siqf): AGENT_API_KEY unset is BYOK and exactly what
 	// every existing instance already does. A key with a missing or unknown
@@ -319,6 +318,9 @@ func main() {
 
 	var connectionService *connectors.Service
 	if connectionConfig != nil {
+		if err := connectors.BackfillCredentials(context.Background(), st, box); err != nil {
+			fatal("upgrade connection credentials", err)
+		}
 		connectionConfig.Store = st
 		connectionConfig.Box = box
 		connectionConfig.GateFactory = func(origins []string) (*egress.Gate, error) { return relayConfig.Gate(origins, appOrigin) }

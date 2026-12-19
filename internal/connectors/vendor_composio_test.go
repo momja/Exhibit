@@ -371,6 +371,7 @@ func TestComposioOperatorKeyIsMaskedIndependentlyOfStandinsAndCacheKeyRotation(t
 	require.NoError(t, err)
 	f.change(func(v *composioFixtureState) {
 		v.ProxyData = json.RawMessage(`{"operator":"composio-operator-private-key","safe":"cached"}`)
+		v.ProxyHeaders["Etag"] = "composio-operator-private-key"
 	})
 	gate := testGate(t, "https://api.example.test")
 	response, err := doRequest(t, s, 1, gate, "https://api.example.test/data")
@@ -378,13 +379,16 @@ func TestComposioOperatorKeyIsMaskedIndependentlyOfStandinsAndCacheKeyRotation(t
 	assert.NotContains(t, string(response.Body), "composio-operator-private-key")
 	assert.NotContains(t, string(response.Body), handle.Value, "an operator key is never replaced by a viewer's provider stand-in")
 	assert.Contains(t, string(response.Body), "credential redacted")
+	assert.Equal(t, redactedCredential, response.Header.Get("Etag"))
+	requireCacheOmits(t, s, c.ID, "https://api.example.test/data", s.cfg.Vendor.ComposioAPIKey, handle.Value)
 	s.cfg.Vendor.ComposioAPIKey = "rotated-composio-operator-private-key"
 	response, err = doRequest(t, s, 1, gate, "https://api.example.test/data")
 	require.NoError(t, err)
 	assert.NotContains(t, string(response.Body), "composio-operator-private-key")
 	assert.NotContains(t, string(response.Body), handle.Value)
 	assert.Contains(t, string(response.Body), "cached")
-	assert.Equal(t, int32(1), f.proxies.Load(), "cache carries the old redaction snapshot through key rotation")
+	assert.Equal(t, redactedCredential, response.Header.Get("Etag"))
+	assert.Equal(t, int32(1), f.proxies.Load(), "the scrubbed response remains reusable after key rotation")
 }
 
 func TestComposioErrorsCapsAndDownloadURLsDoNotExposeAnotherEgressPath(t *testing.T) {

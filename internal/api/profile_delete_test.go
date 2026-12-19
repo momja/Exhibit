@@ -55,9 +55,10 @@ func seedAccountOAuthConnection(t *testing.T, in deleteInstance, id, token strin
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{"oauth_token": map[string]string{"access_token": token, "token_type": "bearer"}})
 	require.NoError(t, err)
-	sealed, err := in.ro.cfg.Secrets.Encrypt(string(raw))
-	require.NoError(t, err)
-	require.NoError(t, in.st.(*store.SQLiteStore).CreateConnection(context.Background(), &store.ConnectionRecord{ID: id, OwnerID: owner, Name: id, Provider: "github", Kind: "oauth", RecipeJSON: `{"origins":["https://api.github.com"],"header":"Authorization","scheme":"Bearer ","sensitivity":"personal"}`, EncryptedSecret: sealed}, -1))
+	seedSavedConnection(t, in.ro, store.ConnectionRecord{
+		ID: id, OwnerID: owner, Name: id, Provider: "github", Kind: "oauth",
+		RecipeJSON: `{"origins":["https://api.github.com"],"header":"Authorization","scheme":"Bearer ","sensitivity":"personal"}`,
+	}, string(raw))
 }
 
 func TestAccountDeletionRevokesRemoteConnectionsAndCanRetryProviderOutage(t *testing.T) {

@@ -18,7 +18,7 @@ func (s *SQLiteStore) RepairConnectionForProvider(ctx context.Context, expected 
 	}
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx, `UPDATE connections SET encrypted_secret=?,external_ref=?,status='active'
- WHERE id=? AND owner_id=? AND kind=? AND provider=? AND engine=? AND recipe_json=? AND encrypted_secret=? AND status IN ('active','reconnect')`, encrypted, externalRef, expected.ID, expected.OwnerID, expected.Kind, expected.Provider, expected.Engine, expected.RecipeJSON, expected.EncryptedSecret)
+ WHERE id=? AND owner_id=? AND kind=? AND provider=? AND engine=? AND external_ref=? AND recipe_json=? AND encrypted_secret=? AND status IN ('active','reconnect')`, encrypted, externalRef, expected.ID, expected.OwnerID, expected.Kind, expected.Provider, expected.Engine, expected.ExternalRef, expected.RecipeJSON, expected.EncryptedSecret)
 	if err != nil {
 		return err
 	}

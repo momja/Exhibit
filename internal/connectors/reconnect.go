@@ -2,7 +2,6 @@ package connectors
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -102,24 +101,22 @@ func (s *Service) Reconnect(ctx context.Context, ownerID int64, id string, in Re
 	if strings.ContainsAny(next.Value+next.Username+next.Password, "\r\n") || len(next.Value)+len(next.Username)+len(next.Password) > 16384 {
 		return nil, fmt.Errorf("%w: credential has an invalid format", ErrInvalid)
 	}
-	return s.repairCredential(ctx, rec, next, rec.ExternalRef)
+	return s.repairCredential(ctx, rec, next)
 }
 
 // Caller holds the connection lock where concurrent request refresh is possible.
-func (s *Service) repairCredential(ctx context.Context, rec *store.ConnectionRecord, next credential, externalRef string) (*Connection, error) {
-	raw, err := json.Marshal(next)
+func (s *Service) repairCredential(ctx context.Context, rec *store.ConnectionRecord, next credential) (*Connection, error) {
+	policy, _, err := s.readCredential(rec)
 	if err != nil {
 		return nil, err
 	}
-	sealed, err := s.cfg.Box.Encrypt(string(raw))
+	updatedRecord := *rec
+	updatedRecord.ExternalRef = next.VendorConnectionID
+	sealed, err := sealCredential(s.cfg.Box, &updatedRecord, policy, next)
 	if err != nil {
 		return nil, err
 	}
-	var policy recipe
-	if err := json.Unmarshal([]byte(rec.RecipeJSON), &policy); err != nil {
-		return nil, err
-	}
-	if err := s.cfg.Store.RepairConnectionForProvider(ctx, rec, sealed, externalRef, s.requestProvider(rec, policy)); err != nil {
+	if err := s.cfg.Store.RepairConnectionForProvider(ctx, rec, sealed, updatedRecord.ExternalRef, s.requestProvider(rec, policy)); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()

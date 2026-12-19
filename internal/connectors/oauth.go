@@ -105,8 +105,8 @@ func (s *Service) BeginOAuthFor(ctx context.Context, ownerID int64, binding, nam
 		if err != nil {
 			return "", err
 		}
-		var policy recipe
-		if err := json.Unmarshal([]byte(repair.RecipeJSON), &policy); err != nil {
+		policy, _, err := s.readCredential(repair)
+		if err != nil {
 			return "", err
 		}
 		if repair.Kind != "oauth" || repair.Provider != "github" || len(policy.Origins) != 1 || policy.Origins[0] != s.cfg.GitHub.APIOrigin {
@@ -176,7 +176,7 @@ func (s *Service) CompleteOAuthFor(ctx context.Context, ownerID int64, binding, 
 		mu := lock.(*sync.Mutex)
 		mu.Lock()
 		defer mu.Unlock()
-		c, err = s.repairCredential(ctx, flow.repair, credential{OAuthToken: raw}, flow.repair.ExternalRef)
+		c, err = s.repairCredential(ctx, flow.repair, credential{OAuthToken: raw})
 	} else {
 		c, err = s.save(ctx, ownerID, flow.name, "github", "oauth", recipe{Origins: []string{s.cfg.GitHub.APIOrigin}, Header: "Authorization", Scheme: "Bearer ", Sensitivity: "personal"}, credential{OAuthToken: raw}, limits)
 	}
@@ -241,11 +241,7 @@ func (e oauthEngine) Authorize(ctx context.Context, req *http.Request, rec *stor
 			return err
 		}
 		c.OAuthToken = raw
-		all, err := json.Marshal(c)
-		if err != nil {
-			return err
-		}
-		sealed, err := e.s.cfg.Box.Encrypt(string(all))
+		sealed, err := sealCredential(e.s.cfg.Box, rec, r, *c)
 		if err != nil {
 			return err
 		}

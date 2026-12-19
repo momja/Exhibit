@@ -19,6 +19,24 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// These fixtures pin account IDs and provider settings without signing in to
+// a remote service. Start at the same point as an upgraded database, then let
+// the server's backfill seal the credential with the saved account's policy.
+func seedSavedConnection(t *testing.T, ro *Router, record store.ConnectionRecord, credential string) *store.ConnectionRecord {
+	t.Helper()
+	ctx := t.Context()
+	db := ro.cfg.Store.(*store.SQLiteStore)
+	sealed, err := ro.cfg.Secrets.Encrypt(credential)
+	require.NoError(t, err)
+	record.EncryptedSecret = "legacy:" + sealed
+	require.NoError(t, db.CreateConnection(ctx, &record, -1))
+	require.NoError(t, connectors.BackfillCredentials(ctx, db, ro.cfg.Secrets))
+	saved, err := db.GetConnection(ctx, record.OwnerID, record.ID)
+	require.NoError(t, err)
+	require.Equal(t, "active", saved.Status)
+	return saved
+}
+
 func TestRelayBundleRetainsIndependentOriginsWhenConnectorsAreDisabled(t *testing.T) {
 	ro := newTestRouter(t)
 	ro.cfg.Relay.Enabled = true
@@ -210,13 +228,11 @@ func TestManagedProviderIDExportsAsLocalBearerRequirement(t *testing.T) {
 	id := createOwnArtifact(t, ro)
 	const origin = "https://api.example.test"
 	require.NoError(t, s.SetOriginDecision(ctx, 1, id, origin, store.DecisionAllow, "test"))
-	sealed, err := ro.cfg.Secrets.Encrypt(`{"vendor_connection_id":"ca_private_fixture"}`)
-	require.NoError(t, err)
-	require.NoError(t, s.CreateConnection(ctx, &store.ConnectionRecord{
+	seedSavedConnection(t, ro, store.ConnectionRecord{
 		ID: "managed-export", OwnerID: 1, Name: "Managed API", Provider: "notes-cloud", Kind: "vendor", Engine: "composio", ExternalRef: "ca_private_fixture",
-		RecipeJSON: `{"origins":["https://api.example.test"],"vendor_provider":"notes-cloud","vendor_spec":{"engine":"composio","delivery_mode":"forward","origins":["https://api.example.test"]}}`, EncryptedSecret: sealed,
-	}, -1))
-	_, err = ro.cfg.Connections.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: "managed-export"})
+		RecipeJSON: `{"origins":["https://api.example.test"],"vendor_provider":"notes-cloud","vendor_spec":{"engine":"composio","delivery_mode":"forward","origins":["https://api.example.test"]}}`,
+	}, `{"vendor_connection_id":"ca_private_fixture"}`)
+	_, err := ro.cfg.Connections.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: "managed-export"})
 	require.NoError(t, err)
 	w := doJSON(t, ro, http.MethodGet, "/api/artifacts/"+id+"/relay-bundle", nil)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())

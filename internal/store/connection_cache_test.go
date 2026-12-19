@@ -76,7 +76,9 @@ func TestConnectionCacheMigrationBackfillsByteCounts(t *testing.T) {
 	now := time.Now()
 	_, err := s.db.ExecContext(ctx, `INSERT INTO connection_cache(connection_id,request_hash,encrypted_response,expires_at) VALUES(?,?,?,?)`, "legacy", "old", "encrypted-data", now.Add(time.Hour).Unix())
 	require.NoError(t, err)
-	require.NoError(t, s.migrate())
+	// Exercise byte accounting before the later credential upgrade clears
+	// old, unsanitized responses.
+	require.NoError(t, goose.UpToContext(ctx, s.db, "migrations", 53))
 	var size int
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT encrypted_bytes FROM connection_cache WHERE connection_id='legacy'`).Scan(&size))
 	assert.Equal(t, len("encrypted-data"), size)
@@ -128,4 +130,24 @@ func TestConnectionCachePruningEnforcesAllAggregateBudgets(t *testing.T) {
 			require.NoError(t, err, "entries with longer remaining lifetimes survive")
 		})
 	}
+}
+
+func TestCredentialUpgradeDiscardsOnlyOldResponseCache(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	require.NoError(t, goose.DownToContext(ctx, s.db, "migrations", 71))
+	cacheTestConnection(t, s, "existing")
+	now := time.Now()
+	require.NoError(t, s.PutConnectionCache(ctx, "existing", "old", "old response and snapshot", now, now.Add(time.Hour)))
+	require.NoError(t, s.migrate())
+	rec, err := s.GetConnection(ctx, alice, "existing")
+	require.NoError(t, err)
+	require.Equal(t, "legacy:sealed", rec.EncryptedSecret)
+	_, err = s.GetConnectionCache(ctx, "existing", "old", now)
+	require.ErrorIs(t, err, ErrNotFound)
+	require.NoError(t, s.PutConnectionCache(ctx, "existing", "new", "sanitized response", now, now.Add(time.Hour)))
+	require.NoError(t, s.migrate())
+	sealed, err := s.GetConnectionCache(ctx, "existing", "new", now)
+	require.NoError(t, err)
+	require.Equal(t, "sanitized response", sealed)
 }

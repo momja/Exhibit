@@ -341,16 +341,6 @@ func prefixedConnectionColumns() string {
 	return `c.id,c.owner_id,c.name,c.provider,c.kind,c.engine,c.external_ref,c.recipe_json,c.encrypted_secret,c.status,c.created_at,c.last_used_at`
 }
 
-// UpdateVendorConnectionRef lazily pins a legacy connection's external account
-// ID after its encrypted credential is read. It never changes the engine or
-// replaces a previously pinned account, even if operator routing has changed.
-func (s *SQLiteStore) UpdateVendorConnectionRef(ctx context.Context, id, engine, externalRef string) error {
-	if !validVendorEngine(engine) || externalRef == "" || len(externalRef) > 1024 || strings.ContainsAny(externalRef, "\r\n\x00") {
-		return errors.New("invalid managed connection reference")
-	}
-	return s.exactlyOneRow(ctx, `UPDATE connections SET external_ref=? WHERE id=? AND kind='vendor' AND engine=? AND (external_ref='' OR external_ref=?)`, externalRef, id, engine, externalRef)
-}
-
 func (s *SQLiteStore) MarkVendorConnectionReconnect(ctx context.Context, ownerID int64, id string) error {
 	return s.exactlyOneRow(ctx, `UPDATE connections SET status='reconnect' WHERE id=? AND owner_id=? AND kind='vendor' AND status IN ('active','reconnect')`, id, ownerID)
 }

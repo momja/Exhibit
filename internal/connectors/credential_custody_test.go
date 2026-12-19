@@ -93,3 +93,32 @@ func TestConnectionRejectsChangedRecipeBeforeRelay(t *testing.T) {
 	assert.Zero(t, calls.Load())
 	assert.Zero(t, withFixture.Load())
 }
+
+func TestChangedStoredConnectionStopsBeforeDelivery(t *testing.T) {
+	s, _ := testService(t)
+	ctx := t.Context()
+	var calls atomic.Int32
+	stub := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer stub.Close()
+	gate := testGate(t, stub.URL)
+	create := func(owner int64, origin string) *store.ConnectionRecord {
+		t.Helper()
+		c, err := s.Create(ctx, owner, CreateRequest{Name: "Test", Recipe: "bearer", Origin: origin, Secret: "test fixture"}, UnlimitedLimits())
+		require.NoError(t, err)
+		rec, err := s.cfg.Store.GetConnection(ctx, owner, c.ID)
+		require.NoError(t, err)
+		return rec
+	}
+	target := create(1, stub.URL)
+	_, err := s.Grant(ctx, 1, "app", GrantRequest{ConnectionID: target.ID})
+	require.NoError(t, err)
+	for _, other := range []*store.ConnectionRecord{create(1, "https://second.example.test"), create(2, stub.URL)} {
+		require.NoError(t, s.cfg.Store.UpdateConnectionSecret(ctx, 1, target.ID, other.EncryptedSecret))
+		_, err := doRequest(t, s, 1, gate, stub.URL+"/fixture")
+		require.Equal(t, VendorNeedsReconnect, ErrorCode(err))
+		require.Zero(t, calls.Load())
+	}
+}

@@ -69,3 +69,26 @@ func TestDecryptWithWrongKeyFails(t *testing.T) {
 		t.Fatal("decrypt with wrong key should fail")
 	}
 }
+
+func TestPurposeAndContextAreRequiredToOpenARecord(t *testing.T) {
+	box, err := Load("fixture-only", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := box.EncryptFor("a", []byte("example"), []byte("record"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain, err := box.DecryptFor("a", sealed, []byte("record")); err != nil || plain != "example" {
+		t.Fatal("matching purpose and context must round trip")
+	}
+	if _, err = box.DecryptFor("b", sealed, []byte("record")); err == nil {
+		t.Fatal("accepted an unrelated purpose")
+	}
+	if _, err = box.DecryptFor("a", sealed, []byte("another record")); err == nil {
+		t.Fatal("accepted another record's context")
+	}
+	if _, err = box.Decrypt(sealed); err == nil {
+		t.Fatal("unscoped decoder accepted bound data")
+	}
+}
