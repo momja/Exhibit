@@ -20,6 +20,8 @@ func upgradeConnections(ctx context.Context, db *store.SQLiteStore, box, previou
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprint(os.Stdout, messages.Text(messages.EnglishUS, "cmd.server.connectionUpgradeResult", "upgraded", upgraded, "unreadable", unreadable))
+	_, err = fmt.Fprint(os.Stdout, messages.Text(messages.EnglishUS, "cmd.server.connectionUpgradeResult",
+		"upgraded", messages.Number(messages.EnglishUS, int64(upgraded)),
+		"unreadable", messages.Number(messages.EnglishUS, int64(unreadable))))
 	return err
 }
