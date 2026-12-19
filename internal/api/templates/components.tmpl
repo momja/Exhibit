@@ -73,11 +73,8 @@
   {{/* Opens the share modal (av-esa1). .Share gates it on the same value that
        decides whether the modal is rendered at all, so the control and its
        target cannot disagree about who is an owner. */}}
-  {{/* Modify (Exh-64uv) replaces the pencil shortcut wherever the instance can
-       run an agent for this owner: the bar's primary action is now changing the
-       artifact by talking to Exhibit, and the source editor moved into the menu
-       beside it as "Edit source". A recipient and an instance with no agent keep
-       the pencil, because neither has a conversation to open. */}}
+  {{/* Modify replaces the owner's pencil shortcut when an agent is available.
+       The full artifact editor stays in the owner's More menu either way. */}}
   {{if .Modify}}<button type="button" class="pip-btn pip-modify" id="modify-enter" data-modify-enter aria-label="{{msg "templates.common.modify"}}" title="{{msg "templates.common.modify"}}"><i class="ph ph-paint-brush-household" aria-hidden="true"></i></button>{{else if not .ReadOnly}}<a class="pip-btn pip-edit" href="/artifacts/{{.ID}}/edit" aria-label="{{msg "templates.common.editArtifact"}}" title="{{msg "templates.common.editArtifact"}}"><i class="ph ph-pencil-simple" aria-hidden="true"></i></a>{{end}}
   {{if .CanShare}}<button type="button" class="pip-btn" id="share-open" aria-label="{{msg "templates.common.share"}}" title="{{msg "templates.common.share"}}"><i class="ph ph-share-network" aria-hidden="true"></i></button>{{end}}
   <button type="button" class="pip-btn" id="pip-more" data-artifact-export-target="menu" aria-label="{{msg "templates.common.moreActions"}}" title="{{msg "templates.common.more"}}" aria-expanded="false" aria-controls="pip-menu"><i class="ph ph-dots-three-vertical" aria-hidden="true"></i></button>
@@ -124,12 +121,12 @@
        drift apart. */}}
   {{if not .ReadOnly}}
   {{/* Two entries, two jobs (design §4): Modify is the conversation, and the
-       source editor stays reachable for the cases a conversation cannot reach
+       artifact editor stays reachable for the cases a conversation cannot reach
        — a broken artifact, or a change the agent should not make. The Modify
        anchor carries a real URL so opening it in a new tab works, and the page
        script takes over the same-tab activation. */}}
   {{if .Modify}}<a href="/artifacts/{{.ID}}?modify=1" data-modify-enter><i class="ph ph-paint-brush-household" aria-hidden="true"></i> {{msg "templates.common.modify"}}</a>{{end}}
-  <a href="/artifacts/{{.ID}}/edit"><i class="ph ph-pencil-simple" aria-hidden="true"></i> {{msg "templates.common.editSource"}}</a>
+  <a href="/artifacts/{{.ID}}/edit"><i class="ph ph-pencil-simple" aria-hidden="true"></i> {{msg "templates.common.editArtifact"}}</a>
   {{/* The portable copy (av-vnkt): one file with every stored payload folded
        back in, depending on no origin and no running instance. A plain link,
        because the response is an attachment — no JS, and it works from the

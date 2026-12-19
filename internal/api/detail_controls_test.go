@@ -72,20 +72,15 @@ func TestDetailPageCarriesFloatingControls(t *testing.T) {
 // The ⋮ menu is the owner's actions and the recipient's one. A recipient
 // gets "Open in new tab" and none of the owner's controls, which would 404
 // (av-awr4). Neither gets a way to put the controls away: there is none.
-//
-// The source editor is "Edit source" rather than "Edit" since Exh-64uv, and
-// the owner's Modify entry lives in this menu as well as in the bar. An
-// instance with no agent configured has no Modify at all and keeps the pencil,
-// which is what this test's router is.
 func TestDetailPageMenuFollowsReadOnly(t *testing.T) {
 	a := &store.Artifact{ID: "abc123", OwnerID: 1, Title: "Menu Tool", Tier: store.Tier1, CreatedAt: time.Now(), SourceURL: "https://example.com/tool"}
 	owner, err := renderDetailPage(a, testRenderURLs("https://render.example.com"), testPageCreds, nil)
 	require.NoError(t, err)
-	for _, item := range []string{`href="/artifacts/abc123/edit"`, `Edit source</a>`, `href="/api/artifacts/abc123/export"`, `id="artifact-export-dialog"`, `onclick="refetchSource()"`} {
+	for _, item := range []string{`href="/artifacts/abc123/edit"`, `Edit artifact</a>`, `href="/api/artifacts/abc123/export"`, `id="artifact-export-dialog"`, `onclick="refetchSource()"`} {
 		assert.Contains(t, owner, item)
 	}
-	assert.Contains(t, owner, `class="pip-btn pip-edit" href="/artifacts/abc123/edit"`,
-		"with no agent configured the bar keeps the pencil the menu's source link pairs with")
+	assert.Contains(t, owner, `class="pip-btn pip-edit" href="/artifacts/abc123/edit" aria-label="Edit artifact" title="Edit artifact"`,
+		"the pencil shortcut and menu link use the same editor label")
 	for _, gone := range []string{"data-modify-enter", `id="modify-mode"`, "Edit with agent"} {
 		assert.NotContains(t, owner, gone, "no agent, no conversation to open: %s", gone)
 	}
@@ -105,7 +100,7 @@ func TestDetailPageMenuFollowsReadOnly(t *testing.T) {
 // whole Modify shell. This asserts the hooks design §5 names, because five
 // packages bind to them by id and attribute and a renamed one is a silent
 // no-op rather than a compile error. The owner bar's pencil became Modify, and
-// the source editor moved into the menu beside it as "Edit source".
+// the artifact editor remains available in the menu.
 func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 	a := &store.Artifact{ID: "abc123", OwnerID: 1, Title: "Modify Tool", Tier: store.Tier1, CreatedAt: time.Now(), VersionSeq: 7}
 	page, err := renderDetailPage(a, testRenderURLs("https://render.example.com"), testPageCreds, nil, detailNetworkPolicy{Modify: true})
@@ -122,6 +117,7 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 		assert.Contains(t, page, hook)
 	}
 	assert.Contains(t, page, `<a href="/artifacts/abc123?modify=1" data-modify-enter>`, "the menu's Modify entry opens the mode, in this tab or another")
+	assert.Contains(t, page, `Edit artifact</a>`)
 
 	// The stage and its layers, with the frame still a direct child of .panels.
 	assert.Contains(t, page, `<div class="panels" id="modify-stage">`)
