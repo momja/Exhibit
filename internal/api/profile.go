@@ -435,7 +435,7 @@ func (ro *Router) revokeAccountConnections(ctx context.Context, ownerID int64) e
 				return err
 			}
 			for _, c := range records {
-				if c.Kind == "oauth" || c.Kind == "vendor" {
+				if ro.cfg.ConnectionPolicy == nil || !ro.cfg.ConnectionPolicy.VerifiedNative(c) {
 					return errors.New("remote connector revocation requires its operator configuration")
 				}
 			}

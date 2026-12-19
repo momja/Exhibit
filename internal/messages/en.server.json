@@ -676,8 +676,8 @@
     "description": "Error when an account connection finished in a different browser than the one that started it."
   },
   "server.api.connections.needsReconnect": {
-    "message": "Reconnect this account in Connections.",
-    "description": "Error when a connected account's access expired and must be connected again. 'Connections' is the page name."
+    "message": "Open Connections to reconnect this account or get help.",
+    "description": "The account needs a new sign-in or the server could not verify its settings. Connections is the page name."
   },
   "server.api.connections.oauthConnectionDidNotMatchBrowser": {
     "message": "OAuth connection did not match this browser",
@@ -1245,7 +1245,7 @@
     "description": "A limit on connected accounts, shown on Settings. {count} is the number."
   },
   "server.api.profile.externalAccountConnectionsCouldNotAll": {
-    "message": "Exhibit couldn’t revoke all connections. Your account and library remain. Some connections may already be revoked. Ask the administrator to check the provider and enable any disabled connectors. Then retry deletion.",
+    "message": "Exhibit couldn’t revoke all connections. Your account and library remain. Some connections may already be revoked. Ask the administrator to check the server key and provider, and enable any disabled connectors. Then retry deletion.",
     "description": "Error when deleting an account: some connected accounts could not be disconnected, so nothing was deleted."
   },
   "server.api.profile.lastAdminDeleteBlocked": {

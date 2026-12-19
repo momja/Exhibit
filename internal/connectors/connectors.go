@@ -131,7 +131,6 @@ type Connection struct {
 	// A failed verification needs operator help. The usual provider sign-in
 	// and credential replacement actions require authenticated settings.
 	RecoveryRequired bool `json:"recovery_required,omitempty"`
-	LocalOnly        bool `json:"-"`
 	// The original display identity is only for the connection UI. The
 	// caller cannot use these fields as authorization or as prompt text.
 	ProviderChanged bool   `json:"-"`
@@ -378,7 +377,7 @@ func (s *Service) metadata(ctx context.Context, rec *store.ConnectionRecord) (*C
 	// unverified provider, credential settings or destinations as trusted.
 	return &Connection{ID: rec.ID, Name: rec.Name, CreatedAt: rec.CreatedAt, Origins: []string{},
 		Status: VendorNeedsReconnect, ReconnectRecommended: true, ProviderChanged: true,
-		RecoveryRequired: true, LocalOnly: rec.Kind == "native"}, nil
+		RecoveryRequired: true}, nil
 }
 
 func (s *Service) verifiedMetadata(ctx context.Context, rec *store.ConnectionRecord, r recipe) (*Connection, error) {

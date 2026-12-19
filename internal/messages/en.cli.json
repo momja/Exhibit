@@ -32,7 +32,7 @@
     "description": "Success message for an operator who has independently revoked an unreadable connection and removed the local record."
   },
   "cmd.server.connectionRecoveryRefused": {
-    "message": "No matching unreadable managed or OAuth connection was found. Use Disconnect for a readable account.",
+    "message": "No matching unreadable connection was found. Use Disconnect for a readable account.",
     "description": "Operator recovery refused the selected account. Disconnect is the usual action in the Connections interface."
   },
   "cmd.server.connectionUpgradeResult": {

@@ -105,11 +105,14 @@ key. Earlier backups may still contain keys and cached responses.
 
 If the saved settings cannot be verified, avoid entering replacement
 credentials. Restore a trusted copy or revoke access independently at the
-provider. Use Disconnect for readable accounts. For an unreadable managed
-or OAuth account, an operator can release the local slot and unblock profile
-deletion after confirming revocation in the provider's records.
+provider. Use Disconnect for readable accounts. An unreadable account cannot
+prove whether it had a remote authorization, even when its stored type says
+it was local. An operator can release the local slot and unblock profile
+deletion after independently confirming that no remote access remains.
 
 1. Confirm the account and revocation independently of the damaged row.
+   For an advanced connection, confirm that the provider key was revoked
+   or that there was no remote access to revoke.
    Stop Exhibit and keep a backup. Check the configured key against a known
    working account and confirm the local owner and connection IDs.
 2. With the same `DATA_DIR` and external key, run

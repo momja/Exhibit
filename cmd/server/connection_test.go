@@ -43,7 +43,7 @@ func TestConnectionRecoveryRequiresExactTargetAndRemoteRevocation(t *testing.T) 
 		{"forget-unreadable", "2", "lost", "--remote-revoked"},
 		{"forget-unreadable", "1", "los", "--remote-revoked"},
 		{"forget-unreadable", "1", "recoverable", "--remote-revoked"},
-		{"forget-unreadable", "1", "custom", "--remote-revoked"},
+		{"forget-unreadable", "1", "custom"},
 	} {
 		require.Error(t, connectionCommand(ctx, args), "%v", args)
 	}
@@ -58,4 +58,8 @@ func TestConnectionRecoveryRequiresExactTargetAndRemoteRevocation(t *testing.T) 
 	remaining, err := db.ListConnections(ctx, 1)
 	require.NoError(t, err)
 	require.Len(t, remaining, 2)
+	// An unreadable account cannot prove it was originally local-only.
+	require.NoError(t, connectionCommand(ctx, []string{"forget-unreadable", "1", "custom", "--remote-revoked"}))
+	_, err = db.GetConnection(ctx, 1, "custom")
+	require.ErrorIs(t, err, store.ErrNotFound)
 }

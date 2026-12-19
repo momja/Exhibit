@@ -265,16 +265,18 @@ func (s *Service) Revoke(ctx context.Context, ownerID int64, id string) error {
 	if err != nil {
 		return err
 	}
-	// Revoke locally only once the provider has accepted revocation. A network
-	// failure remains visible and retryable instead of claiming remote removal.
+	// Even a local-only deletion relies on the account kind. Verify it before
+	// deciding whether a remote authorization also needs to be revoked.
+	policy, c, err := s.readCredential(rec)
+	if err != nil {
+		return err
+	}
 	switch rec.Kind {
+	case "native":
+		// No remote authorization to revoke.
 	case "oauth":
 		if !s.cfg.OAuthEnabled {
 			return ErrDisabled
-		}
-		_, c, err := s.readCredential(rec)
-		if err != nil {
-			return err
 		}
 		var token oauth2.Token
 		if err = json.Unmarshal(c.OAuthToken, &token); err != nil {
@@ -297,11 +299,13 @@ func (s *Service) Revoke(ctx context.Context, ownerID int64, id string) error {
 			return errors.New("GitHub token could not be revoked; retry or revoke it in GitHub settings")
 		}
 	case "vendor":
-		if err = s.deleteVendor(ctx, rec); err != nil {
+		if err = s.deleteVendor(ctx, rec, policy, c); err != nil {
 			return err
 		}
+	default:
+		return ErrNeedsReconnect
 	}
-	if err = s.cfg.Store.DeleteConnection(ctx, ownerID, id); err != nil {
+	if err = s.cfg.Store.DeleteUnchangedConnection(ctx, rec); err != nil {
 		return err
 	}
 	s.mu.Lock()

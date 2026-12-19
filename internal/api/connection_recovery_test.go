@@ -39,8 +39,11 @@ func TestConnectionRecoveryExplainsUnverifiedAccountsWithoutOfferingSignIn(t *te
 	require.Contains(t, directory, "Account unavailable")
 	require.Contains(t, directory, "Get help")
 	require.NotContains(t, directory, "reconnect=")
-	require.NotContains(t, directory, `data-action="connections#revoke" data-connection-id="notes"`)
-	require.Contains(t, directory, `data-action="connections#revoke" data-connection-id="calendar"`)
+	require.NotContains(t, directory, `data-action="connections#revoke"`)
+	disconnect := doJSON(t, ro, http.MethodDelete, "/api/connections/calendar", nil)
+	require.Equal(t, http.StatusConflict, disconnect.Code, disconnect.Body.String())
+	require.Contains(t, disconnect.Body.String(), "needs_reconnect")
+	require.Contains(t, disconnect.Body.String(), "get help")
 	for _, path := range []string{
 		"/connections?connection=notes",
 		"/connections?reconnect=notes",

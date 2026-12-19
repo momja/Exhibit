@@ -131,6 +131,41 @@ func TestAccountDeletionRequiresRecoveryOfUnreadableManagedConnection(t *testing
 	require.ErrorIs(t, err, store.ErrNotFound)
 }
 
+func TestAccountDeletionDoesNotTrustChangedConnectionKind(t *testing.T) {
+	for _, mode := range []string{"enabled", "disabled"} {
+		t.Run(mode, func(t *testing.T) {
+			in := newDeleteInstance(t)
+			ctx := t.Context()
+			db := in.st.(*store.SQLiteStore)
+			seedAccountOAuthConnection(t, in, "lost", "synthetic-token", in.member.ID)
+			record, err := db.GetConnection(ctx, in.member.ID, "lost")
+			require.NoError(t, err)
+			// Restore the original opaque credential with a different saved kind.
+			require.NoError(t, db.DeleteConnection(ctx, record.OwnerID, record.ID))
+			record.Kind = "native"
+			require.NoError(t, db.CreateConnection(ctx, record, -1))
+			if mode == "enabled" {
+				in.ro.cfg.Connections = connectors.New(connectors.Config{Store: db, Box: in.ro.cfg.Secrets, CustomEnabled: true})
+				require.ErrorIs(t, in.ro.cfg.Connections.Revoke(ctx, record.OwnerID, record.ID), connectors.ErrNeedsReconnect)
+			}
+			require.Equal(t, http.StatusServiceUnavailable, in.deleteAccount(t).Code)
+			_, err = db.GetConnection(ctx, record.OwnerID, record.ID)
+			require.NoError(t, err)
+			require.NoError(t, connectors.ForgetUnreadableConnection(ctx, db, in.ro.cfg.Secrets, record.OwnerID, record.ID))
+			require.Equal(t, http.StatusNoContent, in.deleteAccount(t).Code)
+		})
+	}
+}
+
+func TestAccountDeletionAllowsVerifiedNativeWithConnectorsDisabled(t *testing.T) {
+	in := newDeleteInstance(t)
+	seedSavedConnection(t, in.ro, store.ConnectionRecord{
+		ID: "local", OwnerID: in.member.ID, Name: "Local", Kind: "native", Provider: "bearer",
+		RecipeJSON: `{"origins":["https://api.example.test"],"header":"Authorization","scheme":"Bearer "}`,
+	}, `{"value":"fixture"}`)
+	require.Equal(t, http.StatusNoContent, in.deleteAccount(t).Code)
+}
+
 func TestAccountDeletionDoesNotOrphanDisabledRemoteConnectors(t *testing.T) {
 	in := newDeleteInstance(t)
 	seedAccountOAuthConnection(t, in, "oauth-disabled", "private-token", in.member.ID)

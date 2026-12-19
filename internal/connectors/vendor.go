@@ -607,11 +607,7 @@ func vendorHTTPError(engine string, status int, header http.Header) *VendorError
 	return &VendorError{Engine: engine, Code: code, RetryAfter: header.Get("Retry-After"), HTTPStatus: status}
 }
 
-func (s *Service) deleteVendor(ctx context.Context, rec *store.ConnectionRecord) error {
-	r, c, err := s.readCredential(rec)
-	if err != nil {
-		return err
-	}
+func (s *Service) deleteVendor(ctx context.Context, rec *store.ConnectionRecord, r recipe, c credential) error {
 	spec, err := s.vendorConnectionSpec(rec, r, c)
 	if err != nil {
 		return err

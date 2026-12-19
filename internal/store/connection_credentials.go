@@ -69,7 +69,7 @@ func (s *SQLiteStore) upgradeConnections(ctx context.Context, batch []*Connectio
 	return tx.Commit()
 }
 
-// Both offline operations must compare the same account and policy they read.
+// Upgrade, revocation and recovery must act on the account and policy they read.
 // A concurrent upgrade or repair must never be overwritten or deleted.
 func unchangedConnection(rec *ConnectionRecord) (string, []any) {
 	return `id=? AND owner_id=? AND kind=? AND provider=? AND engine=? AND external_ref=?

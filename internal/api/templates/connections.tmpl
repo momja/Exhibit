@@ -133,7 +133,7 @@
               {{if .Linked}}<button type="button" class="connect-text" data-action="connections#ungrant" data-connection-id="{{.ID}}">{{msg "templates.connections.unlinkFromArtifact"}}</button>{{end}}
               {{if .App.ID}}<a class="connect-text" href="{{$.BaseURL}}&amp;provider={{.App.ID}}">{{msg "templates.connections.addAnotherAccount"}}</a>{{end}}
               {{if eq .Status "active"}}<a class="connect-text" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">{{msg "templates.connections.reconnect"}}</a>{{end}}
-              {{if or (not .RecoveryRequired) .LocalOnly}}<button type="button" class="connect-text connect-danger" data-action="connections#revoke" data-connection-id="{{.ID}}" data-connection-name="{{.Label}}" aria-label="{{msg "templates.connections.disconnectAria" "name" .Label}}">{{msg "templates.connections.disconnect"}}</button>{{end}}
+              {{if not .RecoveryRequired}}<button type="button" class="connect-text connect-danger" data-action="connections#revoke" data-connection-id="{{.ID}}" data-connection-name="{{.Label}}" aria-label="{{msg "templates.connections.disconnectAria" "name" .Label}}">{{msg "templates.connections.disconnect"}}</button>{{end}}
             </div>
           </div>
         </details>
