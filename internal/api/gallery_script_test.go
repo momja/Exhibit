@@ -35,6 +35,7 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"detail.navigation.test.mjs",
 		"detail.refetch.test.mjs",
 		"detail.recipient.test.mjs",
+		"api.session.test.mjs",
 		"detail.statesync.test.mjs",
 		"state-feed.test.mjs",
 		"detail.geolocation.test.mjs",

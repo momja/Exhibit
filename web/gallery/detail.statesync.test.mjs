@@ -741,3 +741,76 @@ test("a late rejection from a retired frame cannot block edits in the new one", 
   await postFromFrame(stateWrite("water", "6"));
   assert.equal(api.calls.filter(call => call.method === "PUT").length, 2);
 });
+
+// Exh-3qkq. Only the server's refusal means the data changed under the frame.
+// A phone drops requests as the app is put away and reopened, and a deploy
+// answers 502 for a moment; neither says anything about the saved data.
+const dropped = () => ({ then(_resolve, reject) { reject(new TypeError("Load failed")); } });
+const puts = (api) => api.calls.filter(call => call.method === "PUT");
+
+for (const [name, failure] of [["a dropped connection", dropped], ["a server error", () => ({ ok: false, status: 502 })]]) {
+  test(`${name} sends the same write again instead of holding it as a conflict`, async () => {
+    const { api, advance, byId, postFromFrame } = await loadDetail({ responses: [failure()] });
+    await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+    await settle();
+    assert.equal(puts(api).length, 1);
+    assert.equal(byId("state-changed-banner").hidden, true);
+
+    await advance(1000);
+    assert.equal(puts(api).length, 2);
+    assert.equal(puts(api)[1].body, puts(api)[0].body, "the repeat names the same predecessor");
+
+    await postFromFrame({ ...stateWrite("water", "5"), version: 3, expected: { value: "4" } });
+    await settle();
+    assert.equal(puts(api).length, 3, "later edits keep saving");
+    assert.equal(byId("state-changed-banner").hidden, true);
+  });
+}
+
+test("edits made while a write is being retried wait behind it", async () => {
+  const { api, advance, postFromFrame } = await loadDetail({ responses: [dropped()] });
+  await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+  await postFromFrame({ ...stateWrite("water", "5"), version: 3, expected: { value: "4" } });
+  await settle();
+  assert.equal(puts(api).length, 1, "the second edit assumes the first saved");
+
+  await advance(1000);
+  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "4", "5"]);
+});
+
+test("a write that keeps failing says it is not saved yet, until it saves", async () => {
+  const { api, advance, byId, postFromFrame } = await loadDetail({ responses: [dropped(), dropped()] });
+  const status = byId("al-status");
+  await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+  await settle();
+  assert.equal(status.textContent, "", "one lost request usually saves on the next try, unseen");
+
+  await advance(1000);
+  assert.equal(status.textContent, "Your edits aren’t saved yet. Trying again…");
+  assert.equal(byId("state-changed-banner").hidden, true);
+
+  await advance(2000);
+  assert.equal(puts(api).length, 3);
+  assert.equal(status.textContent, "");
+});
+
+test("a write retried for a frame that was replaced is dropped with it", async () => {
+  const { api, advance, frame, postFromFrame } = await loadDetail({ responses: [dropped()] });
+  await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+  await settle();
+  await frame.dispatchEvent({ type: "load" });
+  await advance(1000);
+  assert.equal(puts(api).length, 1);
+});
+
+for (const status of [401, 403, 409]) {
+  test(`a ${status} refusal still holds the edits until reload`, async () => {
+    const { api, byId, postFromFrame } = await loadDetail({ responses: [{ ok: false, status }] });
+    await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+    await settle();
+    await postFromFrame({ ...stateWrite("water", "5"), version: 3, expected: { value: "4" } });
+    await settle();
+    assert.equal(puts(api).length, 1);
+    assert.equal(byId("state-changed-banner").hidden, false);
+  });
+}

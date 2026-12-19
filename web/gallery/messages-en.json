@@ -2615,6 +2615,10 @@
     "message": "Changes couldn’t be saved. Copy your edits before reloading the latest data.",
     "description": "On a tool’s page, which shows the tool running in a frame. Banner text when the tool’s saved data changed elsewhere and the person’s latest edits were not saved."
   },
+  "detail.state.saveRetrying": {
+    "message": "Your edits aren’t saved yet. Trying again…",
+    "description": "On a tool’s page, which shows the tool running in a frame. Status shown while the person’s latest edits to the tool’s saved data could not reach the server (a dropped connection or a server error) and are being sent again. Cleared once they save."
+  },
   "detail.actions.approvalRequired": {
     "message": "The owner must approve this artifact’s actions in Edit before it can save changes.",
     "description": "On a tool’s page, which shows the tool running in a frame. Error sent to the tool when it tried to save through one of its server actions (record changes the owner approved). Shown when the owner has not approved the tool’s actions yet. Edit is the tool’s settings page."

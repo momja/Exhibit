@@ -111,6 +111,18 @@ function mayApprove() {
 // Preserve write order. Each original value assumes that the preceding
 // local write succeeded. A conflict stops the chain and leaves the actual
 // frame, including any unsubmitted input, alone until the user reloads.
+//
+// Only the server's refusal (a 4xx: the data changed elsewhere, a new version,
+// changed access, a session that has ended) is a conflict. A dropped connection
+// or a server error says nothing about the data, and a phone loses requests
+// routinely as the app is put away and reopened (Exh-3qkq). That write is sent
+// again, with the writes behind it waiting. If the lost attempt committed, the
+// server accepts the repeat as already applied.
+const STATE_WRITE_RETRY_MS = 1000;
+const STATE_WRITE_RETRY_MAX_MS = 15000;
+// Most retries succeed unseen. After this many failed attempts the page says
+// the edit is waiting, so closing it then is not a silent loss.
+const STATE_WRITE_NOTICE_AFTER = 2;
 let pendingStateWrites = 0;
 let stateWriteGeneration = 0;
 let stateWriteTail = null;
@@ -135,25 +147,57 @@ onPreviewReset(() => {
   if (stateMessage) stateMessage.textContent = stateChangedText;
 });
 
+// One attempt at a write: 'saved', 'refused' by the server, or 'failed' on
+// the way there or back, which leaves the outcome unknown.
+async function writeStateOnce(path, opts, version) {
+  try {
+    const response = await window.ExhibitState.write(apiStateFetch, path, opts, version);
+    if (response?.ok) return 'saved';
+    return response && response.status < 500 ? 'refused' : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
+function waitToRetryStateWrite(attempt) {
+  const delay = Math.min(STATE_WRITE_RETRY_MS * 2 ** (attempt - 1), STATE_WRITE_RETRY_MAX_MS);
+  return new Promise(resolve => setTimeout(resolve, delay));
+}
+
+function noteStateWriteWaiting(waiting) {
+  const status = document.getElementById('al-status');
+  const text = msg('detail.state.saveRetrying');
+  if (!status) return;
+  if (waiting) status.textContent = text;
+  else if (status.textContent === text) status.textContent = '';
+}
+
 function sendStateWrite(path, opts, message) {
   if (stateWriteBlocked) return;
   const generation = previewGeneration;
+  const current = () => !stateWriteBlocked && generation === previewGeneration;
   pendingStateWrites++;
   stateWriteGeneration++;
   const send = async () => {
     try {
-      if (stateWriteBlocked || generation !== previewGeneration) return;
+      if (!current()) return;
       if (message.version && !message.expected) return holdLocalEdits(generation);
       if (message.expected) {
         const payload = opts.body ? JSON.parse(opts.body) : {};
         opts.body = JSON.stringify({ ...payload, expected: message.expected });
         opts.headers = { 'X-Exhibit-State-Match': '1' };
       }
-      const response = await window.ExhibitState.write(apiStateFetch, path, opts, message.version);
-      if (!response?.ok) holdLocalEdits(generation);
+      for (let attempt = 1; current(); attempt++) {
+        const outcome = await writeStateOnce(path, opts, message.version);
+        if (outcome === 'saved') return;
+        if (outcome === 'refused') return holdLocalEdits(generation);
+        if (attempt === STATE_WRITE_NOTICE_AFTER) noteStateWriteWaiting(true);
+        await waitToRetryStateWrite(attempt);
+      }
     } catch {
       holdLocalEdits(generation);
     } finally {
+      noteStateWriteWaiting(false);
       pendingStateWrites--;
       if (!pendingStateWrites) {
         stateWriteTail = null;

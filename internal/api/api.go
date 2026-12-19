@@ -442,7 +442,7 @@ func NewRouter(cfg Config) *Router {
 		logins:       newLoginLimiter(nil),
 		mobile:       newMobileAuthorization(),
 		sseTickets:   newSSETicketStore(sseTicketTTL),
-		relayRuntime: newRelayRuntime(),
+		relayRuntime: newRelayRuntime(cfg.Secrets),
 	}
 	if cfg.MCPURL != "" {
 		r.oauthClientKey = oauthClientKey(cfg.Secrets)

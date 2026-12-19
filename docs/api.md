@@ -608,7 +608,9 @@ The store checks the sequence atomically and returns 409
 can omit it. Browser writes also compare the exact original saved string.
 See [conditional data edits](home-widgets.md#browser-concurrency) for the
 `expected` object and clear semantics. A mismatch returns 409 with
-`state_changed`. Legacy edits without a precondition remain unconditional.
+`state_changed`, unless the rows already hold the write's result: that
+succeeds, so a client may resend a write whose response it lost. Legacy
+edits without a precondition remain unconditional.
 
 `GET /api/artifacts/:id/state/events` streams notices for the same rows
 using authenticated `fetch` without an SSE ticket. Refetch on `ready`

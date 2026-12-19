@@ -68,11 +68,31 @@ func (m StateMatch) check(ctx context.Context, tx *sql.Tx, id string, principal 
 	return nil
 }
 
+// applied reports whether the rows already hold what this edit would leave.
+// A browser resends a write whose response it lost (Exh-3qkq), and when the
+// first attempt committed, the predecessor it names is gone. Finding its own
+// result in place is the outcome it asked for, not a change made elsewhere.
+func (e StateEdit) applied(ctx context.Context, tx *sql.Tx, id string, principal ViewerID) (bool, error) {
+	// A set leaves its value, a delete an absent key, a clear no rows at all.
+	result := StateMatch{Value: e.Value}
+	if e.Key == nil {
+		result = StateMatch{All: map[string]string{}}
+	}
+	err := result.check(ctx, tx, id, principal, e.Key)
+	if errors.Is(err, ErrStateChanged) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // CompareStateAsViewer resolves the grant and row principal together with both
 // preconditions. No gap between testing a predecessor and overwriting it.
 func (s *SQLiteStore) CompareStateAsViewer(ctx context.Context, viewer ViewerID, artifactID string, edit StateEdit) error {
 	return s.writeStateAsViewer(ctx, viewer, artifactID, edit.Version, func(tx *sql.Tx, principal ViewerID) error {
 		if edit.Expected != nil {
+			if done, err := edit.applied(ctx, tx, artifactID, principal); err != nil || done {
+				return err
+			}
 			if err := edit.Expected.check(ctx, tx, artifactID, principal, edit.Key); err != nil {
 				return err
 			}

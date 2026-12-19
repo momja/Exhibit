@@ -105,6 +105,36 @@
     if (opts.body !== undefined && opts.body !== null && !hasContentType) {
       opts.headers['Content-Type'] = 'application/json';
     }
+    return fetchRenewingSession(path, opts);
+  }
+
+  // A hosted session token lives about a minute, and ClerkJS renews it on a
+  // timer. A phone that put the app away froze that timer, so the first
+  // requests after it comes back carry an expired cookie and get 401
+  // (Exh-3qkq). The server refuses before any handler runs, so renewing the
+  // token and sending the same request once more is safe for every method.
+  // Requests refused together share one renewal. A page without a ClerkJS
+  // session has nothing to renew, and its 401 stands.
+  var sessionRenewal = null;
+
+  function renewHostedSession() {
+    var session = window.Clerk && window.Clerk.session;
+    if (!session) return null;
+    sessionRenewal = sessionRenewal || Promise.resolve()
+      .then(function() { return session.getToken({ skipCache: true }); })
+      .finally(function() { sessionRenewal = null; });
+    return sessionRenewal;
+  }
+
+  async function fetchRenewingSession(path, opts) {
+    var response = await fetch(path, opts);
+    var renewal = response.status === 401 && renewHostedSession();
+    if (!renewal) return response;
+    try {
+      await renewal;
+    } catch (e) {
+      return response;
+    }
     return fetch(path, opts);
   }
 
