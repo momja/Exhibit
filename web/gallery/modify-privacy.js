@@ -25,8 +25,12 @@ export function connectModifyPrivacy({ root, onChange }) {
   let enabled = artifactDefault;
   let revision = -1;
   let busy = false;
+  let disposed = false;
 
+  // A change still on its way when the page is torn down must not draw over
+  // the controls that replaced these.
   function render() {
+    if (disposed) return;
     button?.setAttribute?.('aria-pressed', String(enabled));
     button?.setAttribute?.('aria-busy', String(busy));
     if (note) note.hidden = !enabled;
@@ -45,7 +49,7 @@ export function connectModifyPrivacy({ root, onChange }) {
   }
 
   function show(value, at) {
-    if (typeof value !== 'boolean' || !Number.isInteger(at) || at < revision) return;
+    if (disposed || typeof value !== 'boolean' || !Number.isInteger(at) || at < revision) return;
     enabled = value;
     revision = at;
     render();
@@ -65,6 +69,9 @@ export function connectModifyPrivacy({ root, onChange }) {
     get busy() { return busy; },
     show,
     adopt,
-    dispose() { button?.removeEventListener?.('click', toggle); }
+    dispose() {
+      disposed = true;
+      button?.removeEventListener?.('click', toggle);
+    }
   };
 }

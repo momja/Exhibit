@@ -34,15 +34,17 @@ async function servicesPage({ noAgent = true, modifyPrivate = false } = {}) {
     navigator: {},
     AbortController,
     apiFetch: async (apiPath, options = {}) => {
-      posts.push({ path: apiPath, method: options.method || "GET", body: options.body });
+      // A query names the process a change is for; the route is the path.
+      const [route, query = ""] = apiPath.split("?");
+      posts.push({ path: route, query, method: options.method || "GET", body: options.body });
       // The artifact read is the version preflight every send makes; a created
       // session needs an id and reports what it is held to, as does a privacy
       // change. Everything else only has to answer.
       let body = { version_seq: 1, id: "art-1" };
-      if (apiPath === "/api/agent/sessions") {
+      if (route === "/api/agent/sessions") {
         body = { id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-1",
           private_state: modifyPrivate, privacy_revision: 0 };
-      } else if (apiPath.endsWith("/privacy")) {
+      } else if (route.endsWith("/privacy")) {
         body = { private_state: JSON.parse(options.body).private_state, privacy_revision: ++revision };
       }
       return { ok: true, status: 200, json: async () => body };
@@ -169,4 +171,16 @@ test("reports settle on the latest choice, whatever order they arrive in", async
   privacy.adopt(true, 0);
   assert.equal(lock.getAttribute("aria-pressed"), "true", "another conversation counts its own changes");
   page.services.dispose();
+});
+
+test("the read-only page hides the reply form, the composer's field and Stop", async () => {
+  const css = readFileSync(CONVERSATION_CSS, "utf8");
+
+  // The root's data-modify-history is a property of the render, not of a view:
+  // there is no current conversation to switch back to on such a page, so the
+  // rules hang off it directly.
+  assert.match(css, /#modify-mode\[data-modify-history="true"\] \.modify-conversation-foot[^{]*\{display:none\}/,
+    "the reply form and Stop are the conversation foot");
+  assert.match(css, /#modify-mode\[data-modify-history="true"\] #modify-pill \.modify-field[^{]*\{display:none\}/,
+    "the composer's field and its Send are the pill's form");
 });

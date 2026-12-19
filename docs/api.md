@@ -645,7 +645,7 @@ POST   /api/agent/sessions                   Start a session {"artifact_id"?: sc
 POST   /api/agent/sessions/:id/ticket        Mint a fresh SSE ticket for this session (the reconnect path)
 POST   /api/agent/sessions/:id/prompt        Send a prompt {"message", "connection_id"?: string, "images"?: [{data, mime_type}], "snippets"?: [descriptor], "time_zone"?: IANA zone name for get_current_time}
 POST   /api/agent/sessions/:id/abort         Abort the current run
-PUT    /api/agent/sessions/:id/privacy       Keep saved data from this conversation {"private_state": bool} -> {"private_state", "privacy_revision"}
+PUT    /api/agent/sessions/:id/privacy       Keep saved data from this conversation ?stream_id {"private_state": bool} -> {"private_state", "privacy_revision"}
 DELETE /api/agent/sessions/:id               End the session (and drops its tickets)
 GET    /api/agent/sessions/:id/events        SSE event stream (?ticket= auth — EventSource can't set headers)
 GET    /api/artifacts/:id/transcripts        Conversations kept with an artifact -> {"head_seq", "transcripts": [{session_id, title, version_seq, resumable, updated_at}]}
@@ -708,16 +708,18 @@ the artifact's saved data from this session's agent; `false` lets it in even
 when the artifact's default is private. Until it is set, the session follows
 the artifact's current default. It applies at once, so a running turn's next
 state or action request is refused or allowed accordingly; a missing value is
-`400`, a conversation whose process has ended is `404`, and a choice that
-could not be kept is `500` and changes nothing. The conversation keeps its
+`400`, a conversation whose process has ended, or a `stream_id` naming a
+process other than the live one, is `404`, and a choice that could not be kept
+is `500` and changes nothing. The conversation keeps its
 choice, so continuing it with `resume_session_id` starts from the same one.
 
 Session starts, tickets and the change's answer report `private_state` (what
 the session is held to now) and `privacy_revision`, which counts this process's
 changes; every page on the stream also gets
-`{"type": "exhibit_privacy", "private_state", "privacy_revision"}`. A client
-shows the report with the highest revision, so answers and events can arrive in
-any order. See **Private saved data** under State.
+`{"type": "exhibit_privacy", "private_state", "privacy_revision"}`, including
+when the owner changes the artifact's default and the conversation follows it,
+and `exhibit_stream_gap` carries the same two fields. A client shows the report
+with the highest revision, so answers and events can arrive in any order. See **Private saved data** under State.
 
 ## Artifact AI (experimental, Exh-zue3)
 

@@ -853,6 +853,10 @@
     "message": "Lost the connection to the agent. Reconnecting…",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
+  "modify.session.privacyChangeHeldThisMessage": {
+    "message": "This message wasn’t sent, because the change to private mode didn’t go through. Send it again when you’re ready.",
+    "description": "Status in Modify when a message the person sent was held back because a change to Private (keep the artifact's saved data from the agent) failed while the message was waiting for it. The message stays in the composer or queue to send again."
+  },
   "modify.session.privateNotApplied": {
     "message": "Private mode couldn’t be turned on. The lock shows what the agent can use. Try again.",
     "description": "Notice in Modify's conversation when turning on Private (keep the artifact's saved data from the agent) failed, for example because the connection dropped. The lock button keeps showing the setting the server confirmed."

@@ -533,12 +533,18 @@ Two controls decide it, and the API enforces both in one place
   choice: MCP grants, widget/home-widget/theme jobs and mobile sessions.
 - **The Modify conversation's choice**, the lock in the pill. It overrides the
   default in either direction for that session. It changes in one way only,
-  `PUT /api/agent/sessions/:id/privacy`, which applies at once (a running
-  turn's next state read is refused) and is under `/api/agent/sessions`, out of
-  every agent credential's reach. A press with no conversation yet starts one
-  first, as sending would. Prompts never carry it; a prompt sent while a change
-  is on its way waits for it, so the turn is held to it. An untouched lock
-  changes nothing, so the conversation follows the artifact's current default.
+  `PUT /api/agent/sessions/:id/privacy?stream_id=…`, which applies at once (a
+  running turn's next state read is refused) and is under
+  `/api/agent/sessions`, out of every agent credential's reach. It names the
+  process as well as the conversation, so a change meant for a process that
+  ended never lands on the one that continued it. A press with no conversation
+  yet starts one first, as sending would, and keeps it like one that has had a
+  prompt. Prompts never carry the choice. A prompt sent after a press — even
+  one whose startup began first — waits for the change; if the change fails, or
+  Stop is pressed meanwhile, the message is kept to send again rather than sent
+  under access the person was taking away. An untouched lock changes nothing,
+  so the conversation follows the artifact's current default, and changing that
+  default in Edit tells the pages of every live conversation that follows it.
 
   The server writes the choice to the conversation's record
   (`agent_transcripts.state_private`, NULL when it made none) and then to the
@@ -551,7 +557,8 @@ Two controls decide it, and the API enforces both in one place
   The lock shows only what the server reports, never an unconfirmed press:
   session starts, tickets and the change's own answer carry `private_state`
   with a `privacy_revision`, and every page attached to the conversation hears
-  an `exhibit_privacy` event with both. A page ignores a report older than the
+  an `exhibit_privacy` event with both; a stream gap restates them, in case
+  the lost events held a change. A page ignores a report older than the
   one it shows, so replies and events arriving in any order, from any tab,
   settle on the latest. While a change is on its way the lock is busy and shows
   the setting it is changing from; if the change fails, the conversation says

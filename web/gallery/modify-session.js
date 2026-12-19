@@ -586,10 +586,22 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (streamId) query.set('stream_id', streamId);
 
     // A lock change still on its way lands first, so the turn is held to it.
-    await privacyWrite;
+    // One that failed, or a Stop pressed meanwhile, keeps this change here
+    // rather than sending it under access the person was taking away.
+    const privacyLanded = await privacyWrite;
     if (disposed || leaving) return rejectedSwitch(PAGE_CLOSING);
     if (admitted !== run || sessionId !== run.sessionId) {
       return rejectedSwitch(msg("modify.session.theConversationChangedTryAgain"));
+    }
+    if (!privacyLanded || run.stopRequested) {
+      const reason = run.stopRequested
+        ? msg("modify.session.youStoppedThisChange")
+        : msg("modify.session.privacyChangeHeldThisMessage");
+      admitted = null;
+      setPhase('idle');
+      holdQueuedSlot(reason);
+      publishRun();
+      return rejectedSwitch(reason);
     }
     let response = null;
     let uncertain = false;
@@ -636,26 +648,41 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // the event every watching page hears, carry what the server now holds the
   // conversation to. If the change did not land, the lock keeps showing what
   // it showed and the conversation says so.
-  let privacyWrite = Promise.resolve();
-  async function setPrivate(enabled) {
-    if (disposed) return;
+  //
+  // `privacyWrite` is the change on its way, published before anything is
+  // awaited, so a prompt that leaves after the press — even one whose startup
+  // began first — waits for it. It resolves to whether the change landed; a
+  // failure holds only the prompts that waited for it.
+  let privacyWrite = Promise.resolve(true);
+  function setPrivate(enabled) {
+    if (disposed) return Promise.resolve(false);
+    const write = changePrivacy(enabled);
+    privacyWrite = write;
+    write.then(() => { if (privacyWrite === write) privacyWrite = Promise.resolve(true); });
+    return write;
+  }
+
+  async function changePrivacy(enabled) {
     if (!sessionId && !(await openSession())) {
       if (!disposed) transcript.addNotice(privacyNotChanged(enabled));
-      return;
+      return false;
     }
+    // The process is named as well as the conversation: a continued
+    // conversation keeps its id, and neither the change nor its answer may
+    // cross to the process that replaced this one.
     const id = sessionId;
-    const write = apiFetch(sessionPath(id) + '/privacy',
+    const stream = streamId;
+    const answer = await apiFetch(sessionPath(id) + '/privacy?' + new URLSearchParams({ stream_id: stream || '' }),
       { method: 'PUT', body: JSON.stringify({ private_state: enabled }) })
       .then(response => response.ok ? response.json() : null)
       .catch(() => null);
-    privacyWrite = write;
-    const answer = await write;
-    if (disposed || sessionId !== id) return;
+    if (disposed || sessionId !== id || streamId !== stream) return false;
     if (typeof answer?.private_state === 'boolean') {
       privacy?.show(answer.private_state, answer.privacy_revision);
-      return;
+      return true;
     }
     transcript.addNotice(privacyNotChanged(enabled));
+    return false;
   }
 
   function privacyNotChanged(enabled) {
@@ -1194,6 +1221,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // vouched for: its echo may be among what was lost (design §0.1 item 1).
         transcript.dropOpenAssistant();
         transcript.addNotice(msg("modify.session.someEarlierLiveUpdatesAreNo"));
+        // A lost privacy change is restated here.
+        privacy?.show(ev.private_state, ev.privacy_revision);
         if (admitted && !admitted.finished) { admitted.complete = false; admitted.gapped = true; }
         // What was lost may include a turn's start. A watching page assumes one
         // is running until a settle says otherwise, so a reload never sends

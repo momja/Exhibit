@@ -724,6 +724,22 @@ func (m *Manager) reserveProcess(ctx context.Context, ownerID int64) (func(), er
 	}
 }
 
+// ArtifactStatePrivateChanged reaches the live conversations on an artifact
+// whose owner just changed its saved-data default (Exh-uf6a).
+func (m *Manager) ArtifactStatePrivateChanged(ownerID int64, artifactID string, private bool) {
+	m.mu.Lock()
+	var affected []*Session
+	for _, s := range m.sessions {
+		if s.OwnerID == ownerID && s.ArtifactID() == artifactID {
+			affected = append(affected, s)
+		}
+	}
+	m.mu.Unlock()
+	for _, s := range affected {
+		s.artifactStatePrivateChanged(private)
+	}
+}
+
 // ownerSessionsLocked counts ownerID's open sessions and finds the oldest
 // idle one (not streaming) among them, excluding skipID. Caller holds m.mu.
 func (m *Manager) ownerSessionsLocked(ownerID int64, skipID string) (count int, oldestIdle *Session) {
@@ -959,7 +975,8 @@ var ErrSessionEnded = errors.New("this conversation has ended")
 // made either. persistMu orders it with persistTranscript, which saves the
 // choice the grant holds, and with the end of the session: removeScratch
 // waits for it before a resume can read the record, and a change that comes
-// after the end is refused.
+// after the end is refused. Making a choice is using the conversation, so a
+// session prepared ahead of its first prompt is kept like one that has had it.
 func (s *Session) SetStatePrivate(ctx context.Context, private bool) (uint64, error) {
 	s.persistMu.Lock()
 	defer s.persistMu.Unlock()
@@ -976,12 +993,39 @@ func (s *Session) SetStatePrivate(ctx context.Context, private bool) (uint64, er
 	}
 	s.mu.Lock()
 	s.grant.SetStatePrivate(private)
+	s.claimPreparationLocked()
 	s.privacyRevision++
 	revision := s.privacyRevision
 	s.mu.Unlock()
-	event, _ := json.Marshal(map[string]any{"type": "exhibit_privacy", "private_state": private, "privacy_revision": revision})
-	s.broadcast(event)
+	s.broadcastPrivacy(private, revision)
 	return revision, nil
+}
+
+// artifactStatePrivateChanged tells a conversation that has made no choice of
+// its own that the artifact's default it follows has changed, so every page
+// watching it shows what it is now held to. One that has made a choice is
+// unaffected.
+func (s *Session) artifactStatePrivateChanged(private bool) {
+	s.mu.Lock()
+	if s.closed || s.grant.StateChoice() != nil {
+		s.mu.Unlock()
+		return
+	}
+	s.privacyRevision++
+	revision := s.privacyRevision
+	s.mu.Unlock()
+	s.broadcastPrivacy(private, revision)
+}
+
+// PrivacyEvent is the stream line that tells a page what the conversation is
+// held to; a page shows the one with the highest revision.
+func PrivacyEvent(eventType string, private bool, revision uint64) []byte {
+	event, _ := json.Marshal(map[string]any{"type": eventType, "private_state": private, "privacy_revision": revision})
+	return event
+}
+
+func (s *Session) broadcastPrivacy(private bool, revision uint64) {
+	s.broadcast(PrivacyEvent("exhibit_privacy", private, revision))
 }
 
 // StatePrivate reports whether the agent is kept from the artifact's saved

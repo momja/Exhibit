@@ -836,6 +836,11 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "reload artifact after update", errors.New("artifact vanished after update"))
 		return
 	}
+	// A Modify conversation that made no choice follows this default; its
+	// pages are told, so none goes on showing the old one.
+	if _, changed := updates["agent_state_private"]; changed && ro.cfg.Agent != nil {
+		ro.cfg.Agent.ArtifactStatePrivateChanged(ownerID, id, a.AgentStatePrivate)
+	}
 
 	if savedBodyBlobID != "" {
 		a.SourceBlobID = savedBodyBlobID

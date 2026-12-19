@@ -209,8 +209,12 @@ func TestPrivateConversationKeepsSavedDataFromTheModel(t *testing.T) {
 	private, revision := reportedPrivacy(t, r, session)
 	assert.False(t, private, "the artifact's default, before any choice")
 	assert.Zero(t, revision)
+	assert.True(t, ticketPrepared(t, r, session), "started ahead of its first prompt")
 
+	w := doJSON(t, r, "PUT", "/api/agent/sessions/"+session+"/privacy?stream_id=another-process", map[string]any{"private_state": true})
+	assert.Equal(t, http.StatusNotFound, w.Code, "a change meant for another process of this conversation is refused")
 	assert.Equal(t, uint64(1), setConversationPrivate(t, r, session, true))
+	assert.False(t, ticketPrepared(t, r, session), "a choice is using the conversation, so it is kept like one that has had a prompt")
 	awaitEvent(t, events, func(line string) bool {
 		return strings.Contains(line, `"exhibit_privacy"`) && strings.Contains(line, `"privacy_revision":1`) && strings.Contains(line, `"private_state":true`)
 	}, "every watching page to hear the change")
@@ -222,7 +226,7 @@ func TestPrivateConversationKeepsSavedDataFromTheModel(t *testing.T) {
 	assert.Contains(t, tools, "private from agents")
 	assert.NotContains(t, tools, privateSecret)
 
-	w := doJSON(t, r, "PUT", "/api/agent/sessions/"+session+"/privacy", map[string]any{})
+	w = doJSON(t, r, "PUT", "/api/agent/sessions/"+session+"/privacy", map[string]any{})
 	assert.Equal(t, http.StatusBadRequest, w.Code, "the route needs an answer")
 	assert.Equal(t, uint64(2), setConversationPrivate(t, r, session, false))
 	send("show state")
@@ -330,6 +334,17 @@ func setConversationPrivate(t *testing.T, r *Router, session string, private boo
 	return revision
 }
 
+func ticketPrepared(t *testing.T, r *Router, session string) bool {
+	t.Helper()
+	w := doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/ticket", nil)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var got struct {
+		Prepared bool `json:"prepared"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got), w.Body.String())
+	return got.Prepared
+}
+
 func decodePrivacy(t *testing.T, w *httptest.ResponseRecorder) (bool, uint64) {
 	t.Helper()
 	var got struct {
@@ -371,4 +386,36 @@ func TestAContinuedConversationKeepsItsPrivacyChoice(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code, "an ended conversation is not changed")
 	private, _ = reportedPrivacy(t, r, resume(t, r, id, session))
 	assert.False(t, private, "a change between turns is kept too")
+}
+
+// Changing the artifact's default reaches the live conversations that follow
+// it, so no page goes on showing the old default. One that made its own
+// choice is held to that and hears nothing.
+func TestChangingTheDefaultReachesConversationsThatFollowIt(t *testing.T) {
+	h := newPiHarness(t)
+	r := h.router
+	id := createArtifact(t, r, map[string]any{"title": "Journal", "body": counterBody})
+	following := startSessionFor(t, r, id)
+	chosen := startSessionFor(t, r, id)
+	setConversationPrivate(t, r, chosen, false)
+	events, unsubscribe, _ := r.cfg.Agent.Get(defaultOwnerID, following).Subscribe()
+	defer unsubscribe()
+
+	req := httptest.NewRequest(http.MethodPatch, "/api/artifacts/"+id, strings.NewReader(`{"agent_state_private":true}`))
+	req.Header.Set("Authorization", authHeader())
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	awaitEvent(t, events, func(line string) bool {
+		return strings.Contains(line, `"exhibit_privacy"`) && strings.Contains(line, `"private_state":true`) && strings.Contains(line, `"privacy_revision":1`)
+	}, "the page on the following conversation to hear the new default")
+	private, revision := reportedPrivacy(t, r, following)
+	assert.True(t, private)
+	assert.Equal(t, uint64(1), revision)
+	private, revision = reportedPrivacy(t, r, chosen)
+	assert.False(t, private, "its own choice still holds")
+	assert.Equal(t, uint64(1), revision, "and nothing it holds to changed")
 }

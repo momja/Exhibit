@@ -499,10 +499,16 @@ type agentPrivacyRequest struct {
 // agentPrivacy is the one way a conversation's private-data choice changes
 // (Exh-uf6a). It applies at once, so turning it on mid-turn refuses the
 // agent's very next read of saved data, and it answers with what the
-// conversation is now held to, which every watching page also hears.
+// conversation is now held to, which every watching page also hears. A page
+// names the process it is watching (stream_id): a continued conversation
+// keeps its id, and a change meant for the process that ended must not land
+// on the one that replaced it.
 func (ro *Router) agentPrivacy(w http.ResponseWriter, r *http.Request) {
 	s := ro.agentSession(w, r)
 	if s == nil {
+		return
+	}
+	if _, ok := agentStreamCursor(w, r, s); !ok {
 		return
 	}
 	var req agentPrivacyRequest
@@ -710,10 +716,24 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "event: exhibit_attachment\nid: %d\ndata: %s\n\n", since, attachment)
 		flusher.Flush()
 	}
-	streamAgentEvents(w, r, flusher, events, oldest, since)
+	// Events the page lost may include a privacy change (Exh-uf6a), so the gap
+	// says what the conversation is held to. Read after subscribing: any later
+	// change arrives as an event with a higher revision.
+	gap := []byte(`{"type":"exhibit_stream_gap"}`)
+	private, revision, err := s.StatePrivate(func() (bool, error) {
+		return ro.cfg.Store.AgentStatePrivate(r.Context(), s.OwnerID, s.ArtifactID())
+	})
+	if err == nil {
+		gap = agent.PrivacyEvent("exhibit_stream_gap", private, revision)
+	} else {
+		slog.Warn("read agent saved-data privacy for a stream gap", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+	}
+	streamAgentEvents(w, r, flusher, events, oldest, since, gap)
 }
 
-func streamAgentEvents(w http.ResponseWriter, r *http.Request, flusher http.Flusher, events <-chan agent.StreamEvent, oldest, since uint64) {
+// streamAgentEvents replays and follows a session's events. gap is the line
+// sent in place of events retention already dropped.
+func streamAgentEvents(w http.ResponseWriter, r *http.Request, flusher http.Flusher, events <-chan agent.StreamEvent, oldest, since uint64, gap []byte) {
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	// Replay up to the cursor only into the Markdown accumulator. A reconnect
@@ -721,7 +741,7 @@ func streamAgentEvents(w http.ResponseWriter, r *http.Request, flusher http.Flus
 	markdown := agentMarkdownStream{incomplete: oldest > 1}
 	next := oldest
 	if since < oldest-1 {
-		fmt.Fprintf(w, "id: %d\ndata: %s\n\n", oldest-1, `{"type":"exhibit_stream_gap"}`)
+		fmt.Fprintf(w, "id: %d\ndata: %s\n\n", oldest-1, gap)
 		flusher.Flush()
 	}
 	markdownTicker := time.NewTicker(agentMarkdownInterval)
