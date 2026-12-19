@@ -508,7 +508,7 @@
     "description": "API error: the setting that keeps an artifact's saved data private from agents must be true or false. Keep the field name as is."
   },
   "server.api.artifacts.agentStatePrivateSetByOwner": {
-    "message": "Only the artifact's owner can set agent_state_private",
+    "message": "Only the artifact’s owner can set agent_state_private",
     "description": "API error: an agent tried to change whether agents may use an artifact's saved data; only the owner can. Keep the field name as is."
   },
   "server.api.artifacts.agentStatePrivateSetOnlyExhibitItself": {

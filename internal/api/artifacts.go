@@ -827,6 +827,15 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A Modify conversation that made no choice follows this default; its
+	// pages are told as soon as it is saved, so none goes on showing the old
+	// one even if this answer fails.
+	if _, changed := updates["agent_state_private"]; changed && ro.cfg.Agent != nil {
+		ro.cfg.Agent.ArtifactStatePrivateChanged(ownerID, id, func() (bool, error) {
+			return ro.cfg.Store.AgentStatePrivate(context.Background(), ownerID, id)
+		})
+	}
+
 	a, err = ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "reload artifact after update", err)
@@ -835,13 +844,6 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	if a == nil {
 		serverError(w, r, "reload artifact after update", errors.New("artifact vanished after update"))
 		return
-	}
-	// A Modify conversation that made no choice follows this default; its
-	// pages are told, so none goes on showing the old one.
-	if _, changed := updates["agent_state_private"]; changed && ro.cfg.Agent != nil {
-		ro.cfg.Agent.ArtifactStatePrivateChanged(ownerID, id, func() (bool, error) {
-			return ro.cfg.Store.AgentStatePrivate(context.Background(), ownerID, id)
-		})
 	}
 
 	if savedBodyBlobID != "" {

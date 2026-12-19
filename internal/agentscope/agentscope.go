@@ -115,14 +115,19 @@ func (g *Grant) StateChoice() *bool {
 // otherwise artifactDefault, the owner's setting for the artifact, decides
 // and is read only then. Library grants and background jobs never make a
 // choice, so for them the artifact's setting is the rule.
+//
+// A choice made while the setting was being read wins too: from the moment it
+// was made it was the rule, whatever the setting changed to after. A choice is
+// never withdrawn, so one still absent afterwards was absent throughout.
 func (g *Grant) StatePrivate(artifactDefault func() (bool, error)) (bool, error) {
-	g.mu.Lock()
-	choice := g.stateChoice
-	g.mu.Unlock()
-	if choice != nil {
+	if choice := g.StateChoice(); choice != nil {
 		return *choice, nil
 	}
-	return artifactDefault()
+	private, err := artifactDefault()
+	if choice := g.StateChoice(); choice != nil {
+		return *choice, nil
+	}
+	return private, err
 }
 
 // Token is the bearer value handed to the session's subprocess.

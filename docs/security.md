@@ -1738,8 +1738,12 @@ The wall is the API, not the tools. After the route policy above,
 `serveAgentGrant` refuses `/api/artifacts/{id}/state` and
 `/api/artifacts/{id}/actions` — every method — to any agent credential while
 the data is private: Pi sessions, background document jobs, MCP grants and
-mobile sessions alike. The refusal is a 403 with `code: "agent_state_private"`,
-decided before a handler runs, so nothing is read and nothing is written. The
+mobile sessions alike. The refusal is a 403 with `code: "agent_state_private"`
+(or the route policy's plain 403, for a credential whose scope already
+excludes the route), decided before a handler runs, so nothing is read and
+nothing is written. A choice made while the artifact's setting is being read
+wins over the setting read, so a check never combines an old choice with a
+new setting. The
 route match is exact: the two sub-resources, and nothing longer.
 
 Neither control is reachable by an agent:
@@ -1749,7 +1753,8 @@ Neither control is reachable by an agent:
   `network_unrestricted`.
 - The conversation's choice is set only by `PUT
   /api/agent/sessions/{id}/privacy`, under `/api/agent/sessions`, which no
-  agent credential can reach. It is written to the conversation's record before
+  agent credential can reach, and only for a Modify conversation: background
+  jobs and native-app sessions follow the artifact's setting. It is written to the conversation's record before
   the session's grant, under one lock with transcript saves, so a resumed
   conversation is held to the latest choice and a choice that could not be
   kept is not made.

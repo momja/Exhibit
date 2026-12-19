@@ -90,6 +90,7 @@ const TRIMMED_NOTE = '(Some marked context was trimmed to fit this request.)';
 const EVENTS_RETRY_MS = 1000;
 const EVENTS_RETRY_MAX_MS = 15000;
 const TICKET_REFRESH_TIMEOUT_MS = 10000;
+const PRIVACY_CHANGE_TIMEOUT_MS = 10000;
 const QUESTION_MOUNT_TIMEOUT_MS = 8000;
 const QUESTION_POLL_MS = 80;
 
@@ -664,28 +665,46 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // `privacyWrite` is the change on its way, published before anything is
   // awaited, so a prompt that leaves after the press — even one whose startup
   // began first — waits for it to settle.
+  //
+  // A press belongs to the conversation it was made in, or, made with none, to
+  // the one it starts. Moving to another conversation, or to none, starts the
+  // lock over (`startPrivacyOver`): the press is forgotten, nothing waits for
+  // it, and a press still waiting for its startup is not made at all.
   let privacyWrite = Promise.resolve();
+  let privacyEpoch = 0;
   function setPrivate(enabled) {
     if (disposed) return Promise.resolve();
-    privacyWrite = changePrivacy(enabled);
+    privacyWrite = changePrivacy(enabled, privacyEpoch);
     return privacyWrite;
   }
 
-  async function changePrivacy(enabled) {
+  function startPrivacyOver(value, at) {
+    privacyEpoch++;
+    privacyWrite = Promise.resolve();
+    privacy?.adopt(value, at);
+  }
+
+  async function changePrivacy(enabled, epoch) {
     if (!sessionId && !(await openSession())) {
-      if (!disposed) transcript.addNotice(privacyNotChanged(enabled));
+      if (!disposed && epoch === privacyEpoch) transcript.addNotice(privacyNotChanged(enabled));
       return;
     }
+    if (disposed || epoch !== privacyEpoch) return;
     // The process is named as well as the conversation: a continued
     // conversation keeps its id, and neither the change nor its answer may
-    // cross to the process that replaced this one.
+    // cross to the process that replaced this one. One that takes too long is
+    // given up, so messages waiting on it are not held: whether it landed
+    // after all, the stream says.
     const id = sessionId;
     const stream = streamId;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), PRIVACY_CHANGE_TIMEOUT_MS);
     const answer = await apiFetch(sessionPath(id) + '/privacy?' + new URLSearchParams({ stream_id: stream || '' }),
-      { method: 'PUT', body: JSON.stringify({ private_state: enabled }) })
+      { method: 'PUT', body: JSON.stringify({ private_state: enabled }), signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
-      .catch(() => null);
-    if (disposed || sessionId !== id || streamId !== stream) return;
+      .catch(() => null)
+      .finally(() => clearTimeout(timeout));
+    if (disposed || epoch !== privacyEpoch || sessionId !== id || streamId !== stream) return;
     if (typeof answer?.private_state === 'boolean') {
       privacy?.show(answer.private_state, answer.privacy_revision);
       return;
@@ -997,7 +1016,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function adoptSession(started) {
     const previous = sessionId;
     sessionId = started.id;
-    privacy?.adopt(started.private_state, started.privacy_revision);
+    // A new conversation is the one a press made with none was for, so that
+    // press carries on; one replacing another conversation starts over.
+    if (previous) startPrivacyOver(started.private_state, started.privacy_revision);
+    else privacy?.show(started.private_state, started.privacy_revision);
     beginStream(started);
     if (remembered && remembered !== sessionId) rememberSession(null);
     clearQuestions();
@@ -1045,7 +1067,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     sessionId = id;
     observing = true;
     reloadedOwn = reloaded;
-    privacy?.adopt(attached.private_state, attached.privacy_revision);
+    startPrivacyOver(attached.private_state, attached.privacy_revision);
     observerEnded = null;
     watchedEnded = null;
     clearQuestions();
@@ -1083,7 +1105,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     closeEvents();
     leaveObservation();
     sessionId = started.id;
-    privacy?.adopt(started.private_state, started.privacy_revision);
+    startPrivacyOver(started.private_state, started.privacy_revision);
     beginStream(started);
     clearQuestions();
     transcript.clear();
@@ -1129,7 +1151,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (remembered === ended) rememberSession(null);
     leaveObservation();
     sessionId = null;
-    privacy?.adopt();
+    startPrivacyOver();
     clearQuestions();
     document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
       { detail: { sessionId: null, previousSessionId: ended } }));
@@ -1161,7 +1183,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const ended = sessionId;
     closeEvents();
     sessionId = null;
-    privacy?.adopt();
+    startPrivacyOver();
     clearQuestions();
     const run = admitted;
     if (run) {

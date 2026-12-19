@@ -965,6 +965,11 @@ func (s *Session) ArtifactID() string { return s.grant.Scope().ArtifactID }
 // what continues it is a new session, which reads the kept record afresh.
 var ErrSessionEnded = errors.New("this conversation has ended")
 
+// ErrNoPrivacyChoice is returned when a session that is not a Modify
+// conversation — a background job, or one started from the native app — is
+// asked to make its own privacy choice. Those follow the artifact's setting.
+var ErrNoPrivacyChoice = errors.New("only a Modify conversation makes its own privacy choice")
+
 // SetStatePrivate records the owner's choice, in this conversation, about
 // whether the agent may use the artifact's saved data (Exh-uf6a), and returns
 // the choice's revision. It takes effect on the agent's next request,
@@ -978,6 +983,9 @@ var ErrSessionEnded = errors.New("this conversation has ended")
 // after the end is refused. Making a choice is using the conversation, so a
 // session prepared ahead of its first prompt is kept like one that has had it.
 func (s *Session) SetStatePrivate(ctx context.Context, private bool) (uint64, error) {
+	if scope := s.grant.Scope(); scope.Document != "" || scope.DeviceID != "" {
+		return 0, ErrNoPrivacyChoice
+	}
 	s.persistMu.Lock()
 	defer s.persistMu.Unlock()
 	s.mu.Lock()
@@ -1039,15 +1047,26 @@ func (s *Session) broadcastPrivacy(private bool, revision uint64) {
 // and the revision of the choice that answer reflects. A page shows a report
 // only if it is no older than the one it shows, since replies and stream
 // events can arrive in either order.
+//
+// As in [agentscope.Grant.StatePrivate], a choice made while the default was
+// read wins. The revision is taken before the default, so the value reported
+// is never older than its revision.
 func (s *Session) StatePrivate(artifactDefault func() (bool, error)) (bool, uint64, error) {
-	s.mu.Lock()
-	choice, revision := s.grant.StateChoice(), s.privacyRevision
-	s.mu.Unlock()
+	choice, revision := s.privacyChoice()
 	if choice != nil {
 		return *choice, revision, nil
 	}
 	private, err := artifactDefault()
+	if choice, chosenAt := s.privacyChoice(); choice != nil {
+		return *choice, chosenAt, nil
+	}
 	return private, revision, err
+}
+
+func (s *Session) privacyChoice() (*bool, uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.grant.StateChoice(), s.privacyRevision
 }
 
 // Done is closed when the subprocess exits.

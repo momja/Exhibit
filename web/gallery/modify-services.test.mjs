@@ -23,7 +23,7 @@ const CONVERSATION_CSS = path.join(here, "modify-conversation.css");
 // The page as the server renders a conversation link with no agent behind it:
 // #modify-mode carries data-modify-history, and the pill's field and the
 // conversation's foot would be in the document if the stylesheet let them show.
-async function servicesPage({ noAgent = true, modifyPrivate = false } = {}) {
+async function servicesPage({ noAgent = true, modifyPrivate = false, privacyAnswer = null } = {}) {
   const posts = [];
   let revision = 0;
   const page = loadPageScript([], {
@@ -45,6 +45,7 @@ async function servicesPage({ noAgent = true, modifyPrivate = false } = {}) {
         body = { id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-1",
           private_state: modifyPrivate, privacy_revision: 0 };
       } else if (route.endsWith("/privacy")) {
+        if (privacyAnswer) return privacyAnswer();
         body = { private_state: JSON.parse(options.body).private_state, privacy_revision: ++revision };
       }
       return { ok: true, status: 200, json: async () => body };
@@ -150,6 +151,27 @@ test("a press with no conversation yet starts one and changes it", async () => {
     ["PUT", "/api/agent/sessions/session-1/privacy"]
   ]);
   assert.equal(lock.getAttribute("aria-pressed"), "true");
+  page.services.dispose();
+});
+
+test("a press made before the conversation starts still holds a message sent while it settles", async () => {
+  let fail;
+  const page = await servicesPage({ noAgent: false,
+    privacyAnswer: () => new Promise((resolve) => { fail = () => resolve({ ok: false, status: 500, json: async () => ({}) }); }) });
+  const lock = page.byId("modify-private-toggle");
+  lock.click();
+  await flush();
+  assert.ok(page.posts.some((call) => call.path.endsWith("/privacy")), "the conversation started and the change left");
+  assert.equal(lock.getAttribute("aria-busy"), "true", "starting the conversation did not forget the press");
+
+  const sending = page.send("Summarize my entries");
+  await flush();
+  fail();
+  await sending;
+  const prompt = page.posts.find((call) => call.path.endsWith("/prompt"));
+  assert.equal(JSON.parse(prompt.body).expect_private_state, true,
+    "sent meaning private, so the server refuses it while the conversation is not");
+  assert.equal(lock.getAttribute("aria-pressed"), "false", "the change failed, and the lock says so");
   page.services.dispose();
 });
 

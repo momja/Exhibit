@@ -818,7 +818,7 @@ test('a press with no conversation starts one and changes that, and prompts carr
   await h.session.setPrivate(true);
   assert.deepEqual(privacyPuts(h).map(call => [call.path, JSON.parse(call.body)]),
     [['/api/agent/sessions/session-1/privacy', { private_state: true }]]);
-  assert.deepEqual(privacy.calls, [['adopt', false, 0], ['show', true, 1]], 'the lock shows what the server reports');
+  assert.deepEqual(privacy.calls, [['show', false, 0], ['show', true, 1]], 'the lock shows what the server reports');
 
   await h.session.submit(draft('Tidy the layout'));
   assert.equal(h.api.calls.filter(call => call.method === 'POST' && call.path === '/api/agent/sessions').length, 1,
@@ -837,7 +837,31 @@ test('a press and a send made together share one startup', async () => {
   await changing;
   await sending;
   assert.equal(h.api.calls.filter(call => call.method === 'POST' && call.path === '/api/agent/sessions').length, 1);
-  assert.equal(privacy.calls.filter(([kind]) => kind === 'adopt').length, 1, 'one conversation is adopted once');
+  assert.ok(!privacy.calls.some(([kind]) => kind === 'adopt'),
+    'the conversation the press started is the one it was for, so the press is not forgotten');
+  h.dispose();
+});
+
+test('moving to another conversation forgets a lock change made for the last one', async () => {
+  const privacy = privacyStub();
+  const answer = deferred();
+  const h = await harness({ privacy, responses: { privacy: () => answer.promise } });
+  await h.session.submit(draft('Tidy the layout'));
+  h.echo('Tidy the layout');
+  h.emit({ type: 'agent_settled', ok: true });
+  await h.settle();
+  h.session.setPrivate(true);
+  await h.settle();
+
+  h.api.set('create', () => json(201, { id: 'session-2', artifact_id: 'art-1', sse_ticket: 'ticket-2',
+    private_state: false, privacy_revision: 0 }));
+  assert.equal((await h.session.resume({ conversationId: 'kept-1' })).kind, 'continued');
+  assert.deepEqual(privacy.calls.at(-1), ['adopt', false, 0]);
+  assert.equal((await h.session.submit(draft('Summarize my entries'))).kind, 'accepted',
+    'its first message does not wait for a change meant for another conversation');
+  answer.resolve(json(200, { private_state: true, privacy_revision: 1 }));
+  await h.settle();
+  assert.deepEqual(privacy.calls.at(-1), ['adopt', false, 0], 'nor does that change’s answer reach the lock');
   h.dispose();
 });
 
@@ -873,7 +897,8 @@ test('a lock change that does not land leaves the lock as it was and says so', a
     'Private mode couldn’t be turned on. The lock shows what the agent can use. Try again.',
     'Private mode couldn’t be turned off. The lock shows what the agent can use. Try again.'
   ]);
-  assert.ok(!privacy.calls.some(([kind]) => kind === 'show'), 'nothing unconfirmed is shown');
+  assert.deepEqual(privacy.calls.filter(([kind]) => kind === 'show'), [['show', undefined, undefined]],
+    'nothing unconfirmed is shown: only what the conversation reported when it started');
   h.dispose();
 });
 

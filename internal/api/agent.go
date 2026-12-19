@@ -550,7 +550,7 @@ func (ro *Router) agentPrivacy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	revision, err := s.SetStatePrivate(r.Context(), *req.PrivateState)
-	if errors.Is(err, agent.ErrSessionEnded) {
+	if errors.Is(err, agent.ErrSessionEnded) || errors.Is(err, agent.ErrNoPrivacyChoice) {
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"))
 		return
 	}

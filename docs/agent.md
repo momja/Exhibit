@@ -572,7 +572,10 @@ Two controls decide it, and the API enforces both in one place
   changes arrive with higher revisions. A page ignores a report older than the
   one it shows, so replies and events arriving in any order, from any tab,
   settle on the latest. While a change is on its way the lock is busy and shows
-  the setting it is changing from; if the change fails, the conversation says
+  the setting it is changing from; a change the server has not answered in ten
+  seconds is given up. A press made with
+  no conversation carries over to the one it starts, and one made in a
+  conversation the page then leaves is forgotten. If the change fails, the conversation says
   so. Moving to another conversation, or to none, starts over from what that
   conversation reports, or the artifact's default.
 

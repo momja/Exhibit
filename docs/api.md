@@ -550,11 +550,17 @@ artifact's saved data from agents by default. It is a strict boolean, answered
 
 While it applies — the default, or a Modify conversation's own choice —
 every agent credential gets 403 on `/api/artifacts/:id/state` and
-`/api/artifacts/:id/actions`, whatever the method:
+`/api/artifacts/:id/actions`, whatever the method. A credential whose scope
+already excludes the route (a background job, say) keeps getting that plain
+403; one that could otherwise reach it gets:
 
 ```json
 {"error": "The owner keeps this artifact’s saved data private from agents. Nothing was read or changed.", "code": "agent_state_private"}
 ```
+
+Only a Modify conversation makes its own choice: `PUT …/privacy` on a
+background job or a native-app session is `404`, and those follow the
+artifact's setting.
 
 Browser sessions and the artifact itself are unaffected.
 
