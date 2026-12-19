@@ -14,10 +14,15 @@ Every phase is off by default. The relay requires a signed-in browser session
 or the instance's service token; anonymous pass-through use, public-link
 visitors, top-level render pages and widgets cannot spend relay authority.
 Use the existing app/render origins, database, blob store and server secret.
-For a separate development instance on T3 Code:
+For a new development instance on T3 Code, create a private key once and
+reuse it on every start. Keep the key directory separate from the database.
 
 ```bash
-DATA_DIR=/tmp/exhibit-connectors \
+install -d -m 700 "$HOME/.config/exhibit-dev"
+key="$HOME/.config/exhibit-dev/connector.key"
+if [ ! -e "$key" ]; then (umask 077 && openssl rand 32 > "$key"); fi
+
+DATA_DIR=/tmp/exhibit-connectors EXHIBIT_SECRET_FILE="$key" \
 ADDR=:18080 RENDER_ADDR=:18081 \
 APP_ORIGIN=http://t3code:18080 RENDER_ORIGIN=http://t3code:18081 \
 AUTH_TOKEN=your-dev-service-token \
@@ -27,15 +32,16 @@ go run ./cmd/server
 ```
 
 Production uses the normal two HTTPS origins and authentication configuration.
-`EXHIBIT_SECRET`, or the generated `secret.key` beside the database, encrypts
-credentials and connector response caches with the same AES-GCM facility used
-for agent keys. Keep the secret with backups; changing or losing it prevents
-decryption of existing connections.
+All connector modes, including Composio alone, require one external server key.
+See [Upgrading saved connections](#upgrading-saved-connections) before enabling
+connectors on an existing instance.
 
 | Variable | Purpose |
 | --- | --- |
 | `RELAY_ENABLED` | Enable the authenticated API relay and its permission UI. |
 | `CONNECTORS_ENABLED` | Enable the experimental connection framework. |
+| `EXHIBIT_SECRET` | Stable secret from the deployment secret store. With connectors enabled, at least 16 bytes after trimming outer whitespace. Use a random value, such as the output of `openssl rand -hex 32`. |
+| `EXHIBIT_SECRET_FILE` | Alternative to `EXHIBIT_SECRET`. Supply an existing file containing exactly 32 raw bytes on a separate mount outside `DATA_DIR`. |
 | `CONNECTORS_CUSTOM_ENABLED` | Also enable advanced custom API key, Bearer and Basic setup; off by default. |
 | `CONNECTORS_OAUTH_ENABLED` | Enable the reviewed native GitHub OAuth flow. |
 | `CONNECTORS_VENDOR_ENABLED` | Enable operator-reviewed managed OAuth providers. |
@@ -52,6 +58,36 @@ approved tools when custom setup is disabled; creating or repairing one requires
 the custom flag.
 Origins and viewer grants remain necessary after enabling any flag. No
 pre-existing allow row silently becomes a relay or connection grant.
+
+## Upgrading saved connections
+
+1. Stop Exhibit and keep a trusted pre-upgrade database backup. Back up the
+   original server key separately. Protect both backups against modification.
+2. If you already set `EXHIBIT_SECRET` securely, keep its exact value. If
+   Exhibit generated `DATA_DIR/secret.key`, move the original 32-byte file
+   unchanged to a separate secret mount and set `EXHIBIT_SECRET_FILE` to its
+   path. Restrict read access to the server. Leave no copy on the data volume.
+   The file contains binary key material. Pasting its hex or base64 encoding
+   into `EXHIBIT_SECRET` would produce a different key.
+3. Start Exhibit with exactly one key source. Missing files, in-directory
+   paths and short environment secrets stop startup with connectors enabled.
+   The server can check length and paths. The operator must ensure randomness,
+   physical storage separation and independent backups. Without connectors,
+   an instance with neither setting keeps the generated-key behavior.
+4. The database upgrade clears disposable response caches, including old
+   redaction snapshots. Before serving connector requests, Exhibit seals
+   readable legacy credentials with their saved owner, account and settings.
+   The first requests will fetch fresh responses. Verify a known connection
+   and check for `needs_reconnect` before resuming scheduled work.
+
+An unreadable record cannot authorize requests. Check that the original key
+and database belong together before repairing accounts. If a stored policy
+cannot be verified, restore a trusted copy or revoke at the provider and
+set up a new connection. Never enter a replacement key for an unverified
+destination. Rolling back requires the pre-upgrade database and matching
+key. Previous backups may still contain earlier keys and cached responses.
+
+## Provider setup
 
 For GitHub, set `CONNECTORS_GITHUB_CLIENT_ID` and
 `CONNECTORS_GITHUB_CLIENT_SECRET`, then register
@@ -129,8 +165,9 @@ Cached responses and stand-ins are invalidated when the credential is replaced.
 It does not move an existing account to another vendor or expand its API origins.
 Keep the original engine's operator key configured until its connections are
 removed. Failure to retire the previous remote account leaves repair retryable.
-Migration 049 pins earlier managed connections to Nango and resolves their
-legacy encrypted reference without transferring credentials between vendors.
+Migration 049 pins earlier managed connections to Nango. The credential
+upgrade recovers any missing account reference from the encrypted record
+and checks that an existing reference matches before sealing it.
 
 Migration 052 records unfinished managed authorizations before authentication
 starts. If consent succeeds but local completion fails (for example, because
@@ -445,7 +482,10 @@ maintenance runs at startup and every six hours even with connectors disabled.
 Deleted SQLite pages can be reused; these limits bound retained cache data,
 not the database file's historical high-water size.
 
-Connector responses scrub reflected credential material before delivery.
+Exhibit scrubs known reflected credentials and private paths before sealing
+a cached response. A per-entry marker lets a later hit substitute the
+current viewer’s active stand-in or a neutral redaction. Operator keys
+always receive a neutral redaction. The cache stores no credential snapshot.
 Activity and relay logs contain
 only owner/artifact, origin, method, status, bytes and latency: no bodies, access
 URLs, request paths or query strings.

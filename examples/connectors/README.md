@@ -17,7 +17,9 @@ the license is included here. The apps support narrow screens and dark mode.
 
 Start an isolated instance with `RELAY_ENABLED=true` and
 `CONNECTORS_ENABLED=true` plus `CONNECTORS_CUSTOM_ENABLED=true` for the advanced
-custom-credential example. Enable `RELAY_SCHEDULES_ENABLED=true` to demonstrate
+custom-credential example. Supply a stable `EXHIBIT_SECRET` or an external
+`EXHIBIT_SECRET_FILE` as described in the [setup guide](../../docs/relay-connectors.md#operator-setup).
+Enable `RELAY_SCHEDULES_ENABLED=true` to demonstrate
 updates while the page is closed. The full configuration and boundaries are in
 [relay-connectors.md](../../docs/relay-connectors.md).
 
