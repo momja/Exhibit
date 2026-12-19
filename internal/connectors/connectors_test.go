@@ -305,7 +305,7 @@ func TestLegacyNativeBasicShapeMigratesWithoutLosingCredentialOrProvenance(t *te
 	}
 	require.NoError(t, db.Close())
 	upgraded := s.cfg.Store
-	count, unreadable, err := UpgradeLegacyCredentials(ctx, upgraded, s.cfg.Box)
+	count, unreadable, err := UpgradeLegacyCredentials(ctx, upgraded, s.cfg.Box, nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
 	require.Zero(t, unreadable)

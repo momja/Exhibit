@@ -3,10 +3,13 @@ package secrets
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+const minServerSecretBytes = 16
 
 // LoadServer keeps the old generated key for instances without connectors.
 // Once enabled, backups of DATA_DIR must not also carry the connector key.
@@ -18,11 +21,22 @@ func LoadServer(dataDir string, connectorsEnabled bool) (*Box, error) {
 		}
 		return loadExternalKey(dataDir, file)
 	}
-	if connectorsEnabled && len(strings.TrimSpace(secret)) < 16 {
+	if connectorsEnabled && len(strings.TrimSpace(secret)) < minServerSecretBytes {
 		return nil, errors.New("CONNECTORS_ENABLED requires EXHIBIT_SECRET of at least 16 random bytes or EXHIBIT_SECRET_FILE outside DATA_DIR")
 	}
 	// Preserve the exact input to Load, including whitespace, on upgrades.
 	return Load(secret, dataDir+"/secret.key")
+}
+
+// ReadShortSecret is only for the offline upgrade. Preserve every original
+// byte, including any whitespace. Empty input must never generate a key.
+func ReadShortSecret(input io.Reader) (*Box, error) {
+	const maxInput = 1 << 20
+	raw, err := io.ReadAll(io.LimitReader(input, maxInput+1))
+	if err != nil || len(raw) == 0 || len(raw) > maxInput || bytes.IndexByte(raw, 0) >= 0 || len(bytes.TrimSpace(raw)) >= minServerSecretBytes {
+		return nil, errors.New("expected an old short EXHIBIT_SECRET on standard input")
+	}
+	return Load(string(raw), "")
 }
 
 // A moved secret.key contains raw key bytes. Never hash it as a text secret

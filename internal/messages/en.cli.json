@@ -31,6 +31,14 @@
     "message": "Removed the saved connection and its grants locally. Exhibit did not contact the provider.",
     "description": "Success message for an operator who has independently revoked an unreadable connection and removed the local record."
   },
+  "cmd.server.connectionLegacySecretFailed": {
+    "message": "Exhibit couldn’t verify every connection and agent key. The key conversion was rolled back. Check the original secret, the new server key and the trusted backup.",
+    "description": "The operator supplied a previous short secret for the offline upgrade. The operation left saved connections and agent keys unchanged."
+  },
+  "cmd.server.connectionLegacySecretInput": {
+    "message": "Supply the original short EXHIBIT_SECRET through a file or pipe on standard input. Preserve the exact bytes, including any whitespace.",
+    "description": "The offline upgrade needs a nonempty old secret shorter than 16 bytes after trimming outer whitespace. Keep EXHIBIT_SECRET unchanged."
+  },
   "cmd.server.connectionRecoveryRefused": {
     "message": "No matching unreadable connection was found. Use Disconnect for a readable account.",
     "description": "Operator recovery refused the selected account. Disconnect is the usual action in the Connections interface."
@@ -40,7 +48,7 @@
     "description": "Offline credential upgrade result. {upgraded} and {unreadable} are formatted counts of saved connections successfully upgraded and left unverified, respectively."
   },
   "cmd.server.connectionUsage": {
-    "message": "Use `server connection upgrade` or `server connection forget-unreadable <owner-id> <connection-id> --remote-revoked`. Confirm remote revocation independently before removing a connection.",
+    "message": "Use `server connection upgrade [--legacy-secret-stdin]` or `server connection forget-unreadable <owner-id> <connection-id> --remote-revoked`. Confirm remote revocation independently before removing a connection.",
     "description": "Usage error for offline connection maintenance. Preserve the two commands and their arguments exactly."
   },
   "cmd.server.createdFirstAdmin": {
@@ -156,7 +164,7 @@
     "description": "Operator command error: the subcommand typed does not exist. {name} is what was typed. {name} arrives already in quotation marks, with any special characters escaped."
   },
   "cmd.server.usage": {
-    "message": "subcommands:\n  hash-password          print a LOGIN_PASSWORD_HASH value for a password read from stdin\n  user list              list the accounts on this instance\n  user add <name>        provision an account, password read from stdin\n  user passwd <name>     change an account's password, read from stdin\n  user disable <name>    stop an account signing in, and sign it out everywhere\n  user enable <name>     let a disabled account sign in again\n  storage usage          print stored bytes per owner, heaviest first\n  storage recompute      re-measure every stored blob and rewrite the recorded sizes\n  connection upgrade     upgrade saved connections on a trusted database\n  connection forget-unreadable <owner-id> <connection-id> --remote-revoked\n                         remove an unreadable connection after confirming remote revocation\n",
+    "message": "subcommands:\n  hash-password          print a LOGIN_PASSWORD_HASH value for a password read from stdin\n  user list              list the accounts on this instance\n  user add <name>        provision an account, password read from stdin\n  user passwd <name>     change an account's password, read from stdin\n  user disable <name>    stop an account signing in, and sign it out everywhere\n  user enable <name>     let a disabled account sign in again\n  storage usage          print stored bytes per owner, heaviest first\n  storage recompute      re-measure every stored blob and rewrite the recorded sizes\n  connection upgrade [--legacy-secret-stdin]\n                         upgrade saved connections on a trusted database\n  connection forget-unreadable <owner-id> <connection-id> --remote-revoked\n                         remove an unreadable connection after confirming remote revocation\n",
     "description": "The server binary's subcommand help. Translate the descriptions only; keep each command, its arguments and the column alignment."
   },
   "cmd.server.userAlreadyHasAccount": {

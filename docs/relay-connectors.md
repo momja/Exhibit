@@ -63,7 +63,9 @@ pre-existing allow row silently becomes a relay or connection grant.
 
 1. Stop Exhibit and keep a trusted pre-upgrade database backup. Back up the
    original server key separately. Protect both backups against modification.
-2. If you already set `EXHIBIT_SECRET` securely, keep its exact value. If
+2. If your existing `EXHIBIT_SECRET` is shorter than 16 bytes after trimming
+   outer whitespace, follow [the short secret procedure](#replacing-a-short-server-secret)
+   below in place of steps 2 and 3. Otherwise keep its exact value. If
    Exhibit generated `DATA_DIR/secret.key`, move the original 32-byte file
    unchanged to a separate secret mount and set `EXHIBIT_SECRET_FILE` to its
    path. Restrict read access to the server. Leave no copy on the data volume.
@@ -93,6 +95,36 @@ never converts an old credential. Old or unreadable accounts appear as
 `needs_reconnect` with `recovery_required` set and their unverified settings
 hidden. The Connections page offers **Get help** and the local connection
 ID so the owner can identify the account for an administrator.
+
+### Replacing a short server secret
+
+Older releases allowed short values of `EXHIBIT_SECRET`. A new key alone
+cannot open the data encrypted with that value. For this case only, convert
+the saved connections and all personal agent provider keys together.
+
+1. Keep Exhibit stopped. Preserve the trusted backup and the old secret
+   separately. Configure a new, stable random `EXHIBIT_SECRET` or an external
+   32-byte `EXHIBIT_SECRET_FILE` as the destination. Use this new key for
+   the command and every subsequent startup.
+2. Supply the original, nonempty environment value through a protected pipe
+   or file outside the data volume, preserving every byte. The following
+   example assumes the old secret is mounted at `/run/secrets/exhibit-previous`.
+   An extra newline changes the key. Keep both secrets out of command arguments.
+
+   ```sh
+   server connection upgrade --legacy-secret-stdin < /run/secrets/exhibit-previous
+   ```
+
+3. The command accepts the old secret only during this offline conversion.
+   If any connection or agent key cannot be verified, the credential writes
+   roll back together. Schema migrations and cache cleanup have already run.
+   Check both keys and the trusted backup before retrying. Repeating the
+   command with the same destination leaves converted records unchanged.
+4. After success remove the old input from the server. Resume the main
+   procedure at step 4. Check a saved agent key as well as a connection.
+   OAuth clients must register again, existing grants remain valid, and
+   users should reload open tabs and refresh Home widgets to renew signed
+   references.
 
 ### Recovering an unreadable account
 

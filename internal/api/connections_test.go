@@ -30,7 +30,7 @@ func seedSavedConnection(t *testing.T, ro *Router, record store.ConnectionRecord
 	require.NoError(t, err)
 	record.EncryptedSecret = "legacy:" + sealed
 	require.NoError(t, db.CreateConnection(ctx, &record, -1))
-	upgraded, _, err := connectors.UpgradeLegacyCredentials(ctx, db, ro.cfg.Secrets)
+	upgraded, _, err := connectors.UpgradeLegacyCredentials(ctx, db, ro.cfg.Secrets, nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, upgraded)
 	saved, err := db.GetConnection(ctx, record.OwnerID, record.ID)

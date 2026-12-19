@@ -1853,6 +1853,10 @@ This protects stored credentials after upgrade. Legacy records have no
 authenticated policy history. An operator must run `server connection upgrade`
 on a trusted database while Exhibit is stopped. A normal restart cannot
 authorize a legacy credential, even if the database marks it for upgrade.
+Only the offline upgrade with `--legacy-secret-stdin` accepts an old short
+environment secret as an input for conversion. Its destination must meet
+the normal external key requirements. It converts saved connections and
+agent keys in one transaction.
 These checks cannot detect restoration of an entire older valid record or
 protect an already compromised server process. See
 [upgrading saved connections](relay-connectors.md#upgrading-saved-connections).

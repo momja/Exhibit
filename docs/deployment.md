@@ -927,9 +927,11 @@ Read them back any time with `fly secrets list` for the names, or
 
 Use a stable Fly secret for `EXHIBIT_SECRET` on a new deployment. With
 `CONNECTORS_ENABLED=true` the server requires this or `EXHIBIT_SECRET_FILE`,
-even for a Composio-only setup. An existing installation must preserve its
-original key. Follow [the connector upgrade steps](relay-connectors.md#upgrading-saved-connections)
-before restarting.
+even for a Composio-only setup. Preserve the original key and follow
+[the connector upgrade steps](relay-connectors.md#upgrading-saved-connections)
+before restarting. A previously accepted short secret needs a
+[one-time offline conversion](relay-connectors.md#replacing-a-short-server-secret)
+of both saved connections and personal agent keys.
 
 With connectors disabled and both variables unset, Exhibit generates
 `/data/secret.key` on first boot.

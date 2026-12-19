@@ -44,6 +44,20 @@ func TestLoadServerEnvironment(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(dir, "secret.key"))
 }
 
+func TestShortSecretReaderIsForOldNonemptyValuesOnly(t *testing.T) {
+	for _, invalid := range []string{"", "0123456789abcdef", " 0123456789abcdef ", "a\x00b", strings.Repeat(" ", 1<<20+1)} {
+		_, err := ReadShortSecret(strings.NewReader(invalid))
+		require.Error(t, err)
+	}
+	for _, old := range []string{"a", " 0123456789abcde\n", " \t "} {
+		previous, err := ReadShortSecret(strings.NewReader(old))
+		require.NoError(t, err)
+		original, err := Load(old, "")
+		require.NoError(t, err)
+		require.Equal(t, original.DeriveKey("check"), previous.DeriveKey("check"))
+	}
+}
+
 func TestLoadServerMoveGeneratedKey(t *testing.T) {
 	data := t.TempDir()
 	file := filepath.Join(data, "secret.key")

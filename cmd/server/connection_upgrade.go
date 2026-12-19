@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -11,8 +12,11 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
-func upgradeConnections(ctx context.Context, db *store.SQLiteStore, box *secrets.Box) error {
-	upgraded, unreadable, err := connectors.UpgradeLegacyCredentials(ctx, db, box)
+func upgradeConnections(ctx context.Context, db *store.SQLiteStore, box, previous *secrets.Box) error {
+	upgraded, unreadable, err := connectors.UpgradeLegacyCredentials(ctx, db, box, previous)
+	if previous != nil && errors.Is(err, connectors.ErrNeedsReconnect) {
+		return errors.New(messages.Text(messages.EnglishUS, "cmd.server.connectionLegacySecretFailed"))
+	}
 	if err != nil {
 		return err
 	}

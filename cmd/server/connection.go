@@ -21,6 +21,7 @@ func connectionCommand(ctx context.Context, args []string) error {
 	var ownerID int64
 	switch {
 	case len(args) == 1 && args[0] == "upgrade":
+	case len(args) == 2 && args[0] == "upgrade" && args[1] == "--legacy-secret-stdin":
 	case len(args) == 4 && args[0] == "forget-unreadable" && args[3] == "--remote-revoked":
 		var err error
 		ownerID, err = strconv.ParseInt(args[1], 10, 64)
@@ -36,6 +37,19 @@ func connectionCommand(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	var previous *secrets.Box
+	if len(args) == 2 {
+		// Do not echo a secret typed into a terminal. The input is the
+		// exact previous environment value supplied through a pipe or file.
+		info, err := os.Stdin.Stat()
+		if err != nil || info.Mode()&os.ModeCharDevice != 0 {
+			return errors.New(messages.Text(messages.EnglishUS, "cmd.server.connectionLegacySecretInput"))
+		}
+		previous, err = secrets.ReadShortSecret(os.Stdin)
+		if err != nil {
+			return errors.New(messages.Text(messages.EnglishUS, "cmd.server.connectionLegacySecretInput"))
+		}
+	}
 	path := dataDir + "/app.db"
 	if _, err := os.Stat(path); err != nil {
 		return err
@@ -47,7 +61,7 @@ func connectionCommand(ctx context.Context, args []string) error {
 	defer func() { _ = db.Close() }()
 
 	if args[0] == "upgrade" {
-		return upgradeConnections(ctx, db, box)
+		return upgradeConnections(ctx, db, box, previous)
 	}
 	err = connectors.ForgetUnreadableConnection(ctx, db, box, ownerID, args[2])
 	if errors.Is(err, store.ErrNotFound) || errors.Is(err, connectors.ErrInvalid) {

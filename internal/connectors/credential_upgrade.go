@@ -13,10 +13,34 @@ import (
 // UpgradeLegacyCredentials is an offline operation on a trusted snapshot.
 // The old format authenticated no settings. A database value alone must
 // never authorize conversion during normal server startup or a request.
-func UpgradeLegacyCredentials(ctx context.Context, db *store.SQLiteStore, box *secrets.Box) (upgraded, unreadable int, err error) {
+// previous is only supplied to replace a short historical server secret.
+func UpgradeLegacyCredentials(ctx context.Context, db *store.SQLiteStore, server, previous *secrets.Box) (upgraded, unreadable int, err error) {
+	source := server
+	var rekeyAgent func(string) (string, error)
+	if previous != nil {
+		source = previous
+		rekeyAgent = func(sealed string) (string, error) {
+			// A retry must not replace a credential already on the new key.
+			if _, err := server.Decrypt(sealed); err == nil {
+				return sealed, nil
+			}
+			plain, err := previous.Decrypt(sealed)
+			if err != nil {
+				return "", ErrNeedsReconnect
+			}
+			return server.Encrypt(plain)
+		}
+	}
+	target := New(Config{Box: server})
 	err = db.BackfillConnectionCredentials(ctx, func(rec *store.ConnectionRecord) error {
-		policy, c, ok := legacyCredential(box, rec)
+		policy, c, ok := legacyCredential(source, rec)
 		if !ok {
+			// Changing keys must never strand a previously upgraded account
+			// or commit a mix of old and new keys. Fail the whole transaction.
+			if previous != nil {
+				_, _, err := target.readCredential(rec)
+				return err
+			}
 			// Leave both bytes and provider status intact. Reads report
 			// needs_reconnect until a trusted retry succeeds with the old key.
 			unreadable++
@@ -25,15 +49,18 @@ func UpgradeLegacyCredentials(ctx context.Context, db *store.SQLiteStore, box *s
 		if rec.Kind == "vendor" {
 			rec.ExternalRef = c.VendorConnectionID
 		}
-		sealed, err := sealCredential(box, rec, policy, c)
+		sealed, err := sealCredential(server, rec, policy, c)
 		if err != nil {
 			return err
 		}
 		rec.EncryptedSecret = sealed
 		upgraded++
 		return nil
-	})
-	return upgraded, unreadable, err
+	}, rekeyAgent)
+	if err != nil {
+		return 0, 0, err
+	}
+	return upgraded, unreadable, nil
 }
 
 func legacyCredential(box *secrets.Box, rec *store.ConnectionRecord) (recipe, credential, bool) {
