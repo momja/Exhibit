@@ -69,23 +69,55 @@ pre-existing allow row silently becomes a relay or connection grant.
    path. Restrict read access to the server. Leave no copy on the data volume.
    The file contains binary key material. Pasting its hex or base64 encoding
    into `EXHIBIT_SECRET` would produce a different key.
-3. Start Exhibit with exactly one key source. Missing files, in-directory
-   paths and short environment secrets stop startup with connectors enabled.
-   The server can check length and paths. The operator must ensure randomness,
-   physical storage separation and independent backups. Without connectors,
-   an instance with neither setting keeps the generated-key behavior.
-4. The database upgrade clears disposable response caches, including old
-   redaction snapshots. Before serving connector requests, Exhibit seals
-   readable legacy credentials with their saved owner, account and settings.
-   The first requests will fetch fresh responses. Verify a known connection
-   and check for `needs_reconnect` before resuming scheduled work.
+3. For an existing database with saved connections, run
+   `server connection upgrade` once with the new binary, the original
+   `DATA_DIR` and exactly one external key source. Use the stopped,
+   trusted database. The old format cannot prove which destinations were
+   originally approved. Inspect the saved accounts and settings first if
+   there is any doubt. Never put this command in a restart script.
+4. Check the reported counts. The command runs database migrations,
+   clears the old response cache and binds readable credentials to their
+   saved owner, account and settings. It exits without contacting providers
+   or starting a listener. If interrupted, rerun it on the same trusted
+   snapshot. It skips accounts already upgraded.
+5. Start Exhibit normally. Verify a known account before resuming scheduled
+   work. The first requests fetch fresh responses. The server checks key
+   length and file location. Operators must ensure randomness, separate
+   storage and independent backups.
 
-An unreadable record cannot authorize requests. Check that the original key
-and database belong together before repairing accounts. If a stored policy
-cannot be verified, restore a trusted copy or revoke at the provider and
-set up a new connection. Never enter a replacement key for an unverified
-destination. Rolling back requires the pre-upgrade database and matching
-key. Previous backups may still contain earlier keys and cached responses.
+Fresh installations skip the upgrade command. With connectors disabled and
+neither key setting, Exhibit retains the generated-key behavior. Opening a
+database with the new binary, even with connectors disabled, applies the
+schema migration and clears pre-upgrade response caches. Ordinary startup
+never converts an old credential. Old or unreadable accounts appear as
+`needs_reconnect` with their unverified settings hidden.
+
+### Recovering an unreadable account
+
+Check the original server key first. A wrong key can make healthy accounts
+appear unreadable. A failed conversion leaves the encrypted bytes and
+provider status intact. Restore the correct key and repeat the upgrade on
+the trusted snapshot. Restoring the correct key alone suffices for accounts
+already upgraded. Rollback requires the pre-upgrade database and matching
+key. Earlier backups may still contain keys and cached responses.
+
+If the saved settings cannot be verified, avoid entering replacement
+credentials. Restore a trusted copy or revoke access independently at the
+provider. Use Disconnect for readable accounts. For an unreadable managed
+or OAuth account, an operator can release the local slot and unblock profile
+deletion after confirming revocation in the provider's records.
+
+1. Confirm the account and revocation independently of the damaged row.
+   Stop Exhibit and keep a backup. Check the configured key against a known
+   working account and confirm the local owner and connection IDs.
+2. With the same `DATA_DIR` and external key, run
+   `server connection forget-unreadable <owner-id> <connection-id> --remote-revoked`.
+   The flag records the operator's confirmation for this invocation.
+   The command makes no provider calls. It removes the selected local
+   connection and its grants only if it is unreadable with the supplied key.
+   A wrong key can cause data loss.
+3. Restart Exhibit. The owner can now add a new connection and approve its
+   destinations or complete profile deletion.
 
 ## Provider setup
 
@@ -157,10 +189,12 @@ inject to forward mode.
 Connections persist their engine, external reference and reviewed provider
 settings. Changing a provider's configured engine affects new connections and
 new flows only. Existing connections keep their original engine and policy;
-the UI reports changed configuration. Unusable credentials report `needs_reconnect`
-and show a reconnect action. Reconnection repairs the existing connection under
-its pinned engine and reviewed policy. It preserves the connection ID, tool
-grants, schedules and request quota; no second connection slot is needed.
+the UI reports changed configuration. When a provider requests a new sign-in,
+a verified account can reconnect under its pinned engine and reviewed policy.
+If the settings themselves cannot be verified, use
+[account recovery](#recovering-an-unreadable-account) instead. Reconnection
+preserves the connection ID, tool grants, schedules and request quota without
+using another connection slot.
 Cached responses and stand-ins are invalidated when the credential is replaced.
 It does not move an existing account to another vendor or expand its API origins.
 Keep the original engine's operator key configured until its connections are
