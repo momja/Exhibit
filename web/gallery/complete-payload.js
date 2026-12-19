@@ -270,10 +270,27 @@ const nullOr = (v, check) => v === undefined || v === null || check(v);
 const isGoInt = v => Number.isInteger(v) && v >= -(2 ** 63) && v < 2 ** 63;
 
 // strings.TrimSpace's and unicode.IsSpace's whitespace, which is not JS's:
-// Go counts U+0085 and not U+FEFF.
-const GO_SPACE = '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
-const goTrim = s => s.replace(new RegExp(`^[${GO_SPACE}]+|[${GO_SPACE}]+$`, 'g'), '');
-const isBlank = s => goTrim(s) === '';
+// Go counts U+0085 and not U+FEFF. All of it is in the BMP, so code units
+// suffice (a surrogate half is never whitespace). Scanned by hand rather
+// than with the obvious ^[space]+|[space]+$ regex: that pattern backtracks
+// over a long interior run at every start position, so "a" followed by
+// 40,000 spaces and "b" took seconds (Exh-7ue2). Trimming only ever scans
+// the two ends, and blankness stops at the first non-space.
+const isGoSpace = c =>
+  c === 0x20 || (c >= 0x09 && c <= 0x0d) || c === 0x85 || c === 0xa0 || c === 0x1680 ||
+  (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000;
+
+const goTrim = s => {
+  let start = 0;
+  let end = s.length;
+  while (start < end && isGoSpace(s.charCodeAt(start))) start++;
+  while (end > start && isGoSpace(s.charCodeAt(end - 1))) end--;
+  return start === 0 && end === s.length ? s : s.slice(start, end);
+};
+const isBlank = s => {
+  for (let k = 0; k < s.length; k++) if (!isGoSpace(s.charCodeAt(k))) return false;
+  return true;
+};
 const asciiLower = s => s.replace(/[A-Z]/g, c => c.toLowerCase());
 
 function wellFormed(s) {
