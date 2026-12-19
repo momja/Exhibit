@@ -678,11 +678,7 @@
   },
   "templates.common.editArtifact": {
     "message": "Edit artifact",
-    "description": "Accessible label of a button that opens the tool's editor."
-  },
-  "templates.common.editSource": {
-    "message": "Edit source",
-    "description": "Menu item that opens the tool's source code editor."
+    "description": "More menu item and pencil shortcut label for owners opening the full artifact editor, including permissions and source code."
   },
   "templates.common.homeAvailable": {
     "message": "Available on iPhone and iPad",
