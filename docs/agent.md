@@ -532,23 +532,31 @@ Two controls decide it, and the API enforces both in one place
   Permissions → Agents. It applies to every credential that has no conversation
   choice: MCP grants, widget/home-widget/theme jobs and mobile sessions.
 - **The Modify conversation's choice**, the lock in the pill. It overrides the
-  default in either direction for that session. A press is sent at once with
-  `PUT /api/agent/sessions/:id/privacy`, so a running turn's next state read
-  is refused, or with the next prompt as `private_state` when there is no
-  conversation yet or the change could not be confirmed. The page sends prompts
-  and changes one at a time, so they arrive in the order they were made. An
-  untouched lock sends nothing, so the conversation follows the artifact's
-  current default. The choice lives on the session's grant
-  (`agentscope.Grant`), which no agent credential can reach, and is applied to
-  a prompt only when the prompt is admitted. It is also kept on the
-  conversation's record (`agent_transcripts.state_private`, NULL when it made
-  none): each save carries it, and a change between turns updates the record
-  at once, so continuing the conversation later holds it to the same choice.
+  default in either direction for that session. It changes in one way only,
+  `PUT /api/agent/sessions/:id/privacy`, which applies at once (a running
+  turn's next state read is refused) and is under `/api/agent/sessions`, out of
+  every agent credential's reach. A press with no conversation yet starts one
+  first, as sending would. Prompts never carry it; a prompt sent while a change
+  is on its way waits for it, so the turn is held to it. An untouched lock
+  changes nothing, so the conversation follows the artifact's current default.
 
-  The lock shows what the server holds the conversation to: session starts,
-  tickets and admitted prompts report `private_state`. Moving to another
-  conversation (a new one, History's Continue, watching another tab) shows that
-  conversation's value and drops a press made for the last one.
+  The server writes the choice to the conversation's record
+  (`agent_transcripts.state_private`, NULL when it made none) and then to the
+  session's grant (`agentscope.Grant`), both under the session's `persistMu`,
+  so a choice that could not be kept is not made, a transcript save cannot
+  write back an older one, and continuing the conversation later holds it to
+  the same choice. A conversation whose process has ended cannot be changed:
+  what continues it reads the record.
+
+  The lock shows only what the server reports, never an unconfirmed press:
+  session starts, tickets and the change's own answer carry `private_state`
+  with a `privacy_revision`, and every page attached to the conversation hears
+  an `exhibit_privacy` event with both. A page ignores a report older than the
+  one it shows, so replies and events arriving in any order, from any tab,
+  settle on the latest. While a change is on its way the lock is busy and shows
+  the setting it is changing from; if the change fails, the conversation says
+  so. Moving to another conversation, or to none, starts over from what that
+  conversation reports, or the artifact's default.
 
 The refusal is a 403 with `code: "agent_state_private"`. The Pi extension and
 the MCP server turn it into one plain instruction: the data is private, nothing

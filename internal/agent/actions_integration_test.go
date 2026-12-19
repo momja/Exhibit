@@ -97,7 +97,7 @@ data: [DONE]
 	require.NoError(t, m.st.(*store.SQLiteStore).PutArtifact(t.Context(), &store.Artifact{ID: "artifact", OwnerID: 7, Title: "Tracker", SourceBlobID: "body", Tier: 1}))
 	s, err := m.Create(t.Context(), CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test", HostedActions: true})
 	require.NoError(t, err)
-	require.NoError(t, s.Prompt(t.Context(), "Log five miles", nil, nil, "", nil))
+	require.NoError(t, s.Prompt(t.Context(), "Log five miles", nil, nil, ""))
 	select {
 	case raw := <-result:
 		text := strings.ReplaceAll(raw, `\"`, `"`)

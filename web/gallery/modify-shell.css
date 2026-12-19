@@ -116,6 +116,12 @@
   background: var(--brand-blue-hover);
   color: var(--color-on-accent);
 }
+/* While a change to Private is on its way, the lock shows the setting it is
+   changing from and takes no second press. */
+#modify-private-toggle[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.6;
+}
 /* The conversation has a word on a wide window and nothing to say on a phone:
    the grabber below is the thumb's way in, and the pill has to fit 320px. */
 .modify-pill-label-wide {

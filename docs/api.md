@@ -548,7 +548,7 @@ artifact's saved data from agents by default. It is a strict boolean, answered
 400 for any agent credential and 403 for a cross-site browser request, like
 `network_unrestricted`. The artifact JSON reports it.
 
-While it applies — the default, or a Modify conversation's `private_state` —
+While it applies — the default, or a Modify conversation's own choice —
 every agent credential gets 403 on `/api/artifacts/:id/state` and
 `/api/artifacts/:id/actions`, whatever the method:
 
@@ -643,9 +643,9 @@ GET    /api/agent/key                        Key status (masked hint only — th
 DELETE /api/agent/key                        Remove the stored key
 POST   /api/agent/sessions                   Start a session {"artifact_id"?: scope it to an existing artifact, "resume_session_id"?: continue a kept conversation of that artifact; omitted, the session is a new conversation} -> {"id","sse_ticket",…}
 POST   /api/agent/sessions/:id/ticket        Mint a fresh SSE ticket for this session (the reconnect path)
-POST   /api/agent/sessions/:id/prompt        Send a prompt {"message", "connection_id"?: string, "images"?: [{data, mime_type}], "snippets"?: [descriptor], "time_zone"?: IANA zone name for get_current_time, "private_state"?: bool}
+POST   /api/agent/sessions/:id/prompt        Send a prompt {"message", "connection_id"?: string, "images"?: [{data, mime_type}], "snippets"?: [descriptor], "time_zone"?: IANA zone name for get_current_time}
 POST   /api/agent/sessions/:id/abort         Abort the current run
-PUT    /api/agent/sessions/:id/privacy       Keep saved data from this conversation {"private_state": bool} -> 204
+PUT    /api/agent/sessions/:id/privacy       Keep saved data from this conversation {"private_state": bool} -> {"private_state", "privacy_revision"}
 DELETE /api/agent/sessions/:id               End the session (and drops its tickets)
 GET    /api/agent/sessions/:id/events        SSE event stream (?ticket= auth — EventSource can't set headers)
 GET    /api/artifacts/:id/transcripts        Conversations kept with an artifact -> {"head_seq", "transcripts": [{session_id, title, version_seq, resumable, updated_at}]}
@@ -703,18 +703,21 @@ workspace's address, `GET /agent`, is a 302 onto it. `prompt` also accepts
 16 MiB decoded in total), which is how a mark's bounded raster travels — there
 is no general file upload. See [Selection and images](agent.md#selection-and-images).
 
-`private_state` is the conversation's private mode (Exh-uf6a). `true` keeps
+`PUT …/privacy` sets the conversation's private mode (Exh-uf6a). `true` keeps
 the artifact's saved data from this session's agent; `false` lets it in even
-when the artifact's default is private. Omitted, the session keeps its last
-choice, or follows the artifact's current default if it has none. The prompt
-field takes effect only if the prompt is admitted, for the turn it starts; a
-refused prompt changes nothing. `PUT …/privacy` changes it during a running
-turn, so the turn's next state or action request is refused or allowed
-accordingly; a missing value is `400`. Session starts, tickets and accepted
-prompts (`{"accepted": true, "private_state": …}`) report the value the
-session is held to now. The conversation keeps its choice, so continuing it
-with `resume_session_id` starts from the same one. See **Private saved data**
-under State.
+when the artifact's default is private. Until it is set, the session follows
+the artifact's current default. It applies at once, so a running turn's next
+state or action request is refused or allowed accordingly; a missing value is
+`400`, a conversation whose process has ended is `404`, and a choice that
+could not be kept is `500` and changes nothing. The conversation keeps its
+choice, so continuing it with `resume_session_id` starts from the same one.
+
+Session starts, tickets and the change's answer report `private_state` (what
+the session is held to now) and `privacy_revision`, which counts this process's
+changes; every page on the stream also gets
+`{"type": "exhibit_privacy", "private_state", "privacy_revision"}`. A client
+shows the report with the highest revision, so answers and events can arrive in
+any order. See **Private saved data** under State.
 
 ## Artifact AI (experimental, Exh-zue3)
 

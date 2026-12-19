@@ -1,52 +1,60 @@
 /* Private mode in Modify (Exh-uf6a).
  *
  * The pill's Private toggle keeps the artifact's saved data from the agent for
- * this conversation. The server decides what the agent is held to: the
- * conversation's own choice, or the artifact's default when it has made none.
- * This module shows that, and holds the person's choice until the server has
- * it.
+ * this conversation. The server holds the conversation to it — the
+ * conversation's own choice, or the artifact's default when it has made none —
+ * and this module only shows what the server reports, so the lock never claims
+ * a protection the server has not confirmed.
  *
- * - `enabled` is what the lock shows. It starts at the default the server
- *   rendered as #modify-mode[data-modify-private], and follows what the server
- *   reports for the conversation.
- * - `choice` is the person's press that the server has not confirmed yet, or
- *   undefined. The session sends it, with the next prompt or at once, and an
- *   untouched lock sends nothing, so the conversation keeps following the
- *   artifact's current default rather than a copy this page rendered earlier.
+ * Before a conversation reports anything, the lock shows the artifact's
+ * default, which the server rendered as #modify-mode[data-modify-private].
+ * A press asks `onChange(enabled)` to make the change and keeps the lock busy
+ * until it answers; whatever it confirms arrives through `show`.
  *
- * The session calls `confirm(value)` with what the server reports after a
- * write, and `adopt(value)` when the page moves to another conversation, which
- * has its own choice: the press made for the last one does not carry over.
+ * Reports come from the change's answer, from the stream every watching page
+ * hears, and from a conversation's start or ticket. Each carries the choice's
+ * revision, and a report older than the one shown is ignored, so replies and
+ * events arriving in either order, from this tab or another, settle on the
+ * latest. `adopt` starts over for another conversation, or none.
  */
 export function connectModifyPrivacy({ root, onChange }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById?.(id) || null;
   const button = find('modify-private-toggle');
   const note = find('modify-private-note');
-  let enabled = root?.dataset?.modifyPrivate === 'true';
-  let choice;
+  const artifactDefault = root?.dataset?.modifyPrivate === 'true';
+  let enabled = artifactDefault;
+  let revision = -1;
+  let busy = false;
 
   function render() {
     button?.setAttribute?.('aria-pressed', String(enabled));
+    button?.setAttribute?.('aria-busy', String(busy));
     if (note) note.hidden = !enabled;
   }
 
-  function toggle() {
-    enabled = !enabled;
-    choice = enabled;
+  async function toggle() {
+    if (busy) return;
+    busy = true;
     render();
-    onChange?.(enabled);
+    try {
+      await onChange?.(!enabled);
+    } finally {
+      busy = false;
+      render();
+    }
   }
 
-  function confirm(value) {
-    if (typeof value !== 'boolean') return;
-    if (choice === value) choice = undefined;
-    if (choice === undefined) enabled = value;
+  function show(value, at) {
+    if (typeof value !== 'boolean' || !Number.isInteger(at) || at < revision) return;
+    enabled = value;
+    revision = at;
     render();
   }
 
-  function adopt(value) {
-    choice = undefined;
-    if (typeof value === 'boolean') enabled = value;
+  function adopt(value, at) {
+    enabled = artifactDefault;
+    revision = -1;
+    show(value, at);
     render();
   }
 
@@ -54,8 +62,8 @@ export function connectModifyPrivacy({ root, onChange }) {
   render();
   return {
     get enabled() { return enabled; },
-    get choice() { return choice; },
-    confirm,
+    get busy() { return busy; },
+    show,
     adopt,
     dispose() { button?.removeEventListener?.('click', toggle); }
   };

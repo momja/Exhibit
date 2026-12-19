@@ -847,7 +847,10 @@ type Session struct {
 	// persistedSequence, and the scratch directory outlives all workers.
 	persistMu         sync.Mutex
 	persistedSequence uint64
-	persisting        sync.WaitGroup
+	// privacyRevision counts this process's changes to the conversation's
+	// saved-data choice (Exh-uf6a), under mu, so pages can order reports.
+	privacyRevision uint64
+	persisting      sync.WaitGroup
 	// The read loop receives this file length just before Pi's settlement.
 	settledFileSize int64
 	// readDone closes when everything the subprocess printed has been handled.
@@ -942,38 +945,59 @@ type rpcResponse struct {
 // create-mode session has yet to save anything.
 func (s *Session) ArtifactID() string { return s.grant.Scope().ArtifactID }
 
-// SetStatePrivate records the owner's choice, in this conversation, about
-// whether the agent may use the artifact's saved data (Exh-uf6a). It takes
-// effect on the agent's next request, including in a turn already running,
-// and is kept with the conversation so continuing it later keeps it too.
-func (s *Session) SetStatePrivate(private bool) {
-	s.grant.SetStatePrivate(private)
-	s.keepStateChoice(private)
-}
+// ErrSessionEnded refuses a change to a conversation whose process has ended:
+// what continues it is a new session, which reads the kept record afresh.
+var ErrSessionEnded = errors.New("this conversation has ended")
 
-// keepStateChoice writes the conversation's choice to its kept record now,
-// rather than at the next save, so a conversation continued before another
-// turn is kept is held to it. persistMu orders it with persistTranscript,
-// which writes the grant's choice as it reads it: whichever runs last has
-// read the latest choice.
-func (s *Session) keepStateChoice(private bool) {
-	artifactID := s.ArtifactID()
-	if artifactID == "" {
-		return
-	}
+// SetStatePrivate records the owner's choice, in this conversation, about
+// whether the agent may use the artifact's saved data (Exh-uf6a), and returns
+// the choice's revision. It takes effect on the agent's next request,
+// including in a turn already running, and every page watching the
+// conversation is told.
+//
+// The kept record is written first, so a choice that could not be kept is not
+// made either. persistMu orders it with persistTranscript, which saves the
+// choice the grant holds, and with the end of the session: removeScratch
+// waits for it before a resume can read the record, and a change that comes
+// after the end is refused.
+func (s *Session) SetStatePrivate(ctx context.Context, private bool) (uint64, error) {
 	s.persistMu.Lock()
 	defer s.persistMu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := s.mgr.st.SetTranscriptStatePrivate(ctx, s.OwnerID, artifactID, s.ID, private); err != nil {
-		slog.Warn("keep conversation privacy choice", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+	s.mu.Lock()
+	ended := s.closed
+	s.mu.Unlock()
+	if ended {
+		return 0, ErrSessionEnded
 	}
+	if artifactID := s.ArtifactID(); artifactID != "" {
+		if err := s.mgr.st.SetTranscriptStatePrivate(ctx, s.OwnerID, artifactID, s.ID, private); err != nil {
+			return 0, fmt.Errorf("keep the conversation's privacy choice: %w", err)
+		}
+	}
+	s.mu.Lock()
+	s.grant.SetStatePrivate(private)
+	s.privacyRevision++
+	revision := s.privacyRevision
+	s.mu.Unlock()
+	event, _ := json.Marshal(map[string]any{"type": "exhibit_privacy", "private_state": private, "privacy_revision": revision})
+	s.broadcast(event)
+	return revision, nil
 }
 
 // StatePrivate reports whether the agent is kept from the artifact's saved
-// data now: the conversation's choice, or artifactDefault when it has none.
-func (s *Session) StatePrivate(artifactDefault func() (bool, error)) (bool, error) {
-	return s.grant.StatePrivate(artifactDefault)
+// data now — the conversation's choice, or artifactDefault when it has none —
+// and the revision of the choice that answer reflects. A page shows a report
+// only if it is no older than the one it shows, since replies and stream
+// events can arrive in either order.
+func (s *Session) StatePrivate(artifactDefault func() (bool, error)) (bool, uint64, error) {
+	s.mu.Lock()
+	choice, revision := s.grant.StateChoice(), s.privacyRevision
+	s.mu.Unlock()
+	if choice != nil {
+		return *choice, revision, nil
+	}
+	private, err := artifactDefault()
+	return private, revision, err
 }
 
 // Done is closed when the subprocess exits.
@@ -1122,23 +1146,18 @@ const sessionCwd = "/"
 //
 // timeZone is the IANA zone the person's browser reported with this prompt, or
 // "" when it sent none; get_current_time reads it (Exh-yv8y).
-//
-// statePrivate, when set, is the conversation's private-data choice as the
-// person had it when they sent this (Exh-uf6a). It takes effect only when the
-// prompt is admitted, so a refused prompt changes nothing for a turn already
-// running.
-func (s *Session) Prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, statePrivate *bool) error {
-	return s.prompt(ctx, message, images, selection, timeZone, statePrivate, false)
+func (s *Session) Prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
+	return s.prompt(ctx, message, images, selection, timeZone, false)
 }
 
 var ErrPromptWhileRunning = errors.New("a change is already running in this conversation")
 
 // PromptIdle is used by Modify, whose queue starts new turns and never steers.
-func (s *Session) PromptIdle(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, statePrivate *bool) error {
-	return s.prompt(ctx, message, images, selection, timeZone, statePrivate, true)
+func (s *Session) PromptIdle(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
+	return s.prompt(ctx, message, images, selection, timeZone, true)
 }
 
-func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, statePrivate *bool, idleOnly bool) error {
+func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool) error {
 	s.promptMu.Lock()
 	defer s.promptMu.Unlock()
 	if s.grant != nil && s.grant.Scope().Document != "" {
@@ -1229,7 +1248,6 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		cmd["streamingBehavior"] = "steer"
 	}
 
-	chose := false
 	response, err := s.callWithAdmission(ctx, cmd, func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -1240,15 +1258,8 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 			return ErrPromptWhileRunning
 		}
 		s.interactionsStopped = false
-		if statePrivate != nil {
-			s.grant.SetStatePrivate(*statePrivate)
-			chose = true
-		}
 		return nil
 	})
-	if chose {
-		s.keepStateChoice(*statePrivate)
-	}
 	resp := response.line
 	if err != nil {
 		return err
@@ -1880,6 +1891,10 @@ func (s *Session) finish() {
 func (s *Session) removeScratch() {
 	<-s.readDone
 	s.persisting.Wait()
+	// A privacy change still being kept finishes before a resume can read the
+	// record; any later one sees the session closed (SetStatePrivate).
+	s.persistMu.Lock()
+	s.persistMu.Unlock() //nolint:staticcheck // SA2001: a barrier, not a critical section
 	// A dead process must not be offered as a resumable live session. Wait
 	// until its final transcript is stored before freeing its identity.
 	s.mgr.mu.Lock()

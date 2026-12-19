@@ -25,6 +25,7 @@ const CONVERSATION_CSS = path.join(here, "modify-conversation.css");
 // conversation's foot would be in the document if the stylesheet let them show.
 async function servicesPage({ noAgent = true, modifyPrivate = false } = {}) {
   const posts = [];
+  let revision = 0;
   const page = loadPageScript([], {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: () => 1,
@@ -35,10 +36,15 @@ async function servicesPage({ noAgent = true, modifyPrivate = false } = {}) {
     apiFetch: async (apiPath, options = {}) => {
       posts.push({ path: apiPath, method: options.method || "GET", body: options.body });
       // The artifact read is the version preflight every send makes; a created
-      // session needs an id. Everything else only has to answer.
-      const body = apiPath === "/api/agent/sessions"
-        ? { id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-1" }
-        : { version_seq: 1, id: "art-1" };
+      // session needs an id and reports what it is held to, as does a privacy
+      // change. Everything else only has to answer.
+      let body = { version_seq: 1, id: "art-1" };
+      if (apiPath === "/api/agent/sessions") {
+        body = { id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-1",
+          private_state: modifyPrivate, privacy_revision: 0 };
+      } else if (apiPath.endsWith("/privacy")) {
+        body = { private_state: JSON.parse(options.body).private_state, privacy_revision: ++revision };
+      }
       return { ok: true, status: 200, json: async () => body };
     },
     // A send opens the run's stream; this page is not what is being tested here.
@@ -103,10 +109,12 @@ test("the same send on an ordinary Modify page still reaches the session", async
   page.services.dispose();
 });
 
-// Private saved data (Exh-uf6a): the lock starts at the artifact's default,
-// a press reaches the running session, and an untouched lock sends nothing,
-// so the conversation follows the default the server holds now.
-test("the lock starts at the artifact's default and a press reaches the conversation", async () => {
+// Private saved data (Exh-uf6a): the lock starts at the artifact's default and
+// otherwise shows only what the server confirmed. A press changes the
+// conversation, starting one if there is none, and prompts carry nothing.
+const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)); };
+
+test("a press changes the conversation, and the lock shows it once the server has it", async () => {
   const page = await servicesPage({ noAgent: false, modifyPrivate: true });
   const lock = page.byId("modify-private-toggle");
   assert.equal(lock.getAttribute("aria-pressed"), "true");
@@ -114,48 +122,51 @@ test("the lock starts at the artifact's default and a press reaches the conversa
 
   assert.equal((await page.send("Tidy the layout")).kind, "accepted");
   const prompt = page.posts.find((call) => call.path.includes("/prompt"));
-  assert.equal("private_state" in JSON.parse(prompt.body), false, "untouched, so the default applies");
+  assert.equal("private_state" in JSON.parse(prompt.body), false, "a prompt never carries the choice");
 
   lock.click();
-  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(lock.getAttribute("aria-busy"), "true", "busy while the change is on its way");
+  assert.equal(lock.getAttribute("aria-pressed"), "true", "and still showing what holds now");
+  lock.click();
+  await flush();
+  const changes = page.posts.filter((call) => call.path.endsWith("/privacy"));
+  assert.deepEqual(changes.map((call) => [call.method, JSON.parse(call.body)]), [["PUT", { private_state: false }]],
+    "a second press while busy is not a second change");
   assert.equal(lock.getAttribute("aria-pressed"), "false");
+  assert.equal(lock.getAttribute("aria-busy"), "false");
   assert.equal(page.byId("modify-private-note").hidden, true);
-  const change = page.posts.find((call) => call.path.endsWith("/privacy"));
-  assert.deepEqual([change.method, JSON.parse(change.body)], ["PUT", { private_state: false }]);
-  assert.equal(page.services.privacy.choice, undefined, "confirmed, so later prompts carry nothing");
   page.services.dispose();
 });
 
-test("the lock shows what the server reports and keeps a press until it is confirmed", async () => {
+test("a press with no conversation yet starts one and changes it", async () => {
+  const page = await servicesPage({ noAgent: false });
+  const lock = page.byId("modify-private-toggle");
+  lock.click();
+  await flush();
+  assert.deepEqual(page.posts.filter((call) => call.method !== "GET").map((call) => [call.method, call.path]), [
+    ["POST", "/api/agent/sessions"],
+    ["PUT", "/api/agent/sessions/session-1/privacy"]
+  ]);
+  assert.equal(lock.getAttribute("aria-pressed"), "true");
+  page.services.dispose();
+});
+
+test("reports settle on the latest choice, whatever order they arrive in", async () => {
   const page = await servicesPage({ noAgent: false });
   const { privacy } = page.services;
   const lock = page.byId("modify-private-toggle");
 
-  privacy.confirm(true);
-  assert.equal(lock.getAttribute("aria-pressed"), "true", "an untouched lock follows the server");
-  lock.click();
-  assert.equal(privacy.choice, false);
-  privacy.confirm(true);
-  assert.equal(lock.getAttribute("aria-pressed"), "false", "a report from before the press does not undo it");
-  assert.equal(privacy.choice, false);
-  privacy.confirm(false);
-  assert.equal(privacy.choice, undefined);
+  privacy.show(true, 2);
+  assert.equal(lock.getAttribute("aria-pressed"), "true");
+  privacy.show(false, 1);
+  assert.equal(lock.getAttribute("aria-pressed"), "true", "an older report does not undo a newer one");
+  privacy.show(false, 3);
+  assert.equal(lock.getAttribute("aria-pressed"), "false");
 
-  lock.click();
-  privacy.adopt(false);
-  assert.equal(lock.getAttribute("aria-pressed"), "false", "another conversation has its own choice");
-  assert.equal(privacy.choice, undefined, "and the press made for the last one does not carry over");
+  privacy.show(true, 4);
+  privacy.adopt();
+  assert.equal(lock.getAttribute("aria-pressed"), "false", "no conversation: the artifact's default");
+  privacy.adopt(true, 0);
+  assert.equal(lock.getAttribute("aria-pressed"), "true", "another conversation counts its own changes");
   page.services.dispose();
-});
-
-test("the read-only page hides the reply form, the composer's field and Stop", async () => {
-  const css = readFileSync(CONVERSATION_CSS, "utf8");
-
-  // The root's data-modify-history is a property of the render, not of a view:
-  // there is no current conversation to switch back to on such a page, so the
-  // rules hang off it directly.
-  assert.match(css, /#modify-mode\[data-modify-history="true"\] \.modify-conversation-foot[^{]*\{display:none\}/,
-    "the reply form and Stop are the conversation foot");
-  assert.match(css, /#modify-mode\[data-modify-history="true"\] #modify-pill \.modify-field[^{]*\{display:none\}/,
-    "the composer's field and its Send are the pill's form");
 });

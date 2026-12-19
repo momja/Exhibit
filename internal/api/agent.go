@@ -334,14 +334,16 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 
 func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeBaseline bool) (map[string]any, error) {
 	state := s.AttachmentState()
-	private, err := ro.sessionStatePrivate(ctx, s)
+	private, revision, err := s.StatePrivate(func() (bool, error) {
+		return ro.cfg.Store.AgentStatePrivate(ctx, s.OwnerID, s.ArtifactID())
+	})
 	if err != nil {
 		return nil, err
 	}
 	resp := map[string]any{
 		"stream_id": s.StreamID, "running": state.Running,
 		"stream_sequence": state.Sequence, "prepared": state.Prepared,
-		"private_state": private,
+		"private_state": private, "privacy_revision": revision,
 	}
 	if includeBaseline {
 		snapshot := state.Transcript
@@ -358,16 +360,6 @@ func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeB
 	}
 	resp["sse_ticket"] = ticket
 	return resp, nil
-}
-
-// sessionStatePrivate is whether the session's agent is kept from its
-// artifact's saved data right now (Exh-uf6a): the conversation's own choice,
-// or the artifact's default when it has made none. The page shows it, so a
-// conversation it joins or continues reads as what the server enforces.
-func (ro *Router) sessionStatePrivate(ctx context.Context, s *agent.Session) (bool, error) {
-	return s.StatePrivate(func() (bool, error) {
-		return ro.cfg.Store.AgentStatePrivate(ctx, s.OwnerID, s.ArtifactID())
-	})
 }
 
 // agentSessionTicket mints a fresh SSE ticket for an existing session. A ticket
@@ -424,9 +416,6 @@ type agentPromptRequest struct {
 	// TimeZone is the browser's IANA zone at send time, which
 	// get_current_time answers in (Exh-yv8y). Optional.
 	TimeZone string `json:"time_zone"`
-	// PrivateState is the conversation's private-data toggle as the person
-	// saw it when they sent (Exh-uf6a). Omitted leaves the choice as it was.
-	PrivateState *bool `json:"private_state"`
 }
 
 type agentPromptImage struct {
@@ -476,7 +465,7 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		descriptors = append(descriptors, descriptor)
 	}
-	if err := prompt(r.Context(), req.Message, images, descriptors, req.TimeZone, req.PrivateState); err != nil {
+	if err := prompt(r.Context(), req.Message, images, descriptors, req.TimeZone); err != nil {
 		switch {
 		case errors.Is(err, agent.ErrQuestionPending):
 			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.answerQuestions"))
@@ -500,24 +489,17 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	// What the turn just admitted is held to, so a page whose lock the person
-	// left alone shows the artifact's current default.
-	private, err := ro.sessionStatePrivate(r.Context(), s)
-	if err != nil {
-		serverError(w, r, "read agent saved-data privacy", err)
-		return
-	}
-	writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true, "private_state": private})
+	writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
 }
 
 type agentPrivacyRequest struct {
 	PrivateState *bool `json:"private_state"`
 }
 
-// agentPrivacy changes a running conversation's private-data toggle
+// agentPrivacy is the one way a conversation's private-data choice changes
 // (Exh-uf6a). It applies at once, so turning it on mid-turn refuses the
-// agent's very next read of saved data rather than waiting for the next
-// message.
+// agent's very next read of saved data, and it answers with what the
+// conversation is now held to, which every watching page also hears.
 func (ro *Router) agentPrivacy(w http.ResponseWriter, r *http.Request) {
 	s := ro.agentSession(w, r)
 	if s == nil {
@@ -531,8 +513,16 @@ func (ro *Router) agentPrivacy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.privateStateRequired"))
 		return
 	}
-	s.SetStatePrivate(*req.PrivateState)
-	w.WriteHeader(http.StatusNoContent)
+	revision, err := s.SetStatePrivate(r.Context(), *req.PrivateState)
+	if errors.Is(err, agent.ErrSessionEnded) {
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"))
+		return
+	}
+	if err != nil {
+		serverError(w, r, "change agent saved-data privacy", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"private_state": *req.PrivateState, "privacy_revision": revision})
 }
 
 func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {

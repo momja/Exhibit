@@ -854,12 +854,12 @@
     "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.privateNotApplied": {
-    "message": "Private mode couldn’t be confirmed for the reply in progress. It applies from your next message.",
-    "description": "Notice in Modify's conversation when turning on Private (keep saved data from the agent) could not be confirmed for the agent's current reply."
+    "message": "Private mode couldn’t be turned on. The lock shows what the agent can use. Try again.",
+    "description": "Notice in Modify's conversation when turning on Private (keep the artifact's saved data from the agent) failed, for example because the connection dropped. The lock button keeps showing the setting the server confirmed."
   },
   "modify.session.privateOffNotApplied": {
-    "message": "Turning off private mode couldn’t be confirmed for the reply in progress. It applies from your next message.",
-    "description": "Notice in Modify's conversation when turning off Private (keep saved data from the agent) could not be confirmed for the agent's current reply."
+    "message": "Private mode couldn’t be turned off. The lock shows what the agent can use. Try again.",
+    "description": "Notice in Modify's conversation when turning off Private (keep the artifact's saved data from the agent) failed, for example because the connection dropped. The lock button keeps showing the setting the server confirmed."
   },
   "modify.session.lostTheConnectionToThisConversation": {
     "message": "Lost the connection to this conversation.",

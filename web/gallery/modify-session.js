@@ -35,13 +35,12 @@
  *                              continue a kept conversation, restoring a version
  *                              first when History asked for one.
  *
- * Private mode (Exh-uf6a): `privacy` (modify-privacy.js) holds the person's
- * unconfirmed choice. A prompt carries it, read at send time like the time
- * zone, and `setPrivate(enabled)` sends it to this page's conversation at once,
- * so a turn already running is held to it. The two go out one at a time, in
- * the order they were made, so a slow prompt cannot undo a later press. What
- * the server reports back — on a start, an attach, a continue or an admitted
- * prompt — is what the lock shows.
+ * Private mode (Exh-uf6a): the server holds a conversation's choice about
+ * saved data, and `privacy` (modify-privacy.js) shows what it reports — on a
+ * start, an attach, a continue, a ticket, and the `exhibit_privacy` event every
+ * watching page hears. `setPrivate(enabled)` is the lock's press: it changes
+ * the choice of this page's conversation, starting one first if there is none,
+ * and a prompt sent meanwhile waits for it, so the turn is held to it.
  *
  * An observer owns nothing: it never prompts, never queues and never Stops, so
  * `submit` answers a pending question (lead decision 2) and refuses everything
@@ -586,11 +585,17 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const query = new URLSearchParams({ idle_only: '1' });
     if (streamId) query.set('stream_id', streamId);
 
+    // A lock change still on its way lands first, so the turn is held to it.
+    await privacyWrite;
+    if (disposed || leaving) return rejectedSwitch(PAGE_CLOSING);
+    if (admitted !== run || sessionId !== run.sessionId) {
+      return rejectedSwitch(msg("modify.session.theConversationChangedTryAgain"));
+    }
     let response = null;
     let uncertain = false;
     try {
-      response = await inPrivacyOrder(() => apiFetch(sessionPath() + '/prompt?' + query,
-        { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone(), ...privacyField() }) }));
+      response = await apiFetch(sessionPath() + '/prompt?' + query,
+        { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone() }) });
     } catch {
       uncertain = true;
     }
@@ -601,7 +606,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       rememberSession(run.sessionId);
       // SSE can settle or open a question before the prompt response arrives.
       if (admitted === run && phase === 'sending') setPhase('working');
-      confirmPrivacy(run.sessionId, response);
       return { kind: 'accepted' };
     }
     if (admitted !== run) return { kind: 'held', message: UNCERTAIN_STATUS };
@@ -626,60 +630,36 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return rejectedSwitch(failure.error || msg("modify.session.theAgentCouldNotAcceptThis"));
   }
 
-  // Only an unconfirmed press travels. Without one the server keeps the
-  // conversation's own choice, or the artifact's current default.
-  function privacyField() {
-    const choice = privacy?.choice;
-    return typeof choice === 'boolean' ? { private_state: choice } : {};
-  }
-
-  // Prompts and privacy changes leave this page one at a time, each reading
-  // the choice as it goes, so the server applies them in the person's order.
-  let privacyWrites = Promise.resolve();
-  function inPrivacyOrder(send) {
-    const sent = privacyWrites.then(send);
-    privacyWrites = sent.catch(() => {});
-    return sent;
-  }
-
-  // What an admitted prompt's turn is held to, once its answer is read.
-  function confirmPrivacy(id, response) {
-    response.json?.().then(body => {
-      if (!disposed && sessionId === id) privacy?.confirm(body?.private_state);
-    }, () => {});
-  }
-
-  // A change made while this page's conversation exists reaches it now, so a
-  // turn already running is refused its next read. A page that only watches a
-  // run another tab owns leaves that run alone, like Stop. Either way, when the
-  // change is not confirmed for the run, the conversation says so; the next
-  // prompt carries it anyway.
+  // The lock's press. It changes this page's conversation, which starts one
+  // first if there is none, as sending would; a watching page changes the
+  // conversation it watches, since privacy only ever protects. The answer, and
+  // the event every watching page hears, carry what the server now holds the
+  // conversation to. If the change did not land, the lock keeps showing what
+  // it showed and the conversation says so.
+  let privacyWrite = Promise.resolve();
   async function setPrivate(enabled) {
-    const id = sessionId;
-    if (!id || disposed) return;
-    let response = null;
-    let sent;
-    if (!observing) {
-      try {
-        response = await inPrivacyOrder(() => {
-          sent = privacy?.choice;
-          // A prompt that went first already carried it.
-          if (typeof sent !== 'boolean' || sessionId !== id) return { ok: true };
-          return apiFetch(sessionPath(id) + '/privacy',
-            { method: 'PUT', body: JSON.stringify({ private_state: sent }) });
-        });
-      } catch {
-        // Reported below.
-      }
-    }
-    if (disposed || sessionId !== id) return;
-    if (response?.ok) {
-      privacy?.confirm(sent);
+    if (disposed) return;
+    if (!sessionId && !(await openSession())) {
+      if (!disposed) transcript.addNotice(privacyNotChanged(enabled));
       return;
     }
-    transcript.addNotice(enabled
-      ? msg("modify.session.privateNotApplied")
-      : msg("modify.session.privateOffNotApplied"));
+    const id = sessionId;
+    const write = apiFetch(sessionPath(id) + '/privacy',
+      { method: 'PUT', body: JSON.stringify({ private_state: enabled }) })
+      .then(response => response.ok ? response.json() : null)
+      .catch(() => null);
+    privacyWrite = write;
+    const answer = await write;
+    if (disposed || sessionId !== id) return;
+    if (typeof answer?.private_state === 'boolean') {
+      privacy?.show(answer.private_state, answer.privacy_revision);
+      return;
+    }
+    transcript.addNotice(privacyNotChanged(enabled));
+  }
+
+  function privacyNotChanged(enabled) {
+    return enabled ? msg("modify.session.privateNotApplied") : msg("modify.session.privateOffNotApplied");
   }
 
   function reportStartFailure(error) {
@@ -690,8 +670,16 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return startupFailure;
   }
 
-  async function openSession() {
-    if (sessionId) return true;
+  // A lock press and a send can both need the conversation at once; they
+  // share one startup rather than each adopting the same session.
+  let opening = null;
+  function openSession() {
+    if (sessionId) return Promise.resolve(true);
+    opening ||= claimSession().finally(() => { opening = null; });
+    return opening;
+  }
+
+  async function claimSession() {
     try {
       const started = await preparation.claim();
       if (!started) return false;      // discarded while the startup was pending
@@ -907,6 +895,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         return;
       }
       if (!data.sse_ticket) { reconnectEvents(); return; }
+      privacy?.show(data.private_state, data.privacy_revision);
       if (observing) readObservedSnapshot(data);
       connectEvents(data.sse_ticket);
       completeObservedReplay();
@@ -967,10 +956,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function adoptSession(started) {
     const previous = sessionId;
     sessionId = started.id;
-    // A new conversation in place of another starts from what the server
-    // holds it to; the page's first one keeps a press made before it began.
-    if (previous) privacy?.adopt(started.private_state);
-    else privacy?.confirm(started.private_state);
+    privacy?.adopt(started.private_state, started.privacy_revision);
     beginStream(started);
     if (remembered && remembered !== sessionId) rememberSession(null);
     clearQuestions();
@@ -1018,7 +1004,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     sessionId = id;
     observing = true;
     reloadedOwn = reloaded;
-    privacy?.adopt(attached.private_state);
+    privacy?.adopt(attached.private_state, attached.privacy_revision);
     observerEnded = null;
     watchedEnded = null;
     clearQuestions();
@@ -1056,7 +1042,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     closeEvents();
     leaveObservation();
     sessionId = started.id;
-    privacy?.adopt(started.private_state);
+    privacy?.adopt(started.private_state, started.privacy_revision);
     beginStream(started);
     clearQuestions();
     transcript.clear();
@@ -1102,6 +1088,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (remembered === ended) rememberSession(null);
     leaveObservation();
     sessionId = null;
+    privacy?.adopt();
     clearQuestions();
     document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
       { detail: { sessionId: null, previousSessionId: ended } }));
@@ -1133,6 +1120,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const ended = sessionId;
     closeEvents();
     sessionId = null;
+    privacy?.adopt();
     clearQuestions();
     const run = admitted;
     if (run) {
@@ -1226,6 +1214,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         break;
       case 'exhibit_interaction':
         handleInteraction(ev);
+        break;
+      case 'exhibit_privacy':
+        privacy?.show(ev.private_state, ev.privacy_revision);
         break;
       case 'exhibit_artifact_saved':
         if (ev.artifactId === artifact) {
