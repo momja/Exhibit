@@ -41,7 +41,8 @@ func (t *tools) actions(ctx context.Context, id, method string, body any) (*mcp.
 	}
 	var data map[string]any
 	failed := resp.Status != http.StatusOK
-	if json.Unmarshal(resp.Body, &data) != nil || data == nil || (failed && data["code"] == nil) {
+	// A private-data refusal is an instruction, not an action result.
+	if json.Unmarshal(resp.Body, &data) != nil || data == nil || (failed && (data["code"] == nil || data["code"] == agentStatePrivateCode)) {
 		if failed {
 			return nil, nil, refusal(method, path, resp)
 		}

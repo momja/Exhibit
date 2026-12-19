@@ -104,12 +104,15 @@
    the loudest thing in the pill is the field and the paper plane beside it. */
 /* The pen's state is the control's whole job: off is quiet, down is the accent
    with the glyph knocked out of it. */
-#modify-pen-toggle[aria-pressed="true"] {
+#modify-pen-toggle[aria-pressed="true"],
+#modify-private-toggle[aria-pressed="true"] {
   background: var(--color-accent);
   color: var(--color-on-accent);
 }
 #modify-pen-toggle[aria-pressed="true"]:hover,
-#modify-pen-toggle[aria-pressed="true"]:focus-visible {
+#modify-pen-toggle[aria-pressed="true"]:focus-visible,
+#modify-private-toggle[aria-pressed="true"]:hover,
+#modify-private-toggle[aria-pressed="true"]:focus-visible {
   background: var(--brand-blue-hover);
   color: var(--color-on-accent);
 }
@@ -644,6 +647,17 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 .modify-reply-status {
   margin: 0;
   color: var(--color-danger-ink);
+  font-size: var(--text-helper);
+  line-height: var(--line-helper);
+}
+/* Private (Exh-uf6a): a quiet fact about the conversation, not a warning.
+   The lock sits on the first line when the sentence wraps on a phone. */
+.modify-private-note {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  color: var(--color-ink-soft);
   font-size: var(--text-helper);
   line-height: var(--line-helper);
 }

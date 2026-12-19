@@ -595,6 +595,10 @@
     "message": "Saved a change to the artifact.",
     "description": "Modify mode (the agent conversation on a tool's page). Notice after the agent saved a change."
   },
+  "modify.conversation.savedDataPrivate": {
+    "message": "Saved data is private, so the agent didn’t read or change it.",
+    "description": "Notice in Modify's conversation after the agent tried to read or change the artifact's saved data while Private (keep saved data from the agent) was on."
+  },
   "modify.conversation.savedHomeWidget": {
     "message": "Saved the Home Screen widget. Open this artifact in Exhibit on iPhone or iPad to review access.",
     "description": "Modify mode (the agent conversation on a tool’s page). Notice after the agent saved the tool’s iPhone and iPad Home Screen widget; the person approves what the widget may read and change in the Exhibit app."
@@ -848,6 +852,14 @@
   "modify.session.lostTheConnectionToTheAgent": {
     "message": "Lost the connection to the agent. Reconnecting…",
     "description": "Modify mode, a notice or refusal in the conversation."
+  },
+  "modify.session.privateNotApplied": {
+    "message": "Private mode couldn’t be confirmed for the reply in progress. It applies from your next message.",
+    "description": "Notice in Modify's conversation when turning on Private (keep saved data from the agent) could not be confirmed for the agent's current reply."
+  },
+  "modify.session.privateOffNotApplied": {
+    "message": "Turning off private mode couldn’t be confirmed for the reply in progress. It applies from your next message.",
+    "description": "Notice in Modify's conversation when turning off Private (keep saved data from the agent) could not be confirmed for the agent's current reply."
   },
   "modify.session.lostTheConnectionToThisConversation": {
     "message": "Lost the connection to this conversation.",

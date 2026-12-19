@@ -259,11 +259,49 @@ func (ro *Router) serveAgentGrant(w http.ResponseWriter, r *http.Request, g *age
 		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.middleware.agentCredentialCannotAccessRoute"))
 		return
 	}
+	if artifactID, ok := savedDataRoute(r.URL.EscapedPath()); ok {
+		private, err := g.StatePrivate(func() (bool, error) {
+			return ro.cfg.Store.AgentStatePrivate(r.Context(), scope.OwnerID, artifactID)
+		})
+		if err != nil {
+			serverError(w, r, "read agent saved-data privacy", err)
+			return
+		}
+		if private {
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error": messages.Text(requestLocale(r), "server.api.middleware.agentStatePrivate"),
+				"code":  agentStatePrivateCode,
+			})
+			return
+		}
+	}
 	// The grant knows whose credential this is, and every owner-scoped
 	// Store call downstream depends on it — resolved here, on the
 	// Principal, rather than deferred to ownerMiddleware.
 	ctx := withPrincipal(r.Context(), Principal{OwnerID: scope.OwnerID, Kind: PrincipalAgentGrant, Grant: g})
 	next.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// agentStatePrivateCode tells an agent's tools that the owner withheld the
+// artifact's saved data, so they can say so instead of reporting a fault.
+const agentStatePrivateCode = "agent_state_private"
+
+// savedDataRoute names the artifact whose saved data a request reaches, for
+// the private-data check (Exh-uf6a). Both state and hosted actions count: an
+// action reads and writes the same rows, and its listing and receipts carry
+// their revision and results. Call it only after agentScopeAllows, which has
+// already refused every other shape of path.
+func savedDataRoute(escapedPath string) (artifactID string, ok bool) {
+	rest, ok := artifactsSubPath(escapedPath)
+	if !ok {
+		return "", false
+	}
+	idSeg, sub, _ := strings.Cut(strings.TrimPrefix(rest, "/"), "/")
+	if sub != "state" && sub != "actions" {
+		return "", false
+	}
+	id, err := url.PathUnescape(idSeg)
+	return id, err == nil && id != ""
 }
 
 // agentSubResources are the sub-paths of an artifact an agent session may

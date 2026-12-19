@@ -238,6 +238,10 @@
     "message": "resume_session_id needs artifact_id",
     "description": "API error: continuing a conversation requires naming its tool. Keep the field names as is."
   },
+  "server.api.agent.privateStateRequired": {
+    "message": "private_state must be true or false",
+    "description": "API error: the request to change a conversation's private-data setting did not say whether it is on or off. Keep the field name as is."
+  },
   "server.api.agent.sessionNotFoundMayHaveBeen": {
     "message": "Conversation not found. It may have been closed.",
     "description": "API error when an agent conversation no longer exists, usually because it was closed."
@@ -490,6 +494,18 @@
   "server.api.artifacts.networkUnrestrictedSetOnlyExhibitItself": {
     "message": "network_unrestricted can only be set in Exhibit",
     "description": "API error: unrestricted network access can only be given in Exhibit's own pages. Keep the field name as is."
+  },
+  "server.api.artifacts.agentStatePrivateBoolean": {
+    "message": "agent_state_private must be true or false",
+    "description": "API error: the setting that keeps an artifact's saved data private from agents must be true or false. Keep the field name as is."
+  },
+  "server.api.artifacts.agentStatePrivateSetByOwner": {
+    "message": "Only the artifact's owner can set agent_state_private",
+    "description": "API error: an agent tried to change whether agents may use an artifact's saved data; only the owner can. Keep the field name as is."
+  },
+  "server.api.artifacts.agentStatePrivateSetOnlyExhibitItself": {
+    "message": "agent_state_private can only be set in Exhibit",
+    "description": "API error: whether agents may use an artifact's saved data can only be changed in Exhibit's own pages. Keep the field name as is."
   },
   "server.api.artifacts.refetchCouldNotRefreshAsset": {
     "message": "refetch: could not refresh saved asset {url}; artifact unchanged",
@@ -1116,6 +1132,10 @@
   "server.api.middleware.agentCredentialCannotAccessRoute": {
     "message": "this agent credential cannot access that route",
     "description": "API error when an agent's credential is used for something it is not allowed to do."
+  },
+  "server.api.middleware.agentStatePrivate": {
+    "message": "The owner keeps this artifact’s saved data private from agents. Nothing was read or changed.",
+    "description": "API error an agent receives when it asks for an artifact's saved data, or an action on it, while the owner has made that data private."
   },
   "server.api.middleware.agentCredentialsCannotAccessPages": {
     "message": "agent credentials cannot access pages",

@@ -1700,6 +1700,26 @@
     "message": "Lets this artifact send text and images, including its saved data, to an AI service. Each person who uses it pays from their own AI allowance.",
     "description": "On a tool's edit page. Help under the AI permission menu."
   },
+  "templates.edit.agents": {
+    "message": "Agents",
+    "description": "Heading in the edit page's Permissions panel, above settings for what AI agents (Modify and connected agents) may do with this artifact."
+  },
+  "templates.edit.agentSavedData": {
+    "message": "Saved data",
+    "description": "Label of the setting in the edit page's Agents section that decides whether agents may read and change this artifact's saved data."
+  },
+  "templates.edit.agentSavedDataAllowed": {
+    "message": "Allowed",
+    "description": "Option of the Agents › Saved data setting: agents may read and change this artifact's saved data."
+  },
+  "templates.edit.agentSavedDataPrivate": {
+    "message": "Private",
+    "description": "Option of the Agents › Saved data setting: no agent may read or change this artifact's saved data."
+  },
+  "templates.edit.agentSavedDataHint": {
+    "message": "Private keeps this artifact’s saved data from agents. Modify, connected agents and widget generation can still change its code, but cannot read or change its data. In Modify you can turn this off for one conversation.",
+    "description": "Help under the Agents › Saved data setting on the edit page, explaining what Private does. Modify is the feature name of the built-in agent chat."
+  },
   "templates.edit.allowAny": {
     "message": "Allow any site",
     "description": "On a tool's edit page. Button in the confirmation dialog that turns off site approval."
@@ -2471,6 +2491,18 @@
   "templates.modify.pen": {
     "message": "Pen",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Accessible label of the pen tool for drawing marks on the tool."
+  },
+  "templates.modify.private": {
+    "message": "Private",
+    "description": "Accessible name of the toggle button in Modify's bar that keeps the artifact's saved data from the agent. Modify is the built-in agent chat."
+  },
+  "templates.modify.privateTitle": {
+    "message": "Private: keep saved data from the agent",
+    "description": "Tooltip of the Private toggle in Modify's bar: while on, the agent cannot read or change the artifact's saved data."
+  },
+  "templates.modify.privateNote": {
+    "message": "Private: the agent can’t read or change this artifact’s saved data.",
+    "description": "Note above the reply field in Modify's conversation while the Private toggle is on."
   },
   "templates.modify.queued": {
     "message": "Queued",

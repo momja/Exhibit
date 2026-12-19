@@ -408,6 +408,9 @@ type agentPromptRequest struct {
 	// TimeZone is the browser's IANA zone at send time, which
 	// get_current_time answers in (Exh-yv8y). Optional.
 	TimeZone string `json:"time_zone"`
+	// PrivateState is the conversation's private-data toggle as the person
+	// saw it when they sent (Exh-uf6a). Omitted leaves the choice as it was.
+	PrivateState *bool `json:"private_state"`
 }
 
 type agentPromptImage struct {
@@ -450,6 +453,11 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		req.Message = agent.WithConnectionNotice(req.Message, app)
 	}
+	// Before the prompt goes out, so the turn it starts can only use the
+	// saved data the person agreed to when they sent it.
+	if req.PrivateState != nil {
+		s.SetStatePrivate(*req.PrivateState)
+	}
 	descriptors := make([]string, 0, len(req.Snippets))
 	for _, descriptor := range req.Snippets {
 		if strings.TrimSpace(descriptor) == "" {
@@ -482,6 +490,31 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
+}
+
+type agentPrivacyRequest struct {
+	PrivateState *bool `json:"private_state"`
+}
+
+// agentPrivacy changes a running conversation's private-data toggle
+// (Exh-uf6a). It applies at once, so turning it on mid-turn refuses the
+// agent's very next read of saved data rather than waiting for the next
+// message.
+func (ro *Router) agentPrivacy(w http.ResponseWriter, r *http.Request) {
+	s := ro.agentSession(w, r)
+	if s == nil {
+		return
+	}
+	var req agentPrivacyRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.PrivateState == nil {
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.privateStateRequired"))
+		return
+	}
+	s.SetStatePrivate(*req.PrivateState)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {

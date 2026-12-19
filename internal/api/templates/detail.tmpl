@@ -45,7 +45,7 @@
      to this owner and this artifact (Exh-xj41); data-modify-history marks the
      read-only shell an explicit conversation link opens on an instance with no
      agent. */}}
-{{if .ModifyChrome}}<div id="modify-mode" data-controller="modify-shell" data-artifact-id="{{.ID}}" data-version-seq="{{.VersionSeq}}"{{if .ModifyLiveSession}} data-modify-live-session="{{.ModifyLiveSession}}"{{end}}{{if .ModifyReloadSession}} data-modify-reload-session="true"{{end}}{{if .ModifyHistory}} data-modify-history="true"{{end}} data-intent="use" data-surface="artifact" data-run="idle" data-pen="off">{{end}}
+{{if .ModifyChrome}}<div id="modify-mode" data-controller="modify-shell" data-artifact-id="{{.ID}}" data-version-seq="{{.VersionSeq}}"{{if .ModifyLiveSession}} data-modify-live-session="{{.ModifyLiveSession}}"{{end}}{{if .ModifyReloadSession}} data-modify-reload-session="true"{{end}}{{if .ModifyHistory}} data-modify-history="true"{{end}}{{if .ModifyPrivate}} data-modify-private="true"{{end}} data-intent="use" data-surface="artifact" data-run="idle" data-pen="off">{{end}}
 {{template "appHeader" .Header}}
 <main>
 <h1 class="sr-only">{{.Title}}</h1>

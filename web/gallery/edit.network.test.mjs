@@ -17,14 +17,14 @@ import { loadPageScript, nativeDialog, recordingApi } from "./testdom.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const EDIT_JS = path.join(here, "../../internal/api/assets/gallery/edit.js");
 
-async function loadEdit({ networkUnrestricted = false } = {}) {
+async function loadEdit({ networkUnrestricted = false, agentStatePrivate = false } = {}) {
   const api = recordingApi();
   const page = loadPageScript([], {
     TOKEN: "", READ_ONLY: false, ID: "art-1", INITIAL_SOURCE_FOOTPRINT: [],
     allowlist: ["https://cdn.example.com"], unapproved: [], blocked: [],
     downloadsApproved: false, clipboardApproved: false, linksApproved: false,
     cameraApproved: false, microphoneApproved: false, geolocationApproved: false, inferenceApproved: false,
-    networkUnrestricted,
+    networkUnrestricted, agentStatePrivate,
     apiFetch: api.apiFetch,
     alert: () => {}, confirm: () => true, CustomEvent: class { constructor(type) { this.type = type; } }
   }, {
@@ -115,5 +115,30 @@ test("discard returns a confirmed switch to its saved value", async () => {
 
   assert.equal(page.byId("net-mode-select").value, "false");
   assert.equal(page.byId("origin-decisions").hidden, false);
+  assert.equal(page.context.artifactDirty(), false);
+});
+
+// The Agents row beside it (Exh-uf6a): the artifact's default for keeping its
+// saved data from agents. No confirmation, since it only takes access away.
+test("the Agents row ships agent_state_private only when it changes, and discard restores it", async () => {
+  const page = await loadEdit({ agentStatePrivate: true });
+  const select = page.byId("agent-state-select");
+  assert.equal(select.value, "true", "the row starts at the saved default");
+
+  select.value = "false";
+  await select.dispatchEvent({ type: "change", target: select });
+  assert.equal(page.context.artifactDirty(), true);
+  page.context.discardArtifact();
+  assert.equal(select.value, "true");
+  assert.equal(page.context.artifactDirty(), false);
+
+  page.byId("title").value = "Renamed";
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal("agent_state_private" in patches(page.api)[0], false, "an untouched default is not sent");
+
+  select.value = "false";
+  await select.dispatchEvent({ type: "change", target: select });
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal(patches(page.api)[1].agent_state_private, false);
   assert.equal(page.context.artifactDirty(), false);
 });

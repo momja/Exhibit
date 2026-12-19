@@ -809,6 +809,10 @@ func (ro *Router) setupRoutes() {
 			r.Get("/sessions/{sessionID}/questions/{requestID}", ro.agentQuestions)
 			r.Post("/sessions/{sessionID}/questions/{requestID}", ro.agentAnswerQuestions)
 			r.Post("/sessions/{sessionID}/abort", ro.agentAbort)
+			// The conversation's private-data toggle (Exh-uf6a). Agent
+			// credentials never reach /api/agent/sessions, so only the owner's
+			// browser can change what the agent may read.
+			r.Put("/sessions/{sessionID}/privacy", ro.agentPrivacy)
 			r.Delete("/sessions/{sessionID}", ro.closeAgentSession)
 		})
 		r.Get("/api/connections", ro.listConnections)

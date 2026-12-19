@@ -3,6 +3,7 @@ import { msg } from './messages.js';
 import { connectModifyComposer } from './modify-composer.js';
 import { connectModifySession } from './modify-session.js';
 import { connectModifyOutcome } from './modify-outcome.js';
+import { connectModifyPrivacy } from './modify-privacy.js';
 
 /* Where Modify's four feature modules are wired to each other (Exh-64uv,
  * design §5). The shell connects first, so each module can be handed a
@@ -55,9 +56,12 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
   // History connects after the services (it needs the session), so the
   // callbacks below reach it through this slot; attachHistory fills it.
   let history = null;
-  const session = connectModifySession({
+  let session = null;
+  const privacy = connectModifyPrivacy({ root, onChange: enabled => session?.setPrivate(enabled) });
+  session = connectModifySession({
     root,
     artifactId,
+    isPrivate: () => privacy.enabled,
     beforeSend: draft => outcome.beforeSend(draft),
     onRun: run => shell.setRun(run),
     onFinished: result => outcome.showResult(result),
@@ -106,10 +110,11 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     openComposer: () => shell.openComposer()
   });
   return {
-    marks, composer, session, outcome,
+    marks, composer, session, outcome, privacy,
     attachHistory(connected) { history = connected; },
     dispose() {
       composer.dispose();
+      privacy.dispose();
       session.dispose();
       outcome.dispose();
       marks.dispose();

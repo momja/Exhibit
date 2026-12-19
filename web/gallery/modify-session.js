@@ -35,6 +35,12 @@
  *                              continue a kept conversation, restoring a version
  *                              first when History asked for one.
  *
+ * Private mode (Exh-uf6a) rides with every prompt: `isPrivate()` is read at
+ * send time, like the time zone, so a queued request carries the choice the
+ * person has when it actually goes out. `setPrivate(enabled)` applies a change
+ * to this page's running conversation at once; between turns the next prompt
+ * would carry it anyway.
+ *
  * An observer owns nothing: it never prompts, never queues and never Stops, so
  * `submit` answers a pending question (lead decision 2) and refuses everything
  * else. That ownership is stated in every `onRun` payload (`observing`), so the
@@ -317,7 +323,8 @@ function browserTimeZone() {
 }
 
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
-  onRestoreDraft, hasConnection, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onConnectionReady }) {
+  onRestoreDraft, hasConnection, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onConnectionReady,
+  isPrivate }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
   const artifact = String(artifactId || '');
   const transcript = createTranscript({ messages: find('messages') });
@@ -581,7 +588,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     let uncertain = false;
     try {
       response = await apiFetch(sessionPath() + '/prompt?' + query,
-        { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone() }) });
+        { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone(), ...privacyField() }) });
     } catch {
       uncertain = true;
     }
@@ -614,6 +621,35 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       publishRun();
     }
     return rejectedSwitch(failure.error || msg("modify.session.theAgentCouldNotAcceptThis"));
+  }
+
+  // Absent when nothing told this session about private mode, so the server
+  // keeps whatever the conversation already chose.
+  function privacyField() {
+    return typeof isPrivate === 'function' ? { private_state: !!isPrivate() } : {};
+  }
+
+  // A change made while this page's conversation exists reaches it now, so a
+  // turn already running is refused its next read. A page that only watches a
+  // run another tab owns leaves that run alone, like Stop. Either way, when the
+  // change is not confirmed for the run, the conversation says so; the next
+  // prompt carries it anyway.
+  async function setPrivate(enabled) {
+    const id = sessionId;
+    if (!id || disposed) return;
+    let response = null;
+    if (!observing) {
+      try {
+        response = await apiFetch(sessionPath(id) + '/privacy',
+          { method: 'PUT', body: JSON.stringify({ private_state: !!enabled }) });
+      } catch {
+        // Reported below.
+      }
+    }
+    if (response?.ok || disposed || sessionId !== id) return;
+    transcript.addNotice(enabled
+      ? msg("modify.session.privateNotApplied")
+      : msg("modify.session.privateOffNotApplied"));
   }
 
   function reportStartFailure(error) {
@@ -1863,5 +1899,5 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   publishRun();
-  return { prepare, submit, attachExisting, resume, dispose };
+  return { prepare, submit, attachExisting, resume, setPrivate, dispose };
 }

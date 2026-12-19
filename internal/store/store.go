@@ -124,6 +124,13 @@ type Artifact struct {
 	// restores the previous allowlist. Only the owner sets it, from Exhibit's
 	// own page and after an explicit confirmation; an agent never can.
 	NetworkUnrestricted bool `json:"network_unrestricted"`
+	// AgentStatePrivate keeps the artifact's saved data from agents
+	// (Exh-uf6a): while true, an agent credential with no conversation choice
+	// of its own is refused the state and hosted-action routes. A Modify
+	// conversation starts from it and its owner may override it for that
+	// conversation. Only the owner sets it, from Exhibit's own page; an agent
+	// never can. The artifact's own page still reads and writes its data.
+	AgentStatePrivate bool `json:"agent_state_private"`
 	// WidgetBlobID is the blob holding this artifact's widget — the small,
 	// informative document its gallery card renders (av-fafu). Empty means the
 	// artifact has no widget and its card falls back to the default tile. The
@@ -774,6 +781,10 @@ type TagStore interface {
 // StateStore manages artifact state scoped to owner or resolved viewer.
 type StateStore interface {
 	ActionStore
+	// AgentStatePrivate reports the owner's default for agents and this
+	// artifact's saved data (Exh-uf6a). An artifact outside ownerID's library
+	// reads as false, so the route that asked answers its own 404.
+	AgentStatePrivate(ctx context.Context, ownerID int64, artifactID string) (bool, error)
 	CompareStateAsViewer(context.Context, ViewerID, string, StateEdit) error
 	ImportState(ctx context.Context, ownerID int64, artifactID string, state map[string]string, replace bool) error
 

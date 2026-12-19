@@ -23,7 +23,7 @@ const CONVERSATION_CSS = path.join(here, "modify-conversation.css");
 // The page as the server renders a conversation link with no agent behind it:
 // #modify-mode carries data-modify-history, and the pill's field and the
 // conversation's foot would be in the document if the stylesheet let them show.
-async function servicesPage({ noAgent = true } = {}) {
+async function servicesPage({ noAgent = true, modifyPrivate = false } = {}) {
   const posts = [];
   const page = loadPageScript([], {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
@@ -33,7 +33,7 @@ async function servicesPage({ noAgent = true } = {}) {
     navigator: {},
     AbortController,
     apiFetch: async (apiPath, options = {}) => {
-      posts.push({ path: apiPath, method: options.method || "GET" });
+      posts.push({ path: apiPath, method: options.method || "GET", body: options.body });
       // The artifact read is the version preflight every send makes; a created
       // session needs an id. Everything else only has to answer.
       const body = apiPath === "/api/agent/sessions"
@@ -48,6 +48,11 @@ async function servicesPage({ noAgent = true } = {}) {
   // What gallery.go writes for an owner's conversation link on an instance with
   // no agent.
   if (noAgent) root.dataset.modifyHistory = "true";
+  if (modifyPrivate) root.dataset.modifyPrivate = "true";
+  // testdom keeps no attributes; the lock's pressed state is one.
+  const lock = page.byId("modify-private-toggle"), attributes = new Map();
+  lock.setAttribute = (name, value) => attributes.set(name, String(value));
+  lock.getAttribute = (name) => attributes.get(name) ?? null;
   root.ownerDocument = page.document;
 
   // The shell's callbacks: this module only ever tells it things.
@@ -95,6 +100,27 @@ test("the same send on an ordinary Modify page still reaches the session", async
 
   assert.equal(result.kind, "accepted", "a page with an agent behind it sends as it always did");
   assert.equal(page.posts.some((call) => call.method === "POST"), true);
+  page.services.dispose();
+});
+
+// Private saved data (Exh-uf6a): the lock starts at the artifact's default,
+// every prompt says what it shows, and a change reaches the running session.
+test("the lock starts at the artifact's default and travels with the conversation", async () => {
+  const page = await servicesPage({ noAgent: false, modifyPrivate: true });
+  const lock = page.byId("modify-private-toggle");
+  assert.equal(lock.getAttribute("aria-pressed"), "true");
+  assert.equal(page.byId("modify-private-note").hidden, false);
+
+  assert.equal((await page.send("Tidy the layout")).kind, "accepted");
+  const prompt = page.posts.find((call) => call.path.includes("/prompt"));
+  assert.equal(JSON.parse(prompt.body).private_state, true);
+
+  lock.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(lock.getAttribute("aria-pressed"), "false");
+  assert.equal(page.byId("modify-private-note").hidden, true);
+  const change = page.posts.find((call) => call.path.endsWith("/privacy"));
+  assert.deepEqual([change.method, JSON.parse(change.body)], ["PUT", { private_state: false }]);
   page.services.dispose();
 });
 

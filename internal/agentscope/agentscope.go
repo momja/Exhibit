@@ -66,6 +66,10 @@ type Grant struct {
 	// prompt is the user's latest message, set by the session as each arrives.
 	// It labels the versions the agent writes while answering it.
 	prompt string
+	// stateChoice is the conversation's own answer to whether its artifact's
+	// saved data is private (Exh-uf6a), made by the owner in Modify. Nil until
+	// they make one, which leaves the artifact's setting in force.
+	stateChoice *bool
 }
 
 // SessionID is the chat this credential belongs to.
@@ -83,6 +87,30 @@ func (g *Grant) Prompt() string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.prompt
+}
+
+// SetStatePrivate records the owner's choice, in the conversation this
+// credential belongs to, about the artifact's saved data. Only the owner's
+// browser reaches the route that calls it; an agent credential never does.
+func (g *Grant) SetStatePrivate(private bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.stateChoice = &private
+}
+
+// StatePrivate reports whether this credential must be kept from its
+// artifact's saved data. The conversation's choice wins when it has made one;
+// otherwise artifactDefault, the owner's setting for the artifact, decides
+// and is read only then. Library grants and background jobs never make a
+// choice, so for them the artifact's setting is the rule.
+func (g *Grant) StatePrivate(artifactDefault func() (bool, error)) (bool, error) {
+	g.mu.Lock()
+	choice := g.stateChoice
+	g.mu.Unlock()
+	if choice != nil {
+		return *choice, nil
+	}
+	return artifactDefault()
 }
 
 // Token is the bearer value handed to the session's subprocess.

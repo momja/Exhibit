@@ -470,6 +470,7 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := renderEditPage(a, decisions, library, src, ro.widgetSource(r, a), ro.pageCredentials(r), ro.renderURLs(r), canGenerate, generateHint, versions, editorReturn(r, a), editPageInstance{
 		InferenceEnabled: ro.cfg.Inference.Enabled(),
+		AgentsEnabled:    ro.cfg.Agent != nil || ro.cfg.MCPURL != "",
 		HostedActions:    ro.cfg.Actions != nil,
 		ActionSettings:   actionView,
 		LibraryLook:      libraryLook,
@@ -1302,6 +1303,9 @@ type detailPageData struct {
 	// than do nothing. Agent inputs stay suppressed — there is no process to
 	// prompt and no session to continue.
 	ModifyHistory bool
+	// ModifyPrivate is the artifact's default for agents and its saved data
+	// (Exh-uf6a), where the Modify pill's Private toggle starts.
+	ModifyPrivate bool
 	// ViewerPreference scopes browser preferences to the visitor, including on
 	// shared artifacts. It grants no artifact authority and contains no token.
 	ViewerPreference string
@@ -1396,6 +1400,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 		ModifyConnection:    entry.Connection,
 		ModifyReloadSession: entry.ReloadSession && entry.LiveSession != "",
 		ModifyHistory:       history,
+		ModifyPrivate:       modify && a.AgentStatePrivate,
 		FrameURL:            urls.artifact(a.ID),
 		ArtifactChannel:     urls.artifactChannel(a.ID),
 		OpenURL:             openURL(a.ID),
@@ -1455,6 +1460,10 @@ type editPageData struct {
 	ActionSettings    *actionSettings
 	// NetworkUnrestricted is the owner's "any site" switch (Exh-rxbp).
 	NetworkUnrestricted bool
+	// AgentStatePrivate is the owner's default for agents and this
+	// artifact's saved data (Exh-uf6a); AgentsEnabled shows its control.
+	AgentStatePrivate bool
+	AgentsEnabled     bool
 	// The gallery widget (av-fafu): its source for the editor, and the same
 	// tile view the library renders for the live preview beside it. WidgetSrc
 	// is "" when the artifact has no widget, which is also when Widget renders
@@ -1527,6 +1536,10 @@ type editPageInstance struct {
 	HostedActions    bool
 	ActionSettings   *actionSettings
 	InferenceEnabled bool
+	// AgentsEnabled is whether any agent can reach this instance's artifacts:
+	// the built-in one or a connected one. Without either, a setting about
+	// what agents may read has nothing to govern and is not shown.
+	AgentsEnabled bool
 	// LibraryLook is the owner's default presentation (mct-4egj), resolved
 	// by the caller via GetLibraryLook. Empty inherits to Folio.
 	LibraryLook string
@@ -1600,6 +1613,8 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		HostedActions:       inst.HostedActions,
 		ActionSettings:      inst.ActionSettings,
 		NetworkUnrestricted: a.NetworkUnrestricted,
+		AgentStatePrivate:   a.AgentStatePrivate,
+		AgentsEnabled:       inst.AgentsEnabled,
 	})
 }
 

@@ -81,6 +81,7 @@ ph-clock-clockwise
 ph-flask
 ph-github-logo
 ph-lock-key
+ph-lock-simple
 ph-package
 ph-plugs
 ph-plugs-connected

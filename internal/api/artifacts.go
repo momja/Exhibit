@@ -673,6 +673,23 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Keeping saved data from agents (Exh-uf6a) is decided by the owner in
+	// Exhibit's own page. An agent that could clear it would hand itself the
+	// data it was kept from.
+	if v, ok := updates["agent_state_private"]; ok {
+		if _, isBool := v.(bool); !isBool {
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.agentStatePrivateBoolean"))
+			return
+		}
+		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.agentStatePrivateSetByOwner"))
+			return
+		}
+		if !ro.fromAppPage(r) {
+			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.artifacts.agentStatePrivateSetOnlyExhibitItself"))
+			return
+		}
+	}
 	if v, ok := updates["share_attribution"]; ok {
 		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
 			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.shareAttributionSetOwner"))

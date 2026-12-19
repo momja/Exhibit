@@ -66,6 +66,7 @@ function agentApi() {
     }
     if (call.method === 'POST' && path.endsWith('/prompt')) return answer('prompt', call);
     if (call.method === 'POST' && path.endsWith('/abort')) return answer('abort', call);
+    if (call.method === 'PUT' && path.endsWith('/privacy')) return answer('privacy', call);
     if (call.method === 'POST' && path.includes('/versions/') && path.endsWith('/restore')) {
       return answer('restore', call);
     }
@@ -189,6 +190,7 @@ async function harness(options = {}) {
     },
     onRestoreDraft: draft => { restored.push(draft); return options.restore?.(draft) ?? true; },
     hasConnection: options.hasConnection,
+    isPrivate: options.isPrivate,
     onQuestionReady: question => ready.push(question),
     onAdmitted: draft => admitted.push(draft),
     onObserverEnded: id => observerEnds.push(id),
@@ -787,6 +789,76 @@ test('closing the page releases the session and stops reconnecting', async () =>
   await h.session.prepare();
   await h.page.dispatchOnWindow('pagehide');
   assert.equal(h.api.calls.filter(call => call.method === 'DELETE').length, 1);
+  h.dispose();
+});
+
+// --- private saved data (Exh-uf6a) ------------------------------------------
+
+test('every prompt carries private mode as the person has it when it goes out', async () => {
+  let enabled = true;
+  const h = await harness({ isPrivate: () => enabled });
+  await h.session.submit(draft('Tidy the layout'));
+  assert.equal(h.api.promptBodies()[0].private_state, true);
+  enabled = false;
+  await h.session.submit(draft('Now the colors'));
+  h.echo('Tidy the layout');
+  h.emit({ type: 'agent_settled', ok: true });
+  await h.settle();
+  assert.equal(h.api.promptBodies().length, 2, 'the queued request went out after the settle');
+  assert.equal(h.api.promptBodies()[1].private_state, false, 'the choice is read when it is sent, not queued');
+  h.dispose();
+});
+
+test('a change to private mode reaches a running conversation at once', async () => {
+  const h = await harness({ isPrivate: () => false });
+  const privacyPuts = () => h.api.calls.filter(call => call.method === 'PUT' && call.path.endsWith('/privacy'));
+  await h.session.setPrivate(true);
+  assert.equal(privacyPuts().length, 0, 'before a conversation exists the next prompt carries it');
+
+  await h.session.submit(draft('Tidy the layout'));
+  await h.session.setPrivate(true);
+  assert.deepEqual(privacyPuts().map(call => [call.path, JSON.parse(call.body)]),
+    [['/api/agent/sessions/session-1/privacy', { private_state: true }]]);
+  h.dispose();
+});
+
+test('a change to private mode that cannot be confirmed says so in the conversation', async () => {
+  const h = await harness({ isPrivate: () => true, responses: { privacy: () => json(500) } });
+  await h.session.submit(draft('Tidy the layout'));
+  const notices = () => h.messages().filter(node => node.classList?.contains('modify-message-notice')).map(node => node.textContent);
+  await h.session.setPrivate(true);
+  await h.session.setPrivate(false);
+  assert.deepEqual(notices(), [
+    'Private mode couldn’t be confirmed for the reply in progress. It applies from your next message.',
+    'Turning off private mode couldn’t be confirmed for the reply in progress. It applies from your next message.'
+  ]);
+  h.dispose();
+});
+
+test('a private refusal reads as the person’s choice, never as the model’s instruction', async () => {
+  const h = await harness({ isPrivate: () => true });
+  await h.session.submit(draft('Summarize my entries'));
+  h.echo('Summarize my entries');
+  h.emit({ type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'get_state', args: {} });
+  h.emit({ type: 'tool_execution_end', toolCallId: 'call-1', isError: true, result: {
+    content: [{ type: 'text', text: 'The owner keeps this artifact’s saved data private from agents. Do not retry.' }],
+    details: { exhibit: 'state_private' }
+  } });
+  const kinds = h.messages().map(node => ['tool', 'notice', 'error'].find(kind => node.classList?.contains('modify-message-' + kind)));
+  assert.deepEqual(kinds.filter(Boolean), ['tool', 'notice']);
+  assert.equal(h.messages().at(-1).textContent, 'Saved data is private, so the agent didn’t read or change it.');
+  assert.ok(!h.messages().some(node => /Do not retry/.test(node.textContent || '')));
+  h.dispose();
+});
+
+test('a page watching another tab’s run leaves its privacy alone and says so', async () => {
+  const h = await harness({ isPrivate: () => true });
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
+  await h.session.attachExisting('session-9');
+  await h.session.setPrivate(true);
+  assert.deepEqual(h.api.calls.filter(call => call.method === 'PUT'), [], 'Like Stop, it belongs to the tab running the turn');
+  const notices = h.messages().filter(node => node.classList?.contains('modify-message-notice')).map(node => node.textContent);
+  assert.equal(notices.at(-1), 'Private mode couldn’t be confirmed for the reply in progress. It applies from your next message.');
   h.dispose();
 });
 

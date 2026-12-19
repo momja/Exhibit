@@ -936,6 +936,11 @@ type rpcResponse struct {
 // create-mode session has yet to save anything.
 func (s *Session) ArtifactID() string { return s.grant.Scope().ArtifactID }
 
+// SetStatePrivate records the owner's choice, in this conversation, about
+// whether the agent may use the artifact's saved data (Exh-uf6a). It takes
+// effect on the agent's next request, including in a turn already running.
+func (s *Session) SetStatePrivate(private bool) { s.grant.SetStatePrivate(private) }
+
 // Done is closed when the subprocess exits.
 func (s *Session) Done() <-chan struct{} { return s.done }
 

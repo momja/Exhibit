@@ -24,6 +24,7 @@
  *   geolocationApproved - persisted first-use location approval (mutable)
  *   inferenceApproved  - persisted first-use AI approval (mutable, Exh-zue3)
  *   networkUnrestricted - the "any site" switch: allowlist off (mutable, Exh-rxbp)
+ *   agentStatePrivate  - saved data kept from agents by default (mutable, Exh-uf6a)
  */
 
 import { applyPageTheme } from './page-theme.js';
@@ -167,6 +168,14 @@ aiSelect?.addEventListener('change', function(e) {
   inferenceApproved = e.target.value === 'true';
   inferenceApprovedDirty = true;
   renderSecurityPanel();
+});
+
+// The Agents row (Exh-uf6a) renders only where an agent can reach the instance.
+const agentStateSelect = document.getElementById('agent-state-select');
+if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
+agentStateSelect?.addEventListener('change', function(e) {
+  agentStatePrivate = e.target.value === 'true';
+  editorChanged();
 });
 
 document.getElementById('dl-select').value = String(downloadsApproved);
@@ -323,7 +332,7 @@ function artifactDraft() {
     body: document.getElementById('body').value,
     allowlist: [...allowlist], unapproved: [...unapproved], blocked: [...blocked], forgotten: [...forgotten],
     downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved, inferenceApproved,
-    networkUnrestricted,
+    networkUnrestricted, agentStatePrivate,
     artifactLook
   };
 }
@@ -346,6 +355,8 @@ function discardArtifact() {
   microphoneApproved = draft.microphoneApproved; geolocationApproved = draft.geolocationApproved;
   inferenceApproved = draft.inferenceApproved;
   networkUnrestricted = draft.networkUnrestricted;
+  agentStatePrivate = draft.agentStatePrivate;
+  if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
   artifactLook = draft.artifactLook || '';
   renderNetworkMode();
   renderPresentationPanel();
@@ -389,6 +400,8 @@ async function save() {
   if (geolocationApprovedDirty) payload.geolocation_approved = geolocationApproved;
   if (inferenceApprovedDirty) payload.inference_approved = inferenceApproved;
   if (networkUnrestrictedDirty) payload.network_unrestricted = networkUnrestricted;
+  // Like the four above, only when changed: another tab may have saved it.
+  if (submitted.agentStatePrivate !== savedArtifact.agentStatePrivate) payload.agent_state_private = submitted.agentStatePrivate;
   if (submitted.artifactLook !== savedArtifact.artifactLook) {
     payload.look = submitted.artifactLook;
     if (submitted.title === savedArtifact.title) delete payload.title;

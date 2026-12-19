@@ -36,6 +36,10 @@
 {{define "modifyPill"}}<div id="modify-pill" class="modify-pill" role="group" aria-label="{{msg "templates.modify.modifyControls"}}">
   <button type="button" class="modify-pill-btn" id="modify-done" aria-label="{{msg "templates.modify.doneModifying"}}" title="{{msg "templates.modify.doneModifying"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
   <button type="button" class="modify-pill-btn" id="modify-pen-toggle" aria-pressed="false" aria-label="{{msg "templates.modify.pen"}}" title="{{msg "templates.modify.pen"}}"><i class="ph ph-pencil-simple-line" aria-hidden="true"></i></button>
+  {{/* Private (Exh-uf6a): while pressed, the agent cannot read or change the
+       artifact's saved data. It starts at the artifact's own default and
+       applies to this conversation, the turn already running included. */}}
+  <button type="button" class="modify-pill-btn" id="modify-private-toggle" aria-pressed="false" aria-label="{{msg "templates.modify.private"}}" title="{{msg "templates.modify.privateTitle"}}"><i class="ph ph-lock-simple" aria-hidden="true"></i></button>
   {{/* The field. It is a form so Send submits it; Enter sends through the
        composer's own key handler (a textarea never submits on Enter), with
        Shift+Enter a newline and nothing during IME composition. On a phone the
@@ -203,6 +207,9 @@
          on the artifact, so the line says how many go with this change and is
          the way back to them. The shell fills it, and the status under it. */}}
     <p id="modify-draft-carry" class="modify-draft-carry" hidden><i class="ph ph-paint-brush-household" aria-hidden="true"></i><span id="modify-draft-carry-text"></span> <button type="button" class="modify-draft-carry-return" id="modify-draft-carry-return">{{msg "templates.modify.reviewMarks"}}</button></p>
+    {{/* Said where the person writes, so a private conversation reads as
+         one before anything is sent. modify-privacy.js shows it. */}}
+    <p id="modify-private-note" class="modify-private-note" hidden><i class="ph ph-lock-simple" aria-hidden="true"></i> {{msg "templates.modify.privateNote"}}</p>
     <p id="modify-reply-status" class="modify-reply-status" role="status"></p>
     <form id="modify-reply" class="modify-reply" autocomplete="off">
       <label class="modify-reply-label" id="modify-reply-label" for="modify-reply-text">{{msg "templates.modify.replyLabel"}}</label>
