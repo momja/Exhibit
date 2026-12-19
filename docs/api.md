@@ -541,6 +541,23 @@ A mode change switches rows and sends `state`. Owner streams check for
 deletion once a minute. Stop on `gone` (access lost). Otherwise reconnect
 when the server ends the stream after five minutes to reauthenticate.
 
+### Private saved data (Exh-uf6a)
+
+`PATCH /api/artifacts/:id` with `agent_state_private: true` keeps the
+artifact's saved data from agents by default. It is a strict boolean, answered
+400 for any agent credential and 403 for a cross-site browser request, like
+`network_unrestricted`. The artifact JSON reports it.
+
+While it applies — the default, or a Modify conversation's `private_state` —
+every agent credential gets 403 on `/api/artifacts/:id/state` and
+`/api/artifacts/:id/actions`, whatever the method:
+
+```json
+{"error": "The owner keeps this artifact’s saved data private from agents. Nothing was read or changed.", "code": "agent_state_private"}
+```
+
+Browser sessions and the artifact itself are unaffected.
+
 ## Home Screen widgets
 
 The independent [Home Screen API](home-widgets.md) adds a versioned JSON
@@ -626,8 +643,9 @@ GET    /api/agent/key                        Key status (masked hint only — th
 DELETE /api/agent/key                        Remove the stored key
 POST   /api/agent/sessions                   Start a session {"artifact_id"?: scope it to an existing artifact, "resume_session_id"?: continue a kept conversation of that artifact; omitted, the session is a new conversation} -> {"id","sse_ticket",…}
 POST   /api/agent/sessions/:id/ticket        Mint a fresh SSE ticket for this session (the reconnect path)
-POST   /api/agent/sessions/:id/prompt        Send a prompt {"message", "connection_id"?: string, "images"?: [{data, mime_type}], "snippets"?: [descriptor], "time_zone"?: IANA zone name for get_current_time}
+POST   /api/agent/sessions/:id/prompt        Send a prompt {"message", "connection_id"?: string, "images"?: [{data, mime_type}], "snippets"?: [descriptor], "time_zone"?: IANA zone name for get_current_time, "private_state"?: bool}
 POST   /api/agent/sessions/:id/abort         Abort the current run
+PUT    /api/agent/sessions/:id/privacy       Keep saved data from this conversation {"private_state": bool} -> 204
 DELETE /api/agent/sessions/:id               End the session (and drops its tickets)
 GET    /api/agent/sessions/:id/events        SSE event stream (?ticket= auth — EventSource can't set headers)
 GET    /api/artifacts/:id/transcripts        Conversations kept with an artifact -> {"head_seq", "transcripts": [{session_id, title, version_seq, resumable, updated_at}]}
@@ -684,6 +702,14 @@ workspace's address, `GET /agent`, is a 302 onto it. `prompt` also accepts
 `images: [{data, mime_type}]` (PNG/JPEG/GIF/WebP; at most 8, 5 MiB each and
 16 MiB decoded in total), which is how a mark's bounded raster travels — there
 is no general file upload. See [Selection and images](agent.md#selection-and-images).
+
+`private_state` is the conversation's private mode (Exh-uf6a). `true` keeps
+the artifact's saved data from this session's agent; `false` lets it in even
+when the artifact's default is private. Omitted, the session keeps its last
+choice, or the default if it has none. The prompt field sets it for the turn
+it starts; `PUT …/privacy` changes it during a running turn, so the turn's next
+state or action request is refused or allowed accordingly. A missing value is
+`400`. See **Private saved data** under State.
 
 ## Artifact AI (experimental, Exh-zue3)
 

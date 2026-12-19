@@ -205,7 +205,8 @@ in `internal/agentguidance` keep the artifact format, widget contract and
 
 **Limits.** No MCP tool directly replaces or erases saved data. An owner
 can allow a grant to call [named actions](hosted-actions.md) on an approved
-app. Action commits do not create versions. Artifact deletion,
+app. An artifact whose saved data is [private](#private-saved-data-exh-uf6a)
+refuses `get_state` and both action tools. Action commits do not create versions. Artifact deletion,
 version history/restore and sharing stay with the owner; tags/collections and
 asset upload are outside the tool surface. Pi's `get_selection` and `ask_user`
 depend on Exhibit's chat UI and are absent here; the external client supplies
@@ -514,6 +515,37 @@ it's asked to store. A `set_state`/`delete_state` call emits a synthetic
 the same htmx fragment swap `exhibit_artifact_saved` drives (below): state is
 inlined into the document at render time, so the pane would otherwise stay
 stale after an edit.
+
+### Private saved data (Exh-uf6a)
+
+The owner can keep an artifact's saved data from agents. While it is private,
+every agent credential is refused `/api/artifacts/:id/state` and
+`/api/artifacts/:id/actions`: no read, write, delete, action list or action
+call. Source, widget and versions are unaffected, so an agent can still change
+the code. The artifact itself and the owner's own pages still read and write
+their data as before.
+
+Two controls decide it, and the API enforces both in one place
+(`serveAgentGrant`, after the route policy):
+
+- **The artifact's default**, `agent_state_private`, set in Edit under
+  Permissions → Agents. It applies to every credential that has no conversation
+  choice: MCP grants, widget/home-widget/theme jobs and mobile sessions.
+- **The Modify conversation's choice**, the lock in the pill. It starts at the
+  default and overrides it in either direction for that session. Every prompt
+  carries it as `private_state`, read when the prompt goes out, and a change
+  during a running turn is sent at once with `PUT
+  /api/agent/sessions/:id/privacy`, so the turn's next state read is refused.
+  The choice lives on the session's grant (`agentscope.Grant`), which no agent
+  credential can reach. A restarted session starts from the default again.
+
+The refusal is a 403 with `code: "agent_state_private"`. The Pi extension and
+the MCP server turn it into one plain instruction: the data is private, nothing
+was read or changed, work from the source, don't retry unless the person says
+it is off. MCP passes it on as that text, never as an action result to act on.
+
+Not covered: text the person sends themselves. Marked elements, snippets and
+screenshots in a prompt are what they chose to share, and may show data.
 
 ## Widgets (av-fafu)
 

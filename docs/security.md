@@ -1395,6 +1395,8 @@ download bridge is UX and the sandbox is the wall (§4).
   their own scope, read the bound artifact, state, widget and asset metadata,
   and save the widget with `PUT`. They cannot use the action routes, even when
   the owner has approved Modify. Hosted agents cannot write raw saved data.
+  When the owner keeps the artifact's saved data private, the state and action
+  rows are refused to every agent credential (§5.7).
 
   The sub-resources support the state and widget tools and source reads
   (av-lvi1, av-fafu, av-20fk) — one allowlist entry per shipped tool, named
@@ -1724,6 +1726,44 @@ not private key inputs: guidance forbids requesting credentials there, but a
 user who pastes one into chat sends it to their agent. Password managers may
 still offer to save a key despite autocomplete suppression. See
 [agent-api-connectors.md](agent-api-connectors.md) for lifecycle details.
+
+### 5.7 Private saved data: the owner can take it off the table (Exh-uf6a)
+
+Saved data is often the personal part of an artifact: the journal entries, not
+the journal. The owner can keep it from agents, as the artifact's default
+(`agent_state_private`, set in Edit) or for one Modify conversation (the
+session's choice, which overrides the default either way).
+
+The wall is the API, not the tools. After the route policy above,
+`serveAgentGrant` refuses `/api/artifacts/{id}/state` and
+`/api/artifacts/{id}/actions` — every method — to any agent credential while
+the data is private: Pi sessions, background document jobs, MCP grants and
+mobile sessions alike. The refusal is a 403 with `code: "agent_state_private"`,
+decided before a handler runs, so nothing is read and nothing is written. The
+route match is exact: the two sub-resources, and nothing longer.
+
+Neither control is reachable by an agent:
+
+- The default is an owner-only PATCH field. An agent credential is refused it,
+  and a browser may set it only from Exhibit's own page (`fromAppPage`), like
+  `network_unrestricted`.
+- The conversation's choice is held on the session's grant in memory. It is
+  set by the prompt's `private_state` field or `PUT
+  /api/agent/sessions/{id}/privacy`, both under `/api/agent/sessions`, which no
+  agent credential can reach.
+
+What it does not cover:
+
+- **What the person sends.** Marked elements, snippets and screenshots are
+  shared by the person on purpose and can show saved data.
+- **The source.** An agent can still read and change the code, so it could
+  write code that sends the data somewhere when the owner next opens the
+  artifact. That code runs under the artifact's own network policy (§2), and
+  the change shows up as an agent version; private mode stops the agent
+  reading the data, not the artifact.
+- **A turn already past its read.** Turning private mode on mid-turn refuses
+  the next request. Data the model has already read in that turn stays in
+  its context.
 
 ## Native app and Home Screen
 
