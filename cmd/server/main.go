@@ -196,7 +196,7 @@ func main() {
 	// Agent support (Exh-yvhp): BYO keys are sealed with the server secret;
 	// each chat session runs a `pi --mode rpc` sidecar. Degrades gracefully —
 	// no pi binary just disables the agent surface.
-	box, err := secrets.Load(os.Getenv("EXHIBIT_SECRET"), dataDir+"/secret.key")
+	box, err := secrets.LoadServer(dataDir, connectionConfig != nil)
 	if err != nil {
 		fatal("load server secret", err)
 	}
