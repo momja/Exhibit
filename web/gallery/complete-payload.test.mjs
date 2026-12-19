@@ -181,3 +181,79 @@ test('nothing in the payload can make preparing it throw', () => {
     assert.ok([...Object.values(MESSAGES).filter(m => typeof m === 'string'), UNREADABLE].includes(got.message), got.message);
   }
 });
+
+// --- whitespace as Go sees it (Exh-7ue2) ------------------------------------
+
+// unicode.IsSpace's whole set, spelled out. U+FEFF is deliberately not in
+// it: Go counts U+0085 as space and U+FEFF as text, where JS does the
+// opposite, so neither String#trim nor \s can be trusted here.
+const GO_SPACES = ['\t', '\n', '\v', '\f', '\r', ' ', '\u0085', '\u00a0', '\u1680',
+  ...Array.from({ length: 0x200b - 0x2000 }, (_, k) => String.fromCharCode(0x2000 + k)),
+  '\u2028', '\u2029', '\u202f', '\u205f', '\u3000'];
+
+test('every Go space makes text blank: string content, prompt and text part alike', () => {
+  for (const space of GO_SPACES) {
+    const held = space.codePointAt(0).toString(16);
+    assert.deepEqual(prepareCompletePayload({ messages: [{ role: 'user', content: space }] }),
+      { ok: false, message: MESSAGES.emptyText }, `U+${held} as string content`);
+    assert.deepEqual(prepareCompletePayload({ prompt: space }),
+      { ok: false, message: MESSAGES.emptyText }, `U+${held} as a prompt`);
+    assert.deepEqual(prepareCompletePayload({ messages: [{ role: 'user', content: [{ type: 'text', text: space }] }] }),
+      { ok: false, message: MESSAGES.textPart }, `U+${held} as a text part`);
+  }
+  const all = GO_SPACES.join('');
+  assert.deepEqual(prepareCompletePayload({ messages: [{ role: 'user', content: all }] }),
+    { ok: false, message: MESSAGES.emptyText });
+  assert.deepEqual(prepareCompletePayload({ prompt: all }),
+    { ok: false, message: MESSAGES.emptyText });
+});
+
+test('U+FEFF is text, not whitespace', () => {
+  const got = prepareCompletePayload({ messages: [{ role: 'user', content: '\ufeff' }] });
+  assert.equal(got.ok, true, got.message);
+  assert.equal(got.payload.messages[0].content, '\ufeff');
+  const part = prepareCompletePayload({ messages: [{ role: 'user', content: [{ type: 'text', text: '\ufeff' }] }] });
+  assert.equal(part.ok, true, part.message);
+});
+
+test('normal text is preserved exactly, interior whitespace included', () => {
+  const text = '  a  long\t pause\ninside  ';
+  const got = prepareCompletePayload({ messages: [{ role: 'user', content: text }] });
+  assert.equal(got.ok, true, got.message);
+  assert.equal(got.payload.messages[0].content, text);
+});
+
+test('every Go space is trimmed from a mimeType, and U+FEFF is not', () => {
+  const image = mimeType => ({ messages: [{ role: 'user', content: [{ type: 'image', mimeType, data: b64('png-all-metadata.in.png') }] }] });
+  for (const space of GO_SPACES) {
+    const got = prepareCompletePayload(image(`${space}image/png${space}`));
+    assert.equal(got.ok, true, `U+${space.codePointAt(0).toString(16)}: ${got.message}`);
+    assert.equal(got.payload.messages[0].content[0].mimeType, 'image/png');
+  }
+  assert.deepEqual(prepareCompletePayload(image('\ufeffimage/png')),
+    { ok: false, message: MESSAGES.imageType });
+});
+
+test('a long interior whitespace run does not stall preparation (Exh-7ue2)', () => {
+  // The old ^[space]+|[space]+$ regex backtracked over this at every start
+  // position: 40,000 interior spaces took seconds, 100,000 would take a
+  // minute. Linear handling answers all of these in milliseconds, interior
+  // whitespace preserved where it belongs and refused where it does not.
+  const run = ' '.repeat(100000);
+  const image = mimeType => ({ messages: [{ role: 'user', content: [{ type: 'image', mimeType, data: b64('png-all-metadata.in.png') }] }] });
+  const started = performance.now();
+  const text = prepareCompletePayload({ messages: [{ role: 'user', content: `a${run}b` }] });
+  assert.equal(text.ok, true, text.message);
+  assert.equal(text.payload.messages[0].content, `a${run}b`);
+  const part = prepareCompletePayload({ messages: [{ role: 'user', content: [{ type: 'text', text: `a${run}b` }] }] });
+  assert.equal(part.ok, true, part.message);
+  assert.deepEqual(prepareCompletePayload({ messages: [{ role: 'user', content: run }] }),
+    { ok: false, message: MESSAGES.emptyText });
+  assert.deepEqual(prepareCompletePayload(image(`image/${run}png`)),
+    { ok: false, message: MESSAGES.imageType });
+  const trimmed = prepareCompletePayload(image(`${run}image/png${run}`));
+  assert.equal(trimmed.ok, true, trimmed.message);
+  assert.equal(trimmed.payload.messages[0].content[0].mimeType, 'image/png');
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 1000, `preparing ${run.length}-space runs took ${Math.round(elapsed)}ms`);
+});
