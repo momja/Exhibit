@@ -148,6 +148,7 @@ var writeRoutes = []struct {
 	{"POST", "/api/agent/sessions/{sessionID}/questions/{requestID}", false},
 	{"POST", "/api/agent/sessions/{sessionID}/interactions/{requestID}", false},
 	{"POST", "/api/agent/sessions/{sessionID}/abort", false},
+	{"PUT", "/api/agent/sessions/{sessionID}/privacy", false},
 	{"DELETE", "/api/agent/sessions/{sessionID}", false},
 	{"POST", "/api/collections/", true},
 	{"POST", "/api/collections/{collectionID}/artifacts/{artifactID}", false},
