@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/momja/Exhibit/internal/store"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -62,9 +63,12 @@ func checkCredentialContext(t *testing.T, s *Service, rec *store.ConnectionRecor
 func TestConnectionRejectsChangedRecipeBeforeRelay(t *testing.T) {
 	s, path := testService(t)
 	ctx := t.Context()
-	var calls atomic.Int32
-	stub := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	var calls, withFixture atomic.Int32
+	stub := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		calls.Add(1)
+		if req.Header.Get("Authorization") == "Bearer fixture-only" {
+			withFixture.Add(1)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer stub.Close()
@@ -80,8 +84,12 @@ func TestConnectionRejectsChangedRecipeBeforeRelay(t *testing.T) {
 	rec, err := s.cfg.Store.GetConnection(ctx, 1, c.ID)
 	require.NoError(t, err)
 	_, _, err = s.readCredential(rec)
-	require.Error(t, err, "saved destination no longer matches")
+	assert.Error(t, err, "saved destination no longer matches")
+	// Exercise the full relay even when the first assertion fails on the
+	// historical version. Only the local TLS fixture can receive a request.
 	_, err = doRequest(t, s, 1, testGate(t, stub.URL), stub.URL+"/test")
-	require.Error(t, err)
-	require.Zero(t, calls.Load())
+	t.Logf("Local receiver got %d requests, %d carrying the synthetic credential", calls.Load(), withFixture.Load())
+	assert.Error(t, err)
+	assert.Zero(t, calls.Load())
+	assert.Zero(t, withFixture.Load())
 }
