@@ -177,15 +177,20 @@ func TestPortableLookDowngradeKeepsOldSupportedValues(t *testing.T) {
 	lib, err := s.GetLibraryLook(ctx, OwnerID(alice))
 	require.NoError(t, err)
 	assert.Equal(t, "", lib, "a newer library look folds back to inherit")
-	kept, err := s.GetArtifact(ctx, alice, "d-old")
-	require.NoError(t, err)
-	assert.Equal(t, LookStudio, kept.Look)
-	folded, err := s.GetArtifact(ctx, alice, "d-new")
-	require.NoError(t, err)
-	assert.Equal(t, "", folded.Look)
+	assert.Equal(t, LookStudio, storedLook(t, s, alice, "d-old"))
+	assert.Equal(t, "", storedLook(t, s, alice, "d-new"))
 	var ddl string
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE name = 'artifacts'`).Scan(&ddl))
 	assert.Contains(t, ddl, `'folio'`, "the narrowed CHECK still names folio:\n%s", ddl)
+}
+
+// storedLook reads an artifact's look straight from its row. A rolled-back
+// schema lacks columns added since, which GetArtifact would ask for.
+func storedLook(t *testing.T, s *SQLiteStore, owner int64, id string) string {
+	t.Helper()
+	var look string
+	require.NoError(t, s.db.QueryRow(`SELECT look FROM artifacts WHERE owner_id = ? AND id = ?`, owner, id).Scan(&look))
+	return look
 }
 
 func TestNightshadeUpgradeAndRollback(t *testing.T) {
@@ -209,9 +214,7 @@ func TestNightshadeUpgradeAndRollback(t *testing.T) {
 		look, err := s.GetLibraryLook(ctx, owner)
 		require.NoError(t, err)
 		assert.Equal(t, library, look)
-		a, err := s.GetArtifact(ctx, int64(owner), id)
-		require.NoError(t, err)
-		assert.Equal(t, override, a.Look)
+		assert.Equal(t, override, storedLook(t, s, int64(owner), id))
 	}
 	checkLooks(OwnerID(alice), "kept", LookIris, LookTide)
 	require.NoError(t, s.SetLibraryLook(ctx, OwnerID(2), LookNightshade))
