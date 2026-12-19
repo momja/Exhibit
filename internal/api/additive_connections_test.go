@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -49,6 +50,65 @@ func TestRelayStandaloneCacheSurvivesUnrelatedConnectionChanges(t *testing.T) {
 	w = relayCall(t, ro, id, request, "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.EqualValues(t, 1, calls.Load(), "unrelated grants must neither disable nor invalidate public response reuse")
+}
+
+// The relay validates the request body before selecting a connection. Run a
+// grant change at that precise point without sleeps or a production test hook.
+type onRelayBodyRead func()
+
+func (f onRelayBodyRead) Read([]byte) (int, error) {
+	f()
+	return 0, io.EOF
+}
+
+func TestRelayGrantDuringRequestNeverCachesAccountDataAsPublic(t *testing.T) {
+	var calls atomic.Int64
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Cache-Control", "public, max-age=120")
+		if r.Header.Get("Authorization") == "Bearer fixture-only" {
+			fmt.Fprint(w, "account response")
+			return
+		}
+		fmt.Fprint(w, "public response")
+	}))
+	defer provider.Close()
+	ctx := t.Context()
+	ro := newTestRouter(t)
+	ro.cfg.Relay = RelayConfig{Enabled: true, GateFactory: egress.NewForTests}
+	db := ro.cfg.Store.(*store.SQLiteStore)
+	ro.cfg.Connections = connectors.New(connectors.Config{CustomEnabled: true, Store: db, Box: ro.cfg.Secrets})
+	ro.cfg.ConnectionPolicy = ro.cfg.Connections
+	id := createOwnArtifact(t, ro)
+	require.NoError(t, db.SetOriginDecision(ctx, 1, id, provider.URL, store.DecisionAllow, "test"))
+	require.NoError(t, db.SetRelayGrant(ctx, 1, id, store.RelayGrant{Allowed: true}))
+	a := mustArtifact(t, ro, id)
+	account, err := ro.cfg.Connections.Create(ctx, 1, connectors.CreateRequest{
+		Name: "Saved API", Recipe: "bearer", Origin: provider.URL, Secret: "fixture-only",
+	}, connectors.UnlimitedLimits())
+	require.NoError(t, err)
+	call := func(body io.Reader) string {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, provider.URL, body)
+		require.NoError(t, err)
+		response, err := ro.executeRelay(ctx, 1, a, req)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, response.Status)
+		return string(response.Body)
+	}
+
+	link := onRelayBodyRead(func() {
+		_, err := ro.cfg.Connections.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: account.ID})
+		require.NoError(t, err)
+	})
+	require.Equal(t, "account response", call(link), "the grant must take effect before delivery")
+	require.NoError(t, ro.cfg.Connections.Ungrant(ctx, 1, id, account.ID))
+	for range 2 {
+		assert.Equal(t, "public response", call(nil), "an unlinked account must not populate the public cache")
+	}
+	assert.EqualValues(t, 2, calls.Load(), "fetch the public response once and reuse it")
+	require.Equal(t, "account response", call(link), "a new grant must bypass the existing public entry")
+	assert.EqualValues(t, 3, calls.Load())
 }
 
 func TestConnectionsAddCredentialsWithoutNarrowingApprovedTraffic(t *testing.T) {

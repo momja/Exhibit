@@ -730,6 +730,16 @@ func (s *Service) connectionCandidate(ctx context.Context, viewerID int64, artif
 }
 
 func (s *Service) Do(ctx context.Context, viewerID int64, artifactID string, req *http.Request, gate *egress.Gate) (*egress.Response, error) {
+	return s.DoWithStandalone(ctx, viewerID, artifactID, req, gate, gate.Do)
+}
+
+// DoWithStandalone calls standalone only when no grant reserves the origin.
+// The callback can reuse public responses and must use the same egress gate
+// without adding credentials, including on redirects.
+func (s *Service) DoWithStandalone(
+	ctx context.Context, viewerID int64, artifactID string, req *http.Request, gate *egress.Gate,
+	standalone func(context.Context, *http.Request) (*egress.Response, error),
+) (*egress.Response, error) {
 	target := requestOrigin(req.URL)
 	if err := s.checkStandinMisuse(viewerID, artifactID, req, target); err != nil {
 		return nil, err
@@ -739,9 +749,7 @@ func (s *Service) Do(ctx context.Context, viewerID int64, artifactID string, req
 		return nil, err
 	}
 	if !reserved {
-		// An independently approved request never acquires a credential,
-		// even if it redirects to an origin that has a connection attached.
-		return gate.Do(ctx, req)
+		return standalone(ctx, req)
 	}
 	if id == "" || s.cfg.Box == nil {
 		return nil, ErrNeedsReconnect
