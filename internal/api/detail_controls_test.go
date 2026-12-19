@@ -79,8 +79,8 @@ func TestDetailPageMenuFollowsReadOnly(t *testing.T) {
 	for _, item := range []string{`href="/artifacts/abc123/edit"`, `Edit artifact</a>`, `href="/api/artifacts/abc123/export"`, `id="artifact-export-dialog"`, `onclick="refetchSource()"`} {
 		assert.Contains(t, owner, item)
 	}
-	assert.Contains(t, owner, `class="pip-btn pip-edit" href="/artifacts/abc123/edit"`,
-		"with no agent configured the bar keeps the pencil the menu's edit link pairs with")
+	assert.Contains(t, owner, `class="pip-btn pip-edit" href="/artifacts/abc123/edit" aria-label="Edit artifact" title="Edit artifact"`,
+		"the pencil shortcut and menu link use the same editor label")
 	for _, gone := range []string{"data-modify-enter", `id="modify-mode"`, "Edit with agent"} {
 		assert.NotContains(t, owner, gone, "no agent, no conversation to open: %s", gone)
 	}

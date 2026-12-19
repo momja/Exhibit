@@ -15,4 +15,3 @@ The More menu says Edit source even though the editor also manages permissions, 
 ## Acceptance Criteria
 
 The owner menu and pencil shortcut both say Edit artifact and open the existing editor. Recipients still have no edit link.
-
