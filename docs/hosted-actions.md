@@ -94,6 +94,16 @@ exposing broad updates or removal when only app users need them. An approved
 agent can still enter a plausible but incorrect value or intentionally make
 several distinct authorized calls. A receipt does not provide undo.
 
+Handlers run in both a standalone browser export and Exhibit's restricted hosted
+worker (QuickJS/Wasm). Use only ordinary synchronous ECMAScript on the arguments
+and `ctx`. Do not use browser or Web APIs in a handler: no DOM (`window`,
+`document`), `fetch`/`XMLHttpRequest`, timers (`setTimeout`, `setInterval`),
+`localStorage`/`sessionStorage`, `crypto`, `TextEncoder`/`TextDecoder`,
+`atob`/`btoa`, `URL`, `console`, or `Intl`; no network, storage, async functions
+or Promises. Pass dates and other context explicitly instead of relying on the
+local clock or time zone. Page code around the handler may use the DOM and
+browser APIs.
+
 In Exhibit, await `window.exhibit.actions.call(name, args)`. Redraw from
 `localStorage` on the standard `storage` event. Keep drafts on failure and
 surface the error. A refusal must never cause a fallback to direct writes.

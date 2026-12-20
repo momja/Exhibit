@@ -376,7 +376,7 @@ func TestWriteTimeZoneKeepsTheLastZone(t *testing.T) {
 
 func TestHostedActionsPrompt(t *testing.T) {
 	sys := buildSystemPrompt("", nil, CreateOpts{ArtifactID: "a", HostedActions: true})
-	for _, want := range []string{"list_actions", "call_action", "state_conflict", "operation_id", "exhibit-handlers"} {
+	for _, want := range []string{"list_actions", "call_action", "state_conflict", "operation_id", "exhibit-handlers", "Do not use browser or Web APIs in a handler"} {
 		assert.Contains(t, sys, want)
 	}
 	assert.NotContains(t, sys, "set_state")
