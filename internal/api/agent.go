@@ -440,12 +440,11 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 	if s == nil {
 		return
 	}
-	prompt := s.Prompt
-	if r.URL.Query().Get("idle_only") == "1" {
+	idleOnly := r.URL.Query().Get("idle_only") == "1"
+	if idleOnly {
 		if _, ok := agentStreamCursor(w, r, s); !ok {
 			return
 		}
-		prompt = s.PromptIdle
 	}
 	var req agentPromptRequest
 	if !decodeJSON(w, r, &req) {
@@ -477,6 +476,15 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		descriptors = append(descriptors, descriptor)
 	}
+	send := func() error {
+		if idleOnly {
+			return s.PromptIdle(r.Context(), req.Message, images, descriptors, req.TimeZone)
+		}
+		return s.Prompt(r.Context(), req.Message, images, descriptors, req.TimeZone)
+	}
+	// A prompt sent under one privacy is not started under the other: checked
+	// here, and again by the session as the prompt reaches the agent, in case a
+	// change lands while it waits.
 	if req.ExpectPrivateState != nil {
 		private, revision, err := ro.sessionPrivacy(r.Context(), s)
 		if err != nil {
@@ -484,15 +492,23 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if private != *req.ExpectPrivateState {
-			writeJSON(w, http.StatusConflict, map[string]any{
-				"error": messages.Text(requestLocale(r), "server.api.agent.privacyChanged"),
-				"code":  "privacy_changed", "private_state": private, "privacy_revision": revision,
-			})
+			writePrivacyChanged(w, r, private, revision)
 			return
 		}
+		send = func() error {
+			return s.PromptHeldTo(r.Context(), revision, idleOnly, req.Message, images, descriptors, req.TimeZone)
+		}
 	}
-	if err := prompt(r.Context(), req.Message, images, descriptors, req.TimeZone); err != nil {
+	if err := send(); err != nil {
 		switch {
+		case errors.Is(err, agent.ErrPrivacyChanged):
+			private, revision, err := ro.sessionPrivacy(r.Context(), s)
+			if err != nil {
+				serverError(w, r, "read agent saved-data privacy", err)
+				return
+			}
+			writePrivacyChanged(w, r, private, revision)
+			return
 		case errors.Is(err, agent.ErrQuestionPending):
 			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.answerQuestions"))
 			return
@@ -518,6 +534,15 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
 }
 
+// writePrivacyChanged refuses a prompt sent under privacy the conversation is
+// no longer held to, and says what it is held to (Exh-uf6a).
+func writePrivacyChanged(w http.ResponseWriter, r *http.Request, private bool, revision uint64) {
+	writeJSON(w, http.StatusConflict, map[string]any{
+		"error": messages.Text(requestLocale(r), "server.api.agent.privacyChanged"),
+		"code":  "privacy_changed", "private_state": private, "privacy_revision": revision,
+	})
+}
+
 type agentPrivacyRequest struct {
 	PrivateState *bool `json:"private_state"`
 }
@@ -534,11 +559,7 @@ func (ro *Router) agentPrivacy(w http.ResponseWriter, r *http.Request) {
 	if s == nil {
 		return
 	}
-	if r.URL.Query().Get("stream_id") == "" {
-		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.privacyStreamRequired"))
-		return
-	}
-	if _, ok := agentStreamCursor(w, r, s); !ok {
+	if !privacyStreamNamed(w, r, s) {
 		return
 	}
 	var req agentPrivacyRequest
@@ -559,6 +580,34 @@ func (ro *Router) agentPrivacy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"private_state": *req.PrivateState, "privacy_revision": revision})
+}
+
+// agentPrivacyReport answers what the conversation is held to now (Exh-uf6a),
+// so a page whose change got no answer can learn whether it landed.
+func (ro *Router) agentPrivacyReport(w http.ResponseWriter, r *http.Request) {
+	s := ro.agentSession(w, r)
+	if s == nil || !privacyStreamNamed(w, r, s) {
+		return
+	}
+	private, revision, err := ro.sessionPrivacy(r.Context(), s)
+	if err != nil {
+		serverError(w, r, "read agent saved-data privacy", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"private_state": private, "privacy_revision": revision})
+}
+
+// privacyStreamNamed requires the privacy routes to name the live process as
+// well as the conversation: a continued conversation keeps its id, and a
+// change or report meant for the process that ended must not cross to the
+// one that replaced it. It writes the refusal when they do not.
+func privacyStreamNamed(w http.ResponseWriter, r *http.Request, s *agent.Session) bool {
+	if r.URL.Query().Get("stream_id") == "" {
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.privacyStreamRequired"))
+		return false
+	}
+	_, ok := agentStreamCursor(w, r, s)
+	return ok
 }
 
 func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {

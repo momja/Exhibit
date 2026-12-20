@@ -170,7 +170,7 @@ aiSelect?.addEventListener('change', function(e) {
   renderSecurityPanel();
 });
 
-// The Agents row (Exh-uf6a) renders only where an agent can reach the instance.
+// The Agents row (Exh-uf6a) always renders: any instance can have connected agents.
 const agentStateSelect = document.getElementById('agent-state-select');
 if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
 agentStateSelect?.addEventListener('change', function(e) {

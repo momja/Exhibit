@@ -67,6 +67,7 @@ function agentApi() {
     if (call.method === 'POST' && path.endsWith('/prompt')) return answer('prompt', call);
     if (call.method === 'POST' && path.endsWith('/abort')) return answer('abort', call);
     if (call.method === 'PUT' && path.endsWith('/privacy')) return answer('privacy', call);
+    if (call.method === 'GET' && path.endsWith('/privacy')) return answer('privacyReport', call);
     if (call.method === 'POST' && path.includes('/versions/') && path.endsWith('/restore')) {
       return answer('restore', call);
     }
@@ -799,11 +800,12 @@ test('closing the page releases the session and stops reconnecting', async () =>
 // conversation to.
 function privacyStub(intended) {
   const calls = [];
-  return {
-    calls, intended,
-    show(value, at) { calls.push(['show', value, at]); },
+  const stub = {
+    calls, intended, enabled: undefined,
+    show(value, at) { calls.push(['show', value, at]); stub.enabled = value; },
     adopt(value, at) { calls.push(['adopt', value, at]); }
   };
+  return stub;
 }
 
 const privacyPuts = h => h.api.calls.filter(call => call.method === 'PUT' && call.path.endsWith('/privacy'));
@@ -884,6 +886,30 @@ test('a prompt sent while a lock change is on its way waits for it, so its turn 
   await changing;
   await sending;
   assert.deepEqual(order(), ['POST', 'PUT', 'POST']);
+  h.dispose();
+});
+
+test('a change that gets no answer asks what holds, and says it is unknown only when that fails too', async () => {
+  const privacy = privacyStub();
+  const lost = () => Promise.reject(new TypeError('network'));
+  const h = await harness({ privacy, responses: { privacy: lost,
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1' }) } });
+  await h.session.submit(draft('Tidy the layout'));
+
+  h.api.set('privacyReport', () => json(200, { private_state: true, privacy_revision: 2 }));
+  await h.session.setPrivate(true);
+  assert.deepEqual(privacy.calls.at(-1), ['show', true, 2], 'it landed after all');
+  assert.equal(h.api.calls.filter(call => call.method === 'GET' && call.path.endsWith('/privacy'))[0].query,
+    'stream_id=stream-1', 'asked of the same process');
+
+  h.api.set('privacyReport', () => json(200, { private_state: true, privacy_revision: 2 }));
+  await h.session.setPrivate(false);
+  h.api.set('privacyReport', lost);
+  await h.session.setPrivate(false);
+  assert.deepEqual(notices(h), [
+    'Private mode couldn’t be turned off. The lock shows what the agent can use. Try again.',
+    'Exhibit couldn’t confirm whether private mode changed. Until it hears from the conversation again, the lock may not show what the agent can use.'
+  ]);
   h.dispose();
 });
 

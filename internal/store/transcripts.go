@@ -45,6 +45,9 @@ type Transcript struct {
 // SaveTranscript stores a conversation, replacing what was kept of it before.
 // It is stamped with the artifact's head version in the same statement that
 // stores the file, so the two cannot disagree about the moment they describe.
+// A save with no privacy choice leaves a kept one alone: a choice is never
+// withdrawn, and a session that cannot make one, such as the native app's,
+// continues the conversation without erasing it.
 func (s *SQLiteStore) SaveTranscript(ctx context.Context, ownerID int64, t Transcript) error {
 	if err := s.ownsArtifact(ctx, ownerID, t.ArtifactID); err != nil {
 		return err
@@ -54,7 +57,8 @@ func (s *SQLiteStore) SaveTranscript(ctx context.Context, ownerID int64, t Trans
 		 VALUES (?, ?, ?, ?, (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = ?), ?, datetime('now'))
 		 ON CONFLICT(artifact_id, session_id) DO UPDATE SET
 		     title=excluded.title, session_file=excluded.session_file,
-		     version_seq=excluded.version_seq, state_private=excluded.state_private,
+		     version_seq=excluded.version_seq,
+		     state_private=COALESCE(excluded.state_private, agent_transcripts.state_private),
 		     updated_at=excluded.updated_at`,
 		t.ArtifactID, t.SessionID, t.Title, t.SessionFile, t.ArtifactID, t.StatePrivate)
 	return err

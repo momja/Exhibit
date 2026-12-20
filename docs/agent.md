@@ -530,7 +530,10 @@ Two controls decide it, and the API enforces both in one place
 
 - **The artifact's default**, `agent_state_private`, set in Edit under
   Permissions → Agents. It applies to every credential that has no conversation
-  choice: MCP grants, widget/home-widget/theme jobs and mobile sessions.
+  choice: MCP grants, widget/home-widget/theme jobs and native-app sessions.
+  A conversation continued from the native app, which has no lock, follows
+  the default there even if Modify made a choice; its saves keep that choice
+  for when Modify continues it again.
 - **The Modify conversation's choice**, the lock in the pill. It overrides the
   default in either direction for that session. It changes in one way only,
   `PUT /api/agent/sessions/:id/privacy?stream_id=…`, which applies at once (a
@@ -551,9 +554,11 @@ Two controls decide it, and the API enforces both in one place
   that failed, a change the page had not heard of, or a default that moved
   never starts a turn under access the person did not see. The page also waits
   for a change on its way before sending, and keeps the message if Stop is
-  pressed meanwhile or while the conversation is still starting. The check is
-  made as the prompt arrives; a press after that is the person's newer choice,
-  and applies to the turn's next request.
+  pressed meanwhile or while the conversation is still starting. The server
+  checks as the prompt arrives and again as it is written to the agent
+  (`Session.PromptHeldTo`, against the privacy revision it checked), so a
+  change that lands while the prompt waits refuses it too. A press after that
+  is the person's newer choice, and applies to the turn's next request.
 
   The server writes the choice to the conversation's record
   (`agent_transcripts.state_private`, NULL when it made none) and then to the
@@ -572,12 +577,16 @@ Two controls decide it, and the API enforces both in one place
   changes arrive with higher revisions. A page ignores a report older than the
   one it shows, so replies and events arriving in any order, from any tab,
   settle on the latest. While a change is on its way the lock is busy and shows
-  the setting it is changing from; a change the server has not answered in ten
-  seconds is given up. A press made with
-  no conversation carries over to the one it starts, and one made in a
-  conversation the page then leaves is forgotten. If the change fails, the conversation says
-  so. Moving to another conversation, or to none, starts over from what that
-  conversation reports, or the artifact's default.
+  the setting it is changing from. A change the server has not answered in ten
+  seconds is given up, and the page asks what holds
+  (`GET …/privacy?stream_id=…`) rather than guess, since it may have landed.
+  If the change was refused, or the server reports it did not land, the
+  conversation says so; if the page cannot find out, it says the lock may be
+  out of date until it hears from the conversation again. A press made with no
+  conversation carries over to the one it starts, and one made in a
+  conversation the page then leaves is forgotten. Moving to another
+  conversation, or to none, starts over from what that conversation reports,
+  or the artifact's default.
 
 The refusal is a 403 with `code: "agent_state_private"`. The Pi extension and
 the MCP server turn it into one plain instruction: the data is private, nothing

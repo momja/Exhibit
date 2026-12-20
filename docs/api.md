@@ -652,6 +652,7 @@ POST   /api/agent/sessions/:id/ticket        Mint a fresh SSE ticket for this se
 POST   /api/agent/sessions/:id/prompt        Send a prompt {"message", "connection_id"?: string, "images"?: [{data, mime_type}], "snippets"?: [descriptor], "time_zone"?: IANA zone name for get_current_time, "expect_private_state"?: bool}
 POST   /api/agent/sessions/:id/abort         Abort the current run
 PUT    /api/agent/sessions/:id/privacy       Keep saved data from this conversation ?stream_id (required) {"private_state": bool} -> {"private_state", "privacy_revision"}
+GET    /api/agent/sessions/:id/privacy       What the conversation is held to now ?stream_id (required) -> {"private_state", "privacy_revision"}
 DELETE /api/agent/sessions/:id               End the session (and drops its tickets)
 GET    /api/agent/sessions/:id/events        SSE event stream (?ticket= auth — EventSource can't set headers)
 GET    /api/artifacts/:id/transcripts        Conversations kept with an artifact -> {"head_seq", "transcripts": [{session_id, title, version_seq, resumable, updated_at}]}
@@ -722,7 +723,12 @@ choice, so continuing it with `resume_session_id` starts from the same one.
 A prompt may say what the page's lock meant when the person sent it, as
 `expect_private_state`. If the session is held to the other value, the prompt
 is not sent: the answer is `409` with `"code": "privacy_changed"`,
-`private_state` and `privacy_revision`. Without the field, nothing is checked.
+`private_state` and `privacy_revision`. The same answer comes if the privacy
+changes while the prompt waits to reach the agent. Without the field, nothing
+is checked.
+
+`GET …/privacy` reports what the session is held to now, with the same `400`
+and `404` rules as the change. A page uses it when a change got no answer.
 
 Session starts, tickets and the change's answer report `private_state` (what
 the session is held to now) and `privacy_revision`, which counts this process's

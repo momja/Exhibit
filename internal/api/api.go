@@ -813,6 +813,7 @@ func (ro *Router) setupRoutes() {
 			// credentials never reach /api/agent/sessions, so only the owner's
 			// browser can change what the agent may read.
 			r.Put("/sessions/{sessionID}/privacy", ro.agentPrivacy)
+			r.Get("/sessions/{sessionID}/privacy", ro.agentPrivacyReport)
 			r.Delete("/sessions/{sessionID}", ro.closeAgentSession)
 		})
 		r.Get("/api/connections", ro.listConnections)

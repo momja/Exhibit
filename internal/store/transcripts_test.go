@@ -162,4 +162,8 @@ func TestAConversationKeepsItsPrivacyChoice(t *testing.T) {
 
 	require.NoError(t, s.SetTranscriptStatePrivate(ctx, 2, "a1", "s1", true))
 	assert.False(t, *choice(), "another owner's change does nothing")
+
+	saveConversation(t, s, "a1", "s1", "a\nb\nc\n")
+	require.NotNil(t, choice(), "a save without a choice, as the native app's, leaves it alone")
+	assert.False(t, *choice())
 }

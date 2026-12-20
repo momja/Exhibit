@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/agentscope"
@@ -220,6 +221,13 @@ func TestPrivateConversationKeepsSavedDataFromTheModel(t *testing.T) {
 	}, "every watching page to hear the change")
 	private, revision = reportedPrivacy(t, r, session)
 	assert.True(t, private, "the conversation's choice")
+	assert.Equal(t, uint64(1), revision)
+	w = doJSON(t, r, "GET", "/api/agent/sessions/"+session+"/privacy", nil)
+	assert.Equal(t, http.StatusBadRequest, w.Code, "a report names the process too")
+	w = doJSON(t, r, "GET", privacyRoute(t, r, session), nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	private, revision = decodePrivacy(t, w)
+	assert.True(t, private, "a page whose change went unanswered can ask what holds")
 	assert.Equal(t, uint64(1), revision)
 
 	asked := len(h.llm.messagesInRole("user"))
@@ -443,4 +451,61 @@ func TestChangingTheDefaultReachesConversationsThatFollowIt(t *testing.T) {
 	private, revision = reportedPrivacy(t, r, chosen)
 	assert.False(t, private, "its own choice still holds")
 	assert.Equal(t, uint64(1), revision, "and nothing it holds to changed")
+}
+
+// The session checks the privacy a prompt was sent under again as the prompt
+// reaches the agent, so a change that lands while it waits refuses it, and the
+// model is sent nothing.
+func TestAPromptIsRefusedIfPrivacyChangedWhileItWaited(t *testing.T) {
+	h := newPiHarness(t)
+	r := h.router
+	id := createArtifact(t, r, map[string]any{"title": "Counter", "body": counterBody})
+	session := startSessionFor(t, r, id)
+	s := r.cfg.Agent.Get(defaultOwnerID, session)
+	events, unsubscribe, _ := s.Subscribe()
+	defer unsubscribe()
+	checked := setConversationPrivate(t, r, session, true)
+	setConversationPrivate(t, r, session, false)
+
+	asked := len(h.llm.messagesInRole("user"))
+	err := s.PromptHeldTo(context.Background(), checked, false, "show state", nil, nil, "")
+	require.ErrorIs(t, err, agent.ErrPrivacyChanged)
+	assert.Len(t, h.llm.messagesInRole("user"), asked, "the model was sent nothing")
+
+	require.NoError(t, s.PromptHeldTo(context.Background(), checked+1, false, "show state", nil, nil, ""))
+	settles(t, events, 1)
+}
+
+// The choice belongs to Modify. A conversation unlocked in Modify and then
+// continued from the native app, which has no lock, follows the artifact's
+// setting there; its saves keep the choice, so continued in Modify again it is
+// held to the choice once more.
+func TestTheNativeAppFollowsTheSettingAndKeepsModifysChoice(t *testing.T) {
+	m := newMobileChatHarness(t)
+	r := m.router
+	id := createArtifact(t, r, map[string]any{"title": "Counter", "body": counterBody})
+	setArtifactStatePrivate(t, r, id, true)
+	session := startSessionFor(t, r, id)
+	setConversationPrivate(t, r, session, false)
+	prompt(t, r, session, "show state")
+	keptConversation(t, r, id, session, 1)
+	closeAndWait(t, r, session)
+
+	// As in resume: the ended process holds the conversation until it is saved.
+	continued := map[string]string{"resume_session_id": session, "artifact_id": id}
+	var w *httptest.ResponseRecorder
+	require.Eventually(t, func() bool {
+		w = m.call(m.device.App.Access, "POST", "/sessions", continued)
+		return w.Code != http.StatusConflict
+	}, 5*time.Second, 20*time.Millisecond)
+	native := homeJSON[agent.MobileChat](t, w, 201)
+	require.Equal(t, session, native.SessionID, "the same conversation, continued")
+	private, _, err := r.sessionPrivacy(context.Background(), r.cfg.Agent.Get(defaultOwnerID, session))
+	require.NoError(t, err)
+	assert.True(t, private, "the native app follows the artifact's setting")
+	prompt(t, r, session, "show state")
+	closeAndWait(t, r, session)
+
+	private, _ = reportedPrivacy(t, r, resume(t, r, id, session))
+	assert.False(t, private, "continued in Modify, the conversation's own choice holds again")
 }

@@ -690,26 +690,42 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return;
     }
     if (disposed || epoch !== privacyEpoch) return;
-    // The process is named as well as the conversation: a continued
-    // conversation keeps its id, and neither the change nor its answer may
-    // cross to the process that replaced this one. One that takes too long is
-    // given up, so messages waiting on it are not held: whether it landed
-    // after all, the stream says.
     const id = sessionId;
     const stream = streamId;
+    const current = () => !disposed && epoch === privacyEpoch && sessionId === id && streamId === stream;
+    let { answer, refused } = await askPrivacy(id, stream,
+      { method: 'PUT', body: JSON.stringify({ private_state: enabled }) });
+    // No answer at all: the change may have landed even so. Ask what holds
+    // rather than say it failed.
+    if (!answer && !refused && current()) ({ answer } = await askPrivacy(id, stream, { method: 'GET' }));
+    if (!current()) return;
+    if (answer) privacy?.show(answer.private_state, answer.privacy_revision);
+    // Whatever this request's fate, the lock may already show the change:
+    // from the stream, or from another tab's press.
+    if (privacy?.enabled === enabled) return;
+    transcript.addNotice(answer || refused ? privacyNotChanged(enabled) : msg("modify.session.privacyUnconfirmed"));
+  }
+
+  // One request about this conversation's privacy. It names the process as
+  // well as the conversation: a continued conversation keeps its id, and
+  // neither a change nor its answer may cross to the process that replaced
+  // this one. One that takes too long is given up, so messages waiting on it
+  // are not held. `answer` is what the server reports; `refused` is a definite
+  // no; neither means the outcome is unknown.
+  async function askPrivacy(id, stream, options) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), PRIVACY_CHANGE_TIMEOUT_MS);
-    const answer = await apiFetch(sessionPath(id) + '/privacy?' + new URLSearchParams({ stream_id: stream || '' }),
-      { method: 'PUT', body: JSON.stringify({ private_state: enabled }), signal: controller.signal })
-      .then(response => response.ok ? response.json() : null)
-      .catch(() => null)
-      .finally(() => clearTimeout(timeout));
-    if (disposed || epoch !== privacyEpoch || sessionId !== id || streamId !== stream) return;
-    if (typeof answer?.private_state === 'boolean') {
-      privacy?.show(answer.private_state, answer.privacy_revision);
-      return;
+    try {
+      const response = await apiFetch(sessionPath(id) + '/privacy?' + new URLSearchParams({ stream_id: stream || '' }),
+        { ...options, signal: controller.signal });
+      if (!response.ok) return { refused: true };
+      const answer = await response.json();
+      return typeof answer?.private_state === 'boolean' ? { answer } : {};
+    } catch {
+      return {};
+    } finally {
+      clearTimeout(timeout);
     }
-    transcript.addNotice(privacyNotChanged(enabled));
   }
 
   function privacyNotChanged(enabled) {

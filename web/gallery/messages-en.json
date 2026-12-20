@@ -857,6 +857,10 @@
     "message": "This message wasn’t sent, because private mode changed or didn’t switch as the lock showed when you sent it. Check the lock and send it again.",
     "description": "Status in Modify when a message was held back because the conversation's Private setting (keep the artifact's saved data from the agent) was not what the lock showed when the person sent it: a change failed, or another tab or the artifact's settings changed it. The message stays in the composer or queue to send again."
   },
+  "modify.session.privacyUnconfirmed": {
+    "message": "Exhibit couldn’t confirm whether private mode changed. Until it hears from the conversation again, the lock may not show what the agent can use.",
+    "description": "Notice in the Modify conversation: the person pressed the private-mode lock, and the server gave no answer, so it is unknown whether saved data is now hidden from the agent."
+  },
   "modify.session.privateNotApplied": {
     "message": "Private mode couldn’t be turned on. The lock shows what the agent can use. Try again.",
     "description": "Notice in Modify's conversation when turning on Private (keep the artifact's saved data from the agent) failed, for example because the connection dropped. The lock button keeps showing the setting the server confirmed."

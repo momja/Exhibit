@@ -401,8 +401,10 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		}
 	}()
 	// A continued conversation is held to the choice it made about saved data
-	// (Exh-uf6a), not to whatever the artifact's setting now is.
-	if resume != nil && resume.StatePrivate != nil {
+	// (Exh-uf6a), not to whatever the artifact's setting now is. The choice
+	// belongs to Modify: continued from the native app, which has no lock, the
+	// conversation follows the setting, and its saves leave the choice kept.
+	if resume != nil && resume.StatePrivate != nil && opts.MobileDeviceID == "" {
 		grant.SetStatePrivate(*resume.StatePrivate)
 	}
 	sysPrompt := buildSystemPrompt(m.cfg.SystemPrompt, m.cfg.InferenceKinds, opts)
@@ -970,6 +972,11 @@ var ErrSessionEnded = errors.New("this conversation has ended")
 // asked to make its own privacy choice. Those follow the artifact's setting.
 var ErrNoPrivacyChoice = errors.New("only a Modify conversation makes its own privacy choice")
 
+// ErrPrivacyChanged is returned by [Session.PromptHeldTo] when the
+// conversation's privacy changed after the caller checked it, so the prompt
+// was not sent.
+var ErrPrivacyChanged = errors.New("the conversation's privacy changed before the prompt was sent")
+
 // SetStatePrivate records the owner's choice, in this conversation, about
 // whether the agent may use the artifact's saved data (Exh-uf6a), and returns
 // the choice's revision. It takes effect on the agent's next request,
@@ -1216,17 +1223,27 @@ const sessionCwd = "/"
 // timeZone is the IANA zone the person's browser reported with this prompt, or
 // "" when it sent none; get_current_time reads it (Exh-yv8y).
 func (s *Session) Prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
-	return s.prompt(ctx, message, images, selection, timeZone, false)
+	return s.prompt(ctx, message, images, selection, timeZone, false, nil)
 }
 
 var ErrPromptWhileRunning = errors.New("a change is already running in this conversation")
 
 // PromptIdle is used by Modify, whose queue starts new turns and never steers.
 func (s *Session) PromptIdle(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
-	return s.prompt(ctx, message, images, selection, timeZone, true)
+	return s.prompt(ctx, message, images, selection, timeZone, true, nil)
 }
 
-func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool) error {
+// PromptHeldTo sends a prompt only if the conversation's privacy is still at
+// privacyRevision, the revision [Session.StatePrivate] reported when the
+// caller checked it (Exh-uf6a). It is checked as the prompt is written to the
+// agent, so a change that lands while the prompt waits refuses it with
+// ErrPrivacyChanged rather than letting it start under access the person did
+// not see when sending it. idleOnly is [Session.PromptIdle]'s rule.
+func (s *Session) PromptHeldTo(ctx context.Context, privacyRevision uint64, idleOnly bool, message string, images []ImageContent, selection []string, timeZone string) error {
+	return s.prompt(ctx, message, images, selection, timeZone, idleOnly, &privacyRevision)
+}
+
+func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool, privacyRevision *uint64) error {
 	s.promptMu.Lock()
 	defer s.promptMu.Unlock()
 	if s.grant != nil && s.grant.Scope().Document != "" {
@@ -1325,6 +1342,9 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		}
 		if idleOnly && s.streaming {
 			return ErrPromptWhileRunning
+		}
+		if privacyRevision != nil && s.privacyRevision != *privacyRevision {
+			return ErrPrivacyChanged
 		}
 		s.interactionsStopped = false
 		return nil

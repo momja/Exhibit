@@ -1774,6 +1774,10 @@ What it does not cover:
   conversation, possibly with another provider. Keep the artifact private
   before its data is first read if it must never reach a model.
 
+A conversation continued from the native app follows the artifact's setting:
+the app has no lock, so a choice made in Modify is not applied there, though
+it is kept for Modify.
+
 Prompts never carry the choice, so no prompt, however late or refused, can
 change it. Each prompt from the Modify page names the privacy the person saw
 when sending it, and the server refuses one whose conversation is held to the
