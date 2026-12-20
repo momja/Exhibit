@@ -39,7 +39,7 @@ func runtimePromptRevision(ctx context.Context, q rowQueryer, viewer int64, arti
 // ApproveRuntimePrompt checks the prompt in the transaction that grants
 // access. Independent settings and the declared setup review use their own
 // write paths. Neither needs to manufacture a first-use prompt.
-func (s *SQLiteStore) ApproveRuntimePrompt(ctx context.Context, viewer int64, artifactID, kind, expected string) error {
+func (s *SQLiteStore) ApproveRuntimePrompt(ctx context.Context, viewer int64, artifactID, kind, expected, expectedDeclaration string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -52,24 +52,21 @@ func (s *SQLiteStore) ApproveRuntimePrompt(ctx context.Context, viewer int64, ar
 	if revision != expected {
 		return ErrSetupConflict
 	}
-	// Declared access belongs to the trusted review. A tab that predates
-	// the declaration must not raise a second prompt, even with fresh state.
+	// The API checked the currently configured providers and review items.
+	// Bind that decision to the exact declaration assessed, including none.
 	setup, err := getArtifactSetupTx(ctx, tx, viewer, artifactID)
 	if err != nil {
 		return err
 	}
+	if setup.DeclarationRevision() != expectedDeclaration {
+		return ErrSetupConflict
+	}
 	switch kind {
 	case "ai":
-		if setup != nil && setup.AI != nil {
-			return ErrSetupConflict
-		}
 		if err := updateArtifactTx(ctx, tx, viewer, artifactID, map[string]any{"inference_approved": true}); err != nil {
 			return err
 		}
 	case "relay":
-		if setup != nil && len(setup.Connections) > 0 {
-			return ErrSetupConflict
-		}
 		if _, err := tx.ExecContext(ctx, upsertRelayGrantSQL, artifactID, viewer, true); err != nil {
 			return err
 		}

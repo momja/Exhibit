@@ -25,7 +25,7 @@ func (ro *Router) bindRuntimePrompt(w http.ResponseWriter, r *http.Request, id, 
 }
 
 func (ro *Router) approveRuntimePrompt(w http.ResponseWriter, r *http.Request, id, kind string) bool {
-	err := ro.cfg.Store.ApproveRuntimePrompt(r.Context(), ownerIDFromCtx(r.Context()), id, kind, r.Header.Get(promptRevisionHeader))
+	err := ro.commitRuntimePrompt(r.Context(), ownerIDFromCtx(r.Context()), id, kind, r.Header.Get(promptRevisionHeader))
 	if errors.Is(err, store.ErrSetupConflict) {
 		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.accessReview.changed"))
 		return false
@@ -35,6 +35,36 @@ func (ro *Router) approveRuntimePrompt(w http.ResponseWriter, r *http.Request, i
 		return false
 	}
 	return true
+}
+
+// A runtime prompt can cover only capabilities outside the owner's review.
+// Use its actual items: if all requested services became unavailable, the
+// review no longer offers relay consent for independent API calls. Recipients
+// have no owner setup of their own and choose relay access independently.
+func (ro *Router) commitRuntimePrompt(ctx context.Context, viewer int64, id, kind, revision string) error {
+	setup, err := ro.cfg.Store.GetArtifactSetup(ctx, viewer, id)
+	if err != nil {
+		return err
+	}
+	if setup != nil {
+		a, err := ro.cfg.Store.GetArtifact(ctx, viewer, id)
+		if err != nil {
+			return err
+		}
+		if a == nil {
+			return store.ErrNotFound
+		}
+		review, err := ro.loadReview(ctx, a, setup)
+		if err != nil {
+			return err
+		}
+		for _, item := range review.Items {
+			if item.Kind == kind {
+				return store.ErrSetupConflict
+			}
+		}
+	}
+	return ro.cfg.Store.ApproveRuntimePrompt(ctx, viewer, id, kind, revision, setup.DeclarationRevision())
 }
 
 func (ro *Router) currentReview(ctx context.Context, a *store.Artifact) (*accessReview, error) {

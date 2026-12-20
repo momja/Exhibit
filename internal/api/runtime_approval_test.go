@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -62,12 +63,17 @@ func TestRuntimePromptsCannotOverrideReview(t *testing.T) {
 			}
 			declare(map[string]any{"ai": map[string]any{"reason": "Summarize."}, "connections": []map[string]string{{"provider": "team-calendar", "reason": "Show meetings."}}})
 			beforeDecision := inspect()
+			// A fresh browser snapshot cannot authorize a write based on the
+			// API's earlier assessment of a different declaration.
+			require.ErrorIs(t, ro.cfg.Store.ApproveRuntimePrompt(t.Context(), a.OwnerID, a.ID, kind,
+				beforeDecision, first.SetupRevision), store.ErrSetupConflict)
 			require.Equal(t, 200, submitReview(t, ro, ownerReview(t, ro, a.ID), kind, "decline").Code)
 			require.Equal(t, 409, approve(original), "a prompt from before the declaration must not override the later refusal")
 			require.NotEmpty(t, original)
 			require.NotEmpty(t, beforeDecision)
 			require.NotEqual(t, original, beforeDecision)
 			require.Equal(t, 409, approve(beforeDecision))
+			require.Equal(t, 409, approve(inspect()), "even a fresh prompt must respect a declined review item")
 			require.Equal(t, 409, approve(""))
 			require.Equal(t, "denied", ownerReview(t, ro, a.ID).Setup.Decisions[kind])
 			current, err := ro.cfg.Store.GetArtifact(t.Context(), a.OwnerID, a.ID)
@@ -85,4 +91,56 @@ func TestRuntimePromptsCannotOverrideReview(t *testing.T) {
 			require.Equal(t, 200, approve(inspect()))
 		})
 	}
+}
+
+func TestRuntimeRelayWithUnavailableOptionalConnection(t *testing.T) {
+	ro := newTestRouter(t)
+	enableCalendarConnections(ro)
+	token := libraryGrantForSave(t, ro)
+	const weather = "https://weather.example.test"
+	saved := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", token, map[string]any{
+		"title": "Weather and meetings", "body": `<script>fetch('https://weather.example.test/today')</script>`,
+		"setup": map[string]any{"connections": []map[string]any{
+			{"provider": "team-calendar", "reason": "Show meetings.", "optional": true},
+		}},
+	}), 201)
+	id := saved.Artifact.ID
+	// The calendar service is disabled. The relay and weather API remain available.
+	calendar := ro.cfg.Connections
+	ro.cfg.Connections = nil
+	v := ownerReview(t, ro, id)
+	require.Len(t, v.Items, 2)
+	require.Equal(t, "unavailable", v.Items[0].Status)
+	require.Equal(t, "site:"+weather, v.Items[1].Key)
+	require.Equal(t, 200, submitReview(t, ro, v, "site:"+weather, "allow").Code)
+	a, err := ro.cfg.Store.GetArtifact(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Equal(t, []string{weather}, a.NetworkAllowlist)
+	policy, err := ro.relayPolicy(t.Context(), a.OwnerID, a)
+	require.NoError(t, err)
+	call := func(verb, revision string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(verb, "/api/artifacts/"+id+"/relay-grant", strings.NewReader(`{"allowed":true}`))
+		r.Header.Set("Authorization", authHeader())
+		r.Header.Set("Origin", ro.cfg.AppOrigin)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Exhibit-Relay-Policy", policy)
+		r.Header.Set(promptRevisionHeader, revision)
+		w := httptest.NewRecorder()
+		ro.ServeHTTP(w, r)
+		return w
+	}
+	prompt := call(http.MethodGet, "")
+	require.Equal(t, 200, prompt.Code)
+	revision := prompt.Header().Get(promptRevisionHeader)
+	require.NotEmpty(t, revision)
+	// Configuration can change independently of the source and declaration.
+	// A currently reviewable relay request must still use the owner's review.
+	ro.cfg.Connections = calendar
+	require.Equal(t, 409, call(http.MethodPut, revision).Code)
+	ro.cfg.Connections = nil
+	approved := call(http.MethodPut, revision)
+	require.Equal(t, 200, approved.Code, approved.Body.String())
+	require.JSONEq(t, `{"allowed":true}`, approved.Body.String())
+	require.Equal(t, 409, call(http.MethodPut, revision).Code, "previous consent cannot be replayed")
 }
