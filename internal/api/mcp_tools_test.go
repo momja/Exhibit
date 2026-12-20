@@ -135,7 +135,8 @@ func TestMCPToolsListMatchesTheExternalSurface(t *testing.T) {
 				assert.Contains(t, guidance, `<html class="exhibit-ui-v1">`)
 				assert.Contains(t, guidance, "--ex-surface")
 				assert.Contains(t, guidance, "--ex-ink")
-				assert.Contains(t, guidance, "--ex-accent")
+				assert.Contains(t, guidance, "button{background:var(--ex-accent)")
+				assert.Contains(t, guidance, "color:var(--ex-on-accent)")
 			}
 			fallthrough
 		case "edit_artifact", "get_artifact":

@@ -24,7 +24,7 @@ Tools:
 - get_home_widget(artifact_id) reads the current native Home Screen JSON and pins the source and definition revisions for this connection and owned artifact.
 - set_home_widget(artifact_id, body) saves a complete schema 1 JSON string against those revisions. Only the user can approve it on a device.
 
-For ordinary new documents, save <html class="exhibit-ui-v1"> in the HTML. Match the gallery widget to the artifact. Keep existing theme support through edits and rewrites, including section-only opt-ins. theme_marker reports an actual class in saved markup. Fixed colors can still override the theme.
+For ordinary new documents, save <html class="exhibit-ui-v1"> in the HTML. Give native buttons theme colors explicitly, e.g. button{background:var(--ex-accent);color:var(--ex-on-accent);font:inherit;min-height:44px}. Match the gallery widget to the artifact. Keep existing theme support through edits and rewrites, including section-only opt-ins. theme_marker reports an actual class in saved markup. Fixed colors can still override the theme.
 
 SETUP. Call list_connections() before choosing a service and list_connections(artifact_id) again after setup. When enabled is false, connections are unavailable. A provider's saved account still needs linking. Only the owner chooses accounts in Exhibit. Check the linked service's status, missing_origins and relay_allowed separately. Use only returned provider ids for new requests. An existing custom link without a provider id matches by exact approved origin and active status.
 

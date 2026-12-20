@@ -330,8 +330,19 @@ and [artifact AI](inference.md).
 
 Default to `<html class="exhibit-ui-v1">` with native controls in a new
 artifact. Use `--ex-surface`, `--ex-ink`, `--ex-accent` and `--ex-font-body`
-for custom layouts. Exhibit supplies the stylesheet and palette. Match
-the gallery widget, preserve existing opt-ins through edits and rewrites,
+for custom layouts. Exhibit supplies the stylesheet and palette. Native
+buttons need explicit colors to follow the palette.
+
+```css
+button {
+  background: var(--ex-accent);
+  color: var(--ex-on-accent);
+  font: inherit;
+  min-height: 44px;
+}
+```
+
+Match the gallery widget, preserve existing opt-ins through edits and rewrites,
 and respect deliberate custom styling. The returned `theme_marker` reports
 an actual class in the saved markup, including on a single section. Fixed
 colors can still override it. The hint about a missing or lost marker is

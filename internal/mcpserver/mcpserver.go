@@ -138,7 +138,7 @@ type searchInput struct {
 
 type createInput struct {
 	Title string `json:"title" jsonschema:"the new artifact's title"`
-	Body  string `json:"body" jsonschema:"Complete HTML. Default to <html class=\"exhibit-ui-v1\"> with native controls and var(--ex-surface), var(--ex-ink) and var(--ex-accent) in custom CSS. Exhibit supplies the stylesheet and palette."`
+	Body  string `json:"body" jsonschema:"Complete HTML."`
 	setupInput
 }
 
@@ -159,7 +159,7 @@ type edit struct {
 
 type writeArtifactInput struct {
 	artifactInput
-	Body  string `json:"body" jsonschema:"Complete replacement HTML. Preserve theme support. Default to <html class=\"exhibit-ui-v1\"> with native controls and var(--ex-surface), var(--ex-ink) and var(--ex-accent) in custom CSS. Respect custom designs."`
+	Body  string `json:"body" jsonschema:"Complete replacement HTML. Preserve theme support."`
 	Title string `json:"title,omitempty" jsonschema:"a new title; omit to keep the current one"`
 	setupInput
 }
@@ -175,7 +175,7 @@ type setWidgetInput struct {
 }
 
 const (
-	themeExample  = ` Default to <html class="exhibit-ui-v1"> with native controls. Style with --ex-surface, --ex-ink, --ex-accent and --ex-font-body. Leave the stylesheet and palette to Exhibit. Respect intentional custom designs.`
+	themeExample  = ` Default to <html class="exhibit-ui-v1"> with native controls. Use --ex-surface, --ex-ink and --ex-font-body. Style buttons explicitly, e.g. button{background:var(--ex-accent);color:var(--ex-on-accent);font:inherit;min-height:44px}. Leave the stylesheet and palette to Exhibit. Respect intentional custom designs.`
 	preserveTheme = " Preserve exhibit-ui-v1 theme support, including partial opt-ins. Leave unrelated styling and older unmarked documents alone."
 	saveSetup     = " Use list_connections before choosing services. Include all still-needed setup requests on every source change. Only the owner grants access in Exhibit."
 	finalLink     = " In your final reply, link Open in Exhibit to the returned artifact_url verbatim once per finished artifact and mention outstanding setup."

@@ -41,6 +41,9 @@ func sourceSchema[T any](ai agentguidance.AI) *jsonschema.Schema {
 	if err != nil {
 		panic(err)
 	}
+	if body := schema.Properties["body"]; body != nil {
+		body.Description += themeExample
+	}
 	setup := schema.Properties["setup"]
 	setup.Type, setup.Types = "object", nil
 	connections := setup.Properties["connections"]
