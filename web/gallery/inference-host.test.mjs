@@ -97,7 +97,7 @@ test('an artifact can retry after the worker was unavailable', async () => {
   }
 });
 
-function approvalDialog() {
+function approvalDialog(review) {
   const allow = new EventTarget();
   const dialog = Object.assign(new EventTarget(), {
     isConnected: true, dataset: {},
@@ -106,9 +106,60 @@ function approvalDialog() {
     showModal() { this.open = true; },
     close() { this.open = false; },
   });
-  document.getElementById = id => ({ 'ai-modal': dialog, 'ai-allow': allow })[id];
+  document.getElementById = id => ({ 'ai-modal': dialog, 'ai-allow': allow, 'access-review': review })[id];
   return { dialog, allow };
 }
+
+test('reviewing other access keeps previously approved AI available to the running artifact', async () => {
+  const sent = [];
+  const p = page(async (_, { method }) => {
+    sent.push(method);
+    return Response.json({ value: 'summary' });
+  });
+  p.frame.id = 'live-artifact-frame';
+  const rows = [{ dataset: { kind: 'connection', status: 'pending' } }];
+  const { dialog } = approvalDialog({ open: true, querySelectorAll: () => rows });
+  const stop = connectInferenceHost({ artifactId: () => 'a1' });
+  try {
+    // An earlier approval can predate the agent's declaration.
+    for (const declared of [false, true]) {
+      if (declared) rows.push({ dataset: { kind: 'ai', status: 'approved' } });
+      assert.deepEqual(await p.call(null, 'available'), [{ ok: true, value: { complete: true, decide: false, images: true } }]);
+      assert.deepEqual(await p.call({ prompt: 'Summarize' }), [{ ok: true, value: 'summary' }]);
+    }
+    assert.deepEqual(sent, ['POST', 'POST']);
+    assert.ok(!dialog.open);
+  } finally {
+    stop();
+  }
+});
+
+test('a first-use AI prompt cannot overlap a review opened during the consent lookup', async () => {
+  const sent = [];
+  const p = page(async (_, { method }) => sent.push(method),
+    () => ({ ...availableState, approved: false, consented: false }));
+  p.frame.id = 'live-artifact-frame';
+  const review = { open: false, querySelectorAll: () => [] };
+  const { dialog } = approvalDialog(review);
+  const stop = connectInferenceHost({ artifactId: () => 'a1' });
+  try {
+    const first = p.call({ prompt: 'Summarize' });
+    review.open = true;
+    await new Promise(setImmediate);
+    assert.ok(!dialog.open);
+    assert.equal((await first)[0].error.code, 'not_approved');
+    assert.equal((await p.call({ prompt: 'Retry' }))[0].error.code, 'not_approved');
+    review.open = false;
+    const retry = p.call({ prompt: 'Try again' });
+    await new Promise(setImmediate);
+    assert.equal(dialog.open, true);
+    dialog.dispatchEvent(new Event('modal:closed'));
+    assert.equal((await retry)[0].error.code, 'not_approved');
+    assert.deepEqual(sent, []);
+  } finally {
+    stop();
+  }
+});
 
 test('an in-place edit refreshes AI availability and cannot inherit a pending approval', async () => {
   const lookups = [], approvals = [], sent = [];

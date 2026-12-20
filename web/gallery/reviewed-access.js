@@ -1,9 +1,11 @@
-// A declaration already handled by the owner’s review must not start a
-// second prompt from page-load code. Unknown sites and undeclared capabilities
-// keep their normal first-use flow. This is only a UI rule, never authority.
-export function reviewBlocks(frame, kind, origin) {
-  if (frame?.id !== 'live-artifact-frame') return false;
-  const review = document.getElementById('access-review');
+function liveReview(frame) {
+  return frame?.id === 'live-artifact-frame' ? document.getElementById('access-review') : null;
+}
+
+// The review owns these decisions even after dismissal. This is only a UI
+// rule. The server checks permission on every request.
+export function reviewCovers(frame, kind, origin) {
+  const review = liveReview(frame);
   if (!review) return false;
   const rows = [...review.querySelectorAll('[data-kind]')];
   if (kind === 'site') {
@@ -11,5 +13,12 @@ export function reviewBlocks(frame, kind, origin) {
     // notice covers that case. Only new sites go to the network prompt.
     return rows.some(({ dataset }) => dataset.kind === 'site' && dataset.origin === origin);
   }
-  return review.open || rows.some(({ dataset }) => dataset.kind === kind && dataset.status !== 'approved');
+  return rows.some(({ dataset }) => dataset.kind === kind && dataset.status !== 'approved');
+}
+
+// Only a new prompt has to wait for an open dialog. Site reports have
+// their own queue so a one-time CSP violation survives dismissal.
+export function reviewBlocks(frame, kind, origin) {
+  if (kind !== 'site' && liveReview(frame)?.open) return true;
+  return reviewCovers(frame, kind, origin);
 }

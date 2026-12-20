@@ -2,7 +2,7 @@ import { modalFor } from './modal.js';
 import { viewerFetch, apiFetch } from './api-module.js';
 import { prepareCompletePayload, UNREADABLE } from './complete-payload.js';
 import { msg } from './messages.js';
-import { reviewBlocks } from './reviewed-access.js';
+import { reviewBlocks, reviewCovers } from './reviewed-access.js';
 
 /* Host half of window.exhibit.ai (Exh-zue3).
  *
@@ -163,9 +163,12 @@ export function connectInferenceHost({ artifactId, title }) {
     // since switched accounts and now sends a different session cookie.
     const headers = { 'X-Exhibit-Inference-Channel': channel };
     if (frame.dataset.sourceRevision) headers['X-Exhibit-Source-Revision'] = frame.dataset.sourceRevision;
-    const st = reviewBlocks(frame, 'ai') ? null : await stateFor(id, channel, headers);
-    if (!st || (st.owner && !st.approved && st.review_required)) {
-      if (st) showReviewHint(frame);
+    // Skip the lookup for a declined or deferred request. Otherwise check
+    // consent before suppressing a prompt: the review may open mid-lookup.
+    const st = reviewCovers(frame, 'ai') ? null : await stateFor(id, channel, headers);
+    const needsReview = st?.owner && !st.approved && st.review_required;
+    if (!st || needsReview || (!st.consented && reviewBlocks(frame, 'ai'))) {
+      if (needsReview) showReviewHint(frame);
       if (d.op === 'available') reply({ ok: true, value: { complete: false, decide: false, images: false } });
       else reply({ ok: false, error: { code: 'not_approved', message: msg('inference.notAllowed') } });
       return;

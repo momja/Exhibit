@@ -325,11 +325,22 @@ func TestMCPBriefingJourneyBrowser(t *testing.T) {
 	themes("rewrite")
 	require.Equal(t, 1, f.ai.calls())
 
-	// A first request after manual approval still hits the running frame's
-	// original CSP. Keep the refresh notice instead of asking a second time.
+	// Reviewing Tasks must leave approved AI usable by the running briefing.
 	b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
 	const taskSite = `#access-review [data-origin="https://tasks.example.test"]`
 	wait(opened + ` && document.querySelector('` + taskSite + ` [data-decision=allow]:enabled')`)
+	answer, err := chromedp.Run(ctx, chromedp.PollFunction[string](`async () => {
+		const ai = window.exhibit.ai;
+		if (!(await ai.available()).complete) return 'unavailable';
+		return ai.complete({prompt: 'Summarize the meeting'}).then(JSON.stringify, e => e.code);
+	}`, chromedp.WithPollingInFrame(liveArtifactFrame(t, ctx))))
+	require.NoError(t, err)
+	require.Contains(t, answer, "a summary")
+	require.Equal(t, 2, f.ai.calls())
+	wait(opened + ` && !document.getElementById('ai-modal').open`)
+
+	// A first request after manual approval still hits the running frame's
+	// original CSP. Keep the refresh notice instead of asking a second time.
 	b.run(chromedp.Click(chromedp.CSS(taskSite + " [data-decision=allow]")))
 	wait(`document.querySelector('` + taskSite + `[data-status=approved]') && !document.querySelector('#access-review button:disabled')`)
 	b.run(chromedp.Click(chromedp.CSS("[data-access-review-target=done]")))
