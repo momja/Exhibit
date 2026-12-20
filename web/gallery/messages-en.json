@@ -2416,11 +2416,11 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the preview shows the saved widget."
   },
   "home.editor.sourceChanged": {
-    "message": "The source changed. Check the server version and compare your draft before saving.",
+    "message": "The source changed. Reopen the Home Screen section to compare your draft before saving.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line after the tool’s code was saved elsewhere on the page."
   },
   "home.editor.unreadable": {
-    "message": "Could not read the server response. Check the server version.",
+    "message": "Could not read the server response.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the server’s answer could not be read."
   },
   "home.editor.useDelete": {
@@ -2444,15 +2444,15 @@
     "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when a safety check refused the request without a reason."
   },
   "home.generation.ended": {
-    "message": "Agent session ended. Check the latest saved widget.",
+    "message": "Agent session ended. Reopen the Home Screen section to check the saved widget.",
     "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the agent’s session closed while reconnecting."
   },
   "home.generation.incomplete": {
-    "message": "Check the server version before generating a widget.",
+    "message": "Couldn’t confirm that generation started. Reopen the Home Screen section to check the saved widget.",
     "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the server’s answer is incomplete, e.g. after an update."
   },
   "home.generation.lostContact": {
-    "message": "Lost contact with the agent. Check the server version before trying again.",
+    "message": "Lost contact with the agent. Reopen the Home Screen section to check the saved widget before trying again.",
     "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the connection to the agent kept failing."
   },
   "home.generation.startFailed": {
@@ -2460,11 +2460,11 @@
     "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the agent did not start and the server gave no reason."
   },
   "home.generation.stopped": {
-    "message": "Stopped. Reload the saved widget to check for saved changes.",
+    "message": "Stopped. Reopen the Home Screen section to check for saved changes.",
     "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Shown after the person stopped the agent."
   },
   "home.generation.timedOut": {
-    "message": "The agent took too long. Reload the saved widget, then try again.",
+    "message": "The agent took too long. Reopen the Home Screen section to check the saved widget before trying again.",
     "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error after three minutes without a result."
   },
   "home.generation.unavailable": {
