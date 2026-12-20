@@ -157,8 +157,10 @@ let pendingStateDocumentCheck = 0;
 let nextStateDocumentCheck = 0;
 // A refusal for a document the host has not confirmed is on screen. The
 // frame may have navigated itself to that document since the last check
-// answered, so it may be the one held, until the next answer says.
+// answered, so it may be the one held, until the next answer says. The frame
+// has STATE_DOCUMENT_ANSWER_MS from the first such refusal to answer.
 let stateRefusalUnplaced = false;
+let stateRefusalUnanswered = false;
 let stateRefusalTimer = null;
 // Each refused document, and whether only reloading the page lifts its hold.
 const refusedStateDocuments = new Map();
@@ -166,8 +168,17 @@ const refusedStateDocuments = new Map();
 const stateBanner = document.getElementById('state-changed-banner');
 const stateMessage = stateBanner?.querySelector('.banner-body span');
 const stateChangedText = stateMessage?.textContent;
+const stateReload = document.getElementById('state-changed-reload');
 const stateReloadLabel = document.getElementById('state-changed-reload-label');
 const stateReloadText = stateReloadLabel?.textContent;
+// What a click on the banner's button does: null while a refusal awaits the
+// frame's answer, { page: true } to reload the page, or { doc } to replace the
+// frame, discarding that document's held edits (none when doc is undefined).
+// Replaced whenever the held edits change, so a press that began before the
+// change is not honored and the person has to press again.
+let stateReloadOffer = { doc: undefined };
+let stateReloadPress;
+let stateReloadAfterSaves = null;
 
 function stateDocumentName(value) {
   return typeof value === 'string' && value.length > 0 && value.length <= 64 ? value : null;
@@ -176,22 +187,25 @@ function stateDocumentName(value) {
 function holdLocalEdits(doc, signedOut = false) {
   if (!refusedStateDocuments.has(doc)) refusedStateDocuments.set(doc, signedOut);
   if (doc === liveStateDocument) return showHeldEdits();
-  stateRefusalUnplaced = true;
-  labelStateReload();
   checkStateDocument();
   // A frame that never answers (one that navigated to a page without the
   // shim) may still show the refused edits. Only the person can decide to
   // reload past them, and only the whole page can be reloaded then.
-  clearTimeout(stateRefusalTimer);
-  stateRefusalTimer = setTimeout(() => {
-    if (stateRefusalUnplaced) showHeldEdits();
-  }, STATE_DOCUMENT_ANSWER_MS);
+  if (!stateRefusalUnplaced) {
+    stateRefusalUnplaced = true;
+    stateRefusalTimer = setTimeout(() => {
+      stateRefusalUnanswered = true;
+      showHeldEdits();
+    }, STATE_DOCUMENT_ANSWER_MS);
+  }
+  offerStateReload();
 }
 
 function placeStateRefusals() {
   stateRefusalUnplaced = false;
+  stateRefusalUnanswered = false;
   clearTimeout(stateRefusalTimer);
-  labelStateReload();
+  offerStateReload();
 }
 
 // A session that ended, or Clerk that stalled, refuses the frame's reload too,
@@ -201,10 +215,16 @@ function heldEditsNeedPageReload() {
   return stateRefusalUnplaced || Boolean(refusedStateDocuments.get(liveStateDocument));
 }
 
-// The banner's button says which reload its click will do.
-function labelStateReload() {
-  if (!stateReloadLabel) return;
-  stateReloadLabel.textContent = stateWriteBlocked && heldEditsNeedPageReload() ? msg('detail.state.reloadPage') : stateReloadText;
+// The banner's button says which reload its click will do. While a refusal
+// awaits the frame's answer it is aria-disabled rather than disabled, so a
+// press that begins then is still seen, and not honored once it is enabled.
+function offerStateReload() {
+  if (stateRefusalUnplaced && !stateRefusalUnanswered) stateReloadOffer = null;
+  else if (stateWriteBlocked && heldEditsNeedPageReload()) stateReloadOffer = { page: true };
+  else stateReloadOffer = { doc: stateWriteBlocked ? liveStateDocument : undefined };
+  if (!stateReload || !stateReloadLabel) return;
+  stateReload.setAttribute('aria-disabled', String(!stateReloadOffer));
+  stateReloadLabel.textContent = stateReloadOffer?.page ? msg('detail.state.reloadPage') : stateReloadText;
 }
 
 function showHeldEdits() {
@@ -212,7 +232,7 @@ function showHeldEdits() {
   stateResyncQueued = false;
   if (stateBanner) stateBanner.hidden = false;
   if (stateMessage) stateMessage.textContent = msg('detail.state.heldEdits');
-  labelStateReload();
+  offerStateReload();
 }
 
 function releaseLocalEdits() {
@@ -220,7 +240,7 @@ function releaseLocalEdits() {
   stateWriteBlocked = false;
   if (stateBanner) stateBanner.hidden = true;
   if (stateMessage) stateMessage.textContent = stateChangedText;
-  labelStateReload();
+  offerStateReload();
   return true;
 }
 
@@ -336,7 +356,8 @@ function sendStateWrite(path, opts, message, doc) {
       pendingStateWrites--;
       if (!pendingStateWrites) {
         stateWriteTail = null;
-        if (stateResyncQueued) resyncState();
+        if (stateReloadAfterSaves && stateReloadAfterSaves === stateReloadOffer) window.location.reload();
+        else if (stateResyncQueued) resyncState();
       }
     }
   };
@@ -622,13 +643,12 @@ window.addEventListener('message', function (e) {
 });
 
 // Only the state banner can authorize discarding a failed edit, and only the
-// edits of the document it was shown for. Check again just before replacing
-// the frame in case a write raced the preview request. A refusal not yet
-// placed may be the frame's own, so ask the frame again and decide once the
-// preview has been fetched.
-function refreshArtifact(discardConflict = false) {
+// edits of the document it offered to discard. Check again just before
+// replacing the frame in case a write raced the preview request. A refusal not
+// yet placed may be the frame's own, so ask the frame again and decide once
+// the preview has been fetched.
+function refreshArtifact(discarding) {
   const generation = previewGeneration;
-  const discarding = discardConflict ? liveStateDocument : undefined;
   const canReplace = () => generation === previewGeneration && !pendingStateWrites && !stateRefusalUnplaced &&
     (!stateWriteBlocked || liveStateDocument === discarding);
   if (stateRefusalUnplaced) checkStateDocument();
@@ -638,10 +658,10 @@ function refreshArtifact(discardConflict = false) {
 
 // The state banner, network approvals and URL imports use the same refresh
 // as a saved Modify turn. Only the latter already has its own action notice.
-async function reloadArtifact({ discardConflict = false } = {}) {
+async function reloadArtifact({ discarding } = {}) {
   const status = document.getElementById('al-status');
   status.textContent = msg('detail.reload.reloading');
-  const answer = await refreshArtifact(discardConflict);
+  const answer = await refreshArtifact(discarding);
   if (answer === 'requested') {
     if (stateBanner && !stateWriteBlocked) stateBanner.hidden = true;
     status.textContent = '';
@@ -667,9 +687,21 @@ function offerReload(status, message) {
   status.appendChild(reload);
 }
 
-document.getElementById('state-changed-reload')?.addEventListener('click', () => {
-  if (stateWriteBlocked && heldEditsNeedPageReload()) return window.location.reload();
-  return reloadArtifact({ discardConflict: stateWriteBlocked });
+// A press begins on pointerdown, or on the key that clicks; a click with
+// neither, as from assistive technology, is its own press.
+stateReload?.addEventListener('pointerdown', () => { stateReloadPress = stateReloadOffer; });
+stateReload?.addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') stateReloadPress = stateReloadOffer;
+});
+stateReload?.addEventListener('click', () => {
+  const offer = stateReloadPress === undefined ? stateReloadOffer : stateReloadPress;
+  stateReloadPress = undefined;
+  if (!offer || offer !== stateReloadOffer) return;
+  if (!offer.page) return reloadArtifact({ discarding: offer.doc });
+  // Reloading the page discards every edit in it, so it waits for the saves
+  // under way, and is dropped if one of them is refused.
+  if (pendingStateWrites) stateReloadAfterSaves = offer;
+  else window.location.reload();
 });
 
 // A state-only change resyncs without losing unsaved input in the artifact.

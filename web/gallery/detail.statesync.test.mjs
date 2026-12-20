@@ -870,6 +870,111 @@ test("a refusal the frame never places is held after a while, and the page reloa
   assert.equal(byId("state-changed-banner").hidden, true, "a late answer naming another document lifts it");
 });
 
+test("later refusals keep the first one's deadline for the frame to answer", async () => {
+  const refused = { ok: false, status: 409 };
+  const { byId, postFromFrame, answerCheck, showDocument, advance } = await loadDetail({ slowCheck: true, responses: [refused, refused] });
+  await answerCheck();
+  showDocument("second");
+  await postFromFrame(counted("4", "3", "second"));
+  await settle();
+  await advance(14000);
+  showDocument("third");
+  await postFromFrame(counted("5", "3", "third"));
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, true);
+  await advance(1000);
+  assert.equal(byId("state-changed-banner").hidden, false);
+});
+
+// What the banner's button offers to discard changes as refusals arrive. A
+// press that began before such a change is not honored; the person presses
+// again, having seen what it now does.
+function watchDisabled(button) {
+  const states = [];
+  button.setAttribute = (name, value) => { if (name === "aria-disabled") states.push(value); };
+  return states;
+}
+
+for (const answers of [false, true]) {
+  test(`a press on a conflict's reload is not honored once another document's refusal ${answers ? "is placed" : "awaits the frame"}`, async () => {
+    const refused = { ok: false, status: 409 };
+    const page = await loadDetail({ slowCheck: true, responses: [refused, refused] });
+    const { frame, postFromFrame, byId, answerCheck, showDocument } = page;
+    await answerCheck();
+    const { calls } = mockPreview(page);
+    const original = frame.contentWindow;
+    await postFromFrame(counted("4", "3"));
+    await settle();
+    const reload = byId("state-changed-reload");
+    const disabled = watchDisabled(reload);
+
+    await reload.dispatchEvent({ type: "pointerdown" });
+    showDocument("second");
+    await postFromFrame(counted("9", "3", "second"));
+    await settle();
+    assert.equal(disabled.at(-1), "true", "nothing is offered while the frame may hold the refused edits");
+    if (answers) await answerCheck();
+    await reload.click();
+    await settle();
+    assert.equal(calls.length, 0);
+    assert.equal(frame.contentWindow, original);
+
+    await reload.click();
+    await settle();
+    if (!answers) {
+      assert.equal(calls.length, 0, "a fresh press waits for the frame's answer too");
+      return;
+    }
+    assert.equal(disabled.at(-1), "false");
+    assert.notEqual(frame.contentWindow, original, "a fresh press discards the edits the banner now holds");
+  });
+}
+
+test("a press on the page reload is not honored once another refusal arrives, even one offering the same", async () => {
+  const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 401 }, { ok: false, status: 409 }] });
+  let reloads = 0;
+  page.window.location.reload = () => { reloads++; };
+  const { byId, postFromFrame, answerCheck, showDocument, advance } = page;
+  await answerCheck();
+  await postFromFrame(counted("4", "3"));
+  await settle();
+  const reload = byId("state-changed-reload");
+  await reload.dispatchEvent({ type: "keydown", key: "Enter" });
+  showDocument("second");
+  await postFromFrame(counted("9", "3", "second"));
+  await settle();
+  await advance(15000);
+  assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
+  await reload.click();
+  assert.equal(reloads, 0);
+  await reload.click();
+  assert.equal(reloads, 1);
+});
+
+for (const saved of [true, false]) {
+  test(`the page reload waits for saves under way, ${saved ? "and reloads once they are saved" : "and is dropped when one is refused"}`, async () => {
+    const pending = deferred();
+    const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 409 }, pending.promise] });
+    let reloads = 0;
+    page.window.location.reload = () => { reloads++; };
+    const { byId, postFromFrame, answerCheck, showDocument, advance } = page;
+    await answerCheck();
+    showDocument("second");
+    await postFromFrame(counted("4", "3", "second"));
+    await settle();
+    await advance(15000);
+    showDocument("third");
+    await postFromFrame(counted("5", "3", "third"));
+    await settle();
+
+    await byId("state-changed-reload").click();
+    assert.equal(reloads, 0, "a save is under way");
+    pending.resolve(saved ? { ok: true, status: 200, json: async () => ({}) } : { ok: false, status: 409 });
+    await settle();
+    assert.equal(reloads, saved ? 1 : 0);
+  });
+}
+
 test("a refusal for a document the host has not seen asks the frame at once", async () => {
   const { byId, postFromFrame, showDocument } = await loadDetail({ responses: [{ ok: false, status: 409 }] });
   showDocument("second");

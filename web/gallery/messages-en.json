@@ -2629,7 +2629,7 @@
   },
   "detail.state.reloadPage": {
     "message": "Reload page",
-    "description": "Button in the unsaved-edits banner on an artifact’s page, shown when the edits could not be saved under the account the page was opened with. Reloads the whole page so the person can sign in again if needed."
+    "description": "Button in the unsaved-edits banner on an artifact’s page, which shows the artifact running in a frame. Shown when the edits could not be saved under the account the page was opened with, or when the frame did not say which page of the artifact it is showing. Reloads the whole page, so the person can sign in again if needed."
   },
   "detail.state.stillSaving": {
     "message": "Still saving your edits…",
