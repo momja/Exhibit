@@ -115,6 +115,11 @@ func TestCompareStateForgetsOldReceipts(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.db.ExecContext(ctx, `UPDATE artifact_state_writes SET saved_at = datetime('now', '-6 days') WHERE write_id='recent'`)
 	require.NoError(t, err)
+	// Not yet pruned, an expired receipt is still not an earlier commit: the
+	// resend is checked against its predecessor like any other edit.
+	assert.ErrorIs(t, compare(StateEdit{Key: text("a"), Value: text("2"), Expected: &StateMatch{}, Write: "old"}), ErrStateChanged)
+	require.NoError(t, compare(StateEdit{Key: text("a"), Value: text("2"), Expected: &StateMatch{Value: text("1")}, Write: "old"}),
+		"and recorded afresh once it saves")
 	require.NoError(t, compare(StateEdit{Key: text("b"), Value: text("1"), Expected: &StateMatch{}, Write: "new"}))
-	assert.Equal(t, 2, receipts(), "the receipt from six days ago is kept")
+	assert.Equal(t, 3, receipts(), "the receipt from six days ago is kept")
 }

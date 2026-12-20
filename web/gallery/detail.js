@@ -152,6 +152,9 @@ let stateWriteBlocked = false;
 let liveStateDocument = null;
 let pendingStateDocumentCheck = 0;
 let nextStateDocumentCheck = 0;
+// A refusal that arrived while the host did not know which document was on
+// screen, so it may be the one held, until a check answers.
+let stateRefusalUnplaced = false;
 // Each refused document, and whether only reloading the page lifts its hold.
 const refusedStateDocuments = new Map();
 
@@ -167,7 +170,8 @@ function stateDocumentName(value) {
 
 function holdLocalEdits(doc, signedOut = false) {
   if (!refusedStateDocuments.has(doc)) refusedStateDocuments.set(doc, signedOut);
-  if (doc === liveStateDocument) showHeldEdits();
+  if (liveStateDocument === null) stateRefusalUnplaced = true;
+  else if (doc === liveStateDocument) showHeldEdits();
 }
 
 function showHeldEdits() {
@@ -198,6 +202,7 @@ function checkStateDocument() {
 
 function showStateDocument(doc) {
   liveStateDocument = doc;
+  stateRefusalUnplaced = false;
   if (refusedStateDocuments.has(doc)) showHeldEdits();
   // The load's own resync waited for the hold that a new document lifts.
   else if (releaseLocalEdits()) resyncState();
@@ -217,6 +222,7 @@ window.addEventListener('message', e => {
 document.addEventListener('exhibit:preview-replacing', () => {
   liveStateDocument = null;
   pendingStateDocumentCheck = 0;
+  stateRefusalUnplaced = false;
   releaseLocalEdits();
 });
 // The frame may have loaded before this script ran.
@@ -267,7 +273,6 @@ function sendStateWrite(path, opts, message, doc) {
   if (refusedStateDocuments.has(doc)) return;
   pendingStateWrites++;
   stateWriteGeneration++;
-  opts = { ...opts, sessionUser: window.apiSessionUser?.() };
   let overdue = false;
   const notice = setTimeout(() => {
     overdue = true;
@@ -588,11 +593,14 @@ window.addEventListener('message', function (e) {
 
 // Only the state banner can authorize discarding a failed edit. Check again
 // just before replacing the frame in case a write raced the preview request.
+// A refusal not yet placed may be the frame's own, so ask the frame again and
+// decide once the preview has been fetched.
 function refreshArtifact(discardConflict = false) {
   const generation = previewGeneration;
   const canReplace = () => generation === previewGeneration && !pendingStateWrites &&
-    (!stateWriteBlocked || discardConflict);
-  if (!canReplace()) return Promise.resolve('failed');
+    (discardConflict || (!stateWriteBlocked && !stateRefusalUnplaced));
+  if (stateRefusalUnplaced) checkStateDocument();
+  else if (!canReplace()) return Promise.resolve('failed');
   return refreshPreview(liveArtifactFrame(), ID, canReplace);
 }
 

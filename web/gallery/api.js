@@ -88,8 +88,6 @@
   // with a second credential rule attached.
   function send(path, opts) {
     opts = Object.assign({}, opts || {});
-    var sender = opts.sessionUser;
-    delete opts.sessionUser;
     opts.headers = apiHeaders(opts.headers);
     // Only the app supplies a frame's current policy. A guest state message
     // cannot choose or omit this header, including on recipient writes.
@@ -111,7 +109,7 @@
     if (opts.body !== undefined && opts.body !== null && !hasContentType) {
       opts.headers['Content-Type'] = 'application/json';
     }
-    return fetchRenewingSession(path, opts, sender);
+    return fetchRenewingSession(path, opts);
   }
 
   // A hosted session token lives about a minute, and ClerkJS renews it on a
@@ -120,13 +118,14 @@
   // (Exh-3qkq). The server refuses before any handler runs, so renewing the
   // token and sending the same request once more is safe for every method.
   //
-  // The request goes again only as the user who sent it. It names the user
-  // from the cookie its first attempt carried, and the server refuses it if
-  // the session belongs to anyone else by then (auth.SessionUserHeader); a
-  // renewed token for another user is not even tried. A caller that sends one
-  // request several times passes the user the page was loaded as in
-  // opts.sessionUser, from apiSessionUser, so every attempt names that user,
-  // and one the cookie says is now another user's is not sent at all.
+  // A request goes only as the user the server rendered this page for
+  // (pageUser). Every attempt names that user, and the server refuses it if
+  // the session belongs to anyone else (auth.SessionUserHeader); one the
+  // cookie says is now another user's is not sent at all, and a renewed token
+  // for another user is not even tried. That holds for a request its caller
+  // sends again too, such as a saved-data edit retried after a dropped
+  // connection. A page that names no user goes as the cookie its first
+  // attempt carried, and a resend names that user.
   //
   // A session that ended, or a page with no hosted session, leaves the 401
   // standing, and so does Clerk that stalled and only a reload restarts. A
@@ -141,14 +140,19 @@
   var RESEND_WITHIN_MS = 30000;
   var SESSION_USER = 'X-Exhibit-Session-User';
   var sessionRenewal = null;
+  // The Clerk user the server verified when it rendered this page, or '' on a
+  // page rendered for nobody or on an instance without Clerk (clerk.tmpl).
+  // Not the cookie: another tab may sign out or switch accounts between the
+  // page being rendered and this script running, or while a phone sleeps.
+  var pageUser = document.querySelector('meta[name="clerk-session-user"]')?.content || '';
 
-  async function fetchRenewingSession(path, opts, pinned) {
+  async function fetchRenewingSession(path, opts) {
     var current = tokenUser(sessionCookie());
-    if (pinned) {
-      if (current && current !== pinned) return sessionChanged();
-      opts.headers[SESSION_USER] = pinned;
+    if (pageUser) {
+      if (current && current !== pageUser) return sessionChanged();
+      opts.headers[SESSION_USER] = pageUser;
     }
-    var sender = pinned || current;
+    var sender = pageUser || current;
     var sent = elapsed();
     var response = await fetch(path, opts);
     if (response.status !== 401 || !sender) return response;
@@ -233,13 +237,6 @@
     });
   }
 
-  // The user this page was loaded as, from the hosted session cookie it came
-  // with, or '' on a page without one. Read once: a cookie that later lapses
-  // or names someone else does not change whose page this is.
-  var pageUser = tokenUser(sessionCookie());
-  window.apiSessionUser = function() {
-    return pageUser;
-  };
 
   // apiFetch is fetch against this app's API, credentialed for this visitor.
   // A JSON body gets its Content-Type here so callers stop repeating it.

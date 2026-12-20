@@ -756,6 +756,38 @@ test("a conflicting write during a preview fetch preserves the frame until the v
   assert.equal(api.calls.filter(call => call.method === "PUT").length, 2);
 });
 
+// A refusal that arrives before the frame has said which document it holds
+// may be the frame's own; a refresh asks again, and replaces only once told.
+for (const [name, shown, answers, expected, held] of [
+  ["keeps the frame while the frame has not answered", "first", false, "failed", false],
+  ["keeps the refused document on screen", "first", true, "failed", true],
+  ["replaces a later document once the frame has answered", "second", true, "requested", false]
+]) {
+  test(`a refresh before a refusal is placed ${name}`, async () => {
+    const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 409 }] });
+    const { document, frame, window, postFromFrame, byId, answerCheck, loadDocument } = page;
+    mockPreview(page);
+    const original = frame.contentWindow;
+    await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+    await settle();
+    if (shown !== "first") await loadDocument(shown);
+    const pending = deferred();
+    const fetch = window.apiFetch;
+    window.apiFetch = async (...args) => {
+      await pending.promise;
+      return fetch(...args);
+    };
+
+    const refresh = { kind: "source" };
+    await document.dispatchEvent({ type: "exhibit:modify-preview-request", detail: refresh });
+    if (answers) await answerCheck();
+    pending.resolve();
+    assert.equal(await refresh.response, expected);
+    assert.equal(frame.contentWindow === original, expected === "failed");
+    assert.equal(byId("state-changed-banner").hidden, !held);
+  });
+}
+
 test("a late rejection from a retired frame cannot block edits in the new one", async () => {
   const pending = deferred();
   const { api, loadDocument, postFromFrame, byId } = await loadDetail({ responses: [pending.promise] });
@@ -1035,18 +1067,6 @@ test("an edit that names no predecessor is sent once, never repeated", async () 
   await advance(16000);
   assert.equal(api.calls.filter(call => call.method === "DELETE").length, 1);
   assert.equal(byId("state-changed-banner").hidden, false);
-});
-
-test("every attempt at an edit goes as the user who made it", async () => {
-  let user = "user_a";
-  const { api, advance, postFromFrame } = await loadDetail({
-    responses: [dropped()],
-    globals: { apiSessionUser: () => user }
-  });
-  await postFromFrame(counted("4", "3"));
-  user = "user_b";
-  await advance(1000);
-  assert.deepEqual(puts(api).map(call => call.sessionUser), ["user_a", "user_a"]);
 });
 
 test("writes queued behind a slow one say so, counted from when they were made", async () => {

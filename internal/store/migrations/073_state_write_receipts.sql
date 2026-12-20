@@ -2,9 +2,10 @@
 -- Exh-3qkq: the names of browser edits to saved data that committed. A page
 -- that lost the response to an edit sends it again under the same name, and is
 -- told it saved instead of having it refused as a conflict, or applied a
--- second time over a change made since. Kept a week, well past the day a page
--- keeps resending (docs/home-widgets.md): a later resend is checked against
--- its predecessor like any other edit.
+-- second time over a change made since. Honored for a week, well past the day
+-- a page keeps resending (docs/home-widgets.md), and pruned on that user's next
+-- save to the artifact: a later resend is checked against its predecessor like
+-- any other edit.
 CREATE TABLE artifact_state_writes (
     artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL,

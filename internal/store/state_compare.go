@@ -75,14 +75,16 @@ func (m StateMatch) check(ctx context.Context, tx *sql.Tx, id string, principal 
 // edit whose response it lost (Exh-3qkq), and if the first attempt committed,
 // the predecessor it names is gone, or has come back after a change made since.
 // Only its receipt tells the two apart: two people who each count 3 to 4 send
-// the same value from the same predecessor, and only the first counted.
+// the same value from the same predecessor, and only the first counted. A
+// receipt older than a week counts for nothing, pruned yet or not.
 func (e StateEdit) applied(ctx context.Context, tx *sql.Tx, id string, principal ViewerID) (bool, error) {
 	if e.Write == "" {
 		return false, nil
 	}
 	var found bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM artifact_state_writes
-		WHERE artifact_id=? AND user_id=? AND write_id=?)`, id, principal, e.Write).Scan(&found)
+		WHERE artifact_id=? AND user_id=? AND write_id=? AND saved_at >= datetime('now', ?))`,
+		id, principal, e.Write, stateWriteReceiptAge).Scan(&found)
 	return found, err
 }
 
@@ -96,12 +98,13 @@ func (e StateEdit) recordReceipt(ctx context.Context, tx *sql.Tx, id string, pri
 	if e.Write == "" {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO artifact_state_writes (artifact_id, user_id, write_id)
-		VALUES (?, ?, ?)`, id, principal, e.Write); err != nil {
+	// Pruned first, so an edit resent under an expired name records afresh.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM artifact_state_writes
+		WHERE artifact_id=? AND user_id=? AND saved_at < datetime('now', ?)`, id, principal, stateWriteReceiptAge); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM artifact_state_writes
-		WHERE artifact_id=? AND user_id=? AND saved_at < datetime('now', ?)`, id, principal, stateWriteReceiptAge)
+	_, err := tx.ExecContext(ctx, `INSERT INTO artifact_state_writes (artifact_id, user_id, write_id)
+		VALUES (?, ?, ?)`, id, principal, e.Write)
 	return err
 }
 

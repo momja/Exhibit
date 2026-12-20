@@ -43,10 +43,12 @@ function hostedSession(getToken = async () => token("user_a")) {
   return { renewals, Clerk, ExhibitClerk: { start: async () => Clerk } };
 }
 
-// The cookie the page's requests go out with, as the user who loaded it.
-function loadPage(globals, { cookie = "__session=" + token("user_a") } = {}) {
+// A page the server rendered for user (clerk.tmpl's clerk-session-user), whose
+// requests go out with cookie.
+function loadPage(globals, { cookie = "__session=" + token("user_a"), user = "user_a" } = {}) {
+  const pageUser = { content: user };
   return loadPageScript([API_JS], { TOKEN: "", READ_ONLY: false, STATE_WRITABLE: true, atob, DOMException, msg, Response, ...globals },
-    {}, { cookie });
+    {}, { cookie, querySelector: (selector) => selector === 'meta[name="clerk-session-user"]' ? pageUser : null });
 }
 const SENDER = "X-Exhibit-Session-User";
 
@@ -67,8 +69,8 @@ test("a request refused for an expired hosted session renews it and is sent once
   const [first, again] = net.sent;
   assert.deepEqual([again.path, again.opts.method, again.opts.body], [first.path, first.opts.method, first.opts.body],
     "the same request, with the same body, goes again");
-  assert.equal(first.opts.headers[SENDER], undefined);
-  assert.equal(again.opts.headers[SENDER], "user_a", "naming its first sender, so the server refuses it as anyone else");
+  assert.deepEqual([first.opts.headers[SENDER], again.opts.headers[SENDER]], ["user_a", "user_a"],
+    "naming the page's user, so the server refuses it as anyone else");
 });
 
 test("requests refused together share one renewal", async () => {
@@ -182,7 +184,7 @@ test("a page of an instance without Clerk keeps its refusal", async () => {
 test("a page without a hosted session has nothing to renew", async () => {
   const net = network([401]);
   const session = hostedSession();
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk }, { cookie: "" });
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk }, { cookie: "", user: "" });
 
   const response = await window.apiStateFetch(STATE_URL, write);
 
@@ -219,58 +221,47 @@ test("other refusals are not renewals", async () => {
   assert.equal(net.sent.length, 2);
 });
 
-// A caller that sends one edit several times pins each attempt to the user
-// who made it, so a retry after the account changed goes as nobody.
-test("a request pinned to its user names that user on every attempt", async () => {
-  const net = network([401]);
-  const session = hostedSession();
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
-  const user = window.apiSessionUser();
-  assert.equal(user, "user_a");
-
-  assert.equal((await window.apiStateFetch(STATE_URL, { ...write, sessionUser: user })).status, 200);
-  assert.deepEqual(net.sent.map(({ opts }) => opts.headers[SENDER]), ["user_a", "user_a"]);
-  assert.ok(net.sent.every(({ opts }) => !("sessionUser" in opts)), "the pin is not a fetch option");
-});
-
-test("a request pinned to one user is not sent once another has signed in", async () => {
+// Another tab may sign out or switch accounts while this page is open, or
+// before its script has even run.
+test("a page sends nothing once the cookie names someone other than the user it was rendered for", async () => {
   const net = network();
-  const page = loadPage({ fetch: net.fetch, ExhibitClerk: hostedSession().ExhibitClerk });
-  const user = page.window.apiSessionUser();
-  page.document.cookie = "__session=" + token("user_b");
+  const page = loadPage({ fetch: net.fetch, ExhibitClerk: hostedSession().ExhibitClerk },
+    { cookie: "__session=" + token("user_b") });
 
-  const response = await page.window.apiStateFetch(STATE_URL, { ...write, sessionUser: user });
+  const response = await page.window.apiStateFetch(STATE_URL, write);
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error, msg("gallery.session.changed"));
   assert.equal(net.sent.length, 0);
+
+  page.document.cookie = "__session=" + token("user_a");
+  assert.equal((await page.window.apiStateFetch(STATE_URL, write)).status, 200, "its own user's cookie goes again");
+  assert.equal(net.sent[0].opts.headers[SENDER], "user_a");
 });
 
-// A phone that slept may come back with its cookie already gone, and an edit
-// made then still belongs to the user the page was loaded as.
-test("a request is pinned to the user the page was loaded as, even once the cookie has lapsed", async () => {
-  const net = network([401]);
+// A phone that slept may come back with the cookie gone. The resync read and
+// the change stream, as much as an edit, renew it as the page's user.
+test("a page whose cookie has gone renews it as the user it was rendered for", async () => {
+  const net = network([401, 200, 401, 200, 401]);
   const session = hostedSession();
-  const page = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
-  page.document.cookie = "";
-  const user = page.window.apiSessionUser();
-  assert.equal(user, "user_a");
+  const page = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk }, { cookie: "" });
 
-  assert.equal((await page.window.apiStateFetch(STATE_URL, { ...write, sessionUser: user })).status, 200);
-  assert.deepEqual(net.sent.map(({ opts }) => opts.headers[SENDER]), ["user_a", "user_a"]);
-
-  page.document.cookie = "__session=" + token("user_b");
-  assert.equal(page.window.apiSessionUser(), "user_a");
-  const refused = await page.window.apiStateFetch(STATE_URL, { ...write, sessionUser: page.window.apiSessionUser() });
-  assert.equal(refused.status, 401);
-  assert.equal(net.sent.length, 2, "nothing goes once the cookie names someone else");
+  assert.equal((await page.window.apiFetch(STATE_URL)).status, 200);
+  assert.equal((await page.window.apiStateStream(STATE_URL + "/stream", {})).status, 200);
+  assert.equal((await page.window.apiStateFetch(STATE_URL, write)).status, 200);
+  assert.equal(net.sent.length, 6);
+  assert.ok(net.sent.every(({ opts }) => opts.headers[SENDER] === "user_a"));
 });
 
-test("a page without a hosted session pins nothing", async () => {
-  const net = network();
-  const page = loadPage({ fetch: net.fetch }, { cookie: "" });
-  assert.equal(page.window.apiSessionUser(), "");
-  assert.equal((await page.window.apiStateFetch(STATE_URL, { ...write, sessionUser: "" })).status, 200);
-  assert.ok(!(SENDER in net.sent[0].opts.headers));
+test("a page rendered for nobody resends only as the cookie's user, and pins nothing", async () => {
+  const net = network([401]);
+  const page = loadPage({ fetch: net.fetch, ExhibitClerk: hostedSession().ExhibitClerk }, { user: "" });
+  assert.equal((await page.window.apiStateFetch(STATE_URL, write)).status, 200);
+  assert.deepEqual(net.sent.map(({ opts }) => opts.headers[SENDER]), [undefined, "user_a"]);
+
+  const plain = network();
+  const local = loadPage({ fetch: plain.fetch }, { cookie: "", user: "" });
+  assert.equal((await local.window.apiStateFetch(STATE_URL, write)).status, 200);
+  assert.ok(!(SENDER in plain.sent[0].opts.headers));
 });
 
 // A renewal that finished long after the refusal, on a phone put away
@@ -285,7 +276,7 @@ for (const [name, asleep] of [["a phone asleep", true], ["a clock set back", fal
     const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk,
       Date: Clock, performance: { now: () => monotonic } });
 
-    const saving = window.apiStateFetch(STATE_URL, { ...write, sessionUser: "user_a" });
+    const saving = window.apiStateFetch(STATE_URL, write);
     await tick();
     if (asleep) wall += 25 * 60 * 60 * 1000;
     else { wall -= 60 * 60 * 1000; monotonic += 60 * 1000; }
@@ -301,7 +292,7 @@ test("a request is not resent once another user has signed in during its renewal
   const session = hostedSession(() => new Promise(resolve => { renewed = resolve; }));
   const page = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
 
-  const saving = page.window.apiStateFetch(STATE_URL, { ...write, sessionUser: "user_a" });
+  const saving = page.window.apiStateFetch(STATE_URL, write);
   await tick();
   page.document.cookie = "__session=" + token("user_b");
   renewed(token("user_a"));

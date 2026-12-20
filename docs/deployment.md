@@ -472,16 +472,16 @@ identities. Exhibit still owns library access, administrator roles, entitlements
 and disabled-account checks. Local disabling takes effect on the next request;
 Clerk session revocation takes effect within the short-lived JWT/cache window
 (the profile/session cache lasts at most 30 seconds).
-A page brought back after its cookie lapsed (a phone that put the app away
-stops ClerkJS's renewal timer) renews it once when a request is refused with
-401 and sends that request again. The resend carries `X-Exhibit-Session-User`,
-the user its first attempt was sent as, and the server refuses it if the
-session now belongs to anyone else. A renewal that finishes more than 30
-seconds after the request was first sent, on a phone put away mid-renewal say,
-sends nothing, and the request fails as if the connection had dropped. A
-saved-data edit the page retries names the user the page was loaded as on
-every attempt, even once the cookie has lapsed, and is not sent once the
-cookie names another user. ClerkJS that has not started after four 15-second waits in a row is reported
+A page names the Clerk user the server rendered it for
+(`<meta name="clerk-session-user">`), and every request it makes carries that
+user in `X-Exhibit-Session-User`; the server refuses one whose session belongs
+to anyone else, and the page sends nothing once the cookie names another user.
+A page brought back after its cookie lapsed or went (a phone that put the app
+away stops ClerkJS's renewal timer) renews it once when a request is refused
+with 401 and sends that request again, if the renewed session is still that
+user's. A renewal that finishes more than 30 seconds after the request was
+first sent, on a phone put away mid-renewal say, sends nothing, and the
+request fails as if the connection had dropped. ClerkJS that has not started after four 15-second waits in a row is reported
 as stalled until its load finishes after all; a save held for that reason, or
 for a session that ended, reloads the whole page.
 No long-lived Exhibit session is issued for a Clerk login. Provider profiles and

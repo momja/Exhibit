@@ -2629,7 +2629,7 @@
   },
   "detail.state.reloadPage": {
     "message": "Reload page",
-    "description": "On an artifact’s page, in the banner that holds edits that could not be saved because the person’s sign-in ended. Button that reloads the whole page, which signs them in again."
+    "description": "Button in the unsaved-edits banner on an artifact’s page, shown when the edits could not be saved under the account the page was opened with. Reloads the whole page so the person can sign in again if needed."
   },
   "detail.state.stillSaving": {
     "message": "Still saving your edits…",
