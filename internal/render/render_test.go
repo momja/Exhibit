@@ -1077,6 +1077,12 @@ var window = {
 function fire(type, e) { (listeners[type] || []).forEach(function(fn) { fn(e); }); }
 function scrollTo(el, top) { el.scrollTop = top; fire('scroll', { target: el }); }
 function sent() { return posted.map(function(p) { return p.msg; }); }
+var idle;
+function clearTimeout() { idle = null; }
+function setTimeout(fn) { idle = fn; }
+function track(enabled) {
+  fire('message', { source: parentWin, origin: API_ORIGIN, data: { __avBarHeight: 0, trackScroll: enabled } });
+}
 function run() { eval(BAR_SCRIPT); }
 `
 
@@ -1152,12 +1158,9 @@ console.log(JSON.stringify({ sent: sent(), targets: posted.map(function(p) { ret
 // sub-threshold steps immediately following a resize of the reserved band.
 func TestBarScriptTracksPhoneScroll(t *testing.T) {
 	got := barHarness(t, `
-var idle;
-function clearTimeout() { idle = null; }
-function setTimeout(fn) { idle = fn; }
 run();
 var doc = document.scrollingElement;
-fire('message', { source: parentWin, origin: API_ORIGIN, data: { __avBarHeight: 0, trackScroll: true } });
+track(true);
 fire('pointerdown', {pointerType: 'touch'});
 fire('touchstart', {touches: [{}]});
 scrollTo(doc, 12);
@@ -1177,13 +1180,28 @@ console.log(JSON.stringify({held: held, steps: sent().map(m => m.delta || m.__av
 	assert.Equal(t, []any{"mode", 12.0, 1.0, -0.5, 2.5, "settle", "use"}, got["steps"])
 }
 
+func TestBarScriptResetsDirectionWhenTrackingChanges(t *testing.T) {
+	got := barHarness(t, `
+run();
+var doc = document.scrollingElement;
+scrollTo(doc, 300);
+scrollTo(doc, 200); // last reported direction was up
+track(true);
+scrollTo(doc, 400); // phone scroll compacts the bar
+track(false);
+scrollTo(doc, 350); // the first up after the switch must expand it
+track(false);       // a height update alone does not reset direction
+scrollTo(doc, 300);
+console.log(JSON.stringify({events: sent().map(m => m.delta || m.dir || m.__avBar), pending: !!idle}));
+`)
+	assert.Equal(t, []any{"mode", "down", "up", 200.0, "up"}, got["events"])
+	assert.Equal(t, false, got["pending"])
+}
+
 func TestBarScriptPinsFractionalPhoneEndAfterRelease(t *testing.T) {
 	got := barHarness(t, `
-var idle;
-function clearTimeout() { idle = null; }
-function setTimeout(fn) { idle = fn; }
 run();
-fire('message', { source: parentWin, origin: API_ORIGIN, data: { __avBarHeight: 0, trackScroll: true } });
+track(true);
 scrollTo(document.scrollingElement, 1499.75);
 idle();
 fire('pointerdown', {pointerType: 'touch'});
@@ -1196,7 +1214,7 @@ console.log(JSON.stringify({events: sent().map(m => m.dir || m.__avBar)}));
 func TestBarScriptTracksPanelEndsAndOverscroll(t *testing.T) {
 	got := barHarness(t, `
 run();
-fire('message', { source: parentWin, origin: API_ORIGIN, data: { __avBarHeight: 0, trackScroll: true } });
+track(true);
 fire('touchstart', {touches: [{}]});
 var panel = { scrollTop: 0, scrollHeight: 900, clientHeight: 400 };
 scrollTo(document.scrollingElement, 600);

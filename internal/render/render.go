@@ -1847,7 +1847,16 @@ const barScript = `
         if (!d || typeof d !== 'object' || !('__avBarHeight' in d)) return;
         var n = d.__avBarHeight;
         if (typeof n !== 'number' || !isFinite(n) || n < 0 || n > 400) return;
-        trackScroll = d.trackScroll === true;
+        // A width or motion preference change starts a new reporting
+        // mode. Its first direction must reach the host even if it
+        // matches the last direction sent before phone tracking.
+        var track = d.trackScroll === true;
+        if (track !== trackScroll) {
+          trackScroll = track;
+          lastDir = '';
+          scrolling = false;
+          clearTimeout(settleTimer);
+        }
         document.documentElement.style.setProperty('--exhibit-bar', n + 'px');
         // The host asks once, when its controls connect, in case this
         // document announced its mode before anyone was listening. Answered
