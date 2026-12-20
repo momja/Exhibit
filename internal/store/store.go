@@ -736,11 +736,13 @@ type OriginStore interface {
 	// knows the allowlist (the edit page's single PATCH) can never silently
 	// clear a "don't ask again" decision.
 	//
-	// All five are owner-scoped on the artifact: another owner's artifact has
+	// All are owner-scoped on the artifact: another owner's artifact has
 	// no decisions to read and cannot be written to (ErrNotFound).
 	ListOriginDecisions(ctx context.Context, ownerID int64, artifactID string) ([]OriginDecision, error)
 	AllowedOrigins(ctx context.Context, ownerID int64, artifactID string) ([]string, error)
 	SetOriginDecision(ctx context.Context, ownerID int64, artifactID, origin, decision, source string) error
+	// A runtime prompt can only fill an undecided site on the source that raised it.
+	SetRuntimeOriginDecision(ctx context.Context, ownerID int64, artifactID, revision, origin, decision string) error
 	DeleteOriginDecision(ctx context.Context, ownerID int64, artifactID, origin string) error
 	ReplaceAllowedOrigins(ctx context.Context, ownerID int64, artifactID string, origins []string, source string) error
 }

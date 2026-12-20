@@ -124,7 +124,7 @@ test("Allow records an allow decision and reloads the frame under the new CSP", 
   assert.equal(call.method, "POST");
   assert.equal(call.path, `/api/artifacts/${ID}/origins`);
   assert.deepEqual(JSON.parse(call.body), {
-    origin: "https://cdn.example.com", decision: "allow", source: "runtime"
+    origin: "https://cdn.example.com", decision: "allow", source: "runtime", expected_source_revision: "old-source"
   });
 
   // av-mf1x: the approval widens the allowlist the toolbar badge describes,
@@ -355,3 +355,21 @@ for (const protectedPreview of [false, true]) {
     assert.deepEqual(originCalls(api), []);
   });
 }
+
+test("a runtime decision belongs to the document that raised the prompt", async () => {
+  const { byId, frame, api, postFromFrame, capabilitiesChanged } = await loadDetail({
+    responses: [{ ok: false, status: 409 }]
+  });
+  frame.dataset.sourceRevision = "source-at-prompt";
+  await postFromFrame(report("https://calendar.example.test"));
+  frame.dataset.sourceRevision = "another-source";
+  await byId("net-allow").click();
+  const [call] = originCalls(api);
+  assert.equal(JSON.parse(call.body).expected_source_revision, "source-at-prompt");
+  assert.match(byId("net-directive").textContent, /access changed/);
+  assert.equal(byId("net-allow").disabled, true);
+  assert.equal(byId("net-never").disabled, true);
+  assert.deepEqual(capabilitiesChanged, []);
+  await byId("net-once").click();
+  assert.equal(byId("net-modal").open, false);
+});

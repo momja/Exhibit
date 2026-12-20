@@ -775,6 +775,45 @@ func (s *SQLiteStore) SetOriginDecision(ctx context.Context, ownerID int64, arti
 	return err
 }
 
+// SetRuntimeOriginDecision handles a first-use prompt. The page observed an
+// undecided origin on one particular document. Check both facts under the
+// same transaction as the insert, even when a different tab has just saved.
+func (s *SQLiteStore) SetRuntimeOriginDecision(ctx context.Context, ownerID int64, id, revision, site, decision string) error {
+	if decision != DecisionAllow && decision != DecisionBlock {
+		return fmt.Errorf("invalid origin decision %q", decision)
+	}
+	normalized, err := origin.NormalizeOrigin(site)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var source, previous string
+	err = tx.QueryRowContext(ctx, `SELECT a.source_blob_id, COALESCE(o.decision,'')
+		FROM artifacts a LEFT JOIN artifact_network_origins o ON o.artifact_id=a.id AND o.origin=?
+		WHERE a.id=? AND a.owner_id=?`, normalized, id, ownerID).Scan(&source, &previous)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return ErrNotFound
+	case err != nil:
+		return err
+	case revision != ContentRevision(source):
+		return ErrSourceChanged
+	case previous == decision:
+		return nil // A retry after losing the first response leaves its provenance intact.
+	case previous != "":
+		return ErrSetupConflict
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO artifact_network_origins(artifact_id,origin,decision,source)
+		VALUES (?,?,?,'runtime')`, id, normalized, decision); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // DeleteOriginDecision is idempotent like the state deletes: removing a
 // decision that isn't there is what the caller asked for either way. Owner
 // scoping only guarantees it can never remove someone else's. The origin is

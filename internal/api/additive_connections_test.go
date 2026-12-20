@@ -194,6 +194,7 @@ func TestConnectionsAddCredentialsWithoutNarrowingApprovedTraffic(t *testing.T) 
 	// A new standalone approval works without editing either connection.
 	w = doJSON(t, ro, http.MethodPost, "/api/artifacts/"+id+"/origins", map[string]string{
 		"origin": "https://cdn.example.test", "decision": "allow", "source": "runtime",
+		"expected_source_revision": contentRevisionForTest(t, ro, id),
 	})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	now := time.Now()

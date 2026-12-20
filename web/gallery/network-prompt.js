@@ -110,12 +110,18 @@ export const networkPrompt = {
       const origin = req.origin;
       const r = await apiFetch('/api/artifacts/' + encodeURIComponent(id) + '/origins', {
         method: 'POST',
-        body: JSON.stringify({ origin: origin, decision: decision, source: 'runtime' })
+        body: JSON.stringify({ origin, decision, source: 'runtime', expected_source_revision: req.sourceRevision })
       }).catch(function () { return null; });
       req.writing = false;
       if (req !== pending || req.frame !== frame() || req.artifactID !== artifactId()) return false;
       document.getElementById('net-never').disabled = false;
       document.getElementById('net-allow').disabled = false;
+      if (r?.status === 409) {
+        document.getElementById('net-never').disabled = true;
+        document.getElementById('net-allow').disabled = true;
+        document.getElementById('net-directive').textContent = msg('networkPrompt.stale');
+        return false;
+      }
       if (!r || !r.ok) { report(msg('networkPrompt.saveFailed', { origin: origin })); return false; }
       return true;
     }
@@ -143,7 +149,7 @@ export const networkPrompt = {
         return;
       }
       if (reviewBlocks(f, 'site', String(d.origin || ''))) return;
-      queue.push({ origin: String(d.origin || ''), directive: String(d.directive || ''), frame: f, artifactID: id });
+      queue.push({ origin: String(d.origin || ''), directive: String(d.directive || ''), frame: f, artifactID: id, sourceRevision: f.dataset.sourceRevision });
       if (!pending) showNext();
     });
 

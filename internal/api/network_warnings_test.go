@@ -46,6 +46,7 @@ func TestNetworkReviewPartialsUseSavedSourceAndPreserveBlockedDecisions(t *testi
 	id := createArtifact(t, ro, map[string]any{"title": "Proxy app", "body": `<script>fetch('https://corsproxy.io/', {mode:'no-cors'})</script>`})
 	w := doJSON(t, ro, http.MethodPost, "/api/artifacts/"+id+"/origins", map[string]any{
 		"origin": "https://corsproxy.io", "decision": "block", "source": "runtime",
+		"expected_source_revision": contentRevisionForTest(t, ro, id),
 	})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	w = doJSON(t, ro, http.MethodGet, "/partials/network-approval?artifact="+id+"&mode=edit", nil)
