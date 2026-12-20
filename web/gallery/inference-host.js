@@ -85,6 +85,23 @@ export function connectInferenceHost({ artifactId, title }) {
   }
   document.getElementById('ai-banner-dismiss')?.addEventListener('click', () => { banner.hidden = true; });
 
+  // Modify puts a version preview in a modal above the page's AI banner.
+  // Edit uses the same status bar, without a live artifact or its review.
+  function showReviewHint(frame) {
+    const bar = frame.closest?.('.version-viewer')?.querySelector('.version-viewer-text');
+    const text = msg('inference.reviewRequired');
+    if (!bar) {
+      if (frame.id === 'live-artifact-frame') showBanner('review', text);
+      return;
+    }
+    if (bar.querySelector('[data-ai-review]')) return;
+    const note = document.createElement('div');
+    note.className = 'version-viewer-note';
+    note.dataset.aiReview = '';
+    note.textContent = text;
+    bar.append(note);
+  }
+
   // Only concurrent calls using the same snapshot can share an answer.
   // A replacement document must never join the previous prompt.
   function ask(id, channel, headers, st, frame) {
@@ -142,16 +159,17 @@ export function connectInferenceHost({ artifactId, title }) {
 
   async function handle(frame, d, reply) {
     const { artifactId: id, channel } = d;
-    if (reviewBlocks(frame, 'ai')) {
-      if (d.op === 'available') reply({ ok: true, value: { complete: false, decide: false, images: false } });
-      else reply({ ok: false, error: { code: 'not_approved', message: msg('inference.notAllowed') } });
-      return;
-    }
     // Recheck the page-load viewer on the server, even when the browser has
     // since switched accounts and now sends a different session cookie.
     const headers = { 'X-Exhibit-Inference-Channel': channel };
     if (frame.dataset.sourceRevision) headers['X-Exhibit-Source-Revision'] = frame.dataset.sourceRevision;
-    const st = await stateFor(id, channel, headers);
+    const st = reviewBlocks(frame, 'ai') ? null : await stateFor(id, channel, headers);
+    if (!st || (st.owner && !st.approved && st.review_required)) {
+      if (st) showReviewHint(frame);
+      if (d.op === 'available') reply({ ok: true, value: { complete: false, decide: false, images: false } });
+      else reply({ ok: false, error: { code: 'not_approved', message: msg('inference.notAllowed') } });
+      return;
+    }
     const usable = st.enabled && (st.owner || st.approved);
     const notAllowed = st.enabled && !st.owner && !st.approved;
     const OWNER_NOTE = msg('inference.ownerNote');

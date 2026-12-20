@@ -174,6 +174,36 @@ func TestInferenceIsUnavailableWhenOff(t *testing.T) {
 	assert.Equal(t, "unavailable/", inferenceCode(t, w))
 }
 
+func TestInferencePreviewDefersToCurrentOwnerReview(t *testing.T) {
+	in := newGrantedInstance(t)
+	ro := in.ro
+	rt := withPlatformInference(t, ro)
+	// History uses the same authenticated viewer channel without a live
+	// source revision. The editor has no copy of the current review.
+	state := func(viewer int64, cookie *http.Cookie) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/artifacts/"+in.granted+"/inference", nil)
+		req.AddCookie(cookie)
+		req.Header.Set(inferenceChannelHeader, ro.tokens.ArtifactChannel(in.granted, viewer))
+		w := httptest.NewRecorder()
+		ro.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+		require.NotContains(t, w.Body.String(), "Private AI request")
+		return w.Body.String()
+	}
+	require.NotContains(t, state(in.ownerOne, in.cookieOne), "review_required")
+	_, err := ro.cfg.Store.(*store.SQLiteStore).CommitVersion(t.Context(), in.ownerOne, in.granted, store.VersionChange{
+		CheckOnly: true, Setup: &store.ArtifactSetup{AI: &store.SetupAI{Reason: "Private AI request"}},
+	})
+	require.NoError(t, err)
+	require.Contains(t, state(in.ownerOne, in.cookieOne), `"review_required":true`)
+	require.NotContains(t, state(in.ownerTwo, in.cookieTwo), "review_required")
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(t.Context(), in.ownerOne, in.granted, map[string]any{"inference_approved": true}))
+	require.NotContains(t, state(in.ownerOne, in.cookieOne), "review_required")
+	require.NotContains(t, state(in.ownerTwo, in.cookieTwo), "review_required")
+	require.Zero(t, rt.calls())
+}
+
 func TestInferenceStateNeverNamesProviderOrModel(t *testing.T) {
 	in := newGrantedInstance(t)
 	withPlatformInference(t, in.ro)

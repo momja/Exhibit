@@ -43,12 +43,12 @@ function page(send, getState = () => availableState) {
   return {
     frame,
     // Posts one call and resolves with every reply it got, once its port closed.
-    call(payload, op = 'complete') {
+    call(payload, op = 'complete', artifactId = 'a1', channel = 'chan') {
       return new Promise(resolve => {
         const replies = [];
         const port = { postMessage: r => replies.push(r), close: () => resolve(replies) };
         listeners.message({
-          data: { __avInference: true, artifactId: 'a1', channel: 'chan', op, payload },
+          data: { __avInference: true, artifactId, channel, op, payload },
           ports: [port],
           source: frame.contentWindow,
         });
@@ -97,6 +97,19 @@ test('an artifact can retry after the worker was unavailable', async () => {
   }
 });
 
+function approvalDialog() {
+  const allow = new EventTarget();
+  const dialog = Object.assign(new EventTarget(), {
+    isConnected: true, dataset: {},
+    querySelectorAll: () => [],
+    querySelector: selector => selector === '[autofocus]' ? null : {},
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+  });
+  document.getElementById = id => ({ 'ai-modal': dialog, 'ai-allow': allow })[id];
+  return { dialog, allow };
+}
+
 test('an in-place edit refreshes AI availability and cannot inherit a pending approval', async () => {
   const lookups = [], approvals = [], sent = [];
   const p = page(async (_, options) => {
@@ -109,15 +122,7 @@ test('an in-place edit refreshes AI availability and cannot inherit a pending ap
       headers: { 'X-Exhibit-Prompt-Revision': 'prompt-' + source },
     });
   });
-  const allow = new EventTarget();
-  const dialog = Object.assign(new EventTarget(), {
-    isConnected: true, dataset: {},
-    querySelectorAll: () => [],
-    querySelector: selector => selector === '[autofocus]' ? null : {},
-    showModal() { this.open = true; },
-    close() { this.open = false; },
-  });
-  document.getElementById = id => ({ 'ai-modal': dialog, 'ai-allow': allow })[id];
+  const { dialog, allow } = approvalDialog();
   window.apiFetch = async (_, { headers, body }) => {
     approvals.push([JSON.parse(body).expected_source_revision, headers['X-Exhibit-Prompt-Revision']]);
     return { ok: true };
@@ -144,5 +149,58 @@ test('an in-place edit refreshes AI availability and cannot inherit a pending ap
     assert.deepEqual(sent, ['B', 'B']);
   } finally {
     stop();
+  }
+});
+
+test('a historical preview leaves declared AI to the current owner review', async () => {
+  const lookups = [], notes = [];
+  const p = page(null, headers => {
+    lookups.push(headers.get('X-Exhibit-Inference-Channel'));
+    return { ...availableState, approved: false, consented: false, review_required: true };
+  });
+  const { dialog } = approvalDialog();
+  // Modify and Edit share this version fragment. Only Modify has the live
+  // artifact and its review elsewhere on the page.
+  const bar = { querySelector: () => notes[0], append: note => notes.push(note) };
+  p.frame.closest = selector => selector === '.version-viewer' ? { querySelector: () => bar } : null;
+  document.createElement = () => ({ dataset: {} });
+  const stop = connectInferenceHost({ artifactId: () => 'a1' });
+  try {
+    assert.deepEqual(await p.call(null, 'available', 'other'), []);
+    assert.deepEqual(await p.call(null, 'available', 'a1', 'other-channel'), []);
+    assert.deepEqual(lookups, []);
+    assert.deepEqual(await p.call(null, 'available'), [{ ok: true, value: { complete: false, decide: false, images: false } }]);
+    assert.equal((await p.call({ prompt: 'Summarize' }))[0].error.code, 'not_approved');
+    assert.deepEqual(lookups, ['chan']);
+    assert.equal(Boolean(dialog.open), false);
+    assert.equal(notes.length, 1);
+    assert.match(notes[0].textContent, /More actions.*Review access/);
+  } finally {
+    stop();
+  }
+});
+
+test('approved preview requests still run after the viewer consents to AI usage', async () => {
+  for (const owner of [true, false]) {
+    const sent = [];
+    const p = page(async (_, { method }) => {
+      sent.push(method);
+      return Response.json({ value: 'done' });
+    }, () => ({ ...availableState, owner, consented: owner }));
+    const { dialog, allow } = approvalDialog();
+    const stop = connectInferenceHost({ artifactId: () => 'a1' });
+    try {
+      const answer = p.call({ prompt: 'Summarize' });
+      if (!owner) {
+        await new Promise(setImmediate);
+        assert.equal(dialog.dataset.aiMode, 'recipient');
+        assert.deepEqual(sent, []);
+        allow.dispatchEvent(new Event('click'));
+      }
+      assert.deepEqual(await answer, [{ ok: true, value: 'done' }]);
+      assert.deepEqual(sent, owner ? ['POST'] : ['PUT', 'POST']);
+    } finally {
+      stop();
+    }
   }
 });

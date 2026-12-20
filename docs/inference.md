@@ -199,7 +199,9 @@ The owner can review AI before the artifact runs. That review explains
 what can leave the device and whose key or allowance pays. The choice
 persists across visits. After a deferral or refusal the live frame’s
 `available()` reports no AI methods for that request and a direct call
-fails without a second prompt. Use **More → Review access** to reconsider.
+fails without a second prompt. To reconsider, open the current artifact
+and choose **More actions → Review access**. Earlier version previews
+also direct the owner there when the current request needs approval.
 A missing key can be added in Settings. The review uses cached availability,
 so discovery, saving and displaying the review do not dispatch AI jobs.
 A runtime call from the artifact page includes its source revision. An old

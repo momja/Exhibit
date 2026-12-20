@@ -1934,6 +1934,10 @@
     "message": "This artifact uses AI, but its owner has not allowed that. Only the owner can turn it on.",
     "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Shown to someone a tool was shared with whose owner has not allowed AI."
   },
+  "inference.reviewRequired": {
+    "message": "To enable AI, open the current artifact and choose More actions → Review access.",
+    "description": "Guidance for the owner in an earlier version preview or the AI banner. More actions and Review access are the menu and command on the current artifact."
+  },
   "inference.failed": {
     "message": "The AI request failed.",
     "description": "Error a tool's code receives when an AI request failed with no other message."

@@ -273,6 +273,9 @@ type inferencePageState struct {
 	Owner     bool `json:"owner"`
 	Approved  bool `json:"approved"`
 	Consented bool `json:"consented"`
+	// A version preview can be hosted on a page without the owner's
+	// access review. Tell the host where consent belongs, without reasons.
+	ReviewRequired bool `json:"review_required,omitempty"`
 }
 
 // inferenceStateFor builds the page state for one viewer of one artifact.
@@ -319,8 +322,16 @@ func (ro *Router) getInferenceState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := ro.inferenceStateFor(r.Context(), a, int64(viewer))
-	if state.Owner && !state.Consented && r.Header.Get(inferenceChannelHeader) != "" && !ro.bindRuntimePrompt(w, r, a.ID, "ai") {
-		return
+	if state.Owner && !state.Consented && r.Header.Get(inferenceChannelHeader) != "" {
+		setup, err := ro.cfg.Store.GetArtifactSetup(r.Context(), a.OwnerID, artifactID)
+		if err != nil {
+			serverError(w, r, "check AI review", err)
+			return
+		}
+		state.ReviewRequired = setup != nil && setup.AI != nil
+		if !ro.bindRuntimePrompt(w, r, a.ID, "ai") {
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, state)
 }

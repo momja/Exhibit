@@ -27,7 +27,7 @@ func TestMCPReviewWithoutConnectionsBrowser(t *testing.T) {
 	const body = `<p>Available offline</p><script>
 	window.exhibit.ai.available().then(a=>document.body.dataset.available=a.complete)
 	window.exhibit.ai.complete({prompt:"Hello"}).catch(e=>document.body.dataset.code=e.code)
-	</script><img src="https://images.example.test/cover">`
+	</script><img src="https://images.example.test/cover" alt="">`
 	saved := readLibrarySave(t, doWithToken(t, ro, http.MethodPost, "/api/artifacts", token, map[string]any{
 		"title": "Offline notes", "body": body, "setup": map[string]any{"ai": map[string]string{"reason": "Suggest a title."}},
 	}), http.StatusCreated)
@@ -95,6 +95,22 @@ func TestMCPReviewWithoutConnectionsBrowser(t *testing.T) {
 	b.wait(`document.getElementById('access-review').open && document.activeElement.id==='access-title'`)
 	b.run(chromedp.KeyEvent(kb.Escape))
 	b.wait(`!document.querySelector('dialog[open]') && document.activeElement.id==='pip-more'`)
+
+	// Edit hosts earlier versions without the live page's review. Even
+	// there the old document's eager AI call must respect this refusal.
+	updated := readLibrarySave(t, doWithToken(t, ro, http.MethodPatch, "/api/artifacts/"+id, token, map[string]any{
+		"body": "<p>Updated notes</p>", "expected_source_revision": saved.Artifact.SourceRevision,
+		"expected_setup_revision": saved.SetupRevision, "setup": saved.Setup,
+	}), http.StatusOK)
+	require.NotNil(t, updated.Status)
+	require.False(t, updated.Status.NeedsReview)
+	b.run(chromedp.Navigate(saved.URL + "/edit"))
+	b.wait(`document.readyState==='complete' && !document.activeViewTransition && !!document.querySelector('#versions-panel')`)
+	b.eval(`document.getElementById('versions-panel').open = true`)
+	b.run(chromedp.Click(chromedp.CSS(`#versions-panel [data-action="view"][data-seq="1"]`)))
+	b.wait(`document.querySelector('.version-viewer [data-ai-review]')?.innerText.includes('Review access')`)
+	b.check(`!document.querySelector('#ai-modal[open]') && document.querySelectorAll('[data-ai-review]').length===1`)
+	b.capture("history-review", 390)
 	require.Zero(t, ai.calls())
 }
 
