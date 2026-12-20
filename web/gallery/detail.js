@@ -1190,15 +1190,20 @@ networkPrompt.install({
 
 // "Update from source" — only reachable from the controls' ⋮ menu, which the
 // server renders only for URL-ingested artifacts (SOURCE_URL is '' otherwise).
+// A successful save can wait for an explicit reload. Keep its precondition
+// separate from the revision that identifies the code still running.
+let pendingRefetch;
+document.addEventListener('exhibit:preview-replacing', () => { pendingRefetch = null; });
 async function refetchSource() {
   const warning = msg('detail.refetch.warning', { sourceUrl: SOURCE_URL });
   if (!confirm(warning)) return;
   const st = document.getElementById('al-status');
   st.textContent = msg('detail.refetch.fetching');
+  const generation = previewGeneration;
   try {
     const r = await apiFetch('/api/artifacts/' + ID + '/refetch', {
       method: 'POST',
-      body: JSON.stringify({expected_source_revision: liveArtifactFrame().dataset.sourceRevision})
+      body: JSON.stringify({expected_source_revision: pendingRefetch?.revision || liveArtifactFrame().dataset.sourceRevision})
     });
     if (!r.ok) {
       const txt = await r.text().catch(() => '');
@@ -1206,12 +1211,14 @@ async function refetchSource() {
       return;
     }
     const data = await r.json().catch(() => ({}));
+    if (generation !== previewGeneration) return;
     if (data.updated === false) {
-      st.textContent = msg('detail.refetch.upToDate');
+      if (pendingRefetch) offerReload(st, pendingRefetch.note || msg('detail.refetch.upToDate'));
+      else st.textContent = msg('detail.refetch.upToDate');
       return;
     }
-    liveArtifactFrame().dataset.sourceRevision = data.artifact.source_revision;
     const note = refetchNote(data);
+    pendingRefetch = { revision: data.artifact.source_revision, note };
     if (note) offerReload(st, note);
     else await reloadArtifact();
   } catch (e) {

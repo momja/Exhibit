@@ -985,8 +985,10 @@ relay is disabled. It sends its viewer-bound `X-Exhibit-State-Channel` to
 `{url, policy, source_revision, version_seq, theme, chrome_light, chrome_dark}`
 with `Cache-Control: no-store`. The viewer applies the resolved toolbar theme
 and browser colors once the new document confirms its version.
-Only the signed URL goes into the sandbox. A private document path that
-differs from the one pinned by the page requires a fresh visit to the artifact.
+An owner’s response also includes `setup_id` when the artifact has an
+active declaration. Only the signed URL goes into the sandbox. Changing
+the private document path or replacing or retiring a declaration requires
+a fresh visit. Exhibit offers a new tab so the current one keeps its work.
 
 Native connection creation requires `CONNECTORS_CUSTOM_ENABLED=true` in addition
 to the connector and relay switches. This advanced option accepts a reviewed

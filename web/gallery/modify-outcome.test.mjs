@@ -942,6 +942,20 @@ test("a changed protected path never lends new permissions to an old preview", a
   assert.equal(page.document.body.dataset.relayHostPolicyValue, "old-policy");
 });
 
+test("a changed setup cannot put a new document under a previous review", async () => {
+  for (const [from, to] of [["first", ""], ["", "new"], ["old", "changed"]]) {
+    const page = await loadDetail();
+    const { preview } = mockPreview(page);
+    page.document.body.dataset.accessReviewSetupValue = from;
+    preview.setup_id = to;
+    const before = page.frame.contentWindow;
+    assert.equal(await previewRequest(page, { kind: "source" }), "new-tab-required");
+    assert.equal(page.frame.contentWindow, before);
+    assert.equal(page.frame.dataset.sourceRevision, "old-source");
+    assert.equal(page.document.body.dataset.relayHostPolicyValue, "old-policy");
+  }
+});
+
 test("a failed request leaves the current preview and its permissions alone", async () => {
   const page = await loadDetail();
   mockPreview(page);

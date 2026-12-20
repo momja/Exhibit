@@ -174,8 +174,22 @@ func TestReviewPrivateAcrossAccountSwitchAndSharing(t *testing.T) {
 		r.AddCookie(in.cookieTwo)
 		r.Header.Set("X-Exhibit-State-Channel", ro.tokens.ArtifactChannel(id, in.ownerTwo))
 	}).Code)
+	preview := func(viewer int64, cookie *http.Cookie) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api"+path+"/preview", nil)
+		req.AddCookie(cookie)
+		req.Header.Set("X-Exhibit-State-Channel", ro.tokens.ArtifactChannel(id, viewer))
+		w := httptest.NewRecorder()
+		ro.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		return w
+	}
+	ownerPreview := preview(in.ownerOne, in.cookieOne)
+	require.Contains(t, ownerPreview.Body.String(), `"setup_id":"`+v.Setup.ID+`"`)
+	require.NotContains(t, ownerPreview.Body.String(), reason)
 	for _, res := range []*httptest.ResponseRecorder{
 		in.get(t, path+"?review_access="+v.Setup.ID, in.cookieTwo),
+		preview(in.ownerTwo, in.cookieTwo),
 		renderGet(t, ro, ro.shareURL(share.ID)),
 		doWithCookie(t, ro, "GET", "/api"+path+"/export", in.cookieOne, nil),
 	} {
@@ -187,6 +201,10 @@ func TestReviewPrivateAcrossAccountSwitchAndSharing(t *testing.T) {
 	v = ownerReview(t, ro, id)
 	require.True(t, v.Shared)
 	require.Equal(t, 200, submitReview(t, ro, v, "ai", "allow", owner).Code)
+	// A subsequent non-MCP edit retires the declaration. The host must
+	// open a fresh page instead of mixing new code with these old prompts.
+	require.Equal(t, 200, doWithCookie(t, ro, "PATCH", "/api"+path, in.cookieOne, map[string]string{"body": "<p>Updated</p>"}).Code)
+	require.NotContains(t, preview(in.ownerOne, in.cookieOne).Body.String(), "setup_id")
 	_, err = ro.cfg.Store.DeleteArtifact(t.Context(), in.ownerOne, id)
 	require.NoError(t, err)
 	checkMissing()

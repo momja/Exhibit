@@ -40,6 +40,9 @@ async function loadPreview(frame, artifactId, channel, controller, canReplace) {
     // pins the destination only. Never mount a newer source in its place.
     const held = frame.dataset.reviewSrc;
     if (held && preview.source_revision !== frame.dataset.sourceRevision) return 'new-tab-required';
+    // Setup rows and first-use prompts belong to the surrounding owner
+    // page. Never mount new code under a different or retired review.
+    if ((preview.setup_id || '') !== (document.body.dataset.accessReviewSetupValue || '')) return 'new-tab-required';
     const current = new URL(held || frame.dataset.relaySrc || frame.src);
     const next = new URL(preview.url);
     if (next.origin !== current.origin || next.pathname !== current.pathname) return 'new-tab-required';
