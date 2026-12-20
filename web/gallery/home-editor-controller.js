@@ -26,7 +26,7 @@ export default class extends Controller {
   static values = { id: String, generate: Boolean };
   static targets = [
     'summary', 'form', 'source', 'status', 'size', 'preview', 'save', 'remove', 'tile', 'dialog', 'deleteIssue',
-    'starterRow', 'starter', 'generate', 'generateLabel', 'cancel', 'accessPanel', 'access',
+    'loadIssue', 'loadMessage', 'starterRow', 'starter', 'generate', 'generateLabel', 'cancel', 'accessPanel', 'access',
     'conflict', 'difference', 'remote', 'compatibility', 'confirm',
     'versions', 'comparison', 'comparisonNote', 'current', 'earlier', 'reuse'
   ];
@@ -155,8 +155,13 @@ export default class extends Controller {
   }
 
   refresh() {
-    return this.run(async () => {
-      this.statusTarget.textContent = msg('home.editor.checking');
+    return this.run(signal => this.load(signal));
+  }
+
+  async load(signal) {
+    this.loadIssueTarget.hidden = true;
+    this.statusTarget.textContent = msg('home.editor.checking');
+    try {
       const current = await this.request(this.url);
       if (this.dirty() && revisionsDiffer(this.base, current)) return this.compareNewer(current);
       this.adopt(current, this.dirty());
@@ -165,12 +170,19 @@ export default class extends Controller {
         this.starters = templates;
         this.starterTarget.replaceChildren(...templates.map(item => new Option(item.title, item.kind)));
       }
-      if (this.sourceTarget.value) await this.preview();
-      else this.statusTarget.textContent = msg('home.editor.empty');
-    });
+    } catch (error) {
+      if (signal.aborted) return;
+      this.statusTarget.textContent = '';
+      this.loadMessageTarget.textContent = error.message;
+      this.loadIssueTarget.hidden = false;
+      return;
+    }
+    if (this.sourceTarget.value) await this.preview();
+    else this.statusTarget.textContent = msg('home.editor.empty');
   }
 
   adopt(current, keepText = false) {
+    this.loadIssueTarget.hidden = true;
     const differentSource = this.base && this.base.source_revision !== current.source_revision;
     this.needsCheck = !current.compatible || (keepText && (this.needsCheck || differentSource));
     // A former head can now be compared. Drop the stale version list.
@@ -192,6 +204,7 @@ export default class extends Controller {
   }
 
   compareNewer(current) {
+    this.loadIssueTarget.hidden = true;
     this.newer = current;
     this.clearPreview();
     const source = this.base.source_revision !== current.source_revision;
@@ -322,9 +335,7 @@ export default class extends Controller {
         await generateHome(this.idValue, this.generation.signal);
         signal.throwIfAborted();
         this.published();
-        const current = await this.request(this.url);
-        if (this.dirty()) this.compareNewer(current);
-        else { this.adopt(current); await this.preview(); }
+        await this.load(signal);
       } finally {
         if (!signal.aborted) this.generation = null;
       }

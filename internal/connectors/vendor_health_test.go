@@ -83,6 +83,8 @@ func TestNangoOperatorKeyReflectionUsesNeutralRedactionAndSurvivesCacheKeyRotati
 	assert.Equal(t, "[credential redacted]", data["operator"])
 	assert.Equal(t, "[credential redacted]", data["other_operator"])
 	assert.Equal(t, handle.Value, data["provider"])
+	requireCacheOmits(t, s, c.ID, f.provider.URL+"/data", s.cfg.Vendor.SecretKey, s.cfg.Vendor.ComposioAPIKey,
+		"nango-health-access-4913", "nango-health-refresh-3097", handle.Value)
 	before := f.lookups.Load()
 	s.cfg.Vendor.SecretKey = "rotated-nango-operator-key"
 	s.cfg.Vendor.ComposioAPIKey = "rotated-other-operator-key"

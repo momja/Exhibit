@@ -65,7 +65,8 @@ Env vars, all optional except `AUTH_TOKEN`.
 | `LOG_LEVEL` / `DEBUG` | `info` | `debug`/`info`/`warn`/`error`; `DEBUG=1` forces debug |
 | `PI_BIN` | `pi` | Path to the AI agent executable. The Docker image ships pinned Pi Bolt under `pi` and `pi-bolt`; source installs may set an absolute path or `pi-bolt` |
 | `AGENT_THINKING_LEVEL` | `medium` | Thinking baseline: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Hosted/platform sessions use only this setting. BYOK owners may override it in Settings → Agent. Invalid values fail startup; Pi adjusts valid levels to the model's capabilities |
-| `EXHIBIT_SECRET` | auto | Encrypts stored agent API keys and derives signing keys for OAuth client IDs and Home Screen references. Generated on first use when unset |
+| `EXHIBIT_SECRET` | auto without connectors | Stable server secret for agent keys, connector keys, OAuth client IDs and Home Screen references. With connectors enabled, supply at least 16 random bytes or use the file setting below. |
+| `EXHIBIT_SECRET_FILE` | unset | Alternative to `EXHIBIT_SECRET`. Path to a separate, existing 32-byte binary key file outside `DATA_DIR`. |
 | `AGENT_API_KEY` | *(unset)* | The instance's **own** provider key for the AI agent. Unset = bring-your-own-key, the default and what every existing instance does. Set = platform mode; read [§4.1](#41-letting-the-instance-supply-the-agent-key-platform-mode) before you set it |
 | `AGENT_PROVIDER` | *(unset)* | Which provider `AGENT_API_KEY` belongs to — `anthropic`, `openai`, `google`, `openrouter`, `opencode-go`. **Required** when the key is set; missing or unrecognized is a startup failure, not a surprise at the first session |
 | `AGENT_MODEL` | *(unset)* | Model for platform-mode sessions. Optional — empty lets Pi select its authenticated default using the configured credential. Your choice, and never shown to users |
@@ -924,7 +925,16 @@ Read them back any time with `fly secrets list` for the names, or
 
 #### Set EXHIBIT_SECRET yourself
 
-Leave it unset and Exhibit generates one into `/data/secret.key` on first boot.
+Use a stable Fly secret for `EXHIBIT_SECRET` on a new deployment. With
+`CONNECTORS_ENABLED=true` the server requires this or `EXHIBIT_SECRET_FILE`,
+even for a Composio-only setup. Preserve the original key and follow
+[the connector upgrade steps](relay-connectors.md#upgrading-saved-connections)
+before restarting. A previously accepted short secret needs a
+[one-time offline conversion](relay-connectors.md#replacing-a-short-server-secret)
+of both saved connections and personal agent keys.
+
+With connectors disabled and both variables unset, Exhibit generates
+`/data/secret.key` on first boot.
 That survives deploys and restarts, so most of the time you will not notice.
 It does not survive the volume. Destroy and recreate the volume and the new
 secret cannot decrypt anything the old one sealed, which means every stored

@@ -17,7 +17,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/momja/Exhibit/internal/egress"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/origin"
@@ -26,10 +25,11 @@ import (
 )
 
 var (
-	ErrDisabled = errors.New("this experimental connector phase is disabled")
-	ErrInvalid  = errors.New("invalid connection configuration")
-	ErrEgress   = errors.New("connection does not permit this request")
-	ErrStandin  = errors.New("stand-in credential used outside its authorized position or origin")
+	ErrNeedsReconnect = errors.New("connection needs to be reconnected")
+	ErrDisabled       = errors.New("this experimental connector phase is disabled")
+	ErrInvalid        = errors.New("invalid connection configuration")
+	ErrEgress         = errors.New("connection does not permit this request")
+	ErrStandin        = errors.New("stand-in credential used outside its authorized position or origin")
 )
 
 // ConnectionLimitError preserves the account limit when it is known.
@@ -128,6 +128,9 @@ type Connection struct {
 	Engine               string     `json:"engine"`
 	DeliveryMode         string     `json:"delivery_mode"`
 	ReconnectRecommended bool       `json:"reconnect_recommended"`
+	// A failed verification needs operator help. The usual provider sign-in
+	// and credential replacement actions require authenticated settings.
+	RecoveryRequired bool `json:"recovery_required,omitempty"`
 	// The original display identity is only for the connection UI. The
 	// caller cannot use these fields as authorization or as prompt text.
 	ProviderChanged bool   `json:"-"`
@@ -205,7 +208,7 @@ type credential struct {
 	VendorConnectionID string          `json:"vendor_connection_id,omitempty"`
 	Endpoint           string          `json:"endpoint,omitempty"` // Earlier native credentials stored a private endpoint alias.
 	BasePath           string          `json:"base_path,omitempty"`
-	ExtraSecrets       []string        `json:"extra_secrets,omitempty"`
+	ExtraSecrets       []string        `json:"-"` // Runtime-only operator keys for response redaction.
 }
 
 func (s *Service) Create(ctx context.Context, ownerID int64, in CreateRequest, limits Limits) (*Connection, error) {
@@ -326,22 +329,9 @@ func (s *Service) Create(ctx context.Context, ownerID int64, in CreateRequest, l
 }
 
 func (s *Service) save(ctx context.Context, ownerID int64, name, provider, kind string, r recipe, c credential, limits Limits) (*Connection, error) {
-	raw, err := json.Marshal(c)
+	rec, err := s.newConnection(ownerID, name, provider, kind, r, c)
 	if err != nil {
 		return nil, err
-	}
-	sealed, err := s.cfg.Box.Encrypt(string(raw))
-	if err != nil {
-		return nil, errors.New("encrypt connection credential")
-	}
-	policy, err := json.Marshal(r)
-	if err != nil {
-		return nil, err
-	}
-	rec := &store.ConnectionRecord{ID: uuid.NewString(), OwnerID: ownerID, Name: name, Provider: provider, Kind: kind, RecipeJSON: string(policy), EncryptedSecret: sealed}
-	if kind == "vendor" {
-		rec.Engine = r.VendorEngine
-		rec.ExternalRef = c.VendorConnectionID
 	}
 	if err = s.cfg.Store.CreateConnection(ctx, rec, limits.For(kind)); err != nil {
 		if errors.Is(err, store.ErrConnectionLimit) {
@@ -371,11 +361,26 @@ func (s *Service) List(ctx context.Context, ownerID int64) ([]Connection, error)
 	}
 	return out, nil
 }
+
+// A readable policy is required to describe or match an account, including
+// while an older installation awaits its offline upgrade.
+func (s *Service) verifiedPolicy(rec *store.ConnectionRecord) (recipe, bool) {
+	policy, _, err := s.readCredential(rec)
+	return policy, err == nil
+}
+
 func (s *Service) metadata(ctx context.Context, rec *store.ConnectionRecord) (*Connection, error) {
-	var r recipe
-	if err := json.Unmarshal([]byte(rec.RecipeJSON), &r); err != nil {
-		return nil, errors.New("invalid stored connection policy")
+	if policy, ok := s.verifiedPolicy(rec); ok {
+		return s.verifiedMetadata(ctx, rec, policy)
 	}
+	// Keep a broken account visible for recovery without presenting its
+	// unverified provider, credential settings or destinations as trusted.
+	return &Connection{ID: rec.ID, Name: rec.Name, CreatedAt: rec.CreatedAt, Origins: []string{},
+		Status: VendorNeedsReconnect, ReconnectRecommended: true, ProviderChanged: true,
+		RecoveryRequired: true}, nil
+}
+
+func (s *Service) verifiedMetadata(ctx context.Context, rec *store.ConnectionRecord, r recipe) (*Connection, error) {
 	used, err := s.cfg.Store.ConnectionRequestsToday(ctx, rec.ID, s.cfg.Now())
 	if err != nil {
 		return nil, err
@@ -405,30 +410,6 @@ func (s *Service) metadata(ctx context.Context, rec *store.ConnectionRecord) (*C
 		}
 	}
 	return connection, nil
-}
-
-func (s *Service) readCredential(rec *store.ConnectionRecord) (recipe, credential, error) {
-	var r recipe
-	var c credential
-	if err := json.Unmarshal([]byte(rec.RecipeJSON), &r); err != nil {
-		return r, c, errors.New("invalid stored connection policy")
-	}
-	raw, err := s.cfg.Box.Decrypt(rec.EncryptedSecret)
-	if err != nil {
-		return r, c, errors.New("connection credential could not be decrypted")
-	}
-	if err = json.Unmarshal([]byte(raw), &c); err != nil {
-		return r, c, errors.New("invalid stored connection credential")
-	}
-	if c.BasePath == "" && c.Endpoint != "" && r.Endpoint != "" {
-		// Shape-based migration retains the encrypted private endpoint. Its
-		// public alias identifies the suffix to remove when recovering a base.
-		c.BasePath = (&url.URL{Path: strings.TrimSuffix(c.Endpoint, r.Endpoint)}).EscapedPath()
-		if c.BasePath == "" {
-			c.BasePath = "/"
-		}
-	}
-	return r, c, nil
 }
 
 func normalizeHTTPSOrigin(raw string) (string, error) {
@@ -617,7 +598,7 @@ func (s *Service) Grant(ctx context.Context, viewerID int64, artifactID string, 
 	}
 	// Prepare the response before committing, so a failed metadata lookup
 	// cannot report a failed link after changing site access.
-	result, err := s.describeGrant(ctx, g, rec)
+	meta, err := s.verifiedMetadata(ctx, rec, policy)
 	if err != nil {
 		return nil, err
 	}
@@ -628,29 +609,24 @@ func (s *Service) Grant(ctx context.Context, viewerID int64, artifactID string, 
 	if err := s.cfg.Store.SaveConnectionConsent(ctx, g, consent); err != nil {
 		return nil, err
 	}
-	return result, nil
-}
-func (s *Service) grantMetadata(ctx context.Context, g store.ConnectionGrantRecord) (*Grant, error) {
-	rec, err := s.cfg.Store.GetGrantedConnection(ctx, g.ViewerID, g.ArtifactID, g.ConnectionID)
-	if err != nil {
-		return nil, err
-	}
-	return s.describeGrant(ctx, g, rec)
+	return describeGrant(g, meta), nil
 }
 
-func (s *Service) describeGrant(ctx context.Context, g store.ConnectionGrantRecord, rec *store.ConnectionRecord) (*Grant, error) {
-	meta, err := s.metadata(ctx, rec)
-	if err != nil {
-		return nil, err
+func describeGrant(g store.ConnectionGrantRecord, meta *Connection) *Grant {
+	grant := &Grant{Connection: *meta, ArtifactID: g.ArtifactID, ViewerID: g.ViewerID}
+	if len(meta.Origins) == 0 {
+		return grant
 	}
+	grant.PermittedEgress = g.PermittedEgress
 	loc := messages.EnglishUS
 	origins := messages.List(loc, meta.Origins)
-	consent := messages.Text(loc, "server.connectors.consent", "name", meta.Name, "origins", origins)
+	grant.Consent = messages.Text(loc, "server.connectors.consent", "name", meta.Name, "origins", origins)
 	if meta.DeliveryMode == VendorForward {
-		consent = messages.Text(loc, "server.connectors.consentForward", "name", meta.Name, "origins", origins, "engine", meta.Engine)
+		grant.Consent = messages.Text(loc, "server.connectors.consentForward", "name", meta.Name, "origins", origins, "engine", meta.Engine)
 	}
-	return &Grant{Connection: *meta, ArtifactID: g.ArtifactID, ViewerID: g.ViewerID, PermittedEgress: g.PermittedEgress, Consent: consent}, nil
+	return grant
 }
+
 func (s *Service) Grants(ctx context.Context, viewerID int64, artifactID string) ([]Grant, error) {
 	rows, err := s.cfg.Store.ListConnectionGrants(ctx, viewerID, artifactID)
 	if err != nil {
@@ -658,11 +634,15 @@ func (s *Service) Grants(ctx context.Context, viewerID int64, artifactID string)
 	}
 	out := []Grant{}
 	for _, g := range rows {
-		meta, err := s.grantMetadata(ctx, g)
+		rec, err := s.cfg.Store.GetGrantedConnection(ctx, viewerID, artifactID, g.ConnectionID)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, *meta)
+		meta, err := s.metadata(ctx, rec)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *describeGrant(g, meta))
 	}
 	return out, nil
 }
@@ -714,33 +694,65 @@ func (NativeEngine) Authorize(_ context.Context, req *http.Request, _ *store.Con
 	return nil
 }
 
-func (s *Service) Do(ctx context.Context, viewerID int64, artifactID string, req *http.Request, gate *egress.Gate) (*egress.Response, error) {
-	grants, err := s.Grants(ctx, viewerID, artifactID)
+// ReservesOrigin tells the relay when to withhold anonymous delivery and
+// public cache hits, even for a connection whose credentials are unavailable.
+func (s *Service) ReservesOrigin(ctx context.Context, viewerID int64, artifactID, target string) (bool, error) {
+	_, reserved, err := s.connectionCandidate(ctx, viewerID, artifactID, target)
+	return reserved, err
+}
+
+// An unverified policy may have lost or changed its original destinations.
+// Block anonymous fallback in that case, but let other verified grants match.
+func (s *Service) connectionCandidate(ctx context.Context, viewerID int64, artifactID, target string) (id string, reserved bool, err error) {
+	grants, err := s.cfg.Store.ListConnectionGrants(ctx, viewerID, artifactID)
 	if err != nil {
-		return nil, err
+		return "", false, err
 	}
-	target := requestOrigin(req.URL)
-	if err = s.checkStandinMisuse(viewerID, artifactID, req, target); err != nil {
-		return nil, err
-	}
-	var chosen *Grant
-	for i := range grants {
-		if slices.Contains(grants[i].Connection.Origins, target) {
-			if chosen != nil && chosen.Connection.ID != grants[i].Connection.ID {
-				return nil, store.ErrConnectionOverlap
-			}
-			chosen = &grants[i]
+	for _, g := range grants {
+		rec, err := s.cfg.Store.GetGrantedConnection(ctx, viewerID, artifactID, g.ConnectionID)
+		if err != nil {
+			return "", false, err
 		}
+		policy, verified := s.verifiedPolicy(rec)
+		if !verified || len(policy.Origins) == 0 {
+			reserved = true
+			continue
+		}
+		if !slices.Contains(policy.Origins, target) {
+			continue
+		}
+		if id != "" && id != rec.ID {
+			return "", true, store.ErrConnectionOverlap
+		}
+		id, reserved = rec.ID, true
 	}
-	if chosen == nil {
-		// The artifact's gate owns origin approval, including redirects. An
-		// unrelated approved request never acquires a connector credential,
-		// even if it redirects to an origin that has a connection attached.
-		return gate.Do(ctx, req)
+	return id, reserved, nil
+}
+
+func (s *Service) Do(ctx context.Context, viewerID int64, artifactID string, req *http.Request, gate *egress.Gate) (*egress.Response, error) {
+	return s.DoWithStandalone(ctx, viewerID, artifactID, req, gate, gate.Do)
+}
+
+// DoWithStandalone calls standalone only when no grant reserves the origin.
+// The callback can reuse public responses and must use the same egress gate
+// without adding credentials, including on redirects.
+func (s *Service) DoWithStandalone(
+	ctx context.Context, viewerID int64, artifactID string, req *http.Request, gate *egress.Gate,
+	standalone func(context.Context, *http.Request) (*egress.Response, error),
+) (*egress.Response, error) {
+	target := requestOrigin(req.URL)
+	if err := s.checkStandinMisuse(viewerID, artifactID, req, target); err != nil {
+		return nil, err
 	}
-	rec, err := s.cfg.Store.GetGrantedConnection(ctx, viewerID, artifactID, chosen.Connection.ID)
+	id, reserved, err := s.connectionCandidate(ctx, viewerID, artifactID, target)
 	if err != nil {
 		return nil, err
+	}
+	if !reserved {
+		return standalone(ctx, req)
+	}
+	if id == "" || s.cfg.Box == nil {
+		return nil, ErrNeedsReconnect
 	}
 	artifact, err := s.cfg.Store.GetArtifactReadableBy(ctx, store.ViewerID(viewerID), artifactID)
 	if err != nil {
@@ -749,24 +761,27 @@ func (s *Service) Do(ctx context.Context, viewerID int64, artifactID string, req
 	if artifact == nil {
 		return nil, store.ErrNotFound
 	}
-	if rec.OwnerID != viewerID || chosen.ViewerID != viewerID {
-		return nil, store.ErrNotFound
-	}
-	lock, _ := s.locks.LoadOrStore(rec.ID, &sync.Mutex{})
+	lock, _ := s.locks.LoadOrStore(id, &sync.Mutex{})
 	mu := lock.(*sync.Mutex)
 	mu.Lock()
 	defer mu.Unlock()
 	// Recheck revocation after waiting for another request's quota/cache work.
-	rec, err = s.cfg.Store.GetGrantedConnection(ctx, viewerID, artifactID, rec.ID)
+	rec, err := s.cfg.Store.GetGrantedConnection(ctx, viewerID, artifactID, id)
 	if err != nil {
 		return nil, err
 	}
-	if rec.Kind == "vendor" && rec.Status == "reconnect" {
-		return nil, vendorFailure(rec.Engine, VendorNeedsReconnect)
+	if rec.OwnerID != viewerID {
+		return nil, store.ErrNotFound
+	}
+	if rec.Status == "reconnect" {
+		return nil, ErrNeedsReconnect
 	}
 	r, c, err := s.readCredential(rec)
 	if err != nil {
 		return nil, err
+	}
+	if !slices.Contains(r.Origins, target) {
+		return nil, ErrEgress
 	}
 	if rec.Kind == "oauth" && !s.cfg.OAuthEnabled || rec.Kind == "vendor" && !s.cfg.VendorEnabled {
 		return nil, ErrDisabled
@@ -774,7 +789,7 @@ func (s *Service) Do(ctx context.Context, viewerID int64, artifactID string, req
 	var managed VendorEngine
 	var managedSpec VendorConnectionSpec
 	if rec.Kind == "vendor" {
-		managedSpec, err = s.vendorConnectionSpec(ctx, rec, r, c)
+		managedSpec, err = s.vendorConnectionSpec(rec, r, c)
 		if err != nil {
 			return nil, err
 		}
@@ -801,33 +816,9 @@ func (s *Service) Do(ctx context.Context, viewerID int64, artifactID string, req
 	hash := requestCacheKey(req)
 	cacheable := r.CacheSeconds > 0 && req.Method == http.MethodGet && (req.Body == nil || req.Body == http.NoBody) && !hasCacheControlDirective(req.Header, "no-store")
 	if cacheable && !hasCacheControlDirective(req.Header, "no-cache") {
-		sealed, e := s.cfg.Store.GetConnectionCache(ctx, rec.ID, hash, s.cfg.Now())
-		if e == nil {
-			plain, e := s.cfg.Box.Decrypt(sealed)
-			if e != nil {
-				return nil, errors.New("connection cache could not be decrypted")
-			}
-			cached, snapshot, usable, e := decodeConnectionCache(plain)
-			if e != nil {
-				return nil, e
-			}
-			if usable && !responseForbidsCaching(cached.Header) {
-				snapshot.ExtraSecrets = append(snapshot.ExtraSecrets, c.ExtraSecrets...)
-				// The cache is connection-wide; stand-ins are viewer-local and
-				// expire. Scrub the encrypted original for this delivery only.
-				if e = s.scrubResponse(rec, viewerID, r, snapshot, cached); e != nil {
-					return nil, e
-				}
-				if e = s.cfg.Store.TouchConnection(ctx, rec.ID); e != nil {
-					return nil, e
-				}
-				return cached, nil
-			}
-			if e = s.cfg.Store.DeleteConnectionCache(ctx, rec.ID, hash); e != nil {
-				return nil, e
-			}
-		} else if !errors.Is(e, store.ErrNotFound) {
-			return nil, e
+		cached, err := s.cachedConnectionResponse(ctx, rec, viewerID, hash, c.ExtraSecrets)
+		if err != nil || cached != nil {
+			return cached, err
 		}
 	}
 	var response *egress.Response
@@ -902,13 +893,7 @@ func (s *Service) Do(ctx context.Context, viewerID int64, artifactID string, req
 		}
 	}
 	if cacheable && response.Status >= 200 && response.Status < 300 && response.Status != http.StatusPartialContent && !varyWildcard(response.Header) && !responseForbidsCaching(response.Header) {
-		if err = responseSizeAllowed(response); err != nil {
-			return nil, err
-		}
-		// Seal the original bytes and only the secrets needed to scrub them.
-		// A refreshed access token may no longer be the stored credential by
-		// the next cache hit. Never persist a viewer's inert handle as data.
-		cacheEntry, err = encodeConnectionCache(response, c)
+		cacheEntry, err = encodeConnectionCache(response, r, c)
 		if err != nil {
 			return nil, err
 		}
@@ -920,7 +905,7 @@ func (s *Service) Do(ctx context.Context, viewerID int64, artifactID string, req
 		return nil, err
 	}
 	if cacheEntry != nil {
-		sealed, e := s.cfg.Box.Encrypt(string(cacheEntry))
+		sealed, e := s.sealCache(rec, hash, cacheEntry)
 		if e != nil {
 			return nil, e
 		}
@@ -977,83 +962,6 @@ func varyWildcard(header http.Header) bool {
 		}
 	}
 	return false
-}
-
-// cachedCredential deliberately excludes OAuth payloads and vendor metadata.
-// It travels only inside the encrypted, bounded cache envelope.
-type cachedCredential struct {
-	Value        string   `json:"value,omitempty"`
-	Username     string   `json:"username,omitempty"`
-	Password     string   `json:"password,omitempty"`
-	BasePath     string   `json:"base_path,omitempty"`
-	Endpoint     string   `json:"endpoint,omitempty"`
-	ExtraSecrets []string `json:"extra_secrets,omitempty"`
-}
-
-func encodeConnectionCache(response *egress.Response, c credential) ([]byte, error) {
-	snapshot := cachedCredential{Value: c.Value, Username: c.Username, Password: c.Password, BasePath: c.BasePath, Endpoint: c.Endpoint, ExtraSecrets: append([]string{}, c.ExtraSecrets...)}
-	if len(snapshot.ExtraSecrets) > 8 {
-		return nil, ErrResponseSize
-	}
-	if len(c.OAuthToken) > 0 {
-		// Preserve just the refresh secret for redaction, rather than arbitrary
-		// token JSON. The current access token is already in c.Value.
-		var token struct {
-			RefreshToken string `json:"refresh_token"`
-		}
-		if json.Unmarshal(c.OAuthToken, &token) != nil {
-			return nil, errors.New("invalid connection cache credential")
-		}
-		snapshot.Password = token.RefreshToken
-	}
-	secret, err := json.Marshal(snapshot)
-	if err != nil || len(secret) > maxConnectionResponseMetadataBytes {
-		return nil, ErrResponseSize
-	}
-	entry := struct {
-		*egress.Response
-		Version    int             `json:"version"`
-		Credential json.RawMessage `json:"credential"`
-	}{response, 1, secret}
-	raw, err := json.Marshal(entry)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > maxConnectionCacheJSONBytes {
-		return nil, ErrResponseSize
-	}
-	return raw, nil
-}
-
-func decodeConnectionCache(plain string) (*egress.Response, credential, bool, error) {
-	// The shared decoder verifies the encoded body length before allocating
-	// it, including for entries from an earlier version.
-	response, err := decodeCachedResponse(plain)
-	if err != nil {
-		return nil, credential{}, false, err
-	}
-	var entry struct {
-		Version    int             `json:"version"`
-		Credential json.RawMessage `json:"credential"`
-	}
-	if json.Unmarshal([]byte(plain), &entry) != nil {
-		return nil, credential{}, false, errors.New("connection cache contains an invalid response")
-	}
-	if entry.Version != 1 || len(entry.Credential) == 0 {
-		return nil, credential{}, false, nil // Old scrubbed responses are a miss.
-	}
-	if len(entry.Credential) > maxConnectionResponseMetadataBytes {
-		return nil, credential{}, false, ErrResponseSize
-	}
-	var snapshot cachedCredential
-	if json.Unmarshal(entry.Credential, &snapshot) != nil {
-		return nil, credential{}, false, errors.New("connection cache contains an invalid credential")
-	}
-	if len(snapshot.ExtraSecrets) > 8 {
-		return nil, credential{}, false, ErrResponseSize
-	}
-	c := credential{Value: snapshot.Value, Username: snapshot.Username, Password: snapshot.Password, BasePath: snapshot.BasePath, Endpoint: snapshot.Endpoint, ExtraSecrets: snapshot.ExtraSecrets}
-	return response, c, true, nil
 }
 
 type vendorInjectionEngine struct {

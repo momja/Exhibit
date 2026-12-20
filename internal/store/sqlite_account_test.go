@@ -335,7 +335,7 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	require.NoError(t, s.PutConnectionGrant(ctx, ConnectionGrantRecord{ArtifactID: deletedArtifact, ConnectionID: "member-connection", ViewerID: member.ID}))
 	require.NoError(t, s.ReserveConnectionRequest(ctx, "member-connection", 24, time.Now()))
 	require.NoError(t, s.PutConnectionCache(ctx, "member-connection", "hash", "sealed", time.Now(), time.Now().Add(time.Hour)))
-	_, err = s.CreateConnectorProposal(ctx, &ConnectorProposalRecord{ID: "member-proposal", OwnerID: member.ID, ArtifactID: deletedArtifact, Name: "Weather", Origin: "https://api.weather.com", Auth: "api-key", Header: "X-Api-Key", Reason: "Show weather"})
+	_, err = s.CreateConnectorProposal(ctx, &ConnectorProposalRecord{ID: "member-proposal", OwnerID: member.ID, ArtifactID: deletedArtifact, Name: "Weather", Origin: "https://api.weather.com", Auth: "api-key", Header: "X-Api-Key", Reason: "Show weather"}, verifyProposalFixture)
 	require.NoError(t, err)
 	_, err = s.RequestArtifactConnection(ctx, member.ID, deletedArtifact, "basic", "Read my accounts")
 	require.NoError(t, err)

@@ -55,9 +55,10 @@ func seedAccountOAuthConnection(t *testing.T, in deleteInstance, id, token strin
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{"oauth_token": map[string]string{"access_token": token, "token_type": "bearer"}})
 	require.NoError(t, err)
-	sealed, err := in.ro.cfg.Secrets.Encrypt(string(raw))
-	require.NoError(t, err)
-	require.NoError(t, in.st.(*store.SQLiteStore).CreateConnection(context.Background(), &store.ConnectionRecord{ID: id, OwnerID: owner, Name: id, Provider: "github", Kind: "oauth", RecipeJSON: `{"origins":["https://api.github.com"],"header":"Authorization","scheme":"Bearer ","sensitivity":"personal"}`, EncryptedSecret: sealed}, -1))
+	seedSavedConnection(t, in.ro, store.ConnectionRecord{
+		ID: id, OwnerID: owner, Name: id, Provider: "github", Kind: "oauth",
+		RecipeJSON: `{"origins":["https://api.github.com"],"header":"Authorization","scheme":"Bearer ","sensitivity":"personal"}`,
+	}, string(raw))
 }
 
 func TestAccountDeletionRevokesRemoteConnectionsAndCanRetryProviderOutage(t *testing.T) {
@@ -109,6 +110,60 @@ func TestAccountDeletionRevokesRemoteConnectionsAndCanRetryProviderOutage(t *tes
 	assert.Equal(t, int32(2), second.Load())
 	_, err = in.st.GetUser(context.Background(), in.member.ID)
 	assert.ErrorIs(t, err, store.ErrNotFound)
+}
+
+func TestAccountDeletionRequiresRecoveryOfUnreadableManagedConnection(t *testing.T) {
+	in := newDeleteInstance(t)
+	ctx := t.Context()
+	db := in.st.(*store.SQLiteStore)
+	in.ro.cfg.Connections = connectors.New(connectors.Config{Store: db, Box: in.ro.cfg.Secrets, VendorEnabled: true})
+	account := &store.ConnectionRecord{
+		ID: "lost", OwnerID: in.member.ID, Name: "Notes", Kind: "vendor", Engine: "composio", Provider: "notes",
+		RecipeJSON: `{"origins":["https://api.example.test"]}`, EncryptedSecret: "legacy:unreadable",
+	}
+	require.NoError(t, db.CreateConnection(ctx, account, 1))
+	require.Equal(t, http.StatusServiceUnavailable, in.deleteAccount(t).Code)
+	_, err := db.GetUser(ctx, in.member.ID)
+	require.NoError(t, err)
+	require.NoError(t, connectors.ForgetUnreadableConnection(ctx, db, in.ro.cfg.Secrets, in.member.ID, account.ID))
+	require.Equal(t, http.StatusNoContent, in.deleteAccount(t).Code)
+	_, err = db.GetUser(ctx, in.member.ID)
+	require.ErrorIs(t, err, store.ErrNotFound)
+}
+
+func TestAccountDeletionDoesNotTrustChangedConnectionKind(t *testing.T) {
+	for _, mode := range []string{"enabled", "disabled"} {
+		t.Run(mode, func(t *testing.T) {
+			in := newDeleteInstance(t)
+			ctx := t.Context()
+			db := in.st.(*store.SQLiteStore)
+			seedAccountOAuthConnection(t, in, "lost", "synthetic-token", in.member.ID)
+			record, err := db.GetConnection(ctx, in.member.ID, "lost")
+			require.NoError(t, err)
+			// Restore the original opaque credential with a different saved kind.
+			require.NoError(t, db.DeleteConnection(ctx, record.OwnerID, record.ID))
+			record.Kind = "native"
+			require.NoError(t, db.CreateConnection(ctx, record, -1))
+			if mode == "enabled" {
+				in.ro.cfg.Connections = connectors.New(connectors.Config{Store: db, Box: in.ro.cfg.Secrets, CustomEnabled: true})
+				require.ErrorIs(t, in.ro.cfg.Connections.Revoke(ctx, record.OwnerID, record.ID), connectors.ErrNeedsReconnect)
+			}
+			require.Equal(t, http.StatusServiceUnavailable, in.deleteAccount(t).Code)
+			_, err = db.GetConnection(ctx, record.OwnerID, record.ID)
+			require.NoError(t, err)
+			require.NoError(t, connectors.ForgetUnreadableConnection(ctx, db, in.ro.cfg.Secrets, record.OwnerID, record.ID))
+			require.Equal(t, http.StatusNoContent, in.deleteAccount(t).Code)
+		})
+	}
+}
+
+func TestAccountDeletionAllowsVerifiedNativeWithConnectorsDisabled(t *testing.T) {
+	in := newDeleteInstance(t)
+	seedSavedConnection(t, in.ro, store.ConnectionRecord{
+		ID: "local", OwnerID: in.member.ID, Name: "Local", Kind: "native", Provider: "bearer",
+		RecipeJSON: `{"origins":["https://api.example.test"],"header":"Authorization","scheme":"Bearer "}`,
+	}, `{"value":"fixture"}`)
+	require.Equal(t, http.StatusNoContent, in.deleteAccount(t).Code)
 }
 
 func TestAccountDeletionDoesNotOrphanDisabledRemoteConnectors(t *testing.T) {

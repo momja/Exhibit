@@ -2,7 +2,6 @@ package connectors
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -63,7 +62,7 @@ func (s *Service) Reconnect(ctx context.Context, ownerID int64, id string, in Re
 	if rec.Kind != "native" {
 		return nil, fmt.Errorf("%w: reconnect this account with its sign-in provider", ErrInvalid)
 	}
-	r, old, err := s.readCredential(rec)
+	repair, old, err := s.prepareRepair(rec)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +85,7 @@ func (s *Service) Reconnect(ctx context.Context, ownerID int64, id string, in Re
 			if err != nil {
 				return nil, err
 			}
-			if len(r.Origins) != 1 || origin != r.Origins[0] || parsed.BasePath != old.BasePath {
+			if len(repair.policy.Origins) != 1 || origin != repair.policy.Origins[0] || parsed.BasePath != old.BasePath {
 				return nil, fmt.Errorf("%w: the replacement URL must keep the existing service and path", ErrInvalid)
 			}
 			next = parsed
@@ -102,24 +101,34 @@ func (s *Service) Reconnect(ctx context.Context, ownerID int64, id string, in Re
 	if strings.ContainsAny(next.Value+next.Username+next.Password, "\r\n") || len(next.Value)+len(next.Username)+len(next.Password) > 16384 {
 		return nil, fmt.Errorf("%w: credential has an invalid format", ErrInvalid)
 	}
-	return s.repairCredential(ctx, rec, next, rec.ExternalRef)
+	return s.repairCredential(ctx, repair, next)
+}
+
+// Keep the authenticated policy with the exact record the store must compare
+// before replacing a credential. A pending sign-in never holds the old secret.
+type credentialRepair struct {
+	record *store.ConnectionRecord
+	policy recipe
+}
+
+func (s *Service) prepareRepair(rec *store.ConnectionRecord) (*credentialRepair, credential, error) {
+	policy, old, err := s.readCredential(rec)
+	if err != nil {
+		return nil, credential{}, err
+	}
+	return &credentialRepair{record: rec, policy: policy}, old, nil
 }
 
 // Caller holds the connection lock where concurrent request refresh is possible.
-func (s *Service) repairCredential(ctx context.Context, rec *store.ConnectionRecord, next credential, externalRef string) (*Connection, error) {
-	raw, err := json.Marshal(next)
+func (s *Service) repairCredential(ctx context.Context, repair *credentialRepair, next credential) (*Connection, error) {
+	rec, policy := repair.record, repair.policy
+	updatedRecord := *rec
+	updatedRecord.ExternalRef = next.VendorConnectionID
+	sealed, err := sealCredential(s.cfg.Box, &updatedRecord, policy, next)
 	if err != nil {
 		return nil, err
 	}
-	sealed, err := s.cfg.Box.Encrypt(string(raw))
-	if err != nil {
-		return nil, err
-	}
-	var policy recipe
-	if err := json.Unmarshal([]byte(rec.RecipeJSON), &policy); err != nil {
-		return nil, err
-	}
-	if err := s.cfg.Store.RepairConnectionForProvider(ctx, rec, sealed, externalRef, s.requestProvider(rec, policy)); err != nil {
+	if err := s.cfg.Store.RepairConnectionForProvider(ctx, rec, sealed, updatedRecord.ExternalRef, s.requestProvider(rec, policy)); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()

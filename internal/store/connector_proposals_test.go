@@ -12,11 +12,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func verifyProposalFixture(c *ConnectionRecord) error {
+	if c.EncryptedSecret != "sealed-"+c.ID {
+		return fmt.Errorf("invalid fixture credential for %s", c.ID)
+	}
+	return nil
+}
+
 func connectorProposalFixture(t *testing.T, s *SQLiteStore, id string) *ConnectorProposalRecord {
 	t.Helper()
 	ctx := context.Background()
 	require.NoError(t, s.PutArtifact(ctx, &Artifact{ID: id, OwnerID: alice, Title: "API client", SourceBlobID: "body", Tier: Tier1}))
-	p, err := s.CreateConnectorProposal(ctx, &ConnectorProposalRecord{ID: "proposal-" + id, OwnerID: alice, ArtifactID: id, Name: "Weather", Origin: "https://api.weather.com", Auth: "api-key", Header: "X-Api-Key", Reason: "Fetch weather"})
+	p, err := s.CreateConnectorProposal(ctx, &ConnectorProposalRecord{ID: "proposal-" + id, OwnerID: alice, ArtifactID: id, Name: "Weather", Origin: "https://api.weather.com", Auth: "api-key", Header: "X-Api-Key", Reason: "Fetch weather"}, verifyProposalFixture)
 	require.NoError(t, err)
 	return p
 }
@@ -29,7 +36,7 @@ func TestConnectorProposalApprovalRollsBackConnectionOnDecisionFailure(t *testin
 	s := newTestStore(t)
 	ctx := context.Background()
 	p := connectorProposalFixture(t, s, "app")
-	_, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, connectorProposalConnection("over-quota"), 0)
+	_, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, connectorProposalConnection("over-quota"), 0, verifyProposalFixture)
 	assert.ErrorIs(t, err, ErrConnectionLimit)
 	pending, err := s.GetConnectorProposal(ctx, alice, "app", p.ID)
 	require.NoError(t, err)
@@ -38,7 +45,7 @@ func TestConnectorProposalApprovalRollsBackConnectionOnDecisionFailure(t *testin
 	// the account nor an approved result may survive this failed transaction.
 	_, err = s.db.ExecContext(ctx, `CREATE TRIGGER fail_connector_approval BEFORE UPDATE ON connector_proposals WHEN NEW.state='approved' BEGIN SELECT RAISE(ABORT,'fixture decision failure'); END`)
 	require.NoError(t, err)
-	_, err = s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, connectorProposalConnection("new"), -1)
+	_, err = s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, connectorProposalConnection("new"), -1, verifyProposalFixture)
 	require.Error(t, err)
 	connections, err := s.ListConnections(ctx, alice)
 	require.NoError(t, err)
@@ -48,17 +55,17 @@ func TestConnectorProposalApprovalRollsBackConnectionOnDecisionFailure(t *testin
 	assert.Equal(t, "pending", saved.State)
 	_, err = s.db.ExecContext(ctx, `DROP TRIGGER fail_connector_approval`)
 	require.NoError(t, err)
-	_, err = s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, connectorProposalConnection("new"), 0)
+	_, err = s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, connectorProposalConnection("new"), 0, verifyProposalFixture)
 	assert.ErrorIs(t, err, ErrConnectionLimit)
 	saved, err = s.GetConnectorProposal(ctx, alice, "app", p.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "pending", saved.State)
-	approved, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, connectorProposalConnection("new"), 1)
+	approved, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, connectorProposalConnection("new"), 1, verifyProposalFixture)
 	require.NoError(t, err)
 	assert.Equal(t, "approved", approved.State)
 	assert.Equal(t, "new", approved.ConnectionID)
 	// Replaying a committed operation needs no new credential or entitlement.
-	retry, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, nil, 0)
+	retry, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, nil, 0, verifyProposalFixture)
 	require.NoError(t, err)
 	assert.Equal(t, approved, retry)
 }
@@ -74,12 +81,12 @@ func TestConnectorProposalRejectsDifferentCredentialDestination(t *testing.T) {
 	} {
 		c := connectorProposalConnection("bad")
 		c.RecipeJSON = policy
-		_, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, c, -1)
+		_, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, c, -1, verifyProposalFixture)
 		assert.Error(t, err)
 	}
-	_, err := s.ResolveConnectorProposal(ctx, bob, "app", p.ID, true, connectorProposalConnection("bad"), -1)
+	_, err := s.ResolveConnectorProposal(ctx, bob, "app", p.ID, true, connectorProposalConnection("bad"), -1, verifyProposalFixture)
 	assert.ErrorIs(t, err, ErrNotFound)
-	denied, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, false, nil, -1)
+	denied, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, false, nil, -1, verifyProposalFixture)
 	require.NoError(t, err)
 	assert.Equal(t, "denied", denied.State)
 	connections, err := s.ListConnections(ctx, alice)
@@ -102,7 +109,7 @@ func TestConnectorProposalsConcurrentAcrossArtifactsReuseOneConnection(t *testin
 		go func(i int, p *ConnectorProposalRecord) {
 			defer wg.Done()
 			<-start
-			resolved, err := s.ResolveConnectorProposal(ctx, alice, p.ArtifactID, p.ID, true, connectorProposalConnection(fmt.Sprintf("account-%d", i)), 1)
+			resolved, err := s.ResolveConnectorProposal(ctx, alice, p.ArtifactID, p.ID, true, connectorProposalConnection(fmt.Sprintf("account-%d", i)), 1, verifyProposalFixture)
 			if assert.NoError(t, err) {
 				results <- resolved
 			}
@@ -127,20 +134,20 @@ func TestConnectorProposalPendingLimitAndDenialIdempotency(t *testing.T) {
 	for i := 1; i < 8; i++ {
 		candidate := *p
 		candidate.ID, candidate.Origin = fmt.Sprintf("proposal-%d", i), fmt.Sprintf("https://api-%d.weather.com", i)
-		_, err := s.CreateConnectorProposal(ctx, &candidate)
+		_, err := s.CreateConnectorProposal(ctx, &candidate, verifyProposalFixture)
 		require.NoError(t, err)
 	}
 	candidate := *p
 	candidate.ID, candidate.Origin = "ninth", "https://api-9.weather.com"
-	_, err := s.CreateConnectorProposal(ctx, &candidate)
+	_, err := s.CreateConnectorProposal(ctx, &candidate, verifyProposalFixture)
 	assert.ErrorIs(t, err, ErrConnectorProposalLimit)
-	denied, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, false, nil, -1)
+	denied, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, false, nil, -1, verifyProposalFixture)
 	require.NoError(t, err)
-	_, err = s.CreateConnectorProposal(ctx, &candidate)
+	_, err = s.CreateConnectorProposal(ctx, &candidate, verifyProposalFixture)
 	require.NoError(t, err, "denial frees a pending slot")
 	retry := *p
 	retry.ID, retry.Reason = "new-id", "Repeat request"
-	repeated, err := s.CreateConnectorProposal(ctx, &retry)
+	repeated, err := s.CreateConnectorProposal(ctx, &retry, verifyProposalFixture)
 	require.NoError(t, err)
 	assert.Equal(t, denied, repeated)
 }
@@ -182,10 +189,19 @@ func TestConnectorProposalMigrationPreservesExistingDuplicateAccounts(t *testing
 	upgraded, err := OpenSQLite(path)
 	require.NoError(t, err, "existing duplicates must not make the upgrade fail")
 	defer upgraded.Close()
-	connections, err := upgraded.ListConnections(context.Background(), alice)
+	ctx := t.Context()
+	connections, err := upgraded.ListConnections(ctx, alice)
 	require.NoError(t, err)
 	assert.Len(t, connections, 2, "migration must preserve existing accounts and grants")
+	// Simulate the offline upgrade with the store fixture's sealed format.
+	for _, c := range connections {
+		require.NoError(t, upgraded.UpdateConnectionSecret(ctx, alice, c.ID, "sealed-"+c.ID))
+	}
 	p := connectorProposalFixture(t, upgraded, "app")
 	assert.Equal(t, "approved", p.State)
 	assert.Equal(t, "old-first", p.ConnectionID)
+	require.NoError(t, upgraded.UpdateConnectionSecret(ctx, alice, "old-first", "unreadable"))
+	p = connectorProposalFixture(t, upgraded, "second")
+	assert.Equal(t, "approved", p.State)
+	assert.Equal(t, "old-second", p.ConnectionID)
 }

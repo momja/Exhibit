@@ -1,6 +1,6 @@
 ---
 id: Exh-rrjy
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-11-02T15:59:04Z
@@ -31,3 +31,25 @@ The key itself is also weak in placement: with no EXHIBIT_SECRET, secret.key is 
 - Startup with connectors enabled and only an in-DATA_DIR key fails with a clear message; startup with connectors disabled is unchanged.
 - docs/relay-connectors.md and docs/security.md describe the binding and key placement.
 
+## Verification
+
+The test-only commit `9c5da2ce` reproduced credential and managed account
+context mismatches and unnecessary retention of a synthetic Composio project
+key inside the encrypted response cache. The fixture contacted no live
+accounts. This demonstrates local storage behavior, with no evidence of a
+production disclosure.
+
+The same command passes after the fix.
+
+```sh
+go test -count=1 -v ./internal/connectors -run '^(TestComposioCacheOmitsOperatorKey|TestCredentialBoundToSavedConnection|TestComposioAccountBinding|TestConnectionRejectsChangedRecipeBeforeRelay)$'
+```
+
+### Upgrade decision
+
+Use `server connection upgrade` once against the stopped, trusted database
+before normal startup. The original design proposed an automatic startup
+backfill. A mutable database tag alone cannot establish that an unbound
+credential was present at the trusted upgrade. Only the explicit operator
+command can convert one. Normal restarts leave both unversioned and tagged
+legacy rows unavailable, and verified accounts continue working.

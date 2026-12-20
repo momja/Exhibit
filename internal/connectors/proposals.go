@@ -2,7 +2,6 @@ package connectors
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -117,13 +116,27 @@ func publicProposalHostname(host string) bool {
 	return true
 }
 
-func apiProposal(p *store.ConnectorProposalRecord) *APIProposal {
+func (s *Service) verifyProposalCredential(c *store.ConnectionRecord) error {
+	_, _, err := s.readCredential(c)
+	return err
+}
+
+func (s *Service) apiProposal(ctx context.Context, p *store.ConnectorProposalRecord) (*APIProposal, error) {
 	state := p.State
 	if state == "approved" && p.ConnectionID == "" {
 		state = "disconnected"
+	} else if state == "approved" {
+		// A durable decision may be replayed after its account stops working.
+		active, err := s.HasActiveConnection(ctx, p.OwnerID, p.ConnectionID)
+		if err != nil {
+			return nil, err
+		}
+		if !active {
+			return nil, ErrNeedsReconnect
+		}
 	}
 	return &APIProposal{ID: p.ID, ArtifactID: p.ArtifactID, State: state, ConnectionID: p.ConnectionID,
-		Spec: APIProposalSpec{Name: p.Name, Origin: p.Origin, Header: p.Header, Auth: p.Auth, Reason: p.Reason}}
+		Spec: APIProposalSpec{Name: p.Name, Origin: p.Origin, Header: p.Header, Auth: p.Auth, Reason: p.Reason}}, nil
 }
 
 func (s *Service) ProposeAPI(ctx context.Context, ownerID int64, artifactID string, spec APIProposalSpec) (*APIProposal, error) {
@@ -138,11 +151,11 @@ func (s *Service) ProposeAPI(ctx context.Context, ownerID int64, artifactID stri
 		return nil, err
 	}
 	p, err := s.cfg.Store.CreateConnectorProposal(ctx, &store.ConnectorProposalRecord{ID: uuid.NewString(), OwnerID: ownerID, ArtifactID: artifactID,
-		Name: spec.Name, Origin: spec.Origin, Header: spec.Header, Auth: spec.Auth, Reason: spec.Reason})
+		Name: spec.Name, Origin: spec.Origin, Header: spec.Header, Auth: spec.Auth, Reason: spec.Reason}, s.verifyProposalCredential)
 	if err != nil {
 		return nil, err
 	}
-	return apiProposal(p), nil
+	return s.apiProposal(ctx, p)
 }
 
 func (s *Service) GetAPIProposal(ctx context.Context, ownerID int64, artifactID, id string) (*APIProposal, error) {
@@ -156,7 +169,7 @@ func (s *Service) GetAPIProposal(ctx context.Context, ownerID int64, artifactID,
 	if err != nil {
 		return nil, err
 	}
-	return apiProposal(p), nil
+	return s.apiProposal(ctx, p)
 }
 
 // ResolveAPIProposal accepts credentials only from the trusted app approval
@@ -193,23 +206,14 @@ func (s *Service) ResolveAPIProposal(ctx context.Context, ownerID int64, artifac
 		if spec.Auth == "bearer" {
 			r.Scheme = "Bearer "
 		}
-		policy, err := json.Marshal(r)
+		c, err = s.newConnection(ownerID, spec.Name, spec.Auth, "native", r, credential{Value: secret})
 		if err != nil {
 			return nil, err
 		}
-		raw, err := json.Marshal(credential{Value: secret})
-		if err != nil {
-			return nil, err
-		}
-		sealed, err := s.cfg.Box.Encrypt(string(raw))
-		if err != nil {
-			return nil, fmt.Errorf("encrypt connection credential")
-		}
-		c = &store.ConnectionRecord{ID: uuid.NewString(), OwnerID: ownerID, Name: spec.Name, Provider: spec.Auth, Kind: "native", RecipeJSON: string(policy), EncryptedSecret: sealed}
 	}
-	resolved, err := s.cfg.Store.ResolveConnectorProposal(ctx, ownerID, artifactID, id, approve, c, limits.Native)
+	resolved, err := s.cfg.Store.ResolveConnectorProposal(ctx, ownerID, artifactID, id, approve, c, limits.Native, s.verifyProposalCredential)
 	if err != nil {
 		return nil, err
 	}
-	return apiProposal(resolved), nil
+	return s.apiProposal(ctx, resolved)
 }
