@@ -118,7 +118,7 @@ export function connectInferenceHost({ artifactId, title }) {
               body: JSON.stringify({ inference_approved: true, expected_source_revision: headers['X-Exhibit-Source-Revision'] }) })
           : viewerFetch(path + '/inference/consent', { method: 'PUT', headers })).catch(() => null);
         if (!res || !res.ok) {
-          status.textContent = msg(res?.status === 409 ? 'accessReview.stalePrompt' : 'inference.saveChoiceFailed');
+          status.textContent = res?.status === 409 ? msg('accessReview.stalePrompt') : msg('inference.saveChoiceFailed');
           allow.disabled = res?.status === 409;
           return;
         }
