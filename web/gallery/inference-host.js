@@ -50,7 +50,7 @@ export function connectInferenceHost({ artifactId, title }) {
   function stateFor(id, channel, headers, fresh = false) {
     if (fresh || !states.has(channel)) {
       const pending = viewerFetch('/api/artifacts/' + encodeURIComponent(id) + '/inference', { headers })
-        .then(r => (r.ok ? r.json() : {}))
+        .then(async r => r.ok ? { ...await r.json(), promptRevision: r.headers.get('X-Exhibit-Prompt-Revision') } : {})
         .catch(() => ({}))
         .then(state => {
           // The first request can hit a worker that failed to start. Let the
@@ -113,11 +113,13 @@ export function connectInferenceHost({ artifactId, title }) {
         allow.disabled = true;
         const path = '/api/artifacts/' + encodeURIComponent(id);
         const res = await (st.owner
-          ? apiFetch(path, { method: 'PATCH', headers, body: JSON.stringify({ inference_approved: true, expected_source_revision: frame.dataset.sourceRevision || undefined }) })
+          ? apiFetch(path, { method: 'PATCH',
+              headers: { ...headers, 'X-Exhibit-Prompt-Revision': st.promptRevision || '' },
+              body: JSON.stringify({ inference_approved: true, expected_source_revision: headers['X-Exhibit-Source-Revision'] }) })
           : viewerFetch(path + '/inference/consent', { method: 'PUT', headers })).catch(() => null);
         if (!res || !res.ok) {
-          status.textContent = msg('inference.saveChoiceFailed');
-          allow.disabled = false;
+          status.textContent = msg(res?.status === 409 ? 'accessReview.stalePrompt' : 'inference.saveChoiceFailed');
+          allow.disabled = res?.status === 409;
           return;
         }
         st.approved = true;

@@ -418,3 +418,32 @@ func TestRuntimeSitePromptRequiresCurrentUndecidedOrigin(t *testing.T) {
 	require.Len(t, decisions, 1)
 	require.Equal(t, store.DecisionBlock, decisions[0].Decision)
 }
+
+func TestRuntimeSitePromptRequiresOriginalSetup(t *testing.T) {
+	ro := newTestRouter(t)
+	enableCalendarConnections(ro)
+	token := libraryGrantForSave(t, ro)
+	const body = "<main>Briefing</main>"
+	first := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", token, map[string]any{"title": "Briefing", "body": body}), 201)
+	id := first.Artifact.ID
+	path := "/api/artifacts/" + id
+	original := readSavedSetup(t, ro, id)
+	readLibrarySave(t, doWithToken(t, ro, "PATCH", path, token, map[string]any{
+		"body": body, "expected_source_revision": first.Artifact.SourceRevision,
+		"expected_setup_revision": original.DeclarationRevision(),
+		"setup":                   map[string]any{"connections": []map[string]string{{"provider": "team-calendar", "reason": "Show meetings."}}},
+	}), 200)
+	choose := func(setupID, site string) int {
+		return doJSON(t, ro, "POST", path+"/origins", map[string]string{
+			"origin": site, "decision": "allow", "source": "runtime",
+			"expected_setup_id": setupID, "expected_source_revision": first.Artifact.SourceRevision,
+		}).Code
+	}
+	const site = "https://calendar.example.test"
+	require.Equal(t, 409, choose(original.ID, site))
+	require.Equal(t, 409, choose("", site))
+	current := ownerReview(t, ro, id)
+	require.True(t, current.NeedsReview())
+	require.Equal(t, "pending", current.Items[1].Status)
+	require.Equal(t, 200, choose(current.Setup.ID, "https://images.example.test"))
+}

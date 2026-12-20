@@ -110,7 +110,8 @@ export const networkPrompt = {
       const origin = req.origin;
       const r = await apiFetch('/api/artifacts/' + encodeURIComponent(id) + '/origins', {
         method: 'POST',
-        body: JSON.stringify({ origin, decision, source: 'runtime', expected_source_revision: req.sourceRevision })
+        body: JSON.stringify({ origin, decision, source: 'runtime',
+          expected_source_revision: req.sourceRevision, expected_setup_id: req.setupID })
       }).catch(function () { return null; });
       req.writing = false;
       if (req !== pending || req.frame !== frame() || req.artifactID !== artifactId()) return false;
@@ -149,7 +150,8 @@ export const networkPrompt = {
         return;
       }
       if (reviewBlocks(f, 'site', String(d.origin || ''))) return;
-      queue.push({ origin: String(d.origin || ''), directive: String(d.directive || ''), frame: f, artifactID: id, sourceRevision: f.dataset.sourceRevision });
+      queue.push({ origin: String(d.origin || ''), directive: String(d.directive || ''), frame: f, artifactID: id,
+        sourceRevision: f.dataset.sourceRevision, setupID: document.body.dataset.accessReviewSetupValue });
       if (!pending) showNext();
     });
 

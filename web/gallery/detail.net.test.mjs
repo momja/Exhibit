@@ -357,15 +357,18 @@ for (const protectedPreview of [false, true]) {
 }
 
 test("a runtime decision belongs to the document that raised the prompt", async () => {
-  const { byId, frame, api, postFromFrame, capabilitiesChanged } = await loadDetail({
+  const { byId, frame, api, postFromFrame, capabilitiesChanged, document } = await loadDetail({
     responses: [{ ok: false, status: 409 }]
   });
   frame.dataset.sourceRevision = "source-at-prompt";
+  document.body.dataset.accessReviewSetupValue = "setup-at-prompt";
   await postFromFrame(report("https://calendar.example.test"));
   frame.dataset.sourceRevision = "another-source";
+  document.body.dataset.accessReviewSetupValue = "another-setup";
   await byId("net-allow").click();
   const [call] = originCalls(api);
   assert.equal(JSON.parse(call.body).expected_source_revision, "source-at-prompt");
+  assert.equal(JSON.parse(call.body).expected_setup_id, "setup-at-prompt");
   assert.match(byId("net-directive").textContent, /access changed/);
   assert.equal(byId("net-allow").disabled, true);
   assert.equal(byId("net-never").disabled, true);

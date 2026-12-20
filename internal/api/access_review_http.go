@@ -9,6 +9,34 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
+const promptRevisionHeader = "X-Exhibit-Prompt-Revision"
+
+// Only the host page sees this header. It echoes the snapshot when the
+// person answers the prompt, even after another tab has made a decision.
+func (ro *Router) bindRuntimePrompt(w http.ResponseWriter, r *http.Request, id, kind string) bool {
+	revision, err := ro.cfg.Store.RuntimePromptRevision(r.Context(), ownerIDFromCtx(r.Context()), id, kind)
+	if err != nil {
+		writeArtifactError(w, r, "check runtime prompt", err)
+		return false
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set(promptRevisionHeader, revision)
+	return true
+}
+
+func (ro *Router) approveRuntimePrompt(w http.ResponseWriter, r *http.Request, id, kind string) bool {
+	err := ro.cfg.Store.ApproveRuntimePrompt(r.Context(), ownerIDFromCtx(r.Context()), id, kind, r.Header.Get(promptRevisionHeader))
+	if errors.Is(err, store.ErrSetupConflict) {
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.accessReview.changed"))
+		return false
+	}
+	if err != nil {
+		writeArtifactError(w, r, "approve runtime prompt", err)
+		return false
+	}
+	return true
+}
+
 func (ro *Router) currentReview(ctx context.Context, a *store.Artifact) (*accessReview, error) {
 	setup, err := ro.cfg.Store.GetArtifactSetup(ctx, a.OwnerID, a.ID)
 	if err != nil || setup == nil {

@@ -1458,6 +1458,10 @@
     "message": "Blocked by {directive}",
     "description": "In the site permission dialog, the technical rule that blocked the request. {directive} is a Content Security Policy directive, e.g. connect-src; keep it as is."
   },
+  "accessReview.stalePrompt": {
+    "message": "The artifact or its access changed. Close this prompt and open the latest version to review access.",
+    "description": "Shown when a first-use AI or server request prompt no longer matches the artifact or a more recent decision."
+  },
   "networkPrompt.stale": {
     "message": "The artifact or this site’s access changed. Close this prompt and open the latest version to check access.",
     "description": "A site request came from an outdated document or another tab already answered it."

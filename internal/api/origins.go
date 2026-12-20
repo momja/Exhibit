@@ -30,6 +30,7 @@ type originDecisionRequest struct {
 	// existing decision. Settings can deliberately change a previous answer.
 	Source                 string `json:"source"`
 	ExpectedSourceRevision string `json:"expected_source_revision"`
+	ExpectedSetupID        string `json:"expected_setup_id"`
 }
 
 type originDecisionResponse struct {
@@ -75,7 +76,7 @@ func (ro *Router) setOriginDecision(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.navigation.reopenAsViewer"))
 			return
 		}
-		err = ro.cfg.Store.SetRuntimeOriginDecision(r.Context(), ownerID, artifactID, req.ExpectedSourceRevision, normalized, req.Decision)
+		err = ro.cfg.Store.SetRuntimeOriginDecision(r.Context(), ownerID, artifactID, req.ExpectedSourceRevision, req.ExpectedSetupID, normalized, req.Decision)
 	} else {
 		err = ro.cfg.Store.SetOriginDecision(r.Context(), ownerID, artifactID, normalized, req.Decision, source)
 	}

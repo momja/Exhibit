@@ -574,6 +574,8 @@ type ArtifactStore interface {
 	PutArtifact(ctx context.Context, a *Artifact) error
 	GetArtifactSetup(ctx context.Context, ownerID int64, artifactID string) (*ArtifactSetup, error)
 	ApplyArtifactSetup(ctx context.Context, ownerID int64, artifactID, setupID string, choice SetupChoice) error
+	RuntimePromptRevision(ctx context.Context, viewer int64, artifactID, kind string) (string, error)
+	ApproveRuntimePrompt(ctx context.Context, viewer int64, artifactID, kind, expected string) error
 	DuplicateArtifact(ctx context.Context, ownerID int64, sourceID string, duplicate ArtifactDuplicate) (bool, error)
 	// GetArtifact returns (nil, nil) when the artifact does not exist *or*
 	// belongs to another owner — the two cases are deliberately identical
@@ -742,7 +744,7 @@ type OriginStore interface {
 	AllowedOrigins(ctx context.Context, ownerID int64, artifactID string) ([]string, error)
 	SetOriginDecision(ctx context.Context, ownerID int64, artifactID, origin, decision, source string) error
 	// A runtime prompt can only fill an undecided site on the source that raised it.
-	SetRuntimeOriginDecision(ctx context.Context, ownerID int64, artifactID, revision, origin, decision string) error
+	SetRuntimeOriginDecision(ctx context.Context, ownerID int64, artifactID, revision, setupID, origin, decision string) error
 	DeleteOriginDecision(ctx context.Context, ownerID int64, artifactID, origin string) error
 	ReplaceAllowedOrigins(ctx context.Context, ownerID int64, artifactID string, origins []string, source string) error
 }

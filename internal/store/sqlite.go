@@ -776,9 +776,9 @@ func (s *SQLiteStore) SetOriginDecision(ctx context.Context, ownerID int64, arti
 }
 
 // SetRuntimeOriginDecision handles a first-use prompt. The page observed an
-// undecided origin on one particular document. Check both facts under the
-// same transaction as the insert, even when a different tab has just saved.
-func (s *SQLiteStore) SetRuntimeOriginDecision(ctx context.Context, ownerID int64, id, revision, site, decision string) error {
+// undecided origin on one particular document and setup. Check all three
+// under the same transaction as the insert, even after a setup-only save.
+func (s *SQLiteStore) SetRuntimeOriginDecision(ctx context.Context, ownerID int64, id, revision, setupID, site, decision string) error {
 	if decision != DecisionAllow && decision != DecisionBlock {
 		return fmt.Errorf("invalid origin decision %q", decision)
 	}
@@ -791,10 +791,11 @@ func (s *SQLiteStore) SetRuntimeOriginDecision(ctx context.Context, ownerID int6
 		return err
 	}
 	defer tx.Rollback()
-	var source, previous string
-	err = tx.QueryRowContext(ctx, `SELECT a.source_blob_id, COALESCE(o.decision,'')
+	var source, currentSetup, previous string
+	err = tx.QueryRowContext(ctx, `SELECT a.source_blob_id, COALESCE(s.id,''), COALESCE(o.decision,'')
 		FROM artifacts a LEFT JOIN artifact_network_origins o ON o.artifact_id=a.id AND o.origin=?
-		WHERE a.id=? AND a.owner_id=?`, normalized, id, ownerID).Scan(&source, &previous)
+		LEFT JOIN artifact_setups s ON s.artifact_id=a.id
+		WHERE a.id=? AND a.owner_id=?`, normalized, id, ownerID).Scan(&source, &currentSetup, &previous)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return ErrNotFound
@@ -802,6 +803,8 @@ func (s *SQLiteStore) SetRuntimeOriginDecision(ctx context.Context, ownerID int6
 		return err
 	case revision != ContentRevision(source):
 		return ErrSourceChanged
+	case currentSetup != setupID:
+		return ErrSetupConflict
 	case previous == decision:
 		return nil // A retry after losing the first response leaves its provenance intact.
 	case previous != "":

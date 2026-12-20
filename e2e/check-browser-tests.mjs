@@ -24,6 +24,8 @@ const required = new Set([
   'TestArtifactConnectionReviewOAuthBrowser',
   'TestMCPBriefingJourneyBrowser',
   'TestMCPReviewWithoutConnectionsBrowser',
+  'TestMCPBackgroundReviewBrowser',
+  'TestMCPStaleRuntimeApprovalBrowser',
   'TestMCPCustomDesignAndOptInBrowser',
   'TestCustomConnectionSuggestionBrowser',
   'TestConnectionsToChatBrowser',

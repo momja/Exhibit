@@ -318,5 +318,9 @@ func (ro *Router) getInferenceState(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
-	writeJSON(w, http.StatusOK, ro.inferenceStateFor(r.Context(), a, int64(viewer)))
+	state := ro.inferenceStateFor(r.Context(), a, int64(viewer))
+	if state.Owner && !state.Consented && r.Header.Get(inferenceChannelHeader) != "" && !ro.bindRuntimePrompt(w, r, a.ID, "ai") {
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
 }

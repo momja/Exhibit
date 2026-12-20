@@ -163,12 +163,16 @@ export default class extends Controller {
 
   async askConsent(input, signal) {
     // Another request may have obtained the needed consent while queued.
-    const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant', { signal });
+    const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant', {
+      signal, headers: { 'X-Exhibit-Relay-Policy': this.policyValue }
+    });
     if (!response.ok) throw new Error(msg('relay.readPermissionsFailed'));
     const grant = await response.json();
     if (!this.active || signal.aborted) return false;
     if (grant.allowed) return true;
     if (!this.hasConsentTarget) return false;
+    this.promptRevision = response.headers.get('X-Exhibit-Prompt-Revision');
+    this.allowTarget.disabled = false;
     this.destinationTarget.textContent = new URL(input.url).origin;
     this.errorTarget.textContent = '';
     this.returnFocus = document.activeElement;
@@ -183,15 +187,22 @@ export default class extends Controller {
   async approve() {
     const resolve = this.resolveConsent;
     const generation = this.generation;
+    let stale = false;
     this.allowTarget.disabled = true;
     try {
       const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant', {
-        method: 'PUT', headers: { 'X-Exhibit-Relay-Policy': this.policyValue }, body: JSON.stringify({ allowed: true })
+        method: 'PUT', headers: { 'X-Exhibit-Relay-Policy': this.policyValue, 'X-Exhibit-Prompt-Revision': this.promptRevision || '' },
+        body: JSON.stringify({ allowed: true })
       });
+      stale = response.status === 409;
+      if (stale) throw new Error(msg('accessReview.stalePrompt'));
       if (!response.ok) throw new Error(msg('relay.savePermissionFailed'));
       if (this.resolveConsent === resolve && this.generation === generation) this.finishConsent(true);
-    } catch (error) { this.errorTarget.textContent = error.message; }
-    finally { this.allowTarget.disabled = false; }
+    } catch (error) {
+      if (this.resolveConsent === resolve) this.errorTarget.textContent = error.message;
+    } finally {
+      if (this.resolveConsent === resolve) this.allowTarget.disabled = stale;
+    }
   }
 
   decline(event) {

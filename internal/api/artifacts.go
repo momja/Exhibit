@@ -757,6 +757,13 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delete(updates, "expected_source_revision")
+	// The AI bridge answers one first-use prompt. Keep it separate from a
+	// settings save, which can deliberately replace earlier decisions.
+	runtimeAI := r.Header.Get(inferenceChannelHeader) != "" && updates["inference_approved"] == true
+	if runtimeAI && len(updates) != 1 {
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.accessReview.changed"))
+		return
+	}
 	var savedBodyBlobID string
 
 	// Handle body update: read the previous body (so the post-edit can be diffed
@@ -827,7 +834,11 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !bodySet {
-		if bodyPresent || preconditionPresent || setupPreconditionPresent {
+		if runtimeAI {
+			if !ro.approveRuntimePrompt(w, r, id, "ai") {
+				return
+			}
+		} else if bodyPresent || preconditionPresent || setupPreconditionPresent {
 			expectedSetup, ok := ro.mcpSetupPrecondition(w, r, a, updates, false, false)
 			if !ok {
 				return

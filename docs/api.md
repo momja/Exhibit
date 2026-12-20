@@ -553,9 +553,10 @@ can neither record a block nor return an origin to undecided; both are here.
   permission prompt stops raising that origin.
 - `DELETE` is how a block is forgotten. Without it a block would be a permanent
   trap: a blocked origin never prompts again on its own.
-- `source` defaults to `"user"`. A first-use prompt sends `"runtime"` and
-  `expected_source_revision` from its frame. A missing or outdated revision
-  or a conflicting decision from another tab returns 409. Only an explicit
+- `source` defaults to `"user"`. A first-use prompt sends `"runtime"`,
+  `expected_source_revision` from its frame and `expected_setup_id` if
+  the owner’s page has a setup declaration. A missing or outdated revision,
+  a changed declaration or a conflicting decision from another tab returns 409. Only an explicit
   change in the owner’s settings can replace a previous decision.
 
 The origin goes through the same normalization and the same `400` as a
@@ -768,6 +769,12 @@ requests and the first-use approval PATCH. A channel that belongs to a
 different viewer or artifact is refused with 403. Browser requests to the
 inference and consent endpoints also require the channel.
 
+When the owner needs a first-use prompt, the inference state response
+includes `X-Exhibit-Prompt-Revision`. The host echoes it on the approval
+PATCH and includes the frame’s `expected_source_revision`. A changed
+source, declaration or decision returns 409. Open the latest artifact to
+review the request. Settings can still change an approval independently.
+
 - `GET /api/artifacts/:id/inference` → `{enabled, complete, decide, images, payer, reason, owner, approved, consented}`. `images` says whether `complete` accepts image parts for this viewer (Exh-v81w). Never names a provider or model.
 - `POST /api/artifacts/:id/inference` `{kind: "complete"|"decide", payload}`. A `complete` message's `content` is a string or a list of `{type: "text", text}` and (user messages only) `{type: "image", mimeType, data}` parts, `data` being base64 or a base64 `data:` URL; limits and refusals are in [inference.md](inference.md). A body over `MAX_REQUEST_BODY_BYTES` is answered `413 {error: "<text>", limit_bytes}` by the body-limit middleware before this handler, in that shape rather than the inference error shape; the artifact page's bridge reports it to the artifact as `invalid_request`. Otherwise responds → `200 {value}` or `{error: {code, message, needs?, reset_at?, retry_after_ms?, limit?}}` with 503 unavailable, 403 not_approved (`needs`: `owner_approval` | `consent`) / no_key, 429 limit_reached / rate_limited, 400 invalid_request, 502 provider_error / invalid_output.
 - `PUT` / `DELETE /api/artifacts/:id/inference/consent` → 204. A named recipient agrees to (or stops) spending their own allowance on this artifact. The owner uses `PATCH inference_approved` instead (PUT answers 400 for the owner).
@@ -964,6 +971,13 @@ consent, connector grants and operator policy are checked independently.
 The host supplies `X-Exhibit-Relay-Policy` for relay, connection metadata,
 stand-ins, link validation and state synchronization. A stale policy returns
 409. Ordinary state API clients can omit this header.
+
+For a first-use relay prompt the host includes the policy on both the GET
+and PUT to `/relay-grant`. It echoes the GET response’s
+`X-Exhibit-Prompt-Revision` on approval. The server checks the viewer,
+source, setup and current access in the same transaction as the grant.
+A stale prompt returns 409. A recipient’s relay choice stays independent
+of the owner’s setup.
 
 The detail page renews the preview after a source edit, including when the
 relay is disabled. It sends its viewer-bound `X-Exhibit-State-Channel` to

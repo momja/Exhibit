@@ -146,6 +146,10 @@ func (ro *Router) getRelayGrant(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "relay grant", err)
 		return
 	}
+	if !g.Allowed && r.Header.Get("X-Exhibit-Relay-Policy") != "" &&
+		(!ro.requireRelayPolicy(w, r, a) || !ro.bindRuntimePrompt(w, r, a.ID, "relay")) {
+		return
+	}
 	writeJSON(w, 200, g)
 }
 
@@ -163,7 +167,11 @@ func (ro *Router) setRelayGrant(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &g) {
 		return
 	}
-	if err := s.SetRelayGrant(r.Context(), ownerIDFromCtx(r.Context()), a.ID, g); err != nil {
+	if g.Allowed && r.Header.Get("X-Exhibit-Relay-Policy") != "" {
+		if !ro.approveRuntimePrompt(w, r, a.ID, "relay") {
+			return
+		}
+	} else if err := s.SetRelayGrant(r.Context(), ownerIDFromCtx(r.Context()), a.ID, g); err != nil {
 		serverError(w, r, "save relay grant", err)
 		return
 	}
