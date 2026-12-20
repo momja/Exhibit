@@ -370,15 +370,15 @@ func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID 
 			return nil, err
 		}
 	}
-	// Every source writer, including restore and refetch, comes through here.
-	// An explicit declaration can also replace one on an unchanged source.
-	// Widget-only edits and revision preflights carry neither field.
-	if c.BodyBlobID != nil || c.Setup != nil {
-		source := body
-		if c.BodyBlobID != nil {
-			source = *c.BodyBlobID
-		}
-		if err := replaceArtifactSetupTx(ctx, tx, artifactID, source, c.Setup); err != nil {
+	// Restoring a widget or Home Screen also supplies the source blob.
+	// Keep the current requests unless the source changes or the agent
+	// explicitly replaces them, including on an otherwise identical save.
+	previousBody := body
+	if c.BodyBlobID != nil {
+		body = *c.BodyBlobID
+	}
+	if body != previousBody || c.Setup != nil {
+		if err := replaceArtifactSetupTx(ctx, tx, artifactID, body, c.Setup); err != nil {
 			return nil, err
 		}
 	}
@@ -407,9 +407,6 @@ func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID 
 		return nil, err
 	}
 
-	if c.BodyBlobID != nil {
-		body = *c.BodyBlobID
-	}
 	if c.WidgetBlobID != nil {
 		widget = *c.WidgetBlobID
 	}

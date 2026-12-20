@@ -132,6 +132,27 @@ func TestArtifactSetupWritesAreAtomic(t *testing.T) {
 	require.Equal(t, initial, savedSetup(t, s, a.ID))
 }
 
+func TestArtifactSetupSurvivesWidgetOnlyRestore(t *testing.T) {
+	ctx := t.Context()
+	s := newTestStore(t)
+	require.NoError(t, s.PutArtifact(ctx, &Artifact{
+		ID: "calendar", OwnerID: alice, Title: "Calendar", SourceBlobID: "page", Tier: Tier1, InitialSetup: setupFixture(),
+	}))
+	_, err := s.CommitVersion(ctx, alice, "calendar", VersionChange{WidgetBlobID: strPtr("new-widget")})
+	require.NoError(t, err)
+	// The current requests can differ from those in effect when the
+	// source first appeared. Restoring the widget must keep the latest.
+	latest := setupFixture()
+	latest.AI.Reason = "Suggest a meeting time."
+	_, err = s.CommitVersion(ctx, alice, "calendar", VersionChange{CheckOnly: true, Setup: latest})
+	require.NoError(t, err)
+	before := savedSetup(t, s, "calendar")
+	restored, err := s.RestoreVersion(ctx, alice, "calendar", 1, 2, Provenance{Origin: VersionRestore}, "")
+	require.NoError(t, err)
+	require.Empty(t, restored.WidgetBlobID)
+	require.Equal(t, before, savedSetup(t, s, "calendar"))
+}
+
 func TestArtifactSetupLifecycle(t *testing.T) {
 	ctx := t.Context()
 	s := newTestStore(t)

@@ -1044,8 +1044,11 @@ Deploy the same revision of the core and the MCP service. Reconnect clients
 to pick up tool schemas and instructions. The updated service reports
 `setup_supported: false` when paired with an older core that saved the
 source but ignored the requests. Check `get_artifact` before resubmitting.
-An older service has no setup field. On the new core, changing a body
-without that field retires earlier MCP suggestions while keeping grants.
+An older MCP service cannot send the setup revision. The new core replies
+with HTTP 428 and leaves the artifact unchanged if a source edit would
+remove an AI or connection request. Upgrade the MCP service, reconnect
+and read the artifact again before retrying. Older clients can still
+change source when there are no AI or connection requests to lose.
 Requests are stored in the core database and survive an MCP service restart.
 
 Existing OAuth and manually issued library grants gain the same read-only
