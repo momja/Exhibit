@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/agentscope"
 	"github.com/stretchr/testify/assert"
@@ -508,9 +509,19 @@ func TestTheNativeAppFollowsTheSettingAndKeepsModifysChoice(t *testing.T) {
 	private, _, err := r.sessionPrivacy(context.Background(), r.cfg.Agent.Get(defaultOwnerID, session))
 	require.NoError(t, err)
 	assert.True(t, private, "the native app follows the artifact's setting")
-	prompt(t, r, session, "show state")
+	m.chat = native
+	turn := map[string]string{"message": "show state", "time_zone": "UTC", "request_id": uuid.NewString()}
+	require.Equal(t, http.StatusAccepted, m.call(m.device.App.Access, "POST", m.path("/prompt"), turn).Code)
+	m.wait(func(c agent.MobileChat) bool { return c.LastRequest == turn["request_id"] && c.Phase == "ready" })
+
+	// Modify does not take over the native app's process, which has no lock:
+	// not by continuing the conversation, nor through a saved link's routes.
 	w = doJSON(t, r, "POST", "/api/agent/sessions", continued)
-	assert.Equal(t, http.StatusConflict, w.Code, "Modify does not take over the native app's process, which has no lock")
+	assert.Equal(t, http.StatusConflict, w.Code)
+	w = doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/ticket", nil)
+	assert.Equal(t, http.StatusConflict, w.Code)
+	w = doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/prompt", map[string]any{"message": "show state"})
+	assert.Equal(t, http.StatusConflict, w.Code)
 	closeAndWait(t, r, session)
 
 	private, _ = reportedPrivacy(t, r, resume(t, r, id, session))

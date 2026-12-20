@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"errors"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,4 +47,29 @@ func TestAChoiceMadeWhileTheDefaultIsReadWins(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, private)
 	assert.Equal(t, uint64(1), revision)
+}
+
+// A prompt refused for its privacy is neither sent nor published: a running
+// turn goes on reading its own selection, and its saves keep its own label.
+func TestAPromptRefusedForItsPrivacyChangesNothing(t *testing.T) {
+	grant, err := agentscope.NewRegistry().IssueSession(1, "art-1", "session-1", "", "")
+	require.NoError(t, err)
+	grant.SetPrompt("the running turn's prompt")
+	input := &questionStdin{}
+	workDir := t.TempDir()
+	s := &Session{grant: grant, stdin: input, workDir: workDir, mgr: &Manager{},
+		subs: map[*eventSubscriber]struct{}{}, pending: map[string]chan rpcResponse{}, streaming: true}
+
+	err = s.PromptHeldTo(context.Background(), false, func() (bool, error) { return true, nil },
+		false, "a prompt sent while open", nil, []string{"<p>marked</p>"}, "America/New_York")
+	require.ErrorIs(t, err, ErrPrivacyChanged)
+	assert.Empty(t, input.Bytes(), "nothing reached the agent")
+	assert.Equal(t, "the running turn's prompt", grant.Prompt())
+	entries, err := os.ReadDir(workDir)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "no selection or time zone was written")
+
+	err = s.PromptHeldTo(context.Background(), false, func() (bool, error) { return false, errors.New("disk") },
+		false, "a prompt sent while open", nil, nil, "")
+	assert.ErrorIs(t, err, ErrPrivacyUnknown)
 }

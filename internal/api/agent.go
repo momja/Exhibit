@@ -507,6 +507,9 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := send(); err != nil {
 		switch {
+		case errors.Is(err, agent.ErrPrivacyUnknown):
+			serverError(w, r, "read agent saved-data privacy", err)
+			return
 		case errors.Is(err, agent.ErrPrivacyChanged):
 			private, revision, err := ro.sessionPrivacy(r.Context(), s)
 			if err != nil {
@@ -679,6 +682,13 @@ func (ro *Router) agentSession(w http.ResponseWriter, r *http.Request) *agent.Se
 	s := ro.cfg.Agent.Get(ownerIDFromCtx(r.Context()), chi.URLParam(r, "sessionID"))
 	if s == nil {
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"))
+		return nil
+	}
+	// The native app's process follows the artifact's setting and has no lock
+	// (Exh-uf6a), so a browser does not drive it, as the app does not drive a
+	// browser's (mobileSession).
+	if s.OnAnyDevice() && principalFromCtx(r.Context()).Mobile == nil {
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.agent.activeElsewhere"))
 		return nil
 	}
 	return s

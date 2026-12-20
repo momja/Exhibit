@@ -977,6 +977,10 @@ var ErrNoPrivacyChoice = errors.New("only a Modify conversation makes its own pr
 // prompt was not sent.
 var ErrPrivacyChanged = errors.New("the conversation's privacy changed before the prompt was sent")
 
+// ErrPrivacyUnknown is returned by [Session.PromptHeldTo] when the privacy
+// the conversation is held to could not be read, so the prompt was not sent.
+var ErrPrivacyUnknown = errors.New("couldn't read the conversation's privacy")
+
 // SetStatePrivate records the owner's choice, in this conversation, about
 // whether the agent may use the artifact's saved data (Exh-uf6a), and returns
 // the choice's revision. It takes effect on the agent's next request,
@@ -1245,7 +1249,7 @@ func (s *Session) PromptHeldTo(ctx context.Context, expectPrivate bool, artifact
 	return s.prompt(ctx, message, images, selection, timeZone, idleOnly, func() error {
 		private, _, err := s.StatePrivate(artifactDefault)
 		if err != nil {
-			return fmt.Errorf("read the conversation's privacy: %w", err)
+			return fmt.Errorf("%w: %w", ErrPrivacyUnknown, err)
 		}
 		if private != expectPrivate {
 			return ErrPrivacyChanged
@@ -1255,7 +1259,9 @@ func (s *Session) PromptHeldTo(ctx context.Context, expectPrivate bool, artifact
 }
 
 // prompt sends one prompt. heldTo, when set, is checked as the prompt is
-// written to the agent, and a prompt it refuses is not sent.
+// written to the agent, and a prompt it refuses is neither sent nor
+// published: a running turn goes on reading its own selection and labelling
+// its saves with its own prompt.
 func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool, heldTo func() error) error {
 	s.promptMu.Lock()
 	defer s.promptMu.Unlock()
@@ -1317,14 +1323,14 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	s.guardBlocked = false
 	s.mu.Unlock()
 	// The artifact versions the agent writes while answering this are labelled
-	// with it (api.versionProvenance reads it off the grant).
-	s.grant.SetPrompt(withoutHostNotices(message))
-
-	if err := s.writeSelection(selection); err != nil {
-		return err
-	}
-	if err := s.writeTimeZone(timeZone); err != nil {
-		return err
+	// with it (api.versionProvenance reads it off the grant). Published as the
+	// prompt is written, once heldTo has let it through.
+	publish := func() error {
+		s.grant.SetPrompt(withoutHostNotices(message))
+		if err := s.writeSelection(selection); err != nil {
+			return err
+		}
+		return s.writeTimeZone(timeZone)
 	}
 	text := message
 	if len(selection) > 0 {
@@ -1352,6 +1358,9 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 			if err := heldTo(); err != nil {
 				return err
 			}
+		}
+		if err := publish(); err != nil {
+			return err
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()

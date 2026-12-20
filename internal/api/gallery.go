@@ -359,7 +359,9 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if modify && requestedLive != "" && !creds.ReadOnly {
-		if session := ro.cfg.Agent.Get(viewerID, requestedLive); session != nil && session.ArtifactID() == a.ID {
+		// A process the native app is running is not this page's to attach to
+		// (Exh-uf6a): it follows the artifact's setting and has no lock.
+		if session := ro.cfg.Agent.Get(viewerID, requestedLive); session != nil && session.ArtifactID() == a.ID && !session.OnAnyDevice() {
 			liveSession = session.ID
 		}
 	}

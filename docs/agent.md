@@ -533,8 +533,9 @@ Two controls decide it, and the API enforces both in one place
   choice: MCP grants, widget/home-widget/theme jobs and native-app sessions.
   A conversation continued from the native app, which has no lock, follows
   the default there even if Modify made a choice; its saves keep that choice
-  for when Modify continues it again. While the app's process is live, Modify
-  cannot take it over (409), just as the app cannot take over Modify's.
+  for when Modify continues it again. While the app's process is live, a
+  browser cannot take it over, by continuing the conversation or through a
+  saved link's session routes (409), just as the app cannot take over Modify's.
 - **The Modify conversation's choice**, the lock in the pill. It overrides the
   default in either direction for that session. It changes in one way only,
   `PUT /api/agent/sessions/:id/privacy?stream_id=…`, which applies at once (a

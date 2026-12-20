@@ -731,8 +731,9 @@ is checked.
 and `404` rules as the change. A page uses it when a change got no answer or
 a 5xx.
 
-Continuing a conversation whose live process was started from the native app
-is `409`: that process follows the artifact's setting and has no lock.
+A live process started from the native app is the app's: continuing its
+conversation from a browser, or calling any of its session routes there, is
+`409`. That process follows the artifact's setting and has no lock.
 
 Session starts, tickets and the change's answer report `private_state` (what
 the session is held to now) and `privacy_revision`, which counts this process's
