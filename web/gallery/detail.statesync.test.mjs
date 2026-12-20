@@ -832,35 +832,53 @@ test("a slow first attempt says so too", async () => {
   assert.equal(byId("state-save-status").textContent, "");
 });
 
-test("a write retried for a frame that was replaced is dropped with it at once", async () => {
-  const { api, advance, byId, frame, postFromFrame } = await loadDetail({ responses: [dropped(), dropped(), dropped()] });
+// The frame's own load event comes after the writes an artifact makes while it
+// starts, and must not drop them, reorder them, or let a resync overtake them.
+test("writes made while the frame loads keep their order through its load event", async () => {
+  const first = deferred();
+  const { api, frame, byId, postFromFrame } = await loadDetail({ responses: [first.promise] });
+  const reads = () => api.calls.filter(call => call.method === "GET" && call.path === STATE_URL).length;
   await postFromFrame(counted("4", "3"));
-  await advance(1000);
-  await advance(2000);
-  assert.equal(puts(api).length, 3);
-  assert.equal(byId("state-save-status").textContent, STILL_SAVING);
-
+  await postFromFrame(counted("5", "4"));
   await frame.dispatchEvent({ type: "load" });
+  await postFromFrame(counted("6", "5"));
   await settle();
-  assert.equal(byId("state-save-status").textContent, "", "the retired frame's note goes with it");
-  await postFromFrame(counted("9", "8"));
-  await settle();
-  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "4", "4", "9"],
-    "the new frame's edit does not wait out the old one's retry");
+  assert.equal(puts(api).length, 1, "the rest wait for the first");
+  assert.equal(reads(), 0, "no resync overtakes a write on its way");
 
-  await advance(15000);
-  assert.equal(puts(api).length, 4);
+  first.resolve({ ok: true, status: 204 });
+  await settle();
+  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "5", "6"]);
+  assert.equal(reads(), 1, "the resync the load asked for runs once they have saved");
+  assert.equal(byId("state-changed-banner").hidden, true);
 });
 
-test("a frame replaced while its write is on the way lets the new frame save at once", async () => {
-  const { api, frame, postFromFrame } = await loadDetail({ responses: [never()] });
+test("a replaced frame's last edit is still saved, before the new frame's", async () => {
+  const { api, advance, frame, byId, postFromFrame } = await loadDetail({ responses: [dropped()] });
   await postFromFrame(counted("4", "3"));
   await settle();
   await frame.dispatchEvent({ type: "load" });
-  await postFromFrame(counted("9", "8"));
+  await postFromFrame(counted("9", "4"));
   await settle();
-  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "9"]);
-  assert.equal(puts(api)[0].signal.aborted, false, "the request already sent is left to finish");
+  assert.equal(puts(api).length, 1);
+
+  await advance(1000);
+  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "4", "9"]);
+  assert.equal(byId("state-changed-banner").hidden, true);
+});
+
+test("a replaced frame's refusal drops its own later edits but not the new frame's", async () => {
+  const first = deferred();
+  const { api, frame, byId, postFromFrame } = await loadDetail({ responses: [first.promise] });
+  await postFromFrame(counted("4", "3"));
+  await postFromFrame(counted("5", "4"));
+  await frame.dispatchEvent({ type: "load" });
+  await postFromFrame(counted("9", "3"));
+  first.resolve({ ok: false, status: 409 });
+  await settle();
+  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "9"],
+    "the old document's second edit assumed its first saved");
+  assert.equal(byId("state-changed-banner").hidden, true, "the hold belongs to the document on screen");
 });
 
 for (const status of [401, 403, 409]) {

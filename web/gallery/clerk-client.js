@@ -13,17 +13,26 @@ function withTimeout(promise, message) {
   ]).finally(() => clearTimeout(timer));
 }
 
+// A download still on its way is shared, so starting again after a timeout
+// never runs a script twice. One that failed is forgotten and fetched again.
+const scriptLoads = new Map();
+
 function loadScript(src, publishableKey) {
-  return new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = src;
-    script.async = true;
-    script.crossOrigin = 'anonymous';
-    if (publishableKey) script.dataset.clerkPublishableKey = publishableKey;
-    script.onload = resolve;
-    script.onerror = () => reject(new Error(msg('clerk.unavailable')));
-    document.head.append(script);
-  });
+  if (!scriptLoads.has(src)) {
+    const loading = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.async = true;
+      script.crossOrigin = 'anonymous';
+      if (publishableKey) script.dataset.clerkPublishableKey = publishableKey;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error(msg('clerk.unavailable')));
+      document.head.append(script);
+    });
+    loading.catch(() => scriptLoads.delete(src));
+    scriptLoads.set(src, loading);
+  }
+  return scriptLoads.get(src);
 }
 
 // Ordinary pages need Clerk for two things the first paint does not: keeping
@@ -83,10 +92,24 @@ function msUntilSessionExpires() {
   return Number.isFinite(left) ? left - window.performance.now() : 0;
 }
 
+// A start that failed, on a phone that came back offline say, is not the answer
+// for the rest of the page's life: the next caller starts again.
 export function clerkClient() {
-  if (!clientPromise) clientPromise = withTimeout(loadClient(), msg('clerk.noResponse'));
+  if (!clientPromise) {
+    clientPromise = withTimeout(loadClient(), msg('clerk.noResponse'));
+    clientPromise.catch(() => { clientPromise = null; });
+  }
   return clientPromise;
 }
+
+// api.js, a classic script, renews a lapsed session through this when a request
+// is refused, and may be the first to need Clerk (Exh-3qkq). A page of an
+// instance without Clerk has no session to renew, which is not a failure.
+window.ExhibitClerk = {
+  start: () => (document.querySelector('meta[name="clerk-publishable-key"]') ? clerkClient() : Promise.resolve(null)),
+};
+
+let sdkLoad;
 
 async function loadClient() {
   const publishableKey = document.querySelector('meta[name="clerk-publishable-key"]')?.content;
@@ -96,13 +119,14 @@ async function loadClient() {
     loadScript(`${frontend}/npm/@clerk/ui@1.41.2/dist/ui.browser.js`),
     loadScript(`${frontend}/npm/@clerk/clerk-js@6.40.1/dist/clerk.browser.js`, publishableKey),
   ]);
-  await window.Clerk.load({
+  sdkLoad ||= window.Clerk.load({
     ui: { ClerkUI: window.__internal_ClerkUICtor },
     appearance: clerkAppearance,
     signInUrl: '/auth/login',
     signUpUrl: '/auth/signup',
     afterSignOutUrl: '/auth/logout',
-  });
+  }).catch(error => { sdkLoad = null; throw error; });
+  await sdkLoad;
   // The sign-in descent holds its own downloads back until Clerk is up.
   window.dispatchEvent(new Event('exhibit:clerk-loaded'));
   return window.Clerk;

@@ -34,22 +34,21 @@ function network(statuses = []) {
   return { sent, fetch };
 }
 
-// A started ClerkJS whose renewed token names `user` unless told otherwise.
+// clerk-client.js's start for a ClerkJS whose renewed token names user_a
+// unless told otherwise.
 function hostedSession(getToken = async () => token("user_a")) {
   const renewals = [];
-  return {
-    renewals,
-    Clerk: { loaded: true, session: { getToken: (options) => { renewals.push(options); return getToken(); } } }
-  };
+  const Clerk = { session: { getToken: (options) => { renewals.push(options); return getToken(); } } };
+  return { renewals, Clerk, ExhibitClerk: { start: async () => Clerk } };
 }
 
 // The cookie the page's requests go out with, as the user who loaded it.
-function loadPage(globals, { cookie = "__session=" + token("user_a"), hosted = true } = {}) {
+function loadPage(globals, { cookie = "__session=" + token("user_a") } = {}) {
   const page = loadPageScript([API_JS], { TOKEN: "", READ_ONLY: false, STATE_WRITABLE: true, atob, DOMException, ...globals });
   page.document.cookie = cookie;
-  page.document.querySelector = (selector) => (hosted && selector === 'meta[name="clerk-publishable-key"]' ? { content: "pk_test" } : null);
   return page;
 }
+const SENDER = "X-Exhibit-Session-User";
 
 const write = { method: "PUT", body: JSON.stringify({ key: "water", value: "4" }) };
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -57,7 +56,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 test("a request refused for an expired hosted session renews it and is sent once more", async () => {
   const net = network([401]);
   const session = hostedSession();
-  const { window } = loadPage({ fetch: net.fetch, Clerk: session.Clerk });
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
 
   const response = await window.apiStateFetch(STATE_URL, write);
 
@@ -65,14 +64,18 @@ test("a request refused for an expired hosted session renews it and is sent once
   assert.deepEqual(session.renewals.map(options => options.skipCache), [true],
     "the cached token is the one the server refused, so a fresh one is fetched");
   assert.equal(net.sent.length, 2);
-  assert.deepEqual(net.sent[1], net.sent[0], "the same request, with the same body, goes again");
+  const [first, again] = net.sent;
+  assert.deepEqual([again.path, again.opts.method, again.opts.body], [first.path, first.opts.method, first.opts.body],
+    "the same request, with the same body, goes again");
+  assert.equal(first.opts.headers[SENDER], undefined);
+  assert.equal(again.opts.headers[SENDER], "user_a", "naming its first sender, so the server refuses it as anyone else");
 });
 
 test("requests refused together share one renewal", async () => {
   const net = network([401, 401]);
   let renewed;
   const session = hostedSession(() => new Promise(resolve => { renewed = resolve; }));
-  const { window } = loadPage({ fetch: net.fetch, Clerk: session.Clerk });
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
 
   const saving = window.apiStateFetch(STATE_URL, write);
   const reading = window.apiFetch(STATE_URL);
@@ -88,7 +91,7 @@ test("requests refused together share one renewal", async () => {
 test("a request is sent again at most once", async () => {
   const net = network([401, 401]);
   const session = hostedSession();
-  const { window } = loadPage({ fetch: net.fetch, Clerk: session.Clerk });
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
 
   const response = await window.apiStateFetch(STATE_URL, write);
 
@@ -99,7 +102,7 @@ test("a request is sent again at most once", async () => {
 test("a request is never sent again as another user", async () => {
   const net = network([401]);
   const session = hostedSession(async () => token("user_b"));
-  const { window } = loadPage({ fetch: net.fetch, Clerk: session.Clerk });
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
 
   const response = await window.apiFetch("/api/account", { method: "DELETE" });
 
@@ -110,13 +113,13 @@ test("a request is never sent again as another user", async () => {
 test("a session that has ended keeps its refusal", async () => {
   const net = network([401]);
   const session = hostedSession(async () => null);
-  const { window } = loadPage({ fetch: net.fetch, Clerk: session.Clerk });
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
 
   assert.equal((await window.apiStateFetch(STATE_URL, write)).status, 401);
   assert.equal(net.sent.length, 1);
 
   const signedOut = network([401]);
-  const page = loadPage({ fetch: signedOut.fetch, Clerk: { loaded: true, session: null } });
+  const page = loadPage({ fetch: signedOut.fetch, ExhibitClerk: { start: async () => ({ session: null }) } });
   assert.equal((await page.window.apiStateFetch(STATE_URL, write)).status, 401);
   assert.equal(signedOut.sent.length, 1);
 });
@@ -124,48 +127,52 @@ test("a session that has ended keeps its refusal", async () => {
 test("a renewal that cannot reach Clerk fails like a dropped connection", async () => {
   const net = network([401]);
   const session = hostedSession(async () => { throw new TypeError("Load failed"); });
-  const { window } = loadPage({ fetch: net.fetch, Clerk: session.Clerk });
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
 
   await assert.rejects(window.apiStateFetch(STATE_URL, write), { name: "TypeError" },
     "an unknown outcome, which a caller that retries dropped requests will send again");
   assert.equal(net.sent.length, 1);
 });
 
-test("a request refused before Clerk has started waits for it", async () => {
+test("a request refused before Clerk has started starts it and waits", async () => {
   const net = network([401]);
   const session = hostedSession();
-  const page = loadPage({ fetch: net.fetch });
+  let started;
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: { start: () => new Promise(resolve => { started = resolve; }) } });
 
-  const saving = page.window.apiStateFetch(STATE_URL, write);
+  const saving = window.apiStateFetch(STATE_URL, write);
   await tick();
   assert.equal(net.sent.length, 1);
-  page.window.Clerk = session.Clerk;
-  await page.dispatchOnWindow("exhibit:clerk-loaded");
+  started(session.Clerk);
 
   assert.equal((await saving).status, 200);
   assert.equal(net.sent.length, 2);
 });
 
-test("a Clerk that does not start in time fails like a dropped connection", async () => {
+test("a Clerk that cannot start fails like a dropped connection, and is started again next time", async () => {
+  const net = network([401, 401]);
+  const session = hostedSession();
+  const starts = [Promise.reject(new Error("account service did not respond")), Promise.resolve(session.Clerk)];
+  starts[0].catch(() => {});
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: { start: () => starts.shift() } });
+
+  await assert.rejects(window.apiStateFetch(STATE_URL, write), { name: "TypeError" });
+  assert.equal((await window.apiStateFetch(STATE_URL, write)).status, 200);
+  assert.equal(net.sent.length, 3);
+});
+
+test("a page of an instance without Clerk keeps its refusal", async () => {
   const net = network([401]);
-  const timers = [];
-  const { window } = loadPage({
-    fetch: net.fetch,
-    setTimeout: (fn, ms) => timers.push({ fn, ms }),
-    clearTimeout: () => {}
-  });
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: { start: async () => null } });
 
-  const saving = window.apiStateFetch(STATE_URL, write);
-  await tick();
-  timers.find(timer => timer.ms === 15000).fn();
-
-  await assert.rejects(saving, { name: "TypeError" });
+  assert.equal((await window.apiStateFetch(STATE_URL, write)).status, 401);
   assert.equal(net.sent.length, 1);
 });
 
 test("a page without a hosted session has nothing to renew", async () => {
   const net = network([401]);
-  const { window } = loadPage({ fetch: net.fetch }, { cookie: "", hosted: false });
+  const session = hostedSession();
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk }, { cookie: "" });
 
   const response = await window.apiStateFetch(STATE_URL, write);
 
@@ -177,7 +184,7 @@ test("a request that gives up stops waiting without cancelling the renewal for o
   const net = network([401, 401]);
   let renewed;
   const session = hostedSession(() => new Promise(resolve => { renewed = resolve; }));
-  const { window } = loadPage({ fetch: net.fetch, Clerk: session.Clerk });
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
   const giveUp = new AbortController();
 
   const abandoned = window.apiStateFetch(STATE_URL, { ...write, signal: giveUp.signal });
@@ -194,7 +201,7 @@ test("a request that gives up stops waiting without cancelling the renewal for o
 test("other refusals are not renewals", async () => {
   const net = network([403, 409]);
   const session = hostedSession();
-  const { window } = loadPage({ fetch: net.fetch, Clerk: session.Clerk });
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
 
   assert.equal((await window.apiFetch(STATE_URL)).status, 403);
   assert.equal((await window.apiStateFetch(STATE_URL, write)).status, 409);

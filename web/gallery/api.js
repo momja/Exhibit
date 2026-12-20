@@ -114,15 +114,15 @@
   // (Exh-3qkq). The server refuses before any handler runs, so renewing the
   // token and sending the same request once more is safe for every method.
   //
-  // The request goes again only as the user who sent it: the renewed token
-  // must name the same user as the cookie it went out with. Another account
-  // signed in meanwhile, a session that ended, or a page with no hosted
-  // session leaves the 401 standing. A renewal that could not finish (no
-  // network, or Clerk not started in time) says nothing about the session, so
-  // the request fails the way a dropped connection does, and a caller that
-  // retries those will try again. Requests refused together share one
-  // renewal, and each stops waiting for it when its own signal aborts.
-  var CLERK_START_MS = 15000;
+  // The request goes again only as the user who sent it. It names the user
+  // from the cookie its first attempt carried, and the server refuses it if
+  // the session belongs to anyone else by then (auth.SessionUserHeader); a
+  // renewed token for another user is not even tried. A session that ended,
+  // or a page with no hosted session, leaves the 401 standing. A renewal that
+  // could not finish (no network, or Clerk not started) says nothing about the
+  // session, so the request fails the way a dropped connection does, and a
+  // caller that retries those will try again. Requests refused together share
+  // one renewal, and each stops waiting for it when its own signal aborts.
   var RENEWAL_MS = 10000;
   var sessionRenewal = null;
 
@@ -138,30 +138,23 @@
       throw new TypeError('the session could not be renewed');
     }
     if (!token || tokenUser(token) !== sender) return response;
-    return fetch(path, opts);
+    var headers = Object.assign({}, opts.headers, { 'X-Exhibit-Session-User': sender });
+    return fetch(path, Object.assign({}, opts, { headers: headers }));
   }
 
-  // The new token, or null when there is no session to renew.
+  // The new token, or null when there is no session to renew. Hosted pages
+  // start Clerk once they have settled (clerk-client.js), so a page just
+  // brought back may be refused before Clerk is there; this starts it.
   function renewSession() {
-    sessionRenewal = sessionRenewal || startedClerk()
-      .then(function(clerk) {
-        if (!clerk || !clerk.session) return null;
-        return withDeadline(clerk.session.getToken({ skipCache: true }), RENEWAL_MS);
+    var clerk = window.ExhibitClerk;
+    if (!clerk) return Promise.resolve(null);
+    sessionRenewal = sessionRenewal || clerk.start()
+      .then(function(started) {
+        if (!started || !started.session) return null;
+        return withDeadline(started.session.getToken({ skipCache: true }), RENEWAL_MS);
       })
       .finally(function() { sessionRenewal = null; });
     return sessionRenewal;
-  }
-
-  // Hosted pages start Clerk once they have settled, and a page brought back
-  // from the background starts it then (clerk-client.js), so a request can be
-  // refused before Clerk is there to renew anything.
-  function startedClerk() {
-    if (window.Clerk && window.Clerk.loaded) return Promise.resolve(window.Clerk);
-    if (!document.querySelector('meta[name="clerk-publishable-key"]')) return Promise.resolve(null);
-    var loaded = new Promise(function(resolve) {
-      window.addEventListener('exhibit:clerk-loaded', function() { resolve(window.Clerk); }, { once: true });
-    });
-    return withDeadline(loaded, CLERK_START_MS);
   }
 
   function sessionCookie() {

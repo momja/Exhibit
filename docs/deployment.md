@@ -472,6 +472,11 @@ identities. Exhibit still owns library access, administrator roles, entitlements
 and disabled-account checks. Local disabling takes effect on the next request;
 Clerk session revocation takes effect within the short-lived JWT/cache window
 (the profile/session cache lasts at most 30 seconds).
+A page brought back after its cookie lapsed (a phone that put the app away
+stops ClerkJS's renewal timer) renews it once when a request is refused with
+401 and sends that request again. The resend carries `X-Exhibit-Session-User`,
+the user its first attempt was sent as, and the server refuses it if the
+session now belongs to anyone else.
 No long-lived Exhibit session is issued for a Clerk login. Provider profiles and
 session creation times are refreshed through Clerk with a bounded cache; share
 recipients are resolved against current verified primary emails at grant time,

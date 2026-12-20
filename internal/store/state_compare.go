@@ -71,34 +71,36 @@ func (m StateMatch) check(ctx context.Context, tx *sql.Tx, id string, principal 
 	return nil
 }
 
-// applied reports whether this edit's outcome is already in place. A browser
-// resends an edit whose response it lost (Exh-3qkq), and if the first attempt
-// committed, the predecessor the edit names is gone.
-//
-// A set must find its own Write on the row. Its value alone is not enough: two
-// people who each count 3 to 4 save the same value, and accepting the second
-// would lose a count. A removal asks only that the data be gone, so finding it
-// gone, whoever removed it, is the outcome it asked for, and accepting it
-// changes nothing.
+// applied reports whether this edit already committed. A browser resends an
+// edit whose response it lost (Exh-3qkq), and if the first attempt committed,
+// the predecessor it names is gone, or has come back after a change made since.
+// Only its receipt tells the two apart: two people who each count 3 to 4 send
+// the same value from the same predecessor, and only the first counted.
 func (e StateEdit) applied(ctx context.Context, tx *sql.Tx, id string, principal ViewerID) (bool, error) {
-	if e.Value != nil {
-		if e.Write == "" {
-			return false, nil
-		}
-		var found bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM artifact_state
-			WHERE artifact_id=? AND user_id=? AND key=? AND write_id=?)`, id, principal, *e.Key, e.Write).Scan(&found)
-		return found, err
-	}
-	gone := StateMatch{}
-	if e.Key == nil {
-		gone.All = map[string]string{}
-	}
-	err := gone.check(ctx, tx, id, principal, e.Key)
-	if errors.Is(err, ErrStateChanged) {
+	if e.Write == "" {
 		return false, nil
 	}
-	return err == nil, err
+	var found bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM artifact_state_writes
+		WHERE artifact_id=? AND user_id=? AND write_id=?)`, id, principal, e.Write).Scan(&found)
+	return found, err
+}
+
+// stateWriteReceiptAge is how long a receipt is kept: far longer than a page
+// keeps resending, and short enough that a principal's receipts stay few.
+const stateWriteReceiptAge = "-1 day"
+
+func (e StateEdit) recordReceipt(ctx context.Context, tx *sql.Tx, id string, principal ViewerID) error {
+	if e.Write == "" {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO artifact_state_writes (artifact_id, user_id, write_id)
+		VALUES (?, ?, ?)`, id, principal, e.Write); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM artifact_state_writes
+		WHERE artifact_id=? AND user_id=? AND saved_at < datetime('now', ?)`, id, principal, stateWriteReceiptAge)
+	return err
 }
 
 // CompareStateAsViewer resolves the grant and row principal together with both
@@ -117,16 +119,15 @@ func (s *SQLiteStore) CompareStateAsViewer(ctx context.Context, viewer ViewerID,
 		switch {
 		case edit.Value != nil && edit.Key != nil:
 			err = upsertState(ctx, tx, artifactID, principal, *edit.Key, *edit.Value)
-			if err == nil {
-				_, err = tx.ExecContext(ctx, `UPDATE artifact_state SET write_id=NULLIF(?, '')
-					WHERE artifact_id=? AND user_id=? AND key=?`, edit.Write, artifactID, principal, *edit.Key)
-			}
 		case edit.Key != nil:
 			_, err = tx.ExecContext(ctx, `DELETE FROM artifact_state WHERE artifact_id=? AND user_id=? AND key=?`, artifactID, principal, *edit.Key)
 		default:
 			_, err = tx.ExecContext(ctx, `DELETE FROM artifact_state WHERE artifact_id=? AND user_id=?`, artifactID, principal)
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return edit.recordReceipt(ctx, tx, artifactID, principal)
 	})
 }
 

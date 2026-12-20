@@ -609,10 +609,10 @@ can omit it. Browser writes also compare the exact original saved string.
 See [conditional data edits](home-widgets.md#browser-concurrency) for the
 `expected` object and clear semantics. A mismatch returns 409 with
 `state_changed`. A client may resend an edit whose response it lost: a
-conditional PUT may carry `"write"`, a name of up to 64 bytes it keeps for
-every send of that edit, and succeeds if the row was last saved under that
-name; a conditional DELETE succeeds if the key, or every row, is already
-gone. Legacy edits without a precondition remain unconditional.
+conditional PUT or DELETE may carry `"write"`, a name of up to 64 bytes it
+keeps for every send of that edit. The server keeps the names of committed
+edits for a day, and a repeat under one of them succeeds without changing
+anything. Legacy edits without a precondition remain unconditional.
 
 `GET /api/artifacts/:id/state/events` streams notices for the same rows
 using authenticated `fetch` without an SSE ticket. Refetch on `ready`

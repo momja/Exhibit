@@ -8,43 +8,70 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Exh-3qkq: a browser resends a conditional edit whose response it lost. When
-// the first attempt committed, the repeat finds its own outcome instead of the
-// predecessor it names, and that is not a change made elsewhere.
+// Exh-3qkq: a browser resends a conditional edit whose response it lost, under
+// the name it gave the edit. If the first attempt committed, the repeat is told
+// it saved, and changes nothing.
 func TestCompareStateAcceptsAnEditAlreadyApplied(t *testing.T) {
 	ctx := context.Background()
 	f := newSharedFixture(t, ShareStateOwn)
 	s, id, viewer := f.s, f.artifactID, ViewerID(alice)
 	text := func(v string) *string { return &v }
 	compare := func(edit StateEdit) error { return s.CompareStateAsViewer(ctx, viewer, id, edit) }
+	saved := func() map[string]string {
+		state, err := s.GetStateAsViewer(ctx, viewer, id)
+		require.NoError(t, err)
+		return state
+	}
 
-	set := StateEdit{Key: text("water"), Value: text("4"), Expected: &StateMatch{}, Write: "w1"}
+	set := StateEdit{Key: text("water"), Value: text("4"), Expected: &StateMatch{}, Write: "set-1"}
 	require.NoError(t, compare(set))
 	require.NoError(t, compare(set), "the repeat of a committed set")
-	assert.ErrorIs(t, compare(StateEdit{Key: text("water"), Value: text("5"), Expected: &StateMatch{}, Write: "w2"}), ErrStateChanged,
+	assert.ErrorIs(t, compare(StateEdit{Key: text("water"), Value: text("5"), Expected: &StateMatch{}, Write: "set-2"}), ErrStateChanged,
 		"a different value over a predecessor that moved is still a conflict")
 
 	require.NoError(t, s.SetStateAsViewer(ctx, viewer, id, "water", "7"))
 	require.NoError(t, compare(set), "the repeat of a set that committed and was then overwritten")
+	assert.Equal(t, "7", saved()["water"], "and it does not undo the change made since")
 
-	remove := StateEdit{Key: text("water"), Expected: &StateMatch{Value: text("7")}}
+	remove := StateEdit{Key: text("water"), Expected: &StateMatch{Value: text("7")}, Write: "remove-1"}
 	require.NoError(t, compare(remove))
 	require.NoError(t, compare(remove), "the repeat of a committed delete")
 
-	require.NoError(t, s.SetStateAsViewer(ctx, viewer, id, "water", "9"))
-	assert.ErrorIs(t, compare(remove), ErrStateChanged, "a delete over a value written elsewhere is still a conflict")
-
-	before, err := s.GetStateAsViewer(ctx, viewer, id)
-	require.NoError(t, err)
-	clear := StateEdit{Expected: &StateMatch{All: before}}
+	clear := StateEdit{Expected: &StateMatch{All: saved()}, Write: "clear-1"}
 	require.NoError(t, compare(clear))
-	require.NoError(t, compare(clear), "the repeat of a committed clear")
-	after, err := s.GetStateAsViewer(ctx, viewer, id)
-	require.NoError(t, err)
-	assert.Empty(t, after)
-
 	require.NoError(t, s.SetStateAsViewer(ctx, viewer, id, "water", "1"))
-	assert.ErrorIs(t, compare(clear), ErrStateChanged, "a clear over rows written elsewhere is still a conflict")
+	require.NoError(t, compare(clear), "the repeat of a committed clear")
+	assert.Equal(t, map[string]string{"water": "1"}, saved(), "and it does not clear what was saved since")
+}
+
+// A resend must not apply an edit a second time when a change made since
+// happens to put its predecessor back.
+func TestCompareStateNeverAppliesAnEditTwice(t *testing.T) {
+	ctx := context.Background()
+	f := newSharedFixture(t, ShareStateOwn)
+	s, id, viewer := f.s, f.artifactID, ViewerID(alice)
+	text := func(v string) *string { return &v }
+	compare := func(edit StateEdit) error { return s.CompareStateAsViewer(ctx, viewer, id, edit) }
+	saved := func() map[string]string {
+		state, err := s.GetStateAsViewer(ctx, viewer, id)
+		require.NoError(t, err)
+		return state
+	}
+
+	// A phone adds a key, loses the answer, and meanwhile a laptop deletes it.
+	add := StateEdit{Key: text("note"), Value: text("milk"), Expected: &StateMatch{}, Write: "phone-add"}
+	require.NoError(t, compare(add))
+	require.NoError(t, s.DeleteStateAsViewer(ctx, viewer, id, "note"))
+	require.NoError(t, compare(add))
+	assert.NotContains(t, saved(), "note", "the laptop's deletion stands")
+
+	// A phone deletes a key, loses the answer, and meanwhile it is saved again.
+	require.NoError(t, s.SetStateAsViewer(ctx, viewer, id, "note", "eggs"))
+	remove := StateEdit{Key: text("note"), Expected: &StateMatch{Value: text("eggs")}, Write: "phone-remove"}
+	require.NoError(t, compare(remove))
+	require.NoError(t, s.SetStateAsViewer(ctx, viewer, id, "note", "eggs"))
+	require.NoError(t, compare(remove))
+	assert.Equal(t, "eggs", saved()["note"], "the value saved since stands")
 }
 
 // Two people who each count 3 to 4 send the same value with the same
@@ -67,4 +94,24 @@ func TestCompareStateRefusesASecondEditWithTheSameValue(t *testing.T) {
 	unnamed := first
 	unnamed.Write = ""
 	assert.ErrorIs(t, compare(unnamed), ErrStateChanged, "an edit with no name cannot claim an earlier one")
+}
+
+// Receipts are kept a day, so a principal's stay few.
+func TestCompareStateForgetsOldReceipts(t *testing.T) {
+	ctx := context.Background()
+	f := newSharedFixture(t, ShareStateOwn)
+	s, id, viewer := f.s, f.artifactID, ViewerID(alice)
+	text := func(v string) *string { return &v }
+	compare := func(edit StateEdit) error { return s.CompareStateAsViewer(ctx, viewer, id, edit) }
+	receipts := func() int {
+		var n int
+		require.NoError(t, s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM artifact_state_writes WHERE artifact_id=?`, id).Scan(&n))
+		return n
+	}
+
+	require.NoError(t, compare(StateEdit{Key: text("a"), Value: text("1"), Expected: &StateMatch{}, Write: "old"}))
+	_, err := s.db.ExecContext(ctx, `UPDATE artifact_state_writes SET saved_at = datetime('now', '-25 hours') WHERE write_id='old'`)
+	require.NoError(t, err)
+	require.NoError(t, compare(StateEdit{Key: text("b"), Value: text("1"), Expected: &StateMatch{}, Write: "new"}))
+	assert.Equal(t, 1, receipts())
 }

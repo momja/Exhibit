@@ -96,6 +96,14 @@ func newClerk(publishableKey, appOrigin string, config *clerk.ClientConfig) (*Cl
 	return c, nil
 }
 
+// SessionUserHeader names the Clerk user a request was first sent as. A page
+// sends a request again after renewing a session that lapsed while it was put
+// away (Exh-3qkq), naming the user from the cookie the first attempt carried.
+// If the session now belongs to someone else, or still to no one, the request
+// is refused before any handler runs, so it never goes through as another
+// account.
+const SessionUserHeader = "X-Exhibit-Session-User"
+
 // Middleware leaves unauthenticated requests to Exhibit's existing route gates.
 // Invalid/expired cookies follow the same path: a page's gate offers them the
 // handshake first (HandshakeRedirect), and otherwise the login page, which
@@ -104,6 +112,10 @@ func newClerk(publishableKey, appOrigin string, config *clerk.ClientConfig) (*Cl
 func (c *Clerk) Middleware(next http.Handler) http.Handler {
 	verified := c.middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if c.completeHandshake(w, r) {
+			return
+		}
+		if sender := r.Header.Get(SessionUserHeader); sender != "" && c.Subject(r) != "clerk:"+sender {
+			http.Error(w, "the session changed", http.StatusUnauthorized)
 			return
 		}
 		next.ServeHTTP(w, r)

@@ -119,6 +119,14 @@ function mayApprove() {
 // and reopened (Exh-3qkq). That write is sent again with the writes behind it
 // waiting. Each write carries a name of its own, the same on every attempt, so
 // the server can tell a repeat of an edit it already saved from a new one.
+//
+// A write is the person's edit, not the document's, so it goes out in order
+// however the frame changes meanwhile. The frame's own load event comes after
+// the writes an artifact makes while it starts, and a replaced document's last
+// edits are still edits; the server refuses one that a new version or a
+// changed policy has made stale. Only the hold and its banner belong to the
+// document on screen. A refusal drops the rest of its document's writes, which
+// assumed it saved.
 const STATE_WRITE_ATTEMPT_MS = 15000;
 const STATE_WRITE_RETRY_MS = 1000;
 const STATE_WRITE_RETRY_MAX_MS = 15000;
@@ -129,16 +137,14 @@ let pendingStateWrites = 0;
 let stateWriteGeneration = 0;
 let stateWriteTail = null;
 let stateWriteBlocked = false;
-// Lets go of the write being sent when its frame is replaced, so the new
-// frame's edits go out at once. A request already on its way is left to
-// finish, as it always was, and its answer is ignored; it is not sent again.
-let retireStateWrite = () => {};
+let refusedStateGeneration = -1;
 
 const stateBanner = document.getElementById('state-changed-banner');
 const stateMessage = stateBanner?.querySelector('.banner-body span');
 const stateChangedText = stateMessage?.textContent;
 
 function holdLocalEdits(generation) {
+  refusedStateGeneration = generation;
   if (generation !== previewGeneration) return;
   stateWriteBlocked = true;
   stateResyncQueued = false;
@@ -147,7 +153,6 @@ function holdLocalEdits(generation) {
 }
 
 onPreviewReset(() => {
-  retireStateWrite();
   if (!stateWriteBlocked) return;
   stateWriteBlocked = false;
   if (stateBanner) stateBanner.hidden = true;
@@ -189,14 +194,12 @@ function noteStateWriteWaiting(waiting) {
 function sendStateWrite(path, opts, message) {
   if (stateWriteBlocked) return;
   const generation = previewGeneration;
-  const current = () => !stateWriteBlocked && generation === previewGeneration;
   pendingStateWrites++;
   stateWriteGeneration++;
   const send = async () => {
-    const notice = setTimeout(() => noteStateWriteWaiting(current()), STATE_WRITE_NOTICE_MS);
-    const retired = new Promise(resolve => { retireStateWrite = resolve; });
+    const notice = setTimeout(() => noteStateWriteWaiting(true), STATE_WRITE_NOTICE_MS);
     try {
-      if (!current()) return;
+      if (generation === refusedStateGeneration) return;
       if (message.version && !message.expected) return holdLocalEdits(generation);
       if (message.expected) {
         const payload = opts.body ? JSON.parse(opts.body) : {};
@@ -204,17 +207,15 @@ function sendStateWrite(path, opts, message) {
         opts.headers = { 'X-Exhibit-State-Match': '1' };
       }
       for (let attempt = 1; ; attempt++) {
-        const outcome = await Promise.race([writeStateOnce(path, opts, message.version), retired]);
-        if (outcome === 'saved' || !current()) return;
+        const outcome = await writeStateOnce(path, opts, message.version);
+        if (outcome === 'saved') return;
         if (outcome === 'refused') return holdLocalEdits(generation);
-        await Promise.race([retryDelay(attempt), retired]);
-        if (!current()) return;
+        await retryDelay(attempt);
       }
     } catch {
       holdLocalEdits(generation);
     } finally {
       clearTimeout(notice);
-      retireStateWrite = () => {};
       noteStateWriteWaiting(false);
       pendingStateWrites--;
       if (!pendingStateWrites) {
