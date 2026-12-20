@@ -345,6 +345,31 @@ Expand an account to see which artifacts use it, add another account,
 reconnect, or disconnect it. To remove access for one artifact, open its
 connection and choose **Unlink from artifact**. Saved results remain.
 
+### Starting from an external agent
+
+A connected MCP agent can [discover named services and suggest
+access](agent.md#building-with-connections-and-ai) while building an
+artifact. It can see whether an account is saved and whether a link needs
+repair. The person chooses the account in Exhibit. Already linked custom
+sites can be discovered by origin. Private paths and account details stay
+out of discovery. An agent can still read the artifact’s source and saved data.
+
+Follow **Open in Exhibit** or open the artifact from the library. Choose
+**Review** for the service, select or connect the right account, check its
+destinations, then **Link account**. Cancelling returns to the same artifact.
+Sign-in alone never links an account. On this path the site choices and
+**Server requests** are separate steps in the artifact review. Approve
+only what you intend to allow. A server request can change data, even
+when the artifact presents itself as a viewer. With **Any site** enabled,
+server requests still check the explicit list of approved sites.
+
+Use **More → Review access** to finish later. After a change, new requests
+appear on the next visit. An open page offers the new version separately
+so you can finish your work. Unlink accounts in **Connections**. An agent
+dropping its request does not unlink them. Sign-in returns are bound to
+the current viewer, artifact, request and service. If a return is stale,
+reopen the latest version and review it again.
+
 ### Custom accounts
 
 Custom credentials live under **Advanced connections** and appear only when

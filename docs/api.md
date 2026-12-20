@@ -25,6 +25,7 @@ GET    /api/agent-grants             List the owner's connections: {"grants": [.
 POST   /api/agent-grants             Issue {"label": "My agent"} → {"grant": {...}, "token": "exgrant_..."} (201)
 DELETE /api/agent-grants/:grantID    Revoke a connection (204; foreign/missing id: 404)
 GET    /api/agent/credential         Describe the authenticated agent credential
+GET    /api/agent/connections        Library grant only, optional ?artifact_id=<uuid>
 ```
 
 Management requires a signed-in session. On an instance with no configured login,
@@ -51,10 +52,14 @@ allowlist also refuses direct state writes and erasure, artifact deletion,
 shares/grants, origin-decision routes, versions/restore, tags/collections,
 duplicate, refetch, imports/exports, account/admin, pages and partials. Only source and widget changes create restorable versions.
 
-Ordinary API validation, quotas and revision preconditions still apply. Agent
-PATCH cannot set `share_state_mode`; it **can** set `network_allowlist` and
-capability approval fields, as Pi can. No MCP tool exposes those fields; the
-absence of an approval tool is not a field-level API restriction. Versions take
+Ordinary API validation, quotas and revision preconditions still apply.
+The core restricts both OAuth and manually issued library grants, including
+older grants. A create may specify `title`, `tier`, `body`, `url`, `snapshot`
+and `setup`. A PATCH may specify `title`, `tier`, `body`, `edits`,
+`expected_source_revision`, `source_url` and `setup`. Direct clients that
+used to send approval fields must omit them. Supplying even an empty
+`network_allowlist`, a false approval flag, or an unknown field rejects the
+entire operation with 400. Pi retains its separate session policy. Versions take
 `origin=agent`, the grant label as `message`, and `grant:<id>` as `session_id`
 from the resolved grant, never from the caller's claimed provenance. See
 [Conditional source and widget saves](#conditional-source-and-widget-saves-av-n0gl)
@@ -142,6 +147,54 @@ expiry or refresh token. It is an ordinary library grant with both `label` and
 **Settings → Connected agents**; there is no separate OAuth revocation route.
 
 Screenshot: [Library consent](screenshots/Exh-rhlq/01-consent.png).
+
+### MCP discovery and setup
+
+`GET /api/agent/connections` returns `enabled` and a `providers` array of
+named services with `id`, `name`, `origins`, `saved` and `needs_reconnect`.
+An enabled instance can have an empty directory. Only library grants can
+use this route. Adding `artifact_id` requires a canonical UUID owned by
+the grant’s issuer. Missing, foreign and received artifacts return 404.
+`connections` lists linked origins, the matching provider where known,
+link status, missing origins and relay consent. An already linked custom
+site can appear without a named provider. `pending_requests` contains
+unfulfilled provider IDs. `setup_status` distinguishes outstanding new
+items (`needs_review`) from previously deferred or denied requests.
+
+A library create or source PATCH can include a complete declaration.
+
+```json
+{
+  "setup": {
+    "connections": [{"provider": "calendar", "reason": "Show upcoming meetings."}],
+    "ai": {"reason": "Summarize the meeting you select.", "optional": true}
+  }
+}
+```
+
+Use the IDs returned by discovery. Up to eight different providers may be
+requested. Reasons are required plain text of up to 1,000 characters.
+Omit credentials, sign-in URLs, accounts and permission flags. Both request
+kinds support `optional` and the owner may skip either. An empty object
+withdraws the suggestions. Changing the source without a declaration also
+retires them. A metadata-only change leaves the declaration alone. Exhibit
+still checks sites detected in the new document.
+
+Library source reads and successful writes include `artifact_url`,
+`theme_marker`, `setup_supported`, the declaration and its `setup_status`
+when confirmed. Missing status is unknown. Re-read before reporting a
+request as saved. See [the client workflow](agent.md#building-with-connections-and-ai)
+for examples, version compatibility and recovery.
+
+The owner’s page uses `GET` and `PUT /api/artifacts/:id/setup` with its
+viewer-bound `X-Exhibit-State-Channel`. A GET returns the current review
+fragment, 204 for no declaration, or a revision check with `?check=1`.
+A PUT submits the rendered `revision`, `item` and one `decision` (`allow`
+or `decline`). With an empty item, `seen` records that a foreground dialog
+opened and `defer` skips remaining unanswered requests. Neither grants access.
+An unanswered request stays pending in **Review access** after the tab closes.
+Account selection and linking use Connections. A stale choice returns 409.
+Agents cannot call either method.
 
 ### Remote MCP service
 
@@ -492,8 +545,8 @@ than a path segment, because an origin is arbitrary caller-supplied text and a
 path segment is resolved by the URL parser before the request is sent.
 
 Pi credentials and library grants cannot reach these origin-decision routes.
-Their artifact PATCH route still accepts `network_allowlist`, however; MCP tools
-expose no approval field. See **Agent grants and MCP** above for that boundary.
+Pi’s artifact PATCH still accepts `network_allowlist`. The core refuses it for
+library grants on both create and PATCH. See **Agent grants and MCP** above.
 
 ## Approved app actions
 

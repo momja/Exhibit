@@ -189,11 +189,22 @@ artifact's DOM:
   artifact and viewer). On an approved tool shared with them, a recipient is
   asked once whether it may use *their* allowance. Revocable in Settings.
 
-The endpoint enforces both; the host page's checks are only the UX. An agent
-or MCP credential cannot set `inference_approved` (400): unlike the other
-approvals it spends money, so it is only ever the owner's choice in Exhibit's
-chrome. "Not now" holds for the page load, so a tool that calls again at once
-is refused without the dialog returning; reloading asks again.
+The endpoint enforces both decisions. Pi and MCP credentials cannot set
+`inference_approved` (400). In the ordinary first-use prompt, **Not now**
+holds for the page load. Reloading allows another prompt.
+
+A connected agent may include `setup.ai` with a reason and mark it
+`"optional": true` in [a source save](agent.md#building-with-connections-and-ai).
+The owner can review AI before the artifact runs. That review explains
+what can leave the device and whose key or allowance pays. The choice
+persists across visits. After a deferral or refusal the live frame’s
+`available()` reports no AI methods for that request and a direct call
+fails without a second prompt. Use **More → Review access** to reconsider.
+A missing key can be added in Settings. The review uses cached availability,
+so discovery, saving and displaying the review do not dispatch AI jobs.
+A runtime call from the artifact page includes its source revision. An old
+tab cannot spend a newer version’s approval. Shared viewers still decide
+for themselves, and the AI bridge remains disabled in exports.
 
 ## Where people see it
 
