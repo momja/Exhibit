@@ -317,6 +317,21 @@ func TestMCPBriefingJourneyBrowser(t *testing.T) {
 	wait(`!document.querySelector('dialog[open]')`)
 	themes("rewrite")
 	require.Equal(t, 1, f.ai.calls())
+
+	// A first request after manual approval still hits the running frame's
+	// original CSP. Keep the refresh notice instead of asking a second time.
+	b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
+	const taskSite = `#access-review [data-origin="https://tasks.example.test"]`
+	wait(opened + ` && document.querySelector('` + taskSite + ` [data-decision=allow]:enabled')`)
+	b.run(chromedp.Click(chromedp.CSS(taskSite + " [data-decision=allow]")))
+	wait(`document.querySelector('` + taskSite + `[data-status=approved]') && !document.querySelector('#access-review button:disabled')`)
+	b.run(chromedp.Click(chromedp.CSS("[data-access-review-target=done]")))
+	wait(`!document.querySelector('dialog[open]') && !document.querySelector('[data-access-review-target=notice]').hidden`)
+	b.run(chromedp.Evaluate[chromedp.Void](`window.addEventListener('message', e => {
+		if (e.data?.__avNetwork && e.data.origin === 'https://tasks.example.test') window.tasksBlocked = true;
+	})`), chromedp.Poll[chromedp.Void](`((new Image()).src='https://tasks.example.test/icon', true)`,
+		chromedp.WithPollingInFrame(liveArtifactFrame(t, ctx))))
+	wait(`window.tasksBlocked && !document.querySelector('dialog[open]') && !document.querySelector('[data-access-review-target=refresh]').hidden`)
 }
 
 func liveArtifactFrame(t *testing.T, ctx context.Context) *chromedp.Node {

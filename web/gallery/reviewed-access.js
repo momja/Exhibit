@@ -5,10 +5,11 @@ export function reviewBlocks(frame, kind, origin) {
   if (frame?.id !== 'live-artifact-frame') return false;
   const review = document.getElementById('access-review');
   if (!review) return false;
-  // A running frame reports a blocked site only once. The network prompt
-  // queues sites outside this review until it closes. AI and relay requests
-  // can be retried by the caller.
-  if (review.open && kind !== 'site') return true;
-  return [...review.querySelectorAll('[data-kind]')].some(({ dataset }) =>
-    dataset.kind === kind && dataset.origin === origin && (review.open || dataset.status !== 'approved'));
+  const rows = [...review.querySelectorAll('[data-kind]')];
+  if (kind === 'site') {
+    // A running frame keeps its old CSP even after approval. The refresh
+    // notice covers that case. Only new sites go to the network prompt.
+    return rows.some(({ dataset }) => dataset.kind === 'site' && dataset.origin === origin);
+  }
+  return review.open || rows.some(({ dataset }) => dataset.kind === kind && dataset.status !== 'approved');
 }

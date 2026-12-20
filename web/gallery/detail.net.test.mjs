@@ -132,6 +132,20 @@ test("manual access review delays unknown sites and covers declared sites itself
   assert.deepEqual(originCalls(api), []);
 });
 
+test("a running document's old CSP cannot prompt again for a manually approved site", async () => {
+  const { byId, postFromFrame, api } = await loadDetail();
+  const origin = "https://tasks.example.test";
+  const review = byId("access-review");
+  review.open = false;
+  review.querySelectorAll = () => [{ dataset: { kind: "site", origin, status: "approved" } }];
+  await postFromFrame(report(origin));
+  assert.equal(byId("net-modal").open, false);
+  assert.deepEqual(originCalls(api), []);
+  await postFromFrame(report("https://other.example.test"));
+  assert.equal(byId("net-origin").textContent, "https://other.example.test");
+  assert.equal(byId("net-modal").open, true);
+});
+
 test("replacing the preview forgets site reports waiting behind access review", async () => {
   const { byId, postFromFrame, document } = await loadDetail();
   const review = byId("access-review");
