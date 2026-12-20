@@ -66,6 +66,7 @@ export const networkPrompt = {
 
     let pending = null;
     const queue = [];
+    const review = document.getElementById('access-review');
 
     // Advances to the next queued report, or closes the dialog when the
     // queue is empty. Every dismissal path goes through here, so "next" and
@@ -74,6 +75,7 @@ export const networkPrompt = {
       prompt.close();
     }
     function showNext() {
+      if (review?.open) { pending = null; return; }
       pending = queue.shift() || null;
       // Reports from a removed agent preview no longer describe the tool.
       while (pending && (pending.frame !== frame() || pending.artifactID !== artifactId())) pending = queue.shift() || null;
@@ -92,6 +94,8 @@ export const networkPrompt = {
     }
     modal.addEventListener('modal:closed', showNext);
     modal.addEventListener('modal:disconnected', () => { pending = null; queue.length = 0; });
+    review?.addEventListener('modal:closed', () => { if (!pending && queue.length) showNext(); });
+    review?.addEventListener('modal:disconnected', () => { queue.length = 0; });
     document.addEventListener('exhibit:preview-replacing', () => {
       pending = null;
       queue.length = 0;

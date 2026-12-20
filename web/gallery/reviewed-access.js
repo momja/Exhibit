@@ -5,7 +5,10 @@ export function reviewBlocks(frame, kind, origin) {
   if (frame?.id !== 'live-artifact-frame') return false;
   const review = document.getElementById('access-review');
   if (!review) return false;
-  if (review.open) return true;
+  // A running frame reports a blocked site only once. The network prompt
+  // queues sites outside this review until it closes. AI and relay requests
+  // can be retried by the caller.
+  if (review.open && kind !== 'site') return true;
   return [...review.querySelectorAll('[data-kind]')].some(({ dataset }) =>
-    dataset.kind === kind && dataset.origin === origin && dataset.status !== 'approved');
+    dataset.kind === kind && dataset.origin === origin && (review.open || dataset.status !== 'approved'));
 }

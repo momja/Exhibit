@@ -109,6 +109,40 @@ test("a blocked origin is prompted for in app chrome, not in the frame", async (
   assert.equal(byId("net-directive").textContent, "Blocked by script-src-elem");
 });
 
+test("manual access review delays unknown sites and covers declared sites itself", async () => {
+  const { byId, postFromFrame, api } = await loadDetail();
+  const review = byId("access-review");
+  review.open = true;
+  const declared = { kind: "site", origin: "https://images.example.test", status: "deferred" };
+  review.querySelectorAll = () => [{ dataset: declared }];
+  await postFromFrame(report(declared.origin));
+  await postFromFrame(report("https://dynamic.example.test"));
+  await postFromFrame(report("https://fonts.example.test"));
+  assert.equal(byId("net-modal").open, false);
+
+  declared.status = "approved";
+  review.open = false;
+  await review.dispatchEvent(new CustomEvent("modal:closed"));
+  assert.equal(byId("net-modal").open, true);
+  assert.equal(byId("net-origin").textContent, "https://dynamic.example.test");
+  await byId("net-once").click();
+  assert.equal(byId("net-origin").textContent, "https://fonts.example.test");
+  await byId("net-once").click();
+  assert.equal(byId("net-modal").open, false);
+  assert.deepEqual(originCalls(api), []);
+});
+
+test("replacing the preview forgets site reports waiting behind access review", async () => {
+  const { byId, postFromFrame, document } = await loadDetail();
+  const review = byId("access-review");
+  review.open = true;
+  await postFromFrame(report("https://stale.example.test"));
+  await document.dispatchEvent(new CustomEvent("exhibit:preview-replacing"));
+  review.open = false;
+  await review.dispatchEvent(new CustomEvent("modal:closed"));
+  assert.equal(byId("net-modal").open, false);
+});
+
 test("Allow records an allow decision and reloads the frame under the new CSP", async () => {
   const page = await loadDetail();
   const { byId, frame, api, postFromFrame, capabilitiesChanged } = page;

@@ -97,6 +97,22 @@ func TestMCPReviewWithoutConnectionsBrowser(t *testing.T) {
 	b.run(chromedp.KeyEvent(kb.Escape))
 	b.wait(`!document.querySelector('dialog[open]') && document.activeElement.id==='pip-more'`)
 
+	// The running document can encounter a new site while its owner is
+	// reviewing access. The CSP bridge reports that site only once per load.
+	b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
+	b.wait(`document.getElementById('access-review').open`)
+	b.eval(`window.addEventListener('message', e => {
+		if (e.data?.__avNetwork && e.data.origin === 'https://dynamic.example.test') window.siteReported = true;
+	})`)
+	b.run(chromedp.Poll[chromedp.Void](`((new Image()).src = 'https://dynamic.example.test/photo', true)`,
+		chromedp.WithPollingInFrame(liveArtifactFrame(t, b.ctx))))
+	b.wait(`window.siteReported && !document.getElementById('net-modal').open`)
+	b.run(chromedp.KeyEvent(kb.Escape))
+	b.wait(`!document.getElementById('access-review').open && document.getElementById('net-modal').open &&
+		document.getElementById('net-origin').textContent==='https://dynamic.example.test' && document.activeElement.id==='net-once'`)
+	b.run(chromedp.Click(chromedp.CSS("#net-once")))
+	b.wait(`!document.querySelector('dialog[open]')`)
+
 	// Edit hosts earlier versions without the live page's review. Even
 	// there the old document's eager AI call must respect this refusal.
 	updated := readLibrarySave(t, doWithToken(t, ro, http.MethodPatch, "/api/artifacts/"+id, token, map[string]any{
