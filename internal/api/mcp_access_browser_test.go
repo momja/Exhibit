@@ -1,13 +1,16 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
@@ -140,6 +143,108 @@ func TestMCPBackgroundReviewBrowser(t *testing.T) {
 	waitInArtifactFrame(t, background.ctx, `!!document.getElementById('notes')`)
 	background.check(`location.hash==='#notes' && !sessionStorage.getItem('stale-review') && !document.querySelector('dialog[open]') &&
 		!!document.querySelector('#access-review [data-kind=ai][data-status=deferred]')`)
+}
+
+func TestMCPReviewViewerChangeBrowser(t *testing.T) {
+	ro, st := newLocalLoginRouter(t)
+	owner := runLocalLogin(t, ro)
+	other, err := st.UpsertUser(t.Context(), "another-viewer", "other@example.test")
+	require.NoError(t, err)
+	switched := sessionCookieFor(t, st, other.ID, "other-session")
+	withPlatformInference(t, ro)
+	app := httptest.NewServer(ro)
+	defer func() { app.CloseClientConnections(); app.Close() }()
+	renderMux := http.NewServeMux()
+	render := httptest.NewServer(renderMux)
+	defer render.Close()
+	ro.cfg.AppOrigin, ro.cfg.RenderOrigin = app.URL, render.URL
+	renderMux.Handle("/", ro.RenderHandler(testRenderStore(ro)))
+	ro.cfg.MCPURL = "https://agents.example.test/mcp"
+	grant := decodeIssuedAgentGrant(t, doWithCookie(t, ro, "POST", "/api/agent-grants", owner, map[string]string{"label": "Home assistant"}))
+	saved := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", grant.Token, map[string]any{
+		"title": "Private notes", "body": `<input id="notes">`,
+		"setup": map[string]any{"ai": map[string]string{"reason": "Summarize private appointments."}},
+	}), 201)
+	b := newModalBrowser(t, 1280)
+	session := func(value string) {
+		t.Helper()
+		_, err := chromedp.Call(b.ctx, network.SetCookie, network.SetCookieParams{Name: owner.Name, Value: value, URL: app.URL, Path: "/"})
+		require.NoError(t, err)
+	}
+	foreground := func() {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(b.ctx, 8*time.Second)
+		defer cancel()
+		_, err := chromedp.RunResponse(ctx, chromedp.Evaluate[chromedp.Void](`{
+			delete document.visibilityState;
+			document.dispatchEvent(new Event('visibilitychange'));
+		}`))
+		require.NoError(t, err)
+		b.wait(`document.body.innerText.includes("Check your account")`)
+		b.check(`!document.body.textContent.includes('Summarize private') && !document.querySelector('#live-artifact-frame')`)
+	}
+	// Only the initial background page contains a yet-unseen owner request.
+	// Detect even a brief display before the replacement page finishes.
+	_, err = chromedp.Call(b.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+		Source: `if (top === self && !sessionStorage.getItem('opened')) {
+		  sessionStorage.setItem('opened','yes');
+		  Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+		  const show = HTMLDialogElement.prototype.showModal;
+		  HTMLDialogElement.prototype.showModal = function() {
+		    if (this.id === 'access-review') sessionStorage.setItem('leaked','yes');
+		    return show.call(this);
+		  };
+		}`,
+	})
+	require.NoError(t, err)
+	session(owner.Value)
+	b.run(chromedp.Navigate(saved.URL))
+	b.wait(`document.readyState==='complete' && !!document.querySelector('[data-review-src]')`)
+	session(switched.Value)
+	foreground()
+	b.check(`!sessionStorage.getItem('leaked')`)
+	require.True(t, ownerReview(t, ro, saved.Artifact.ID).NeedsReview())
+
+	// Revalidate an already open dialog before making it visible again.
+	const reviewing = `document.querySelector('#access-review[open]')?.innerText.includes('Summarize private') &&
+		!document.querySelector('#access-review [data-new], #access-review button:disabled') && !document.activeViewTransition`
+	session(owner.Value)
+	b.run(chromedp.Navigate(saved.URL))
+	b.wait(reviewing)
+	b.eval(`Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+		document.dispatchEvent(new Event('visibilitychange'))`)
+	b.check(`!document.getElementById('access-review').getClientRects().length`)
+	session(switched.Value)
+	foreground()
+
+	// Expiring while answering goes through sign-in and resumes the review.
+	// The rejected action must never be replayed.
+	session(owner.Value)
+	b.run(chromedp.Navigate(saved.URL + "?review_access=" + ownerReview(t, ro, saved.Artifact.ID).Setup.ID))
+	b.wait(reviewing)
+	session("expired")
+	followConnectionStep(t, b.ctx, "#access-review [data-kind=ai] [data-decision=decline]")
+	b.wait(`location.pathname==='/auth/login' && !!document.getElementById('username')`)
+	b.check(`!document.body.textContent.includes('Summarize private')`)
+	b.run(chromedp.SetValue(chromedp.CSS("#username"), testUsername), chromedp.SetValue(chromedp.CSS("#password"), testPassword))
+	followConnectionStep(t, b.ctx, "form .login-submit")
+	b.wait(reviewing)
+	b.check(`!document.querySelector('#live-artifact-frame[src]') && location.search.includes('review_access=')`)
+	require.True(t, ownerReview(t, ro, saved.Artifact.ID).Items[0].Unanswered)
+
+	// A running frame can contain unsaved input. Remove its private review
+	// on a refused check, but leave the existing document untouched.
+	b.run(chromedp.KeyEvent(kb.Escape))
+	waitInArtifactFrame(t, b.ctx, `!!document.getElementById('notes')`)
+	b.run(chromedp.Poll[chromedp.Void](`(document.getElementById('notes').value='Draft', true)`, chromedp.WithPollingInFrame(liveArtifactFrame(t, b.ctx))))
+	b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
+	b.wait(reviewing)
+	session(switched.Value)
+	b.eval(`document.dispatchEvent(new Event('visibilitychange'))`)
+	b.wait(`!document.getElementById('access-review') && !document.getElementById('review-access-open') &&
+		!document.querySelector('[data-access-review-target=notice]').hidden`)
+	b.check(`!document.body.textContent.includes('Summarize private')`)
+	waitInArtifactFrame(t, b.ctx, `document.getElementById('notes')?.value==='Draft'`)
 }
 
 func TestMCPCustomDesignAndOptInBrowser(t *testing.T) {
