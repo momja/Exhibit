@@ -168,23 +168,21 @@ export function connectFloatingHeader(root) {
     const gap = parseFloat(style.getPropertyValue('--pip-gap'));
     if (!(travel > 0) || !Number.isFinite(gap)) return;
     const offset = travel * (12 - gap) / 8;
-    // The frame grows by the distance the band shrinks. Measure from
-    // the compact frame's end, but reveal at most one pixel per pixel
-    // scrolled: a fixed-height panel inside it may not grow at all.
-    const compactEnd = remaining - (travel - offset);
-    const end = overlay ? remaining : Math.max(compactEnd, offset - Math.abs(delta));
-    // A tap can already have compacted the bar at the top. Starting a
-    // downward scroll there must not pull it back open.
-    const start = delta > 0 ? Math.max(offset, top) : top;
-    const edge = Math.min(start, remaining, end);
-    const next = barOffset(offset, delta, travel, edge);
+    // The frame grows by the distance the band shrinks. A fixed panel
+    // may not grow with it, and a tap can compact the bar near the end.
+    // Either way, reveal at most one pixel per pixel scrolled.
+    const compactEnd = overlay ? remaining : remaining - (travel - offset);
+    const end = Math.max(compactEnd, offset - Math.abs(delta));
+    const next = barOffset(offset, delta, travel, end);
     if (next === offset && (next === 0 || next === travel)) return;
 
     window.cancelAnimationFrame?.(followFrame);
     hoverOpened = false;
     clearTimeout(leaveTimer);
     compact = next === travel;
-    compactOnRelease = edge >= travel && next >= travel / 2;
+    // A tap can compact the bar at the top. Use the distance from the
+    // top only on release so reversing a short drag never jumps.
+    compactOnRelease = Math.min(top, end) >= travel && next >= travel / 2;
     pill.classList.toggle('pip-compact', compact);
     pill.classList.add('pip-tracking');
     pill.style.setProperty('--pip-progress', String(next / travel));

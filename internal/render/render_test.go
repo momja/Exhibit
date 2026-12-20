@@ -1177,6 +1177,22 @@ console.log(JSON.stringify({held: held, steps: sent().map(m => m.delta || m.__av
 	assert.Equal(t, []any{"mode", 12.0, 1.0, -0.5, 2.5, "settle", "use"}, got["steps"])
 }
 
+func TestBarScriptPinsFractionalPhoneEndAfterRelease(t *testing.T) {
+	got := barHarness(t, `
+var idle;
+function clearTimeout() { idle = null; }
+function setTimeout(fn) { idle = fn; }
+run();
+fire('message', { source: parentWin, origin: API_ORIGIN, data: { __avBarHeight: 0, trackScroll: true } });
+scrollTo(document.scrollingElement, 1499.75);
+idle();
+fire('pointerdown', {pointerType: 'touch'});
+fire('pointerup', {pointerType: 'touch'});
+console.log(JSON.stringify({events: sent().map(m => m.dir || m.__avBar)}));
+`)
+	assert.Equal(t, []any{"mode", "end", "settle"}, got["events"])
+}
+
 func TestBarScriptTracksPanelEndsAndOverscroll(t *testing.T) {
 	got := barHarness(t, `
 run();
@@ -1229,6 +1245,20 @@ console.log(JSON.stringify({ sent: sent() }));
 	if string(gotSent) != want {
 		t.Errorf("messages:\n got %s\nwant %s", gotSent, want)
 	}
+}
+
+func TestBarScriptRemembersEndReachedDuringResize(t *testing.T) {
+	got := barHarness(t, `
+run();
+var doc = document.scrollingElement;
+scrollTo(doc, 1460);
+fire('resize', {});
+scrollTo(doc, 1500);
+now += 400;
+fire('pointerdown', {});
+console.log(JSON.stringify({events: sent().map(m => m.dir || m.__avBar)}));
+`)
+	assert.Equal(t, []any{"mode", "down"}, got["events"])
 }
 
 // Exh-zhq4, the press: a press inside the artifact compacts the bar so a tool

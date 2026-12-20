@@ -1764,10 +1764,9 @@ const barScript = `
         // Track inner panels separately. A first jump starts at the top.
         var prev = lastTop.get(el) || 0;
         var delta = top - prev;
-        var edge = trackScroll ? 0 : 4;
         var dir = '';
-        if (top <= edge) dir = 'top';
-        else if (room - top <= edge) dir = 'end';
+        if (top <= 4) dir = 'top';
+        else if (room - top <= 4) dir = 'end';
         else if (Math.abs(delta) >= (trackScroll ? 0 : 3)) dir = delta > 0 ? 'down' : 'up';
         if (!dir || (trackScroll && !delta)) return;
         lastTop.set(el, top);
@@ -1775,10 +1774,11 @@ const barScript = `
         // During a drag the band resizes every frame. Suppressing all
         // movement after a resize would swallow the next drag step.
         var resized = Math.abs(delta) <= BAND_PX && Date.now() - resizedAt < BAND_SETTLE_MS;
-        if (resized && (!trackScroll || !(touching || scrolling) || pinnedAtEnd(el))) return;
+        if (resized && trackScroll && pinnedAtEnd(el)) return;
         if (dir === 'end') atEnd.add(el);
         else if (dir !== 'down') atEnd.delete(el);
         if (dir === 'down' && pinnedAtEnd(el)) return;
+        if (resized && !(trackScroll && (touching || scrolling))) return;
         if (trackScroll) {
           scrolling = true;
           barPost({ __avBar: 'scroll', dir: dir, delta: delta,

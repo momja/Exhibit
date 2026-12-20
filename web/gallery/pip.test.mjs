@@ -124,10 +124,32 @@ test('phone drag moves by distance, reverses immediately and settles to the near
   await page.bar(drag(24));
   await page.bar({ __avBar: 'settle' });
   assert.equal(page.progress(), 1);
-  await page.bar(drag(1, 1));
-  assert.equal(page.progress(), 1, 'a downward drag after a tap at the top stays compact');
   await page.bar(drag(-1));
   assert.equal(page.progress(), 39 / 40);
+});
+
+test('after a tap near either edge, the bar follows the drag until release', async () => {
+  const page = await loadControls({ phone: true });
+  await page.bar({ __avBar: 'use' });
+  await page.bar(drag(10, 10));
+  assert.equal(page.progress(), 1);
+  await page.bar(drag(-1, 9));
+  assert.equal(page.progress(), 39 / 40);
+  await page.bar(drag(-9, 0));
+  assert.equal(page.progress(), 30 / 40);
+  await page.bar({ __avBar: 'settle' });
+  assert.equal(page.progress(), 0);
+
+  for (const mode of ['band', 'overlay']) {
+    await page.bar({ __avBar: 'mode', mode });
+    await page.bar(drag(1500, 120, 9));
+    await page.bar({ __avBar: 'settle' });
+    await page.bar({ __avBar: 'use' });
+    await page.bar(drag(-1, 120, 10));
+    assert.equal(page.progress(), 39 / 40);
+    await page.bar({ __avBar: 'settle' });
+    assert.equal(page.progress(), 0);
+  }
 });
 
 test('near the end, a shrinking frame and a fixed-height panel reveal the bar at the same speed', async () => {
