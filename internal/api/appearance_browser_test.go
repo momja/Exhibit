@@ -179,8 +179,9 @@ func TestArtifactThemePickerFollowsSavedSourceBrowser(t *testing.T) {
 		b.run(chromedp.Click(chromedp.CSS("[data-save-editor]")))
 	}
 	saveSource(`<main>Reading timer</main>`)
-	b.wait(`document.querySelector('[data-theme-update-target=button]') && !document.getElementById('artifact-themes')`)
-	b.check(`!document.getElementById('presentation-summary-text').textContent && document.documentElement.dataset.galleryTheme === 'grove'`)
+	// The new controls can be visible before htmx:after:swap updates the summary and page theme.
+	b.wait(`document.querySelector('[data-theme-update-target=button]') && !document.getElementById('artifact-themes') &&
+		!document.getElementById('presentation-summary-text').textContent && document.documentElement.dataset.galleryTheme === 'grove'`)
 	b.check(`document.querySelector('meta[name="theme-color"][media*="light"]').content === document.getElementById('artifact-theme-result').dataset.chromeLight`)
 	saveSource(`<main class="exhibit-ui-v1">Reading timer</main>`)
 	b.wait(`document.querySelector('#artifact-themes input[value=iris]:checked') && document.documentElement.dataset.galleryTheme === 'iris'`)
