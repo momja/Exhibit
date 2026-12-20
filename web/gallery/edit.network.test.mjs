@@ -17,8 +17,8 @@ import { loadPageScript, nativeDialog, recordingApi } from "./testdom.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const EDIT_JS = path.join(here, "../../internal/api/assets/gallery/edit.js");
 
-async function loadEdit({ networkUnrestricted = false, agentStatePrivate = false } = {}) {
-  const api = recordingApi();
+async function loadEdit({ networkUnrestricted = false, agentStatePrivate = false, responses = [] } = {}) {
+  const api = recordingApi(responses);
   const page = loadPageScript([], {
     TOKEN: "", READ_ONLY: false, ID: "art-1", INITIAL_SOURCE_FOOTPRINT: [],
     allowlist: ["https://cdn.example.com"], unapproved: [], blocked: [],
@@ -140,5 +140,30 @@ test("the Agents row ships agent_state_private only when it changes, and discard
   await select.dispatchEvent({ type: "change", target: select });
   assert.equal(await page.context.saveEditorChanges(), true);
   assert.equal(patches(page.api)[1].agent_state_private, false);
+  assert.equal(page.context.artifactDirty(), false);
+});
+
+test("the Agents row is sent again after a save whose answer was lost, and shows what the server holds", async () => {
+  const lost = { ok: false, status: 504, statusText: "Gateway Timeout", json: async () => ({}) };
+  const holds = (agentStatePrivate) => ({ ok: true, status: 200,
+    json: async () => ({ artifact: { title: "Renamed", agent_state_private: agentStatePrivate } }) });
+  const page = await loadEdit({ agentStatePrivate: true, responses: [lost, holds(true), holds(false)] });
+  const select = page.byId("agent-state-select");
+
+  select.value = "false";
+  await select.dispatchEvent({ type: "change", target: select });
+  assert.equal(await page.context.saveEditorChanges(), false, "the answer was lost, though the server may have saved it");
+  select.value = "true";
+  await select.dispatchEvent({ type: "change", target: select });
+  assert.equal(page.context.artifactDirty(), true, "back at the old default, the row is still unconfirmed");
+  page.byId("title").value = "Renamed";
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal(patches(page.api)[1].agent_state_private, true,
+    "the choice is sent, since the lost save may have made the artifact Allowed");
+
+  page.byId("title").value = "Renamed again";
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal("agent_state_private" in patches(page.api)[2], false, "an untouched row is not sent");
+  assert.equal(select.value, "false", "another tab made it Allowed, and the row says so");
   assert.equal(page.context.artifactDirty(), false);
 });

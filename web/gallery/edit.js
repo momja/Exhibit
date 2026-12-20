@@ -101,6 +101,11 @@ let cameraApprovedDirty = false;
 let microphoneApprovedDirty = false;
 let geolocationApprovedDirty = false;
 let inferenceApprovedDirty = false;
+// The same holds for the Agents row (Exh-uf6a): another tab may change it, and
+// a save whose answer was lost may have changed it already, so the baseline
+// cannot say whether the row's value is on the server. A touched row ships
+// until a save confirms it.
+let agentStatePrivateDirty = false;
 // Empty follows the library. Theme changes share the editor's Save and
 // Discard controls, including when the user edits again during a save.
 let themeChoices = document.getElementById('artifact-themes');
@@ -175,6 +180,7 @@ const agentStateSelect = document.getElementById('agent-state-select');
 if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
 agentStateSelect?.addEventListener('change', function(e) {
   agentStatePrivate = e.target.value === 'true';
+  agentStatePrivateDirty = true;
   editorChanged();
 });
 
@@ -342,7 +348,7 @@ function artifactDirty() {
   const {title: savedTitle, body: savedBody, ...savedSettings} = savedArtifact;
   // Sources can be many megabytes. Compare their strings directly rather
   // than serializing another copy on every input event.
-  return networkUnrestrictedDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 || title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
+  return networkUnrestrictedDirty || agentStatePrivateDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 || title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
 }
 
 function discardArtifact() {
@@ -364,7 +370,7 @@ function discardArtifact() {
   for (const [id, value] of [['dl-select', downloadsApproved], ['clip-select', clipboardApproved], ['link-select', linksApproved], ['cam-select', cameraApproved], ['mic-select', microphoneApproved], ['geo-select', geolocationApproved]]) {
     document.getElementById(id).value = String(value);
   }
-  linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = networkUnrestrictedDirty = false;
+  linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = networkUnrestrictedDirty = agentStatePrivateDirty = false;
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
   document.getElementById('source-network-warnings').hidden = false;
@@ -400,8 +406,7 @@ async function save() {
   if (geolocationApprovedDirty) payload.geolocation_approved = geolocationApproved;
   if (inferenceApprovedDirty) payload.inference_approved = inferenceApproved;
   if (networkUnrestrictedDirty) payload.network_unrestricted = networkUnrestricted;
-  // Like the four above, only when changed: another tab may have saved it.
-  if (submitted.agentStatePrivate !== savedArtifact.agentStatePrivate) payload.agent_state_private = submitted.agentStatePrivate;
+  if (agentStatePrivateDirty) payload.agent_state_private = agentStatePrivate;
   if (submitted.artifactLook !== savedArtifact.artifactLook) {
     payload.look = submitted.artifactLook;
     if (submitted.title === savedArtifact.title) delete payload.title;
@@ -435,7 +440,16 @@ async function save() {
   if (data.footprint_changed) sourceFootprint = data.network_footprint || [];
   const sourceChanged = 'body' in payload && submitted.body !== savedArtifact.body;
   const savedTitle = data.artifact?.title ?? payload.title ?? submitted.title;
-  savedArtifact = {...submitted, title: savedTitle, allowlist: [...savedAllowlist], forgotten: [], ...originGroups(savedAllowlist, savedBlocks)};
+  // The row shows what the server now holds, which another tab or a save
+  // whose answer was lost may have changed, unless the owner chose again
+  // while this save was on its way.
+  const savedPrivate = data.artifact?.agent_state_private ?? submitted.agentStatePrivate;
+  savedArtifact = {...submitted, title: savedTitle, agentStatePrivate: savedPrivate, allowlist: [...savedAllowlist], forgotten: [], ...originGroups(savedAllowlist, savedBlocks)};
+  if (agentStatePrivate === submitted.agentStatePrivate) {
+    agentStatePrivate = savedPrivate;
+    agentStatePrivateDirty = false;
+    if (agentStateSelect) agentStateSelect.value = String(savedPrivate);
+  }
   if (document.getElementById('title').value === submitted.title) document.getElementById('title').value = savedTitle;
   if (typeof TITLE !== 'undefined') TITLE = savedTitle;
   document.title = msg("edit.title", { title: savedTitle });
