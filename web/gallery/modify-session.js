@@ -700,13 +700,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!answer && !refused && current()) ({ answer } = await askPrivacy(id, stream, { method: 'GET' }));
     if (!current()) return;
     if (answer) privacy?.show(answer.private_state, answer.privacy_revision);
-    // A conversation holding a choice is in use, like one that has had a
-    // prompt: the address names it, so a reload comes back to it rather than
-    // closing it.
-    if (answer?.private_state === enabled && !observing) rememberSession(id);
     // Whatever this request's fate, the lock may already show the change:
-    // from the stream, or from another tab's press.
-    if (privacy?.enabled === enabled) return;
+    // from the answer, the stream, or another tab's press. A conversation
+    // holding a choice is in use, like one that has had a prompt: the address
+    // names it, so a reload comes back to it rather than closing it.
+    if (privacy?.enabled === enabled) {
+      if (!observing) rememberSession(id);
+      return;
+    }
     transcript.addNotice(answer || refused ? privacyNotChanged(enabled) : msg("modify.session.privacyUnconfirmed"));
   }
 
@@ -1487,6 +1488,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (sessionId) return true;
     try {
       const started = await preparation.prepare();
+      // The lock shows what the prepared conversation will be held to while
+      // it is still the one a send would claim: the default may have changed
+      // since the page was drawn.
+      if (started && !sessionId && !observing && !disposed) {
+        privacy?.show(started.private_state, started.privacy_revision);
+      }
       return !!started && !admissionRefusal();
     } catch (error) {
       if (!admissionRefusal()) reportStartFailure(error);

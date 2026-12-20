@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -72,4 +73,30 @@ func TestAPromptRefusedForItsPrivacyChangesNothing(t *testing.T) {
 	err = s.PromptHeldTo(context.Background(), false, func() (bool, error) { return false, errors.New("disk") },
 		false, "a prompt sent while open", nil, nil, "")
 	assert.ErrorIs(t, err, ErrPrivacyUnknown)
+}
+
+// A conversation's choice does not change while a prompt checked against the
+// old one is being written to the agent: the change waits for the write.
+func TestAChoiceWaitsForAPromptBeingWritten(t *testing.T) {
+	grant, err := agentscope.NewRegistry().IssueSession(1, "", "session-1", "", "")
+	require.NoError(t, err)
+	s := &Session{grant: grant, subs: map[*eventSubscriber]struct{}{}}
+
+	s.writeMu.Lock() // a prompt, checked and being written
+	changed := make(chan uint64)
+	go func() {
+		revision, err := s.SetStatePrivate(context.Background(), true)
+		assert.NoError(t, err)
+		changed <- revision
+	}()
+	select {
+	case <-changed:
+		t.Fatal("the choice changed while the prompt was being written")
+	case <-time.After(50 * time.Millisecond):
+	}
+	assert.Nil(t, grant.StateChoice())
+	s.writeMu.Unlock()
+	assert.Equal(t, uint64(1), <-changed)
+	require.NotNil(t, grant.StateChoice())
+	assert.True(t, *grant.StateChoice())
 }

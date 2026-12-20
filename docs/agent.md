@@ -563,7 +563,8 @@ Two controls decide it, and the API enforces both in one place
   checks at the moment the prompt is written to the agent
   (`Session.PromptHeldTo`, reading the conversation's choice or the artifact's
   current setting then), so a change that lands while the prompt waits —
-  including a new default — refuses it too. A change after that moment is the
+  including a new default — refuses it too. A press cannot land between that
+  check and the write: `SetStatePrivate` waits for the write. A change after that moment is the
   person's newer choice, and applies to the turn's next request.
 
   The server writes the choice to the conversation's record
@@ -575,7 +576,8 @@ Two controls decide it, and the API enforces both in one place
   what continues it reads the record.
 
   The lock shows only what the server reports, never an unconfirmed press:
-  session starts, tickets and the change's own answer carry `private_state`
+  session starts (a prepared one included, before anything is sent), tickets
+  and the change's own answer carry `private_state`
   with a `privacy_revision`, and every page attached to the conversation hears
   an `exhibit_privacy` event with both. Every stream opens with one, read after
   the page subscribed, so whatever it missed — a gap, a replaced prefix, a

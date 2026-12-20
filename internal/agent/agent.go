@@ -1010,12 +1010,17 @@ func (s *Session) SetStatePrivate(ctx context.Context, private bool) (uint64, er
 			return 0, fmt.Errorf("keep the conversation's privacy choice: %w", err)
 		}
 	}
+	// writeMu orders the change with a prompt being written to the agent: a
+	// prompt checked against the old choice is written before the new one
+	// applies (PromptHeldTo).
+	s.writeMu.Lock()
 	s.mu.Lock()
 	s.grant.SetStatePrivate(private)
 	s.claimPreparationLocked()
 	s.privacyRevision++
 	revision := s.privacyRevision
 	s.mu.Unlock()
+	s.writeMu.Unlock()
 	s.broadcastPrivacy(private, revision)
 	return revision, nil
 }
@@ -1242,8 +1247,11 @@ func (s *Session) PromptIdle(ctx context.Context, message string, images []Image
 // moment the prompt is written to the agent (Exh-uf6a). Otherwise it sends
 // nothing and returns ErrPrivacyChanged, so a change the person did not see
 // when sending — a press that failed, another tab's, a new default — never
-// starts a turn under access they did not expect. A change after that moment
-// is a newer choice, and applies to the turn's next request. idleOnly is
+// starts a turn under access they did not expect. A conversation's own choice
+// cannot change between the check and the write (SetStatePrivate waits for
+// the write); the artifact's setting is read just before the prompt's
+// selection and time zone are written, and a change after that is a newer
+// choice, which applies to the turn's next request. idleOnly is
 // [Session.PromptIdle]'s rule.
 func (s *Session) PromptHeldTo(ctx context.Context, expectPrivate bool, artifactDefault func() (bool, error), idleOnly bool, message string, images []ImageContent, selection []string, timeZone string) error {
 	return s.prompt(ctx, message, images, selection, timeZone, idleOnly, func() error {

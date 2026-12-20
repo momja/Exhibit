@@ -954,6 +954,37 @@ test('a conversation the native app now runs is no longer this page’s, and it 
   h.dispose();
 });
 
+test('a choice the stream confirms keeps the conversation, though its own answer was lost', async () => {
+  const privacy = privacyStub();
+  const answer = deferred();
+  const h = await harness({ privacy, responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      private_state: false, privacy_revision: 0 }),
+    privacy: () => answer.promise,
+    privacyReport: () => json(504)
+  } });
+  h.page.window.location.href = 'https://app.test/artifacts/art-1?modify=1';
+  const changing = h.session.setPrivate(true);
+  await h.settle();
+  h.emit({ type: 'exhibit_privacy', private_state: true, privacy_revision: 1 });
+  answer.resolve(json(504));
+  await changing;
+  assert.deepEqual(notices(h), [], 'the lock shows the change, so nothing is said');
+  assert.equal(new URL(h.page.window.location.href).searchParams.get('saved_session'), 'session-1',
+    'and a reload comes back to the conversation holding it');
+  h.dispose();
+});
+
+test('a prepared conversation shows what it will be held to before anything is sent', async () => {
+  const privacy = privacyStub();
+  const h = await harness({ privacy, responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', private_state: false, privacy_revision: 0 })
+  } });
+  assert.equal(await h.session.prepare(), true);
+  assert.deepEqual(privacy.calls, [['show', false, 0]], 'a default changed since the page was drawn reaches the lock');
+  h.dispose();
+});
+
 test('a lock change that does not land leaves the lock as it was and says so', async () => {
   const privacy = privacyStub();
   const h = await harness({ privacy, responses: { privacy: () => json(404) } });
