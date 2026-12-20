@@ -56,8 +56,8 @@ Ordinary API validation, quotas and revision preconditions still apply.
 The core restricts both OAuth and manually issued library grants, including
 older grants. A create may specify `title`, `tier`, `body`, `url`, `snapshot`
 and `setup`. A PATCH may specify `title`, `tier`, `body`, `edits`,
-`expected_source_revision`, `source_url` and `setup`. Direct clients that
-used to send approval fields must omit them. Supplying even an empty
+`expected_source_revision`, `expected_setup_revision`, `source_url` and `setup`.
+Direct clients that used to send approval fields must omit them. Supplying even an empty
 `network_allowlist`, a false approval flag, or an unknown field rejects the
 entire operation with 400. Pi retains its separate session policy. Versions take
 `origin=agent`, the grant label as `message`, and `grant:<id>` as `session_id`
@@ -181,9 +181,27 @@ retires them. A metadata-only change leaves the declaration alone. Exhibit
 still checks sites detected in the new document.
 
 Library source reads and successful writes include `artifact_url`,
-`theme_marker`, `setup_supported`, the declaration and its `setup_status`
-when confirmed. Missing status is unknown. Re-read before reporting a
-request as saved. See [the client workflow](agent.md#building-with-connections-and-ai)
+`theme_marker` and `setup_supported`. When confirmed, the response also includes
+`setup`, `setup_status` and a top-level `setup_revision`. This opaque revision
+tracks changes to the declaration even when the HTML stays the same. Owner
+decisions leave it unchanged. The value `"none"` means no declaration exists.
+An omitted revision means the server could not confirm setup after a save.
+Keep the saved link and re-read before editing or reporting setup as saved.
+
+For a library PATCH, send `expected_setup_revision` and
+`expected_source_revision` from the same read. The MCP server does this
+automatically. Include the current body to update only the declaration.
+Repeating an identical save with current revisions preserves owner decisions
+and creates no version. A stale revision returns 409 `source_conflict` and
+leaves the entire edit unapplied. Re-read both the HTML and setup before
+retrying.
+
+Omitting `expected_setup_revision` returns 428 `precondition_required` with
+`resource: "setup"` when a PATCH includes `setup` (even `{}`) or a source
+change would retire an AI or connection request. Older clients can still
+change source with only its revision when no such request exists. Creating
+an artifact, renaming it and editing its widget need no setup revision.
+See [the client workflow](agent.md#building-with-connections-and-ai)
 for examples, version compatibility and recovery.
 
 The owner’s page uses `GET` and `PUT /api/artifacts/:id/setup` with its
@@ -535,8 +553,10 @@ can neither record a block nor return an origin to undecided; both are here.
   permission prompt stops raising that origin.
 - `DELETE` is how a block is forgotten. Without it a block would be a permanent
   trap: a blocked origin never prompts again on its own.
-- `source` is provenance and informational only, defaulting to `"user"`. The
-  runtime prompt sends `"runtime"`.
+- `source` defaults to `"user"`. A first-use prompt sends `"runtime"` and
+  `expected_source_revision` from its frame. A missing or outdated revision
+  or a conflicting decision from another tab returns 409. Only an explicit
+  change in the owner’s settings can replace a previous decision.
 
 The origin goes through the same normalization and the same `400` as a
 `network_allowlist` entry (above), for the same reason: an allow row is pasted
@@ -843,7 +863,8 @@ Send the token from that read with the complete replacement document:
 {"body":"<html>…</html>","expected_source_revision":"…"}
 ```
 
-on `PATCH /api/artifacts/:id`, or
+on `PATCH /api/artifacts/:id`. Library grants should also send
+[`expected_setup_revision`](#mcp-discovery-and-setup). For a widget, send
 
 ```json
 {"body":"<html>…</html>","expected_widget_revision":"…"}

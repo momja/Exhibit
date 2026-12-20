@@ -532,7 +532,7 @@ func (ro *Router) createArtifact(w http.ResponseWriter, r *http.Request) {
 	)
 
 	resp := createArtifactResponse{
-		mcpSourceMetadata: ro.mcpSaveReceipt(r.Context(), a, req.Body),
+		mcpSourceMetadata: ro.mcpSaveReceipt(r.Context(), a, req.Body, a.InitialSetup),
 		Artifact:          a,
 		NetworkFootprint:  footprint,
 		NetworkWarnings:   scanner.Warnings(req.Body, req.URL),
@@ -577,7 +577,7 @@ func (ro *Router) getArtifact(w http.ResponseWriter, r *http.Request) {
 		}
 		body = string(data)
 	}
-	meta, err := ro.mcpSourceResponse(r.Context(), a, body)
+	meta, err := ro.mcpSourceResponse(r.Context(), a, body, nil)
 	if err != nil {
 		writeArtifactError(w, r, "load artifact setup", err)
 		return
@@ -751,7 +751,8 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	_, bodyPresent := updates["body"]
 	_, preconditionPresent := updates["expected_source_revision"]
-	expected, ok := contentPrecondition(w, r, updates, "expected_source_revision", a.SourceRevision, bodyPresent)
+	_, setupPreconditionPresent := updates["expected_setup_revision"]
+	expected, ok := contentPrecondition(w, r, updates, "expected_source_revision", a.SourceRevision, bodyPresent || setupPreconditionPresent)
 	if !ok {
 		return
 	}
@@ -763,6 +764,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	// version. The previous body is never overwritten — the version history
 	// names it — so the new one goes to a blob of its own.
 	var newBody, oldBody string
+	var savedSetup *store.ArtifactSetup
 	var footprint []string
 	bodySet, baselineLost := false, false
 	if bodyVal, ok := updates["body"]; ok {
@@ -793,27 +795,31 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 				oldBody = string(prev)
 			}
 			// Even an identical body must validate the read snapshot atomically.
+			changed := baselineLost || newBody != oldBody
+			expectedSetup, ok := ro.mcpSetupPrecondition(w, r, a, updates, setup != nil, changed)
+			if !ok {
+				return
+			}
 			metadata := make(map[string]any, len(updates))
 			for key, value := range updates {
 				if key != "body" {
 					metadata[key] = value
 				}
 			}
-			changed := baselineLost || newBody != oldBody
 			if changed || setup != nil {
 				footprint = networkFootprint(newBody, ro.cfg.RenderOrigin)
 			}
-			saveSetup := setupForSource(r, setup, changed, footprint)
+			savedSetup = setupForSource(r, setup, changed, footprint)
 			version, err := ro.storeVersionContent(r.Context(), ownerID, id, newBody, false, store.VersionChange{
 				Provenance: versionProvenance(r, store.VersionEdit), ExpectedSourceRevision: expected,
-				CheckOnly: !changed, Updates: metadata, Setup: saveSetup,
+				CheckOnly: !changed, Updates: metadata, Setup: savedSetup, ExpectedSetupRevision: expectedSetup,
 			})
 			if err != nil {
 				writeArtifactError(w, r, "record artifact version", err)
 				return
 			}
 			savedBodyBlobID = version.BodyBlobID
-			if saveSetup != nil {
+			if savedSetup != nil {
 				ro.setupFeed.Publish(id, ownerID)
 			}
 		}
@@ -821,11 +827,15 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !bodySet {
-		if bodyPresent || preconditionPresent {
+		if bodyPresent || preconditionPresent || setupPreconditionPresent {
+			expectedSetup, ok := ro.mcpSetupPrecondition(w, r, a, updates, false, false)
+			if !ok {
+				return
+			}
 			// Empty bodies retain the legacy "leave source alone" behavior, but a
 			// supplied precondition still guards this no-op and bundled metadata.
 			version, err := ro.cfg.Store.CommitVersion(r.Context(), ownerID, id, store.VersionChange{
-				ExpectedSourceRevision: expected, CheckOnly: true, Updates: updates,
+				ExpectedSourceRevision: expected, ExpectedSetupRevision: expectedSetup, CheckOnly: true, Updates: updates,
 			})
 			if err != nil {
 				writeArtifactError(w, r, "check artifact update", err)
@@ -879,7 +889,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, updateArtifactResponse{
-		mcpSourceMetadata: ro.mcpSaveReceipt(r.Context(), a, newBody),
+		mcpSourceMetadata: ro.mcpSaveReceipt(r.Context(), a, newBody, savedSetup),
 		LibraryLook:       libraryLook,
 		Artifact:          a,
 		NetworkFootprint:  footprint,

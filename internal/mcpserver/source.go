@@ -19,6 +19,25 @@ type sourceMetadata struct {
 
 func (m sourceMetadata) marked() bool { return m.ThemeMarker != nil && *m.ThemeMarker }
 
+// The same source can have a newer setup declaration. Its revision is a
+// transport precondition, kept separate from all model-facing metadata.
+type sourceSnapshot struct {
+	sourceMetadata
+	SetupRevision string `json:"setup_revision"`
+}
+
+// Pin both revisions together. A committed save can outlive the core's
+// follow-up setup read. Keep the handoff, but require a fresh get_artifact
+// before another write. A legacy core advertises no setup support at all.
+func (r *artifactRevisions) pinSource(revision string, snapshot sourceSnapshot) {
+	if snapshot.SetupSupported && snapshot.Setup == nil && snapshot.SetupRevision == "" {
+		revision = ""
+	}
+	r.sourceRevision = revision
+	r.setupRevision = snapshot.SetupRevision
+	r.themeMarker = snapshot.marked()
+}
+
 type sourceReceipt struct {
 	sourceMetadata
 	Note      string `json:"note"`
@@ -50,7 +69,7 @@ func (t *tools) receipt(id string, m sourceMetadata, note string, requested *set
 	switch {
 	case requested != nil && !m.SetupSupported:
 		note += " This Exhibit core did not confirm setup support. The source was saved. Do not claim requests were queued or repeat the save. Check get_artifact."
-	case requested != nil && (m.Setup == nil || m.SetupStatus == nil):
+	case (m.SetupSupported && m.Setup == nil) || (requested != nil && m.SetupStatus == nil):
 		note += " The source was saved but setup status is unavailable. Check get_artifact before reporting access."
 	case m.Setup != nil && m.SetupStatus == nil && (m.Setup.AI != nil || len(m.Setup.Connections) != 0):
 		note += " Setup status is unavailable. Check list_connections for this artifact before reporting access."
@@ -75,7 +94,7 @@ func (t *tools) receipt(id string, m sourceMetadata, note string, requested *set
 type patchResponse struct {
 	Artifact         artifactView `json:"artifact"`
 	NetworkFootprint []string     `json:"network_footprint"`
-	sourceMetadata
+	sourceSnapshot
 }
 
 // A response can disappear after commit. Never hand off a speculative URL

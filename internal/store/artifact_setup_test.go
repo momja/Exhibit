@@ -304,3 +304,46 @@ func TestArtifactSetupRejectsChangesToSharingDuringReview(t *testing.T) {
 	require.NoError(t, s.UpdateArtifact(ctx, alice, "board", map[string]any{"share_state_mode": ShareStateShared}))
 	require.ErrorIs(t, s.ApplyArtifactSetup(ctx, alice, "board", review.ID, approve), ErrSetupConflict)
 }
+
+func TestArtifactSetupRevisionChecksWithinCommit(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	a := &Artifact{ID: "calendar", OwnerID: alice, Title: "Calendar", SourceBlobID: "source", Tier: Tier1, InitialSetup: setupFixture()}
+	require.NoError(t, s.PutArtifact(ctx, a))
+	previous := savedSetup(t, s, a.ID).DeclarationRevision()
+	rev := ContentRevision(a.SourceBlobID)
+	replacement := setupFixture()
+	replacement.AI.Reason = "Prepare notes."
+	change := VersionChange{CheckOnly: true, ExpectedSourceRevision: &rev, ExpectedSetupRevision: &previous, Setup: replacement}
+	_, err := s.CommitVersion(ctx, alice, a.ID, change)
+	require.NoError(t, err)
+	current := savedSetup(t, s, a.ID)
+	require.Equal(t, rev, current.SourceRevision)
+	require.NotEqual(t, previous, current.DeclarationRevision())
+	require.Equal(t, replacement.AI, current.AI)
+
+	// Both clients read the same HTML. Stale requests must fail in the
+	// transaction even if an earlier check would have succeeded.
+	for _, stale := range []VersionChange{
+		{CheckOnly: true},
+		{CheckOnly: true, Setup: setupFixture()},
+		{BodyBlobID: strPtr("changed"), Setup: &ArtifactSetup{Agent: "Builder"}},
+	} {
+		stale.ExpectedSourceRevision = &rev
+		stale.ExpectedSetupRevision = &previous
+		stale.Updates = map[string]any{"title": "Replaced"}
+		_, err = s.CommitVersion(ctx, bob, a.ID, stale)
+		require.ErrorIs(t, err, ErrNotFound)
+		_, err = s.CommitVersion(ctx, alice, a.ID, stale)
+		require.ErrorIs(t, err, ErrSourceChanged)
+	}
+	change.ExpectedSetupRevision = strPtr(current.DeclarationRevision())
+	_, err = s.CommitVersion(ctx, alice, a.ID, change)
+	require.NoError(t, err)
+	require.Equal(t, current, savedSetup(t, s, a.ID))
+	got, err := s.GetArtifact(ctx, alice, a.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, got.VersionSeq)
+	require.Equal(t, a.Title, got.Title)
+	require.Equal(t, a.SourceBlobID, got.SourceBlobID)
+}

@@ -22,6 +22,7 @@ type librarySave struct {
 	URL            string          `json:"artifact_url"`
 	Marker         *bool           `json:"theme_marker"`
 	SetupSupported bool            `json:"setup_supported"`
+	SetupRevision  string          `json:"setup_revision"`
 	Setup          json.RawMessage `json:"setup"`
 	Status         *reviewStatus   `json:"setup_status"`
 }
@@ -280,6 +281,7 @@ func TestLibraryManifestFollowsOnlyCurrentSource(t *testing.T) {
 	path := "/api/artifacts/" + id
 	current := readSavedSetup(t, ro, id)
 	require.Equal(t, "Calendar builder", current.Agent)
+	require.Equal(t, current.DeclarationRevision(), initial.SetupRevision)
 	require.False(t, current.Updated)
 	require.Equal(t, initial.Artifact.SourceRevision, current.SourceRevision)
 	require.Equal(t, []string{"https://calendar.example.test"}, current.Sites)
@@ -293,6 +295,7 @@ func TestLibraryManifestFollowsOnlyCurrentSource(t *testing.T) {
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
 		require.JSONEq(t, manifest, string(got.Setup))
 		require.Equal(t, initial.Status, got.Status)
+		require.Equal(t, initial.SetupRevision, got.SetupRevision)
 		require.NotContains(t, w.Body.String(), current.ID)
 		require.NotContains(t, w.Body.String(), current.Connections[0].Fingerprint)
 		require.NotContains(t, w.Body.String(), "private-operator-key")
@@ -307,13 +310,21 @@ func TestLibraryManifestFollowsOnlyCurrentSource(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		require.NotContains(t, w.Body.String(), "Summarize my meetings.")
 		require.NotContains(t, w.Body.String(), "setup_status")
+		require.NotContains(t, w.Body.String(), "setup_revision")
 	}
 	w := doWithToken(t, ro, "POST", path+"/agent-connections", pi.Token(), map[string]any{"provider": "tasks", "reason": "Built-in suggestion"})
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	firstRevision := initial.Artifact.SourceRevision
+	setupRevision := initial.SetupRevision
 	patch := func(fields map[string]any) librarySave {
 		t.Helper()
-		return readLibrarySave(t, doWithToken(t, ro, "PATCH", path, token, fields), http.StatusOK)
+		if _, ok := fields["expected_source_revision"]; ok {
+			fields["expected_setup_revision"] = setupRevision
+		}
+		saved := readLibrarySave(t, doWithToken(t, ro, "PATCH", path, token, fields), http.StatusOK)
+		require.NotEmpty(t, saved.SetupRevision)
+		setupRevision = saved.SetupRevision
+		return saved
 	}
 	patch(map[string]any{"title": "Renamed"})
 	patch(map[string]any{"body": body, "expected_source_revision": firstRevision})
@@ -420,33 +431,39 @@ func TestLibrarySaveKeepsConfirmationWhenReadBackFails(t *testing.T) {
 		"body": "<p>My meetings</p>", "setup": map[string]any{"ai": map[string]string{"reason": "Summarize meetings."}},
 	}), http.StatusCreated)
 	require.Nil(t, initial.Status)
+	require.Empty(t, initial.SetupRevision)
 	require.Equal(t, "null", string(initial.Setup))
 	ro.cfg.Store = real
 	saved := readSavedSetup(t, ro, initial.Artifact.ID)
 	require.Equal(t, "Summarize meetings.", saved.AI.Reason)
 	path := "/api/artifacts/" + initial.Artifact.ID
-	wrapped := &advanceBeforeReloadStore{Store: real}
-	wrapped.beforeRead = func() {
-		// A second writer saves a different declaration between our commit
-		// and reading the status for the receipt.
-		a, err := real.GetArtifact(t.Context(), defaultOwnerID, initial.Artifact.ID)
-		require.NoError(t, err)
-		readLibrarySave(t, doWithToken(t, ro, "PATCH", path, token, map[string]any{
-			"body": "<p>Later</p>", "expected_source_revision": a.SourceRevision, "setup": map[string]any{},
+	for _, later := range []string{"<p>Later</p>", "<p>Earlier</p>"} {
+		wrapped := &advanceBeforeReloadStore{Store: real}
+		wrapped.beforeRead = func() {
+			// A second writer changes the declaration between our commit
+			// and our receipt, possibly without updating the HTML.
+			a, err := real.GetArtifact(t.Context(), defaultOwnerID, initial.Artifact.ID)
+			require.NoError(t, err)
+			readLibrarySave(t, doWithToken(t, ro, "PATCH", path, token, map[string]any{
+				"body": later, "expected_source_revision": a.SourceRevision, "setup": map[string]any{},
+				"expected_setup_revision": readSavedSetup(t, ro, initial.Artifact.ID).DeclarationRevision(),
+			}), http.StatusOK)
+		}
+		ro.cfg.Store = wrapped
+		patch := readLibrarySave(t, doWithToken(t, ro, "PATCH", path, token, map[string]any{
+			"body": "<p>Earlier</p>", "expected_source_revision": saved.SourceRevision,
+			"expected_setup_revision": saved.DeclarationRevision(), "setup": map[string]any{"ai": map[string]string{"reason": "Suggest a meeting."}},
 		}), http.StatusOK)
+		require.Nil(t, patch.Status, "never attach a later writer's setup to this revision")
+		require.Empty(t, patch.SetupRevision)
+		require.Equal(t, "null", string(patch.Setup))
+		saved = readSavedSetup(t, ro, initial.Artifact.ID)
+		require.Nil(t, saved.AI)
+		require.Equal(t, later == "<p>Earlier</p>", patch.Artifact.SourceRevision == saved.SourceRevision)
+		earlier, err := ro.readBlobString(t.Context(), patch.Artifact.SourceBlobID)
+		require.NoError(t, err)
+		require.Equal(t, "<p>Earlier</p>", earlier)
 	}
-	ro.cfg.Store = wrapped
-	patch := readLibrarySave(t, doWithToken(t, ro, "PATCH", path, token, map[string]any{
-		"body": "<p>Earlier</p>", "expected_source_revision": initial.Artifact.SourceRevision, "setup": map[string]any{"ai": map[string]string{"reason": "Suggest a meeting."}},
-	}), http.StatusOK)
-	require.Nil(t, patch.Status, "never attach a later writer's setup to this revision")
-	require.Equal(t, "null", string(patch.Setup))
-	got := readSavedSetup(t, ro, initial.Artifact.ID)
-	require.Nil(t, got.AI)
-	require.NotEqual(t, patch.Artifact.SourceRevision, got.SourceRevision)
-	earlier, err := ro.readBlobString(t.Context(), patch.Artifact.SourceBlobID)
-	require.NoError(t, err)
-	require.Equal(t, "<p>Earlier</p>", earlier)
 }
 
 func TestLibraryManifestLimits(t *testing.T) {
@@ -473,4 +490,83 @@ func TestLibraryManifestLimits(t *testing.T) {
 	}
 	require.NoError(t, submit(store.MaxConnectionRequests))
 	require.ErrorContains(t, submit(store.MaxConnectionRequests+1), "at most")
+}
+
+func TestLibraryManifestChecksIndependentSetupRevision(t *testing.T) {
+	ro := newTestRouter(t)
+	token := libraryGrantForSave(t, ro)
+	withPlatformInference(t, ro)
+	const html = "<p>Today</p>"
+	id := createArtifact(t, ro, map[string]any{"title": "Before", "body": html})
+	path := "/api/artifacts/" + id
+	w := doWithToken(t, ro, "GET", path+"?body=true", token, nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var baseline struct {
+		SourceRevision string `json:"source_revision"`
+		SetupRevision  string `json:"setup_revision"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &baseline))
+	require.NotEmpty(t, baseline.SourceRevision)
+	require.Equal(t, "none", baseline.SetupRevision)
+	setup := map[string]any{"ai": map[string]string{"reason": "Draft my calendar."}}
+	patch := func(fields map[string]any, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		fields["expected_source_revision"] = baseline.SourceRevision
+		result := doWithToken(t, ro, "PATCH", path, token, fields)
+		require.Equal(t, status, result.Code, result.Body.String())
+		return result
+	}
+	w = patch(map[string]any{"body": html, "setup": setup}, http.StatusPreconditionRequired)
+	require.Contains(t, w.Body.String(), `"resource":"setup"`)
+	for _, bad := range []any{"", nil, false} {
+		patch(map[string]any{"body": html, "setup": setup, "expected_setup_revision": bad}, http.StatusBadRequest)
+	}
+	first := readLibrarySave(t, patch(map[string]any{
+		"body": html, "setup": setup, "expected_setup_revision": baseline.SetupRevision,
+	}, http.StatusOK), http.StatusOK)
+	require.Equal(t, baseline.SourceRevision, first.Artifact.SourceRevision)
+	require.NotEqual(t, baseline.SetupRevision, first.SetupRevision)
+	require.Equal(t, 1, first.Artifact.VersionSeq)
+	require.Equal(t, http.StatusOK, submitReview(t, ro, ownerReview(t, ro, id), "ai", "decline").Code)
+	reviewed := readSavedSetup(t, ro, id)
+	require.Equal(t, "denied", reviewed.Decisions["ai"])
+	require.Equal(t, reviewed.DeclarationRevision(), first.SetupRevision)
+
+	for _, stale := range []map[string]any{
+		{"body": html, "setup": map[string]any{}},
+		{"body": "<p>Tomorrow</p>"},
+		{"edits": []map[string]string{{"oldText": "Today", "newText": "Tomorrow"}}},
+		{},
+	} {
+		stale["title"] = "Stale"
+		stale["expected_setup_revision"] = baseline.SetupRevision
+		w = patch(stale, http.StatusConflict)
+		require.Contains(t, w.Body.String(), "source_conflict")
+	}
+	patch(map[string]any{"body": "<p>Tomorrow</p>"}, http.StatusPreconditionRequired)
+	require.Equal(t, reviewed, readSavedSetup(t, ro, id))
+	require.Equal(t, html, getArtifactBody(t, ro, id))
+	require.Equal(t, "Before", getArtifactMetadata(t, ro, id)["title"])
+
+	// Owner decisions survive an identical save. Legacy metadata-only
+	// writes are still independent of either precondition.
+	retry := readLibrarySave(t, patch(map[string]any{
+		"body": html, "setup": setup, "expected_setup_revision": first.SetupRevision,
+	}, http.StatusOK), http.StatusOK)
+	require.Equal(t, first.SetupRevision, retry.SetupRevision)
+	require.Equal(t, 1, retry.Artifact.VersionSeq)
+	renamed := readLibrarySave(t, doWithToken(t, ro, "PATCH", path, token, map[string]any{"title": "Renamed"}), http.StatusOK)
+	require.Equal(t, "Renamed", renamed.Artifact.Title)
+	require.Equal(t, reviewed, readSavedSetup(t, ro, id))
+	cleared := readLibrarySave(t, patch(map[string]any{
+		"body": "<p>Tomorrow</p>", "expected_setup_revision": first.SetupRevision,
+	}, http.StatusOK), http.StatusOK)
+	require.JSONEq(t, "{}", string(cleared.Setup))
+	require.NotEqual(t, first.SetupRevision, cleared.SetupRevision)
+	// Without an explicit request to remove, older library clients can
+	// continue editing HTML using only the source precondition.
+	legacy := readLibrarySave(t, doWithToken(t, ro, "PATCH", path, token, map[string]any{
+		"body": "<p>Yesterday</p>", "expected_source_revision": cleared.Artifact.SourceRevision,
+	}), http.StatusOK)
+	require.Equal(t, 3, legacy.Artifact.VersionSeq)
 }

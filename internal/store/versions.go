@@ -120,6 +120,7 @@ type VersionChange struct {
 	Provenance
 	ExpectedHead           int
 	ExpectedSourceRevision *string
+	ExpectedSetupRevision  *string
 	ExpectedWidgetRevision *string
 	ExpectedHomeRevision   *string
 	Home                   *HomeContent
@@ -350,6 +351,11 @@ func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID 
 	}
 	if c.ExpectedSourceRevision != nil && *c.ExpectedSourceRevision != ContentRevision(body) {
 		return nil, ErrSourceChanged
+	}
+	if c.ExpectedSetupRevision != nil {
+		if err := checkSetupRevisionTx(ctx, tx, artifactID, *c.ExpectedSetupRevision); err != nil {
+			return nil, err
+		}
 	}
 	if c.ExpectedWidgetRevision != nil && *c.ExpectedWidgetRevision != ContentRevision(widget) {
 		return nil, ErrWidgetChanged

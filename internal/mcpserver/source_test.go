@@ -59,7 +59,9 @@ func TestOlderCoreReportsUnconfirmedSetupAndDiscovery(t *testing.T) {
 	server := &tools{api: api, artifacts: make(map[string]*artifactRevisions)}
 	id := retentionID(1)
 	server.remember(id, artifactRevisions{sourceRevision: "before"})
-	result, _, err := server.saveSource(context.Background(), id, map[string]any{"body": "<html></html>"}, &setupManifest{AI: &setupReason{Reason: "Summarize a note."}})
+	patch := map[string]any{"body": "<html></html>"}
+	result, _, err := server.saveSource(context.Background(), id, patch, &setupManifest{AI: &setupReason{Reason: "Summarize a note."}})
+	assert.NotContains(t, patch, "expected_setup_revision")
 	require.NoError(t, err)
 	out := result.Content[0].(*mcp.TextContent).Text
 	assert.Contains(t, out, "Saved the artifact.")
@@ -122,4 +124,25 @@ func TestReceiptDistinguishesAbsentStatusFromApproval(t *testing.T) {
 			assert.NotContains(t, note, "still needs review")
 		})
 	}
+}
+
+func TestUnknownSetupAfterCommitRequiresFreshRead(t *testing.T) {
+	api := &retentionAPI{}
+	server := &tools{api: api, artifacts: map[string]*artifactRevisions{}}
+	id := retentionID(1)
+	r := artifactRevisions{sourceRevision: "before", setupRevision: "old"}
+	r.pinSource("after", sourceSnapshot{sourceMetadata: sourceMetadata{SetupSupported: true}})
+	server.remember(id, r)
+	_, _, err := server.saveSource(t.Context(), id, map[string]any{"body": "<p>changed</p>"}, nil)
+	require.ErrorContains(t, err, "get_artifact")
+	require.Zero(t, api.calls)
+
+	// A confirmed absence is different from an unknown revision. Sending
+	// "none" catches a first declaration added by another writer meanwhile.
+	r.pinSource("after", sourceSnapshot{sourceMetadata: sourceMetadata{SetupSupported: true, Setup: &setupManifest{}}, SetupRevision: "none"})
+	server.remember(id, r)
+	patch := map[string]any{"body": "<p>changed</p>"}
+	_, _, err = server.saveSource(t.Context(), id, patch, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "none", patch["expected_setup_revision"])
 }

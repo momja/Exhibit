@@ -87,7 +87,10 @@ func TestOwnerReviewTracksOnlyNewNeeds(t *testing.T) {
 	require.NotContains(t, doJSON(t, ro, "GET", "/artifacts/"+id, nil).Body.String(), "data-review-src=")
 	save := func(html string, setup map[string]any) *accessReview {
 		t.Helper()
-		readLibrarySave(t, doWithToken(t, ro, "PATCH", path, token, map[string]any{"body": html, "setup": setup, "expected_source_revision": contentRevisionForTest(t, ro, id)}), 200)
+		readLibrarySave(t, doWithToken(t, ro, "PATCH", path, token, map[string]any{
+			"body": html, "setup": setup, "expected_source_revision": contentRevisionForTest(t, ro, id),
+			"expected_setup_revision": readSavedSetup(t, ro, id).DeclarationRevision(),
+		}), 200)
 		return ownerReview(t, ro, id)
 	}
 	updated := save(body+"<p>New title</p>", manifest("A new reason."))

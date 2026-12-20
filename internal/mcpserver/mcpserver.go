@@ -82,6 +82,7 @@ const maxRememberedArtifacts = 256
 
 type artifactRevisions struct {
 	sourceRevision string
+	setupRevision  string
 	themeMarker    bool
 	widgetRevision string
 	widgetRead     bool
@@ -348,7 +349,7 @@ func (t *tools) getArtifact(ctx context.Context, _ *mcp.CallToolRequest, in arti
 	rstate := t.revisions(in.ArtifactID)
 	var a struct {
 		artifactView
-		sourceMetadata
+		sourceSnapshot
 	}
 	if err := t.call(ctx, http.MethodGet, path+"?body=true", nil, &a); err != nil {
 		return nil, nil, err
@@ -356,8 +357,7 @@ func (t *tools) getArtifact(ctx context.Context, _ *mcp.CallToolRequest, in arti
 	if a.SourceRevision == "" || (a.ID != "" && a.ID != in.ArtifactID) {
 		return nil, nil, errors.New("Exhibit did not confirm the requested source revision. Read the artifact again")
 	}
-	rstate.sourceRevision = a.SourceRevision
-	rstate.themeMarker = a.marked()
+	rstate.pinSource(a.SourceRevision, a.sourceSnapshot)
 	if a.WidgetRevision != rstate.widgetRevision {
 		rstate.widgetRevision, rstate.widgetRead = a.WidgetRevision, false
 	}
@@ -411,6 +411,11 @@ func (t *tools) saveSource(ctx context.Context, id string, patch map[string]any,
 		return nil, nil, errors.New("read the artifact with get_artifact before changing it")
 	}
 	patch["expected_source_revision"] = revision
+	// Even a body change without setup retires the previous suggestions.
+	// Older cores omit the precondition, while "none" pins an absent setup.
+	if rstate.setupRevision != "" {
+		patch["expected_setup_revision"] = rstate.setupRevision
+	}
 	if setup != nil {
 		patch["setup"] = setup
 	}
@@ -422,8 +427,7 @@ func (t *tools) saveSource(ctx context.Context, id string, patch map[string]any,
 		return nil, nil, errors.New("Exhibit did not confirm the requested artifact. Check get_artifact before saving again")
 	}
 	wasMarked := rstate.themeMarker
-	rstate.sourceRevision = r.Artifact.SourceRevision
-	rstate.themeMarker = r.marked()
+	rstate.pinSource(r.Artifact.SourceRevision, r.sourceSnapshot)
 	t.remember(id, rstate)
 	// The review also accounts for Any site, previous declines and disabled
 	// destinations. Only pending sites should invite a new approval. The

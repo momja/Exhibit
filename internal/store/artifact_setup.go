@@ -40,6 +40,33 @@ type SetupAI struct {
 	Optional bool   `json:"optional,omitempty"`
 }
 
+// DeclarationRevision protects requests independently from the source.
+// Owner choices change ReviewRevision, but do not invalidate the agent's
+// source snapshot. Keep the actual ID private to the account-return flow.
+func (s *ArtifactSetup) DeclarationRevision() string {
+	if s == nil {
+		return "none"
+	}
+	return ContentRevision(s.ID)
+}
+
+// Ownership and source preconditions are checked by commitVersionTx first.
+// An explicit empty declaration is distinct from no declaration at all.
+func checkSetupRevisionTx(ctx context.Context, tx *sql.Tx, artifactID, expected string) error {
+	var setup ArtifactSetup
+	err := tx.QueryRowContext(ctx, "SELECT id FROM artifact_setups WHERE artifact_id=?", artifactID).Scan(&setup.ID)
+	current := &setup
+	if errors.Is(err, sql.ErrNoRows) {
+		current = nil
+	} else if err != nil {
+		return err
+	}
+	if current.DeclarationRevision() != expected {
+		return ErrSourceChanged
+	}
+	return nil
+}
+
 // RequestsConnection binds the trusted account-linking flow to the precise
 // declaration and service the owner reviewed, even after returning from OAuth.
 func (s *ArtifactSetup) RequestsConnection(setupID, provider, fingerprint string) bool {

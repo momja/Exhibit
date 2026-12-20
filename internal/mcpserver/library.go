@@ -65,8 +65,7 @@ func (t *tools) createArtifact(ctx context.Context, _ *mcp.CallToolRequest, in c
 	}
 	defer t.lockArtifact(created.Artifact.ID)()
 	r := t.revisions(created.Artifact.ID)
-	r.sourceRevision = created.Artifact.SourceRevision
-	r.themeMarker = created.marked()
+	r.pinSource(created.Artifact.SourceRevision, created.sourceSnapshot)
 	t.remember(created.Artifact.ID, r)
 	note := "Created the artifact."
 	if len(created.NetworkFootprint) != 0 {

@@ -305,3 +305,63 @@ func TestMCPClientRejectsIncompleteOrUnauthorizedSetup(t *testing.T) {
 	_, err := h.session.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_connections", Arguments: map[string]any{}})
 	require.Error(t, err, "an established MCP session lost its grant")
 }
+
+// The HTML revision alone cannot guard a declaration-only write. A later
+// edit that omits setup would otherwise silently withdraw a newer request.
+func TestMCPConcurrentSetupWithUnchangedSource(t *testing.T) {
+	r := newTestRouter(t)
+	withPlatformInference(t, r)
+	token := libraryGrantForSave(t, r)
+	first := streamArtifactClient(t, r, token, "complete")
+	second := streamArtifactClient(t, r, token, "complete")
+	const body = "<h1>Today</h1>"
+	created, failed := first.call(t, "create_artifact", map[string]any{"title": "Briefing", "body": body})
+	require.False(t, failed, created)
+	var result struct{ ID string }
+	require.NoError(t, json.Unmarshal([]byte(created), &result))
+	first.id, second.id = result.ID, result.ID
+	initial := readSavedSetup(t, r, result.ID)
+	read, failed := second.call(t, "get_artifact", nil)
+	require.False(t, failed, read)
+	setup := map[string]any{"ai": map[string]any{"reason": "Summarize the selected meetings."}}
+	write := map[string]any{"body": body, "setup": setup}
+	saved, failed := second.call(t, "write_artifact", write)
+	require.False(t, failed, saved)
+	current := readSavedSetup(t, r, result.ID)
+	require.Equal(t, initial.SourceRevision, current.SourceRevision)
+	require.NotEqual(t, initial.ID, current.ID)
+	for _, out := range []string{created, read, saved} {
+		for _, private := range []string{"setup_revision", initial.ID, current.ID, store.ContentRevision(initial.ID), store.ContentRevision(current.ID)} {
+			assert.NotContains(t, out, private)
+		}
+	}
+	edits := []map[string]string{{"oldText": "Today", "newText": "Tomorrow"}}
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"write_artifact", map[string]any{"body": body, "setup": map[string]any{}}},
+		{"edit_artifact", map[string]any{"edits": edits}},
+	} {
+		out, failed := first.call(t, tc.tool, tc.args)
+		require.True(t, failed, out)
+		assert.Contains(t, out, "changed since you read it")
+		assert.Contains(t, out, "get_artifact")
+		assert.NotContains(t, out, "Open in Exhibit")
+		require.Equal(t, current, readSavedSetup(t, r, result.ID))
+	}
+	// Resubmitting the same manifest keeps the owner's choice and the
+	// revision already cached by the successful writer.
+	require.Equal(t, 200, submitReview(t, r, ownerReview(t, r, result.ID), "", "defer").Code)
+	repeated, failed := second.call(t, "write_artifact", write)
+	require.False(t, failed, repeated)
+	require.Contains(t, repeated, `"needs_review":false`)
+	require.Equal(t, current.ID, readSavedSetup(t, r, result.ID).ID)
+	read, failed = first.call(t, "get_artifact", nil)
+	require.False(t, failed, read)
+	require.Contains(t, read, "Summarize the selected meetings.")
+	updated, failed := first.call(t, "edit_artifact", map[string]any{"edits": edits, "setup": setup})
+	require.False(t, failed, updated)
+	assert.Contains(t, updated, `"needs_review":false`)
+	assert.Contains(t, first.body(t), "Tomorrow")
+}

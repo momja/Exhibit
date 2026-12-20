@@ -41,7 +41,7 @@ func (ro *Router) decodeArtifactSave(w http.ResponseWriter, r *http.Request, dst
 	if r.Method == http.MethodPost {
 		allowed = append(allowed, "url", "snapshot")
 	} else {
-		allowed = append(allowed, "edits", "expected_source_revision", "source_url")
+		allowed = append(allowed, "edits", "expected_source_revision", "expected_setup_revision", "source_url")
 	}
 	if !fields.only(allowed...) {
 		writeError(w, http.StatusBadRequest, "A library grant cannot change permissions or other owner settings. Allowed fields are "+strings.Join(allowed, ", ")+".")
@@ -200,6 +200,50 @@ func (ro *Router) parseArtifactSetup(raw json.RawMessage) (*store.ArtifactSetup,
 	return setup, nil
 }
 
+func setupRevisionRequired(w http.ResponseWriter) {
+	writeJSON(w, http.StatusPreconditionRequired, map[string]string{
+		"code": "precondition_required", "resource": "setup",
+		"error": "Read the latest artifact and send its setup_revision as expected_setup_revision with expected_source_revision.",
+	})
+}
+
+// A setup-only save does not change the HTML revision. Even a rewrite that
+// omits the manifest would replace the declaration, so it needs both checks.
+// Legacy source-only clients may still save when there is no explicit
+// declaration to lose. Pin that observation through the commit too.
+func (ro *Router) mcpSetupPrecondition(w http.ResponseWriter, r *http.Request, a *store.Artifact, updates map[string]any, explicit, changed bool) (*string, bool) {
+	if g := agentGrantFromCtx(r.Context()); g == nil || !g.Scope().Library {
+		return nil, true
+	}
+	if value, ok := updates["expected_setup_revision"]; ok {
+		revision, valid := value.(string)
+		if !valid || revision == "" {
+			writeError(w, http.StatusBadRequest, "expected_setup_revision must be a nonempty string.")
+			return nil, false
+		}
+		delete(updates, "expected_setup_revision")
+		return &revision, true
+	}
+	if explicit {
+		setupRevisionRequired(w)
+		return nil, false
+	}
+	if !changed {
+		return nil, true
+	}
+	current, err := ro.cfg.Store.GetArtifactSetup(r.Context(), a.OwnerID, a.ID)
+	if err != nil {
+		serverError(w, r, "check library setup revision", err)
+		return nil, false
+	}
+	if current != nil && (current.AI != nil || len(current.Connections) > 0) {
+		setupRevisionRequired(w)
+		return nil, false
+	}
+	revision := current.DeclarationRevision()
+	return &revision, true
+}
+
 // A changed MCP source gets its complete scan even with no declaration.
 // A no-op without a declaration preserves the current requests.
 func setupForSource(r *http.Request, setup *store.ArtifactSetup, changed bool, sites []string) *store.ArtifactSetup {
@@ -218,6 +262,7 @@ type mcpSourceMetadata struct {
 	ArtifactURL    string         `json:"artifact_url"`
 	ThemeMarker    *bool          `json:"theme_marker,omitempty"`
 	SetupSupported bool           `json:"setup_supported"`
+	SetupRevision  string         `json:"setup_revision,omitempty"`
 	Setup          map[string]any `json:"setup"`
 	SetupStatus    *reviewStatus  `json:"setup_status"`
 }
@@ -225,8 +270,8 @@ type mcpSourceMetadata struct {
 // A failed follow-up read cannot roll back a committed save. Return the URL
 // and revision even if another edit has already superseded the declaration.
 // A missing status tells the agent to read back before reporting access.
-func (ro *Router) mcpSaveReceipt(ctx context.Context, a *store.Artifact, body string) *mcpSourceMetadata {
-	meta, err := ro.mcpSourceResponse(ctx, a, body)
+func (ro *Router) mcpSaveReceipt(ctx context.Context, a *store.Artifact, body string, submitted *store.ArtifactSetup) *mcpSourceMetadata {
+	meta, err := ro.mcpSourceResponse(ctx, a, body, submitted)
 	if err != nil {
 		slog.WarnContext(ctx, "could not confirm artifact setup after save", "artifact_id", a.ID)
 	}
@@ -235,7 +280,7 @@ func (ro *Router) mcpSaveReceipt(ctx context.Context, a *store.Artifact, body st
 
 // Return exactly the fields a later edit can resubmit. Provider fingerprints,
 // owner actions and other runtime details stay server-side.
-func (ro *Router) mcpSourceResponse(ctx context.Context, a *store.Artifact, body string) (*mcpSourceMetadata, error) {
+func (ro *Router) mcpSourceResponse(ctx context.Context, a *store.Artifact, body string, submitted *store.ArtifactSetup) (*mcpSourceMetadata, error) {
 	if g := agentGrantFromCtx(ctx); g == nil || !g.Scope().Library {
 		return nil, nil
 	}
@@ -255,6 +300,11 @@ func (ro *Router) mcpSourceResponse(ctx context.Context, a *store.Artifact, body
 	setup, err := ro.cfg.Store.GetArtifactSetup(ctx, a.OwnerID, a.ID)
 	if err != nil {
 		return meta, err
+	}
+	// Another client may have changed just the manifest after our commit.
+	// Never let a receipt silently authorize overwriting that client's work.
+	if submitted != nil && !sameSetupDeclaration(submitted, setup) {
+		return meta, store.ErrSourceChanged
 	}
 	manifest := make(map[string]any)
 	if setup != nil {
@@ -276,6 +326,13 @@ func (ro *Router) mcpSourceResponse(ctx context.Context, a *store.Artifact, body
 			manifest["connections"] = connections
 		}
 	}
+	meta.SetupRevision = setup.DeclarationRevision()
 	meta.Setup, meta.SetupStatus = manifest, ro.mcpSetupStatus(ctx, a, setup)
 	return meta, nil
+}
+
+func sameSetupDeclaration(submitted, current *store.ArtifactSetup) bool {
+	return current != nil && submitted.Agent == current.Agent &&
+		slices.Equal(submitted.Connections, current.Connections) && slices.Equal(submitted.Sites, current.Sites) &&
+		((submitted.AI == nil && current.AI == nil) || (submitted.AI != nil && current.AI != nil && *submitted.AI == *current.AI))
 }
