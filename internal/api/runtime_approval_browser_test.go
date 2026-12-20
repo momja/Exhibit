@@ -13,6 +13,59 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The running artifact can request undeclared capabilities while the owner
+// is opening Review access. Control both response orders without sleeps.
+func TestMCPManualReviewPromptTimingBrowser(t *testing.T) {
+	ro := newTestRouter(t)
+	enableCalendarConnections(ro)
+	ro.cfg.Relay.GateFactory = egress.NewForTests
+	ai := withPlatformInference(t, ro)
+	serveInferenceBrowser(t, ro, 0)
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("server request reached the provider without consent")
+	}))
+	defer upstream.Close()
+	body := fmt.Sprintf(`<p>Briefing</p><script>function meetings() { return fetch(%q) }</script>`, upstream.URL+"/events")
+	saved := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", libraryGrantForSave(t, ro), map[string]any{
+		"title": "Briefing", "body": body,
+	}), http.StatusCreated)
+	require.NoError(t, ro.cfg.Store.SetOriginDecision(t.Context(), defaultOwnerID, saved.Artifact.ID, upstream.URL, store.DecisionAllow, "user"))
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(saved.URL))
+	waitInArtifactFrame(t, b.ctx, `typeof meetings === 'function'`)
+	frame := chromedp.WithPollingInFrame(liveArtifactFrame(t, b.ctx))
+	b.eval(`{
+		const fetch = window.fetch;
+		let review;
+		window.fetch = async (url, options) => {
+			const response = await fetch(url, options);
+			if (String(url).endsWith('/relay-grant')) await new Promise(r => window.releaseGrant = r);
+			if (String(url).endsWith('/setup?check=1')) await (review ??= new Promise(r => window.releaseReview = r));
+			return response;
+		};
+	}`)
+	b.run(chromedp.Poll[chromedp.Void](`(meetings().catch(() => window.relayRefused = true), true)`, frame))
+	b.wait(`!!window.releaseGrant`)
+	b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
+	b.wait(`!!window.releaseReview`)
+	ask := chromedp.Poll[chromedp.Void](`(window.exhibit.ai.complete({prompt:'Summarize'}).catch(e => window.aiError = e.code), true)`, frame)
+	b.run(ask)
+	waitInArtifactFrame(t, b.ctx, `window.aiError === 'not_approved'`)
+	b.check(`!document.querySelector('dialog[open]')`)
+	b.eval(`window.releaseReview()`)
+	b.wait(`document.getElementById('access-review').open`)
+	b.eval(`window.releaseGrant()`)
+	waitInArtifactFrame(t, b.ctx, `window.relayRefused`)
+	b.check(`document.querySelectorAll('dialog[open]').length === 1 && document.getElementById('access-review').open`)
+
+	// Suppression during review is temporary. A retry can ask normally.
+	b.run(chromedp.Click(chromedp.CSS("[data-access-review-target=done]")))
+	b.wait(`!document.querySelector('dialog[open]')`)
+	b.run(ask)
+	b.wait(`document.getElementById('ai-modal').open`)
+	require.Zero(t, ai.calls())
+}
+
 // Leave the real host's first-use prompt open, then add the same capability
 // to the same HTML and decline it elsewhere. The obsolete Allow button
 // cannot submit a call or silently replace the owner's newer decision.

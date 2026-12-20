@@ -19,6 +19,7 @@ export function reviewCovers(frame, kind, origin) {
 // Only a new prompt has to wait for an open dialog. Site reports have
 // their own queue so a one-time CSP violation survives dismissal.
 export function reviewBlocks(frame, kind, origin) {
-  if (kind !== 'site' && liveReview(frame)?.open) return true;
+  const review = liveReview(frame);
+  if (kind !== 'site' && (review?.open || review?.dataset?.opening)) return true;
   return reviewCovers(frame, kind, origin);
 }

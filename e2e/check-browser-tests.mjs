@@ -26,6 +26,7 @@ const required = new Set([
   'TestMCPReviewWithoutConnectionsBrowser',
   'TestMCPBackgroundReviewBrowser',
   'TestMCPReviewViewerChangeBrowser',
+  'TestMCPManualReviewPromptTimingBrowser',
   'TestMCPStaleRuntimeApprovalBrowser',
   'TestMCPCustomDesignAndOptInBrowser',
   'TestCustomConnectionSuggestionBrowser',

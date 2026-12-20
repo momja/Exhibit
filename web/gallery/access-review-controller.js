@@ -86,10 +86,19 @@ export default class extends Controller {
   }
 
   async open() {
-    if (!await this.check()) return;
-    this.original = null;
-    this.doneTarget.textContent = this.doneTarget.dataset.doneLabel;
-    this.show();
+    const dialog = this.dialog;
+    if (dialog.open || dialog.dataset.opening) return;
+    // Give the owner's click priority over first-use prompts while we
+    // verify the viewer. Keep the review private until the check returns.
+    dialog.dataset.opening = 'true';
+    try {
+      if (!await this.check() || document.querySelector('dialog[open]')) return;
+      this.original = null;
+      this.doneTarget.textContent = this.doneTarget.dataset.doneLabel;
+      this.show();
+    } finally {
+      delete dialog.dataset.opening;
+    }
   }
 
   show() {
