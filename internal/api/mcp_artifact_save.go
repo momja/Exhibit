@@ -255,6 +255,9 @@ func setupForSource(r *http.Request, setup *store.ArtifactSetup, changed bool, s
 	if setup == nil {
 		setup = &store.ArtifactSetup{}
 	}
+	// The scanner returns a set in map iteration order. Keep the serialized
+	// declaration stable so retrying a save cannot interrupt account sign-in.
+	slices.Sort(sites)
 	setup.Agent, setup.Sites, setup.Updated = g.Prompt(), sites, r.Method == http.MethodPatch
 	return setup
 }

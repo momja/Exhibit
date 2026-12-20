@@ -266,7 +266,7 @@ func TestLibraryManifestFollowsOnlyCurrentSource(t *testing.T) {
 			"tasks":    {Name: "Tasks", Toolkit: "tasks", Origins: []string{"https://tasks.example.test"}},
 		}},
 	})
-	const body = `<html class="exhibit-ui-v1"><img src="https://Calendar.example.test:443/a"><p>Today</p></html>`
+	const body = `<html class="exhibit-ui-v1"><img src="https://tasks.example.test/b"><img src="https://Calendar.example.test:443/a"><p>Today</p></html>`
 	const manifest = `{"connections":[{"provider":"calendar","reason":"Show my meetings."},{"provider":"tasks","reason":"Show tasks.","optional":true}],"ai":{"reason":"Summarize my meetings.","optional":true}}`
 	initial := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", token, map[string]any{
 		"title": "Calendar", "body": body, "setup": json.RawMessage(manifest),
@@ -284,7 +284,7 @@ func TestLibraryManifestFollowsOnlyCurrentSource(t *testing.T) {
 	require.Equal(t, current.DeclarationRevision(), initial.SetupRevision)
 	require.False(t, current.Updated)
 	require.Equal(t, initial.Artifact.SourceRevision, current.SourceRevision)
-	require.Equal(t, []string{"https://calendar.example.test"}, current.Sites)
+	require.Equal(t, []string{"https://calendar.example.test", "https://tasks.example.test"}, current.Sites)
 	require.Empty(t, current.Decisions)
 	require.Len(t, current.Connections, 2)
 	require.NotEmpty(t, current.Connections[0].Fingerprint)
@@ -334,7 +334,7 @@ func TestLibraryManifestFollowsOnlyCurrentSource(t *testing.T) {
 	edited := patch(map[string]any{"edits": []map[string]string{{"oldText": "Today", "newText": "Tomorrow"}}, "setup": json.RawMessage(ai), "expected_source_revision": firstRevision})
 	require.JSONEq(t, ai, string(edited.Setup))
 	require.NotEqual(t, firstRevision, edited.Artifact.SourceRevision)
-	require.Len(t, edited.Status.Items, 2)
+	require.Len(t, edited.Status.Items, 3)
 	require.Equal(t, 2, edited.Artifact.VersionSeq)
 	next := readSavedSetup(t, ro, id)
 	require.True(t, next.Updated)
@@ -364,7 +364,7 @@ func TestLibraryManifestFollowsOnlyCurrentSource(t *testing.T) {
 	require.JSONEq(t, `{}`, string(withdrawn.Setup))
 	require.Equal(t, next.SourceRevision, withdrawn.Artifact.SourceRevision)
 	require.Equal(t, 2, withdrawn.Artifact.VersionSeq)
-	require.Len(t, withdrawn.Status.Items, 1, "scanned site stays visible on withdrawal")
+	require.Len(t, withdrawn.Status.Items, 2, "scanned sites stay visible on withdrawal")
 	rewrite := patch(map[string]any{"body": "<p>Now</p>", "expected_source_revision": next.SourceRevision, "setup": json.RawMessage(manifest)})
 	require.JSONEq(t, manifest, string(rewrite.Setup))
 	require.False(t, *rewrite.Marker)

@@ -212,8 +212,12 @@ func TestArtifactConnectionReviewOAuthBrowser(t *testing.T) {
 			TokenURL: token.URL + "/token", RevokeURL: token.URL + "/revoke", APIOrigin: token.URL,
 		}, GateFactory: func(origins []string) (*egress.Gate, error) { return egress.NewForTests(origins, egress.Limits{}) },
 	})
-	require.NoError(t, ro.cfg.Blob.Put(t.Context(), "briefing-body", strings.NewReader("<h1>Changes</h1>")))
+	ro.cfg.MCPURL = "https://agents.example.test/mcp"
+	grant := decodeIssuedAgentGrant(t, doWithCookie(t, ro, http.MethodPost, "/api/agent-grants", owner, map[string]string{"label": "My agent"}))
+	const body = `<h1>Changes</h1><img src="https://z.example.test/a"><img src="https://m.example.test/b"><img src="https://a.example.test/c">`
+	require.NoError(t, ro.cfg.Blob.Put(t.Context(), "briefing-body", strings.NewReader(body)))
 	require.NoError(t, st.PutArtifact(t.Context(), &store.Artifact{ID: id, OwnerID: in.ownerOne, Title: "Changes", Tier: store.Tier1, SourceBlobID: "briefing-body", InitialSetup: &store.ArtifactSetup{
+		Sites: []string{"https://a.example.test", "https://m.example.test", "https://z.example.test"},
 		Agent: "My agent", Connections: []store.SetupConnection{{Provider: "github", Reason: "Show new changes.", Fingerprint: ro.cfg.Connections.RequestFingerprint("github")}},
 	}}))
 	setup, err := st.GetArtifactSetup(t.Context(), 1, id)
@@ -259,6 +263,14 @@ func TestArtifactConnectionReviewOAuthBrowser(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, accounts)
 	begin()
+	// Repeating the save while the owner is at the provider must not
+	// invalidate the return, even if the scan visits sites out of order.
+	retry := readLibrarySave(t, doWithToken(t, ro, http.MethodPatch, "/api/artifacts/"+id, grant.Token, map[string]any{
+		"body": body, "expected_source_revision": setup.SourceRevision, "expected_setup_revision": setup.DeclarationRevision(),
+		"setup": map[string]any{"connections": []map[string]string{{"provider": "github", "reason": "Show new changes."}}},
+	}), http.StatusOK)
+	require.Equal(t, setup.DeclarationRevision(), retry.SetupRevision)
+	require.Equal(t, setup.ID, readSavedSetup(t, ro, id).ID)
 	followConnectionStep(t, ctx, "#allow")
 	b.wait(`document.querySelector('.grant-form') && !location.href.includes("outside") && !location.href.includes("private-fixture") && !document.body.innerText.includes("private-fixture")`)
 	require.Equal(t, int32(2), exchanges.Load())
