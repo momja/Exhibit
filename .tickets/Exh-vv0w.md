@@ -1,6 +1,6 @@
 ---
 id: Exh-vv0w
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-20T21:34:56Z
@@ -16,4 +16,3 @@ Port the phone gallery’s scroll-linked motion to the bottom artifact toolbar. 
 ## Acceptance Criteria
 
 A phone scroll moves the bar and its reserved band progressively in both directions. A held gesture keeps its intermediate position and a release settles to a usable endpoint. Preserve the full and compact designs, tap to restore, stable page ends, focus, popups, overlay, Modify, reduced motion and desktop behavior.
-
