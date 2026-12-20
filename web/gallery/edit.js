@@ -104,8 +104,10 @@ let inferenceApprovedDirty = false;
 // The same holds for the Agents row (Exh-uf6a): another tab may change it, and
 // a save whose answer was lost may have changed it already, so the baseline
 // cannot say whether the row's value is on the server. A touched row ships
-// until a save confirms it.
+// until a save confirms it. Its edits are counted, so a save's answer knows
+// whether the owner touched the row meanwhile, even back to where it was.
 let agentStatePrivateDirty = false;
+let agentStatePrivateEdits = 0;
 // Empty follows the library. Theme changes share the editor's Save and
 // Discard controls, including when the user edits again during a save.
 let themeChoices = document.getElementById('artifact-themes');
@@ -181,6 +183,7 @@ if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
 agentStateSelect?.addEventListener('change', function(e) {
   agentStatePrivate = e.target.value === 'true';
   agentStatePrivateDirty = true;
+  agentStatePrivateEdits++;
   editorChanged();
 });
 
@@ -381,6 +384,7 @@ function discardArtifact() {
 
 async function save() {
   const submitted = artifactDraft();
+  const submittedPrivacyEdits = agentStatePrivateEdits;
   const title = document.getElementById('title').value.trim();
   const body  = document.getElementById('body').value;
   const status = document.getElementById('status');
@@ -441,14 +445,18 @@ async function save() {
   const sourceChanged = 'body' in payload && submitted.body !== savedArtifact.body;
   const savedTitle = data.artifact?.title ?? payload.title ?? submitted.title;
   // The row shows what the server now holds, which another tab or a save
-  // whose answer was lost may have changed, unless the owner chose again
-  // while this save was on its way.
-  const savedPrivate = data.artifact?.agent_state_private ?? submitted.agentStatePrivate;
-  savedArtifact = {...submitted, title: savedTitle, agentStatePrivate: savedPrivate, allowlist: [...savedAllowlist], forgotten: [], ...originGroups(savedAllowlist, savedBlocks)};
-  if (agentStatePrivate === submitted.agentStatePrivate) {
-    agentStatePrivate = savedPrivate;
+  // whose answer was lost may have changed, unless the owner touched the row
+  // while this save was on its way. An answer that does not say confirms
+  // nothing: a touched row stays to be saved.
+  const heldPrivate = data.artifact?.agent_state_private;
+  const privacyConfirmed = typeof heldPrivate === 'boolean';
+  savedArtifact = {...submitted, title: savedTitle,
+    agentStatePrivate: privacyConfirmed ? heldPrivate : savedArtifact.agentStatePrivate,
+    allowlist: [...savedAllowlist], forgotten: [], ...originGroups(savedAllowlist, savedBlocks)};
+  if (privacyConfirmed && agentStatePrivateEdits === submittedPrivacyEdits) {
+    agentStatePrivate = heldPrivate;
     agentStatePrivateDirty = false;
-    if (agentStateSelect) agentStateSelect.value = String(savedPrivate);
+    if (agentStateSelect) agentStateSelect.value = String(heldPrivate);
   }
   if (document.getElementById('title').value === submitted.title) document.getElementById('title').value = savedTitle;
   if (typeof TITLE !== 'undefined') TITLE = savedTitle;

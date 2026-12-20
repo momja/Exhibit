@@ -723,9 +723,12 @@ choice, so continuing it with `resume_session_id` starts from the same one.
 A prompt may say what the page's lock meant when the person sent it, as
 `expect_private_state`. If the session is held to the other value, the prompt
 is not sent: the answer is `409` with `"code": "privacy_changed"`,
-`private_state` and `privacy_revision`. The same answer comes if the privacy
-changes while the prompt waits to reach the agent. Without the field, nothing
-is checked.
+`private_state` and `privacy_revision`. The check is made as the prompt is
+written to the agent, so the same answer comes if the privacy changed while
+the prompt waited. A conversation's own choice cannot change during that
+write; a change to the artifact's default that lands in the same instant is
+the owner's newer choice and applies from the turn's next request. Without the
+field, nothing is checked.
 
 `GET …/privacy` reports what the session is held to now, with the same `400`
 and `404` rules as the change. A page uses it when a change got no answer or

@@ -121,7 +121,9 @@ test("discard returns a confirmed switch to its saved value", async () => {
 // The Agents row beside it (Exh-uf6a): the artifact's default for keeping its
 // saved data from agents. No confirmation, since it only takes access away.
 test("the Agents row ships agent_state_private only when it changes, and discard restores it", async () => {
-  const page = await loadEdit({ agentStatePrivate: true });
+  const holds = (agentStatePrivate) => ({ ok: true, status: 200,
+    json: async () => ({ artifact: { title: "Renamed", agent_state_private: agentStatePrivate } }) });
+  const page = await loadEdit({ agentStatePrivate: true, responses: [holds(true), holds(false)] });
   const select = page.byId("agent-state-select");
   assert.equal(select.value, "true", "the row starts at the saved default");
 
@@ -165,5 +167,40 @@ test("the Agents row is sent again after a save whose answer was lost, and shows
   assert.equal(await page.context.saveEditorChanges(), true);
   assert.equal("agent_state_private" in patches(page.api)[2], false, "an untouched row is not sent");
   assert.equal(select.value, "false", "another tab made it Allowed, and the row says so");
+  assert.equal(page.context.artifactDirty(), false);
+});
+
+test("a choice made while a save is on its way stands, even one that ends where it began", async () => {
+  let answer;
+  const pending = new Promise((resolve) => { answer = resolve; });
+  const held = { ok: true, status: 200, json: async () => ({ artifact: { title: "Renamed", agent_state_private: true } }) };
+  const page = await loadEdit({ agentStatePrivate: true, responses: [pending, held] });
+  const select = page.byId("agent-state-select");
+  page.byId("title").value = "Renamed";
+  const saving = page.context.saveEditorChanges();
+  while (!page.api.calls.some((call) => call.method === "PATCH")) await new Promise((resolve) => setTimeout(resolve, 0));
+  for (const value of ["false", "true"]) {
+    select.value = value;
+    await select.dispatchEvent({ type: "change", target: select });
+  }
+  answer({ ok: true, status: 200, json: async () => ({ artifact: { title: "Renamed", agent_state_private: false } }) });
+  await saving;
+  assert.equal(select.value, "true", "another tab made it Allowed, but the owner chose Private since");
+  assert.equal(page.context.artifactDirty(), true, "and that choice is still to be saved");
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal(patches(page.api)[1].agent_state_private, true);
+});
+
+test("a save whose answer cannot be read leaves a touched Agents row to be saved", async () => {
+  const unreadable = { ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected end of JSON input"); } };
+  const held = { ok: true, status: 200, json: async () => ({ artifact: { title: "A tool", agent_state_private: false } }) };
+  const page = await loadEdit({ agentStatePrivate: true, responses: [unreadable, held] });
+  const select = page.byId("agent-state-select");
+  select.value = "false";
+  await select.dispatchEvent({ type: "change", target: select });
+  assert.equal(await page.context.saveEditorChanges(), false, "nothing confirmed the change");
+  assert.equal(page.context.artifactDirty(), true);
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal(patches(page.api)[1].agent_state_private, false, "so the next save sends it again");
   assert.equal(page.context.artifactDirty(), false);
 });
