@@ -23,16 +23,17 @@ Only state_changed, version_changed and a real access change mean the frame must
 
 ## Design
 
-- api.js: when a request gets 401 and the page has a ClerkJS session, renew the token once (single flight, skipCache) and send the request again. A 401 is decided before the handler runs, so resending is safe for any method. This also keeps the resync read and the change stream alive after resume.
-- detail.js: a network failure or 5xx is not a conflict. Retry the same write with capped backoff, keeping the write chain ordered; hold edits only for a refusal (4xx). Say the edit is not saved yet while retries continue, and clear that when it saves.
-- store: a conditional write whose result is already in place succeeds, so a retry after a lost response is not a conflict.
+- api.js: when a request gets 401 on a hosted page, renew the token once (single flight, skipCache, waiting a bounded time for Clerk to start) and send the request again, only if the renewed token names the same user as the cookie the request went out with. A 401 is decided before the handler runs, so resending is safe for any method. A renewal that could not finish fails like a dropped connection; a session that ended keeps its 401. Each request stops waiting on its own abort signal. This also keeps the resync read and the change stream alive after resume.
+- detail.js: a network failure, 5xx, 408, 429 or an attempt unanswered in 15 s is not a conflict. Retry the same named write with capped backoff, keeping the write chain ordered; hold edits only for any other refusal (4xx). Say "Still saving your edits…" in a status line of its own once a write has waited 3 s, and clear it when it saves. A replaced frame lets go of its write at once.
+- store: each browser edit carries a random name kept across resends, stored on the row it sets. A conditional set whose row already carries its name succeeds, and so does a conditional removal whose key or rows are already gone, so a retry after a lost response is not a conflict. Two independent edits that save the same value still conflict.
 - relay: derive the policy key from the server secret, as render tokens are, so a restart does not invalidate open pages.
 
 ## Acceptance Criteria
 
 - A save made right after an expired hosted session renews the session and saves, with no banner.
 - A save that fails on the network or with a server error is retried in order and saves once the server answers; later edits save too; no conflict banner.
-- A retried save whose first attempt committed is accepted.
+- A retried save whose first attempt committed is accepted; a second, independent edit with the same value and predecessor is still a conflict.
+- A request is never resent as a different user than the one who sent it.
 - Open pages keep saving across a server restart.
 - A real conflict (saved data changed elsewhere, a new version, a changed access policy) still holds edits and shows the banner.
 - Reproduction scenarios re-run in a real browser against the built server.

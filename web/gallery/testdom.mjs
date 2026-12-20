@@ -197,6 +197,7 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
     encodeURIComponent,
     JSON,
     Promise,
+    crypto: globalThis.crypto,
     ...globals
   });
   context.globalThis = context;
@@ -357,7 +358,7 @@ export function recordingApi(responses = []) {
   const calls = [];
   const queue = [...responses];
   const record = (via) => (path, opts = {}) => {
-    calls.push({ path, method: opts.method || "GET", body: opts.body, via });
+    calls.push({ path, method: opts.method || "GET", body: opts.body, signal: opts.signal, via });
     const next = queue.shift();
     return Promise.resolve(next || { ok: true, status: 200, json: async () => ({}) });
   };

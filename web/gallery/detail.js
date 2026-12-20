@@ -113,20 +113,26 @@ function mayApprove() {
 // frame, including any unsubmitted input, alone until the user reloads.
 //
 // Only the server's refusal (a 4xx: the data changed elsewhere, a new version,
-// changed access, a session that has ended) is a conflict. A dropped connection
-// or a server error says nothing about the data, and a phone loses requests
-// routinely as the app is put away and reopened (Exh-3qkq). That write is sent
-// again, with the writes behind it waiting. If the lost attempt committed, the
-// server accepts the repeat as already applied.
+// changed access, a session that has ended) is a conflict. A dropped
+// connection, a server error or an attempt with no answer in time says nothing
+// about the data, and a phone loses requests routinely as the app is put away
+// and reopened (Exh-3qkq). That write is sent again with the writes behind it
+// waiting. Each write carries a name of its own, the same on every attempt, so
+// the server can tell a repeat of an edit it already saved from a new one.
+const STATE_WRITE_ATTEMPT_MS = 15000;
 const STATE_WRITE_RETRY_MS = 1000;
 const STATE_WRITE_RETRY_MAX_MS = 15000;
-// Most retries succeed unseen. After this many failed attempts the page says
-// the edit is waiting, so closing it then is not a silent loss.
-const STATE_WRITE_NOTICE_AFTER = 2;
+// A write that has not saved by then says so, so closing the page is not a
+// silent loss.
+const STATE_WRITE_NOTICE_MS = 3000;
 let pendingStateWrites = 0;
 let stateWriteGeneration = 0;
 let stateWriteTail = null;
 let stateWriteBlocked = false;
+// Lets go of the write being sent when its frame is replaced, so the new
+// frame's edits go out at once. A request already on its way is left to
+// finish, as it always was, and its answer is ignored; it is not sent again.
+let retireStateWrite = () => {};
 
 const stateBanner = document.getElementById('state-changed-banner');
 const stateMessage = stateBanner?.querySelector('.banner-body span');
@@ -141,6 +147,7 @@ function holdLocalEdits(generation) {
 }
 
 onPreviewReset(() => {
+  retireStateWrite();
   if (!stateWriteBlocked) return;
   stateWriteBlocked = false;
   if (stateBanner) stateBanner.hidden = true;
@@ -148,28 +155,35 @@ onPreviewReset(() => {
 });
 
 // One attempt at a write: 'saved', 'refused' by the server, or 'failed' on
-// the way there or back, which leaves the outcome unknown.
-async function writeStateOnce(path, opts, version) {
-  try {
-    const response = await window.ExhibitState.write(apiStateFetch, path, opts, version);
-    if (response?.ok) return 'saved';
-    return response && response.status < 500 ? 'refused' : 'failed';
-  } catch {
-    return 'failed';
-  }
+// the way there or back, which leaves the outcome unknown. 408 and 429 ask
+// for the same request later.
+function writeStateOnce(path, opts, version) {
+  const attempt = new AbortController();
+  let deadline;
+  const unanswered = new Promise(resolve => {
+    deadline = setTimeout(() => { attempt.abort(); resolve('failed'); }, STATE_WRITE_ATTEMPT_MS);
+  });
+  const answered = Promise.resolve(window.ExhibitState.write(apiStateFetch, path, { ...opts, signal: attempt.signal }, version))
+    .then(response => {
+      if (response?.ok) return 'saved';
+      const status = response?.status;
+      return status && status < 500 && status !== 408 && status !== 429 ? 'refused' : 'failed';
+    }, () => 'failed');
+  return Promise.race([answered, unanswered]).finally(() => clearTimeout(deadline));
 }
 
-function waitToRetryStateWrite(attempt) {
-  const delay = Math.min(STATE_WRITE_RETRY_MS * 2 ** (attempt - 1), STATE_WRITE_RETRY_MAX_MS);
-  return new Promise(resolve => setTimeout(resolve, delay));
+function retryDelay(attempt) {
+  const ms = Math.min(STATE_WRITE_RETRY_MS * 2 ** (attempt - 1), STATE_WRITE_RETRY_MAX_MS);
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function stateWriteName() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 }
 
 function noteStateWriteWaiting(waiting) {
-  const status = document.getElementById('al-status');
-  const text = msg('detail.state.saveRetrying');
-  if (!status) return;
-  if (waiting) status.textContent = text;
-  else if (status.textContent === text) status.textContent = '';
+  const status = document.getElementById('state-save-status');
+  if (status) status.textContent = waiting ? msg('detail.state.stillSaving') : '';
 }
 
 function sendStateWrite(path, opts, message) {
@@ -179,24 +193,28 @@ function sendStateWrite(path, opts, message) {
   pendingStateWrites++;
   stateWriteGeneration++;
   const send = async () => {
+    const notice = setTimeout(() => noteStateWriteWaiting(current()), STATE_WRITE_NOTICE_MS);
+    const retired = new Promise(resolve => { retireStateWrite = resolve; });
     try {
       if (!current()) return;
       if (message.version && !message.expected) return holdLocalEdits(generation);
       if (message.expected) {
         const payload = opts.body ? JSON.parse(opts.body) : {};
-        opts.body = JSON.stringify({ ...payload, expected: message.expected });
+        opts.body = JSON.stringify({ ...payload, expected: message.expected, write: stateWriteName() });
         opts.headers = { 'X-Exhibit-State-Match': '1' };
       }
-      for (let attempt = 1; current(); attempt++) {
-        const outcome = await writeStateOnce(path, opts, message.version);
-        if (outcome === 'saved') return;
+      for (let attempt = 1; ; attempt++) {
+        const outcome = await Promise.race([writeStateOnce(path, opts, message.version), retired]);
+        if (outcome === 'saved' || !current()) return;
         if (outcome === 'refused') return holdLocalEdits(generation);
-        if (attempt === STATE_WRITE_NOTICE_AFTER) noteStateWriteWaiting(true);
-        await waitToRetryStateWrite(attempt);
+        await Promise.race([retryDelay(attempt), retired]);
+        if (!current()) return;
       }
     } catch {
       holdLocalEdits(generation);
     } finally {
+      clearTimeout(notice);
+      retireStateWrite = () => {};
       noteStateWriteWaiting(false);
       pendingStateWrites--;
       if (!pendingStateWrites) {

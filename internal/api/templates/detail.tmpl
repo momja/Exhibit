@@ -168,6 +168,10 @@
      refetch in progress or its result. Empty most of the time, and an empty
      line takes no room. */}}
 <div id="al-status" class="pip-status" role="status"></div>
+{{/* A save of the artifact's data that has not landed yet and is being sent
+     again (Exh-3qkq). A line of its own, so it neither replaces the status
+     above nor is replaced by it. */}}
+<div id="state-save-status" class="pip-status" role="status"></div>
 {{/* Modify's one status region, in the same stack as the banners above. */}}
 {{if .ModifyChrome}}{{template "modifyNotice" .}}{{end}}
 </div>

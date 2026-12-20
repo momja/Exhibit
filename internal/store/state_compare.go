@@ -16,10 +16,13 @@ type StateMatch struct {
 	All   map[string]string `json:"all"`
 }
 
+// Write names one edit from the browser, unique to it and kept across the
+// times it is sent. Empty for an edit that is never resent.
 type StateEdit struct {
 	Key, Value *string
 	Expected   *StateMatch
 	Version    int
+	Write      string
 }
 
 func (m StateMatch) check(ctx context.Context, tx *sql.Tx, id string, principal ViewerID, key *string) error {
@@ -68,17 +71,30 @@ func (m StateMatch) check(ctx context.Context, tx *sql.Tx, id string, principal 
 	return nil
 }
 
-// applied reports whether the rows already hold what this edit would leave.
-// A browser resends a write whose response it lost (Exh-3qkq), and when the
-// first attempt committed, the predecessor it names is gone. Finding its own
-// result in place is the outcome it asked for, not a change made elsewhere.
+// applied reports whether this edit's outcome is already in place. A browser
+// resends an edit whose response it lost (Exh-3qkq), and if the first attempt
+// committed, the predecessor the edit names is gone.
+//
+// A set must find its own Write on the row. Its value alone is not enough: two
+// people who each count 3 to 4 save the same value, and accepting the second
+// would lose a count. A removal asks only that the data be gone, so finding it
+// gone, whoever removed it, is the outcome it asked for, and accepting it
+// changes nothing.
 func (e StateEdit) applied(ctx context.Context, tx *sql.Tx, id string, principal ViewerID) (bool, error) {
-	// A set leaves its value, a delete an absent key, a clear no rows at all.
-	result := StateMatch{Value: e.Value}
-	if e.Key == nil {
-		result = StateMatch{All: map[string]string{}}
+	if e.Value != nil {
+		if e.Write == "" {
+			return false, nil
+		}
+		var found bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM artifact_state
+			WHERE artifact_id=? AND user_id=? AND key=? AND write_id=?)`, id, principal, *e.Key, e.Write).Scan(&found)
+		return found, err
 	}
-	err := result.check(ctx, tx, id, principal, e.Key)
+	gone := StateMatch{}
+	if e.Key == nil {
+		gone.All = map[string]string{}
+	}
+	err := gone.check(ctx, tx, id, principal, e.Key)
 	if errors.Is(err, ErrStateChanged) {
 		return false, nil
 	}
@@ -101,6 +117,10 @@ func (s *SQLiteStore) CompareStateAsViewer(ctx context.Context, viewer ViewerID,
 		switch {
 		case edit.Value != nil && edit.Key != nil:
 			err = upsertState(ctx, tx, artifactID, principal, *edit.Key, *edit.Value)
+			if err == nil {
+				_, err = tx.ExecContext(ctx, `UPDATE artifact_state SET write_id=NULLIF(?, '')
+					WHERE artifact_id=? AND user_id=? AND key=?`, edit.Write, artifactID, principal, *edit.Key)
+			}
 		case edit.Key != nil:
 			_, err = tx.ExecContext(ctx, `DELETE FROM artifact_state WHERE artifact_id=? AND user_id=? AND key=?`, artifactID, principal, *edit.Key)
 		default:

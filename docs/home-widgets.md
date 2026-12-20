@@ -289,9 +289,10 @@ to browser writes on all tools. Owner API clients omitting them retain the
 previous last-write-wins behavior. `X-Exhibit-Version` independently guards
 against content replacement. The server checks both in one transaction.
 A conflict returns 409 and the browser retains unsaved edits until a person
-reloads. A dropped connection or a server error is not a conflict: the page
-sends the same write again, and later writes wait behind it. There is no
-automatic merge. Listen to `storage` and reread the key
+reloads. For the frame host, a dropped connection, a server error or an
+unanswered attempt is not a conflict: it sends the same named write again,
+and later writes wait behind it. The saved-data editor reports such a
+failure instead. There is no automatic merge. Listen to `storage` and reread the key
 when it changes. Protect unsaved fields while refreshing other values.
 For a daily tool, compare the date on screen with the current local date
 at the time of the gesture. If the date changed while a tab was suspended,

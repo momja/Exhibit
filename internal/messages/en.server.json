@@ -1578,6 +1578,10 @@
     "message": "invalid state version",
     "description": "API error when the saved data request names a version that is not valid."
   },
+  "server.api.state.invalidWrite": {
+    "message": "invalid edit name",
+    "description": "API error when a change to saved data carries a name for the edit (sent by the browser so a repeated send is recognized) that is too long."
+  },
   "server.api.state.keyRequired": {
     "message": "key is required",
     "description": "API error when a saved data request names no entry. Keep 'key' as is."

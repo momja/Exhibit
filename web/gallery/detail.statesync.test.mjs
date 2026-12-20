@@ -692,7 +692,9 @@ test("a delayed conflict holds the next edit and incoming sync until explicit re
   await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
   await postFromFrame({ ...stateWrite("water", "5"), version: 3, expected: { value: "4" } });
   assert.equal(api.calls.length, 1);
-  assert.deepEqual(JSON.parse(api.calls[0].body), { key: "water", value: "4", expected: { value: "3" } });
+  const { write, ...sent } = JSON.parse(api.calls[0].body);
+  assert.deepEqual(sent, { key: "water", value: "4", expected: { value: "3" } });
+  assert.match(write, /^[0-9a-f]{32}$/, "named, so a resend is recognized");
   pending.resolve({ ok: false, status: 409 });
   await settle();
   await setVisibility("visible");
@@ -746,31 +748,40 @@ test("a late rejection from a retired frame cannot block edits in the new one", 
 // A phone drops requests as the app is put away and reopened, and a deploy
 // answers 502 for a moment; neither says anything about the saved data.
 const dropped = () => ({ then(_resolve, reject) { reject(new TypeError("Load failed")); } });
+const never = () => new Promise(() => {});
 const puts = (api) => api.calls.filter(call => call.method === "PUT");
+const counted = (value, expected) => ({ ...stateWrite("water", value), version: 3, expected: { value: expected } });
+const STILL_SAVING = "Still saving your edits…";
 
-for (const [name, failure] of [["a dropped connection", dropped], ["a server error", () => ({ ok: false, status: 502 })]]) {
+for (const [name, failure] of [
+  ["a dropped connection", dropped],
+  ["a server error", () => ({ ok: false, status: 502 })],
+  ["a request to slow down", () => ({ ok: false, status: 429 })]
+]) {
   test(`${name} sends the same write again instead of holding it as a conflict`, async () => {
     const { api, advance, byId, postFromFrame } = await loadDetail({ responses: [failure()] });
-    await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+    await postFromFrame(counted("4", "3"));
     await settle();
     assert.equal(puts(api).length, 1);
     assert.equal(byId("state-changed-banner").hidden, true);
 
     await advance(1000);
     assert.equal(puts(api).length, 2);
-    assert.equal(puts(api)[1].body, puts(api)[0].body, "the repeat names the same predecessor");
+    assert.equal(puts(api)[1].body, puts(api)[0].body, "the repeat names the same predecessor and the same edit");
+    assert.match(JSON.parse(puts(api)[0].body).write, /^[0-9a-f]{32}$/);
 
-    await postFromFrame({ ...stateWrite("water", "5"), version: 3, expected: { value: "4" } });
+    await postFromFrame(counted("5", "4"));
     await settle();
     assert.equal(puts(api).length, 3, "later edits keep saving");
+    assert.notEqual(JSON.parse(puts(api)[2].body).write, JSON.parse(puts(api)[0].body).write, "each edit has its own name");
     assert.equal(byId("state-changed-banner").hidden, true);
   });
 }
 
 test("edits made while a write is being retried wait behind it", async () => {
   const { api, advance, postFromFrame } = await loadDetail({ responses: [dropped()] });
-  await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
-  await postFromFrame({ ...stateWrite("water", "5"), version: 3, expected: { value: "4" } });
+  await postFromFrame(counted("4", "3"));
+  await postFromFrame(counted("5", "4"));
   await settle();
   assert.equal(puts(api).length, 1, "the second edit assumes the first saved");
 
@@ -778,37 +789,86 @@ test("edits made while a write is being retried wait behind it", async () => {
   assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "4", "5"]);
 });
 
-test("a write that keeps failing says it is not saved yet, until it saves", async () => {
-  const { api, advance, byId, postFromFrame } = await loadDetail({ responses: [dropped(), dropped()] });
-  const status = byId("al-status");
-  await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+test("an attempt with no answer gives way to the next one", async () => {
+  const { api, advance, postFromFrame } = await loadDetail({ responses: [never()] });
+  await postFromFrame(counted("4", "3"));
+  await postFromFrame(counted("5", "4"));
   await settle();
-  assert.equal(status.textContent, "", "one lost request usually saves on the next try, unseen");
+  assert.equal(puts(api).length, 1);
 
+  await advance(15000);
+  assert.ok(puts(api)[0].signal.aborted, "the unanswered request is let go");
   await advance(1000);
-  assert.equal(status.textContent, "Your edits aren’t saved yet. Trying again…");
-  assert.equal(byId("state-changed-banner").hidden, true);
-
-  await advance(2000);
-  assert.equal(puts(api).length, 3);
-  assert.equal(status.textContent, "");
+  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "4", "5"]);
 });
 
-test("a write retried for a frame that was replaced is dropped with it", async () => {
-  const { api, advance, frame, postFromFrame } = await loadDetail({ responses: [dropped()] });
-  await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+test("a write that has not saved after a few seconds says so, in its own line, until it saves", async () => {
+  const { api, advance, byId, postFromFrame } = await loadDetail({ responses: [dropped(), dropped(), dropped()] });
+  const saving = byId("state-save-status");
+  byId("al-status").textContent = "Approval couldn’t be saved.";
+  await postFromFrame(counted("4", "3"));
+  await advance(1000);
+  assert.equal(saving.textContent, "", "a lost request usually saves on the next try, unseen");
+
+  await advance(2000);
+  assert.equal(saving.textContent, STILL_SAVING);
+  assert.equal(byId("state-changed-banner").hidden, true);
+
+  await advance(4000);
+  assert.equal(puts(api).length, 4);
+  assert.equal(saving.textContent, "");
+  assert.equal(byId("al-status").textContent, "Approval couldn’t be saved.", "the page's other status is left alone");
+});
+
+test("a slow first attempt says so too", async () => {
+  const answer = deferred();
+  const { advance, byId, postFromFrame } = await loadDetail({ responses: [answer.promise] });
+  await postFromFrame(counted("4", "3"));
+  await advance(3000);
+  assert.equal(byId("state-save-status").textContent, STILL_SAVING);
+
+  answer.resolve({ ok: true, status: 204 });
+  await settle();
+  assert.equal(byId("state-save-status").textContent, "");
+});
+
+test("a write retried for a frame that was replaced is dropped with it at once", async () => {
+  const { api, advance, byId, frame, postFromFrame } = await loadDetail({ responses: [dropped(), dropped(), dropped()] });
+  await postFromFrame(counted("4", "3"));
+  await advance(1000);
+  await advance(2000);
+  assert.equal(puts(api).length, 3);
+  assert.equal(byId("state-save-status").textContent, STILL_SAVING);
+
+  await frame.dispatchEvent({ type: "load" });
+  await settle();
+  assert.equal(byId("state-save-status").textContent, "", "the retired frame's note goes with it");
+  await postFromFrame(counted("9", "8"));
+  await settle();
+  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "4", "4", "9"],
+    "the new frame's edit does not wait out the old one's retry");
+
+  await advance(15000);
+  assert.equal(puts(api).length, 4);
+});
+
+test("a frame replaced while its write is on the way lets the new frame save at once", async () => {
+  const { api, frame, postFromFrame } = await loadDetail({ responses: [never()] });
+  await postFromFrame(counted("4", "3"));
   await settle();
   await frame.dispatchEvent({ type: "load" });
-  await advance(1000);
-  assert.equal(puts(api).length, 1);
+  await postFromFrame(counted("9", "8"));
+  await settle();
+  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "9"]);
+  assert.equal(puts(api)[0].signal.aborted, false, "the request already sent is left to finish");
 });
 
 for (const status of [401, 403, 409]) {
   test(`a ${status} refusal still holds the edits until reload`, async () => {
     const { api, byId, postFromFrame } = await loadDetail({ responses: [{ ok: false, status }] });
-    await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+    await postFromFrame(counted("4", "3"));
     await settle();
-    await postFromFrame({ ...stateWrite("water", "5"), version: 3, expected: { value: "4" } });
+    await postFromFrame(counted("5", "4"));
     await settle();
     assert.equal(puts(api).length, 1);
     assert.equal(byId("state-changed-banner").hidden, false);

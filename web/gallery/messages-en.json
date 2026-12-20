@@ -2615,9 +2615,9 @@
     "message": "Changes couldn’t be saved. Copy your edits before reloading the latest data.",
     "description": "On a tool’s page, which shows the tool running in a frame. Banner text when the tool’s saved data changed elsewhere and the person’s latest edits were not saved."
   },
-  "detail.state.saveRetrying": {
-    "message": "Your edits aren’t saved yet. Trying again…",
-    "description": "On a tool’s page, which shows the tool running in a frame. Status shown while the person’s latest edits to the tool’s saved data could not reach the server (a dropped connection or a server error) and are being sent again. Cleared once they save."
+  "detail.state.stillSaving": {
+    "message": "Still saving your edits…",
+    "description": "On an artifact’s page, which shows the artifact running in a frame. Status shown when the person’s latest change to the artifact’s saved data has not reached the server after a few seconds, because the connection dropped or the server did not answer, while it is being sent again. Cleared once it saves."
   },
   "detail.actions.approvalRequired": {
     "message": "The owner must approve this artifact’s actions in Edit before it can save changes.",
