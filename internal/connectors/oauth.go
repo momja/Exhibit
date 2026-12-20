@@ -334,11 +334,7 @@ func (s *Service) Revoke(ctx context.Context, ownerID int64, id string) error {
 	default:
 		return ErrNeedsReconnect
 	}
-	var fingerprint string
-	if rec.Kind != "native" && s.requestProvider(rec, policy) != "" {
-		fingerprint = s.RequestFingerprint(rec.Provider)
-	}
-	if err = s.cfg.Store.RevokeConnection(ctx, rec, fingerprint); err != nil {
+	if err = s.cfg.Store.RevokeConnection(ctx, rec, s.withdrawalFingerprint(rec, policy)); err != nil {
 		return err
 	}
 	s.mu.Lock()

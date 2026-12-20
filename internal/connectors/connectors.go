@@ -665,8 +665,8 @@ func (s *Service) Ungrant(ctx context.Context, viewerID int64, artifactID, id st
 	// A broken credential must remain removable. It cannot identify a
 	// service reliably enough to dismiss another request in the process.
 	var fingerprint string
-	if rec.Kind != "native" && s.matchesConnectionRequest(rec) {
-		fingerprint = s.RequestFingerprint(rec.Provider)
+	if policy, ok := s.verifiedPolicy(rec); ok {
+		fingerprint = s.withdrawalFingerprint(rec, policy)
 	}
 	return s.cfg.Store.UnlinkConnection(ctx, rec, artifactID, fingerprint)
 }

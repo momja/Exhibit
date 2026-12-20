@@ -10,6 +10,15 @@ import (
 )
 
 func TestArtifactConnectionWithdrawalAfterRequestRemoval(t *testing.T) {
+	checkConnectionWithdrawal(t, false)
+}
+
+func TestArtifactConnectionWithdrawalWhileProviderUnavailable(t *testing.T) {
+	checkConnectionWithdrawal(t, true)
+}
+
+func checkConnectionWithdrawal(t *testing.T, offline bool) {
+	t.Helper()
 	ro := newTestRouter(t)
 	enableCalendarConnections(ro)
 	ctx := t.Context()
@@ -21,7 +30,10 @@ func TestArtifactConnectionWithdrawalAfterRequestRemoval(t *testing.T) {
 
 	// All three permissions are in place before the agent asks. There
 	// will be no foreground review or owner decision for this request.
-	account := saveCalendarAccount(t, ro, "work", "Work")
+	account := seedSavedConnection(t, ro, store.ConnectionRecord{
+		ID: "work", OwnerID: defaultOwnerID, Name: "Work", Provider: "team-calendar", Kind: "vendor", Engine: "nango", ExternalRef: "private-ref-work",
+		RecipeJSON: `{"origins":["https://calendar.example.test"],"vendor_provider":"team-calendar","vendor_spec":{"engine":"nango","toolkit":"googlecalendar","origins":["https://calendar.example.test"]}}`,
+	}, `{"vendor_connection_id":"private-ref-work"}`)
 	_, err := ro.cfg.Connections.Grant(ctx, defaultOwnerID, id, connectors.GrantRequest{ConnectionID: account.ID})
 	require.NoError(t, err)
 	require.NoError(t, ro.cfg.Store.(store.RelayStore).SetRelayGrant(ctx, defaultOwnerID, id, store.RelayGrant{Allowed: true}))
@@ -44,8 +56,16 @@ func TestArtifactConnectionWithdrawalAfterRequestRemoval(t *testing.T) {
 	require.False(t, satisfied.NeedsReview)
 	require.Equal(t, "approved", satisfied.Items[0].Status)
 	require.Empty(t, readSavedSetup(t, ro, id).Decisions)
-	require.Empty(t, declare(map[string]any{}).Items)
+	if offline {
+		ro.cfg.Connections = connectors.New(connectors.Config{
+			Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets, CustomEnabled: true,
+		})
+		require.Equal(t, "unavailable", ownerReview(t, ro, id).Items[0].Status)
+	} else {
+		require.Empty(t, declare(map[string]any{}).Items)
+	}
 	require.NoError(t, ro.cfg.Connections.Ungrant(ctx, defaultOwnerID, id, account.ID))
+	enableCalendarConnections(ro)
 	renewed := declare(request)
 	require.Equal(t, "denied", renewed.Items[0].Status)
 	require.False(t, renewed.NeedsReview)
