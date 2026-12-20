@@ -184,7 +184,12 @@ func TestMCPBriefingJourneyBrowser(t *testing.T) {
 	b.run(chromedp.SetValue(chromedp.CSS("#username"), testUsername), chromedp.SetValue(chromedp.CSS("#password"), testPassword))
 	follow("form .login-submit")
 	const opened = `document.getElementById('access-review')?.open === true`
+	waitForLogo := func(file string) {
+		t.Helper()
+		wait(`document.querySelector('#access-review [data-kind=connection]:not([hidden]) .connection-icon img[src$="/` + file + `"]')?.naturalWidth > 0`)
+	}
 	wait(opened + ` && !document.querySelector('#access-review [data-new]')`)
+	waitForLogo("google-calendar-2020.svg")
 	wait(`!document.getElementById('live-artifact-frame').hasAttribute('src') && document.activeElement.id==='access-title'`)
 	for _, width := range []int64{1280, 390, 320} {
 		b.viewport(width)
@@ -205,6 +210,7 @@ func TestMCPBriefingJourneyBrowser(t *testing.T) {
 	follow(`#connection-access .connect-form a[href*="connection=work"]`)
 	follow(".grant-form button")
 	wait(opened + ` && !!document.querySelector('[data-kind=connection][data-status=approved]')`)
+	waitForLogo("google-calendar-2020.svg")
 	require.Zero(t, f.meetings.Load())
 	allow("site")
 	require.Zero(t, f.meetings.Load())
@@ -301,6 +307,7 @@ func TestMCPBriefingJourneyBrowser(t *testing.T) {
 	wait(opened + ` && !document.querySelector('#access-review [data-new]') && !document.activeViewTransition && document.querySelectorAll('#access-review [data-kind]:not([hidden])').length===2 &&
 	    document.querySelector('#access-review [data-kind=connection]:not([hidden])').textContent.includes('Tasks') &&
 		document.querySelector('#access-review [data-kind=site]:not([hidden])').textContent.includes('tasks.example.test')`)
+	waitForLogo("todoist.svg")
 	b.capture("briefing-edit", 1280)
 	b.run(chromedp.Click(chromedp.CSS("[data-access-review-target=later]")))
 	wait(`!!document.querySelector('#live-artifact-frame[src]') && !document.querySelector('dialog[open]')`)

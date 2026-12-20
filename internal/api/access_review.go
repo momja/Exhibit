@@ -31,6 +31,7 @@ type reviewItem struct {
 	reviewItemStatus
 	Key        string
 	Name       string
+	Icon       string `json:"-"` // Presentation only, outside the approval revision.
 	Reason     string
 	Services   string
 	Optional   bool
@@ -143,7 +144,7 @@ func (ro *Router) assessSetup(ctx context.Context, a *store.Artifact, setup *sto
 			v.add(item)
 			continue
 		}
-		item.Name = p.Name
+		item.Name, item.Icon = p.Name, p.icon
 		for _, o := range p.Origins {
 			need := sites[o]
 			need.services = append(need.services, p.Name)
