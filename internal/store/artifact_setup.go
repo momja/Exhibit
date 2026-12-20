@@ -26,6 +26,9 @@ type ArtifactSetup struct {
 	Sites                          []string
 	Decisions                      map[string]string
 	AccessRevision                 string
+	// Supplied at save time only. Connection destinations are resolved
+	// again from the current provider directory when displaying a review.
+	ConnectionSites []string
 }
 
 type SetupConnection struct {
@@ -107,17 +110,39 @@ func replaceArtifactSetupTx(ctx context.Context, tx *sql.Tx, id, source string, 
 	if err != nil {
 		return err
 	}
-	// A request satisfied by an existing grant may never need a review.
-	// Keep only its service key so a later unlink can record a refusal,
-	// even while the declaration is absent. Never reset an owner's choice.
+	return rememberRequestedItems(ctx, tx, id, setup)
+}
+
+// A request satisfied by an existing grant may never need a review.
+// Remember its key so a later revocation counts even after a source edit
+// retires the declaration. Never reset an owner's actual choice.
+func rememberRequestedItems(ctx context.Context, tx *sql.Tx, id string, setup *ArtifactSetup) error {
+	var keys []string
+	if setup.AI != nil {
+		keys = append(keys, "ai")
+	}
+	if len(setup.Connections) > 0 {
+		keys = append(keys, "relay")
+	}
 	for _, c := range setup.Connections {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO artifact_setup_decisions(artifact_id,item,decision)
-			VALUES (?,?,'requested') ON CONFLICT(artifact_id,item) DO NOTHING`,
-			id, "connection:"+c.Provider+":"+c.Fingerprint); err != nil {
-			return err
+		keys = append(keys, "connection:"+c.Provider+":"+c.Fingerprint)
+	}
+	for _, sites := range [][]string{setup.Sites, setup.ConnectionSites} {
+		for _, site := range sites {
+			keys = append(keys, "site:"+site)
 		}
 	}
-	return nil
+	if len(keys) == 0 {
+		return nil
+	}
+	items, err := json.Marshal(keys)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO artifact_setup_decisions(artifact_id,item,decision)
+		SELECT ?,value,'requested' FROM json_each(?) WHERE true
+		ON CONFLICT(artifact_id,item) DO NOTHING`, id, string(items))
+	return err
 }
 
 func (s *SQLiteStore) GetArtifactSetup(ctx context.Context, ownerID int64, artifactID string) (*ArtifactSetup, error) {

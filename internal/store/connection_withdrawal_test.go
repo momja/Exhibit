@@ -41,7 +41,7 @@ func TestConnectionWithdrawalAfterRestore(t *testing.T) {
 	current := savedSetup(t, s, id)
 	require.Empty(t, current.Decisions, "an unanswered request is invisible to owner decisions")
 	require.Equal(t, current, declare())
-	history(id, 1)
+	history(id, 4) // service, site, relay and AI
 
 	// Restoring the older HTML retires the entire declaration. The owner
 	// then disconnects this saved account across the library.
@@ -55,7 +55,7 @@ func TestConnectionWithdrawalAfterRestore(t *testing.T) {
 	renewed := declare()
 	require.Equal(t, map[string]string{"connection:calendar:calendar-v1": "denied"}, renewed.Decisions)
 	require.Equal(t, renewed, declare())
-	history(id, 1)
+	history(id, 4)
 	_, err = s.DeleteArtifact(ctx, alice, id)
 	require.NoError(t, err)
 	history(id, 0)

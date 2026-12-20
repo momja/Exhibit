@@ -119,6 +119,63 @@ func TestOwnerReviewTracksOnlyNewNeeds(t *testing.T) {
 	require.Zero(t, ai.calls())
 }
 
+func TestReviewRemembersRevocationsAfterOwnerEdit(t *testing.T) {
+	ro := newTestRouter(t)
+	enableCalendarConnections(ro)
+	withPlatformInference(t, ro)
+	ctx := t.Context()
+	token := libraryGrantForSave(t, ro)
+	id := createArtifact(t, ro, map[string]any{"title": "Events", "body": "<h1>My events</h1>"})
+	path := "/api/artifacts/" + id
+	ownerSave := func(fields map[string]any) {
+		t.Helper()
+		w := doJSON(t, ro, http.MethodPatch, path, fields)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	}
+	account := saveCalendarAccount(t, ro, "work", "Work")
+	_, err := ro.cfg.Connections.Grant(ctx, defaultOwnerID, id, connectors.GrantRequest{ConnectionID: account.ID})
+	require.NoError(t, err)
+	relay := ro.cfg.Store.(store.RelayStore)
+	require.NoError(t, relay.SetRelayGrant(ctx, defaultOwnerID, id, store.RelayGrant{Allowed: true}))
+	ownerSave(map[string]any{"inference_approved": true, "network_allowlist": []string{
+		"https://calendar.example.test", "https://weather.example.test", "https://unrelated.example.test",
+	}})
+
+	// One site comes only from the service, the other only from the source.
+	// None of the already satisfied requests needs an initial review.
+	request := func() *reviewStatus {
+		t.Helper()
+		saved := readLibrarySave(t, doWithToken(t, ro, http.MethodPatch, path, token, map[string]any{
+			"body": `<script>fetch('https://weather.example.test/today')</script>`,
+			"setup": map[string]any{
+				"ai":          map[string]string{"reason": "Summarize my day."},
+				"connections": []map[string]string{{"provider": "team-calendar", "reason": "Read meetings."}},
+			},
+			"expected_source_revision": contentRevisionForTest(t, ro, id), "expected_setup_revision": "none",
+		}), http.StatusOK)
+		require.NotNil(t, saved.Status)
+		require.Len(t, saved.Status.Items, 5)
+		return saved.Status
+	}
+	require.False(t, request().NeedsReview)
+	require.Empty(t, readSavedSetup(t, ro, id).Decisions)
+	ownerSave(map[string]any{"body": "<h1>My changes</h1>", "expected_source_revision": contentRevisionForTest(t, ro, id)})
+	retired, err := ro.cfg.Store.GetArtifactSetup(ctx, defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Nil(t, retired)
+	ownerSave(map[string]any{"inference_approved": false, "network_allowlist": []string{}})
+	require.NoError(t, relay.SetRelayGrant(ctx, defaultOwnerID, id, store.RelayGrant{}))
+
+	renewed := request()
+	assert.Equal(t, map[string]string{
+		"ai": "denied", "relay": "denied",
+		"site:https://calendar.example.test": "denied", "site:https://weather.example.test": "denied",
+	}, readSavedSetup(t, ro, id).Decisions)
+	assert.False(t, renewed.NeedsReview)
+	assert.False(t, ownerReview(t, ro, id).NeedsReview())
+	assert.NotContains(t, doJSON(t, ro, "GET", "/artifacts/"+id, nil).Body.String(), "data-review-src=")
+}
+
 func TestReviewPrivateAcrossAccountSwitchAndSharing(t *testing.T) {
 	in := newGrantedInstance(t)
 	ro := in.ro

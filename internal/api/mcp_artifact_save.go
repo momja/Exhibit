@@ -195,6 +195,7 @@ func (ro *Router) parseArtifactSetup(raw json.RawMessage) (*store.ArtifactSetup,
 			setup.Connections = append(setup.Connections, store.SetupConnection{
 				Provider: provider, Fingerprint: fingerprint, Reason: reason.Reason, Optional: reason.Optional,
 			})
+			setup.ConnectionSites = append(setup.ConnectionSites, p.Origins...)
 		}
 	}
 	return setup, nil
