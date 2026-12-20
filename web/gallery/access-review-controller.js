@@ -4,6 +4,7 @@ import { eventScope } from './event-scope.js';
 import { modalFor } from './modal.js';
 import { msg } from './messages.js';
 import { refreshPreview } from './preview-refresh.js';
+import { reviewActive } from './reviewed-access.js';
 
 // Do not follow a login redirect as if it were a review fragment.
 function lostViewer(response) {
@@ -87,7 +88,7 @@ export default class extends Controller {
 
   async open() {
     const dialog = this.dialog;
-    if (dialog.open || dialog.dataset.opening) return;
+    if (reviewActive(dialog)) return;
     // Give the owner's click priority over first-use prompts while we
     // verify the viewer. Keep the review private until the check returns.
     dialog.dataset.opening = 'true';
@@ -98,6 +99,8 @@ export default class extends Controller {
       this.show();
     } finally {
       delete dialog.dataset.opening;
+      // No modal:closed event will release queued site reports in this case.
+      if (!dialog.open && dialog.isConnected) dialog.dispatchEvent(new Event('exhibit:review-cancelled'));
     }
   }
 

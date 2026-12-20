@@ -38,7 +38,7 @@
 import { apiFetch } from './api-module.js';
 import { modalFor } from './modal.js';
 import { msg } from './messages.js';
-import { reviewBlocks } from './reviewed-access.js';
+import { reviewActive, reviewCovers } from './reviewed-access.js';
 
 
 // Every dismissal path and every answer runs through one install, so a page
@@ -75,7 +75,7 @@ export const networkPrompt = {
       prompt.close();
     }
     function showNext() {
-      if (review?.open) { pending = null; return; }
+      if (reviewActive(review)) { pending = null; return; }
       pending = queue.shift() || null;
       // Reports from a removed agent preview no longer describe the tool.
       while (pending && (pending.frame !== frame() || pending.artifactID !== artifactId())) pending = queue.shift() || null;
@@ -94,7 +94,16 @@ export const networkPrompt = {
     }
     modal.addEventListener('modal:closed', showNext);
     modal.addEventListener('modal:disconnected', () => { pending = null; queue.length = 0; });
-    review?.addEventListener('modal:closed', () => { if (!pending && queue.length) showNext(); });
+    // Verification can end without showing the review if the tab went
+    // into the background or another dialog opened during the lookup.
+    function resumeReports() {
+      if (pending || !queue.length || document.visibilityState === 'hidden' || document.querySelector('dialog[open]')) return;
+      showNext();
+    }
+    review?.addEventListener('modal:closed', resumeReports);
+    review?.addEventListener('exhibit:review-cancelled', resumeReports);
+    document.addEventListener('visibilitychange', resumeReports);
+    document.addEventListener('close', resumeReports, true);
     review?.addEventListener('modal:disconnected', () => { queue.length = 0; });
     document.addEventListener('exhibit:preview-replacing', () => {
       pending = null;
@@ -153,10 +162,10 @@ export const networkPrompt = {
         explain(String(d.origin || ''), String(d.directive || ''));
         return;
       }
-      if (reviewBlocks(f, 'site', String(d.origin || ''))) return;
+      if (reviewCovers(f, 'site', String(d.origin || ''))) return;
       queue.push({ origin: String(d.origin || ''), directive: String(d.directive || ''), frame: f, artifactID: id,
         sourceRevision: f.dataset.sourceRevision, setupID: document.body.dataset.accessReviewSetupValue });
-      if (!pending) showNext();
+      if (!pending && queue.length === 1) showNext();
     });
 
     document.getElementById('net-never').addEventListener('click', async function () {

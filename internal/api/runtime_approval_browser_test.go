@@ -51,6 +51,13 @@ func TestMCPManualReviewPromptTimingBrowser(t *testing.T) {
 	ask := chromedp.Poll[chromedp.Void](`(window.exhibit.ai.complete({prompt:'Summarize'}).catch(e => window.aiError = e.code), true)`, frame)
 	b.run(ask)
 	waitInArtifactFrame(t, b.ctx, `window.aiError === 'not_approved'`)
+	// A new site is reported only once per document. Hold that report
+	// until the review closes, including the time spent verifying it.
+	b.eval(`window.addEventListener('message', e => {
+		if (e.data?.__avNetwork && e.data.origin === 'https://dynamic.example.test') window.siteReported = true;
+	})`)
+	b.run(chromedp.Poll[chromedp.Void](`((new Image()).src='https://dynamic.example.test/photo', true)`, frame))
+	b.wait(`window.siteReported`)
 	b.check(`!document.querySelector('dialog[open]')`)
 	b.eval(`window.releaseReview()`)
 	b.wait(`document.getElementById('access-review').open`)
@@ -60,6 +67,8 @@ func TestMCPManualReviewPromptTimingBrowser(t *testing.T) {
 
 	// Suppression during review is temporary. A retry can ask normally.
 	b.run(chromedp.Click(chromedp.CSS("[data-access-review-target=done]")))
+	b.wait(`document.getElementById('net-modal').open && document.getElementById('net-origin').textContent === 'https://dynamic.example.test'`)
+	b.run(chromedp.Click(chromedp.CSS("#net-once")))
 	b.wait(`!document.querySelector('dialog[open]')`)
 	b.run(ask)
 	b.wait(`document.getElementById('ai-modal').open`)

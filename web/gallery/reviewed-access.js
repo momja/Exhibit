@@ -2,6 +2,12 @@ function liveReview(frame) {
   return frame?.id === 'live-artifact-frame' ? document.getElementById('access-review') : null;
 }
 
+// A manual review has priority from the click through viewer verification
+// and until the owner dismisses it.
+export function reviewActive(dialog) {
+  return Boolean(dialog?.open || dialog?.dataset?.opening);
+}
+
 // The review owns these decisions even after dismissal. This is only a UI
 // rule. The server checks permission on every request.
 export function reviewCovers(frame, kind, origin) {
@@ -16,10 +22,8 @@ export function reviewCovers(frame, kind, origin) {
   return rows.some(({ dataset }) => dataset.kind === kind && dataset.status !== 'approved');
 }
 
-// Only a new prompt has to wait for an open dialog. Site reports have
-// their own queue so a one-time CSP violation survives dismissal.
-export function reviewBlocks(frame, kind, origin) {
-  const review = liveReview(frame);
-  if (kind !== 'site' && (review?.open || review?.dataset?.opening)) return true;
-  return reviewCovers(frame, kind, origin);
+// AI and relay calls can retry. Site reports have their own queue so a
+// one-time CSP violation survives dismissal.
+export function reviewBlocks(frame, kind) {
+  return reviewActive(liveReview(frame)) || reviewCovers(frame, kind);
 }

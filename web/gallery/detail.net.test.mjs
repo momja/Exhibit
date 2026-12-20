@@ -112,11 +112,14 @@ test("a blocked origin is prompted for in app chrome, not in the frame", async (
 test("manual access review delays unknown sites and covers declared sites itself", async () => {
   const { byId, postFromFrame, api } = await loadDetail();
   const review = byId("access-review");
-  review.open = true;
+  review.dataset.opening = "true";
   const declared = { kind: "site", origin: "https://images.example.test", status: "deferred" };
   review.querySelectorAll = () => [{ dataset: declared }];
   await postFromFrame(report(declared.origin));
   await postFromFrame(report("https://dynamic.example.test"));
+  assert.equal(byId("net-modal").open, false);
+  review.open = true;
+  delete review.dataset.opening;
   await postFromFrame(report("https://fonts.example.test"));
   assert.equal(byId("net-modal").open, false);
 
@@ -130,6 +133,44 @@ test("manual access review delays unknown sites and covers declared sites itself
   await byId("net-once").click();
   assert.equal(byId("net-modal").open, false);
   assert.deepEqual(originCalls(api), []);
+});
+
+test("an interrupted review releases queued sites once the page is visible", async () => {
+  const { byId, postFromFrame, document } = await loadDetail();
+  const review = byId("access-review");
+  review.dataset.opening = "true";
+  await postFromFrame(report("https://dynamic.example.test"));
+  assert.equal(byId("net-modal").open, false);
+  document.visibilityState = "hidden";
+  delete review.dataset.opening;
+  await review.dispatchEvent(new CustomEvent("exhibit:review-cancelled"));
+  assert.equal(byId("net-modal").open, false);
+  document.visibilityState = "visible";
+  await document.dispatchEvent(new CustomEvent("visibilitychange"));
+  assert.equal(byId("net-modal").open, true);
+  assert.equal(byId("net-origin").textContent, "https://dynamic.example.test");
+  await byId("net-once").click();
+  assert.equal(byId("net-modal").open, false);
+});
+
+test("queued sites wait for the dialog that interrupted a review and keep their order", async () => {
+  const { byId, postFromFrame, document } = await loadDetail();
+  const review = byId("access-review");
+  review.dataset.opening = "true";
+  await postFromFrame(report("https://first.example.test"));
+  delete review.dataset.opening;
+  const query = document.querySelector;
+  document.querySelector = selector => selector === "dialog[open]" ? byId("other-dialog") : query(selector);
+  await review.dispatchEvent(new CustomEvent("exhibit:review-cancelled"));
+  await postFromFrame(report("https://second.example.test"));
+  assert.equal(byId("net-modal").open, false);
+  document.querySelector = query;
+  await document.dispatchEvent(new CustomEvent("close"));
+  assert.equal(byId("net-origin").textContent, "https://first.example.test");
+  await byId("net-once").click();
+  assert.equal(byId("net-origin").textContent, "https://second.example.test");
+  await byId("net-once").click();
+  assert.equal(byId("net-modal").open, false);
 });
 
 test("a running document's old CSP cannot prompt again for a manually approved site", async () => {
