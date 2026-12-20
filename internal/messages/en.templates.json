@@ -3852,10 +3852,6 @@
     "message": "Check and preview",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that checks the JSON and redraws the preview."
   },
-  "templates.home.checkServer": {
-    "message": "Check server version",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that reloads the saved widget from the server."
-  },
   "templates.home.close": {
     "message": "Close",
     "description": "Button that closes the Home Screen dialog."
@@ -3995,6 +3991,10 @@
   "templates.home.restoreHelp": {
     "message": "Use Versions to restore the code, glance, Home Screen widget layout and saved data together. Revoked access stays revoked.",
     "description": "Help in the Home Screen editor. Restoring a version also replaces the glance on the gallery card."
+  },
+  "templates.home.retry": {
+    "message": "Retry",
+    "description": "Button shown when the Home Screen editor could not load the saved widget or its starting layouts. Tries to load them again."
   },
   "templates.home.reuse": {
     "message": "Use earlier definition as draft",
