@@ -227,6 +227,9 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/agent/sessions/{sessionID}/interactions/{requestID}", scopedByHandler: true, coveredBy: "agentinteractions_test.go",
 		why: "generic interaction reads and actions use owner-scoped agentSession; live two-account coverage also rejects scoped agent credentials"},
 
+	{route: "/api/agent/sessions/{sessionID}/privacy", scopedByHandler: true, coveredBy: "agent_session_owner_test.go",
+		why: "reports what one in-memory agent session is held to about saved data (Exh-uf6a); owner-scoped agentSession, proven with two accounts by TestAgentSessionRoutesRefuseAnotherOwner"},
+
 	// The authenticated API group, which runs authMiddleware +
 	// ownerMiddleware. Its owner scoping is av-ep8k's, pinned by
 	// owner_scope_test.go; the rows are here so this walk covers the whole

@@ -559,8 +559,8 @@ already excludes the route (a background job, say) keeps getting that plain
 ```
 
 Only a Modify conversation makes its own choice: `PUT …/privacy` on a
-background job or a native-app session is `404`, and those follow the
-artifact's setting.
+background job is `404`, and on a native-app session `409` (as every browser
+route to one is); both follow the artifact's setting.
 
 Browser sessions and the artifact itself are unaffected.
 

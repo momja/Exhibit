@@ -700,6 +700,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!answer && !refused && current()) ({ answer } = await askPrivacy(id, stream, { method: 'GET' }));
     if (!current()) return;
     if (answer) privacy?.show(answer.private_state, answer.privacy_revision);
+    // A conversation holding a choice is in use, like one that has had a
+    // prompt: the address names it, so a reload comes back to it rather than
+    // closing it.
+    if (answer?.private_state === enabled && !observing) rememberSession(id);
     // Whatever this request's fate, the lock may already show the change:
     // from the stream, or from another tab's press.
     if (privacy?.enabled === enabled) return;
@@ -969,8 +973,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (ticketController !== controller || sessionId !== watching) return;
       ticketController = null;
       if (!response || !response.ok) {
-        // 404 means the session is gone (closed or reaped): stop retrying.
-        if (response && response.status === 404) { handleEvent({ type: 'exhibit_session_closed' }); return; }
+        // 404 means the session is gone (closed or reaped), and 409 that the
+        // native app now runs the conversation (Exh-uf6a): either way it is
+        // no longer this page's, so stop retrying.
+        if (response && (response.status === 404 || response.status === 409)) {
+          handleEvent({ type: 'exhibit_session_closed' });
+          return;
+        }
         reconnectEvents();
         return;
       }

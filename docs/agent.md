@@ -536,6 +536,9 @@ Two controls decide it, and the API enforces both in one place
   for when Modify continues it again. While the app's process is live, a
   browser cannot take it over, by continuing the conversation or through a
   saved link's session routes (409), just as the app cannot take over Modify's.
+  A page whose conversation the app now runs treats the 409 as the end of its
+  session and stops reconnecting, and Activity links such a run to the
+  artifact rather than to a conversation a browser cannot open.
 - **The Modify conversation's choice**, the lock in the pill. It overrides the
   default in either direction for that session. It changes in one way only,
   `PUT /api/agent/sessions/:id/privacy?stream_id=…`, which applies at once (a

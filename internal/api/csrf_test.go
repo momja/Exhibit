@@ -223,6 +223,7 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/api/agent/key"},
 	{route: "/api/agent/sessions/{sessionID}/questions/{requestID}"},
 	{route: "/api/agent/sessions/{sessionID}/interactions/{requestID}"},
+	{route: "/api/agent/sessions/{sessionID}/privacy"},
 	// SSE. It subscribes to a live session's event stream; it starts no turn
 	// and persists nothing.
 	{route: "/api/agent/sessions/{sessionID}/events"},

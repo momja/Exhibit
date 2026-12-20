@@ -49,7 +49,13 @@ func (ro *Router) loadActivity(r *http.Request, grid galleryGridData, offset int
 			if a == nil {
 				continue
 			}
-			grid.Activity.Running = append(grid.Activity.Running, activityItem{Title: a.Title, Description: session.Title, Label: messages.Text(requestLocale(r), "server.api.activity.agentRunning"), Icon: "ph-robot", Version: a.VersionSeq, URL: artifactConversationURL(session.ArtifactID, session.ID, true), Conversation: true})
+			item := activityItem{Title: a.Title, Description: session.Title, Label: messages.Text(requestLocale(r), "server.api.activity.agentRunning"), Icon: "ph-robot", Version: a.VersionSeq, URL: artifactConversationURL(session.ArtifactID, session.ID, true), Conversation: true}
+			// The native app's run is the app's (Exh-uf6a): a browser cannot
+			// attach to it, so the item leads to the artifact.
+			if session.NativeApp {
+				item.URL, item.Conversation = "/artifacts/"+session.ArtifactID, false
+			}
+			grid.Activity.Running = append(grid.Activity.Running, item)
 		}
 	}
 	records, err := ro.cfg.Store.ListArtifactActivity(r.Context(), owner, galleryPageSize+1, offset)
@@ -71,7 +77,7 @@ func (ro *Router) loadActivity(r *http.Request, grid galleryGridData, offset int
 		if record.HasConversation {
 			item.URL, item.Conversation = artifactConversationURL(record.ArtifactID, record.SessionID, false), true
 		} else if ro.cfg.Agent != nil && record.SessionID != "" {
-			if session := ro.cfg.Agent.Get(owner, record.SessionID); session != nil && session.ArtifactID() == record.ArtifactID {
+			if session := ro.cfg.Agent.Get(owner, record.SessionID); session != nil && session.ArtifactID() == record.ArtifactID && !session.OnAnyDevice() {
 				item.URL, item.Conversation = artifactConversationURL(record.ArtifactID, record.SessionID, true), true
 			}
 		}

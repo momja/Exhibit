@@ -817,10 +817,13 @@ test('a press with no conversation starts one and changes that, and prompts carr
     create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', private_state: false, privacy_revision: 0 }),
     privacy: call => json(200, { private_state: JSON.parse(call.body).private_state, privacy_revision: 1 })
   } });
+  h.page.window.location.href = 'https://app.test/artifacts/art-1?modify=1';
   await h.session.setPrivate(true);
   assert.deepEqual(privacyPuts(h).map(call => [call.path, JSON.parse(call.body)]),
     [['/api/agent/sessions/session-1/privacy', { private_state: true }]]);
   assert.deepEqual(privacy.calls, [['show', false, 0], ['show', true, 1]], 'the lock shows what the server reports');
+  assert.equal(new URL(h.page.window.location.href).searchParams.get('saved_session'), 'session-1',
+    'a conversation holding a choice is named by the address, so a reload comes back to it rather than closing it');
 
   await h.session.submit(draft('Tidy the layout'));
   assert.equal(h.api.calls.filter(call => call.method === 'POST' && call.path === '/api/agent/sessions').length, 1,
@@ -930,6 +933,25 @@ test('a lock change still on its way when the page closes leaves no timer behind
   assert.equal(h.ticks.pending(), before + 1, 'the change is timed');
   h.dispose();
   assert.equal(h.ticks.pending(), before);
+});
+
+test('a conversation the native app now runs is no longer this page’s, and it stops reconnecting', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Tidy the layout'));
+  h.echo('Tidy the layout');
+  h.emit({ type: 'agent_settled', ok: true });
+  await h.settle();
+  h.api.set('ticket', () => json(409, { error: 'This conversation is active on another device.' }));
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  const asked = h.api.tickets().length;
+  assert.equal(h.lastRun().sessionId, null);
+  assert.ok(h.messages().some(node => node.textContent === 'This agent session ended. Your next message starts a new one.'));
+  await h.ticks.advance(60000);
+  await h.settle();
+  assert.equal(h.api.tickets().length, asked, 'no more reconnects');
+  h.dispose();
 });
 
 test('a lock change that does not land leaves the lock as it was and says so', async () => {
