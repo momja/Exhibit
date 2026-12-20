@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
@@ -28,7 +29,27 @@ func TestMCPReviewWithoutConnectionsBrowser(t *testing.T) {
 	}), http.StatusCreated)
 	id := saved.Artifact.ID
 	b := newModalBrowser(t, 390)
+	// Emulate a tab opened in the background. Invalidate its original
+	// token instead of spending ten minutes waiting for it to expire.
+	_, err := chromedp.Call(b.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+		Source: `if (top === self && !sessionStorage.getItem('foreground')) {
+		  Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+		}`,
+	})
+	require.NoError(t, err)
 	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+	b.wait(`document.readyState==='complete' && document.visibilityState==='hidden' && !!document.querySelector('[data-review-src]')`)
+	b.check(`!document.querySelector('dialog[open]') && !document.querySelector('#live-artifact-frame[src]')`)
+	require.True(t, ownerReview(t, ro, id).NeedsReview())
+	b.eval(`{
+		const frame = document.querySelector('[data-review-src]');
+		const original = new URL(frame.dataset.reviewSrc);
+		original.searchParams.set('t','expired');
+		frame.dataset.reviewSrc = original.href;
+		sessionStorage.setItem('foreground','yes');
+		delete document.visibilityState;
+		document.dispatchEvent(new Event('visibilitychange'));
+	}`)
 	b.wait(`document.getElementById('access-review')?.open && !document.querySelector('#access-review [data-new]') && !document.activeViewTransition`)
 	b.check(`!document.querySelector('#live-artifact-frame[src]') && document.activeElement.id==='access-title'`)
 	require.Zero(t, ai.calls())
@@ -49,7 +70,8 @@ func TestMCPReviewWithoutConnectionsBrowser(t *testing.T) {
 	b.run(chromedp.KeyEvent(kb.Escape))
 	b.wait(`!document.getElementById('access-review').open && document.activeElement.id==='pip-more'`)
 	waitInArtifactFrame(t, b.ctx, `document.body.dataset.code==='not_approved' && document.body.dataset.available==='false'`)
-	b.check(`!document.querySelector('dialog[open]')`)
+	b.check(`!document.querySelector('dialog[open]') && !document.getElementById('live-artifact-frame').src.includes('expired') &&
+		performance.getEntriesByType('resource').some(e=>e.name.endsWith('/preview'))`)
 	v := ownerReview(t, ro, id)
 	require.Equal(t, "deferred", v.Items[0].Status)
 	require.Equal(t, "denied", v.Items[1].Status)

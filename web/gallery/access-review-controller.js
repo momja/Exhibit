@@ -3,6 +3,7 @@ import { apiFetch } from './api-module.js';
 import { eventScope } from './event-scope.js';
 import { modalFor } from './modal.js';
 import { msg } from './messages.js';
+import { refreshPreview } from './preview-refresh.js';
 
 // Only the first review holds the frame. A running tool may have unsaved
 // input, so a later permission change or source edit offers a fresh tab.
@@ -152,7 +153,7 @@ export default class extends Controller {
     }
   }
 
-  finish() {
+  async finish() {
     if (!this.held) {
       if (this.granted) this.offerUpdate(true);
       return;
@@ -163,10 +164,13 @@ export default class extends Controller {
     // The site's CSP, connection policy, and host bridges must all see
     // the same grants. No code or user input exists in this frame yet.
     if (this.granted || this.stale) { location.replace(url); return; }
-    const src = this.frame.dataset.reviewSrc;
-    delete this.frame.dataset.reviewSrc;
-    if (this.element.dataset.relayHostFrameSelectorValue) this.frame.dataset.relaySrc = src;
-    this.frame.src = src;
+    // A tab can remain in the background longer than a render token lives.
+    // Renew it even on Not now. Never replay a document that already ran.
+    const result = await refreshPreview(this.frame, this.idValue,
+      () => this.events && this.held && !this.dialog.open && !this.stale);
+    if (!this.events || this.dialog.open || result === 'requested' || result === 'ignored') return;
+    if (this.held) location.replace(url);
+    else this.offerUpdate(false);
   }
 
   async check() {
