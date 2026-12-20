@@ -21,7 +21,7 @@ func (s *SQLiteStore) RepairConnectionForSetup(ctx context.Context, expected *Co
 		return err
 	}
 	defer tx.Rollback()
-	if err := setup.check(ctx, tx, expected); err != nil {
+	if err := setup.check(ctx, tx, expected, false); err != nil {
 		return err
 	}
 	// Swap the cleanup target in the same transaction as the credential.

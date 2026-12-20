@@ -120,6 +120,9 @@ func (v *connectionPageView) prepareArtifactReview(q url.Values, setup *store.Ar
 		v.Reconnect = matches[0]
 	default:
 		v.Preview = matches[0]
+		if !v.Preview.Linked {
+			review.Revision = v.Preview.ReviewGeneration.LinkRevision(review.Revision)
+		}
 		if q.Has("connected") {
 			v.Notice = messages.Text(v.loc, "server.api.connectionsPage.connected")
 		}

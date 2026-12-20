@@ -174,6 +174,7 @@ func (s *Service) repairCredential(ctx context.Context, repair *credentialRepair
 	// Finish fallible metadata reads before committing. Reporting an error
 	// after commit would send the adopted credential through abort cleanup.
 	updatedRecord.Status = "active"
+	updatedRecord.EncryptedSecret = sealed
 	meta, err := s.verifiedMetadata(ctx, &updatedRecord, policy)
 	if err != nil {
 		return nil, err

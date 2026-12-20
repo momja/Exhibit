@@ -133,9 +133,10 @@ type Connection struct {
 	RecoveryRequired bool `json:"recovery_required,omitempty"`
 	// The original display identity is only for the connection UI. The
 	// caller cannot use these fields as authorization or as prompt text.
-	ProviderChanged bool   `json:"-"`
-	SavedAppName    string `json:"-"`
-	SavedToolkit    string `json:"-"`
+	ReviewGeneration store.ConnectionGeneration `json:"-"`
+	ProviderChanged  bool                       `json:"-"`
+	SavedAppName     string                     `json:"-"`
+	SavedToolkit     string                     `json:"-"`
 }
 
 type Provider struct {
@@ -398,6 +399,7 @@ func (s *Service) verifiedMetadata(ctx context.Context, rec *store.ConnectionRec
 		connection.Status = VendorNeedsReconnect
 		connection.ReconnectRecommended = true
 	}
+	connection.ReviewGeneration = rec.ReviewGeneration()
 	connection.ProviderChanged = !s.matchesProvider(rec, r)
 	connection.ReconnectRecommended = connection.ReconnectRecommended || connection.ProviderChanged
 	if rec.Kind == "vendor" {

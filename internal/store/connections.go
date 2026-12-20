@@ -2,9 +2,11 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -43,6 +45,19 @@ type ConnectionRecord struct {
 	Status          string     `json:"status"`
 	CreatedAt       time.Time  `json:"created_at"`
 	LastUsedAt      *time.Time `json:"last_used_at,omitempty"`
+}
+
+// A reconnect can keep the same ID, name and policy while replacing the
+// underlying account. Derive its generation from the sealed record read for
+// display. Only the digest bound to this artifact review enters the form.
+type ConnectionGeneration [sha256.Size]byte
+
+func (c *ConnectionRecord) ReviewGeneration() ConnectionGeneration {
+	return sha256.Sum256([]byte(c.ID + "\x00" + c.EncryptedSecret))
+}
+
+func (g ConnectionGeneration) LinkRevision(revision string) string {
+	return fmt.Sprintf("%x", sha256.Sum256(append(g[:], revision...)))
 }
 
 type ConnectionGrantRecord struct {
@@ -289,7 +304,7 @@ func (s *SQLiteStore) CreateConnectionForSetup(ctx context.Context, c *Connectio
 	if _, err := tx.ExecContext(ctx, `UPDATE connections SET id=id WHERE 0`); err != nil {
 		return err
 	}
-	if err := setup.check(ctx, tx, c); err != nil {
+	if err := setup.check(ctx, tx, c, false); err != nil {
 		return err
 	}
 	if err := createConnectionTx(ctx, tx, c, limit); err != nil {
@@ -399,7 +414,7 @@ type ConnectionSetup struct {
 	VerifyAccount                                   func(*ConnectionRecord) bool
 }
 
-func (s *ConnectionSetup) check(ctx context.Context, tx *sql.Tx, c *ConnectionRecord) error {
+func (s *ConnectionSetup) check(ctx context.Context, tx *sql.Tx, c *ConnectionRecord, linking bool) error {
 	if s == nil {
 		return nil
 	}
@@ -407,8 +422,15 @@ func (s *ConnectionSetup) check(ctx context.Context, tx *sql.Tx, c *ConnectionRe
 	if err != nil {
 		return err
 	}
-	if !setup.RequestsConnection(s.ID, s.Provider, s.Fingerprint) || setup.ReviewRevision() != s.Revision ||
-		c.Provider != s.Provider || c.Kind == "native" || s.VerifyAccount == nil || !s.VerifyAccount(c) {
+	if !setup.RequestsConnection(s.ID, s.Provider, s.Fingerprint) || c.Provider != s.Provider ||
+		c.Kind == "native" || s.VerifyAccount == nil || !s.VerifyAccount(c) {
+		return ErrSetupConflict
+	}
+	revision := setup.ReviewRevision()
+	if linking {
+		revision = c.ReviewGeneration().LinkRevision(revision)
+	}
+	if revision != s.Revision {
 		return ErrSetupConflict
 	}
 	return nil
@@ -436,7 +458,7 @@ func (s *SQLiteStore) SaveConnectionConsent(ctx context.Context, g ConnectionGra
 		if err != nil {
 			return err
 		}
-		if err := setup.check(ctx, tx, c); err != nil {
+		if err := setup.check(ctx, tx, c, true); err != nil {
 			return err
 		}
 		if err := putSetupDecisionTx(ctx, tx, g.ArtifactID, "connection:"+setup.Provider+":"+setup.Fingerprint, "approved"); err != nil {

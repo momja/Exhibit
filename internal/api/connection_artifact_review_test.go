@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/momja/Exhibit/internal/connectors"
@@ -41,6 +42,58 @@ func artifactAccountSetup(t *testing.T, ro *Router, services ...string) *store.A
 	return setup
 }
 
+func openAccountReview(t *testing.T, ro *Router, setup *store.ArtifactSetup, account string) connectors.SetupReview {
+	t.Helper()
+	provider := setup.Connections[0].Provider
+	path := setupConnectionURL(setup.ArtifactID, setup.ID, provider) + "&connection=" + url.QueryEscape(account)
+	w := doJSON(t, ro, http.MethodGet, path, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), `data-action="submit->connections#grant"`)
+	_, rest, ok := strings.Cut(w.Body.String(), `data-connections-review-revision-value="`)
+	require.True(t, ok)
+	revision, _, _ := strings.Cut(rest, `"`)
+	require.NotEmpty(t, revision)
+	return connectors.SetupReview{ID: setup.ID, Provider: provider, Revision: revision}
+}
+
+func TestArtifactConnectionReviewRejectsReplacedAccount(t *testing.T) {
+	ro, opened := managedSignInFixture(t)
+	opened.Store(1) // The fixture's second and third authorizations are ready.
+	ctx := t.Context()
+	setup := artifactAccountSetup(t, ro, "team")
+	s := ro.cfg.Connections
+	limits := connectors.UnlimitedLimits()
+	work, err := s.BeginVendorBound(ctx, 1, "team", limits, "first-tab")
+	require.NoError(t, err)
+	account, ready, err := s.CompleteVendor(ctx, 1, "first-tab", work.ID, "Work", limits)
+	require.NoError(t, err)
+	require.True(t, ready)
+	original := openAccountReview(t, ro, setup, account.ID)
+	// Another tab explicitly replaces the saved sign-in without changing
+	// the account ID, label, provider or the unlinked artifact's permissions.
+	personal, err := s.BeginVendorFor(ctx, 1, "team", limits, "other-tab", connectors.SetupContext{ConnectionID: account.ID})
+	require.NoError(t, err)
+	_, _, err = s.CompleteVendor(ctx, 1, "other-tab", personal.ID, "Personal", limits)
+	var decision *connectors.ReplacementRequired
+	require.ErrorAs(t, err, &decision)
+	updated, _, err := s.DecideReplacement(ctx, 1, "other-tab", account.ID, decision.ID, true)
+	require.NoError(t, err)
+	require.Equal(t, account.ID, updated.ID)
+	require.Equal(t, account.Name, updated.Name)
+	require.NotEqual(t, account.ReviewGeneration, updated.ReviewGeneration)
+	link := func(review connectors.SetupReview) int {
+		return doJSON(t, ro, http.MethodPost, "/api/artifacts/"+setup.ArtifactID+"/connections",
+			connectors.GrantRequest{ConnectionID: account.ID, Review: &review}).Code
+	}
+	require.Equal(t, http.StatusConflict, link(original))
+	grants, err := s.Grants(ctx, 1, setup.ArtifactID)
+	require.NoError(t, err)
+	require.Empty(t, grants)
+	fresh := openAccountReview(t, ro, setup, account.ID)
+	require.NotEqual(t, original.Revision, fresh.Revision)
+	require.Equal(t, http.StatusCreated, link(fresh))
+}
+
 func TestArtifactConnectionReviewBindsConsent(t *testing.T) {
 	ro := newTestRouter(t)
 	enableCalendarConnections(ro)
@@ -50,7 +103,7 @@ func TestArtifactConnectionReviewBindsConsent(t *testing.T) {
 	other := saveCalendarAccount(t, ro, "family-account", "Family")
 	id := setup.ArtifactID
 	grantURL := "/api/artifacts/" + id + "/connections"
-	review := connectors.SetupReview{ID: setup.ID, Provider: "team-calendar", Revision: setup.ReviewRevision()}
+	review := openAccountReview(t, ro, setup, account.ID)
 	grant := func(status int, c connectors.GrantRequest) {
 		t.Helper()
 		w := doJSON(t, ro, http.MethodPost, grantURL, c)
@@ -64,6 +117,8 @@ func TestArtifactConnectionReviewBindsConsent(t *testing.T) {
 	try(connectors.SetupReview{ID: "unknown", Provider: review.Provider, Revision: review.Revision})
 	try(connectors.SetupReview{ID: review.ID, Provider: "github", Revision: review.Revision})
 	try(connectors.SetupReview{ID: review.ID, Provider: review.Provider, Revision: "changed"})
+	try(connectors.SetupReview{ID: review.ID, Provider: review.Provider, Revision: setup.ReviewRevision()})
+	grant(http.StatusConflict, connectors.GrantRequest{ConnectionID: other.ID, Review: &review})
 	grant(http.StatusConflict, connectors.GrantRequest{ConnectionID: account.ID, Review: &review, ApproveOrigins: []string{"https://calendar.example.test"}})
 	grant(http.StatusConflict, connectors.GrantRequest{ConnectionID: account.ID, Review: &review, RequestID: "unrelated-suggestion"})
 	grant(http.StatusConflict, connectors.GrantRequest{ConnectionID: account.ID, Review: &review, PermittedEgress: []string{"https://calendar.example.test"}})
@@ -73,7 +128,7 @@ func TestArtifactConnectionReviewBindsConsent(t *testing.T) {
 	current, err := st.GetArtifactSetup(ctx, 1, id)
 	require.NoError(t, err)
 	require.Empty(t, current.Decisions)
-	review.Revision = current.ReviewRevision()
+	review = openAccountReview(t, ro, current, account.ID)
 	grants, err := st.ListConnectionGrants(ctx, 1, id)
 	require.NoError(t, err)
 	require.Empty(t, grants)
