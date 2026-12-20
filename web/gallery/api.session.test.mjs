@@ -45,9 +45,8 @@ function hostedSession(getToken = async () => token("user_a")) {
 
 // The cookie the page's requests go out with, as the user who loaded it.
 function loadPage(globals, { cookie = "__session=" + token("user_a") } = {}) {
-  const page = loadPageScript([API_JS], { TOKEN: "", READ_ONLY: false, STATE_WRITABLE: true, atob, DOMException, msg, Response, ...globals });
-  page.document.cookie = cookie;
-  return page;
+  return loadPageScript([API_JS], { TOKEN: "", READ_ONLY: false, STATE_WRITABLE: true, atob, DOMException, msg, Response, ...globals },
+    {}, { cookie });
 }
 const SENDER = "X-Exhibit-Session-User";
 
@@ -244,6 +243,26 @@ test("a request pinned to one user is not sent once another has signed in", asyn
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error, msg("gallery.session.changed"));
   assert.equal(net.sent.length, 0);
+});
+
+// A phone that slept may come back with its cookie already gone, and an edit
+// made then still belongs to the user the page was loaded as.
+test("a request is pinned to the user the page was loaded as, even once the cookie has lapsed", async () => {
+  const net = network([401]);
+  const session = hostedSession();
+  const page = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
+  page.document.cookie = "";
+  const user = page.window.apiSessionUser();
+  assert.equal(user, "user_a");
+
+  assert.equal((await page.window.apiStateFetch(STATE_URL, { ...write, sessionUser: user })).status, 200);
+  assert.deepEqual(net.sent.map(({ opts }) => opts.headers[SENDER]), ["user_a", "user_a"]);
+
+  page.document.cookie = "__session=" + token("user_b");
+  assert.equal(page.window.apiSessionUser(), "user_a");
+  const refused = await page.window.apiStateFetch(STATE_URL, { ...write, sessionUser: page.window.apiSessionUser() });
+  assert.equal(refused.status, 401);
+  assert.equal(net.sent.length, 2, "nothing goes once the cookie names someone else");
 });
 
 test("a page without a hosted session pins nothing", async () => {

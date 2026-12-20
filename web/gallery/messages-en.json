@@ -2627,6 +2627,10 @@
     "message": "Changes couldn’t be saved. Copy your edits before reloading the latest data.",
     "description": "On a tool’s page, which shows the tool running in a frame. Banner text when the tool’s saved data changed elsewhere and the person’s latest edits were not saved."
   },
+  "detail.state.reloadPage": {
+    "message": "Reload page",
+    "description": "On an artifact’s page, in the banner that holds edits that could not be saved because the person’s sign-in ended. Button that reloads the whole page, which signs them in again."
+  },
   "detail.state.stillSaving": {
     "message": "Still saving your edits…",
     "description": "On an artifact’s page, which shows the artifact running in a frame. Status the person sees when the save of their latest change to the artifact’s saved data has not been confirmed after a few seconds, because the connection dropped or the server did not answer, while it is being sent again. Cleared once it is confirmed."

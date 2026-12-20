@@ -1558,7 +1558,7 @@ const shimTemplate = `<script>
         }, API_ORIGIN);
       };
       window.parent.postMessage({ __avStateSyncPort: true, artifactId: ARTIFACT_ID,
-        request: d.request, channel: ARTIFACT_CHANNEL }, API_ORIGIN, [response.port2]);
+        request: d.request, channel: ARTIFACT_CHANNEL, document: DOCUMENT }, API_ORIGIN, [response.port2]);
     });
   }
 %s

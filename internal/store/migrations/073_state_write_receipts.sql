@@ -2,8 +2,9 @@
 -- Exh-3qkq: the names of browser edits to saved data that committed. A page
 -- that lost the response to an edit sends it again under the same name, and is
 -- told it saved instead of having it refused as a conflict, or applied a
--- second time over a change made since. Kept a day: a later resend is checked
--- against its predecessor like any other edit.
+-- second time over a change made since. Kept a week, well past the day a page
+-- keeps resending (docs/home-widgets.md): a later resend is checked against
+-- its predecessor like any other edit.
 CREATE TABLE artifact_state_writes (
     artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL,
@@ -12,6 +13,8 @@ CREATE TABLE artifact_state_writes (
     PRIMARY KEY (artifact_id, user_id, write_id)
 );
 CREATE INDEX artifact_state_writes_user ON artifact_state_writes(user_id);
+-- Each save drops the saver's receipts on that artifact older than a week.
+CREATE INDEX artifact_state_writes_expiry ON artifact_state_writes(artifact_id, user_id, saved_at);
 
 -- A receipt names whose edit it was, so it goes with that person, like their
 -- artifact_state rows (014), including on another owner's artifact.

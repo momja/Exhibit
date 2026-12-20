@@ -158,6 +158,8 @@ const refusedStateDocuments = new Map();
 const stateBanner = document.getElementById('state-changed-banner');
 const stateMessage = stateBanner?.querySelector('.banner-body span');
 const stateChangedText = stateMessage?.textContent;
+const stateReloadLabel = document.getElementById('state-changed-reload-label');
+const stateReloadText = stateReloadLabel?.textContent;
 
 function stateDocumentName(value) {
   return typeof value === 'string' && value.length > 0 && value.length <= 64 ? value : null;
@@ -173,6 +175,10 @@ function showHeldEdits() {
   stateResyncQueued = false;
   if (stateBanner) stateBanner.hidden = false;
   if (stateMessage) stateMessage.textContent = msg('detail.state.heldEdits');
+  // A session that ended refuses the frame's own reload too.
+  if (stateReloadLabel) {
+    stateReloadLabel.textContent = refusedStateDocuments.get(liveStateDocument) ? msg('detail.state.reloadPage') : stateReloadText;
+  }
 }
 
 function releaseLocalEdits() {
@@ -180,6 +186,7 @@ function releaseLocalEdits() {
   stateWriteBlocked = false;
   if (stateBanner) stateBanner.hidden = true;
   if (stateMessage) stateMessage.textContent = stateChangedText;
+  if (stateReloadLabel) stateReloadLabel.textContent = stateReloadText;
   return true;
 }
 
@@ -458,7 +465,7 @@ function resyncState() {
   frame.contentWindow?.postMessage({ __avStateSyncRequest: true, artifactId: ID, request: pendingStateResyncRequest }, '*');
 }
 
-async function readState(port, channel) {
+async function readState(port, channel, doc) {
   // A read started for any reason covers all earlier notices and retries.
   clearTimeout(stateBatchTimer);
   stateBatchTimer = null;
@@ -476,7 +483,7 @@ async function readState(port, channel) {
     if (!resp?.ok) throw new Error('state read failed');
     const state = await resp.json();
     controller.signal.throwIfAborted();
-    if (stateWriteBlocked) return;
+    if (stateWriteBlocked || refusedStateDocuments.has(doc)) return;
     if (writeGeneration !== stateWriteGeneration) {
       // Even a write that already settled may be newer than this snapshot.
       stateResyncQueued = true;
@@ -502,11 +509,14 @@ window.addEventListener('message', async function (e) {
     if (!channel || d.channel !== channel || e.source !== frame.contentWindow || d.artifactId !== ID ||
         !pendingStateResyncRequest || d.request !== pendingStateResyncRequest || !stateSyncEnabled()) return;
     pendingStateResyncRequest = 0;
-    if (stateWriteBlocked) return;
+    // A refused document holds edits the server does not have, and the host
+    // may not yet know it is the one on screen (Exh-3qkq).
+    const doc = stateDocumentName(d.document);
+    if (stateWriteBlocked || !doc || refusedStateDocuments.has(doc)) return;
     // Only reserve the read once the authorized document answers. A frame
     // still loading may never return a port for an earlier request.
     if (pendingStateWrites > 0) stateResyncQueued = true;
-    else if (document.visibilityState !== 'hidden') await readState(port, channel);
+    else if (document.visibilityState !== 'hidden') await readState(port, channel, doc);
   } finally {
     port.close();
   }

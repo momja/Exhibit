@@ -104,7 +104,9 @@ function makeElement(id, onFocus = () => {}, nodeType = 1) {
 // the page loads them as sibling <script> tags, so a module one of them
 // depends on (network-prompt.js under detail.js) has to be listed first here
 // exactly as it is in the template.
-export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
+// documentInit is what the page finds on its document before any script runs,
+// such as the cookie it was loaded with.
+export function loadPageScript(scriptPaths, globals = {}, initial = {}, documentInit = {}) {
   const elements = new Map();
   let activeElement = null;
   const onFocus = (element) => { activeElement = element; };
@@ -149,7 +151,8 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
     // Writable, because a script that resyncs when the tab comes back has to be
     // drivable through both states. A real document reports "visible" for a
     // page nobody backgrounded, so that is the default.
-    visibilityState: "visible"
+    visibilityState: "visible",
+    ...documentInit
   };
 
   const window = {

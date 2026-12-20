@@ -477,10 +477,11 @@ stops ClerkJS's renewal timer) renews it once when a request is refused with
 401 and sends that request again. The resend carries `X-Exhibit-Session-User`,
 the user its first attempt was sent as, and the server refuses it if the
 session now belongs to anyone else. A renewal that finishes more than 30
-seconds after the refusal, on a phone put away mid-renewal say, sends nothing,
-and the request fails as if the connection had dropped. A saved-data edit the page retries carries
-the header on every attempt and is not sent once the cookie names another
-user. ClerkJS that has not started after four 15-second waits in a row is reported
+seconds after the request was first sent, on a phone put away mid-renewal say,
+sends nothing, and the request fails as if the connection had dropped. A
+saved-data edit the page retries names the user the page was loaded as on
+every attempt, even once the cookie has lapsed, and is not sent once the
+cookie names another user. ClerkJS that has not started after four 15-second waits in a row is reported
 as stalled until its load finishes after all; a save held for that reason, or
 for a session that ended, reloads the whole page.
 No long-lived Exhibit session is issued for a Clerk login. Provider profiles and

@@ -124,7 +124,7 @@
   // from the cookie its first attempt carried, and the server refuses it if
   // the session belongs to anyone else by then (auth.SessionUserHeader); a
   // renewed token for another user is not even tried. A caller that sends one
-  // request several times passes the user it first sent as in
+  // request several times passes the user the page was loaded as in
   // opts.sessionUser, from apiSessionUser, so every attempt names that user,
   // and one the cookie says is now another user's is not sent at all.
   //
@@ -233,9 +233,12 @@
     });
   }
 
-  // The user this page's hosted session belongs to, or '' when it has none.
+  // The user this page was loaded as, from the hosted session cookie it came
+  // with, or '' on a page without one. Read once: a cookie that later lapses
+  // or names someone else does not change whose page this is.
+  var pageUser = tokenUser(sessionCookie());
   window.apiSessionUser = function() {
-    return tokenUser(sessionCookie());
+    return pageUser;
   };
 
   // apiFetch is fetch against this app's API, credentialed for this visitor.

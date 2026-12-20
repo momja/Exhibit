@@ -22,6 +22,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPageScript, recordingApi, permissionDialog, mockPreview } from "./testdom.mjs";
+import { msg } from "./messages.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, "../../internal/api/assets/gallery");
@@ -72,7 +73,7 @@ function pageClock() {
   };
 }
 
-async function loadDetail({ readOnly = false, stateWritable = true, shared = false, responses = [], connectionProtected = false, frameChannel = "authorized", stream = null, globals = {} } = {}) {
+async function loadDetail({ readOnly = false, stateWritable = true, shared = false, responses = [], connectionProtected = false, frameChannel = "authorized", stream = null, globals = {}, slowCheck = false } = {}) {
   const api = recordingApi(responses);
   const clock = pageClock();
   const page = loadPageScript(DETAIL_JS, {
@@ -111,15 +112,20 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
   const postMessage = frame.contentWindow.postMessage;
   let syncRequest;
   // The document the frame holds answers the host's check after each load
-  // (Exh-3qkq); loadDocument puts a new one there.
+  // (Exh-3qkq); loadDocument puts a new one there. With slowCheck, the latest
+  // check waits for answerCheck, as from a frame still starting.
   let shownDocument = "first";
+  let pendingCheck = null;
   frame.contentWindow.postMessage = function (message) {
     postMessage.call(this, message);
     if (message.__avStateSyncRequest) {
-      syncRequest = postFromFrame({ __avStateSyncPort: true, artifactId: ID, request: message.request, channel: frameChannel }, this, [port]);
+      syncRequest = postFromFrame({ __avStateSyncPort: true, artifactId: ID, request: message.request, channel: frameChannel,
+        document: shownDocument }, this, [port]);
     }
     if (message.__avStateDocumentCheck) {
-      postFromFrame({ __avStateDocument: true, artifactId: ID, check: message.check, document: shownDocument }, this);
+      const answer = () => postFromFrame({ __avStateDocument: true, artifactId: ID, check: message.check, document: shownDocument }, this);
+      if (slowCheck) pendingCheck = answer;
+      else answer();
     }
   };
   await page.loadModule(path.join(ASSETS, 'detail.js'));
@@ -129,7 +135,11 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
     await frame.dispatchEvent({ type: "load" });
     await settle();
   };
-  return { ...page, api, port, advance: clock.advance, pendingSync: () => syncRequest, loadDocument };
+  const answerCheck = async () => {
+    await pendingCheck?.();
+    await settle();
+  };
+  return { ...page, api, port, advance: clock.advance, pendingSync: () => syncRequest, loadDocument, answerCheck };
 }
 
 // Every write names the document it came from (Exh-3qkq); a test that replaces
@@ -632,7 +642,7 @@ test("continuous notices do not invalidate a slow handshake with the same docume
   await advance(150);
   assert.equal(requests.length, 2);
   for (const request of requests) {
-    await postFromFrame({ __avStateSyncPort: true, artifactId: ID, request, channel: "authorized" },
+    await postFromFrame({ __avStateSyncPort: true, artifactId: ID, request, channel: "authorized", document: "first" },
       frame.contentWindow, [port]);
     assert.equal(stateReads(api), 1, "the first valid reply starts the read and consumes the request");
   }
@@ -939,6 +949,24 @@ test("a held document cannot lift its own hold by naming another", async () => {
   assert.equal(byId("state-changed-banner").hidden, false);
 });
 
+// Until the frame answers the check, the host does not know the refused
+// document is the one on screen; the document's own sync reply says so.
+test("a refused document is not resynced before its check is answered", async () => {
+  const { api, frame, byId, port, postFromFrame, answerCheck } = await loadDetail({
+    slowCheck: true, responses: [{ ok: false, status: 409 }]
+  });
+  await postFromFrame(counted("4", "3"));
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, true, "not yet known to be on screen");
+  await frame.dispatchEvent({ type: "load" });
+  await settle();
+  assert.equal(stateReads(api), 0, "the edits on screen are not replaced");
+  assert.deepEqual(port.replies, []);
+
+  await answerCheck();
+  assert.equal(byId("state-changed-banner").hidden, false);
+});
+
 test("a write that names no document is not sent", async () => {
   const { api, postFromFrame } = await loadDetail();
   for (const document of [undefined, "", { name: "x" }, "x".repeat(65)]) {
@@ -957,9 +985,13 @@ test("a hold for a session that ended reloads the page, since the frame cannot",
   await page.postFromFrame(counted("4", "3"));
   await settle();
   assert.equal(page.byId("state-changed-banner").hidden, false);
+  assert.equal(page.byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
   await page.byId("state-changed-reload").click();
   assert.equal(reloads, 1);
   assert.equal(frame.src, src);
+
+  await page.document.dispatchEvent({ type: "exhibit:preview-replacing" });
+  assert.equal(page.byId("state-changed-reload-label").textContent, "", "a later hold's button reloads the artifact again");
 });
 
 test("a reload replaces the held document, and its late refusals hold nothing", async () => {
