@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 
@@ -70,29 +71,43 @@ func (ro *Router) mcpConnections(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	owner := ownerIDFromCtx(ctx)
-	var a *store.Artifact
+	var artifactID string
 	if ids, ok := r.URL.Query()["artifact_id"]; ok {
 		id, err := uuid.Parse(ids[0])
 		if err != nil || len(ids) != 1 || id.String() != ids[0] {
 			writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 			return
 		}
-		a, err = ro.cfg.Store.GetArtifact(ctx, owner, ids[0])
-		if err != nil {
-			serverError(w, r, "read discovery artifact", err)
-			return
-		}
-		if a == nil {
-			writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
-			return
-		}
+		artifactID = ids[0]
 	}
-	out, err := ro.mcpDirectory(ctx, owner, a)
-	if err != nil {
-		serverError(w, r, "read connection directory", err)
+	// A concurrent save can replace the setup after the source read. Retry
+	// discovery once with a fresh owner lookup, never a partial directory.
+	for range 2 {
+		var a *store.Artifact
+		if artifactID != "" {
+			var err error
+			a, err = ro.cfg.Store.GetArtifact(ctx, owner, artifactID)
+			if err != nil {
+				serverError(w, r, "read discovery artifact", err)
+				return
+			}
+			if a == nil {
+				writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
+				return
+			}
+		}
+		out, err := ro.mcpDirectory(ctx, owner, a)
+		if errors.Is(err, store.ErrSetupConflict) {
+			continue
+		}
+		if err != nil {
+			serverError(w, r, "read connection directory", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.accessReview.changed"))
 }
 
 func (ro *Router) mcpDirectory(ctx context.Context, owner int64, a *store.Artifact) (mcpDirectory, error) {

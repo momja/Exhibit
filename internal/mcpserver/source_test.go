@@ -82,9 +82,12 @@ func TestOlderCoreReportsUnconfirmedSetupAndDiscovery(t *testing.T) {
 	assert.Equal(t, calls, api.calls)
 }
 
-type discoveryAPI struct{}
+type discoveryAPI struct{ status int }
 
-func (discoveryAPI) Do(context.Context, string, string, any) (*Response, error) {
+func (api discoveryAPI) Do(context.Context, string, string, any) (*Response, error) {
+	if api.status != 0 {
+		return &Response{Status: api.status}, nil
+	}
 	return &Response{Status: http.StatusOK, Body: []byte(`{
 		"enabled":true,
 		"providers":[{"id":"calendar","name":"Calendar","origins":["https://calendar.example"],"saved":true,"token":"private-key"}],
@@ -92,6 +95,13 @@ func (discoveryAPI) Do(context.Context, string, string, any) (*Response, error) 
 		"pending_requests":[],"setup_status":{"needs_review":false,"items":[],"decision":"private-choice"},
 		"standin":"private-credential"
 	}`)}, nil
+}
+
+func TestConnectionDiscoveryConflictAsksForAnotherRead(t *testing.T) {
+	server := &tools{api: discoveryAPI{status: http.StatusConflict}}
+	_, _, err := server.listConnections(context.Background(), nil, connectionsInput{ArtifactID: retentionID(1)})
+	require.ErrorContains(t, err, "Retry discovery")
+	assert.NotContains(t, err.Error(), "save again")
 }
 
 func TestConnectionDiscoveryIgnoresPrivateFields(t *testing.T) {

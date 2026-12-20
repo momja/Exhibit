@@ -324,6 +324,37 @@ func TestReviewPrivateAcrossAccountSwitchAndSharing(t *testing.T) {
 	checkMissing()
 }
 
+func TestDiscoveryDuringSourceEdit(t *testing.T) {
+	ro := newTestRouter(t)
+	token := libraryGrantForSave(t, ro)
+	saved := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", token, map[string]any{
+		"body": `<img src="https://first.example.test/photo">`,
+	}), http.StatusCreated)
+	id := saved.Artifact.ID
+	path := "/api/agent/connections?artifact_id=" + id
+	wrapped := &advanceBeforeReloadStore{Store: ro.cfg.Store}
+	ro.cfg.Store = wrapped
+	changeSite := func(host string) {
+		saved = readLibrarySave(t, doWithToken(t, ro, "PATCH", "/api/artifacts/"+id, token, map[string]any{
+			"body":                     `<img src="https://` + host + `.example.test/photo">`,
+			"expected_source_revision": saved.Artifact.SourceRevision, "expected_setup_revision": saved.SetupRevision,
+		}), http.StatusOK)
+	}
+	wrapped.afterRead = func() { changeSite("second") }
+	w := doWithToken(t, ro, "GET", path, token, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), "https://second.example.test")
+	require.NotContains(t, w.Body.String(), "first.example.test")
+
+	wrapped.afterRead = func() {
+		changeSite("third")
+		wrapped.afterRead = func() { changeSite("fourth") }
+	}
+	w = doWithToken(t, ro, "GET", path, token, nil)
+	require.Equal(t, http.StatusConflict, w.Code)
+	require.NotContains(t, w.Body.String(), "setup_status")
+}
+
 func TestDiscoveryScopeAndCustomOriginPrivacy(t *testing.T) {
 	ro, reg := newScopedTestRouter(t)
 	token := libraryGrantForSave(t, ro)

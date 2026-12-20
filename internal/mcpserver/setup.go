@@ -113,7 +113,7 @@ func (t *tools) listConnections(ctx context.Context, _ *mcp.CallToolRequest, in 
 		path += "?artifact_id=" + in.ArtifactID
 	}
 	resp, err := t.api.Do(ctx, http.MethodGet, path, nil)
-	if err != nil || resp.Status >= 500 {
+	if err != nil || resp.Status == http.StatusConflict || resp.Status >= 500 {
 		// Transport errors may name an internal service address.
 		return nil, nil, errors.New("Exhibit could not check connections. Retry discovery before assuming what is available")
 	}
