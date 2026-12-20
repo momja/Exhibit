@@ -18,9 +18,10 @@ type clerkView struct {
 	// page knows how long it may put off starting ClerkJS (Exh-g0fx). Zero
 	// when there is none, which starts it at once.
 	SessionExpiresInMS int64
-	// The Clerk user this page was rendered for, or "" for nobody. The page
-	// names it on every request so none goes as another account if the
-	// browser's session changes while the page is open (Exh-3qkq).
+	// The Clerk user this page was rendered for, or "" for nobody. The page's
+	// API client (web/gallery/api.js) names it on every request it sends, so
+	// none goes as someone else if the browser's session changes while the
+	// page is open (Exh-3qkq).
 	SessionUser string
 }
 

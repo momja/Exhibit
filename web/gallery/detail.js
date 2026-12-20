@@ -144,6 +144,9 @@ const STATE_WRITE_RETRY_FOR_MS = 24 * 60 * 60 * 1000;
 // A write that has waited this long, queued or sent, says so, so closing the
 // page is not a silent loss.
 const STATE_WRITE_NOTICE_MS = 3000;
+// How long the frame has to say which document it shows after a refusal the
+// host cannot place, before the edits are held as if they were on screen.
+const STATE_DOCUMENT_ANSWER_MS = 15000;
 let pendingStateWrites = 0;
 let overdueStateWrites = 0;
 let stateWriteGeneration = 0;
@@ -156,6 +159,7 @@ let nextStateDocumentCheck = 0;
 // frame may have navigated itself to that document since the last check
 // answered, so it may be the one held, until the next answer says.
 let stateRefusalUnplaced = false;
+let stateRefusalTimer = null;
 // Each refused document, and whether only reloading the page lifts its hold.
 const refusedStateDocuments = new Map();
 
@@ -173,7 +177,34 @@ function holdLocalEdits(doc, signedOut = false) {
   if (!refusedStateDocuments.has(doc)) refusedStateDocuments.set(doc, signedOut);
   if (doc === liveStateDocument) return showHeldEdits();
   stateRefusalUnplaced = true;
+  labelStateReload();
   checkStateDocument();
+  // A frame that never answers (one that navigated to a page without the
+  // shim) may still show the refused edits. Only the person can decide to
+  // reload past them, and only the whole page can be reloaded then.
+  clearTimeout(stateRefusalTimer);
+  stateRefusalTimer = setTimeout(() => {
+    if (stateRefusalUnplaced) showHeldEdits();
+  }, STATE_DOCUMENT_ANSWER_MS);
+}
+
+function placeStateRefusals() {
+  stateRefusalUnplaced = false;
+  clearTimeout(stateRefusalTimer);
+  labelStateReload();
+}
+
+// A session that ended, or Clerk that stalled, refuses the frame's reload too,
+// and a frame that cannot say which document it shows cannot be told what to
+// keep; only reloading the page helps.
+function heldEditsNeedPageReload() {
+  return stateRefusalUnplaced || Boolean(refusedStateDocuments.get(liveStateDocument));
+}
+
+// The banner's button says which reload its click will do.
+function labelStateReload() {
+  if (!stateReloadLabel) return;
+  stateReloadLabel.textContent = stateWriteBlocked && heldEditsNeedPageReload() ? msg('detail.state.reloadPage') : stateReloadText;
 }
 
 function showHeldEdits() {
@@ -181,10 +212,7 @@ function showHeldEdits() {
   stateResyncQueued = false;
   if (stateBanner) stateBanner.hidden = false;
   if (stateMessage) stateMessage.textContent = msg('detail.state.heldEdits');
-  // A session that ended refuses the frame's own reload too.
-  if (stateReloadLabel) {
-    stateReloadLabel.textContent = refusedStateDocuments.get(liveStateDocument) ? msg('detail.state.reloadPage') : stateReloadText;
-  }
+  labelStateReload();
 }
 
 function releaseLocalEdits() {
@@ -192,7 +220,7 @@ function releaseLocalEdits() {
   stateWriteBlocked = false;
   if (stateBanner) stateBanner.hidden = true;
   if (stateMessage) stateMessage.textContent = stateChangedText;
-  if (stateReloadLabel) stateReloadLabel.textContent = stateReloadText;
+  labelStateReload();
   return true;
 }
 
@@ -204,7 +232,7 @@ function checkStateDocument() {
 
 function showStateDocument(doc) {
   liveStateDocument = doc;
-  stateRefusalUnplaced = false;
+  placeStateRefusals();
   if (refusedStateDocuments.has(doc)) showHeldEdits();
   // The load's own resync waited for the hold that a new document lifts.
   else if (releaseLocalEdits()) resyncState();
@@ -224,7 +252,7 @@ window.addEventListener('message', e => {
 document.addEventListener('exhibit:preview-replacing', () => {
   liveStateDocument = null;
   pendingStateDocumentCheck = 0;
-  stateRefusalUnplaced = false;
+  placeStateRefusals();
   releaseLocalEdits();
 });
 // The frame may have loaded before this script ran.
@@ -593,14 +621,16 @@ window.addEventListener('message', function (e) {
   if (stateBanner && d.changed > 0 && !d.live) stateBanner.hidden = false;
 });
 
-// Only the state banner can authorize discarding a failed edit. Check again
-// just before replacing the frame in case a write raced the preview request.
-// A refusal not yet placed may be the frame's own, so ask the frame again and
-// decide once the preview has been fetched.
+// Only the state banner can authorize discarding a failed edit, and only the
+// edits of the document it was shown for. Check again just before replacing
+// the frame in case a write raced the preview request. A refusal not yet
+// placed may be the frame's own, so ask the frame again and decide once the
+// preview has been fetched.
 function refreshArtifact(discardConflict = false) {
   const generation = previewGeneration;
-  const canReplace = () => generation === previewGeneration && !pendingStateWrites &&
-    (discardConflict || (!stateWriteBlocked && !stateRefusalUnplaced));
+  const discarding = discardConflict ? liveStateDocument : undefined;
+  const canReplace = () => generation === previewGeneration && !pendingStateWrites && !stateRefusalUnplaced &&
+    (!stateWriteBlocked || liveStateDocument === discarding);
   if (stateRefusalUnplaced) checkStateDocument();
   else if (!canReplace()) return Promise.resolve('failed');
   return refreshPreview(liveArtifactFrame(), ID, canReplace);
@@ -637,10 +667,8 @@ function offerReload(status, message) {
   status.appendChild(reload);
 }
 
-// A session that ended, or Clerk that stalled, refuses the frame's reload too;
-// only reloading the page signs in or starts Clerk again.
 document.getElementById('state-changed-reload')?.addEventListener('click', () => {
-  if (stateWriteBlocked && refusedStateDocuments.get(liveStateDocument)) return window.location.reload();
+  if (stateWriteBlocked && heldEditsNeedPageReload()) return window.location.reload();
   return reloadArtifact({ discardConflict: stateWriteBlocked });
 });
 

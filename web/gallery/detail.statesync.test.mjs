@@ -816,6 +816,60 @@ for (const when of ["before", "after"]) {
   });
 }
 
+// The banner's reload discards the held document's edits, not those of a
+// document the frame navigated to while the preview was fetched.
+for (const answered of [false, true]) {
+  test(`reloading past one document's conflict keeps another's refused edits${answered ? " once the frame has named it" : ""}`, async () => {
+    const refused = { ok: false, status: 409 };
+    const page = await loadDetail({ slowCheck: true, responses: [refused, refused] });
+    const { frame, window, postFromFrame, byId, answerCheck, showDocument } = page;
+    await answerCheck();
+    mockPreview(page);
+    const original = frame.contentWindow;
+    await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+    await settle();
+    assert.equal(byId("state-changed-banner").hidden, false);
+    const pending = deferred();
+    const fetch = window.apiFetch;
+    window.apiFetch = async (...args) => {
+      await pending.promise;
+      return fetch(...args);
+    };
+
+    const reloading = byId("state-changed-reload").click();
+    showDocument("second");
+    await postFromFrame({ ...stateWrite("water", "9", "second"), version: 3, expected: { value: "3" } });
+    await settle();
+    if (answered) await answerCheck();
+    pending.resolve();
+    await reloading;
+    await settle();
+    assert.equal(frame.contentWindow, original);
+    assert.equal(byId("state-changed-banner").hidden, false);
+  });
+}
+
+test("a refusal the frame never places is held after a while, and the page reload offered", async () => {
+  const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 409 }] });
+  let reloads = 0;
+  page.window.location.reload = () => { reloads++; };
+  const { byId, postFromFrame, answerCheck, showDocument, advance } = page;
+  await answerCheck();
+  showDocument("second");
+  await postFromFrame(counted("4", "3", "second"));
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, true, "the frame may still answer");
+  await advance(15000);
+  assert.equal(byId("state-changed-banner").hidden, false);
+  assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
+  await byId("state-changed-reload").click();
+  assert.equal(reloads, 1);
+
+  showDocument("third");
+  await answerCheck();
+  assert.equal(byId("state-changed-banner").hidden, true, "a late answer naming another document lifts it");
+});
+
 test("a refusal for a document the host has not seen asks the frame at once", async () => {
   const { byId, postFromFrame, showDocument } = await loadDetail({ responses: [{ ok: false, status: 409 }] });
   showDocument("second");
