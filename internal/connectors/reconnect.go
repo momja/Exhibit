@@ -148,9 +148,10 @@ func (s *Service) Reconnect(ctx context.Context, ownerID int64, id string, in Re
 // Keep the authenticated policy with the exact record the store must compare
 // before replacing a credential. A pending sign-in never holds the old secret.
 type credentialRepair struct {
-	record *store.ConnectionRecord
-	policy recipe
-	setup  *store.ConnectionSetup
+	record     *store.ConnectionRecord
+	policy     recipe
+	setup      *store.ConnectionSetup
+	retirement *store.PendingVendorConnection
 }
 
 func (s *Service) prepareRepair(rec *store.ConnectionRecord) (*credentialRepair, credential, error) {
@@ -170,7 +171,14 @@ func (s *Service) repairCredential(ctx context.Context, repair *credentialRepair
 	if err != nil {
 		return nil, err
 	}
-	if err := s.cfg.Store.RepairConnectionForSetup(ctx, rec, sealed, updatedRecord.ExternalRef, s.requestProvider(rec, policy), repair.setup); err != nil {
+	// Finish fallible metadata reads before committing. Reporting an error
+	// after commit would send the adopted credential through abort cleanup.
+	updatedRecord.Status = "active"
+	meta, err := s.verifiedMetadata(ctx, &updatedRecord, policy)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.cfg.Store.RepairConnectionForSetup(ctx, rec, sealed, updatedRecord.ExternalRef, s.requestProvider(rec, policy), repair.setup, repair.retirement); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -180,9 +188,5 @@ func (s *Service) repairCredential(ctx context.Context, repair *credentialRepair
 		}
 	}
 	s.mu.Unlock()
-	updated, err := s.cfg.Store.GetConnection(ctx, rec.OwnerID, rec.ID)
-	if err != nil {
-		return nil, err
-	}
-	return s.metadata(ctx, updated)
+	return meta, nil
 }

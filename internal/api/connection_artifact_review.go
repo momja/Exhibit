@@ -116,7 +116,7 @@ func (v *connectionPageView) prepareArtifactReview(q url.Values, setup *store.Ar
 		for _, c := range matches {
 			review.Accounts = append(review.Accounts, v.reviewAccount(c.Connection))
 		}
-	case matches[0].Status != "active":
+	case matches[0].Status != "active" || (q.Has("replace") && q.Has("reconnect")):
 		v.Reconnect = matches[0]
 	default:
 		v.Preview = matches[0]

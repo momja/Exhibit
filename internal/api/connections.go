@@ -137,18 +137,31 @@ func (ro *Router) createConnection(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, c)
 }
 
-// reconnectConnection repairs the same saved identity; only replacement
-// credential fields are accepted so granted destinations cannot change here.
+// A repair accepts either native credentials or an explicit decision on
+// one browser-bound sign-in. Neither can change granted destinations.
 func (ro *Router) reconnectConnection(w http.ResponseWriter, r *http.Request) {
 	s := ro.connectionService(w, r)
 	if s == nil {
 		return
 	}
-	var in connectors.ReconnectRequest
+	var in struct {
+		connectors.ReconnectRequest
+		Replacement string `json:"replacement"`
+		Confirm     *bool  `json:"confirm"`
+	}
 	if !decodeStrictJSON(w, r, &in) {
 		return
 	}
-	c, err := s.Reconnect(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "connectionID"), in)
+	account := urlParamID(r, "connectionID")
+	if in.Replacement != "" || in.Confirm != nil {
+		if in.Replacement == "" || in.Confirm == nil || in.ReconnectRequest != (connectors.ReconnectRequest{}) {
+			connectionError(w, connectors.ErrInvalid)
+			return
+		}
+		ro.decideReplacement(w, r, account, in.Replacement, *in.Confirm)
+		return
+	}
+	c, err := s.Reconnect(r.Context(), ownerIDFromCtx(r.Context()), account, in.ReconnectRequest)
 	if err != nil {
 		connectionError(w, err)
 		return
@@ -422,6 +435,11 @@ func (ro *Router) connectionOAuthCallback(w http.ResponseWriter, r *http.Request
 	if setup != nil {
 		http.SetCookie(w, &http.Cookie{Name: connectionFlowCookie, Value: "", Path: "/api/connections/oauth/github", MaxAge: -1, HttpOnly: true, Secure: ro.cookieSecure(), SameSite: http.SameSiteLaxMode})
 	}
+	var replacement *connectors.ReplacementRequired
+	if errors.As(err, &replacement) {
+		http.Redirect(w, r, ro.replacementURL(w, setup, cookie.Value, replacement.ID), http.StatusSeeOther)
+		return
+	}
 	if err != nil {
 		if setup == nil {
 			unverified(connectors.ErrorStatus(err), messages.Text(requestLocale(r), "server.api.connections.oauthConnectionDidNotMatchBrowser"))
@@ -509,6 +527,13 @@ func (ro *Router) completeConnectionVendor(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	c, ready, setup, err := s.CompleteVendorFor(r.Context(), ownerIDFromCtx(r.Context()), ro.connectionOAuthBinding(r, cookie.Value), in.SessionID, in.Name, allowance.Connections)
+	var replacement *connectors.ReplacementRequired
+	if errors.As(err, &replacement) {
+		writeJSON(w, http.StatusOK, map[string]string{
+			"status": "review_replacement", "return_url": ro.replacementURL(w, setup, cookie.Value, replacement.ID),
+		})
+		return
+	}
 	if err != nil {
 		connectionError(w, err)
 		return

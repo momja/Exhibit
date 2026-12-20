@@ -1458,6 +1458,10 @@
     "message": "Sign in again to restore access. Your links won’t change.",
     "description": "On the Connections page (connected accounts and API access for tools). Introduction to the reconnect step."
   },
+  "templates.connections.reconnectReview": {
+    "message": "Choose the account you want to use. You’ll review the change in Exhibit after signing in.",
+    "description": "Before a person signs in to replace the credentials for an existing connection."
+  },
   "templates.connections.reconnectUse": {
     "message": "Sign in again to use this account. Your links won’t change.",
     "description": "On the Connections page (connected accounts and API access for tools). Shown when the chosen account has lost its sign-in. Links are the tools the account is linked to."
@@ -1510,9 +1514,21 @@
     "message": "Remove",
     "description": "On the Connections page (connected accounts and API access for tools). Button that deletes a scheduled refresh."
   },
+  "templates.connections.replaceSignIn": {
+    "message": "Replace the sign-in for {name}?",
+    "description": "On Connections after returning from sign-in. {name} is the saved account label."
+  },
   "templates.connections.replacement": {
     "message": "Replacement credential",
     "description": "On the Connections page (connected accounts and API access for tools). Form label for a new credential replacing an expired one."
+  },
+  "templates.connections.replacementAccess": {
+    "message": "All linked artifacts and their scheduled requests will use this sign-in, including any that can make changes.",
+    "description": "Explains where access will transfer if the owner accepts the replacement sign-in."
+  },
+  "templates.connections.replacementIdentity": {
+    "message": "Exhibit can’t tell whether you chose the same {provider} account. If you’re unsure which account you signed in to, cancel and try again.",
+    "description": "Before accepting a replacement sign-in. {provider} is a service name such as GitHub."
   },
   "templates.connections.request": {
     "message": "Request",
@@ -1683,6 +1699,10 @@
   "templates.connections.useDifferentSite": {
     "message": "Use a different site",
     "description": "On the Connections page (connected accounts and API access for tools). Link under an agent suggestion that sets up a custom connection to another site instead of the suggested account."
+  },
+  "templates.connections.useNewSignIn": {
+    "message": "Use new sign-in",
+    "description": "Button confirming that the selected sign-in should replace an existing connection’s credentials."
   },
   "templates.connections.username": {
     "message": "Username",

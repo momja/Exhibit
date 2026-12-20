@@ -235,7 +235,8 @@ using another connection slot.
 Cached responses and stand-ins are invalidated when the credential is replaced.
 It does not move an existing account to another vendor or expand its API origins.
 Keep the original engine's operator key configured until its connections are
-removed. Failure to retire the previous remote account leaves repair retryable.
+removed. Exhibit retries retiring the previous authorization if the provider
+is temporarily unavailable.
 Migration 049 pins earlier managed connections to Nango. The credential
 upgrade recovers any missing account reference from the encrypted record
 and checks that an existing reference matches before sealing it.
@@ -247,8 +248,15 @@ revocation stays in a durable queue and is retried by maintenance after restart.
 Abandoned authorizations are also cleaned up; Nango flow ownership remains
 until the provider's authentication session expires. Cleanup checks for an
 already-saved account before revoking, and account deletion drains unfinished
-authorizations as well as saved connections. A failed attempt to retire the old
-account during reconnect keeps that repair retryable and its grants intact.
+authorizations as well as saved connections.
+
+When you confirm a replacement, Exhibit checks the saved connection and any
+artifact review again. One database transaction saves the new authorization
+and changes the pending cleanup record to point to the old authorization.
+Only then does Exhibit ask the provider to retire the old one. A failed
+retirement stays queued across restarts. If the review changes before the
+transaction commits, the original account stays in place and Exhibit retires
+the unused replacement instead.
 
 Indeterminate provider outcomes need operator attention: a lost Composio setup
 response can omit the remote account ID, and a Nango response can omit a usable
@@ -490,11 +498,22 @@ are generated from validated tool IDs, never accepted as arbitrary URLs.
 **Reconnect** repairs a saved connection instead of creating another one. Native
 repairs replace only the secret (or Basic username/password) and preserve the
 name, origin, credential header, base path and limits. A replacement Basic URL
-must match the stored destination and base path. OAuth and managed repairs bind
-the target ID and tool to the authenticated setup flow. Existing tool grants
-and schedules continue to refer to the same connection, while response caches
-and stand-ins are cleared. Reconnection does not approve new origins or add
-grants to another tool.
+must match the stored destination and base path.
+
+For GitHub and managed accounts, signing in may select a different account at
+the provider. Exhibit cannot reliably verify that it is the same account.
+After returning from sign-in, check the saved account name and linked artifacts
+in Exhibit. Choose **Use new sign-in** only if you want those artifacts and
+their scheduled requests to use the selected account, including any requests
+that can make changes. If you’re unsure which account you selected, choose
+**Cancel** and sign in again.
+
+The decision is bound to the original login, browser, saved connection and
+tool. GitHub’s authorization code stays on the server until confirmation.
+For a managed provider, cancellation queues the unused authorization for
+cleanup. Existing links and schedules keep using the saved connection.
+Confirmation clears cached responses and stand-ins. It does not approve
+new origins or create links to other tools.
 
 When enabled, `window.exhibit.connections.get(connectionId)` obtains an inert,
 expiring stand-in. The relay accepts it only for its viewer, connection,

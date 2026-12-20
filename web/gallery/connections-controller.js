@@ -251,9 +251,21 @@ export default class extends Controller {
         popup.opener = null;
         try {
           const result = await this.connectVendor({ name: connectionName, vendor_provider: provider, connection_id: connectionId }, popup);
-          this.setupFinished(result.connection.id);
+          window.location.assign(result.return_url);
         } catch (error) { popup.close(); throw error; }
       }
+    });
+  }
+
+  replace(event) {
+    return this.action(event, async () => {
+      const trigger = event.currentTarget;
+      const { replacement, connectionId, confirm } = trigger.dataset;
+      const accepted = confirm === 'true';
+      const result = await this.request('/api/connections/' + encodeURIComponent(connectionId) + '/reconnect', {
+        method: 'POST', body: JSON.stringify({ replacement, confirm: accepted }),
+      });
+      window.location.replace(accepted ? result.return_url : trigger.href);
     });
   }
 
@@ -360,7 +372,8 @@ export default class extends Controller {
     const result = await this.request('/api/connections/vendor/begin', {
       method: 'POST',
       body: JSON.stringify({ provider: data.vendor_provider, artifact_id: this.artifactIdValue,
-        connection_id: data.connection_id, review: this.review, request_id: this.requestIdValue || undefined }),
+        connection_id: data.connection_id, review: this.review, request_id: this.requestIdValue || undefined,
+        handoff: data.connection_id ? this.handoff : undefined }),
     });
     popup.location.replace(result.url);
     this.feedbackTarget.textContent = msg('connections.consentPending');
@@ -368,7 +381,10 @@ export default class extends Controller {
     while (Date.now() < deadline) {
       signal.throwIfAborted();
       const response = await this.request('/api/connections/vendor/complete', { method: 'POST', body: JSON.stringify({ session_id: result.session_id, name: data.name }) });
-      if (response.status === 'connected') { popup.close(); return response; }
+      if (response.status === 'connected' || response.status === 'review_replacement') {
+        popup.close();
+        return response;
+      }
       if (popup.closed) throw new Error(msg('connections.popupClosed'));
       await new Promise(resolve => setTimeout(resolve, 2000));
     }

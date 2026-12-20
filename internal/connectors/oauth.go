@@ -67,6 +67,7 @@ type oauthFlow struct {
 	expires                  time.Time
 	setup                    SetupContext
 	repair                   *credentialRepair
+	code                     string // Held only until a replacement is confirmed or expires.
 }
 
 func randomToken() string {
@@ -143,18 +144,17 @@ func (s *Service) CompleteOAuthFor(ctx context.Context, ownerID int64, binding, 
 	}
 	s.mu.Lock()
 	flow, ok := s.flows[state]
-	if ok {
+	if ok && flow.code == "" {
 		delete(s.flows, state)
+	} else {
+		ok = false // A pending replacement cannot be replayed as a callback.
 	}
 	s.mu.Unlock()
 	hash := sha256.Sum256([]byte(binding))
 	if !ok || state == "" || flow.ownerID != ownerID || !flow.expires.After(s.cfg.Now()) || subtle.ConstantTimeCompare(hash[:], flow.binding[:]) != 1 {
 		return nil, nil, fmtOAuthState()
 	}
-	check := func() (*store.ConnectionSetup, error) {
-		return s.validateSetup(ctx, ownerID, flow.setup, "oauth", "github")
-	}
-	if _, err := check(); err != nil {
+	if _, err := s.validateSetup(ctx, ownerID, flow.setup, "oauth", "github"); err != nil {
 		if errors.Is(err, store.ErrSetupConflict) {
 			return nil, &flow.setup, err
 		}
@@ -163,12 +163,30 @@ func (s *Service) CompleteOAuthFor(ctx context.Context, ownerID int64, binding, 
 	if code == "" {
 		return nil, &flow.setup, fmtOAuthState()
 	}
+	if flow.repair != nil {
+		if err := s.checkReplacement(ctx, flow.repair.record, flow.setup); err != nil {
+			return nil, &flow.setup, err
+		}
+		// A login can select a different GitHub principal. Keep the short-
+		// lived code server-side and exchange it only after the owner agrees.
+		id := randomToken()
+		flow.code = code
+		s.mu.Lock()
+		s.flows[id] = flow
+		s.mu.Unlock()
+		return nil, &flow.setup, &ReplacementRequired{ID: id}
+	}
+	return s.exchangeOAuth(ctx, flow, code, limits)
+}
+
+func (s *Service) exchangeOAuth(ctx context.Context, flow oauthFlow, code string, limits Limits) (*Connection, *SetupContext, error) {
+	ownerID := flow.ownerID
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, s.oauthClient())
 	token, err := s.cfg.GitHub.oauthConfig(flow.redirect).Exchange(ctx, code, oauth2.VerifierOption(flow.verifier))
 	if err != nil {
 		return nil, &flow.setup, errors.New("GitHub authorization could not be completed; reconnect from Exhibit")
 	}
-	setup, err := check()
+	setup, err := s.validateSetup(ctx, ownerID, flow.setup, "oauth", "github")
 	if err != nil {
 		if errors.Is(err, store.ErrSetupConflict) {
 			return nil, &flow.setup, err

@@ -93,6 +93,7 @@ type connectionPageView struct {
 	Requests         []connectionRequestView
 	ReviewRequest    *connectionRequestView
 	ArtifactReview   *artifactConnectionReview
+	ReplacementKey   string
 	ExpiredRequest   bool
 	Warnings         []scanner.Warning
 	Preview          *connectionCard
@@ -270,7 +271,8 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 			}
 			v.Warnings = scanner.Warnings(body, v.Artifact.SourceURL)
 		}
-		return v, nil
+		err = ro.prepareReplacement(r, &v)
+		return v, err
 	}
 	// Older Review links may have a return marker but no service binding.
 	fromChat := q.Get("handoff") != "" && v.Setup != nil && !v.SetupFailed && v.Reconnect == nil
@@ -296,7 +298,8 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	if v.Setup != nil || v.Reconnect != nil || v.Preview != nil || v.Advanced {
 		v.Header.Back = &appHeaderBack{URL: v.BaseURL, Label: messages.Text(requestLocale(r), "server.api.connectionsPage.back")}
 	}
-	return v, nil
+	err = ro.prepareReplacement(r, &v)
+	return v, err
 }
 
 // Old links to sign-in and grant review must reach the same recovery page

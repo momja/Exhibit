@@ -138,6 +138,15 @@ func TestArtifactConnectionReviewBrowser(t *testing.T) {
 	capture("mcp-account-reconnect", 390)
 	run(chromedp.Evaluate[chromedp.Void](popup))
 	follow(`[data-action="connections#reconnect"]`)
+	wait(`document.querySelector('#connection-replacement h2')?.textContent.includes('Slack') &&
+		document.body.innerText.includes('scheduled requests') && document.body.innerText.includes('My briefing') &&
+		!document.body.innerText.includes('ca_demo') && !location.href.includes('ca_demo')`)
+	existing, err := st.GetConnection(ctx, 1, linked)
+	require.NoError(t, err)
+	require.Equal(t, "reconnect", existing.Status)
+	require.Equal(t, "ca_demo2", existing.ExternalRef)
+	capture("mcp-account-replacement", 390)
+	follow("#connection-replacement button")
 	wait(`document.querySelector('#connection-access h2')?.textContent.includes('Slack') && !document.querySelector('.grant-form')`)
 	follow("#connection-access a.btn")
 	wait(back)
@@ -146,6 +155,7 @@ func TestArtifactConnectionReviewBrowser(t *testing.T) {
 	account, err := st.GetGrantedConnection(ctx, 1, id, linked)
 	require.NoError(t, err)
 	require.Equal(t, "active", account.Status)
+	require.Equal(t, "ca_demo3", account.ExternalRef)
 	artifact, err := st.GetArtifact(ctx, 1, id)
 	require.NoError(t, err)
 	require.Equal(t, []string{"https://calendar.example.test"}, artifact.NetworkAllowlist)
@@ -266,6 +276,25 @@ func TestArtifactConnectionReviewOAuthBrowser(t *testing.T) {
 	grants, err = st.ListConnectionGrants(ctx, in.ownerOne, id)
 	require.NoError(t, err)
 	require.Len(t, grants, 1)
+	// A new provider authorization can identify a different GitHub user.
+	// The saved account and all its access must wait for an Exhibit decision.
+	reconnect := func() {
+		t.Helper()
+		b.run(chromedp.Navigate(app.URL + "/connections?artifact=" + id + "&reconnect=" + grants[0].ConnectionID))
+		followConnectionStep(t, ctx, `[data-action="connections#reconnect"]`)
+		followConnectionStep(t, ctx, "#allow")
+		b.wait(`document.querySelector('#connection-replacement')?.innerText.includes('scheduled requests') &&
+			!location.href.includes("fixture") && !location.href.includes("code=") && !location.href.includes("state=")`)
+	}
+	reconnect()
+	followConnectionStep(t, ctx, "#connection-replacement a[data-confirm=false]")
+	b.wait(`location.pathname==='/connections' && !location.search.includes('replace=')`)
+	require.Equal(t, int32(2), exchanges.Load())
+	reconnect()
+	require.Equal(t, int32(2), exchanges.Load())
+	followConnectionStep(t, ctx, "#connection-replacement button")
+	b.wait(`location.search.includes("connected=1") && !location.search.includes("replace=")`)
+	require.Equal(t, int32(3), exchanges.Load())
 	require.NoError(t, ro.cfg.Connections.Revoke(ctx, in.ownerOne, grants[0].ConnectionID))
 	current, err := st.GetArtifactSetup(ctx, in.ownerOne, id)
 	require.NoError(t, err)

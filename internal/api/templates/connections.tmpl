@@ -35,6 +35,8 @@
     <a class="btn btn-sec" data-connections-target="cancel" data-provider="{{if .SelectedProvider}}{{.SelectedProvider}}{{else if .Preview}}{{.Preview.Provider}}{{end}}" href="{{.BaseURL}}">{{msg "templates.connections.openConnections"}}</a>
   {{else if .RecoveryAccount}}
     {{template "connectionRecovery" .}}
+  {{else if .ReplacementKey}}
+    {{template "connectionReplacement" .}}
   {{else if .Reconnect}}
     {{template "connectionRepair" .}}
   {{else if .Setup}}
@@ -362,12 +364,28 @@
   </section>
 {{end}}
 
+{{define "connectionReplacement"}}
+<section id="connection-replacement" class="connect-step">
+  {{template "connectionIcon" .Reconnect.App.Icon}}
+  <div class="lede">
+    <h2 class="font-headline">{{msg "templates.connections.replaceSignIn" "name" .Reconnect.Label}}</h2>
+    <p>{{msg "templates.connections.replacementIdentity" "provider" .Reconnect.App.Name}}</p>
+  </div>
+  {{if .Reconnect.Usage}}<p>{{msgHTML "templates.connections.linkedTo" "artifacts" (.Reconnect.UsageLinks lang)}}</p>{{end}}
+  <p>{{msg "templates.connections.replacementAccess"}}</p>
+  <div class="connect-actions">
+    <button class="btn" type="button" data-action="connections#replace" data-replacement="{{.ReplacementKey}}" data-connection-id="{{.Reconnect.ID}}" data-confirm="true">{{msg "templates.connections.useNewSignIn"}}</button>
+    <a class="connect-text" data-action="connections#replace" data-replacement="{{.ReplacementKey}}" data-connection-id="{{.Reconnect.ID}}" data-confirm="false" data-connections-target="cancel" data-provider="{{.Reconnect.Provider}}" href="{{.CancelURL}}">{{msg "templates.connections.cancel"}}</a>
+  </div>
+</section>
+{{end}}
+
 {{define "connectionRepair"}}
 <section id="connection-setup" class="connect-step">
   {{template "connectionIcon" .Reconnect.App.Icon}}
   <div class="lede"><h2 class="font-headline">{{msg "templates.connections.reconnectName" "name" .Reconnect.Label}}</h2></div>
 {{if .ArtifactReview}}{{template "connectionSuggestion" .}}{{end}}
-<p class="connect-section-intro">{{msg "templates.connections.reconnectRestore"}}</p>
+<p class="connect-section-intro">{{if eq .Reconnect.Kind "native"}}{{msg "templates.connections.reconnectRestore"}}{{else}}{{msg "templates.connections.reconnectReview"}}{{end}}</p>
 {{if eq .Reconnect.Kind "native"}}
 {{if and .CustomEnabled .Advanced}}<p class="experimental-label">{{msg "templates.connections.advancedCustom"}}</p><form method="post" class="connect-form" data-action="submit->connections#repair" data-connection-id="{{.Reconnect.ID}}">
 {{range .Reconnect.Origins}}<p class="field-help">{{msgHTML "templates.connections.credentialDestination" "origin" (tag "code" .)}}</p>{{end}}

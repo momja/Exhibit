@@ -82,10 +82,14 @@ func (s *Service) cleanupVendorConnections(ctx context.Context, ownerID int64, b
 }
 
 func (s *Service) cleanupVendorConnection(ctx context.Context, pending store.PendingVendorConnection) error {
-	var request VendorFlowRequest
-	if err := json.Unmarshal([]byte(pending.RequestJSON), &request); err != nil {
+	var job struct {
+		VendorFlowRequest
+		RetireOnly bool
+	}
+	if err := json.Unmarshal([]byte(pending.RequestJSON), &job); err != nil {
 		return errors.New("invalid pending managed authorization")
 	}
+	request := job.VendorFlowRequest
 	engine, err := s.vendorEngine(request.Spec.Engine)
 	if err != nil {
 		return err
@@ -94,7 +98,7 @@ func (s *Service) cleanupVendorConnection(ctx context.Context, pending store.Pen
 	if request.ExternalRef != "" {
 		refs = append(refs, request.ExternalRef)
 	}
-	if request.Spec.Engine == "nango" {
+	if request.Spec.Engine == "nango" && !job.RetireOnly {
 		var discovered []string
 		discovered, err = (nangoEngine{s: s}).pendingReferences(ctx, request)
 		if err != nil {
@@ -126,7 +130,7 @@ func (s *Service) cleanupVendorConnection(ctx context.Context, pending store.Pen
 	// Nango links remain capable of creating an account until they expire,
 	// including after an earlier account was found and revoked. Successful
 	// local adoption is the only earlier terminal state.
-	if request.Spec.Engine == "nango" && !adopted {
+	if request.Spec.Engine == "nango" && !job.RetireOnly && !adopted {
 		if pending.ExpiresAt.IsZero() {
 			return errors.New("managed authorization returned no session expiry; operator reconciliation is required")
 		}
@@ -137,8 +141,16 @@ func (s *Service) cleanupVendorConnection(ctx context.Context, pending store.Pen
 	return s.cfg.Store.DeletePendingVendorConnection(ctx, pending.OwnerID, pending.ID)
 }
 
-// Retiring the previous account can be retried within the same repair flow.
-// The newly authorized replacement stays in the durable cleanup queue meanwhile.
-type vendorRetirementPending struct{ error }
-
-func (e *vendorRetirementPending) Unwrap() error { return e.error }
+// The previous account is a concrete, verified reference. Unlike an
+// unfinished Nango authorization it has no session to search or wait for.
+func (s *Service) retireVendorAccount(flow vendorFlow, previous VendorConnectionSpec) *store.PendingVendorConnection {
+	job := struct {
+		VendorConnectionSpec
+		RetireOnly bool
+	}{previous, true}
+	raw, _ := json.Marshal(job)
+	now := s.cfg.Now()
+	return &store.PendingVendorConnection{
+		ID: flow.request.ID, OwnerID: flow.ownerID, RequestJSON: string(raw), ExpiresAt: now, CleanupAt: now,
+	}
+}
