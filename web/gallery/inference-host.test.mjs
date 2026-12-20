@@ -35,7 +35,7 @@ function page(send, getState = () => availableState) {
   };
   globalThis.fetch = async (url, options = {}) => {
     if ((options.method ?? 'GET') === 'GET') {
-      return { ok: true, json: async () => getState() };
+      return Response.json(getState());
     }
     return send(url, options);
   };
