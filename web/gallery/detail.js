@@ -152,8 +152,9 @@ let stateWriteBlocked = false;
 let liveStateDocument = null;
 let pendingStateDocumentCheck = 0;
 let nextStateDocumentCheck = 0;
-// A refusal that arrived while the host did not know which document was on
-// screen, so it may be the one held, until a check answers.
+// A refusal for a document the host has not confirmed is on screen. The
+// frame may have navigated itself to that document since the last check
+// answered, so it may be the one held, until the next answer says.
 let stateRefusalUnplaced = false;
 // Each refused document, and whether only reloading the page lifts its hold.
 const refusedStateDocuments = new Map();
@@ -170,8 +171,9 @@ function stateDocumentName(value) {
 
 function holdLocalEdits(doc, signedOut = false) {
   if (!refusedStateDocuments.has(doc)) refusedStateDocuments.set(doc, signedOut);
-  if (liveStateDocument === null) stateRefusalUnplaced = true;
-  else if (doc === liveStateDocument) showHeldEdits();
+  if (doc === liveStateDocument) return showHeldEdits();
+  stateRefusalUnplaced = true;
+  checkStateDocument();
 }
 
 function showHeldEdits() {

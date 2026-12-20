@@ -130,8 +130,11 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
   };
   await page.loadModule(path.join(ASSETS, 'detail.js'));
   await settle();
+  // A document the frame navigated to itself, whose load event may not have
+  // fired yet.
+  const showDocument = (name) => { shownDocument = name; };
   const loadDocument = async (name) => {
-    shownDocument = name;
+    showDocument(name);
     await frame.dispatchEvent({ type: "load" });
     await settle();
   };
@@ -139,7 +142,7 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
     await pendingCheck?.();
     await settle();
   };
-  return { ...page, api, port, advance: clock.advance, pendingSync: () => syncRequest, loadDocument, answerCheck };
+  return { ...page, api, port, advance: clock.advance, pendingSync: () => syncRequest, showDocument, loadDocument, answerCheck };
 }
 
 // Every write names the document it came from (Exh-3qkq); a test that replaces
@@ -787,6 +790,39 @@ for (const [name, shown, answers, expected, held] of [
     assert.equal(byId("state-changed-banner").hidden, !held);
   });
 }
+
+// After a navigation inside the frame, the host still believes the document
+// it last confirmed is on screen until the new one answers a check.
+for (const when of ["before", "after"]) {
+  test(`a refusal for a new document ${when} its load event holds a refresh until the frame says which it shows`, async () => {
+    // The load's own resync reads first.
+    const refused = { ok: false, status: 409 };
+    const page = await loadDetail({ slowCheck: true, responses: when === "after" ? [stateResponse({}), refused] : [refused] });
+    const { document, frame, postFromFrame, byId, answerCheck, showDocument } = page;
+    await answerCheck();
+    mockPreview(page);
+    const original = frame.contentWindow;
+    showDocument("second");
+    if (when === "after") await frame.dispatchEvent({ type: "load" });
+    await postFromFrame({ ...stateWrite("water", "4", "second"), version: 3, expected: { value: "3" } });
+    await settle();
+
+    const refresh = { kind: "source" };
+    await document.dispatchEvent({ type: "exhibit:modify-preview-request", detail: refresh });
+    assert.equal(await refresh.response, "failed");
+    assert.equal(frame.contentWindow, original);
+    await answerCheck();
+    assert.equal(byId("state-changed-banner").hidden, false);
+  });
+}
+
+test("a refusal for a document the host has not seen asks the frame at once", async () => {
+  const { byId, postFromFrame, showDocument } = await loadDetail({ responses: [{ ok: false, status: 409 }] });
+  showDocument("second");
+  await postFromFrame(counted("4", "3", "second"));
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, false, "the frame says it shows the refused document");
+});
 
 test("a late rejection from a retired frame cannot block edits in the new one", async () => {
   const pending = deferred();

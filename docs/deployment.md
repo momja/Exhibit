@@ -473,9 +473,12 @@ and disabled-account checks. Local disabling takes effect on the next request;
 Clerk session revocation takes effect within the short-lived JWT/cache window
 (the profile/session cache lasts at most 30 seconds).
 A page names the Clerk user the server rendered it for
-(`<meta name="clerk-session-user">`), and every request it makes carries that
-user in `X-Exhibit-Session-User`; the server refuses one whose session belongs
-to anyone else, and the page sends nothing once the cookie names another user.
+(`<meta name="clerk-session-user">`), and every request made through its API
+client (`web/gallery/api.js`: `apiFetch`, `apiStateFetch`, `apiStateStream`)
+carries that user in `X-Exhibit-Session-User`; the server refuses one whose
+session belongs to anyone else, and the client sends nothing once the cookie
+names another user. Requests made another way (`viewerFetch`, htmx, plain
+forms) carry the cookie alone and are not renewed.
 A page brought back after its cookie lapsed or went (a phone that put the app
 away stops ClerkJS's renewal timer) renews it once when a request is refused
 with 401 and sends that request again, if the renewed session is still that

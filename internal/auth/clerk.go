@@ -98,12 +98,13 @@ func newClerk(publishableKey, appOrigin string, config *clerk.ClientConfig) (*Cl
 	return c, nil
 }
 
-// SessionUserHeader names the Clerk user a request was first sent as. A page
-// sends a request again after renewing a session that lapsed while it was put
-// away (Exh-3qkq), naming the user from the cookie the first attempt carried.
-// If the session now belongs to someone else, or still to no one, the request
-// is refused before any handler runs, so it never goes through as another
-// account.
+// SessionUserHeader names the Clerk user a request is sent as: the user the
+// server rendered the page for (clerk.tmpl's clerk-session-user), or, on a
+// page rendered for nobody, the user whose cookie the first attempt carried.
+// The page's API client (web/gallery/api.js) sends it, including on a request
+// it sends again after renewing a session that lapsed while the page was put
+// away (Exh-3qkq). If the session belongs to someone else, or to no one, the
+// request is refused before any handler runs.
 const SessionUserHeader = "X-Exhibit-Session-User"
 
 // Middleware leaves unauthenticated requests to Exhibit's existing route gates.
