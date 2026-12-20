@@ -297,20 +297,41 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	id := urlParamID(r, "artifactID")
 	viewerID := ownerIDFromCtx(r.Context())
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(viewerID), id)
-	if err != nil {
-		serverError(w, r, "gallery detail lookup", err)
+	// An MCP edit can commit between the artifact and setup reads. Retry the
+	// viewer check too, before deriving any page state from the old version.
+	for range 2 {
+		a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(viewerID), id)
+		if err != nil {
+			serverError(w, r, "gallery detail lookup", err)
+			return
+		}
+		if a == nil {
+			ro.notFound(w, r)
+			return
+		}
+		creds := ro.pageCredentials(r).forArtifactOwnedBy(viewerID, a.OwnerID)
+		var review *accessReview
+		if !creds.ReadOnly && creds.StateWritable {
+			review, err = ro.currentReview(r.Context(), a)
+			if errors.Is(err, store.ErrSetupConflict) {
+				continue
+			}
+			if err != nil {
+				serverError(w, r, "artifact access review", err)
+				return
+			}
+		}
+		ro.serveDetailPage(w, r, a, creds, review)
 		return
 	}
-	if a == nil {
-		ro.notFound(w, r)
-		return
-	}
+	http.Error(w, messages.Text(requestLocale(r), "server.api.accessReview.changed"), http.StatusConflict)
+}
 
+func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *store.Artifact, creds pageCredentials, review *accessReview) {
 	// Never embed source in the detail page (av-02xs). Large responses can
 	// stall Safari, and a grant does not include source access. Only a saved
 	// theme override requires a server-side check of the source's opt-in.
-	creds := ro.pageCredentials(r).forArtifactOwnedBy(viewerID, a.OwnerID)
+	viewerID := ownerIDFromCtx(r.Context())
 
 	// The share panel is read only for the owner, and the read is skipped
 	// entirely for anybody else — a recipient may use the artifact, and who
@@ -387,14 +408,6 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		hasHome = v != nil && v.Home.BlobID != ""
-	}
-	var review *accessReview
-	if !creds.ReadOnly && creds.StateWritable {
-		review, err = ro.currentReview(r.Context(), a)
-		if err != nil {
-			serverError(w, r, "artifact access review", err)
-			return
-		}
 	}
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
 		Review:        review,

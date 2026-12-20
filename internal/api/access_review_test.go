@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -41,6 +42,62 @@ func submitReview(t *testing.T, ro *Router, v *accessReview, key, decision strin
 	w := httptest.NewRecorder()
 	ro.ServeHTTP(w, r)
 	return w
+}
+
+type editDuringDetailRead struct {
+	Store
+	afterRead func()
+}
+
+func (s editDuringDetailRead) GetArtifactReadableBy(ctx context.Context, viewer store.ViewerID, id string) (*store.Artifact, error) {
+	a, err := s.Store.GetArtifactReadableBy(ctx, viewer, id)
+	if a != nil && err == nil {
+		s.afterRead()
+	}
+	return a, err
+}
+
+func TestOwnerReviewDuringSourceEdit(t *testing.T) {
+	ro := newTestRouter(t)
+	withPlatformInference(t, ro)
+	token := libraryGrantForSave(t, ro)
+	setup := func(reason string) map[string]any {
+		return map[string]any{"ai": map[string]string{"reason": reason}}
+	}
+	saved := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", token, map[string]any{
+		"title": "First draft", "body": "<p>One</p>", "setup": setup("Summarize the draft."),
+	}), http.StatusCreated)
+	path := "/artifacts/" + saved.Artifact.ID
+	// Commit the edit after the viewer read but before the setup lookup.
+	edits := []string{"Second draft"}
+	reads := 0
+	ro.cfg.Store = editDuringDetailRead{Store: ro.cfg.Store, afterRead: func() {
+		reads++
+		if len(edits) == 0 {
+			return
+		}
+		name := edits[0]
+		edits = edits[1:]
+		saved = readLibrarySave(t, doWithToken(t, ro, "PATCH", "/api"+path, token, map[string]any{
+			"title": name, "body": "<p>" + name + "</p>", "setup": setup("Suggest a title."),
+			"expected_source_revision": saved.Artifact.SourceRevision, "expected_setup_revision": saved.SetupRevision,
+		}), http.StatusOK)
+	}}
+	w := doJSON(t, ro, "GET", path, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, 2, reads)
+	require.Contains(t, w.Body.String(), "Second draft")
+	require.Contains(t, w.Body.String(), "Suggest a title.")
+	require.Contains(t, w.Body.String(), "data-review-src=")
+	require.NotContains(t, w.Body.String(), "First draft")
+
+	// Constant edits must neither loop nor mix versions.
+	reads, edits = 0, []string{"Third draft", "Fourth draft"}
+	w = doJSON(t, ro, "GET", path, nil)
+	require.Equal(t, http.StatusConflict, w.Code)
+	require.Equal(t, 2, reads)
+	require.NotContains(t, w.Body.String(), "data-review-src=")
+	require.True(t, ownerReview(t, ro, saved.Artifact.ID).NeedsReview())
 }
 
 func TestOwnerReviewTracksOnlyNewNeeds(t *testing.T) {
