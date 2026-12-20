@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -168,7 +169,15 @@ func TestMCPReviewViewerChangeBrowser(t *testing.T) {
 	require.NoError(t, err)
 	switched := sessionCookieFor(t, st, other.ID, "other-session")
 	withPlatformInference(t, ro)
-	app := httptest.NewServer(ro)
+	var expireAnswer atomic.Bool
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/setup") && expireAnswer.CompareAndSwap(true, false) {
+			if err := st.DeleteSession(r.Context(), owner.Value); err != nil {
+				t.Errorf("expire owner session: %v", err)
+			}
+		}
+		ro.ServeHTTP(w, r)
+	}))
 	defer func() { app.CloseClientConnections(); app.Close() }()
 	renderMux := http.NewServeMux()
 	render := httptest.NewServer(renderMux)
@@ -238,9 +247,11 @@ func TestMCPReviewViewerChangeBrowser(t *testing.T) {
 	session(owner.Value)
 	b.run(chromedp.Navigate(saved.URL + "?review_access=" + ownerReview(t, ro, saved.Artifact.ID).Setup.ID))
 	b.wait(reviewing)
-	session("expired")
+	// A background check could otherwise send the browser to sign-in before the click.
+	expireAnswer.Store(true)
 	followConnectionStep(t, b.ctx, "#access-review [data-kind=ai] [data-decision=decline]")
 	b.wait(`location.pathname==='/auth/login' && !!document.getElementById('username')`)
+	require.False(t, expireAnswer.Load())
 	b.check(`!document.body.textContent.includes('Summarize private')`)
 	b.run(chromedp.SetValue(chromedp.CSS("#username"), testUsername), chromedp.SetValue(chromedp.CSS("#password"), testPassword))
 	followConnectionStep(t, b.ctx, "form .login-submit")
