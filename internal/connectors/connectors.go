@@ -329,11 +329,15 @@ func (s *Service) Create(ctx context.Context, ownerID int64, in CreateRequest, l
 }
 
 func (s *Service) save(ctx context.Context, ownerID int64, name, provider, kind string, r recipe, c credential, limits Limits) (*Connection, error) {
+	return s.saveForSetup(ctx, ownerID, name, provider, kind, r, c, limits, nil)
+}
+
+func (s *Service) saveForSetup(ctx context.Context, ownerID int64, name, provider, kind string, r recipe, c credential, limits Limits, setup *store.ConnectionSetup) (*Connection, error) {
 	rec, err := s.newConnection(ownerID, name, provider, kind, r, c)
 	if err != nil {
 		return nil, err
 	}
-	if err = s.cfg.Store.CreateConnection(ctx, rec, limits.For(kind)); err != nil {
+	if err = s.cfg.Store.CreateConnectionForSetup(ctx, rec, limits.For(kind), setup); err != nil {
 		if errors.Is(err, store.ErrConnectionLimit) {
 			return nil, &ConnectionLimitError{Limit: limits.For(kind)}
 		}
@@ -530,10 +534,11 @@ func withinPrivateBase(u *url.URL, base string) bool {
 }
 
 type GrantRequest struct {
-	ConnectionID   string   `json:"connection_id"`
-	RequestID      string   `json:"request_id,omitempty"`
-	ApproveOrigins []string `json:"approve_origins,omitempty"`
-	LinkedOnly     bool     `json:"linked_only,omitempty"`
+	ConnectionID   string       `json:"connection_id"`
+	RequestID      string       `json:"request_id,omitempty"`
+	Review         *SetupReview `json:"review,omitempty"`
+	ApproveOrigins []string     `json:"approve_origins,omitempty"`
+	LinkedOnly     bool         `json:"linked_only,omitempty"`
 	// PermittedEgress is legacy consent metadata, not network authorization.
 	PermittedEgress     []string `json:"permitted_egress"`
 	ShareWithRecipients bool     `json:"share_with_recipients"`
@@ -606,6 +611,10 @@ func (s *Service) Grant(ctx context.Context, viewerID int64, artifactID string, 
 		RequestID: in.RequestID, ResolveProvider: s.requestProvider(rec, policy),
 		ApproveOrigins: in.ApproveOrigins, LinkedOnly: in.LinkedOnly,
 	}
+	consent.Setup, err = s.reviewBinding(artifactID, in.Review, rec.Kind, consent.ResolveProvider)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.cfg.Store.SaveConnectionConsent(ctx, g, consent); err != nil {
 		return nil, err
 	}
@@ -647,7 +656,17 @@ func (s *Service) Grants(ctx context.Context, viewerID int64, artifactID string)
 	return out, nil
 }
 func (s *Service) Ungrant(ctx context.Context, viewerID int64, artifactID, id string) error {
-	return s.cfg.Store.DeleteConnectionGrant(ctx, viewerID, artifactID, id)
+	rec, err := s.cfg.Store.GetConnection(ctx, viewerID, id)
+	if err != nil {
+		return err
+	}
+	// A broken credential must remain removable. It cannot identify a
+	// service reliably enough to dismiss another request in the process.
+	var fingerprint string
+	if rec.Kind != "native" && s.matchesConnectionRequest(rec) {
+		fingerprint = s.RequestFingerprint(rec.Provider)
+	}
+	return s.cfg.Store.UnlinkConnection(ctx, rec, artifactID, fingerprint)
 }
 
 // AllowedEgress preserves the artifact's independently approved origins.

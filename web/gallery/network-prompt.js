@@ -38,6 +38,7 @@
 import { apiFetch } from './api-module.js';
 import { modalFor } from './modal.js';
 import { msg } from './messages.js';
+import { reviewBlocks } from './reviewed-access.js';
 
 
 // Every dismissal path and every answer runs through one install, so a page
@@ -141,6 +142,7 @@ export const networkPrompt = {
         explain(String(d.origin || ''), String(d.directive || ''));
         return;
       }
+      if (reviewBlocks(f, 'site', String(d.origin || ''))) return;
       queue.push({ origin: String(d.origin || ''), directive: String(d.directive || ''), frame: f, artifactID: id });
       if (!pending) showNext();
     });

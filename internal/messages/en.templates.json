@@ -1,4 +1,144 @@
 {
+  "templates.accessReview.heading": {
+    "message": "Review access",
+    "description": "Menu item and heading of the dialog for requests from a connected agent."
+  },
+  "templates.accessReview.updated": {
+    "message": "New access requested",
+    "description": "Heading when an existing artifact has new requests."
+  },
+  "templates.accessReview.requested": {
+    "message": "{agent} suggested these features. You can skip any step and use the rest of the artifact.",
+    "description": "Introduction to artifact access review. {agent} is the name of the connected agent."
+  },
+  "templates.accessReview.siteScan": {
+    "message": "Exhibit found sites in the artifact saved by {agent}. Choose which sites it may contact.",
+    "description": "Explanation for a review containing only detected sites. {agent} is the connected agent name."
+  },
+  "templates.accessReview.agentNote": {
+    "message": "Agent suggestion",
+    "description": "Identifies plain text supplied by a connected agent, separate from Exhibit’s permission description."
+  },
+  "templates.accessReview.optional": {
+    "message": "Optional",
+    "description": "A feature the connected agent has marked optional."
+  },
+  "templates.accessReview.account": {
+    "message": "Choose an account to link. The artifact can read or change data that account can access.",
+    "description": "Warning about permissions when linking an account."
+  },
+  "templates.accessReview.connection": {
+    "message": "Connection",
+    "description": "Fallback name of a service that is no longer configured."
+  },
+  "templates.accessReview.site": {
+    "message": "This artifact can send data to this site and load content from it.",
+    "description": "Describes a site permission for the artifact."
+  },
+  "templates.accessReview.server": {
+    "message": "Server requests",
+    "description": "Permission to send requests through Exhibit."
+  },
+  "templates.accessReview.serverNote": {
+    "message": "Exhibit can send requests to any approved site for this artifact. Requests can change or delete data.",
+    "description": "Warning covering all HTTP methods, not only requests to a linked service."
+  },
+  "templates.accessReview.ai": {
+    "message": "Built-in AI",
+    "description": "Permission to use AI in this artifact."
+  },
+  "templates.accessReview.aiOwnKey": {
+    "message": "Prompts, files and saved data may go to the AI provider. Usage is billed to your own key.",
+    "description": "Warning about data leaving the device and the owner paying with a personal key."
+  },
+  "templates.accessReview.aiAllowance": {
+    "message": "Prompts, files and saved data may go to the AI provider. Calls use your Exhibit allowance.",
+    "description": "Warning about data leaving the device and the owner paying with their allowance."
+  },
+  "templates.accessReview.aiShared": {
+    "message": "Other viewers must agree separately and use their own allowance or key.",
+    "description": "AI consent for shared artifacts."
+  },
+  "templates.accessReview.shared": {
+    "message": "This artifact is shared. Site permissions apply to everyone. Each person links their own account.",
+    "description": "Warning about sharing an artifact with separate saved data."
+  },
+  "templates.accessReview.sharedData": {
+    "message": "This artifact shares saved data. Other viewers may see results saved from your accounts.",
+    "description": "Warning when people who use the artifact share saved data."
+  },
+  "templates.accessReview.anySite": {
+    "message": "Any site is on. The artifact can already contact sites directly. Server requests still need approved sites.",
+    "description": "Warning when browser access to arbitrary sites is enabled."
+  },
+  "templates.accessReview.review": {
+    "message": "Review",
+    "description": "Button to choose an account and see what the artifact can do."
+  },
+  "templates.accessReview.repair": {
+    "message": "Reconnect",
+    "description": "Button to repair a linked account."
+  },
+  "templates.accessReview.unavailable": {
+    "message": "Unavailable here. Check Settings or try again later.",
+    "description": "Help for a request the current Exhibit instance cannot fulfill."
+  },
+  "templates.accessReview.declined": {
+    "message": "Declined",
+    "description": "Status of a request the owner declined."
+  },
+  "templates.accessReview.later": {
+    "message": "Not now",
+    "description": "Button to open an artifact while leaving pending permissions off."
+  },
+  "templates.accessReview.saved": {
+    "message": "Allowed",
+    "description": "Status of a permission the artifact has."
+  },
+  "templates.accessReview.linked": {
+    "message": "Linked",
+    "description": "Status of an account that has been linked to this artifact."
+  },
+  "templates.accessReview.return": {
+    "message": "You can return from More → Review access.",
+    "description": "Reminder in the review footer that unfinished setup can be resumed."
+  },
+  "templates.accessReview.openLatest": {
+    "message": "Open latest version",
+    "description": "Link to the current artifact in another tab, retaining this page’s input."
+  },
+  "templates.accessReview.update": {
+    "message": "A new version is available. Your changes here will stay in this tab.",
+    "description": "Notice after a connected agent edits an artifact currently in use."
+  },
+  "templates.accessReview.refresh": {
+    "message": "Reopen to use your new access. This tab will keep your work.",
+    "description": "Notice that a live artifact has new permissions available."
+  },
+  "templates.accessReview.all": {
+    "message": "Show all access",
+    "description": "Button to include previous decisions in the review of an edit."
+  },
+  "templates.accessReview.open": {
+    "message": "Open artifact",
+    "description": "Button to continue to the artifact after reviewing access."
+  },
+  "templates.accessReview.changed": {
+    "message": "Access or the artifact changed. Open the latest version before making a choice.",
+    "description": "Shown in a stale permission dialog."
+  },
+  "templates.accessReview.serviceSite": {
+    "message": "Used by {services}. The artifact can send data to this site and load content from it.",
+    "description": "Permission for a site used by one or more services. {services} lists the service names."
+  },
+  "templates.notFound.artifactAccount": {
+    "message": "This link may belong to a different account.",
+    "description": "Hint on any unavailable artifact link, even if the artifact no longer exists."
+  },
+  "templates.notFound.checkAccount": {
+    "message": "Check your account",
+    "description": "Link to account settings on an unavailable artifact page."
+  },
   "templates.activity.empty": {
     "message": "No changes yet.",
     "description": "Shown on the Activity page when nothing has changed yet."
@@ -893,6 +1033,14 @@
     "message": "Cancel",
     "description": "On the Connections page (connected accounts and API access for tools). Link that leaves a form without saving."
   },
+  "templates.connections.chooseAccount": {
+    "message": "Choose a {service} account",
+    "description": "Heading of the account chooser during artifact access review. {service} is the name of the app, such as GitHub."
+  },
+  "templates.connections.chooseAccountFor": {
+    "message": "Review what {artifact} can do before linking an account.",
+    "description": "On Connections, where the owner chooses among saved accounts. {artifact} is the artifact title in bold."
+  },
   "templates.connections.chooseApps": {
     "message": "Choose which apps {artifact} can use.",
     "description": "On the Connections page (connected accounts and API access for tools). Introduction when the page is opened from a tool. {artifact} is the tool’s title, in bold."
@@ -1399,6 +1547,14 @@
   "templates.connections.review": {
     "message": "Review",
     "description": "On the Connections page (connected accounts and API access for tools). Short button that opens the access review for a linked account."
+  },
+  "templates.connections.reviewAfterLink": {
+    "message": "After linking, you’ll return to the artifact to review any remaining permissions.",
+    "description": "Before linking an account during artifact setup. Site and server request permissions are reviewed separately."
+  },
+  "templates.connections.reviewChanged": {
+    "message": "The request, service or account may have changed. Open the artifact to review access again or continue without this account.",
+    "description": "On Connections, when an earlier artifact setup link is no longer valid."
   },
   "templates.connections.reviewLinked": {
     "message": "Review linked accounts",
@@ -2809,7 +2965,7 @@
     "description": "Button on the agent approval page."
   },
   "templates.oauthConsent.approving": {
-    "message": "It can search your library and read, create and edit artifacts, glances and Home Screen widget layouts. It can read saved data. It can’t share or delete artifacts. You must approve actions separately for each artifact before it can change saved data.",
+    "message": "It can search your library and read, create and edit artifacts, glances and Home Screen widget layouts. It can read saved data, see which services have saved accounts and check linked sites and approval status. It can suggest access. You choose accounts and approve access in Exhibit. It can’t share or delete artifacts. You must approve actions separately for each artifact before it can change saved data.",
     "description": "What the connected agent can do. Glances appear on gallery cards. Home Screen widgets run on iPhone and iPad."
   },
   "templates.oauthConsent.deny": {
@@ -3330,7 +3486,7 @@
     "description": "On Settings. Heading of the administration section."
   },
   "templates.profile.agentsCopy": {
-    "message": "Connect an agent to find, create and edit artifacts in your library. Access lasts until you revoke it.",
+    "message": "Connect an agent to find, create and edit artifacts in your library. All connected agents, including ones you already approved, can see which services have saved accounts, linked sites and approval status. Account names and credentials stay private. Access lasts until you revoke it.",
     "description": "On Settings. Introduction of the Connected agents section."
   },
   "templates.profile.agentsDisabled": {
@@ -3601,7 +3757,7 @@
     "description": "On Settings. Warning shown with a newly issued agent token."
   },
   "templates.profile.tokenScope": {
-    "message": "Anyone with this token can search your library and read, create and edit artifacts, glances and Home Screen widget layouts. They can read saved data. They can’t share or delete artifacts. You must approve actions separately for each artifact before they can change saved data. Access lasts until you revoke it.",
+    "message": "Anyone with this token can search your library and read, create and edit artifacts, glances and Home Screen widget layouts. They can read saved data, see which services have saved accounts and check linked sites and approval status. They can suggest access. You choose accounts and approve access in Exhibit. They can’t share or delete artifacts. You must approve actions separately for each artifact before they can change saved data. Access lasts until you revoke it.",
     "description": "Scope of an agent token. A glance is a gallery card preview. Home Screen widgets run on iPhone and iPad."
   },
   "templates.profile.typeToConfirm": {

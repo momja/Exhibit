@@ -1,4 +1,12 @@
 {
+  "accessReview.failed": {
+    "message": "Couldn’t confirm your choice. Check access again before retrying.",
+    "description": "A request to save or check artifact permissions failed."
+  },
+  "accessReview.saved": {
+    "message": "Choice saved.",
+    "description": "Screen reader confirmation of a change to a single permission."
+  },
   "payload.unreadable": {
     "message": "This AI request could not be read.",
     "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. The request could not be read."

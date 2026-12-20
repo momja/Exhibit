@@ -2,6 +2,7 @@ import { modalFor } from './modal.js';
 import { viewerFetch, apiFetch } from './api-module.js';
 import { prepareCompletePayload, UNREADABLE } from './complete-payload.js';
 import { msg } from './messages.js';
+import { reviewBlocks } from './reviewed-access.js';
 
 /* Host half of window.exhibit.ai (Exh-zue3).
  *
@@ -112,7 +113,7 @@ export function connectInferenceHost({ artifactId, title }) {
         allow.disabled = true;
         const path = '/api/artifacts/' + encodeURIComponent(id);
         const res = await (st.owner
-          ? apiFetch(path, { method: 'PATCH', headers, body: JSON.stringify({ inference_approved: true }) })
+          ? apiFetch(path, { method: 'PATCH', headers, body: JSON.stringify({ inference_approved: true, expected_source_revision: frame.dataset.sourceRevision || undefined }) })
           : viewerFetch(path + '/inference/consent', { method: 'PUT', headers })).catch(() => null);
         if (!res || !res.ok) {
           status.textContent = msg('inference.saveChoiceFailed');
@@ -135,9 +136,15 @@ export function connectInferenceHost({ artifactId, title }) {
 
   async function handle(frame, d, reply) {
     const { artifactId: id, channel } = d;
+    if (reviewBlocks(frame, 'ai')) {
+      if (d.op === 'available') reply({ ok: true, value: { complete: false, decide: false, images: false } });
+      else reply({ ok: false, error: { code: 'not_approved', message: msg('inference.notAllowed') } });
+      return;
+    }
     // Recheck the page-load viewer on the server, even when the browser has
     // since switched accounts and now sends a different session cookie.
     const headers = { 'X-Exhibit-Inference-Channel': channel };
+    if (frame.dataset.sourceRevision) headers['X-Exhibit-Source-Revision'] = frame.dataset.sourceRevision;
     const st = await stateFor(id, channel, headers);
     const usable = st.enabled && (st.owner || st.approved);
     const notAllowed = st.enabled && !st.owner && !st.approved;

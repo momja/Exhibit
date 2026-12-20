@@ -395,7 +395,8 @@ document.addEventListener('visibilitychange', function () {
 
 const openStateStream = apiStateStream();
 const stateFeed = stateSyncEnabled() && openStateStream
-  ? watchStateChanges({ url: window.ExhibitState.url(ID) + '/events', request: openStateStream, onChange: batchStateChanges })
+  ? watchStateChanges({ url: window.ExhibitState.url(ID) + '/events', request: openStateStream, onChange: batchStateChanges,
+      onSetup: () => document.dispatchEvent(new CustomEvent('exhibit:setup-changed')) })
   : null;
 
 function startStateResync() {

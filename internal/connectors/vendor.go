@@ -224,7 +224,7 @@ func (s *Service) BeginVendorFor(ctx context.Context, ownerID int64, provider st
 	if ownerID <= 0 || binding == "" {
 		return nil, ErrInvalid
 	}
-	if err := s.validateSetup(ctx, ownerID, setup); err != nil {
+	if _, err := s.validateSetup(ctx, ownerID, setup, "vendor", provider); err != nil {
 		return nil, err
 	}
 	raw, ok := s.cfg.Vendor.Providers[provider]
@@ -238,6 +238,9 @@ func (s *Service) BeginVendorFor(ctx context.Context, ownerID int64, provider st
 		}
 		if repair.Kind != "vendor" || repair.Provider != provider {
 			return nil, ErrInvalid
+		}
+		if setup.Review != nil && !s.matchesConnectionRequest(repair) {
+			return nil, store.ErrSetupConflict
 		}
 		r, c, err := s.readCredential(repair)
 		if err != nil {
@@ -364,7 +367,7 @@ func (s *Service) CompleteVendorFor(ctx context.Context, ownerID int64, binding,
 	if !ok || flow.ownerID != ownerID || !flow.expires.After(s.cfg.Now()) || subtle.ConstantTimeCompare(hash[:], flow.binding[:]) != 1 {
 		return nil, false, nil, fmt.Errorf("%w: managed OAuth session expired or did not match this browser", ErrInvalid)
 	}
-	if err := s.validateSetup(ctx, ownerID, flow.setup); err != nil {
+	if _, err := s.validateSetup(ctx, ownerID, flow.setup, "vendor", flow.provider); err != nil {
 		if flow.resultID == "" {
 			err = errors.Join(err, s.abortVendorFlow(ctx, flow))
 		}
@@ -413,7 +416,8 @@ func (s *Service) completeVendorFlow(ctx context.Context, flow vendorFlow, name 
 	if strings.TrimSpace(name) == "" {
 		name = flow.request.Spec.Name
 	}
-	if err := s.validateSetup(ctx, ownerID, flow.setup); err != nil {
+	setup, err := s.validateSetup(ctx, ownerID, flow.setup, "vendor", flow.provider)
+	if err != nil {
 		return nil, err
 	}
 	engine, err := s.vendorEngine(flow.request.Spec.Engine)
@@ -448,14 +452,19 @@ func (s *Service) completeVendorFlow(ctx context.Context, flow vendorFlow, name 
 				return nil, &vendorRetirementPending{err}
 			}
 		}
+		repair.setup = setup
 		c, err = s.repairCredential(ctx, repair, credential{VendorConnectionID: ref})
 	} else {
-		c, err = s.saveVendor(ctx, ownerID, name, flow.request.Provider, flow.request.OwnerTag, ref, flow.request.Spec, limits)
+		c, err = s.saveVendorForSetup(ctx, ownerID, name, flow.request.Provider, flow.request.OwnerTag, ref, flow.request.Spec, limits, setup)
 	}
 	return c, err
 }
 
 func (s *Service) saveVendor(ctx context.Context, ownerID int64, name, provider, ownerTag, ref string, spec VendorProvider, limits Limits) (*Connection, error) {
+	return s.saveVendorForSetup(ctx, ownerID, name, provider, ownerTag, ref, spec, limits, nil)
+}
+
+func (s *Service) saveVendorForSetup(ctx context.Context, ownerID int64, name, provider, ownerTag, ref string, spec VendorProvider, limits Limits, setup *store.ConnectionSetup) (*Connection, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 100 || !validVendorReference(ref) {
 		return nil, ErrInvalid
@@ -479,7 +488,7 @@ func (s *Service) saveVendor(ctx context.Context, ownerID int64, name, provider,
 		spec.Origins[i] = normalized
 	}
 	r := recipe{Origins: append([]string{}, spec.Origins...), Header: "Authorization", Scheme: "Bearer ", Sensitivity: "personal", DailyLimit: spec.DailyLimit, CacheSeconds: spec.CacheMinutes * 60, VendorProvider: provider, VendorEngine: spec.Engine, VendorSpec: &spec, VendorOwnerTag: ownerTag}
-	return s.save(ctx, ownerID, name, provider, "vendor", r, credential{VendorConnectionID: ref}, limits)
+	return s.saveForSetup(ctx, ownerID, name, provider, "vendor", r, credential{VendorConnectionID: ref}, limits, setup)
 }
 
 func (s *Service) vendorConnectionSpec(rec *store.ConnectionRecord, r recipe, c credential) (VendorConnectionSpec, error) {

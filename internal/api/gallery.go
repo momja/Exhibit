@@ -388,7 +388,17 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 		}
 		hasHome = v != nil && v.Home.BlobID != ""
 	}
+	var review *accessReview
+	if !creds.ReadOnly && creds.StateWritable {
+		review, err = ro.currentReview(r.Context(), a)
+		if err != nil {
+			serverError(w, r, "artifact access review", err)
+			return
+		}
+	}
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
+		Review:        review,
+		ResumeReview:  review != nil && review.Setup.ID == r.URL.Query().Get("review_access"),
 		Connection:    start,
 		HasHome:       hasHome,
 		Theme:         ro.sourceThemes.Look(r.Context(), ro.cfg.Store, ro.cfg.Blob, a),
@@ -844,6 +854,7 @@ type notFoundPageData struct {
 	Favicon       template.URL
 	LogoImage     template.URL
 	RequestedPath string
+	ArtifactPath  bool
 }
 
 func renderNotFoundPage(loc messages.Locale, requestedPath, theme string) (string, error) {
@@ -853,6 +864,7 @@ func renderNotFoundPage(loc messages.Locale, requestedPath, theme string) (strin
 		Favicon:       template.URL(exhibitLogoDataURI),
 		LogoImage:     template.URL(exhibitHangingLogoDataURI),
 		RequestedPath: requestedPath,
+		ArtifactPath:  strings.HasPrefix(requestedPath, "/artifacts/"),
 	})
 }
 
@@ -1263,7 +1275,10 @@ func renderNewPage(creds pageCredentials, agentUnavailable bool, theme string) (
 // long after the page was rendered — so its token is minted at click time
 // instead of going stale in the markup (av-c5aq).
 type detailPageData struct {
-	Header appHeaderView
+	Review        *accessReview
+	HoldForReview bool
+	ResumeReview  bool
+	Header        appHeaderView
 	// Favicon is a data: URI (base64 SVG); typed template.URL because
 	// html/template rejects the data: scheme in URL contexts by default.
 	Favicon template.URL
@@ -1347,6 +1362,8 @@ type detailNetworkPolicy struct {
 
 // detailEntry carries the artifact theme and any owner-only conversation to open.
 type detailEntry struct {
+	Review        *accessReview
+	ResumeReview  bool
 	Connection    *connectionChatStart
 	HasHome       bool
 	Theme         string
@@ -1380,7 +1397,14 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 	header.Floating.HasHome = entry.HasHome && creds.StateWritable
 	header.Floating.RelayEnabled = creds.RelayEnabled
 	header.Floating.ConnectionProtected = policy.Protected
+	if creds.ReadOnly {
+		entry.Review = nil
+	}
+	header.Floating.ReviewAccess = entry.Review != nil && len(entry.Review.Items) != 0
 	return renderPage(creds.locale(), "detail", detailPageData{
+		Review:              entry.Review,
+		HoldForReview:       header.Floating.ReviewAccess && (entry.ResumeReview || entry.Review.NeedsReview()),
+		ResumeReview:        entry.ResumeReview,
 		Header:              header,
 		Favicon:             template.URL(artifacticon.DataURI(a.Tags)),
 		Share:               share,

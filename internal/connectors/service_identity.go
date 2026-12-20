@@ -79,10 +79,13 @@ func (s *Service) managedRequestApp(provider string) (VendorProvider, bool) {
 	return app, s.cfg.Vendor.engineConfigured(app.Engine)
 }
 
-// Bind the explanation to the app the agent selected. Labels, sign-in
+// RequestFingerprint binds the explanation to the app the agent selected. Labels, sign-in
 // settings and credentials are not service identity. When an app is absent,
 // leave its bound request available for dismissal or an unchanged return.
-func (s *Service) requestFingerprint(provider string) string {
+func (s *Service) RequestFingerprint(provider string) string {
+	if s == nil {
+		return ""
+	}
 	if app, ok := s.managedRequestApp(provider); ok {
 		return serviceFingerprint(provider, "vendor", app.Engine, app.Toolkit, app.Origins)
 	}
@@ -126,5 +129,5 @@ func (s *Service) Requests() store.ConnectionRequestStore {
 	if s == nil || s.cfg.Store == nil {
 		return nil
 	}
-	return s.cfg.Store.VerifiedConnectionRequests(s.matchesConnectionRequest, s.requestFingerprint)
+	return s.cfg.Store.VerifiedConnectionRequests(s.matchesConnectionRequest, s.RequestFingerprint)
 }

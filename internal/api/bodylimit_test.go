@@ -115,6 +115,8 @@ var writeRoutes = []struct {
 	{"POST", "/api/artifacts/{artifactID}/relay", true},
 	{"POST", "/api/artifacts/{artifactID}/navigation-check", true},
 	{"PUT", "/api/artifacts/{artifactID}/relay-grant", true},
+	// The page’s viewer channel is checked before decoding the selection.
+	{"PUT", "/api/artifacts/{artifactID}/setup", false},
 	// Artifact AI (Exh-zue3): the fixture leaves inference off, so the call is
 	// refused as unavailable before its body is read; consent has no body.
 	{"POST", "/api/artifacts/{artifactID}/inference", false},

@@ -169,6 +169,7 @@ func extractTitle(body string) string {
 }
 
 type createArtifactResponse struct {
+	*mcpSourceMetadata
 	Artifact         *store.Artifact   `json:"artifact"`
 	NetworkFootprint []string          `json:"network_footprint"`
 	NetworkWarnings  []scanner.Warning `json:"network_warnings"`
@@ -368,7 +369,8 @@ func (ro *Router) writeRuntimeAssets(ctx context.Context, ownerID int64, collect
 
 func (ro *Router) createArtifact(w http.ResponseWriter, r *http.Request) {
 	var req createArtifactRequest
-	if !decodeJSON(w, r, &req) {
+	setup, ok := ro.decodeArtifactSave(w, r, &req)
+	if !ok {
 		return
 	}
 
@@ -481,6 +483,7 @@ func (ro *Router) createArtifact(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:        now,
 		UpdatedAt:        now,
 		SourceText:       store.ExtractSearchText(req.Body),
+		InitialSetup:     setupForSource(r, setup, true, footprint),
 	}
 	// An agent that creates an artifact is the author of its first version; an
 	// ordinary ingest leaves the default ("initial").
@@ -529,11 +532,12 @@ func (ro *Router) createArtifact(w http.ResponseWriter, r *http.Request) {
 	)
 
 	resp := createArtifactResponse{
-		Artifact:         a,
-		NetworkFootprint: footprint,
-		NetworkWarnings:  scanner.Warnings(req.Body, req.URL),
-		Snapshot:         snapReport,
-		RenderURL:        ro.cfg.RenderOrigin + "/a/" + id,
+		mcpSourceMetadata: ro.mcpSaveReceipt(r.Context(), a, req.Body),
+		Artifact:          a,
+		NetworkFootprint:  footprint,
+		NetworkWarnings:   scanner.Warnings(req.Body, req.URL),
+		Snapshot:          snapReport,
+		RenderURL:         ro.cfg.RenderOrigin + "/a/" + id,
 	}
 	writeJSON(w, http.StatusCreated, resp)
 }
@@ -552,8 +556,10 @@ func (ro *Router) getArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Attach the artifact body if requested
-	if r.URL.Query().Get("body") == "true" {
+	// Attach the artifact body if requested.
+	includeBody := r.URL.Query().Get("body") == "true"
+	var body string
+	if includeBody {
 		rc, err := ro.cfg.Blob.Get(r.Context(), a.SourceBlobID)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
@@ -563,22 +569,31 @@ func (ro *Router) getArtifact(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		body, readErr := io.ReadAll(rc)
+		data, readErr := io.ReadAll(rc)
 		rc.Close()
 		if readErr != nil {
 			serverError(w, r, "read source body", readErr)
 			return
 		}
-		type artifactWithBody struct {
-			*store.Artifact
-			Body            string            `json:"body"`
-			NetworkWarnings []scanner.Warning `json:"network_warnings"`
-		}
-		writeJSON(w, http.StatusOK, artifactWithBody{Artifact: a, Body: string(body), NetworkWarnings: scanner.Warnings(string(body), a.SourceURL)})
+		body = string(data)
+	}
+	meta, err := ro.mcpSourceResponse(r.Context(), a, body)
+	if err != nil {
+		writeArtifactError(w, r, "load artifact setup", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, a)
+	type artifactResponse struct {
+		*store.Artifact
+		*mcpSourceMetadata
+		Body            *string            `json:"body,omitempty"`
+		NetworkWarnings *[]scanner.Warning `json:"network_warnings,omitempty"`
+	}
+	resp := artifactResponse{Artifact: a, mcpSourceMetadata: meta}
+	if includeBody {
+		warnings := scanner.Warnings(body, a.SourceURL)
+		resp.Body, resp.NetworkWarnings = &body, &warnings
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
@@ -586,7 +601,8 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	ownerID := ownerIDFromCtx(r.Context())
 
 	var updates map[string]any
-	if !decodeJSON(w, r, &updates) {
+	setup, ok := ro.decodeArtifactSave(w, r, &updates)
+	if !ok {
 		return
 	}
 
@@ -729,6 +745,10 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	if !ro.expandSourceEdits(w, r, a, updates, false) {
 		return
 	}
+	if body, _ := updates["body"].(string); setup != nil && body == "" {
+		writeError(w, http.StatusBadRequest, "Include setup with a nonempty body or source edits and expected_source_revision.")
+		return
+	}
 	_, bodyPresent := updates["body"]
 	_, preconditionPresent := updates["expected_source_revision"]
 	expected, ok := contentPrecondition(w, r, updates, "expected_source_revision", a.SourceRevision, bodyPresent)
@@ -743,6 +763,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	// version. The previous body is never overwritten — the version history
 	// names it — so the new one goes to a blob of its own.
 	var newBody, oldBody string
+	var footprint []string
 	bodySet, baselineLost := false, false
 	if bodyVal, ok := updates["body"]; ok {
 		if bodyStr, ok := bodyVal.(string); ok && bodyStr != "" {
@@ -778,16 +799,23 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 					metadata[key] = value
 				}
 			}
+			changed := baselineLost || newBody != oldBody
+			if changed || setup != nil {
+				footprint = networkFootprint(newBody, ro.cfg.RenderOrigin)
+			}
+			saveSetup := setupForSource(r, setup, changed, footprint)
 			version, err := ro.storeVersionContent(r.Context(), ownerID, id, newBody, false, store.VersionChange{
 				Provenance: versionProvenance(r, store.VersionEdit), ExpectedSourceRevision: expected,
-				CheckOnly: !baselineLost && newBody == oldBody, Updates: metadata,
+				CheckOnly: !changed, Updates: metadata, Setup: saveSetup,
 			})
 			if err != nil {
 				writeArtifactError(w, r, "record artifact version", err)
 				return
 			}
 			savedBodyBlobID = version.BodyBlobID
-
+			if saveSetup != nil {
+				ro.setupFeed.Publish(id, ownerID)
+			}
 		}
 		delete(updates, "body")
 	}
@@ -832,10 +860,8 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	// that leave the network footprint unchanged, report no change and stay on
 	// the existing allowlist. A missing previous body counts as a change. The
 	// allowlist itself is never seeded from here.
-	var footprint []string
 	footprintChanged := false
 	if bodySet && newBody != oldBody {
-		footprint = networkFootprint(newBody, ro.cfg.RenderOrigin)
 		footprintChanged = baselineLost ||
 			!sameOrigins(footprint, networkFootprint(oldBody, ro.cfg.RenderOrigin))
 	}
@@ -853,11 +879,12 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, updateArtifactResponse{
-		LibraryLook:      libraryLook,
-		Artifact:         a,
-		NetworkFootprint: footprint,
-		NetworkWarnings:  scanner.Warnings(newBody, a.SourceURL),
-		FootprintChanged: footprintChanged,
+		mcpSourceMetadata: ro.mcpSaveReceipt(r.Context(), a, newBody),
+		LibraryLook:       libraryLook,
+		Artifact:          a,
+		NetworkFootprint:  footprint,
+		NetworkWarnings:   scanner.Warnings(newBody, a.SourceURL),
+		FootprintChanged:  footprintChanged,
 	})
 }
 
@@ -868,6 +895,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 // mirroring the two-step ingest scan→approval gate (spec §6.2) without ever
 // seeding the allowlist from a scan.
 type updateArtifactResponse struct {
+	*mcpSourceMetadata
 	LibraryLook      string            `json:"library_look,omitempty"`
 	Artifact         *store.Artifact   `json:"artifact"`
 	NetworkFootprint []string          `json:"network_footprint"`

@@ -154,6 +154,11 @@ func (ro *Router) setRelayGrant(w http.ResponseWriter, r *http.Request) {
 	if a == nil {
 		return
 	}
+	// A runtime prompt carries the policy of the exact document that
+	// raised it. Independent permission settings have no live frame.
+	if r.Header.Get("X-Exhibit-Relay-Policy") != "" && !ro.requireRelayPolicy(w, r, a) {
+		return
+	}
 	var g store.RelayGrant
 	if !decodeJSON(w, r, &g) {
 		return

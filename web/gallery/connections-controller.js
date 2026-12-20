@@ -4,7 +4,10 @@ import { viewerFetch } from './api-module.js';
 import { msg } from './messages.js';
 
 export default class extends Controller {
-  static values = { artifactId: String, returnUrl: String, requestId: String };
+  static values = {
+    artifactId: String, returnUrl: String, requestId: String,
+    reviewId: String, reviewProvider: String, reviewRevision: String, reviewUrl: String,
+  };
   static targets = ['provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'cancel', 'createWarning', 'createWarningText', 'confirmButton'];
 
   connect() { this.lifetime = new AbortController(); }
@@ -17,7 +20,13 @@ export default class extends Controller {
   // Only carry the current suggestion through setup and approval. Leaving
   // through the normal directory links deliberately ends this handoff.
   get handoff() {
+    if (this.reviewUrlValue) return undefined;
     return new URL(window.location.href).searchParams.get('handoff') || undefined;
+  }
+
+  get review() {
+    if (!this.reviewIdValue) return undefined;
+    return { id: this.reviewIdValue, provider: this.reviewProviderValue, revision: this.reviewRevisionValue };
   }
 
   accountURL(id) {
@@ -164,7 +173,7 @@ export default class extends Controller {
           const result = await this.request('/api/connections/oauth/github/begin', {
             method: 'POST',
             body: JSON.stringify({ name: data.name, artifact_id: this.artifactIdValue,
-              handoff: this.handoff, request_id: this.requestIdValue || undefined }),
+              review: this.review, handoff: this.handoff, request_id: this.requestIdValue || undefined }),
           });
           window.location.assign(result.url);
           return;
@@ -230,7 +239,7 @@ export default class extends Controller {
   reconnect(event) {
     this.action(event, async () => {
       const { connectionId, connectionKind, provider, connectionName } = event.currentTarget.dataset;
-      const context = { artifact_id: this.artifactIdValue, connection_id: connectionId };
+      const context = { artifact_id: this.artifactIdValue, connection_id: connectionId, review: this.review };
       if (connectionKind === 'oauth') {
         const result = await this.request('/api/connections/oauth/github/begin', {
           method: 'POST', body: JSON.stringify({ ...context, name: connectionName, handoff: this.handoff }),
@@ -284,12 +293,12 @@ export default class extends Controller {
       const connectionId = data.get('connection');
       // The server validates the reviewed sites and the account together.
       // A deferred site approval must never recreate an unlinked account.
-      const grant = { connection_id: connectionId };
+      const grant = { connection_id: connectionId, review: this.review };
       if (data.get('approve_origins') === 'on') grant.approve_origins = data.getAll('origin');
       if (data.has('linked')) grant.linked_only = true;
       if (this.requestIdValue) grant.request_id = this.requestIdValue;
       await this.request(this.artifactPath('/connections'), { method: 'POST', body: JSON.stringify(grant) });
-      window.location.replace(this.accountURL(connectionId).href);
+      window.location.replace(this.reviewUrlValue || this.accountURL(connectionId).href);
     });
   }
 
@@ -351,7 +360,7 @@ export default class extends Controller {
     const result = await this.request('/api/connections/vendor/begin', {
       method: 'POST',
       body: JSON.stringify({ provider: data.vendor_provider, artifact_id: this.artifactIdValue,
-        connection_id: data.connection_id, request_id: this.requestIdValue || undefined }),
+        connection_id: data.connection_id, review: this.review, request_id: this.requestIdValue || undefined }),
     });
     popup.location.replace(result.url);
     this.feedbackTarget.textContent = msg('connections.consentPending');

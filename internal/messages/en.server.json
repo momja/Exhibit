@@ -1,4 +1,12 @@
 {
+  "server.api.accessReview.changed": {
+    "message": "This review has changed. Open the latest version to check access.",
+    "description": "An outdated artifact review cannot be used to change permissions."
+  },
+  "server.api.accessReview.invalid": {
+    "message": "Choose one of the available actions in Review access.",
+    "description": "The requested permission cannot be granted from this review."
+  },
   "server.agent.cap.instance": {
     "message": "This server has reached its monthly agent budget ({used} of {limit}). Agent runs resume on {reset}.",
     "description": "Shown in the agent conversation when the whole instance's monthly AI budget is used up. {used} and {limit} are amounts of money, e.g. $12.50; {reset} is the date and time it resets."
@@ -699,6 +707,10 @@
     "message": "sign in again before completing this connection",
     "description": "Error when the person's sign-in expired while connecting an account."
   },
+  "server.api.connections.reviewChanged": {
+    "message": "This request or its access settings changed. Return to the artifact to review access again or continue without this account.",
+    "description": "On Connections, shown when the owner's account review has changed since the page opened or while they were signing in."
+  },
   "server.api.connections.suggestionExpired": {
     "message": "This suggestion has expired. Ask the agent for a new one.",
     "description": "Error when someone acts on a connection the AI agent suggested after it expired or was handled."
@@ -750,6 +762,10 @@
   "server.api.connectionsPage.neverUsed": {
     "message": "Never used",
     "description": "Shown as the 'last used' time of a connected account that has not been used."
+  },
+  "server.api.connectionsPage.interrupted": {
+    "message": "Exhibit couldn’t verify this sign-in. Reopen the artifact and choose Review access to try again, or continue without this account.",
+    "description": "On Connections when a provider returns to an expired browser session or the signed-in person has changed."
   },
   "server.api.connectionsPage.notConnected": {
     "message": "The account was not connected. Your access has not changed. Try again.",

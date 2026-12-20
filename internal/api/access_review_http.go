@@ -1,0 +1,89 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/store"
+)
+
+func (ro *Router) currentReview(ctx context.Context, a *store.Artifact) (*accessReview, error) {
+	setup, err := ro.cfg.Store.GetArtifactSetup(ctx, a.OwnerID, a.ID)
+	if err != nil || setup == nil {
+		return nil, err
+	}
+	return ro.loadReview(ctx, a, setup)
+}
+
+type reviewRequest struct {
+	Revision string `json:"revision"`
+	Item     string `json:"item"`
+	Decision string `json:"decision"`
+}
+
+// The setup ID in an account return URL is a navigation hint. Authority
+// comes from the current owner, the page's viewer channel, and the exact
+// access snapshot rendered to that page. A GET can never consume a prompt.
+func (ro *Router) artifactAccessReview(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	id := urlParamID(r, "artifactID")
+	ctx := r.Context()
+	owner := ownerIDFromCtx(ctx)
+	if !ro.mayManageAgentGrants(r) || !ro.fromAppPage(r) ||
+		!ro.artifactChannelMatches(r, id, r.Header.Get("X-Exhibit-State-Channel")) {
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.navigation.reopenAsViewer"))
+		return
+	}
+	load := func() (*accessReview, error) {
+		a, err := ro.cfg.Store.GetArtifact(ctx, owner, id)
+		if err != nil {
+			return nil, err
+		}
+		if a == nil {
+			return nil, store.ErrNotFound
+		}
+		return ro.currentReview(ctx, a)
+	}
+	v, err := load()
+	if err == nil && r.Method == http.MethodPut {
+		var in reviewRequest
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		if v == nil || in.Revision != v.Revision {
+			err = store.ErrSetupConflict
+		} else {
+			var choice store.SetupChoice
+			choice, err = v.choice(in.Item, in.Decision)
+			if err == nil {
+				err = ro.cfg.Store.ApplyArtifactSetup(ctx, owner, id, v.Setup.ID, choice)
+			}
+			if err == nil {
+				applied := v.Setup.ID
+				v, err = load()
+				if err == nil && (v == nil || v.Setup.ID != applied) {
+					err = store.ErrSetupConflict
+				}
+			}
+		}
+	}
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
+	case errors.Is(err, store.ErrSetupConflict):
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.accessReview.changed"))
+	case errors.Is(err, errInvalidReview):
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.accessReview.invalid"))
+	case err != nil:
+		serverError(w, r, "load or save artifact access review", err)
+	case v == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodGet && r.URL.Query().Get("check") == "1":
+		// Catch up after a dropped event stream without sending the review.
+		writeJSON(w, http.StatusOK, map[string]string{"id": v.Setup.ID, "revision": v.Revision})
+	default:
+		writeNetworkFragment(w, r, "accessReviewItems", v)
+	}
+}

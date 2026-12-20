@@ -151,6 +151,13 @@ func (ro *Router) runInference(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
+	// An open page may still be running the previous version. Never let it
+	// spend an approval granted to a later revision of this artifact.
+	if rev := r.Header.Get("X-Exhibit-Source-Revision"); rev != "" && rev != a.SourceRevision {
+		writeInferenceError(w, http.StatusConflict, inferenceErrorBody{Code: inference.CodeNotApproved,
+			Message: messages.Text(requestLocale(r), "server.api.accessReview.changed")})
+		return
+	}
 	if refusal := ro.inferenceGate(r.Context(), a, viewer); refusal != nil {
 		writeInferenceError(w, http.StatusForbidden, *refusal)
 		return

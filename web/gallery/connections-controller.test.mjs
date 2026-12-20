@@ -370,3 +370,25 @@ test('a setup page sends the original suggestion ID before opening the provider'
     assert.deepEqual(page.finished, []);
   }
 });
+
+test('artifact review preserves its setup through sign-in and links only on explicit confirmation', async () => {
+  const page = await setup();
+  const review = { id: 'setup-1', provider: 'calendar', revision: 'current-settings' };
+  const home = '/artifacts/connected-app?review_access=setup-1';
+  Object.assign(page.controller, {
+    reviewIdValue: review.id, reviewProviderValue: review.provider,
+    reviewRevisionValue: review.revision, reviewUrlValue: home,
+    returnUrlValue: '/connections?artifact=connected-app&setup=setup-1&provider=calendar',
+  });
+  page.window.location.href += '?handoff=another-conversation&return_to=https://outside.example.test';
+  page.controller.setupFinished('work');
+  const approval = new URL(page.window.location.href);
+  assert.equal(approval.pathname, '/connections');
+  assert.equal(approval.searchParams.get('connection'), 'work');
+  assert.equal(approval.searchParams.get('setup'), review.id);
+  assert.equal(approval.searchParams.has('handoff'), false);
+  assert.equal(page.calls.length, 0);
+  await page.grant({ connection: 'work' });
+  assert.deepEqual(page.calls.map(call => call.data), [{ connection_id: 'work', review }]);
+  assert.equal(page.window.location.href, home);
+});

@@ -92,6 +92,7 @@ type connectionPageView struct {
 	SchedulesEnabled bool
 	Requests         []connectionRequestView
 	ReviewRequest    *connectionRequestView
+	ArtifactReview   *artifactConnectionReview
 	ExpiredRequest   bool
 	Warnings         []scanner.Warning
 	Preview          *connectionCard
@@ -116,8 +117,11 @@ func (ro *Router) connectionOrigins(ctx context.Context, viewer int64, artifact 
 
 func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error) {
 	v := connectionPageView{Header: subpageHeader(messages.Text(requestLocale(r), "server.api.connectionsPage.title")), Favicon: template.URL(exhibitLogoDataURI), Enabled: ro.cfg.Relay.Enabled, Connections: []connectionCard{}, Grants: []connectors.Grant{}, pageCredentials: ro.pageCredentials(r), SchedulesEnabled: ro.cfg.Relay.SchedulesEnabled, loc: requestLocale(r)}
-	v.Advanced = r.URL.Query().Get("advanced") == "1"
-	v.SelectedProvider = r.URL.Query().Get("provider")
+	reviewingSetup := r.URL.Query().Has("setup")
+	if !reviewingSetup {
+		v.Advanced = r.URL.Query().Get("advanced") == "1"
+		v.SelectedProvider = r.URL.Query().Get("provider")
+	}
 	v.AgentEnabled = ro.cfg.Agent != nil
 	q := url.Values{"artifact": {r.URL.Query().Get("artifact")}}
 	v.BaseURL = "/connections?" + q.Encode()
@@ -130,9 +134,22 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	if r.URL.Query().Get("connection_error") != "" {
 		v.SetupFailed = true
 		v.Notice = messages.Text(requestLocale(r), "server.api.connectionsPage.notConnected")
+		if r.URL.Query().Get("connection_error") == "interrupted" {
+			v.Notice = messages.Text(requestLocale(r), "server.api.connectionsPage.interrupted")
+		}
 	}
 	viewer := ownerIDFromCtx(r.Context())
 	var err error
+	var setup *store.ArtifactSetup
+	if reviewingSetup {
+		// Bind the form before loading any mutable access information for
+		// display. A concurrent change then invalidates the form, even if it
+		// happened while the page was assembling the account or site warnings.
+		setup, err = ro.cfg.Store.GetArtifactSetup(r.Context(), viewer, q.Get("artifact"))
+		if err != nil {
+			return v, err
+		}
+	}
 	if v.Advanced && ro.adminRequest(r) {
 		v.Operator = true
 		if s, ok := ro.cfg.Store.(vendorUsageStore); ok {
@@ -153,17 +170,20 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 			return v, err
 		}
 		v.Connections = connectionCards(connections)
-		for i, c := range connections {
-			used := messages.Text(requestLocale(r), "server.api.connectionsPage.neverUsed")
-			if c.LastUsedAt != nil {
-				used = messages.Date(requestLocale(r), c.LastUsedAt.Local(), messages.MonthDayTime)
+		// The review has no account usage history or links to other artifacts.
+		if !reviewingSetup {
+			for i, c := range connections {
+				used := messages.Text(requestLocale(r), "server.api.connectionsPage.neverUsed")
+				if c.LastUsedAt != nil {
+					used = messages.Date(requestLocale(r), c.LastUsedAt.Local(), messages.MonthDayTime)
+				}
+				usage, err := ro.cfg.Connections.Usage(r.Context(), viewer, c.ID)
+				if err != nil {
+					return v, err
+				}
+				v.Connections[i].LastUsed = used
+				v.Connections[i].Usage = usage
 			}
-			usage, err := ro.cfg.Connections.Usage(r.Context(), viewer, c.ID)
-			if err != nil {
-				return v, err
-			}
-			v.Connections[i].LastUsed = used
-			v.Connections[i].Usage = usage
 		}
 	}
 	if id := r.URL.Query().Get("artifact"); id != "" {
@@ -187,7 +207,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		}
 		v.CanClearData = v.IsOwner || v.Artifact.ShareStateMode != store.ShareStateShared
 		// Optional saved-data cleanup remains available with the engines off.
-		if !v.Enabled {
+		if !v.Enabled && !reviewingSetup {
 			return v, nil
 		}
 		if v.Advanced {
@@ -214,7 +234,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 				return v, err
 			}
 		}
-		if s := ro.cfg.Connections.Requests(); s != nil && v.IsOwner {
+		if s := ro.cfg.Connections.Requests(); s != nil && v.IsOwner && !reviewingSetup {
 			requests, requestErr := s.ListArtifactConnectionRequests(r.Context(), viewer, id)
 			if requestErr != nil {
 				return v, requestErr
@@ -225,7 +245,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 				}
 			}
 		}
-		if v.IsOwner && r.URL.Query().Get("connection") != "" {
+		if v.IsOwner && !reviewingSetup && r.URL.Query().Get("connection") != "" {
 			body, err := ro.readBlobString(r.Context(), v.Artifact.SourceBlobID)
 			if err != nil {
 				return v, err
@@ -235,6 +255,23 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	}
 	q = r.URL.Query()
 	v.prepareDirectory(q)
+	if reviewingSetup {
+		if !v.IsOwner {
+			return v, store.ErrNotFound
+		}
+		if setup != nil && setup.SourceRevision != store.ContentRevision(v.Artifact.SourceBlobID) {
+			setup = nil
+		}
+		v.prepareArtifactReview(q, setup, ro.reviewServiceIdentity(q.Get("provider")))
+		if !v.ExpiredRequest && v.Preview != nil && !v.Preview.Linked {
+			body, err := ro.readBlobString(r.Context(), v.Artifact.SourceBlobID)
+			if err != nil {
+				return v, err
+			}
+			v.Warnings = scanner.Warnings(body, v.Artifact.SourceURL)
+		}
+		return v, nil
+	}
 	// Older Review links may have a return marker but no service binding.
 	fromChat := q.Get("handoff") != "" && v.Setup != nil && !v.SetupFailed && v.Reconnect == nil
 	if id := q.Get("request"); id != "" || fromChat {
@@ -482,7 +519,7 @@ func (ro *Router) connectionsPartial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := "connectionsBody"
-	if r.URL.Query().Get("preview") == "true" && v.RecoveryAccount() == nil {
+	if r.URL.Query().Get("preview") == "true" && v.RecoveryAccount() == nil && v.ArtifactReview == nil {
 		name = "connectionGrantPreview"
 	}
 	page, err := renderPage(requestLocale(r), name, v)

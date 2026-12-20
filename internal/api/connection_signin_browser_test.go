@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,7 +21,8 @@ import (
 
 // Exercise the actual managed flow (including the browser binding and
 // polling), replacing only the remote provider and its separate window.
-func TestConnectionManagedSignInBrowser(t *testing.T) {
+func managedSignInFixture(t *testing.T) (*Router, *atomic.Int32) {
+	t.Helper()
 	var opened atomic.Int32
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -29,28 +31,40 @@ func TestConnectionManagedSignInBrowser(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 			fmt.Fprintf(w, `{"connected_account_id":"ca_demo%d","redirect_url":"https://connect.composio.dev/link/ln_demo","expires_at":%q}`,
 				opened.Add(1), time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
-		case "/api/v3.1/connected_accounts/ca_demo1", "/api/v3.1/connected_accounts/ca_demo2":
+		case "/api/v3.1/connected_accounts/ca_demo2/revoke":
+			fmt.Fprintln(w, "{}")
+		case "/api/v3.1/connected_accounts/ca_demo1", "/api/v3.1/connected_accounts/ca_demo2", "/api/v3.1/connected_accounts/ca_demo3":
+			if r.Method == http.MethodDelete {
+				fmt.Fprintln(w, "{}")
+				return
+			}
 			status := "ACTIVE"
 			if opened.Load() == 1 {
 				status = "INITIATED"
 			}
-			fmt.Fprintf(w, `{"id":"ca_demo%d","user_id":"fixture:exhibit:1","status":%q,"auth_config":{"id":"ac_demo"},"toolkit":{"slug":"slack"}}`, opened.Load(), status)
+			fmt.Fprintf(w, `{"id":%q,"user_id":"fixture:exhibit:1","status":%q,"auth_config":{"id":"ac_demo"},"toolkit":{"slug":"slack"}}`, path.Base(r.URL.Path), status)
 		default:
 			t.Errorf("unexpected provider call to %s", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
-	defer provider.Close()
+	t.Cleanup(provider.Close)
 	ro := newTestRouter(t)
 	ro.cfg.Relay.Enabled = true
 	ro.cfg.Connections = connectors.New(connectors.Config{
 		Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets, VendorEnabled: true,
-		Vendor: connectors.VendorConfig{ComposioAPIKey: "test", ComposioBaseURL: provider.URL, UserNamespace: "fixture",
+		Vendor: connectors.VendorConfig{SecretKey: "demo-key", ComposioAPIKey: "test", ComposioBaseURL: provider.URL, UserNamespace: "fixture",
 			Providers: map[string]connectors.VendorProvider{
-				"team": {Name: "Slack", Engine: "composio", Toolkit: "slack", AuthConfigID: "ac_demo", Origins: []string{"https://slack.com"}},
+				"team-calendar": {Name: "Google Calendar", Toolkit: "googlecalendar", Origins: []string{"https://calendar.example.test"}},
+				"team":          {Name: "Slack", Engine: "composio", Toolkit: "slack", AuthConfigID: "ac_demo", Origins: []string{"https://slack.com"}},
 			}},
 		GateFactory: func(o []string) (*egress.Gate, error) { return egress.NewForTests(o, egress.Limits{}) },
 	})
+	return ro, &opened
+}
+
+func TestConnectionManagedSignInBrowser(t *testing.T) {
+	ro, opened := managedSignInFixture(t)
 	id := createArtifact(t, ro, map[string]any{"title": "Team planner", "body": "<h1>Team planner</h1>"})
 	request, err := ro.cfg.Connections.Requests().RequestArtifactConnection(t.Context(), 1, id, "team", "Show team updates.")
 	require.NoError(t, err)

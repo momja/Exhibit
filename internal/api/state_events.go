@@ -63,6 +63,15 @@ func (ro *Router) stateEvents(w http.ResponseWriter, r *http.Request) {
 	sub := ro.stateFeed.Subscribe(artifactID, int64(principal))
 	defer sub.Close()
 
+	// Shared data does not imply shared setup. Even a recipient reading the
+	// owner's state never subscribes to their access requests.
+	var setupChanges <-chan struct{}
+	if isOwner {
+		reviews := ro.setupFeed.Subscribe(artifactID, int64(viewer))
+		defer reviews.Close()
+		setupChanges = reviews.C
+	}
+
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -80,6 +89,8 @@ func (ro *Router) stateEvents(w http.ResponseWriter, r *http.Request) {
 	defer lifetime.Stop()
 	for {
 		select {
+		case <-setupChanges:
+			fmt.Fprint(w, "event: setup\ndata: {}\n\n")
 		case <-sub.C:
 			fmt.Fprint(w, "event: state\ndata: {}\n\n")
 		case <-heartbeat.C:

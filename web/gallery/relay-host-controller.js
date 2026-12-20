@@ -2,6 +2,7 @@ import { Controller } from '../stimulus/stimulus.js';
 import { viewerFetch } from './api-module.js';
 import { requestRelay } from './relay-request.js';
 import { msg } from './messages.js';
+import { reviewBlocks } from './reviewed-access.js';
 
 // The host pins artifact identity and frame identity. Frame messages supply
 // request data only; they cannot select another artifact or grant themselves
@@ -117,6 +118,7 @@ export default class extends Controller {
       });
       let { response, result } = await requestRelay(send, input.method, controller.signal);
       if (result.code === 'relay_consent_required') {
+        if (reviewBlocks(frame, 'relay')) throw new Error(msg('relay.declined'));
         const consent = this.consentQueue.then(() => this.active && generation === this.generation && !controller.signal.aborted ? this.askConsent(input, controller.signal) : false);
         this.consentQueue = consent.catch(() => false);
         if (!await consent) throw new Error(msg('relay.declined'));
@@ -184,7 +186,7 @@ export default class extends Controller {
     this.allowTarget.disabled = true;
     try {
       const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant', {
-        method: 'PUT', body: JSON.stringify({ allowed: true })
+        method: 'PUT', headers: { 'X-Exhibit-Relay-Policy': this.policyValue }, body: JSON.stringify({ allowed: true })
       });
       if (!response.ok) throw new Error(msg('relay.savePermissionFailed'));
       if (this.resolveConsent === resolve && this.generation === generation) this.finishConsent(true);
