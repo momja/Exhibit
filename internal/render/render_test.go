@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/momja/Exhibit/internal/store"
+	"github.com/stretchr/testify/assert"
 )
 
 // directive returns the value of the named CSP directive (e.g. "style-src"),
@@ -1145,6 +1146,57 @@ console.log(JSON.stringify({ sent: sent(), targets: posted.map(function(p) { ret
 			t.Errorf("posted to %v, want the app origin", target)
 		}
 	}
+}
+
+// When the host asks for distance, keep the whole gesture, including the
+// sub-threshold steps immediately following a resize of the reserved band.
+func TestBarScriptTracksPhoneScroll(t *testing.T) {
+	got := barHarness(t, `
+var idle;
+function clearTimeout() { idle = null; }
+function setTimeout(fn) { idle = fn; }
+run();
+var doc = document.scrollingElement;
+fire('message', { source: parentWin, origin: API_ORIGIN, data: { __avBarHeight: 0, trackScroll: true } });
+fire('pointerdown', {pointerType: 'touch'});
+fire('touchstart', {touches: [{}]});
+scrollTo(doc, 12);
+fire('resize', {});
+scrollTo(doc, 13);
+scrollTo(doc, 12.5);
+var held = !!idle;
+fire('touchend', {touches: []});
+scrollTo(doc, 15);
+idle();
+now += 400;
+fire('pointerdown', {pointerType: 'touch'});
+fire('pointerup', {pointerType: 'touch'});
+console.log(JSON.stringify({held: held, steps: sent().map(m => m.delta || m.__avBar)}));
+`)
+	assert.Equal(t, false, got["held"])
+	assert.Equal(t, []any{"mode", 12.0, 1.0, -0.5, 2.5, "settle", "use"}, got["steps"])
+}
+
+func TestBarScriptTracksPanelEndsAndOverscroll(t *testing.T) {
+	got := barHarness(t, `
+run();
+fire('message', { source: parentWin, origin: API_ORIGIN, data: { __avBarHeight: 0, trackScroll: true } });
+fire('touchstart', {touches: [{}]});
+var panel = { scrollTop: 0, scrollHeight: 900, clientHeight: 400 };
+scrollTo(document.scrollingElement, 600);
+scrollTo(panel, -14);
+scrollTo(panel, 10);
+scrollTo(panel, 505);
+scrollTo(panel, 500);
+panel.clientHeight -= 40;
+fire('resize', {});
+scrollTo(panel, 510);
+now += 100;
+scrollTo(panel, 529);
+scrollTo(panel, 527);
+console.log(JSON.stringify({steps: sent().slice(1).map(m => [m.delta, m.remaining])}));
+`)
+	assert.Equal(t, []any{[]any{600.0, 240.0}, []any{10.0, 240.0}, []any{490.0, 0.0}, []any{-2.0, 13.0}}, got["steps"])
 }
 
 // Exh-zhq4: the band is the frame's viewport, so a bar state change resizes the

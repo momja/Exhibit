@@ -49,6 +49,8 @@ import (
 //
 // Only the shared artifact changed when its link preview began calling the
 // shared item an artifact (Exh-62nw).
+//
+// The phone scroll reporter changed only the artifact and version (Exh-vv0w).
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -64,11 +66,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "8dc15c852f68d40deaaa5a3764dc916ac59b00155626017263a4c84e19abf9e7",
+		"artifact-and-direct-open": "be1f2cea1a14ab33b185fc6dfb49a325b11d85af10cb3344dfb0636eef7e3e21",
 		"widget":                   "58fbdde9235406b6d5ee1b82c2a39dcb056d1fa45c106c06c136e3d5afbdd7fb",
 		"share-widget":             "b8d9a409a0bffbd4609a1eee092633705664a5b167f7f6e3409348b9958b7e70",
 		"share":                    "bdd55cf604728c84e93feb1fe3ce8426d260055ceb95a8c968f594648c759bed",
-		"version":                  "707efd49102595d769fa613464a6d8c50846b8f13bcfed213dba79187ff73b6e",
+		"version":                  "095378bf4fd71ea9d3ac5631223568017772c1b719dd58b31b821df7a5970465",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)

@@ -13,12 +13,13 @@
  * var(--exhibit-bar).
  *
  * Scrolling happens inside the sandboxed frame, which this page cannot see.
- * The render preamble's bar script posts {__avBar: 'scroll' | 'use' | 'mode'}.
+ * The render preamble's bar script posts {__avBar: 'scroll' | 'settle' | 'use' | 'mode'}.
  * Its identity is the frame's window, and the most a forged message can do is
  * resize this bar or the band: the artifact affecting its own presentation.
  */
 import { popupPlacement } from './pip-placement.js';
 import { moveMenuFocus } from './menu-focus.js';
+import { barOffset } from './scroll-chrome.js';
 
 // Where the shipped pill remembered its corner. Read by nothing now; removed
 // once so stale placements do not linger in visitors' storage.
@@ -57,7 +58,8 @@ export function connectFloatingHeader(root) {
 
   function artifactFrame() { return document.querySelector('.panels > iframe'); }
   function anyPopupOpen() { return popups.some(p => !p.panel.hidden); }
-  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const phoneMotion = window.matchMedia('(max-width: 767px) and (prefers-reduced-motion: no-preference)');
 
   // ------------------------------------------------------------ band/overlay
   // The space the bar takes from the bottom of the window: from the bar's top
@@ -79,7 +81,7 @@ export function connectFloatingHeader(root) {
     // While Modify owns the bar it says how much of the set-back artifact its
     // taller bar covers (modifyCover); otherwise the band's own height.
     const covered = barLocked && modifyCover !== null ? modifyCover : reserve;
-    const height = { __avBarHeight: overlay ? covered : 0 };
+    const height = { __avBarHeight: overlay ? covered : 0, trackScroll: phoneMotion.matches };
     frame.contentWindow.postMessage(ask === true ? { ...height, ask: true } : height, '*');
   }
 
@@ -109,7 +111,7 @@ export function connectFloatingHeader(root) {
     document.body.classList.toggle('pip-inset', !overlay);
     // Under reduced motion the band stays at its full height while the bar
     // shrinks, so the artifact is never resized by a state change.
-    const frozen = !overlay && compact && reducedMotion?.matches && reserve > 0;
+    const frozen = !overlay && compact && reducedMotion.matches && reserve > 0;
     if (!frozen) reserve = measureReserve();
     document.body.style.setProperty('--pip-reserve', reserve + 'px');
     tellFrame(ask);
@@ -136,16 +138,64 @@ export function connectFloatingHeader(root) {
   let compact = false;
   let hoverOpened = false;
   let leaveTimer = 0;
+  let compactOnRelease = null;
+
+  function stopTracking() {
+    compactOnRelease = null;
+    pill.classList.remove('pip-tracking');
+    pill.style.removeProperty('--pip-progress');
+  }
+
   function setCompact(next) {
     if (barLocked) return;
     if (next && (anyPopupOpen() || pill.contains(document.activeElement))) return;
-    if (next === compact) return;
+    if (next === compact && compactOnRelease === null) return;
+    if (compactOnRelease !== null) stopTracking();
     compact = next;
     pill.classList.toggle('pip-compact', compact);
     applyBar();
     followTransition();
   }
   function expand() { hoverOpened = false; clearTimeout(leaveTimer); setCompact(false); }
+
+  // The gap is animated between 12px and 4px. Reading it lets a new
+  // gesture take over a partially settled bar without jumping.
+  function trackScroll({ delta, top, remaining }) {
+    if (barLocked || anyPopupOpen() || pill.contains(document.activeElement)) return;
+    if (![delta, top, remaining].every(Number.isFinite) || top < 0 || remaining < 0) return;
+    const style = getComputedStyle(pill);
+    const travel = parseFloat(style.getPropertyValue('--pip-travel'));
+    const gap = parseFloat(style.getPropertyValue('--pip-gap'));
+    if (!(travel > 0) || !Number.isFinite(gap)) return;
+    const offset = travel * (12 - gap) / 8;
+    // The frame grows by the distance the band shrinks. Measure from
+    // the compact frame's end, but reveal at most one pixel per pixel
+    // scrolled: a fixed-height panel inside it may not grow at all.
+    const compactEnd = remaining - (travel - offset);
+    const end = overlay ? remaining : Math.max(compactEnd, offset - Math.abs(delta));
+    // A tap can already have compacted the bar at the top. Starting a
+    // downward scroll there must not pull it back open.
+    const start = delta > 0 ? Math.max(offset, top) : top;
+    const edge = Math.min(start, remaining, end);
+    const next = barOffset(offset, delta, travel, edge);
+    if (next === offset && (next === 0 || next === travel)) return;
+
+    window.cancelAnimationFrame?.(followFrame);
+    hoverOpened = false;
+    clearTimeout(leaveTimer);
+    compact = next === travel;
+    compactOnRelease = edge >= travel && next >= travel / 2;
+    pill.classList.toggle('pip-compact', compact);
+    pill.classList.add('pip-tracking');
+    pill.style.setProperty('--pip-progress', String(next / travel));
+    applyBar();
+    if (compact || !next) stopTracking();
+  }
+
+  listen(phoneMotion, 'change', () => {
+    if (compactOnRelease !== null) expand();
+    applyBar();
+  });
 
   // Modify's shell holds and releases the bar through this one event (design
   // §5, browser event contracts): nothing inside the artifact changes layout.
@@ -174,8 +224,13 @@ export function connectFloatingHeader(root) {
     const d = e.data;
     if (!d || typeof d.__avBar !== 'string') return;
     if (d.__avBar === 'mode') {
+      if (compactOnRelease !== null) expand();
       overlay = d.mode === 'overlay';
       applyBar();
+    } else if (d.__avBar === 'settle') {
+      if (compactOnRelease !== null) setCompact(compactOnRelease);
+    } else if (d.__avBar === 'scroll' && phoneMotion.matches && 'delta' in d) {
+      trackScroll(d);
     } else if (d.__avBar === 'use' || (d.__avBar === 'scroll' && d.dir === 'down')) {
       // A press inside the frame has already taken focus there; the popup it
       // dismisses (window blur) must not hold the bar open.
@@ -198,7 +253,7 @@ export function connectFloatingHeader(root) {
   listen(pill, 'pointerdown', function (e) {
     hoverOpened = false;
     clearTimeout(leaveTimer);
-    if (!compact) return;
+    if (!compact && compactOnRelease === null) return;
     // A touch can synthesize a mouse press on the title exposed underneath
     // the finger. Focusing that button would pin the bar open on scroll.
     e.preventDefault();
@@ -209,7 +264,7 @@ export function connectFloatingHeader(root) {
     const fromCompactPress = Date.now() - compactPressAt < PRESS_CLICK_MS;
     compactPressAt = -Infinity;
     if (fromCompactPress) { e.preventDefault(); e.stopPropagation(); return; }
-    if (compact) expand();
+    if (compact || compactOnRelease !== null) expand();
   }, true);
   // Compacted controls stay in the tab order; focusing one brings them back.
   listen(pill, 'focusin', expand);
@@ -330,6 +385,7 @@ export function connectFloatingHeader(root) {
     clearTimeout(leaveTimer);
     observer.disconnect();
     closePopups();
+    if (compactOnRelease !== null) stopTracking();
     pill.classList.remove('pip-compact');
     document.body.classList.remove('pip-inset');
     document.body.style.removeProperty('--pip-reserve');

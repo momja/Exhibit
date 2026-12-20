@@ -1674,11 +1674,12 @@ const aiBridgeSource = `
 //
 // Frame → host, posted to API_ORIGIN like every other preamble message:
 //
-//	{__avBar: 'scroll', dir: 'down'|'up'|'top'|'end'}
+//	{__avBar: 'scroll', dir: 'down'|'up'|'top'|'end'[, delta, top, remaining]}
+//	{__avBar: 'settle'}
 //	{__avBar: 'use'}
 //	{__avBar: 'mode', mode: 'overlay'|'band'}
 //
-// Host → frame: {__avBarHeight: n[, ask: true]}, which sets --exhibit-bar on
+// Host → frame: {__avBarHeight: n[, trackScroll: true][, ask: true]}, which sets --exhibit-bar on
 // the root element for an artifact that opted into overlay mode. ask is set
 // once, when the host's controls connect, and the frame answers it with its
 // mode: the frame's own announcement may have gone out before the host was
@@ -1705,11 +1706,25 @@ const barScript = `
         window.parent.postMessage(msg, API_ORIGIN);
       };
 
-      // Scroll direction. Captured on window so an inner scroller (a panel
-      // with overflow:auto) counts as well as the document. Positions are
-      // tracked per element, and a direction is sent only when it differs from
-      // the last one sent, so a long scroll is one message, not hundreds.
-      //
+      // Only the phone viewer asks for distance. A pause with a finger
+      // down is still a drag; after release let momentum finish, too.
+      var trackScroll = false, touching = false, scrolling = false, settleTimer;
+      function settleAfterScroll() {
+        clearTimeout(settleTimer);
+        if (!scrolling || touching) return;
+        settleTimer = setTimeout(function() {
+          scrolling = false;
+          barPost({ __avBar: 'settle' });
+        }, 100);
+      }
+      function touchChanged(e) {
+        touching = e.touches.length > 0;
+        settleAfterScroll();
+      }
+      window.addEventListener('touchstart', touchChanged, { capture: true, passive: true });
+      window.addEventListener('touchend', touchChanged, { capture: true, passive: true });
+      window.addEventListener('touchcancel', touchChanged, { capture: true, passive: true });
+
       // The bar's band is this frame's viewport, so every state change resizes
       // this window, and the browser moves the page to match: it re-clamps the
       // position, and WebKit re-anchors it as well. That movement is Exhibit's,
@@ -1742,29 +1757,36 @@ const barScript = `
       window.addEventListener('scroll', function(e) {
         var el = e.target;
         if (!el || el === document || el === window) el = document.scrollingElement || document.documentElement;
-        if (!el || el.scrollHeight - el.clientHeight < 40) return;
-        var top = el.scrollTop;
-        // A scroller not seen before started at the top, so even a single
-        // jump (scrollTo, an anchor link) is a direction.
-        var prev = lastTop.has(el) ? lastTop.get(el) : 0;
+        if (!el) return;
+        var room = el.scrollHeight - el.clientHeight;
+        if (room < 40 && !(trackScroll && lastTop.has(el))) return;
+        var top = Math.max(0, Math.min(room, el.scrollTop));
+        // Track inner panels separately. A first jump starts at the top.
+        var prev = lastTop.get(el) || 0;
+        var delta = top - prev;
+        var edge = trackScroll ? 0 : 4;
         var dir = '';
-        if (top <= 4) dir = 'top';
-        else if (top + el.clientHeight >= el.scrollHeight - 4) dir = 'end';
-        else if (top - prev >= 3) dir = 'down';
-        else if (prev - top >= 3) dir = 'up';
-        // A movement under 3px leaves the recorded position alone, so a slow
-        // scroll still adds up to a direction.
-        if (!dir) return;
-        var moved = top > prev ? top - prev : prev - top;
+        if (top <= edge) dir = 'top';
+        else if (room - top <= edge) dir = 'end';
+        else if (Math.abs(delta) >= (trackScroll ? 0 : 3)) dir = delta > 0 ? 'down' : 'up';
+        if (!dir || (trackScroll && !delta)) return;
         lastTop.set(el, top);
         lastEl = el;
+        // During a drag the band resizes every frame. Suppressing all
+        // movement after a resize would swallow the next drag step.
+        var resized = Math.abs(delta) <= BAND_PX && Date.now() - resizedAt < BAND_SETTLE_MS;
+        if (resized && (!trackScroll || !(touching || scrolling) || pinnedAtEnd(el))) return;
         if (dir === 'end') atEnd.add(el);
         else if (dir !== 'down') atEnd.delete(el);
-        // At the end of a scroller, pushing down leaves the bar where it is.
         if (dir === 'down' && pinnedAtEnd(el)) return;
-        // Quiet, not forgotten: lastDir keeps the last *reported* direction, so
-        // a real scroll that follows the same way is still reported later.
-        if (moved <= BAND_PX && Date.now() - resizedAt < BAND_SETTLE_MS) return;
+        if (trackScroll) {
+          scrolling = true;
+          barPost({ __avBar: 'scroll', dir: dir, delta: delta,
+            top: Math.min(top, BAND_PX), remaining: Math.min(room - top, 2 * BAND_PX) });
+          settleAfterScroll();
+          return;
+        }
+        // Outside phone tracking, report only changes of direction.
         if (dir === lastDir) return;
         lastDir = dir;
         barPost({ __avBar: 'scroll', dir: dir });
@@ -1788,7 +1810,14 @@ const barScript = `
         lastDir = '';
         barPost({ __avBar: 'use' });
       };
-      window.addEventListener('pointerdown', barUsed, { capture: true, passive: true });
+      // A touch press may start a scroll. Native panning cancels the
+      // pointer, so only a completed tap should compact the bar on use.
+      window.addEventListener('pointerdown', function(e) {
+        if (!trackScroll || e.pointerType !== 'touch') barUsed();
+      }, { capture: true, passive: true });
+      window.addEventListener('pointerup', function(e) {
+        if (trackScroll && e.pointerType === 'touch' && !scrolling) barUsed();
+      }, { capture: true, passive: true });
       window.addEventListener('keydown', barUsed, { capture: true, passive: true });
 
       // Mode. <meta name="exhibit-bar" content="overlay"> lets the bar float
@@ -1818,6 +1847,7 @@ const barScript = `
         if (!d || typeof d !== 'object' || !('__avBarHeight' in d)) return;
         var n = d.__avBarHeight;
         if (typeof n !== 'number' || !isFinite(n) || n < 0 || n > 400) return;
+        trackScroll = d.trackScroll === true;
         document.documentElement.style.setProperty('--exhibit-bar', n + 'px');
         // The host asks once, when its controls connect, in case this
         // document announced its mode before anyone was listening. Answered
