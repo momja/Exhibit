@@ -268,6 +268,10 @@ func scanConnection(row interface{ Scan(...any) error }) (*ConnectionRecord, err
 // CreateConnection enforces the kind's resolved entitlement in the insertion
 // transaction. A zero limit refuses all; only -1 means unlimited.
 func (s *SQLiteStore) CreateConnection(ctx context.Context, c *ConnectionRecord, limit int) error {
+	return s.CreateConnectionForSetup(ctx, c, limit, nil)
+}
+
+func (s *SQLiteStore) CreateConnectionForSetup(ctx context.Context, c *ConnectionRecord, limit int, setup *ConnectionSetup) error {
 	if c.Kind == "vendor" && c.Engine == "" {
 		// Compatibility for callers creating the pre-engine vendor shape.
 		c.Engine = "nango"
@@ -283,6 +287,9 @@ func (s *SQLiteStore) CreateConnection(ctx context.Context, c *ConnectionRecord,
 	// Acquire the writer lock before reading quotas or destinations. This also
 	// serializes normal creates with atomic proposal approvals.
 	if _, err := tx.ExecContext(ctx, `UPDATE connections SET id=id WHERE 0`); err != nil {
+		return err
+	}
+	if err := setup.check(ctx, tx, c); err != nil {
 		return err
 	}
 	if err := createConnectionTx(ctx, tx, c, limit); err != nil {
@@ -381,6 +388,30 @@ type ConnectionConsent struct {
 	ResolveProvider string
 	ApproveOrigins  []string
 	LinkedOnly      bool
+	Setup           *ConnectionSetup
+}
+
+// ConnectionSetup binds a sign-in or link to the owner's current declaration.
+// The service supplies the catalog fingerprint and authenticates the account's
+// pinned settings without any database or provider calls.
+type ConnectionSetup struct {
+	ArtifactID, ID, Revision, Provider, Fingerprint string
+	VerifyAccount                                   func(*ConnectionRecord) bool
+}
+
+func (s *ConnectionSetup) check(ctx context.Context, tx *sql.Tx, c *ConnectionRecord) error {
+	if s == nil {
+		return nil
+	}
+	setup, err := getArtifactSetupTx(ctx, tx, c.OwnerID, s.ArtifactID)
+	if err != nil {
+		return err
+	}
+	if !setup.RequestsConnection(s.ID, s.Provider, s.Fingerprint) || setup.ReviewRevision() != s.Revision ||
+		c.Provider != s.Provider || c.Kind == "native" || s.VerifyAccount == nil || !s.VerifyAccount(c) {
+		return ErrSetupConflict
+	}
+	return nil
 }
 
 // SaveConnectionConsent commits the grant, suggestion and any site approvals
@@ -394,6 +425,24 @@ func (s *SQLiteStore) SaveConnectionConsent(ctx context.Context, g ConnectionGra
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if setup := consent.Setup; setup != nil {
+		// Artifact setup only links the chosen account. The owner makes
+		// individual site decisions back in the artifact's access review.
+		if setup.ArtifactID != g.ArtifactID || setup.Provider != consent.ResolveProvider || consent.RequestID != "" ||
+			consent.LinkedOnly || len(consent.ApproveOrigins) != 0 || len(g.PermittedEgress) != 0 {
+			return ErrSetupConflict
+		}
+		c, err := scanConnection(tx.QueryRowContext(ctx, `SELECT `+connectionColumns+` FROM connections WHERE id=? AND owner_id=? AND status='active'`, g.ConnectionID, g.ViewerID))
+		if err != nil {
+			return err
+		}
+		if err := setup.check(ctx, tx, c); err != nil {
+			return err
+		}
+		if err := putSetupDecisionTx(ctx, tx, g.ArtifactID, "connection:"+setup.Provider+":"+setup.Fingerprint, "approved"); err != nil {
+			return err
+		}
+	}
 	if !consent.LinkedOnly {
 		if err := putConnectionGrantTx(ctx, tx, g, consent); err != nil {
 			return err

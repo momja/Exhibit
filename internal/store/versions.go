@@ -127,6 +127,7 @@ type VersionChange struct {
 	// CheckOnly checks preconditions without recording a duplicate version.
 	CheckOnly bool
 	// Metadata bundled with a source save commits in the same transaction.
+	Setup        *ArtifactSetup
 	Updates      map[string]any
 	BodyBlobID   *string
 	WidgetBlobID *string
@@ -360,6 +361,18 @@ func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID 
 		// Explicit revalidation changes no content or history and cannot
 		// re-enable suspended grants. Each device still has to review again.
 		if _, err := tx.ExecContext(ctx, `UPDATE artifact_versions SET home_source_id=? WHERE artifact_id=? AND seq=?`, body, artifactID, headSeq); err != nil {
+			return nil, err
+		}
+	}
+	// Every source writer, including restore and refetch, comes through here.
+	// An explicit declaration can also replace one on an unchanged source.
+	// Widget-only edits and revision preflights carry neither field.
+	if c.BodyBlobID != nil || c.Setup != nil {
+		source := body
+		if c.BodyBlobID != nil {
+			source = *c.BodyBlobID
+		}
+		if err := replaceArtifactSetupTx(ctx, tx, artifactID, source, c.Setup); err != nil {
 			return nil, err
 		}
 	}

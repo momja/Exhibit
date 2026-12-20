@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -207,6 +208,11 @@ func (s *SQLiteStore) PutArtifact(ctx context.Context, a *Artifact) error {
 	}
 	if err := initializeHomeTx(ctx, tx, a.ID, a.InitialHome); err != nil {
 		return err
+	}
+	if a.InitialSetup != nil {
+		if err := replaceArtifactSetupTx(ctx, tx, a.ID, a.SourceBlobID, a.InitialSetup); err != nil {
+			return err
+		}
 	}
 	// The allowlist passed in is the set of origins the caller has approved;
 	// it lands as allow rows in the child table (exhibit-x87).
@@ -802,13 +808,7 @@ func (s *SQLiteStore) ReplaceAllowedOrigins(ctx context.Context, ownerID int64, 
 }
 
 func replaceAllowedOriginsTx(ctx context.Context, tx *sql.Tx, artifactID string, origins []string, source string) error {
-	// Only allow rows are in scope. Block rows are decisions this caller
-	// doesn't know about ("don't ask again", exhibit-fr7) and survive.
-	if _, err := tx.ExecContext(ctx,
-		"DELETE FROM artifact_network_origins WHERE artifact_id=? AND decision=?",
-		artifactID, DecisionAllow); err != nil {
-		return err
-	}
+	allowed := make([]string, 0, len(origins))
 	for _, o := range origins {
 		// Defense in depth behind the API's validation (av-i7hd): the store's
 		// own invariant is that a row is an origin, so a caller that skipped
@@ -825,15 +825,22 @@ func replaceAllowedOriginsTx(ctx context.Context, tx *sql.Tx, artifactID string,
 				slog.String("artifact_id", artifactID), slog.String("reason", "invalid_origin"))
 			continue
 		}
-		o = normalized
-		// An origin listed here was explicitly approved, so an allow
-		// decision overrides any block row it previously carried.
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO artifact_network_origins (artifact_id, origin, decision, source)
-			 VALUES (?, ?, ?, ?)
-			 ON CONFLICT(artifact_id, origin) DO UPDATE SET
-			   decision=excluded.decision, source=excluded.source, updated_at=datetime('now')`,
-			artifactID, o, DecisionAllow, source); err != nil {
+		allowed = append(allowed, normalized)
+	}
+	// Delete only removed approvals. Replacing a retained row with a delete
+	// and insert would incorrectly record a revocation in its access review.
+	// Independent block decisions survive, unless explicitly allowed below.
+	sites, err := json.Marshal(allowed)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM artifact_network_origins
+		WHERE artifact_id=? AND decision=? AND origin NOT IN (SELECT value FROM json_each(?))`,
+		artifactID, DecisionAllow, string(sites)); err != nil {
+		return err
+	}
+	for _, o := range allowed {
+		if _, err := tx.ExecContext(ctx, upsertOriginDecisionSQL, artifactID, o, DecisionAllow, source); err != nil {
 			return err
 		}
 	}

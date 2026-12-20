@@ -15,6 +15,11 @@ import (
 
 var ErrConnectionRequestLimit = errors.New("this artifact already has 8 pending connection requests; finish or dismiss one first")
 
+const (
+	MaxConnectionRequests    = 8
+	MaxConnectionReasonRunes = 1000
+)
+
 // ArtifactConnectionRequest asks for acquisition in the app UI. It contains no
 // credential, recipe or grant, and creating one never changes access policy.
 type ArtifactConnectionRequest struct {
@@ -107,6 +112,10 @@ func (s connectionRequests) reconcile(ctx context.Context, tx *sql.Tx, ownerID i
 
 var connectionProviderPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,79}$`)
 
+func ValidConnectionProvider(provider string) bool {
+	return connectionProviderPattern.MatchString(provider)
+}
+
 func (s *SQLiteStore) RequestArtifactConnection(ctx context.Context, ownerID int64, artifactID, provider, reason string) (*ArtifactConnectionRequest, error) {
 	return s.ConnectionRequests(nil, nil).RequestArtifactConnection(ctx, ownerID, artifactID, provider, reason)
 }
@@ -114,7 +123,7 @@ func (s *SQLiteStore) RequestArtifactConnection(ctx context.Context, ownerID int
 // A nil request with a nil error means the service is already linked.
 func (s connectionRequests) RequestArtifactConnection(ctx context.Context, ownerID int64, artifactID, provider, reason string) (*ArtifactConnectionRequest, error) {
 	reason = strings.TrimSpace(reason)
-	if !connectionProviderPattern.MatchString(provider) || reason == "" || utf8.RuneCountInString(reason) > 1000 {
+	if !ValidConnectionProvider(provider) || reason == "" || utf8.RuneCountInString(reason) > MaxConnectionReasonRunes {
 		return nil, fmt.Errorf("provider and a reason of at most 1000 characters are required")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -146,7 +155,7 @@ func (s connectionRequests) RequestArtifactConnection(ctx context.Context, owner
 			return &request, tx.Commit()
 		}
 	}
-	if len(pending) >= 8 {
+	if len(pending) >= MaxConnectionRequests {
 		return nil, ErrConnectionRequestLimit
 	}
 	id := uuid.NewString()

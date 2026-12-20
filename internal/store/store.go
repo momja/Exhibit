@@ -180,6 +180,8 @@ type Artifact struct {
 	Provenance Provenance `json:"-"`
 	// InitialHome is an optional staged definition for a new tool.
 	InitialHome HomeContent `json:"-"`
+	// InitialSetup is staged with a library agent's first source revision.
+	InitialSetup *ArtifactSetup `json:"-"`
 }
 
 type Collection struct {
@@ -570,6 +572,8 @@ type RenderStore interface {
 type ArtifactStore interface {
 	// Artifacts. PutArtifact takes the owner from a.OwnerID.
 	PutArtifact(ctx context.Context, a *Artifact) error
+	GetArtifactSetup(ctx context.Context, ownerID int64, artifactID string) (*ArtifactSetup, error)
+	ApplyArtifactSetup(ctx context.Context, ownerID int64, artifactID, setupID string, choice SetupChoice) error
 	DuplicateArtifact(ctx context.Context, ownerID int64, sourceID string, duplicate ArtifactDuplicate) (bool, error)
 	// GetArtifact returns (nil, nil) when the artifact does not exist *or*
 	// belongs to another owner — the two cases are deliberately identical
