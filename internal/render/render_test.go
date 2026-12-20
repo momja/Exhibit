@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/momja/Exhibit/internal/store"
+	"github.com/stretchr/testify/assert"
 )
 
 // directive returns the value of the named CSP directive (e.g. "style-src"),
@@ -1076,6 +1077,12 @@ var window = {
 function fire(type, e) { (listeners[type] || []).forEach(function(fn) { fn(e); }); }
 function scrollTo(el, top) { el.scrollTop = top; fire('scroll', { target: el }); }
 function sent() { return posted.map(function(p) { return p.msg; }); }
+var idle;
+function clearTimeout() { idle = null; }
+function setTimeout(fn) { idle = fn; }
+function track(enabled) {
+  fire('message', { source: parentWin, origin: API_ORIGIN, data: { __avBarHeight: 0, trackScroll: enabled } });
+}
 function run() { eval(BAR_SCRIPT); }
 `
 
@@ -1147,6 +1154,130 @@ console.log(JSON.stringify({ sent: sent(), targets: posted.map(function(p) { ret
 	}
 }
 
+// When the host asks for distance, keep the whole gesture, including the
+// sub-threshold steps immediately following a resize of the reserved band.
+func TestBarScriptTracksPhoneScroll(t *testing.T) {
+	got := barHarness(t, `
+run();
+var doc = document.scrollingElement;
+track(true);
+fire('pointerdown', {pointerType: 'touch'});
+fire('touchstart', {touches: [{}]});
+scrollTo(doc, 12);
+fire('resize', {});
+scrollTo(doc, 13);
+scrollTo(doc, 12.5);
+var held = !!idle;
+fire('touchend', {touches: []});
+scrollTo(doc, 15);
+idle();
+now += 400;
+fire('pointerdown', {pointerType: 'touch'});
+fire('pointerup', {pointerType: 'touch'});
+console.log(JSON.stringify({held: held, steps: sent().map(m => m.delta || m.__avBar)}));
+`)
+	assert.Equal(t, false, got["held"])
+	assert.Equal(t, []any{"mode", 12.0, 1.0, -0.5, 2.5, "settle", "use"}, got["steps"])
+}
+
+func TestBarScriptTapBeforePreviousScrollSettles(t *testing.T) {
+	got := barHarness(t, `
+run();
+track(true);
+var doc = document.scrollingElement;
+scrollTo(doc, 500);
+idle();
+fire('pointerdown', {pointerType: 'touch'});
+fire('touchstart', {touches: [{}]});
+scrollTo(doc, 475);
+now += 400;
+fire('pointerup', {pointerType: 'touch'}); // a drag never counts as use
+fire('touchend', {touches: []});
+var afterDrag = sent().at(-1).__avBar;
+now += 30;
+fire('pointerdown', {pointerType: 'touch'});
+fire('touchstart', {touches: [{}]});
+fire('pointerup', {pointerType: 'touch'}); // a new tap before the idle timer
+fire('touchend', {touches: []});
+console.log(JSON.stringify({afterDrag: afterDrag, events: sent().map(m => m.delta || m.__avBar)}));
+`)
+	assert.Equal(t, "scroll", got["afterDrag"])
+	assert.Equal(t, []any{"mode", 500.0, "settle", -25.0, "use"}, got["events"])
+}
+
+func TestBarScriptDragBackFromResizingEnd(t *testing.T) {
+	got := barHarness(t, `
+run();
+track(true);
+var doc = document.scrollingElement;
+fire('touchstart', {touches: [{clientY: 300}]});
+scrollTo(doc, 1500);
+doc.clientHeight -= 40;
+fire('resize', {});
+scrollTo(doc, 1498); // re-anchoring under a stationary finger
+scrollTo(doc, 1500);
+fire('touchmove', {touches: [{clientY: 320}]});
+scrollTo(doc, 1480); // a real drag up leaves the end
+fire('touchmove', {touches: [{clientY: 315}]});
+scrollTo(doc, 1485);
+console.log(JSON.stringify({steps: sent().slice(1).map(m => m.delta)}));
+`)
+	assert.Equal(t, []any{1500.0, -20.0, 5.0}, got["steps"])
+}
+
+func TestBarScriptResetsDirectionWhenTrackingChanges(t *testing.T) {
+	got := barHarness(t, `
+run();
+var doc = document.scrollingElement;
+scrollTo(doc, 300);
+scrollTo(doc, 200); // last reported direction was up
+track(true);
+scrollTo(doc, 400); // phone scroll compacts the bar
+track(false);
+scrollTo(doc, 350); // the first up after the switch must expand it
+track(false);       // a height update alone does not reset direction
+scrollTo(doc, 300);
+console.log(JSON.stringify({events: sent().map(m => m.delta || m.dir || m.__avBar), pending: !!idle}));
+`)
+	assert.Equal(t, []any{"mode", "down", "up", 200.0, "up"}, got["events"])
+	assert.Equal(t, false, got["pending"])
+}
+
+func TestBarScriptPinsFractionalPhoneEndAfterRelease(t *testing.T) {
+	got := barHarness(t, `
+run();
+track(true);
+scrollTo(document.scrollingElement, 1499.75);
+idle();
+fire('pointerdown', {pointerType: 'touch'});
+fire('pointerup', {pointerType: 'touch'});
+console.log(JSON.stringify({events: sent().map(m => m.dir || m.__avBar)}));
+`)
+	assert.Equal(t, []any{"mode", "end", "settle"}, got["events"])
+}
+
+func TestBarScriptTracksPanelEndsAndOverscroll(t *testing.T) {
+	got := barHarness(t, `
+run();
+track(true);
+fire('touchstart', {touches: [{}]});
+var panel = { scrollTop: 0, scrollHeight: 900, clientHeight: 400 };
+scrollTo(document.scrollingElement, 600);
+scrollTo(panel, -14);
+scrollTo(panel, 10);
+scrollTo(panel, 505);
+scrollTo(panel, 500);
+panel.clientHeight -= 40;
+fire('resize', {});
+scrollTo(panel, 510);
+now += 100;
+scrollTo(panel, 529);
+scrollTo(panel, 527);
+console.log(JSON.stringify({steps: sent().slice(1).map(m => [m.delta, m.remaining])}));
+`)
+	assert.Equal(t, []any{[]any{600.0, 240.0}, []any{10.0, 240.0}, []any{490.0, 0.0}, []any{-2.0, 13.0}}, got["steps"])
+}
+
 // Exh-zhq4: the band is the frame's viewport, so a bar state change resizes the
 // page under the person and the browser moves the scroll position to match. A
 // small movement right after a resize is that, not the person scrolling; sent
@@ -1177,6 +1308,20 @@ console.log(JSON.stringify({ sent: sent() }));
 	if string(gotSent) != want {
 		t.Errorf("messages:\n got %s\nwant %s", gotSent, want)
 	}
+}
+
+func TestBarScriptRemembersEndReachedDuringResize(t *testing.T) {
+	got := barHarness(t, `
+run();
+var doc = document.scrollingElement;
+scrollTo(doc, 1460);
+fire('resize', {});
+scrollTo(doc, 1500);
+now += 400;
+fire('pointerdown', {});
+console.log(JSON.stringify({events: sent().map(m => m.dir || m.__avBar)}));
+`)
+	assert.Equal(t, []any{"mode", "down"}, got["events"])
 }
 
 // Exh-zhq4, the press: a press inside the artifact compacts the bar so a tool

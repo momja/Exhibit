@@ -189,6 +189,27 @@ body:not(.pip-inset) .pip,body:not(.pip-inset) .pip.pip-compact{background:var(-
   .pip.pip-compact{left:22vw;right:22vw}
 }
 
+/* The band loses the height difference plus 8px of gap on each side.
+   The registered length lets the controller read that distance in pixels
+   at any text size. Only a live scroll overrides the normal transitions. */
+@property --pip-travel{syntax:"<length>";inherits:false;initial-value:40px}
+@media (max-width:767px){
+  .pip{--pip-travel:calc(var(--pip-control) + .5rem + 2px - 1.875rem + 16px)}
+  .pip.pip-tracking{
+    --pip-full:calc(1 - var(--pip-progress));
+    --pip-gap:calc(4px + 8px * var(--pip-full));
+    --pip-pad:calc(.25rem * var(--pip-full));
+    --pip-side:calc(12px * var(--pip-full) + 22vw * var(--pip-progress));
+    left:var(--pip-side);right:var(--pip-side);
+    height:calc(1.875rem + (var(--pip-travel) - 16px) * var(--pip-full));
+    transition:none}
+  .pip.pip-tracking>*,.pip.pip-tracking #pip-posture,.pip.pip-tracking .pip-caret{transition:none;pointer-events:none}
+  .pip.pip-tracking>.pip-btn{max-width:calc(var(--pip-control) * var(--pip-full));opacity:var(--pip-full)}
+  .pip.pip-tracking>.pip-sep{max-width:calc(1px * var(--pip-full));margin:0 calc(3px * var(--pip-full));opacity:var(--pip-full)}
+  .pip.pip-tracking #pip-posture,.pip.pip-tracking .pip-caret{max-width:calc(120px * var(--pip-full));opacity:var(--pip-full)}
+  .pip.pip-tracking .pip-title{height:calc(1.875rem + .875rem * var(--pip-full));font-size:calc(.75rem + .0625rem * var(--pip-full));gap:calc(4px * var(--pip-full))}
+}
+
 /* The info card and the ⋮ menu. pip.js sets the side, width and max height. */
 .pip-popup{position:fixed;z-index:40;padding:6px;background:var(--color-panel);border:1px solid var(--color-hairline-strong);border-radius:var(--radius-lg);
   box-shadow:var(--shadow-modal);overflow-y:auto;overscroll-behavior:contain;transform-origin:var(--pip-popup-origin,bottom left);animation:pip-pop .14s ease;outline:none}

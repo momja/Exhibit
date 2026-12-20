@@ -239,7 +239,7 @@ function report(extra) {
   const root = document.documentElement;
   parent.postMessage({ barReport: Object.assign({
     bar: getComputedStyle(root).getPropertyValue('--exhibit-bar').trim(),
-    padding: root.style.scrollPaddingBottom, height: innerHeight }, extra) }, '*');
+    padding: root.style.scrollPaddingBottom, height: innerHeight, y: scrollY }, extra) }, '*');
 }
 addEventListener('message', e => {
   const d = e.data || {};
@@ -403,6 +403,50 @@ func TestFloatingAppHeaderBrowser(t *testing.T) {
 			wait(`(r => r && r.lastBottom !== undefined && r.lastBottom <= r.height - parseFloat(r.bar) + 1)(barReports.at(-1))`, "the focused button clears the bar")
 		}
 	}
+
+	// A real touch in the opaque frame must not be mistaken for a tap.
+	// Hold it longer than the old transition, then reverse without lifting.
+	_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: 390, Height: 844, Mobile: true, DeviceScaleFactor: 1})
+	require.NoError(t, err)
+	_, err = chromedp.Call(ctx, emulation.SetTouchEmulationEnabled, emulation.SetTouchEmulationEnabledParams{Enabled: true, MaxTouchPoints: 1})
+	require.NoError(t, err)
+	touch := func(kind input.DispatchTouchEventType, y float64) {
+		t.Helper()
+		params := input.DispatchTouchEventParams{Type: kind}
+		if kind != input.DispatchTouchEventTypeTouchEnd {
+			params.TouchPoints = []*input.TouchPoint{{X: 180, Y: y}}
+		}
+		_, err := chromedp.Call(ctx, input.DispatchTouchEvent, params)
+		require.NoError(t, err)
+	}
+	open(bandID)
+	wait(geometry+`(false)`, "start fully expanded")
+	eval(`window.beforeDrag = document.querySelector('.panels > iframe').getBoundingClientRect().height`)
+	touch(input.DispatchTouchEventTypeTouchStart, 500)
+	touch(input.DispatchTouchEventTypeTouchMove, 469)
+	wait(`(postToFrame({cmd:'report'}), barReports.at(-1).y > 0)`, "touch scrolls the artifact")
+	const tracking = `(() => {
+		const y = barReports.at(-1).y;
+		const frame = document.querySelector('.panels > iframe').getBoundingClientRect();
+		const bar = document.getElementById('pip').getBoundingClientRect();
+		return y > 0 && y < 40 && Math.abs(frame.height - beforeDrag - y) < 1 &&
+			bar.height < 54 && bar.height > 30 && bar.left > 12 && bar.left < innerWidth * .22 &&
+			Math.abs(bar.top - frame.bottom - (innerHeight - bar.bottom)) < 1;
+	})()`
+	time.Sleep(400 * time.Millisecond)
+	ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](tracking))
+	require.NoError(t, err)
+	require.True(t, ok, "a held drag moves the bar and frame by the scroll distance and stays there")
+	eval(`window.heldY = barReports.at(-1).y`)
+	touch(input.DispatchTouchEventTypeTouchMove, 477)
+	wait(`(postToFrame({cmd:'report'}), barReports.at(-1).y < heldY && `+tracking+`)`, "a small reversal moves the bar back immediately")
+	time.Sleep(200 * time.Millisecond)
+	touch(input.DispatchTouchEventTypeTouchEnd, 0)
+	wait(geometry+`(false)`, "the partial drag settles open after release")
+	eval(`postToFrame({cmd: 'scroll', y: 600})`)
+	wait(geometry+`(true)`, "a longer scroll reaches compact")
+	eval(`postToFrame({cmd: 'scroll', y: 100000})`)
+	wait(geometry+`(false)`, "the end restores the controls")
 }
 
 // Phones pin the bar to the viewport and the slot reserves the height it gives up (Exh-b6r6).
