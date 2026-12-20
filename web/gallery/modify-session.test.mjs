@@ -910,12 +910,31 @@ test('a change that gets no answer asks what holds, and says it is unknown only 
     'Private mode couldn’t be turned off. The lock shows what the agent can use. Try again.',
     'Exhibit couldn’t confirm whether private mode changed. Until it hears from the conversation again, the lock may not show what the agent can use.'
   ]);
+
+  // A proxy's 504 may come after the change was made: unknown, not refused.
+  h.api.set('privacy', () => json(504));
+  h.api.set('privacyReport', () => json(200, { private_state: false, privacy_revision: 3 }));
+  await h.session.setPrivate(false);
+  assert.deepEqual(privacy.calls.at(-1), ['show', false, 3]);
+  assert.equal(notices(h).length, 2, 'it landed, so nothing more is said');
   h.dispose();
+});
+
+test('a lock change still on its way when the page closes leaves no timer behind', async () => {
+  const privacy = privacyStub();
+  const h = await harness({ privacy, responses: { privacy: () => new Promise(() => {}) } });
+  await h.session.submit(draft('Tidy the layout'));
+  const before = h.ticks.pending();
+  h.session.setPrivate(true);
+  await h.settle();
+  assert.equal(h.ticks.pending(), before + 1, 'the change is timed');
+  h.dispose();
+  assert.equal(h.ticks.pending(), before);
 });
 
 test('a lock change that does not land leaves the lock as it was and says so', async () => {
   const privacy = privacyStub();
-  const h = await harness({ privacy, responses: { privacy: () => json(500) } });
+  const h = await harness({ privacy, responses: { privacy: () => json(404) } });
   await h.session.submit(draft('Tidy the layout'));
   await h.session.setPrivate(true);
   await h.session.setPrivate(false);

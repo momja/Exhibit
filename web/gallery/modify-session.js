@@ -710,21 +710,25 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // well as the conversation: a continued conversation keeps its id, and
   // neither a change nor its answer may cross to the process that replaced
   // this one. One that takes too long is given up, so messages waiting on it
-  // are not held. `answer` is what the server reports; `refused` is a definite
-  // no; neither means the outcome is unknown.
+  // are not held. `answer` is what the server reports; `refused` is the
+  // server's definite no. Neither means the outcome is unknown: no response,
+  // or a 5xx, which a proxy may send after the change was made.
+  const privacyRequests = new Set();
   async function askPrivacy(id, stream, options) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), PRIVACY_CHANGE_TIMEOUT_MS);
+    const request = { controller, timeout: setTimeout(() => controller.abort(), PRIVACY_CHANGE_TIMEOUT_MS) };
+    privacyRequests.add(request);
     try {
       const response = await apiFetch(sessionPath(id) + '/privacy?' + new URLSearchParams({ stream_id: stream || '' }),
         { ...options, signal: controller.signal });
-      if (!response.ok) return { refused: true };
+      if (!response.ok) return response.status >= 500 ? {} : { refused: true };
       const answer = await response.json();
       return typeof answer?.private_state === 'boolean' ? { answer } : {};
     } catch {
       return {};
     } finally {
-      clearTimeout(timeout);
+      clearTimeout(request.timeout);
+      privacyRequests.delete(request);
     }
   }
 
@@ -2006,6 +2010,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     disposed = true;
     for (const remove of listeners) remove();
     listeners.length = 0;
+    for (const { controller, timeout } of privacyRequests) {
+      clearTimeout(timeout);
+      controller.abort();
+    }
+    privacyRequests.clear();
     transcript.dispose();
   }
 

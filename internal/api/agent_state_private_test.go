@@ -453,26 +453,31 @@ func TestChangingTheDefaultReachesConversationsThatFollowIt(t *testing.T) {
 	assert.Equal(t, uint64(1), revision, "and nothing it holds to changed")
 }
 
-// The session checks the privacy a prompt was sent under again as the prompt
-// reaches the agent, so a change that lands while it waits refuses it, and the
-// model is sent nothing.
-func TestAPromptIsRefusedIfPrivacyChangedWhileItWaited(t *testing.T) {
+// The session checks the privacy a prompt was sent under as the prompt
+// reaches the agent, so a change that lands while it waits — a press, or a new
+// default the conversation follows — refuses it, and the model is sent nothing.
+func TestAPromptIsSentOnlyUnderThePrivacyItWasSentUnder(t *testing.T) {
 	h := newPiHarness(t)
 	r := h.router
 	id := createArtifact(t, r, map[string]any{"title": "Counter", "body": counterBody})
-	session := startSessionFor(t, r, id)
-	s := r.cfg.Agent.Get(defaultOwnerID, session)
-	events, unsubscribe, _ := s.Subscribe()
-	defer unsubscribe()
-	checked := setConversationPrivate(t, r, session, true)
-	setConversationPrivate(t, r, session, false)
+	following := startSessionFor(t, r, id)
+	chosen := startSessionFor(t, r, id)
+	setConversationPrivate(t, r, chosen, true)
+	held := func(session string, expectPrivate bool) error {
+		s := r.cfg.Agent.Get(defaultOwnerID, session)
+		return s.PromptHeldTo(context.Background(), expectPrivate, r.artifactPrivacyDefault(context.Background(), s),
+			false, "show state", nil, nil, "")
+	}
 
 	asked := len(h.llm.messagesInRole("user"))
-	err := s.PromptHeldTo(context.Background(), checked, false, "show state", nil, nil, "")
-	require.ErrorIs(t, err, agent.ErrPrivacyChanged)
+	require.ErrorIs(t, held(chosen, false), agent.ErrPrivacyChanged, "sent open, but the conversation was made private")
+	setArtifactStatePrivate(t, r, id, true)
+	require.ErrorIs(t, held(following, false), agent.ErrPrivacyChanged, "sent open, but the default it follows became private")
 	assert.Len(t, h.llm.messagesInRole("user"), asked, "the model was sent nothing")
 
-	require.NoError(t, s.PromptHeldTo(context.Background(), checked+1, false, "show state", nil, nil, ""))
+	events, unsubscribe, _ := r.cfg.Agent.Get(defaultOwnerID, following).Subscribe()
+	defer unsubscribe()
+	require.NoError(t, held(following, true))
 	settles(t, events, 1)
 }
 
@@ -504,6 +509,8 @@ func TestTheNativeAppFollowsTheSettingAndKeepsModifysChoice(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, private, "the native app follows the artifact's setting")
 	prompt(t, r, session, "show state")
+	w = doJSON(t, r, "POST", "/api/agent/sessions", continued)
+	assert.Equal(t, http.StatusConflict, w.Code, "Modify does not take over the native app's process, which has no lock")
 	closeAndWait(t, r, session)
 
 	private, _ = reportedPrivacy(t, r, resume(t, r, id, session))

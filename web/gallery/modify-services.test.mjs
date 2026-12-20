@@ -45,7 +45,7 @@ async function servicesPage({ noAgent = true, modifyPrivate = false, privacyAnsw
         body = { id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-1",
           private_state: modifyPrivate, privacy_revision: 0 };
       } else if (route.endsWith("/privacy")) {
-        if (privacyAnswer) return privacyAnswer();
+        if (privacyAnswer) return privacyAnswer(options);
         body = { private_state: JSON.parse(options.body).private_state, privacy_revision: ++revision };
       }
       return { ok: true, status: 200, json: async () => body };
@@ -156,8 +156,12 @@ test("a press with no conversation yet starts one and changes it", async () => {
 
 test("a press made before the conversation starts still holds a message sent while it settles", async () => {
   let fail;
+  // The change fails without a word; asked afterwards, the server says
+  // nothing changed.
+  const unchanged = { ok: true, status: 200, json: async () => ({ private_state: false, privacy_revision: 0 }) };
   const page = await servicesPage({ noAgent: false,
-    privacyAnswer: () => new Promise((resolve) => { fail = () => resolve({ ok: false, status: 500, json: async () => ({}) }); }) });
+    privacyAnswer: (options) => options.method === "GET" ? Promise.resolve(unchanged)
+      : new Promise((resolve) => { fail = () => resolve({ ok: false, status: 500, json: async () => ({}) }); }) });
   const lock = page.byId("modify-private-toggle");
   lock.click();
   await flush();

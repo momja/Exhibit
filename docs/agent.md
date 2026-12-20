@@ -533,7 +533,8 @@ Two controls decide it, and the API enforces both in one place
   choice: MCP grants, widget/home-widget/theme jobs and native-app sessions.
   A conversation continued from the native app, which has no lock, follows
   the default there even if Modify made a choice; its saves keep that choice
-  for when Modify continues it again.
+  for when Modify continues it again. While the app's process is live, Modify
+  cannot take it over (409), just as the app cannot take over Modify's.
 - **The Modify conversation's choice**, the lock in the pill. It overrides the
   default in either direction for that session. It changes in one way only,
   `PUT /api/agent/sessions/:id/privacy?stream_id=…`, which applies at once (a
@@ -555,10 +556,11 @@ Two controls decide it, and the API enforces both in one place
   never starts a turn under access the person did not see. The page also waits
   for a change on its way before sending, and keeps the message if Stop is
   pressed meanwhile or while the conversation is still starting. The server
-  checks as the prompt arrives and again as it is written to the agent
-  (`Session.PromptHeldTo`, against the privacy revision it checked), so a
-  change that lands while the prompt waits refuses it too. A press after that
-  is the person's newer choice, and applies to the turn's next request.
+  checks at the moment the prompt is written to the agent
+  (`Session.PromptHeldTo`, reading the conversation's choice or the artifact's
+  current setting then), so a change that lands while the prompt waits —
+  including a new default — refuses it too. A change after that moment is the
+  person's newer choice, and applies to the turn's next request.
 
   The server writes the choice to the conversation's record
   (`agent_transcripts.state_private`, NULL when it made none) and then to the
@@ -578,7 +580,8 @@ Two controls decide it, and the API enforces both in one place
   one it shows, so replies and events arriving in any order, from any tab,
   settle on the latest. While a change is on its way the lock is busy and shows
   the setting it is changing from. A change the server has not answered in ten
-  seconds is given up, and the page asks what holds
+  seconds, or answered with a 5xx a proxy may send after the change was made,
+  is treated as unknown, and the page asks what holds
   (`GET …/privacy?stream_id=…`) rather than guess, since it may have landed.
   If the change was refused, or the server reports it did not land, the
   conversation says so; if the page cannot find out, it says the lock may be

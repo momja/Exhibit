@@ -310,6 +310,13 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 		}
 		return
 	}
+	// The native app's process follows the artifact's setting and has no
+	// lock, so Modify does not take it over (Exh-uf6a), as the app does not
+	// take over Modify's.
+	if s.OnAnyDevice() {
+		writeError(w, 409, messages.Text(requestLocale(r), "server.api.agent.activeElsewhere"))
+		return
+	}
 	resp, err := ro.streamResponse(r.Context(), s, opts.ResumeSessionID != "" || attached)
 	if err != nil {
 		if !attached {
@@ -363,9 +370,15 @@ func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeB
 // sessionPrivacy is what the session's agent is held to about its artifact's
 // saved data now, and the revision of that answer (Exh-uf6a).
 func (ro *Router) sessionPrivacy(ctx context.Context, s *agent.Session) (bool, uint64, error) {
-	return s.StatePrivate(func() (bool, error) {
+	return s.StatePrivate(ro.artifactPrivacyDefault(ctx, s))
+}
+
+// artifactPrivacyDefault reads the default a session without its own choice
+// follows: its artifact's setting.
+func (ro *Router) artifactPrivacyDefault(ctx context.Context, s *agent.Session) func() (bool, error) {
+	return func() (bool, error) {
 		return ro.cfg.Store.AgentStatePrivate(ctx, s.OwnerID, s.ArtifactID())
-	})
+	}
 }
 
 // agentSessionTicket mints a fresh SSE ticket for an existing session. A ticket
@@ -482,21 +495,14 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		return s.Prompt(r.Context(), req.Message, images, descriptors, req.TimeZone)
 	}
-	// A prompt sent under one privacy is not started under the other: checked
-	// here, and again by the session as the prompt reaches the agent, in case a
-	// change lands while it waits.
+	// A prompt sent under one privacy is not started under the other. The
+	// session checks as the prompt reaches the agent, so a change that lands
+	// while it waits refuses it too.
 	if req.ExpectPrivateState != nil {
-		private, revision, err := ro.sessionPrivacy(r.Context(), s)
-		if err != nil {
-			serverError(w, r, "read agent saved-data privacy", err)
-			return
-		}
-		if private != *req.ExpectPrivateState {
-			writePrivacyChanged(w, r, private, revision)
-			return
-		}
+		expected := *req.ExpectPrivateState
 		send = func() error {
-			return s.PromptHeldTo(r.Context(), revision, idleOnly, req.Message, images, descriptors, req.TimeZone)
+			return s.PromptHeldTo(r.Context(), expected, ro.artifactPrivacyDefault(r.Context(), s),
+				idleOnly, req.Message, images, descriptors, req.TimeZone)
 		}
 	}
 	if err := send(); err != nil {

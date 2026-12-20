@@ -70,6 +70,11 @@ func (s *Session) OnDevice(device string) bool {
 	return device != "" && s.mobile != nil && s.mobile.device == device
 }
 
+// OnAnyDevice reports whether the session was started from the native app.
+func (s *Session) OnAnyDevice() bool {
+	return s.mobile != nil
+}
+
 func clip(text string, n int) string {
 	if len(text) <= n {
 		return text

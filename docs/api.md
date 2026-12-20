@@ -728,7 +728,11 @@ changes while the prompt waits to reach the agent. Without the field, nothing
 is checked.
 
 `GET …/privacy` reports what the session is held to now, with the same `400`
-and `404` rules as the change. A page uses it when a change got no answer.
+and `404` rules as the change. A page uses it when a change got no answer or
+a 5xx.
+
+Continuing a conversation whose live process was started from the native app
+is `409`: that process follows the artifact's setting and has no lock.
 
 Session starts, tickets and the change's answer report `private_state` (what
 the session is held to now) and `privacy_revision`, which counts this process's

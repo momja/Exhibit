@@ -973,8 +973,8 @@ var ErrSessionEnded = errors.New("this conversation has ended")
 var ErrNoPrivacyChoice = errors.New("only a Modify conversation makes its own privacy choice")
 
 // ErrPrivacyChanged is returned by [Session.PromptHeldTo] when the
-// conversation's privacy changed after the caller checked it, so the prompt
-// was not sent.
+// conversation is not held to the privacy the prompt was sent under, so the
+// prompt was not sent.
 var ErrPrivacyChanged = errors.New("the conversation's privacy changed before the prompt was sent")
 
 // SetStatePrivate records the owner's choice, in this conversation, about
@@ -1233,17 +1233,30 @@ func (s *Session) PromptIdle(ctx context.Context, message string, images []Image
 	return s.prompt(ctx, message, images, selection, timeZone, true, nil)
 }
 
-// PromptHeldTo sends a prompt only if the conversation's privacy is still at
-// privacyRevision, the revision [Session.StatePrivate] reported when the
-// caller checked it (Exh-uf6a). It is checked as the prompt is written to the
-// agent, so a change that lands while the prompt waits refuses it with
-// ErrPrivacyChanged rather than letting it start under access the person did
-// not see when sending it. idleOnly is [Session.PromptIdle]'s rule.
-func (s *Session) PromptHeldTo(ctx context.Context, privacyRevision uint64, idleOnly bool, message string, images []ImageContent, selection []string, timeZone string) error {
-	return s.prompt(ctx, message, images, selection, timeZone, idleOnly, &privacyRevision)
+// PromptHeldTo sends a prompt only if the conversation is held to
+// expectPrivate — its own choice, or artifactDefault when it has none — at the
+// moment the prompt is written to the agent (Exh-uf6a). Otherwise it sends
+// nothing and returns ErrPrivacyChanged, so a change the person did not see
+// when sending — a press that failed, another tab's, a new default — never
+// starts a turn under access they did not expect. A change after that moment
+// is a newer choice, and applies to the turn's next request. idleOnly is
+// [Session.PromptIdle]'s rule.
+func (s *Session) PromptHeldTo(ctx context.Context, expectPrivate bool, artifactDefault func() (bool, error), idleOnly bool, message string, images []ImageContent, selection []string, timeZone string) error {
+	return s.prompt(ctx, message, images, selection, timeZone, idleOnly, func() error {
+		private, _, err := s.StatePrivate(artifactDefault)
+		if err != nil {
+			return fmt.Errorf("read the conversation's privacy: %w", err)
+		}
+		if private != expectPrivate {
+			return ErrPrivacyChanged
+		}
+		return nil
+	})
 }
 
-func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool, privacyRevision *uint64) error {
+// prompt sends one prompt. heldTo, when set, is checked as the prompt is
+// written to the agent, and a prompt it refuses is not sent.
+func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool, heldTo func() error) error {
 	s.promptMu.Lock()
 	defer s.promptMu.Unlock()
 	if s.grant != nil && s.grant.Scope().Document != "" {
@@ -1335,6 +1348,11 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	}
 
 	response, err := s.callWithAdmission(ctx, cmd, func() error {
+		if heldTo != nil {
+			if err := heldTo(); err != nil {
+				return err
+			}
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.closed || s.stopping || s.aborting || s.interactionEpoch != epoch {
@@ -1342,9 +1360,6 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		}
 		if idleOnly && s.streaming {
 			return ErrPromptWhileRunning
-		}
-		if privacyRevision != nil && s.privacyRevision != *privacyRevision {
-			return ErrPrivacyChanged
 		}
 		s.interactionsStopped = false
 		return nil
