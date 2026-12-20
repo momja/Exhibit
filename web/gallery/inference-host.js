@@ -39,8 +39,8 @@ const REFUSED = {
 export function connectInferenceHost({ artifactId, title }) {
   const dialog = document.getElementById('ai-modal');
   const banner = document.getElementById('ai-banner');
-  const states = new Map(); // viewer/artifact channel -> Promise<state>
-  const decisions = new Map(); // viewer/artifact channel -> Promise<boolean> while asking
+  const states = new Map(); // viewer/artifact channel -> { source, pending }
+  const decisions = new Map(); // fetched state -> Promise<boolean> while asking
   const bannered = new Set();
   // "Not now" holds for this page load: a tool that calls again at once, or in
   // a loop, is refused without raising the dialog again. Reloading the page,
@@ -48,21 +48,25 @@ export function connectInferenceHost({ artifactId, title }) {
   const declined = new Set();
 
   function stateFor(id, channel, headers, fresh = false) {
-    if (fresh || !states.has(channel)) {
+    // An in-place edit keeps the channel but changes the source to which
+    // the server bound the prompt revision. Keep only the latest lookup.
+    const source = headers['X-Exhibit-Source-Revision'];
+    const cached = states.get(channel);
+    if (fresh || !cached || cached.source !== source) {
       const pending = viewerFetch('/api/artifacts/' + encodeURIComponent(id) + '/inference', { headers })
         .then(async r => r.ok ? { ...await r.json(), promptRevision: r.headers.get('X-Exhibit-Prompt-Revision') } : {})
         .catch(() => ({}))
         .then(state => {
           // The first request can hit a worker that failed to start. Let the
           // next request retry without disturbing a newer refresh.
-          if ((!state.enabled || state.reason === 'unavailable') && states.get(channel) === pending) {
+          if ((!state.enabled || state.reason === 'unavailable') && states.get(channel)?.pending === pending) {
             states.delete(channel);
           }
           return state;
         });
-      states.set(channel, pending);
+      states.set(channel, { source, pending });
     }
-    return states.get(channel);
+    return states.get(channel).pending;
   }
 
   function frameFor(source) {
@@ -81,10 +85,10 @@ export function connectInferenceHost({ artifactId, title }) {
   }
   document.getElementById('ai-banner-dismiss')?.addEventListener('click', () => { banner.hidden = true; });
 
-  // Asks once per artifact however many calls arrive while the dialog is up;
-  // every waiting call settles with the one answer.
+  // Only concurrent calls using the same snapshot can share an answer.
+  // A replacement document must never join the previous prompt.
   function ask(id, channel, headers, st, frame) {
-    if (decisions.has(channel)) return decisions.get(channel);
+    if (decisions.has(st)) return decisions.get(st);
     if (decisions.size) return Promise.resolve(false);
     const decision = new Promise(resolve => {
       if (!dialog) { resolve(false); return; }
@@ -131,8 +135,8 @@ export function connectInferenceHost({ artifactId, title }) {
       dialog.addEventListener('modal:closed', onClosed);
       allow.addEventListener('click', onAllow);
       modal.show(frame);
-    }).finally(() => decisions.delete(channel));
-    decisions.set(channel, decision);
+    }).finally(() => decisions.delete(st));
+    decisions.set(st, decision);
     return decision;
   }
 

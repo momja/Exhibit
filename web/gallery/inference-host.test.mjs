@@ -35,11 +35,13 @@ function page(send, getState = () => availableState) {
   };
   globalThis.fetch = async (url, options = {}) => {
     if ((options.method ?? 'GET') === 'GET') {
-      return Response.json(getState());
+      const state = getState(options.headers);
+      return state instanceof Response ? state : Response.json(state);
     }
     return send(url, options);
   };
   return {
+    frame,
     // Posts one call and resolves with every reply it got, once its port closed.
     call(payload, op = 'complete') {
       return new Promise(resolve => {
@@ -90,6 +92,56 @@ test('an artifact can retry after the worker was unavailable', async () => {
   try {
     assert.deepEqual(await p.call(null, 'available'), [{ ok: true, value: { complete: false, decide: false, images: false } }]);
     assert.deepEqual(await p.call(null, 'available'), [{ ok: true, value: { complete: true, decide: false, images: true } }]);
+  } finally {
+    stop();
+  }
+});
+
+test('an in-place edit refreshes AI availability and cannot inherit a pending approval', async () => {
+  const lookups = [], approvals = [], sent = [];
+  const p = page(async (_, options) => {
+    sent.push(options.headers.get('X-Exhibit-Source-Revision'));
+    return Response.json({ value: 'done' });
+  }, headers => {
+    const source = headers.get('X-Exhibit-Source-Revision');
+    lookups.push(source);
+    return Response.json({ ...availableState, approved: false, consented: false }, {
+      headers: { 'X-Exhibit-Prompt-Revision': 'prompt-' + source },
+    });
+  });
+  const allow = new EventTarget();
+  const dialog = Object.assign(new EventTarget(), {
+    isConnected: true, dataset: {},
+    querySelectorAll: () => [],
+    querySelector: selector => selector === '[autofocus]' ? null : {},
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+  });
+  document.getElementById = id => ({ 'ai-modal': dialog, 'ai-allow': allow })[id];
+  window.apiFetch = async (_, { headers, body }) => {
+    approvals.push([JSON.parse(body).expected_source_revision, headers['X-Exhibit-Prompt-Revision']]);
+    return { ok: true };
+  };
+  const stop = connectInferenceHost({ artifactId: () => 'a1', title: () => 'Tool' });
+  try {
+    p.frame.dataset.sourceRevision = 'A';
+    await p.call(null, 'available');
+    p.frame.dataset.sourceRevision = 'B';
+    const first = p.call({ prompt: 'Summarize' });
+    const concurrent = p.call({ prompt: 'Suggest a title' });
+    await new Promise(setImmediate);
+    assert.equal(dialog.open, true);
+    // Replacement keeps the viewer channel, including during an open prompt.
+    p.frame.dataset.sourceRevision = 'C';
+    const replacement = p.call({ prompt: 'New request' });
+    await new Promise(setImmediate);
+    allow.dispatchEvent(new Event('click'));
+    assert.deepEqual(await first, [{ ok: true, value: 'done' }]);
+    assert.deepEqual(await concurrent, [{ ok: true, value: 'done' }]);
+    assert.deepEqual(approvals, [['B', 'prompt-B']]);
+    assert.deepEqual(lookups, ['A', 'B', 'C']);
+    assert.equal((await replacement)[0].error.code, 'not_approved');
+    assert.deepEqual(sent, ['B', 'B']);
   } finally {
     stop();
   }
