@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
@@ -41,17 +42,26 @@ func TestMCPReviewWithoutConnectionsBrowser(t *testing.T) {
 	b.wait(`document.readyState==='complete' && document.visibilityState==='hidden' && !!document.querySelector('[data-review-src]')`)
 	b.check(`!document.querySelector('dialog[open]') && !document.querySelector('#live-artifact-frame[src]')`)
 	require.True(t, ownerReview(t, ro, id).NeedsReview())
+	// A transient failure checking the snapshot must not strand the frame.
+	// The write that records presentation independently verifies the review.
 	b.eval(`{
 		const frame = document.querySelector('[data-review-src]');
 		const original = new URL(frame.dataset.reviewSrc);
 		original.searchParams.set('t','expired');
 		frame.dataset.reviewSrc = original.href;
+		const realFetch = window.fetch;
+		window.fetch = (url, opts) => {
+			if (!String(url).endsWith('/setup?check=1')) return realFetch(url, opts);
+			window.fetch = realFetch;
+			window.checkFailed = true;
+			return Promise.reject(new TypeError('offline'));
+		};
 		sessionStorage.setItem('foreground','yes');
 		delete document.visibilityState;
 		document.dispatchEvent(new Event('visibilitychange'));
 	}`)
 	b.wait(`document.getElementById('access-review')?.open && !document.querySelector('#access-review [data-new]') && !document.activeViewTransition`)
-	b.check(`!document.querySelector('#live-artifact-frame[src]') && document.activeElement.id==='access-title'`)
+	b.check(`window.checkFailed && !document.querySelector('#live-artifact-frame[src]') && document.activeElement.id==='access-title'`)
 	require.Zero(t, ai.calls())
 	// Failure keeps the review usable. Retry the same explicit choice.
 	b.eval(`window.realFetch = window.fetch; window.fetch = (url, opts) => {
@@ -83,6 +93,53 @@ func TestMCPReviewWithoutConnectionsBrowser(t *testing.T) {
 	b.run(chromedp.KeyEvent(kb.Escape))
 	b.wait(`!document.querySelector('dialog[open]') && document.activeElement.id==='pip-more'`)
 	require.Zero(t, ai.calls())
+}
+
+// A second tab can already have the unopened review in its HTML when the
+// owner chooses Not now. It should go straight to the tool on activation.
+func TestMCPBackgroundReviewBrowser(t *testing.T) {
+	ro := newTestRouter(t)
+	withPlatformInference(t, ro)
+	serveInferenceBrowser(t, ro, 0)
+	saved := readLibrarySave(t, doWithToken(t, ro, http.MethodPost, "/api/artifacts", libraryGrantForSave(t, ro), map[string]any{
+		"title": "Notes", "body": `<p id="notes">Available offline</p>`,
+		"setup": map[string]any{"ai": map[string]string{"reason": "Suggest a title."}},
+	}), http.StatusCreated)
+	background := newModalBrowser(t, 1280)
+	_, err := chromedp.Call(background.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+		Source: `if (top === self && !sessionStorage.getItem('foreground')) {
+		  Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+		  const show = HTMLDialogElement.prototype.showModal;
+		  HTMLDialogElement.prototype.showModal = function() {
+		    if (this.id === 'access-review') sessionStorage.setItem('stale-review', 'shown');
+		    return show.call(this);
+		  };
+		}`,
+	})
+	require.NoError(t, err)
+	background.run(chromedp.Navigate(saved.URL + "#notes"))
+	background.wait(`document.readyState==='complete' && !!document.querySelector('[data-review-src]')`)
+	require.True(t, ownerReview(t, ro, saved.Artifact.ID).NeedsReview())
+
+	ctx, closeTab := chromedp.NewContext(background.ctx)
+	defer closeTab()
+	first := modalBrowser{t, ctx}
+	first.run(chromedp.Navigate(saved.URL))
+	first.wait(`document.getElementById('access-review')?.open && !document.querySelector('#access-review [data-new]') && !document.querySelector('#access-review button:disabled')`)
+	first.run(chromedp.KeyEvent(kb.Escape))
+	first.wait(`!!document.querySelector('#live-artifact-frame[src]') && !document.querySelector('dialog[open]')`)
+	require.Equal(t, "deferred", ownerReview(t, ro, saved.Artifact.ID).Items[0].Status)
+
+	_, err = chromedp.Call(background.ctx, page.BringToFront, cdp.Empty{})
+	require.NoError(t, err)
+	background.eval(`{
+		sessionStorage.setItem('foreground','yes');
+		delete document.visibilityState;
+		document.dispatchEvent(new Event('visibilitychange'));
+	}`)
+	waitInArtifactFrame(t, background.ctx, `!!document.getElementById('notes')`)
+	background.check(`location.hash==='#notes' && !sessionStorage.getItem('stale-review') && !document.querySelector('dialog[open]') &&
+		!!document.querySelector('#access-review [data-kind=ai][data-status=deferred]')`)
 }
 
 func TestMCPCustomDesignAndOptInBrowser(t *testing.T) {

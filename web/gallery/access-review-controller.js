@@ -47,8 +47,17 @@ export default class extends Controller {
   get rows() { return [...this.content.querySelectorAll('[data-kind]')]; }
   get headers() { return { 'X-Exhibit-State-Channel': this.frame.dataset.artifactChannel }; }
 
-  present() {
-    if (!this.held || this.dialog.open || document.prerendering || document.visibilityState !== 'visible') return;
+  get canPresent() {
+    return this.held && !this.dialog.open && !this.stale && !document.prerendering && document.visibilityState === 'visible';
+  }
+
+  async present() {
+    if (!this.canPresent) return;
+    // A background tab may still hold the requests another tab answered.
+    // Check before opening, then recheck visibility before recording seen.
+    const events = this.events;
+    await this.check();
+    if (events !== this.events || !this.canPresent) return;
     this.original = this.resumeValue ? null : new Set(this.rows.filter(row => row.hasAttribute('data-new')).map(row => row.dataset.key));
     this.show();
     // Only a foreground dialog counts as seen. Remember that even if the
@@ -127,7 +136,8 @@ export default class extends Controller {
         body: JSON.stringify({ decision, item, revision: this.content.dataset.revision }),
       });
       if (!this.events || request !== this.request) return false;
-      if ([403, 404, 409, 204].includes(response.status)) { this.outdated(); return false; }
+      if ([409, 204].includes(response.status)) { this.outdated(decision === 'seen'); return false; }
+      if ([403, 404].includes(response.status)) { this.outdated(); return false; }
       if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) throw new Error();
       const text = await response.text();
       if (!this.events || request !== this.request) return false;
@@ -178,7 +188,7 @@ export default class extends Controller {
     const revision = this.dialog?.querySelector('[data-revision]')?.dataset.revision;
     const events = this.events;
     try {
-      const response = await apiFetch(this.path + '?check=1', { headers: this.headers });
+      const response = await apiFetch(this.path + '?check=1', { headers: this.headers, signal: AbortSignal.timeout(5000) });
       if (!response.ok) return;
       const current = response.status === 204 ? null : await response.json();
       if (!events || events !== this.events || this.request ||
@@ -187,8 +197,14 @@ export default class extends Controller {
     } catch { /* An offline check grants nothing. Writes always revalidate. */ }
   }
 
-  outdated() {
+  outdated(recordingSeen = false) {
     this.stale = true;
+    // A grant can change the host policy as well as the dialog. Only an
+    // unstarted frame can safely reload. Keep explicit account returns.
+    if (this.held && (!this.dialog.open || recordingSeen)) {
+      location.reload();
+      return;
+    }
     if (this.dialog) {
       this.itemsTarget.inert = true;
       this.errorTarget.hidden = false;
