@@ -1,0 +1,19 @@
+---
+id: Exh-xqxl
+status: open
+deps: []
+links: []
+created: 2026-12-20T07:22:56Z
+type: chore
+priority: 2
+assignee: Max Omdal
+tags: [agent, state]
+---
+# Keep browser APIs out of action handlers
+
+Authoring agents get hosted-actions guidance that only says handlers are synchronous and self-contained. Hosted handlers run in a bare QuickJS/WASI worker with only ECMAScript and JSON inputs. Make the shared guidance and docs explicitly forbid browser and Web APIs in business logic.
+
+## Acceptance Criteria
+
+Update the shared actions guidance and hosted-actions docs so agents do not use DOM, Web APIs, timers, storage, crypto, encoding APIs, Intl, or async/Promises in handlers. Add a guidance test and refresh prompt goldens. Run focused Go tests.
+
