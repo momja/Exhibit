@@ -692,6 +692,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (disposed || epoch !== privacyEpoch) return;
     const id = sessionId;
     const stream = streamId;
+    // From the moment the change is asked for it may land, whatever becomes of
+    // the answer, so the conversation is in use like one that has had a
+    // prompt: the address names it, and a reload comes back to it rather than
+    // closing it and the choice with it.
+    if (!observing) rememberSession(id);
     const current = () => !disposed && epoch === privacyEpoch && sessionId === id && streamId === stream;
     let { answer, refused } = await askPrivacy(id, stream,
       { method: 'PUT', body: JSON.stringify({ private_state: enabled }) });
@@ -701,13 +706,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!current()) return;
     if (answer) privacy?.show(answer.private_state, answer.privacy_revision);
     // Whatever this request's fate, the lock may already show the change:
-    // from the answer, the stream, or another tab's press. A conversation
-    // holding a choice is in use, like one that has had a prompt: the address
-    // names it, so a reload comes back to it rather than closing it.
-    if (privacy?.enabled === enabled) {
-      if (!observing) rememberSession(id);
-      return;
-    }
+    // from the answer, the stream, or another tab's press.
+    if (privacy?.enabled === enabled) return;
     transcript.addNotice(answer || refused ? privacyNotChanged(enabled) : msg("modify.session.privacyUnconfirmed"));
   }
 

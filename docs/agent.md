@@ -546,8 +546,10 @@ Two controls decide it, and the API enforces both in one place
   `/api/agent/sessions`, out of every agent credential's reach. It must name
   the process as well as the conversation, so a change meant for a process that
   ended never lands on the one that continued it. A press with no conversation
-  yet starts one first, as sending would, and keeps it like one that has had a
-  prompt. An untouched lock changes nothing, so the conversation follows the
+  yet starts one first, as sending would. From the moment a press is sent the
+  page keeps its conversation like one that has had a prompt: the address names
+  it, so a reload comes back to it rather than closing it, since the change may
+  land before its answer does. An untouched lock changes nothing, so the conversation follows the
   artifact's current default, and changing that default in Edit tells the pages
   of every live conversation that follows it.
 
