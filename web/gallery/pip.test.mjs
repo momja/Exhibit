@@ -188,6 +188,17 @@ test('phone progress respects focus, popups, Modify, and disconnect', async () =
   assert.equal(page.pill.classList.contains('pip-tracking'), false);
 });
 
+test('replacing a preview releases a held drag even when the new frame never loads', async () => {
+  const page = await loadControls({ phone: true });
+  await page.bar(drag(25));
+  assert.equal(page.progress(), 25 / 40);
+  await page.document.dispatchEvent({ type: 'exhibit:preview-replacing' });
+  assert.equal(page.progress(), 0);
+  assert.equal(page.pill.classList.contains('pip-tracking'), false);
+  await page.bar({ __avBar: 'settle' });
+  assert.equal(page.progress(), 0);
+});
+
 test('only valid scroll distances from the artifact can drive the phone bar', async () => {
   const page = await loadControls({ phone: true });
   await page.bar(drag(20), {});

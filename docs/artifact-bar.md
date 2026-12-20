@@ -120,8 +120,10 @@ moves the boundary of the reserved band one pixel between these endpoints.
 The bar narrows, the controls fade and the title stays visible. A stationary
 finger holds the intermediate size. After release and 100ms without further
 scrolling, a partial bar settles to the nearer state, favoring full controls
-near either edge. A tap inside the frame still compacts on release. Desktop
-and reduced motion use the direction changes above.
+near either edge. A new tap inside the frame still compacts on release,
+even while the previous scroll is settling. Replacing the preview clears
+a partial drag before the old frame goes away. Desktop and reduced motion
+use the direction changes above.
 
 - Compaction is refused while a popup (info card, ⋮ menu) is open or focus is
   inside the bar.
@@ -218,8 +220,9 @@ it (Exh-zhq4). Two rules break it:
 - A `resize` inside the frame is that motion's own signal: a movement no larger
   than the band can make, within 50ms of one, updates the tracked position and
   reports nothing. An active phone drag or its momentum continues reporting
-  through the resizes it causes, except at a pinned end. Larger jumps are
-  always reported.
+  through the resizes it causes, except at a pinned end. At that end, an
+  upward step accompanied by a finger moving down is a real reversal.
+  Larger jumps are always reported.
 - A scroller the person has taken to its end, and that is still within a band
   of it, does not report a downward movement at all: there is nothing below the
   end to make room for, and the room the band hands back is not the person

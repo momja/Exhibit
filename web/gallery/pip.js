@@ -190,8 +190,14 @@ export function connectFloatingHeader(root) {
     if (compact || !next) stopTracking();
   }
 
-  listen(phoneMotion, 'change', () => {
+  // A retiring frame can no longer send settle, even if its replacement
+  // never loads. Leave a resting bar alone and release any partial drag.
+  function cancelDrag() {
     if (compactOnRelease !== null) expand();
+  }
+  listen(document, 'exhibit:preview-replacing', cancelDrag);
+  listen(phoneMotion, 'change', () => {
+    cancelDrag();
     applyBar();
   });
 
@@ -222,7 +228,7 @@ export function connectFloatingHeader(root) {
     const d = e.data;
     if (!d || typeof d.__avBar !== 'string') return;
     if (d.__avBar === 'mode') {
-      if (compactOnRelease !== null) expand();
+      cancelDrag();
       overlay = d.mode === 'overlay';
       applyBar();
     } else if (d.__avBar === 'settle') {

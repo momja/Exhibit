@@ -1180,6 +1180,51 @@ console.log(JSON.stringify({held: held, steps: sent().map(m => m.delta || m.__av
 	assert.Equal(t, []any{"mode", 12.0, 1.0, -0.5, 2.5, "settle", "use"}, got["steps"])
 }
 
+func TestBarScriptTapBeforePreviousScrollSettles(t *testing.T) {
+	got := barHarness(t, `
+run();
+track(true);
+var doc = document.scrollingElement;
+scrollTo(doc, 500);
+idle();
+fire('pointerdown', {pointerType: 'touch'});
+fire('touchstart', {touches: [{}]});
+scrollTo(doc, 475);
+now += 400;
+fire('pointerup', {pointerType: 'touch'}); // a drag never counts as use
+fire('touchend', {touches: []});
+var afterDrag = sent().at(-1).__avBar;
+now += 30;
+fire('pointerdown', {pointerType: 'touch'});
+fire('touchstart', {touches: [{}]});
+fire('pointerup', {pointerType: 'touch'}); // a new tap before the idle timer
+fire('touchend', {touches: []});
+console.log(JSON.stringify({afterDrag: afterDrag, events: sent().map(m => m.delta || m.__avBar)}));
+`)
+	assert.Equal(t, "scroll", got["afterDrag"])
+	assert.Equal(t, []any{"mode", 500.0, "settle", -25.0, "use"}, got["events"])
+}
+
+func TestBarScriptDragBackFromResizingEnd(t *testing.T) {
+	got := barHarness(t, `
+run();
+track(true);
+var doc = document.scrollingElement;
+fire('touchstart', {touches: [{clientY: 300}]});
+scrollTo(doc, 1500);
+doc.clientHeight -= 40;
+fire('resize', {});
+scrollTo(doc, 1498); // re-anchoring under a stationary finger
+scrollTo(doc, 1500);
+fire('touchmove', {touches: [{clientY: 320}]});
+scrollTo(doc, 1480); // a real drag up leaves the end
+fire('touchmove', {touches: [{clientY: 315}]});
+scrollTo(doc, 1485);
+console.log(JSON.stringify({steps: sent().slice(1).map(m => m.delta)}));
+`)
+	assert.Equal(t, []any{1500.0, -20.0, 5.0}, got["steps"])
+}
+
 func TestBarScriptResetsDirectionWhenTrackingChanges(t *testing.T) {
 	got := barHarness(t, `
 run();

@@ -1709,6 +1709,7 @@ const barScript = `
       // Only the phone viewer asks for distance. A pause with a finger
       // down is still a drag; after release let momentum finish, too.
       var trackScroll = false, touching = false, scrolling = false, settleTimer;
+      var fingerY, fingerAtLastScroll, scrolledSincePress = false;
       function settleAfterScroll() {
         clearTimeout(settleTimer);
         if (!scrolling || touching) return;
@@ -1719,9 +1720,13 @@ const barScript = `
       }
       function touchChanged(e) {
         touching = e.touches.length > 0;
+        fingerY = fingerAtLastScroll = touching ? e.touches[0].clientY : null;
         settleAfterScroll();
       }
       window.addEventListener('touchstart', touchChanged, { capture: true, passive: true });
+      window.addEventListener('touchmove', function(e) {
+        if (trackScroll && e.touches.length === 1) fingerY = e.touches[0].clientY;
+      }, { capture: true, passive: true });
       window.addEventListener('touchend', touchChanged, { capture: true, passive: true });
       window.addEventListener('touchcancel', touchChanged, { capture: true, passive: true });
 
@@ -1774,13 +1779,18 @@ const barScript = `
         // During a drag the band resizes every frame. Suppressing all
         // movement after a resize would swallow the next drag step.
         var resized = Math.abs(delta) <= BAND_PX && Date.now() - resizedAt < BAND_SETTLE_MS;
-        if (resized && trackScroll && pinnedAtEnd(el)) return;
+        // An upward step at a resizing end can be the browser re-anchoring
+        // the page. A finger moving down with it is a real reversal.
+        var draggingBack = delta < 0 && fingerY > fingerAtLastScroll;
+        fingerAtLastScroll = fingerY;
+        if (resized && trackScroll && pinnedAtEnd(el) && !draggingBack) return;
         if (dir === 'end') atEnd.add(el);
         else if (dir !== 'down') atEnd.delete(el);
         if (dir === 'down' && pinnedAtEnd(el)) return;
         if (resized && !(trackScroll && (touching || scrolling))) return;
         if (trackScroll) {
           scrolling = true;
+          scrolledSincePress = true;
           barPost({ __avBar: 'scroll', dir: dir, delta: delta,
             top: Math.min(top, BAND_PX), remaining: Math.min(room - top, 2 * BAND_PX) });
           settleAfterScroll();
@@ -1810,13 +1820,14 @@ const barScript = `
         lastDir = '';
         barPost({ __avBar: 'use' });
       };
-      // A touch press may start a scroll. Native panning cancels the
-      // pointer, so only a completed tap should compact the bar on use.
+      // A new tap can land before the preceding scroll settles. Only
+      // movement since this press can turn it into a drag.
       window.addEventListener('pointerdown', function(e) {
-        if (!trackScroll || e.pointerType !== 'touch') barUsed();
+        if (trackScroll && e.pointerType === 'touch') scrolledSincePress = false;
+        else barUsed();
       }, { capture: true, passive: true });
       window.addEventListener('pointerup', function(e) {
-        if (trackScroll && e.pointerType === 'touch' && !scrolling) barUsed();
+        if (trackScroll && e.pointerType === 'touch' && !scrolledSincePress) barUsed();
       }, { capture: true, passive: true });
       window.addEventListener('keydown', barUsed, { capture: true, passive: true });
 
