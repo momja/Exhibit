@@ -117,46 +117,70 @@ function mayApprove() {
 // connection, a server error or an attempt with no answer in time says nothing
 // about the data, and a phone loses requests routinely as the app is put away
 // and reopened (Exh-3qkq). That write is sent again with the writes behind it
-// waiting. Each write carries a name of its own, the same on every attempt, so
-// the server can tell a repeat of an edit it already saved from a new one.
+// waiting. Each attempt carries the same name for the edit, so the server can
+// tell a repeat of an edit it already saved from a new one, and goes as the
+// user who made the edit or not at all. The server keeps those names for a
+// day, so a write still unsaved after half of that is held instead of sent
+// again: a phone put away for longer can no longer tell whether it saved. Only
+// a write that names what it replaces is sent again; repeating one that does
+// not could undo a later change.
 //
 // A write is the person's edit, not the document's, so it goes out in order
-// however the frame changes meanwhile. The frame's own load event comes after
-// the writes an artifact makes while it starts, and a replaced document's last
-// edits are still edits; the server refuses one that a new version or a
-// changed policy has made stale. Only the hold and its banner belong to the
-// document on screen. A refusal drops the rest of its document's writes, which
-// assumed it saved.
+// however the frame changes meanwhile, and the server refuses one that a new
+// version or a changed policy has made stale. The shim names its document on
+// every write, because the frame's own load event comes after the writes a
+// document makes while it starts. A refusal drops the rest of that document's
+// writes, which assumed it saved, and holds the frame while that document is
+// on screen. Documents in one frame come one after another, and so do their
+// messages, so a name not seen before is the document now on screen.
 const STATE_WRITE_ATTEMPT_MS = 15000;
 const STATE_WRITE_RETRY_MS = 1000;
 const STATE_WRITE_RETRY_MAX_MS = 15000;
-// A write that has not saved by then says so, so closing the page is not a
-// silent loss.
+const STATE_WRITE_RETRY_FOR_MS = 12 * 60 * 60 * 1000;
+// A write that has waited this long, queued or sent, says so, so closing the
+// page is not a silent loss.
 const STATE_WRITE_NOTICE_MS = 3000;
 let pendingStateWrites = 0;
+let overdueStateWrites = 0;
 let stateWriteGeneration = 0;
 let stateWriteTail = null;
 let stateWriteBlocked = false;
-let refusedStateGeneration = -1;
+let liveStateDocument = null;
+const seenStateDocuments = new Set();
+const refusedStateDocuments = new Set();
 
 const stateBanner = document.getElementById('state-changed-banner');
 const stateMessage = stateBanner?.querySelector('.banner-body span');
 const stateChangedText = stateMessage?.textContent;
 
-function holdLocalEdits(generation) {
-  refusedStateGeneration = generation;
-  if (generation !== previewGeneration) return;
+function holdLocalEdits(doc) {
+  refusedStateDocuments.add(doc);
+  if (doc !== liveStateDocument) return;
   stateWriteBlocked = true;
   stateResyncQueued = false;
   if (stateBanner) stateBanner.hidden = false;
   if (stateMessage) stateMessage.textContent = msg('detail.state.heldEdits');
 }
 
-onPreviewReset(() => {
+function releaseLocalEdits() {
   if (!stateWriteBlocked) return;
   stateWriteBlocked = false;
   if (stateBanner) stateBanner.hidden = true;
   if (stateMessage) stateMessage.textContent = stateChangedText;
+}
+
+function noteStateDocument(doc) {
+  if (seenStateDocuments.has(doc)) return;
+  seenStateDocuments.add(doc);
+  liveStateDocument = doc;
+  releaseLocalEdits();
+}
+
+// The document on screen is being replaced, and the next one names itself
+// with its first write.
+document.addEventListener('exhibit:preview-replacing', () => {
+  liveStateDocument = null;
+  releaseLocalEdits();
 });
 
 // One attempt at a write: 'saved', 'refused' by the server, or 'failed' on
@@ -186,37 +210,48 @@ function stateWriteName() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 }
 
-function noteStateWriteWaiting(waiting) {
+function showOverdueStateWrites() {
   const status = document.getElementById('state-save-status');
-  if (status) status.textContent = waiting ? msg('detail.state.stillSaving') : '';
+  if (status) status.textContent = overdueStateWrites ? msg('detail.state.stillSaving') : '';
 }
 
 function sendStateWrite(path, opts, message) {
-  if (stateWriteBlocked) return;
-  const generation = previewGeneration;
+  const doc = message.document;
+  if (refusedStateDocuments.has(doc)) return;
   pendingStateWrites++;
   stateWriteGeneration++;
+  opts = { ...opts, sessionUser: window.apiSessionUser?.() };
+  let overdue = false;
+  const notice = setTimeout(() => {
+    overdue = true;
+    overdueStateWrites++;
+    showOverdueStateWrites();
+  }, STATE_WRITE_NOTICE_MS);
   const send = async () => {
-    const notice = setTimeout(() => noteStateWriteWaiting(true), STATE_WRITE_NOTICE_MS);
     try {
-      if (generation === refusedStateGeneration) return;
-      if (message.version && !message.expected) return holdLocalEdits(generation);
-      if (message.expected) {
+      if (refusedStateDocuments.has(doc)) return;
+      if (message.version && !message.expected) return holdLocalEdits(doc);
+      const repeatable = Boolean(message.expected);
+      if (repeatable) {
         const payload = opts.body ? JSON.parse(opts.body) : {};
         opts.body = JSON.stringify({ ...payload, expected: message.expected, write: stateWriteName() });
         opts.headers = { 'X-Exhibit-State-Match': '1' };
       }
+      const firstSent = Date.now();
       for (let attempt = 1; ; attempt++) {
         const outcome = await writeStateOnce(path, opts, message.version);
         if (outcome === 'saved') return;
-        if (outcome === 'refused') return holdLocalEdits(generation);
+        if (outcome === 'refused' || !repeatable) return holdLocalEdits(doc);
         await retryDelay(attempt);
+        const waited = Date.now() - firstSent;
+        if (!(waited >= 0 && waited < STATE_WRITE_RETRY_FOR_MS)) return holdLocalEdits(doc);
       }
     } catch {
-      holdLocalEdits(generation);
+      holdLocalEdits(doc);
     } finally {
       clearTimeout(notice);
-      noteStateWriteWaiting(false);
+      if (overdue) overdueStateWrites--;
+      showOverdueStateWrites();
       pendingStateWrites--;
       if (!pendingStateWrites) {
         stateWriteTail = null;
@@ -232,6 +267,7 @@ window.addEventListener('message', function(e) {
   if (!d || d.__avState !== true || d.artifactId !== ID) return;
   const frame = liveArtifactFrame();
   if (!frame || e.source !== frame.contentWindow) return;
+  noteStateDocument(d.document);
   // URL construction lives in state-api.js, the one definition the page's
   // scripts share — the ".." path-traversal bug (av-hh1o) had to be fixed in
   // three copies of it.

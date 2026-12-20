@@ -15,6 +15,8 @@ import (
 	"github.com/clerk/clerk-sdk-go/v2/jwks"
 	"github.com/clerk/clerk-sdk-go/v2/session"
 	"github.com/clerk/clerk-sdk-go/v2/user"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // Clerk verifies hosted browser sessions. Self-hosted OIDC and password logins
@@ -115,7 +117,7 @@ func (c *Clerk) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		if sender := r.Header.Get(SessionUserHeader); sender != "" && c.Subject(r) != "clerk:"+sender {
-			http.Error(w, "the session changed", http.StatusUnauthorized)
+			http.Error(w, messages.Text(messages.EnglishUS, "server.api.auth.sessionChanged"), http.StatusUnauthorized)
 			return
 		}
 		next.ServeHTTP(w, r)

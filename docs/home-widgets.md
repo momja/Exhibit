@@ -291,8 +291,10 @@ against content replacement. The server checks both in one transaction.
 A conflict returns 409 and the browser retains unsaved edits until a person
 reloads. For the frame host, a dropped connection, a server error or an
 unanswered attempt is not a conflict: it sends the same named write again,
-and later writes wait behind it. The saved-data editor reports such a
-failure instead. There is no automatic merge. Listen to `storage` and reread the key
+as the same user, and later writes wait behind it. It stops after 12 hours,
+half the time the server keeps write names, and holds the edits as for a
+conflict. A write without `expected` is sent once. The saved-data editor
+reports such a failure instead. There is no automatic merge. Listen to `storage` and reread the key
 when it changes. Protect unsaved fields while refreshing other values.
 For a daily tool, compare the date on screen with the current local date
 at the time of the gesture. If the date changed while a tab was suspended,

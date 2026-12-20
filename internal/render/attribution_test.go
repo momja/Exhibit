@@ -20,7 +20,7 @@ func TestShareAttributionOwnerChoiceAndLegacyBytes(t *testing.T) {
 	// The legacy body hash includes the English link preview description
 	// and the messages embedded in the runtime scripts.
 	baselineBody := strings.ReplaceAll(baseline.Body.String(), link.ID, "public")
-	require.Equal(t, "a67838cbfec58cd5b73d2e18037577f1d30bb031687af6b38f9df51febdf5d5d", fmt.Sprintf("%x", sha256.Sum256([]byte(baselineBody))), "re-measured with the revised artifact link preview (Exh-62nw)")
+	require.Equal(t, "e20ef8b2d38c6596849d5df9a6679586d5492348a6737da3310de7b1ea5b50e6", fmt.Sprintf("%x", sha256.Sum256([]byte(baselineBody))), "re-measured when the storage shim began naming its document (Exh-3qkq)")
 	require.Equal(t, "31b51fb4673416e2c321dae18b3e0f5e9a456a4df42f02d0ada2e094dc5198f9", fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(baseline.Header())))))
 	private := serve(t, rd, "attribution")
 	for _, instance := range []bool{false, true} {

@@ -68,9 +68,13 @@
   // `if (!r.ok)` branch every caller already has reports it in that page's own
   // words. Degrading to read-only must not look like a network failure.
   function refused(message) {
+    return answer(403, 'Forbidden', message || msg('gallery.readOnly'));
+  }
+
+  function answer(status, statusText, message) {
     return new Response(
-      JSON.stringify({error: message || msg('gallery.readOnly')}),
-      {status: 403, statusText: 'Forbidden', headers: {'Content-Type': 'application/json'}}
+      JSON.stringify({error: message}),
+      {status: status, statusText: statusText, headers: {'Content-Type': 'application/json'}}
     );
   }
 
@@ -84,6 +88,8 @@
   // with a second credential rule attached.
   function send(path, opts) {
     opts = Object.assign({}, opts || {});
+    var sender = opts.sessionUser;
+    delete opts.sessionUser;
     opts.headers = apiHeaders(opts.headers);
     // Only the app supplies a frame's current policy. A guest state message
     // cannot choose or omit this header, including on recipient writes.
@@ -105,7 +111,7 @@
     if (opts.body !== undefined && opts.body !== null && !hasContentType) {
       opts.headers['Content-Type'] = 'application/json';
     }
-    return fetchRenewingSession(path, opts);
+    return fetchRenewingSession(path, opts, sender);
   }
 
   // A hosted session token lives about a minute, and ClerkJS renews it on a
@@ -117,17 +123,29 @@
   // The request goes again only as the user who sent it. It names the user
   // from the cookie its first attempt carried, and the server refuses it if
   // the session belongs to anyone else by then (auth.SessionUserHeader); a
-  // renewed token for another user is not even tried. A session that ended,
-  // or a page with no hosted session, leaves the 401 standing. A renewal that
-  // could not finish (no network, or Clerk not started) says nothing about the
-  // session, so the request fails the way a dropped connection does, and a
-  // caller that retries those will try again. Requests refused together share
-  // one renewal, and each stops waiting for it when its own signal aborts.
+  // renewed token for another user is not even tried. A caller that sends one
+  // request several times passes the user it first sent as in
+  // opts.sessionUser, from apiSessionUser, so every attempt names that user,
+  // and one the cookie says is now another user's is not sent at all.
+  //
+  // A session that ended, or a page with no hosted session, leaves the 401
+  // standing, and so does Clerk that stalled and only a reload restarts. A
+  // renewal that could not finish (no network, or Clerk still starting) says
+  // nothing about the session, so the request fails the way a dropped
+  // connection does, and a caller that retries those will try again. Requests
+  // refused together share one renewal, and each stops waiting for it when
+  // its own signal aborts.
   var RENEWAL_MS = 10000;
+  var SESSION_USER = 'X-Exhibit-Session-User';
   var sessionRenewal = null;
 
-  async function fetchRenewingSession(path, opts) {
-    var sender = tokenUser(sessionCookie());
+  async function fetchRenewingSession(path, opts, pinned) {
+    var current = tokenUser(sessionCookie());
+    if (pinned) {
+      if (current && current !== pinned) return answer(401, 'Unauthorized', msg('gallery.session.changed'));
+      opts.headers[SESSION_USER] = pinned;
+    }
+    var sender = pinned || current;
     var response = await fetch(path, opts);
     if (response.status !== 401 || !sender) return response;
     var token;
@@ -135,10 +153,12 @@
       token = await untilAborted(renewSession(), opts.signal);
     } catch (e) {
       if (opts.signal && opts.signal.aborted) throw e;
-      throw new TypeError('the session could not be renewed');
+      if (e && e.stalled) return response;
+      throw new TypeError(msg('gallery.session.notRenewed'));
     }
     if (!token || tokenUser(token) !== sender) return response;
-    var headers = Object.assign({}, opts.headers, { 'X-Exhibit-Session-User': sender });
+    var headers = Object.assign({}, opts.headers);
+    headers[SESSION_USER] = sender;
     return fetch(path, Object.assign({}, opts, { headers: headers }));
   }
 
@@ -191,6 +211,11 @@
       });
     });
   }
+
+  // The user this page's hosted session belongs to, or '' when it has none.
+  window.apiSessionUser = function() {
+    return tokenUser(sessionCookie());
+  };
 
   // apiFetch is fetch against this app's API, credentialed for this visitor.
   // A JSON body gets its Content-Type here so callers stop repeating it.

@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPageScript } from "./testdom.mjs";
+import { msg } from "./messages.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const API_JS = path.join(here, "../../internal/api/assets/gallery/api.js");
@@ -44,7 +45,7 @@ function hostedSession(getToken = async () => token("user_a")) {
 
 // The cookie the page's requests go out with, as the user who loaded it.
 function loadPage(globals, { cookie = "__session=" + token("user_a") } = {}) {
-  const page = loadPageScript([API_JS], { TOKEN: "", READ_ONLY: false, STATE_WRITABLE: true, atob, DOMException, ...globals });
+  const page = loadPageScript([API_JS], { TOKEN: "", READ_ONLY: false, STATE_WRITABLE: true, atob, DOMException, msg, Response, ...globals });
   page.document.cookie = cookie;
   return page;
 }
@@ -129,8 +130,18 @@ test("a renewal that cannot reach Clerk fails like a dropped connection", async 
   const session = hostedSession(async () => { throw new TypeError("Load failed"); });
   const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
 
-  await assert.rejects(window.apiStateFetch(STATE_URL, write), { name: "TypeError" },
+  await assert.rejects(window.apiStateFetch(STATE_URL, write),
+    { name: "TypeError", message: msg("gallery.session.notRenewed") },
     "an unknown outcome, which a caller that retries dropped requests will send again");
+  assert.equal(net.sent.length, 1);
+});
+
+test("a Clerk that stalled leaves the refusal standing, since only a reload restarts it", async () => {
+  const net = network([401]);
+  const stalled = Object.assign(new Error("stalled"), { stalled: true });
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: { start: () => Promise.reject(stalled) } });
+
+  assert.equal((await window.apiStateFetch(STATE_URL, write)).status, 401);
   assert.equal(net.sent.length, 1);
 });
 
@@ -207,4 +218,38 @@ test("other refusals are not renewals", async () => {
   assert.equal((await window.apiStateFetch(STATE_URL, write)).status, 409);
   assert.deepEqual(session.renewals, []);
   assert.equal(net.sent.length, 2);
+});
+
+// A caller that sends one edit several times pins each attempt to the user
+// who made it, so a retry after the account changed goes as nobody.
+test("a request pinned to its user names that user on every attempt", async () => {
+  const net = network([401]);
+  const session = hostedSession();
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
+  const user = window.apiSessionUser();
+  assert.equal(user, "user_a");
+
+  assert.equal((await window.apiStateFetch(STATE_URL, { ...write, sessionUser: user })).status, 200);
+  assert.deepEqual(net.sent.map(({ opts }) => opts.headers[SENDER]), ["user_a", "user_a"]);
+  assert.ok(net.sent.every(({ opts }) => !("sessionUser" in opts)), "the pin is not a fetch option");
+});
+
+test("a request pinned to one user is not sent once another has signed in", async () => {
+  const net = network();
+  const page = loadPage({ fetch: net.fetch, ExhibitClerk: hostedSession().ExhibitClerk });
+  const user = page.window.apiSessionUser();
+  page.document.cookie = "__session=" + token("user_b");
+
+  const response = await page.window.apiStateFetch(STATE_URL, { ...write, sessionUser: user });
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, msg("gallery.session.changed"));
+  assert.equal(net.sent.length, 0);
+});
+
+test("a page without a hosted session pins nothing", async () => {
+  const net = network();
+  const page = loadPage({ fetch: net.fetch }, { cookie: "" });
+  assert.equal(page.window.apiSessionUser(), "");
+  assert.equal((await page.window.apiStateFetch(STATE_URL, { ...write, sessionUser: "" })).status, 200);
+  assert.ok(!(SENDER in net.sent[0].opts.headers));
 });

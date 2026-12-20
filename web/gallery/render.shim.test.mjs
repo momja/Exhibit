@@ -123,7 +123,7 @@ function loadShim(opts = {}) {
   }
 
   const context = vm.createContext({
-    window, Object, JSON, String, Promise, console,
+    window, Object, JSON, String, Promise, console, crypto,
     Event, StorageEvent, Storage, ARTIFACT_CHANNEL: "authorized",
     MessageChannel: class {
       port1 = { close() {} };
@@ -147,7 +147,11 @@ function loadShim(opts = {}) {
   // not this file's Object.prototype and a strict deep-equal against a literal
   // fails on that alone. Copying the own properties out is what makes the
   // comparison about the message rather than about which realm made it.
-  const flat = (msg) => structuredClone(msg);
+  // The document's name is random, and has its own test below.
+  const flat = (msg) => {
+    const { document, ...rest } = structuredClone(msg);
+    return rest;
+  };
 
   return { window, posted, targets, dispatched, fromHost, flat, storage: window.localStorage };
 }
@@ -415,6 +419,22 @@ test("a version view with no host frame has nobody to tell", () => {
 
   assert.equal(storage.getItem("score"), "11", "it still behaves like Storage in its own frame");
   assert.deepEqual(posted, []);
+});
+
+// The host sees one window whatever document the frame holds (Exh-3qkq).
+test("every write names its document, and no other document shares the name", () => {
+  const first = loadShim({ cache: {} });
+  first.storage.setItem("a", "1");
+  first.storage.removeItem("a");
+  first.storage.clear();
+  const names = first.posted.filter((m) => m.__avState).map((m) => m.document);
+  assert.equal(names.length, 3);
+  assert.match(names[0], /^[0-9a-z]{8,}$/);
+  assert.deepEqual(new Set(names).size, 1);
+
+  const second = loadShim({ cache: {} });
+  second.storage.setItem("a", "1");
+  assert.notEqual(second.posted.find((m) => m.__avState).document, names[0]);
 });
 
 // The notice is the version view's alone. A widget and an anonymous render also

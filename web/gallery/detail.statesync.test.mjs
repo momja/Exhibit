@@ -120,7 +120,9 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
   return { ...page, api, port, advance: clock.advance, pendingSync: () => syncRequest };
 }
 
-const stateWrite = (key, value) => ({ __avState: true, artifactId: ID, op: "set", key, value });
+// Every write names the document it came from (Exh-3qkq); a test that replaces
+// the document names the next one.
+const stateWrite = (key, value, document = "first") => ({ __avState: true, artifactId: ID, document, op: "set", key, value });
 const synced = (changed, live) => ({ __avStateSynced: true, artifactId: ID, changed, live });
 
 const formRequest = {
@@ -728,7 +730,7 @@ test("a conflicting write during a preview fetch preserves the frame until the v
   assert.notEqual(frame.contentWindow, original);
   assert.equal(frame.src, preview.url);
   assert.equal(byId("state-changed-banner").hidden, true);
-  await postFromFrame({ ...stateWrite("water", "7"), version: 8, expected: { value: "6" } });
+  await postFromFrame({ ...stateWrite("water", "7", "second"), version: 8, expected: { value: "6" } });
   assert.equal(api.calls.filter(call => call.method === "PUT").length, 2);
 });
 
@@ -737,10 +739,10 @@ test("a late rejection from a retired frame cannot block edits in the new one", 
   const { api, frame, postFromFrame, byId } = await loadDetail({ responses: [pending.promise] });
   await postFromFrame(stateWrite("water", "4"));
   await frame.dispatchEvent({ type: "load" });
+  await postFromFrame(stateWrite("water", "6", "second"));
   pending.resolve({ ok: false, status: 409 });
   await settle();
   assert.equal(byId("state-changed-banner").hidden, true);
-  await postFromFrame(stateWrite("water", "6"));
   assert.equal(api.calls.filter(call => call.method === "PUT").length, 2);
 });
 
@@ -750,7 +752,7 @@ test("a late rejection from a retired frame cannot block edits in the new one", 
 const dropped = () => ({ then(_resolve, reject) { reject(new TypeError("Load failed")); } });
 const never = () => new Promise(() => {});
 const puts = (api) => api.calls.filter(call => call.method === "PUT");
-const counted = (value, expected) => ({ ...stateWrite("water", value), version: 3, expected: { value: expected } });
+const counted = (value, expected, document) => ({ ...stateWrite("water", value, document), version: 3, expected: { value: expected } });
 const STILL_SAVING = "Still saving your edits…";
 
 for (const [name, failure] of [
@@ -858,7 +860,7 @@ test("a replaced frame's last edit is still saved, before the new frame's", asyn
   await postFromFrame(counted("4", "3"));
   await settle();
   await frame.dispatchEvent({ type: "load" });
-  await postFromFrame(counted("9", "4"));
+  await postFromFrame(counted("9", "4", "second"));
   await settle();
   assert.equal(puts(api).length, 1);
 
@@ -873,12 +875,108 @@ test("a replaced frame's refusal drops its own later edits but not the new frame
   await postFromFrame(counted("4", "3"));
   await postFromFrame(counted("5", "4"));
   await frame.dispatchEvent({ type: "load" });
-  await postFromFrame(counted("9", "3"));
+  await postFromFrame(counted("9", "3", "second"));
   first.resolve({ ok: false, status: 409 });
   await settle();
   assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "9"],
     "the old document's second edit assumed its first saved");
   assert.equal(byId("state-changed-banner").hidden, true, "the hold belongs to the document on screen");
+});
+
+// The load event of the document that was refused is not a new document.
+for (const [when, refuseFirst] of [["after", false], ["before", true]]) {
+  test(`a refusal that arrives ${when} the frame's own load event still holds its edits`, async () => {
+    const first = deferred();
+    const { api, frame, byId, postFromFrame } = await loadDetail({ responses: [first.promise] });
+    const reads = () => api.calls.filter(call => call.method === "GET" && call.path === STATE_URL).length;
+    await postFromFrame(counted("4", "3"));
+    if (refuseFirst) {
+      first.resolve({ ok: false, status: 409 });
+      await settle();
+    }
+    await frame.dispatchEvent({ type: "load" });
+    if (!refuseFirst) {
+      first.resolve({ ok: false, status: 409 });
+      await settle();
+    }
+    assert.equal(byId("state-changed-banner").hidden, false);
+    await postFromFrame(counted("5", "4"));
+    await settle();
+    assert.equal(puts(api).length, 1, "the next edit assumed the refused one saved");
+    assert.equal(reads(), 0, "no resync replaces the edits on screen");
+
+    await postFromFrame(counted("8", "7", "second"));
+    await settle();
+    assert.equal(byId("state-changed-banner").hidden, true, "a new document has the latest data");
+    assert.equal(puts(api).length, 2);
+  });
+}
+
+test("a reload replaces the held document, and its late refusals hold nothing", async () => {
+  const page = await loadDetail({ responses: [{ ok: false, status: 409 }] });
+  const { document, byId, postFromFrame, api } = page;
+  await postFromFrame(counted("4", "3"));
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, false);
+  await document.dispatchEvent({ type: "exhibit:preview-replacing" });
+  assert.equal(byId("state-changed-banner").hidden, true);
+  await postFromFrame(counted("5", "4"));
+  await settle();
+  assert.equal(puts(api).length, 1, "the refused document's edits are still dropped");
+});
+
+test("an edit not saved within half a day is held, since the server no longer knows it", async () => {
+  let now = Date.UTC(2026, 0, 1);
+  class Clock extends Date { static now() { return now; } }
+  const { api, advance, byId, postFromFrame } = await loadDetail({
+    responses: [dropped(), dropped()],
+    globals: { Date: Clock }
+  });
+  await postFromFrame(counted("4", "3"));
+  await advance(1000);
+  assert.equal(puts(api).length, 2, "an ordinary retry");
+  now += 12 * 60 * 60 * 1000;
+  await advance(2000);
+  assert.equal(puts(api).length, 2, "a phone put away overnight does not send it again");
+  assert.equal(byId("state-changed-banner").hidden, false);
+});
+
+test("an edit that names no predecessor is sent once, never repeated", async () => {
+  const { api, advance, byId, postFromFrame } = await loadDetail({ responses: [{ ok: false, status: 502 }] });
+  await postFromFrame({ __avState: true, artifactId: ID, document: "first", op: "clear" });
+  await advance(16000);
+  assert.equal(api.calls.filter(call => call.method === "DELETE").length, 1);
+  assert.equal(byId("state-changed-banner").hidden, false);
+});
+
+test("every attempt at an edit goes as the user who made it", async () => {
+  let user = "user_a";
+  const { api, advance, postFromFrame } = await loadDetail({
+    responses: [dropped()],
+    globals: { apiSessionUser: () => user }
+  });
+  await postFromFrame(counted("4", "3"));
+  user = "user_b";
+  await advance(1000);
+  assert.deepEqual(puts(api).map(call => call.sessionUser), ["user_a", "user_a"]);
+});
+
+test("writes queued behind a slow one say so, counted from when they were made", async () => {
+  const first = deferred();
+  const second = deferred();
+  const { advance, byId, postFromFrame } = await loadDetail({ responses: [first.promise, second.promise] });
+  const saving = byId("state-save-status");
+  await postFromFrame(counted("4", "3"));
+  await postFromFrame(counted("5", "4"));
+  await advance(5000);
+  assert.equal(saving.textContent, STILL_SAVING);
+
+  first.resolve({ ok: true, status: 204 });
+  await settle();
+  assert.equal(saving.textContent, STILL_SAVING, "the second edit has waited five seconds too");
+  second.resolve({ ok: true, status: 204 });
+  await settle();
+  assert.equal(saving.textContent, "");
 });
 
 for (const status of [401, 403, 409]) {

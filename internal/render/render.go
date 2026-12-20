@@ -1314,6 +1314,14 @@ const shimTemplate = `<script>
     else observed[key] = value;
   }
 
+  // Every write names the document it came from. The host frame sees one
+  // window whatever document it holds, and its load event comes after the
+  // writes a document makes while it starts, so this name is how the host
+  // tells a refused document's later writes from a new document's (Exh-3qkq).
+  var DOCUMENT = Array.prototype.map.call(crypto.getRandomValues(new Uint32Array(4)), function(n) {
+    return n.toString(36);
+  }).join('');
+
   // Writes go to the trusted host frame (same-origin with the API and
   // authenticated) via postMessage. The sandbox gives this iframe an opaque
   // 'null' origin, so it cannot call the API cross-origin itself. targetOrigin
@@ -1332,7 +1340,7 @@ const shimTemplate = `<script>
     }
     if (window.parent === window) return; // top-level: no host to persist through
     localWriteGeneration++;
-    var msg = { __avState: true, artifactId: ARTIFACT_ID, version: VERSION_SEQ, op: op };
+    var msg = { __avState: true, artifactId: ARTIFACT_ID, document: DOCUMENT, version: VERSION_SEQ, op: op };
     if (op === 'clear') {
       msg.expected = { all: observed };
       observed = Object.create(null);

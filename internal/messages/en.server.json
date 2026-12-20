@@ -619,6 +619,10 @@
     "message": "Sign-in failed",
     "description": "Heading of the sign-in error page."
   },
+  "server.api.auth.sessionChanged": {
+    "message": "The account signed in here changed. Reload the page to continue.",
+    "description": "Error when the browser sent a change again after renewing an expired sign-in (a phone put the app away, say), and by then a different account was signed in, so the change was not made."
+  },
   "server.api.bodylimit.couldNotReadBody": {
     "message": "could not read request body",
     "description": "API error when a request’s body could not be read."

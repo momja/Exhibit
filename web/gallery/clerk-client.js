@@ -9,7 +9,9 @@ function withTimeout(promise, message) {
   let timer;
   return Promise.race([
     promise,
-    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), loadTimeout); }),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error(message), { timedOut: true })), loadTimeout);
+    }),
   ]).finally(() => clearTimeout(timer));
 }
 
@@ -94,10 +96,26 @@ function msUntilSessionExpires() {
 
 // A start that failed, on a phone that came back offline say, is not the answer
 // for the rest of the page's life: the next caller starts again.
+//
+// One that ran out of time leaves its downloads and the SDK's own load running
+// for the next start to wait on, because either may still finish and starting
+// them over could run Clerk twice. After this many starts in a row have run
+// out of time, Clerk has stalled: starting fails at once, saying so, and only
+// a reload starts it afresh. The first may only be a phone that came back with
+// its timer overdue.
+const stalledAfter = 4;
+let timeouts = 0;
+
 export function clerkClient() {
+  if (timeouts >= stalledAfter) {
+    return Promise.reject(Object.assign(new Error(msg('clerk.stalled')), { stalled: true }));
+  }
   if (!clientPromise) {
     clientPromise = withTimeout(loadClient(), msg('clerk.noResponse'));
-    clientPromise.catch(() => { clientPromise = null; });
+    clientPromise.then(() => { timeouts = 0; }, error => {
+      clientPromise = null;
+      timeouts = error.timedOut ? timeouts + 1 : 0;
+    });
   }
   return clientPromise;
 }
