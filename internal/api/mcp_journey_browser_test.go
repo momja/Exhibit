@@ -195,7 +195,12 @@ func TestMCPBriefingJourneyBrowser(t *testing.T) {
 	require.Zero(t, f.broker.Load())
 	require.Zero(t, f.meetings.Load())
 	b.viewport(1280)
-	b.run(chromedp.Click(chromedp.CSS(`#access-review [data-kind="connection"] a`)), chromedp.WaitVisible(chromedp.CSS("#connection-access")))
+	follow(`#access-review [data-kind="connection"] a`)
+	// The review records its return URL with replaceState before leaving.
+	// Wait for the destination document before polling its account options.
+	chooser, cancelChooser := context.WithTimeout(ctx, 12*time.Second)
+	defer cancelChooser()
+	require.NoError(t, chromedp.Do(chooser, chromedp.WaitVisible(chromedp.CSS("#connection-access"))))
 	wait(`document.querySelectorAll('#connection-access .connect-form a').length===2`)
 	follow(`#connection-access .connect-form a[href*="connection=work"]`)
 	follow(".grant-form button")
