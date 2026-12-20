@@ -12,16 +12,14 @@ func rememberConnectionWithdrawal(ctx context.Context, tx *sql.Tx, rec *Connecti
 	if fingerprint == "" {
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO artifact_setup_decisions(artifact_id, item, decision)
-		SELECT a.id, ?, 'denied'
-		FROM artifact_connection_grants g
-		JOIN artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
-		JOIN artifact_setups s ON s.artifact_id=a.id AND s.source_blob_id=a.source_blob_id
-		WHERE g.viewer_id=? AND g.connection_id=? AND (?='' OR a.id=?)
-		AND EXISTS (SELECT 1 FROM json_each(s.declaration, '$.connections') r
-			WHERE r.value->>'provider'=? AND r.value->>'fingerprint'=?)
-		ON CONFLICT(artifact_id, item) DO UPDATE SET decision='denied'`,
-		"connection:"+rec.Provider+":"+fingerprint, rec.OwnerID, rec.ID, artifactID, artifactID, rec.Provider, fingerprint)
+	// Update only a service the artifact has requested. Withdrawing a
+	// suggestion retires its display, but the owner can still unlink it.
+	_, err := tx.ExecContext(ctx, `UPDATE artifact_setup_decisions SET decision='denied'
+		WHERE item=? AND artifact_id IN (
+			SELECT a.id FROM artifact_connection_grants g
+			JOIN artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
+			WHERE g.viewer_id=? AND g.connection_id=? AND (?='' OR a.id=?)
+		)`, "connection:"+rec.Provider+":"+fingerprint, rec.OwnerID, rec.ID, artifactID, artifactID)
 	return err
 }
 

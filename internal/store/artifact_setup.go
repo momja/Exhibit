@@ -104,7 +104,20 @@ func replaceArtifactSetupTx(ctx context.Context, tx *sql.Tx, id, source string, 
 		updated=excluded.updated, declaration=excluded.declaration
 		WHERE source_blob_id <> excluded.source_blob_id OR agent <> excluded.agent OR declaration <> excluded.declaration`,
 		id, uuid.NewString(), source, setup.Agent, setup.Updated, string(data))
-	return err
+	if err != nil {
+		return err
+	}
+	// A request satisfied by an existing grant may never need a review.
+	// Keep only its service key so a later unlink can record a refusal,
+	// even while the declaration is absent. Never reset an owner's choice.
+	for _, c := range setup.Connections {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO artifact_setup_decisions(artifact_id,item,decision)
+			VALUES (?,?,'requested') ON CONFLICT(artifact_id,item) DO NOTHING`,
+			id, "connection:"+c.Provider+":"+c.Fingerprint); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *SQLiteStore) GetArtifactSetup(ctx context.Context, ownerID int64, artifactID string) (*ArtifactSetup, error) {
@@ -118,7 +131,8 @@ func getArtifactSetupTx(ctx context.Context, q rowQueryer, ownerID int64, artifa
 	var setup ArtifactSetup
 	var source, declaration, decisions, access string
 	err := q.QueryRowContext(ctx, `SELECT s.id, s.artifact_id, s.source_blob_id, s.agent, s.updated, s.declaration,
-		(SELECT json_group_object(item,decision) FROM artifact_setup_decisions WHERE artifact_id=a.id),
+		(SELECT json_group_object(item,decision) FROM artifact_setup_decisions
+			WHERE artifact_id=a.id AND decision<>'requested'),
 		json_array(a.inference_approved,a.network_unrestricted,a.share_state_mode,
 			EXISTS (SELECT 1 FROM share_links WHERE artifact_id=a.id),
 			(SELECT json_group_array(recipient_id ORDER BY recipient_id) FROM share_grants WHERE artifact_id=a.id),

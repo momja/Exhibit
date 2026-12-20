@@ -12,10 +12,12 @@ CREATE TABLE artifact_setups (
 
 -- Item identity is independent of wording and of the source revision.
 -- Keep the owner's answer when a later save drops and re-adds the item.
+-- A connection can already be linked when first requested. 'requested'
+-- tracks its service identity for later unlinking without implying a choice.
 CREATE TABLE artifact_setup_decisions (
     artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
     item TEXT NOT NULL,
-    decision TEXT NOT NULL CHECK (decision IN ('seen', 'deferred', 'denied', 'approved')),
+    decision TEXT NOT NULL CHECK (decision IN ('requested', 'seen', 'deferred', 'denied', 'approved')),
     PRIMARY KEY (artifact_id, item)
 );
 
