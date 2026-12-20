@@ -51,7 +51,7 @@ import (
 // shared item an artifact (Exh-62nw).
 //
 // All five moved when the storage shim began naming its document on every
-// write (Exh-3qkq), and nothing else.
+// write and telling the host that name when asked (Exh-3qkq), and nothing else.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -67,11 +67,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "c49ad3cdfa729f3929d323b6438c20c1691cdca628e64450de7ef601716c795b",
-		"widget":                   "ab9149b2290da7b6e683fa98e3c0bf6bab4fe843ebac62c1f26f228f807e1134",
-		"share-widget":             "1dcabe84c491f860f62de662b23560d796a6b23f0ac76ce0ab0c9fb145c1d11a",
-		"share":                    "02cc830b333ca797556f56853b7f9412a9e7b10b9a843a8acee58d2395522389",
-		"version":                  "4e90cdb0866895c172bb498fd78fab4f117aabd14bd9ccd99add095a61e3e311",
+		"artifact-and-direct-open": "a295dea265b4b9f78b56ce27d101f51d165de35e7d7447ac3cdb3a78f61bff32",
+		"widget":                   "1166905bf2ba5b045fd94e7585c4194bd0e9a05291ddb9efd81f6e139c90ad30",
+		"share-widget":             "c18e6137729cdb80fe2d4018a005417dd9267a4cdeb53fc65c1f5ace464174f4",
+		"share":                    "a1bdd5b137c286b4f89ff01d3a07552e41b2f2f29fe78ca5b95cfb410e564d26",
+		"version":                  "23138538139aa510e890aa59ae352b42600099f191af379d17fc563fea392cbe",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)

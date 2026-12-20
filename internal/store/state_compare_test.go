@@ -96,7 +96,7 @@ func TestCompareStateRefusesASecondEditWithTheSameValue(t *testing.T) {
 	assert.ErrorIs(t, compare(unnamed), ErrStateChanged, "an edit with no name cannot claim an earlier one")
 }
 
-// Receipts are kept a day, so a principal's stay few.
+// Receipts are kept a week, so a principal's stay few.
 func TestCompareStateForgetsOldReceipts(t *testing.T) {
 	ctx := context.Background()
 	f := newSharedFixture(t, ShareStateOwn)
@@ -110,8 +110,11 @@ func TestCompareStateForgetsOldReceipts(t *testing.T) {
 	}
 
 	require.NoError(t, compare(StateEdit{Key: text("a"), Value: text("1"), Expected: &StateMatch{}, Write: "old"}))
-	_, err := s.db.ExecContext(ctx, `UPDATE artifact_state_writes SET saved_at = datetime('now', '-25 hours') WHERE write_id='old'`)
+	require.NoError(t, compare(StateEdit{Key: text("c"), Value: text("1"), Expected: &StateMatch{}, Write: "recent"}))
+	_, err := s.db.ExecContext(ctx, `UPDATE artifact_state_writes SET saved_at = datetime('now', '-169 hours') WHERE write_id='old'`)
+	require.NoError(t, err)
+	_, err = s.db.ExecContext(ctx, `UPDATE artifact_state_writes SET saved_at = datetime('now', '-6 days') WHERE write_id='recent'`)
 	require.NoError(t, err)
 	require.NoError(t, compare(StateEdit{Key: text("b"), Value: text("1"), Expected: &StateMatch{}, Write: "new"}))
-	assert.Equal(t, 1, receipts())
+	assert.Equal(t, 2, receipts(), "the receipt from six days ago is kept")
 }

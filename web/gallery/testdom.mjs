@@ -198,6 +198,7 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}) {
     JSON,
     Promise,
     crypto: globalThis.crypto,
+    performance: globalThis.performance,
     ...globals
   });
   context.globalThis = context;

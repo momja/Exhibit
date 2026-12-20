@@ -110,14 +110,26 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
   const port = { replies: [], closed: false, postMessage(state) { this.replies.push(state); }, close() { this.closed = true; } };
   const postMessage = frame.contentWindow.postMessage;
   let syncRequest;
+  // The document the frame holds answers the host's check after each load
+  // (Exh-3qkq); loadDocument puts a new one there.
+  let shownDocument = "first";
   frame.contentWindow.postMessage = function (message) {
     postMessage.call(this, message);
     if (message.__avStateSyncRequest) {
       syncRequest = postFromFrame({ __avStateSyncPort: true, artifactId: ID, request: message.request, channel: frameChannel }, this, [port]);
     }
+    if (message.__avStateDocumentCheck) {
+      postFromFrame({ __avStateDocument: true, artifactId: ID, check: message.check, document: shownDocument }, this);
+    }
   };
   await page.loadModule(path.join(ASSETS, 'detail.js'));
-  return { ...page, api, port, advance: clock.advance, pendingSync: () => syncRequest };
+  await settle();
+  const loadDocument = async (name) => {
+    shownDocument = name;
+    await frame.dispatchEvent({ type: "load" });
+    await settle();
+  };
+  return { ...page, api, port, advance: clock.advance, pendingSync: () => syncRequest, loadDocument };
 }
 
 // Every write names the document it came from (Exh-3qkq); a test that replaces
@@ -736,9 +748,9 @@ test("a conflicting write during a preview fetch preserves the frame until the v
 
 test("a late rejection from a retired frame cannot block edits in the new one", async () => {
   const pending = deferred();
-  const { api, frame, postFromFrame, byId } = await loadDetail({ responses: [pending.promise] });
+  const { api, loadDocument, postFromFrame, byId } = await loadDetail({ responses: [pending.promise] });
   await postFromFrame(stateWrite("water", "4"));
-  await frame.dispatchEvent({ type: "load" });
+  await loadDocument("second");
   await postFromFrame(stateWrite("water", "6", "second"));
   pending.resolve({ ok: false, status: 409 });
   await settle();
@@ -856,10 +868,10 @@ test("writes made while the frame loads keep their order through its load event"
 });
 
 test("a replaced frame's last edit is still saved, before the new frame's", async () => {
-  const { api, advance, frame, byId, postFromFrame } = await loadDetail({ responses: [dropped()] });
+  const { api, advance, loadDocument, byId, postFromFrame } = await loadDetail({ responses: [dropped()] });
   await postFromFrame(counted("4", "3"));
   await settle();
-  await frame.dispatchEvent({ type: "load" });
+  await loadDocument("second");
   await postFromFrame(counted("9", "4", "second"));
   await settle();
   assert.equal(puts(api).length, 1);
@@ -871,10 +883,10 @@ test("a replaced frame's last edit is still saved, before the new frame's", asyn
 
 test("a replaced frame's refusal drops its own later edits but not the new frame's", async () => {
   const first = deferred();
-  const { api, frame, byId, postFromFrame } = await loadDetail({ responses: [first.promise] });
+  const { api, loadDocument, byId, postFromFrame } = await loadDetail({ responses: [first.promise] });
   await postFromFrame(counted("4", "3"));
   await postFromFrame(counted("5", "4"));
-  await frame.dispatchEvent({ type: "load" });
+  await loadDocument("second");
   await postFromFrame(counted("9", "3", "second"));
   first.resolve({ ok: false, status: 409 });
   await settle();
@@ -887,14 +899,14 @@ test("a replaced frame's refusal drops its own later edits but not the new frame
 for (const [when, refuseFirst] of [["after", false], ["before", true]]) {
   test(`a refusal that arrives ${when} the frame's own load event still holds its edits`, async () => {
     const first = deferred();
-    const { api, frame, byId, postFromFrame } = await loadDetail({ responses: [first.promise] });
+    const { api, byId, postFromFrame, loadDocument } = await loadDetail({ responses: [first.promise] });
     const reads = () => api.calls.filter(call => call.method === "GET" && call.path === STATE_URL).length;
     await postFromFrame(counted("4", "3"));
     if (refuseFirst) {
       first.resolve({ ok: false, status: 409 });
       await settle();
     }
-    await frame.dispatchEvent({ type: "load" });
+    await loadDocument("first");
     if (!refuseFirst) {
       first.resolve({ ok: false, status: 409 });
       await settle();
@@ -905,12 +917,50 @@ for (const [when, refuseFirst] of [["after", false], ["before", true]]) {
     assert.equal(puts(api).length, 1, "the next edit assumed the refused one saved");
     assert.equal(reads(), 0, "no resync replaces the edits on screen");
 
+    await loadDocument("second");
+    assert.equal(byId("state-changed-banner").hidden, true, "a new document has the latest data");
+    assert.equal(reads(), 1, "and is brought up to date");
     await postFromFrame(counted("8", "7", "second"));
     await settle();
-    assert.equal(byId("state-changed-banner").hidden, true, "a new document has the latest data");
     assert.equal(puts(api).length, 2);
   });
 }
+
+// A document is the artifact's own code, so what it says about itself does
+// not move the hold; only the host's check after a load does.
+test("a held document cannot lift its own hold by naming another", async () => {
+  const { api, byId, postFromFrame } = await loadDetail({ responses: [{ ok: false, status: 409 }] });
+  await postFromFrame(counted("4", "3"));
+  await settle();
+  await postFromFrame(counted("5", "4", "invented"));
+  await postFromFrame({ __avState: true, artifactId: ID, document: "other", op: "bogus" });
+  await postFromFrame({ __avStateDocument: true, artifactId: ID, check: 1, document: "unasked" });
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, false);
+});
+
+test("a write that names no document is not sent", async () => {
+  const { api, postFromFrame } = await loadDetail();
+  for (const document of [undefined, "", { name: "x" }, "x".repeat(65)]) {
+    await postFromFrame({ ...counted("4", "3"), document });
+  }
+  await settle();
+  assert.equal(puts(api).length, 0);
+});
+
+test("a hold for a session that ended reloads the page, since the frame cannot", async () => {
+  const page = await loadDetail({ responses: [{ ok: false, status: 401 }] });
+  let reloads = 0;
+  page.window.location.reload = () => { reloads++; };
+  const { frame } = page;
+  const src = frame.src;
+  await page.postFromFrame(counted("4", "3"));
+  await settle();
+  assert.equal(page.byId("state-changed-banner").hidden, false);
+  await page.byId("state-changed-reload").click();
+  assert.equal(reloads, 1);
+  assert.equal(frame.src, src);
+});
 
 test("a reload replaces the held document, and its late refusals hold nothing", async () => {
   const page = await loadDetail({ responses: [{ ok: false, status: 409 }] });
@@ -925,21 +975,27 @@ test("a reload replaces the held document, and its late refusals hold nothing", 
   assert.equal(puts(api).length, 1, "the refused document's edits are still dropped");
 });
 
-test("an edit not saved within half a day is held, since the server no longer knows it", async () => {
-  let now = Date.UTC(2026, 0, 1);
-  class Clock extends Date { static now() { return now; } }
-  const { api, advance, byId, postFromFrame } = await loadDetail({
-    responses: [dropped(), dropped()],
-    globals: { Date: Clock }
+// Asleep, a phone's monotonic clock may stand still while its wall clock moves
+// on; a wall clock can be set back while the monotonic one moves on.
+for (const [name, asleep, setBack] of [["while asleep", true, false], ["with the clock set back", false, true]]) {
+  test(`an edit not saved within a day ${name} is held, since the server may no longer know it`, async () => {
+    let wall = Date.UTC(2026, 0, 1), monotonic = 0;
+    class Clock extends Date { static now() { return wall; } }
+    const { api, advance, byId, postFromFrame } = await loadDetail({
+      responses: [dropped(), dropped()],
+      globals: { Date: Clock, performance: { now: () => monotonic } }
+    });
+    await postFromFrame(counted("4", "3"));
+    await advance(1000);
+    assert.equal(puts(api).length, 2, "an ordinary retry");
+    const day = 24 * 60 * 60 * 1000;
+    if (asleep) wall += day;
+    if (setBack) { wall -= 60 * 60 * 1000; monotonic += day; }
+    await advance(2000);
+    assert.equal(puts(api).length, 2, "it is not sent again");
+    assert.equal(byId("state-changed-banner").hidden, false);
   });
-  await postFromFrame(counted("4", "3"));
-  await advance(1000);
-  assert.equal(puts(api).length, 2, "an ordinary retry");
-  now += 12 * 60 * 60 * 1000;
-  await advance(2000);
-  assert.equal(puts(api).length, 2, "a phone put away overnight does not send it again");
-  assert.equal(byId("state-changed-banner").hidden, false);
-});
+}
 
 test("an edit that names no predecessor is sent once, never repeated", async () => {
   const { api, advance, byId, postFromFrame } = await loadDetail({ responses: [{ ok: false, status: 502 }] });

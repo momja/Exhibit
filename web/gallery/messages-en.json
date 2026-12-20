@@ -1088,11 +1088,11 @@
   },
   "gallery.session.changed": {
     "message": "The account signed in here changed. Reload the page to continue.",
-    "description": "Error when a change made on this page was not sent because a different account has signed in since, in another tab say."
+    "description": "Error the person sees on an Exhibit page, for example an artifact’s page as it saves, when a change made on the page was not sent because a different account has signed in since, in another tab say."
   },
   "gallery.session.notRenewed": {
     "message": "Your sign-in couldn’t be renewed. Check your connection and try again.",
-    "description": "Error when the page was away long enough for its sign-in to expire (a phone put the app away, say) and renewing it failed, usually for want of a connection."
+    "description": "Error the person sees on an Exhibit page, for example the saved-data editor, when the page was put away long enough for its sign-in to expire (a phone, say) and renewing the sign-in failed or took too long, usually for want of a connection."
   },
   "gallery.state.readOnly": {
     "message": "This artifact cannot save data for you.",
@@ -1408,7 +1408,7 @@
   },
   "clerk.stalled": {
     "message": "The account service stopped responding. Reload the page to try again.",
-    "description": "Hosted account panel (Clerk is the sign-in service). Error when it kept failing to load and only reloading the page will start it again."
+    "description": "Hosted account panel (Clerk is the sign-in service). Error the person sees when the sign-in service kept failing to load and only reloading the page will start it again."
   },
   "clerk.menuSettings": {
     "message": "Settings",
@@ -2629,7 +2629,7 @@
   },
   "detail.state.stillSaving": {
     "message": "Still saving your edits…",
-    "description": "On an artifact’s page, which shows the artifact running in a frame. Status shown when the person’s latest change to the artifact’s saved data has not reached the server after a few seconds, because the connection dropped or the server did not answer, while it is being sent again. Cleared once it saves."
+    "description": "On an artifact’s page, which shows the artifact running in a frame. Status the person sees when the save of their latest change to the artifact’s saved data has not been confirmed after a few seconds, because the connection dropped or the server did not answer, while it is being sent again. Cleared once it is confirmed."
   },
   "detail.actions.approvalRequired": {
     "message": "The owner must approve this artifact’s actions in Edit before it can save changes.",

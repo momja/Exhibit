@@ -132,20 +132,24 @@
   // standing, and so does Clerk that stalled and only a reload restarts. A
   // renewal that could not finish (no network, or Clerk still starting) says
   // nothing about the session, so the request fails the way a dropped
-  // connection does, and a caller that retries those will try again. Requests
-  // refused together share one renewal, and each stops waiting for it when
-  // its own signal aborts.
+  // connection does, and a caller that retries those will try again. So does
+  // one that finished long after the request was refused, a phone put away
+  // mid-renewal say: the caller, not this, decides whether a request that old
+  // may still go. Requests refused together share one renewal, and each stops
+  // waiting for it when its own signal aborts.
   var RENEWAL_MS = 10000;
+  var RESEND_WITHIN_MS = 30000;
   var SESSION_USER = 'X-Exhibit-Session-User';
   var sessionRenewal = null;
 
   async function fetchRenewingSession(path, opts, pinned) {
     var current = tokenUser(sessionCookie());
     if (pinned) {
-      if (current && current !== pinned) return answer(401, 'Unauthorized', msg('gallery.session.changed'));
+      if (current && current !== pinned) return sessionChanged();
       opts.headers[SESSION_USER] = pinned;
     }
     var sender = pinned || current;
+    var sent = elapsed();
     var response = await fetch(path, opts);
     if (response.status !== 401 || !sender) return response;
     var token;
@@ -157,9 +161,26 @@
       throw new TypeError(msg('gallery.session.notRenewed'));
     }
     if (!token || tokenUser(token) !== sender) return response;
+    if (sent() >= RESEND_WITHIN_MS) throw new TypeError(msg('gallery.session.notRenewed'));
+    current = tokenUser(sessionCookie());
+    if (current && current !== sender) return sessionChanged();
     var headers = Object.assign({}, opts.headers);
     headers[SESSION_USER] = sender;
     return fetch(path, Object.assign({}, opts, { headers: headers }));
+  }
+
+  function sessionChanged() {
+    return answer(401, 'Unauthorized', msg('gallery.session.changed'));
+  }
+
+  // Time since this was called, by whichever clock says more: the wall clock
+  // counts time asleep, and the monotonic one cannot be set back.
+  function elapsed() {
+    var wall = Date.now();
+    var monotonic = performance.now();
+    return function() {
+      return Math.max(Date.now() - wall, performance.now() - monotonic);
+    };
   }
 
   // The new token, or null when there is no session to renew. Hosted pages

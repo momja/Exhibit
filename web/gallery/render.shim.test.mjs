@@ -437,6 +437,21 @@ test("every write names its document, and no other document shares the name", ()
   assert.notEqual(second.posted.find((m) => m.__avState).document, names[0]);
 });
 
+test("a document tells the host its name when the host asks, and only then", async () => {
+  const { storage, posted, fromHost } = loadShim({ cache: {} });
+  storage.setItem("a", "1");
+  const name = posted.find((m) => m.__avState).document;
+  const check = { __avStateDocumentCheck: true, artifactId: ARTIFACT_ID, check: 7 };
+
+  await fromHost(check, { origin: "https://elsewhere.test" });
+  assert.equal(posted.filter((m) => m.__avStateDocument).length, 0);
+
+  await fromHost(check);
+  const answers = posted.filter((m) => m.__avStateDocument);
+  assert.deepEqual(answers.map((m) => ({ ...m })),
+    [{ __avStateDocument: true, artifactId: ARTIFACT_ID, check: 7, document: name }]);
+});
+
 // The notice is the version view's alone. A widget and an anonymous render also
 // refuse writes, but for reasons the person looking at them has no decision to
 // make about, and the ordinary render writes through.

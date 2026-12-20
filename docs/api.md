@@ -611,7 +611,7 @@ See [conditional data edits](home-widgets.md#browser-concurrency) for the
 `state_changed`. A client may resend an edit whose response it lost: a
 conditional PUT or DELETE may carry `"write"`, a name of up to 64 bytes it
 keeps for every send of that edit. The server keeps the names of committed
-edits for a day, and a repeat under one of them succeeds without changing
+edits for a week, and a repeat under one of them succeeds without changing
 anything. Legacy edits without a precondition remain unconditional.
 
 `GET /api/artifacts/:id/state/events` streams notices for the same rows

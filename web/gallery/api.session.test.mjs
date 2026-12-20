@@ -253,3 +253,41 @@ test("a page without a hosted session pins nothing", async () => {
   assert.equal((await page.window.apiStateFetch(STATE_URL, { ...write, sessionUser: "" })).status, 200);
   assert.ok(!(SENDER in net.sent[0].opts.headers));
 });
+
+// A renewal that finished long after the refusal, on a phone put away
+// mid-renewal, does not send the request: whether a request that old may
+// still go is its caller's to decide.
+for (const [name, asleep] of [["a phone asleep", true], ["a clock set back", false]]) {
+  test(`a renewal that ends long after the refusal, with ${name}, sends nothing more`, async () => {
+    let wall = Date.UTC(2026, 0, 1), monotonic = 0, renewed;
+    class Clock extends Date { static now() { return wall; } }
+    const net = network([401]);
+    const session = hostedSession(() => new Promise(resolve => { renewed = resolve; }));
+    const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk,
+      Date: Clock, performance: { now: () => monotonic } });
+
+    const saving = window.apiStateFetch(STATE_URL, { ...write, sessionUser: "user_a" });
+    await tick();
+    if (asleep) wall += 25 * 60 * 60 * 1000;
+    else { wall -= 60 * 60 * 1000; monotonic += 60 * 1000; }
+    renewed(token("user_a"));
+    await assert.rejects(saving, { name: "TypeError", message: msg("gallery.session.notRenewed") });
+    assert.equal(net.sent.length, 1);
+  });
+}
+
+test("a request is not resent once another user has signed in during its renewal", async () => {
+  const net = network([401]);
+  let renewed;
+  const session = hostedSession(() => new Promise(resolve => { renewed = resolve; }));
+  const page = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
+
+  const saving = page.window.apiStateFetch(STATE_URL, { ...write, sessionUser: "user_a" });
+  await tick();
+  page.document.cookie = "__session=" + token("user_b");
+  renewed(token("user_a"));
+  const response = await saving;
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, msg("gallery.session.changed"));
+  assert.equal(net.sent.length, 1);
+});

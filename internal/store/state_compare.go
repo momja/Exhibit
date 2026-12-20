@@ -86,9 +86,11 @@ func (e StateEdit) applied(ctx context.Context, tx *sql.Tx, id string, principal
 	return found, err
 }
 
-// stateWriteReceiptAge is how long a receipt is kept: far longer than a page
-// keeps resending, and short enough that a principal's receipts stay few.
-const stateWriteReceiptAge = "-1 day"
+// stateWriteReceiptAge is how long a receipt is kept: a week, seven times as
+// long as a page keeps resending one edit (web/gallery/detail.js), so a device
+// whose clock was set back still finds it, and short enough that a
+// principal's receipts stay few.
+const stateWriteReceiptAge = "-7 days"
 
 func (e StateEdit) recordReceipt(ctx context.Context, tx *sql.Tx, id string, principal ViewerID) error {
 	if e.Write == "" {

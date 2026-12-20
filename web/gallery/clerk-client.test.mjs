@@ -191,12 +191,14 @@ test('a page of an instance without Clerk has nothing to start', async t => {
 });
 
 // Exh-3qkq: a load that never settles cannot be restarted without running
-// Clerk twice, so after a few waits starting says it stalled, at once.
-test('a start that keeps running out of time reports Clerk stalled', async t => {
+// Clerk twice, so after a few waits starting says it stalled, at once, until
+// the load finishes after all.
+test('a start that keeps running out of time reports Clerk stalled until it loads', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const page = fakePage(t, 'complete');
-  let loads = 0;
-  globalThis.window.Clerk = { load: () => { loads++; return new Promise(() => {}); } };
+  let loads = 0, loaded = 0, finish;
+  globalThis.window.Clerk = { load: () => { loads++; return new Promise(resolve => { finish = resolve; }); } };
+  globalThis.window.dispatchEvent = event => { if (event.type === 'exhibit:clerk-loaded') loaded++; };
   const { clerkClient } = await import(`data:text/javascript,${encodeURIComponent(source)}#stalled`);
 
   for (let wait = 1; wait <= 4; wait++) {
@@ -212,4 +214,9 @@ test('a start that keeps running out of time reports Clerk stalled', async t => 
   await assert.rejects(clerkClient(), error => error.stalled === true && /Reload/.test(error.message));
   assert.equal(page.scripts.length, 2, 'the downloads were never started twice');
   assert.equal(loads, 1, 'nor was the SDK');
+
+  finish();
+  await flush();
+  assert.equal(await clerkClient(), globalThis.window.Clerk, 'a load that finished late is used');
+  assert.equal(loaded, 1);
 });

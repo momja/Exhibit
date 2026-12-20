@@ -57,6 +57,7 @@ liveArtifactFrame()?.addEventListener('load', () => {
   // listening, and a change notice for it would have gone unanswered. One
   // resync once the shim is listening closes that window.
   resyncState();
+  checkStateDocument();
 });
 function currentPreviewRequest(request) {
   return request?.frame === liveArtifactFrame() && request.generation === previewGeneration;
@@ -120,23 +121,26 @@ function mayApprove() {
 // waiting. Each attempt carries the same name for the edit, so the server can
 // tell a repeat of an edit it already saved from a new one, and goes as the
 // user who made the edit or not at all. The server keeps those names for a
-// day, so a write still unsaved after half of that is held instead of sent
-// again: a phone put away for longer can no longer tell whether it saved. Only
-// a write that names what it replaces is sent again; repeating one that does
-// not could undo a later change.
+// week, so a write still unsaved after a day is held instead of sent again:
+// past that, a device whose clock was set back could no longer tell whether
+// it saved. Only a write that names what it replaces is sent again; repeating
+// one that does not could undo a later change.
 //
 // A write is the person's edit, not the document's, so it goes out in order
 // however the frame changes meanwhile, and the server refuses one that a new
 // version or a changed policy has made stale. The shim names its document on
-// every write, because the frame's own load event comes after the writes a
-// document makes while it starts. A refusal drops the rest of that document's
-// writes, which assumed it saved, and holds the frame while that document is
-// on screen. Documents in one frame come one after another, and so do their
-// messages, so a name not seen before is the document now on screen.
+// every write, and a refusal drops the rest of that document's writes, which
+// assumed it saved. It holds the frame while that document is on screen,
+// which only the host can say: the frame's load event comes after the writes
+// a document makes while it starts, and the document is the artifact's own
+// code. So after each load, and once at startup, the host asks the frame for
+// its document's name, and only that answer, or replacing the frame, changes
+// the document on screen. A refusal that needs the person signed in again
+// (a 401) is lifted by reloading the page, not the frame.
 const STATE_WRITE_ATTEMPT_MS = 15000;
 const STATE_WRITE_RETRY_MS = 1000;
 const STATE_WRITE_RETRY_MAX_MS = 15000;
-const STATE_WRITE_RETRY_FOR_MS = 12 * 60 * 60 * 1000;
+const STATE_WRITE_RETRY_FOR_MS = 24 * 60 * 60 * 1000;
 // A write that has waited this long, queued or sent, says so, so closing the
 // page is not a silent loss.
 const STATE_WRITE_NOTICE_MS = 3000;
@@ -146,16 +150,25 @@ let stateWriteGeneration = 0;
 let stateWriteTail = null;
 let stateWriteBlocked = false;
 let liveStateDocument = null;
-const seenStateDocuments = new Set();
-const refusedStateDocuments = new Set();
+let pendingStateDocumentCheck = 0;
+let nextStateDocumentCheck = 0;
+// Each refused document, and whether only reloading the page lifts its hold.
+const refusedStateDocuments = new Map();
 
 const stateBanner = document.getElementById('state-changed-banner');
 const stateMessage = stateBanner?.querySelector('.banner-body span');
 const stateChangedText = stateMessage?.textContent;
 
-function holdLocalEdits(doc) {
-  refusedStateDocuments.add(doc);
-  if (doc !== liveStateDocument) return;
+function stateDocumentName(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 64 ? value : null;
+}
+
+function holdLocalEdits(doc, signedOut = false) {
+  if (!refusedStateDocuments.has(doc)) refusedStateDocuments.set(doc, signedOut);
+  if (doc === liveStateDocument) showHeldEdits();
+}
+
+function showHeldEdits() {
   stateWriteBlocked = true;
   stateResyncQueued = false;
   if (stateBanner) stateBanner.hidden = false;
@@ -163,29 +176,48 @@ function holdLocalEdits(doc) {
 }
 
 function releaseLocalEdits() {
-  if (!stateWriteBlocked) return;
+  if (!stateWriteBlocked) return false;
   stateWriteBlocked = false;
   if (stateBanner) stateBanner.hidden = true;
   if (stateMessage) stateMessage.textContent = stateChangedText;
+  return true;
 }
 
-function noteStateDocument(doc) {
-  if (seenStateDocuments.has(doc)) return;
-  seenStateDocuments.add(doc);
+function checkStateDocument() {
+  pendingStateDocumentCheck = ++nextStateDocumentCheck;
+  liveArtifactFrame()?.contentWindow?.postMessage(
+    { __avStateDocumentCheck: true, artifactId: ID, check: pendingStateDocumentCheck }, '*');
+}
+
+function showStateDocument(doc) {
   liveStateDocument = doc;
-  releaseLocalEdits();
+  if (refusedStateDocuments.has(doc)) showHeldEdits();
+  // The load's own resync waited for the hold that a new document lifts.
+  else if (releaseLocalEdits()) resyncState();
 }
 
-// The document on screen is being replaced, and the next one names itself
-// with its first write.
-document.addEventListener('exhibit:preview-replacing', () => {
-  liveStateDocument = null;
-  releaseLocalEdits();
+window.addEventListener('message', e => {
+  const d = e.data;
+  if (d?.__avStateDocument !== true || d.artifactId !== ID) return;
+  const frame = liveArtifactFrame();
+  const doc = stateDocumentName(d.document);
+  if (!frame || e.source !== frame.contentWindow || !doc ||
+      !pendingStateDocumentCheck || d.check !== pendingStateDocumentCheck) return;
+  pendingStateDocumentCheck = 0;
+  showStateDocument(doc);
 });
 
-// One attempt at a write: 'saved', 'refused' by the server, or 'failed' on
-// the way there or back, which leaves the outcome unknown. 408 and 429 ask
-// for the same request later.
+document.addEventListener('exhibit:preview-replacing', () => {
+  liveStateDocument = null;
+  pendingStateDocumentCheck = 0;
+  releaseLocalEdits();
+});
+// The frame may have loaded before this script ran.
+checkStateDocument();
+
+// One attempt at a write: 'saved', 'refused' by the server ('signedOut' when
+// the refusal is the session's), or 'failed' on the way there or back, which
+// leaves the outcome unknown. 408 and 429 ask for the same request later.
 function writeStateOnce(path, opts, version) {
   const attempt = new AbortController();
   let deadline;
@@ -196,6 +228,7 @@ function writeStateOnce(path, opts, version) {
     .then(response => {
       if (response?.ok) return 'saved';
       const status = response?.status;
+      if (status === 401) return 'signedOut';
       return status && status < 500 && status !== 408 && status !== 429 ? 'refused' : 'failed';
     }, () => 'failed');
   return Promise.race([answered, unanswered]).finally(() => clearTimeout(deadline));
@@ -204,6 +237,14 @@ function writeStateOnce(path, opts, version) {
 function retryDelay(attempt) {
   const ms = Math.min(STATE_WRITE_RETRY_MS * 2 ** (attempt - 1), STATE_WRITE_RETRY_MAX_MS);
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// Time since this was called, by whichever clock says more: the wall clock
+// counts time asleep, and the monotonic one cannot be set back.
+function stopwatch() {
+  const wall = Date.now();
+  const monotonic = performance.now();
+  return () => Math.max(Date.now() - wall, performance.now() - monotonic);
 }
 
 function stateWriteName() {
@@ -215,8 +256,7 @@ function showOverdueStateWrites() {
   if (status) status.textContent = overdueStateWrites ? msg('detail.state.stillSaving') : '';
 }
 
-function sendStateWrite(path, opts, message) {
-  const doc = message.document;
+function sendStateWrite(path, opts, message, doc) {
   if (refusedStateDocuments.has(doc)) return;
   pendingStateWrites++;
   stateWriteGeneration++;
@@ -237,14 +277,13 @@ function sendStateWrite(path, opts, message) {
         opts.body = JSON.stringify({ ...payload, expected: message.expected, write: stateWriteName() });
         opts.headers = { 'X-Exhibit-State-Match': '1' };
       }
-      const firstSent = Date.now();
+      const waited = stopwatch();
       for (let attempt = 1; ; attempt++) {
         const outcome = await writeStateOnce(path, opts, message.version);
         if (outcome === 'saved') return;
-        if (outcome === 'refused' || !repeatable) return holdLocalEdits(doc);
+        if (outcome !== 'failed' || !repeatable) return holdLocalEdits(doc, outcome === 'signedOut');
         await retryDelay(attempt);
-        const waited = Date.now() - firstSent;
-        if (!(waited >= 0 && waited < STATE_WRITE_RETRY_FOR_MS)) return holdLocalEdits(doc);
+        if (waited() >= STATE_WRITE_RETRY_FOR_MS) return holdLocalEdits(doc);
       }
     } catch {
       holdLocalEdits(doc);
@@ -266,22 +305,22 @@ window.addEventListener('message', function(e) {
   const d = e.data;
   if (!d || d.__avState !== true || d.artifactId !== ID) return;
   const frame = liveArtifactFrame();
-  if (!frame || e.source !== frame.contentWindow) return;
-  noteStateDocument(d.document);
+  const doc = stateDocumentName(d.document);
+  if (!frame || e.source !== frame.contentWindow || !doc) return;
   // URL construction lives in state-api.js, the one definition the page's
   // scripts share — the ".." path-traversal bug (av-hh1o) had to be fixed in
   // three copies of it.
   if (d.op === 'clear') {
-    sendStateWrite(window.ExhibitState.deleteURL(ID), { method: 'DELETE' }, d);
+    sendStateWrite(window.ExhibitState.deleteURL(ID), { method: 'DELETE' }, d, doc);
   } else if (d.op === 'delete') {
-    sendStateWrite(window.ExhibitState.deleteURL(ID, d.key), { method: 'DELETE' }, d);
+    sendStateWrite(window.ExhibitState.deleteURL(ID, d.key), { method: 'DELETE' }, d, doc);
   } else if (d.op === 'set' || d.op === undefined) {
     // Only a recognized write reaches the API. An unknown op used to fall
     // through to this branch, so a future typo would silently become a write.
     sendStateWrite(window.ExhibitState.url(ID), {
       method: 'PUT',
       body: JSON.stringify({ key: d.key, value: d.value })
-    }, d);
+    }, d, doc);
   }
 });
 
@@ -578,8 +617,12 @@ function offerReload(status, message) {
   status.appendChild(reload);
 }
 
-document.getElementById('state-changed-reload')?.addEventListener('click', () =>
-  reloadArtifact({ discardConflict: stateWriteBlocked }));
+// A session that ended, or Clerk that stalled, refuses the frame's reload too;
+// only reloading the page signs in or starts Clerk again.
+document.getElementById('state-changed-reload')?.addEventListener('click', () => {
+  if (stateWriteBlocked && refusedStateDocuments.get(liveStateDocument)) return window.location.reload();
+  return reloadArtifact({ discardConflict: stateWriteBlocked });
+});
 
 // A state-only change resyncs without losing unsaved input in the artifact.
 document.addEventListener('exhibit:modify-preview-request', function (event) {

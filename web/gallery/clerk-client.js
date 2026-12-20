@@ -97,24 +97,29 @@ function msUntilSessionExpires() {
 // A start that failed, on a phone that came back offline say, is not the answer
 // for the rest of the page's life: the next caller starts again.
 //
-// One that ran out of time leaves its downloads and the SDK's own load running
-// for the next start to wait on, because either may still finish and starting
-// them over could run Clerk twice. After this many starts in a row have run
-// out of time, Clerk has stalled: starting fails at once, saying so, and only
-// a reload starts it afresh. The first may only be a phone that came back with
-// its timer overdue.
+// Every caller waits on the same load, each for at most loadTimeout. A wait
+// that runs out leaves the load running, because it may still finish and
+// starting it over could run Clerk twice. After this many waits in a row have
+// run out, Clerk has stalled: starting fails at once, saying so, until the
+// load finishes after all; only a reload starts it afresh. The first may only
+// be a phone that came back with its timer overdue.
 const stalledAfter = 4;
+let loading;
 let timeouts = 0;
 
 export function clerkClient() {
-  if (timeouts >= stalledAfter) {
-    return Promise.reject(Object.assign(new Error(msg('clerk.stalled')), { stalled: true }));
+  if (!loading) {
+    loading = loadClient();
+    loading.then(() => { timeouts = 0; }, () => { loading = null; timeouts = 0; });
   }
   if (!clientPromise) {
-    clientPromise = withTimeout(loadClient(), msg('clerk.noResponse'));
-    clientPromise.then(() => { timeouts = 0; }, error => {
+    if (timeouts >= stalledAfter) {
+      return Promise.reject(Object.assign(new Error(msg('clerk.stalled')), { stalled: true }));
+    }
+    clientPromise = withTimeout(loading, msg('clerk.noResponse'));
+    clientPromise.catch(error => {
       clientPromise = null;
-      timeouts = error.timedOut ? timeouts + 1 : 0;
+      if (error.timedOut) timeouts++;
     });
   }
   return clientPromise;
@@ -127,8 +132,6 @@ window.ExhibitClerk = {
   start: () => (document.querySelector('meta[name="clerk-publishable-key"]') ? clerkClient() : Promise.resolve(null)),
 };
 
-let sdkLoad;
-
 async function loadClient() {
   const publishableKey = document.querySelector('meta[name="clerk-publishable-key"]')?.content;
   const frontend = document.querySelector('meta[name="clerk-frontend-api"]')?.content;
@@ -137,14 +140,13 @@ async function loadClient() {
     loadScript(`${frontend}/npm/@clerk/ui@1.41.2/dist/ui.browser.js`),
     loadScript(`${frontend}/npm/@clerk/clerk-js@6.40.1/dist/clerk.browser.js`, publishableKey),
   ]);
-  sdkLoad ||= window.Clerk.load({
+  await window.Clerk.load({
     ui: { ClerkUI: window.__internal_ClerkUICtor },
     appearance: clerkAppearance,
     signInUrl: '/auth/login',
     signUpUrl: '/auth/signup',
     afterSignOutUrl: '/auth/logout',
-  }).catch(error => { sdkLoad = null; throw error; });
-  await sdkLoad;
+  });
   // The sign-in descent holds its own downloads back until Clerk is up.
   window.dispatchEvent(new Event('exhibit:clerk-loaded'));
   return window.Clerk;

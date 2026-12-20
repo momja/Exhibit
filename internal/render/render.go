@@ -1314,10 +1314,11 @@ const shimTemplate = `<script>
     else observed[key] = value;
   }
 
-  // Every write names the document it came from. The host frame sees one
-  // window whatever document it holds, and its load event comes after the
-  // writes a document makes while it starts, so this name is how the host
-  // tells a refused document's later writes from a new document's (Exh-3qkq).
+  // Every write names the document it came from, and the host asks for the
+  // name once the document has loaded. The host frame sees one window whatever
+  // document it holds, and its load event comes after the writes a document
+  // makes while it starts, so this name is how the host tells a refused
+  // document's later writes from a new document's (Exh-3qkq).
   var DOCUMENT = Array.prototype.map.call(crypto.getRandomValues(new Uint32Array(4)), function(n) {
     return n.toString(36);
   }).join('');
@@ -1529,7 +1530,15 @@ const shimTemplate = `<script>
       // both halves of its identity are checkable.
       if (e.origin !== API_ORIGIN || e.source !== window.parent) return;
       var d = e.data;
-      if (!d || d.__avStateSyncRequest !== true || d.artifactId !== ARTIFACT_ID || typeof ARTIFACT_CHANNEL !== 'string' || !ARTIFACT_CHANNEL) return;
+      if (!d || d.artifactId !== ARTIFACT_ID) return;
+      // The host asks each document its name once it has loaded, since only
+      // its load event says a new document is on screen (Exh-3qkq).
+      if (d.__avStateDocumentCheck === true) {
+        window.parent.postMessage({ __avStateDocument: true, artifactId: ARTIFACT_ID,
+          check: d.check, document: DOCUMENT }, API_ORIGIN);
+        return;
+      }
+      if (d.__avStateSyncRequest !== true || typeof ARTIFACT_CHANNEL !== 'string' || !ARTIFACT_CHANNEL) return;
       var writeGeneration = localWriteGeneration;
       var response = new MessageChannel();
       response.port1.onmessage = function(event) {
