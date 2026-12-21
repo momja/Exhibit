@@ -147,6 +147,9 @@ const STATE_WRITE_NOTICE_MS = 3000;
 // How long the frame has to say which document it shows after a refusal the
 // host cannot place, before the edits are held as if they were on screen.
 const STATE_DOCUMENT_ANSWER_MS = 15000;
+// How long after a pointer's release its click may still arrive: at once for a
+// mouse, after the tap is recognized for a touch.
+const STATE_RELOAD_CLICK_MS = 1000;
 let pendingStateWrites = 0;
 let overdueStateWrites = 0;
 let stateWriteGeneration = 0;
@@ -178,9 +181,11 @@ const stateReloadText = stateReloadLabel?.textContent;
 // replaced when it changes, so a press that began before the change is not
 // honored and the person has to press again.
 let stateReloadOffer = { doc: undefined, held: 0 };
-// The offer when the pointer press, or the Space press, under way began.
-let stateReloadPointerPress;
+// The offer the Space press under way began under, and each pointer's press
+// on the button by pointerId, held until its click, its cancellation, or
+// STATE_RELOAD_CLICK_MS after its release anywhere.
 let stateReloadSpacePress;
+const stateReloadPointerPresses = new Map();
 let stateReloadAfterSaves = null;
 
 function stateDocumentName(value) {
@@ -700,9 +705,10 @@ function offerReload(status, message) {
 // one on offer. Its keys are handled here rather than by the browser, which
 // would click on a Space released after focus left and came back: Enter acts
 // at once, Space on its release, and a held key's repeats do nothing. A
-// pointer's click (one that counts clicks in `detail`) is held to its own
-// pointerdown; any other click, as from assistive technology, is a press of
-// its own. Each input consumes only its own press.
+// pointer's click is held to that pointer's own pointerdown. A click no press
+// claims (assistive technology's, or a pointer's where the browser does not
+// say which) acts only if every press under way began under the current
+// offer. Each input consumes only its own press.
 function pressStateReload(offer) {
   if (!offer || offer !== stateReloadOffer) return;
   if (!offer.page) return reloadArtifact({ discarding: offer.doc });
@@ -726,15 +732,27 @@ stateReload?.addEventListener('keyup', e => {
   if (press !== undefined) return pressStateReload(press);
 });
 stateReload?.addEventListener('blur', () => { stateReloadSpacePress = undefined; });
-stateReload?.addEventListener('pointerdown', () => { stateReloadPointerPress = stateReloadOffer; });
-stateReload?.addEventListener('pointercancel', () => { stateReloadPointerPress = undefined; });
+stateReload?.addEventListener('pointerdown', e => {
+  stateReloadPointerPresses.set(e.pointerId, { offer: stateReloadOffer });
+});
+stateReload?.addEventListener('pointercancel', e => { stateReloadPointerPresses.delete(e.pointerId); });
+document.addEventListener('pointerup', e => {
+  const press = stateReloadPointerPresses.get(e.pointerId);
+  if (!press) return;
+  setTimeout(() => {
+    if (stateReloadPointerPresses.get(e.pointerId) === press) stateReloadPointerPresses.delete(e.pointerId);
+  }, STATE_RELOAD_CLICK_MS);
+}, true);
 stateReload?.addEventListener('click', e => {
-  let press = stateReloadOffer;
-  if (e.detail > 0 && stateReloadPointerPress !== undefined) {
-    press = stateReloadPointerPress;
-    stateReloadPointerPress = undefined;
+  const press = stateReloadPointerPresses.get(e.pointerId);
+  if (press) {
+    stateReloadPointerPresses.delete(e.pointerId);
+    return pressStateReload(press.offer);
   }
-  return pressStateReload(press);
+  for (const { offer } of stateReloadPointerPresses.values()) {
+    if (offer !== stateReloadOffer) return;
+  }
+  return pressStateReload(stateReloadOffer);
 });
 
 // A state-only change resyncs without losing unsaved input in the artifact.
