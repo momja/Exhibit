@@ -4,7 +4,7 @@ import { eventScope } from './event-scope.js';
 import { modalFor } from './modal.js';
 import { msg } from './messages.js';
 import { refreshPreview } from './preview-refresh.js';
-import { reviewActive } from './reviewed-access.js';
+import { removeReview, reviewActive } from './reviewed-access.js';
 
 // Do not follow a login redirect as if it were a review fragment.
 function lostViewer(response) {
@@ -155,7 +155,7 @@ export default class extends Controller {
     this.request?.abort();
     this.request = null;
     const resume = this.held && this.dialog.open && this.reviewURL();
-    this.dialog?.remove();
+    removeReview(this.frame, this.dialog);
     this.element.querySelector('#review-access-open')?.remove();
     const reopen = () => {
       if (resume && resume !== location.href) location.replace(resume);

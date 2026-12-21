@@ -104,3 +104,22 @@ test('a refusal from a previous visit does not remove a newly verified review', 
   assert.equal(controller.dialog.inert, false);
   assert.equal(controller.account, 'Work');
 });
+
+test('removing a private review preserves only its runtime prompt decisions for this frame', async () => {
+  const { document, frame, loadModule } = loadPageScript([]);
+  const { removeReview, reviewBlocks } = await loadModule(fileURLToPath(
+    new URL('../../internal/api/assets/gallery/reviewed-access.js', import.meta.url)));
+  const dialog = document.body.appendChild(document.createElement('dialog'));
+  document.getElementById = () => dialog.parent && dialog;
+  dialog.querySelectorAll = () => dialog.children;
+  for (const [kind, status] of [['relay', 'approved'], ['ai', 'deferred'], ['connection', 'pending']]) {
+    const row = dialog.appendChild(document.createElement('section'));
+    row.dataset = { kind, status };
+    row.textContent = 'Private account details';
+  }
+  removeReview(frame, dialog);
+  assert.equal(dialog.children.length, 0);
+  assert.equal(reviewBlocks(frame, 'ai'), true);
+  assert.equal(reviewBlocks(frame, 'relay'), false);
+  assert.equal(reviewBlocks({ id: frame.id }, 'ai'), false);
+});

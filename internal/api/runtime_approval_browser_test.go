@@ -75,6 +75,42 @@ func TestMCPManualReviewPromptTimingBrowser(t *testing.T) {
 	require.Zero(t, ai.calls())
 }
 
+// Dropping a private review during an outage must not move its decisions
+// into the runtime prompts when the artifact can reach Exhibit again.
+func TestMCPReviewOutageBrowser(t *testing.T) {
+	ro := newTestRouter(t)
+	enableCalendarConnections(ro)
+	ro.cfg.Relay.GateFactory = egress.NewForTests
+	app := serveInferenceBrowser(t, ro, 0)
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("server request reached the provider without consent")
+	}))
+	defer upstream.Close()
+	id := artifactAccountSetup(t, ro, "team-calendar").ArtifactID
+	require.NoError(t, ro.cfg.Store.SetOriginDecision(t.Context(), defaultOwnerID, id, upstream.URL, store.DecisionAllow, "user"))
+	require.Equal(t, 200, submitReview(t, ro, ownerReview(t, ro, id), "", "defer").Code)
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+	waitInArtifactFrame(t, b.ctx, `document.body?.innerText.includes('My briefing')`)
+	frame := chromedp.WithPollingInFrame(liveArtifactFrame(t, b.ctx))
+	b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
+	b.wait(`document.querySelector('#access-review[open] [data-kind=relay][data-status=deferred]')`)
+	b.returnToReviewDuringOutage()
+	b.eval(`window.addEventListener('message', e => {
+		if (e.data?.__avNetwork && e.data.origin === 'https://calendar.example.test') window.siteReported = true;
+	})`)
+	b.run(chromedp.Poll[chromedp.Void](`((new Image()).src='https://calendar.example.test/icon', true)`, frame))
+	b.wait(`window.siteReported`)
+	b.check(`!document.getElementById('net-modal').open`)
+	b.run(chromedp.Poll[chromedp.Void](fmt.Sprintf(`(fetch(%q).catch(() => window.relayRefused = true), true)`, upstream.URL), frame))
+	waitInArtifactFrame(t, b.ctx, `window.relayRefused`)
+	b.check(`!document.querySelector('dialog[open]')`)
+
+	// A different site still gets its normal first-use prompt.
+	b.run(chromedp.Poll[chromedp.Void](`((new Image()).src='https://new.example.test/icon', true)`, frame))
+	b.wait(`document.getElementById('net-modal').open && document.getElementById('net-origin').textContent==='https://new.example.test'`)
+}
+
 // Leave the real host's first-use prompt open, then add the same capability
 // to the same HTML and decline it elsewhere. The obsolete Allow button
 // cannot submit a call or silently replace the owner's newer decision.

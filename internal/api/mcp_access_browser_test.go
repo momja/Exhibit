@@ -178,6 +178,23 @@ func TestMCPBackgroundReviewBrowser(t *testing.T) {
 		!!document.querySelector('#access-review [data-kind=ai][data-status=deferred]')`)
 }
 
+// Both the lightweight check and the full account refresh must keep a
+// suspended review private when the viewer cannot be verified.
+func (b modalBrowser) returnToReviewDuringOutage() {
+	b.t.Helper()
+	b.eval(`{
+		window.beforeOutage = window.fetch;
+		window.fetch = (url, opts) => new URL(url, location.href).pathname.endsWith('/setup')
+			? Promise.resolve(new Response(null, {status:503})) : beforeOutage(url, opts);
+		Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+		document.dispatchEvent(new Event('visibilitychange'));
+		delete document.visibilityState;
+		document.dispatchEvent(new Event('visibilitychange'));
+	}`)
+	b.wait(`!document.getElementById('access-review') && !document.querySelector('[data-access-review-target=notice]').hidden`)
+	b.eval(`window.fetch = beforeOutage; delete window.beforeOutage`)
+}
+
 func TestMCPReviewViewerChangeBrowser(t *testing.T) {
 	ro, st := newLocalLoginRouter(t)
 	owner := runLocalLogin(t, ro)
@@ -277,17 +294,8 @@ func TestMCPReviewViewerChangeBrowser(t *testing.T) {
 
 	// If the viewer cannot be verified even on retry, keep the private
 	// request out of sight. The owner can reopen it without losing the hash.
-	b.eval(`{
-		history.replaceState(history.state, '', '#notes');
-		const original = window.fetch;
-		window.fetch = (url, opts) => String(url).endsWith('/setup?check=1')
-			? Promise.resolve(new Response(null, {status:503})) : original(url, opts);
-		Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
-		document.dispatchEvent(new Event('visibilitychange'));
-		delete document.visibilityState;
-		document.dispatchEvent(new Event('visibilitychange'));
-	}`)
-	b.wait(`!document.querySelector('#access-review') && !document.querySelector('[data-access-review-target=notice]').hidden`)
+	b.eval(`history.replaceState(history.state, '', '#notes')`)
+	b.returnToReviewDuringOutage()
 	b.check(`!document.body.textContent.includes('Summarize private') && !document.querySelector('#live-artifact-frame[src]') &&
 		document.querySelector('[data-access-review-target=notice] button').hidden &&
 		document.querySelector('[data-access-review-target=notice] a').innerText==='Try again'`)

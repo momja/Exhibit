@@ -8,18 +8,33 @@ export function reviewActive(dialog) {
   return Boolean(dialog?.open || dialog?.dataset?.opening);
 }
 
-// The review owns these decisions even after dismissal. This is only a UI
-// rule. The server checks permission on every request.
+// A running frame keeps its old CSP even after approval, so all declared
+// sites belong to the review. Approved AI and relay can still be used.
+function coveredPrompts(review) {
+  const keys = new Set();
+  for (const { dataset: { kind, origin, status } } of review.querySelectorAll('[data-kind]')) {
+    if (kind === 'site') keys.add(origin);
+    else if ((kind === 'ai' || kind === 'relay') && status !== 'approved') keys.add(kind);
+  }
+  return keys;
+}
+
+// Losing the viewer check removes all private content. Keep only the
+// prompt keys for this frame so a retry can't ask again through another UI.
+const retired = new WeakMap();
+
+export function removeReview(frame, review) {
+  if (!review) return;
+  retired.set(frame, coveredPrompts(review));
+  review.remove();
+  review.replaceChildren();
+}
+
+// This suppresses duplicate prompts only. The server checks every request.
 export function reviewCovers(frame, kind, origin) {
   const review = liveReview(frame);
-  if (!review) return false;
-  const rows = [...review.querySelectorAll('[data-kind]')];
-  if (kind === 'site') {
-    // A running frame keeps its old CSP even after approval. The refresh
-    // notice covers that case. Only new sites go to the network prompt.
-    return rows.some(({ dataset }) => dataset.kind === 'site' && dataset.origin === origin);
-  }
-  return rows.some(({ dataset }) => dataset.kind === kind && dataset.status !== 'approved');
+  const keys = review ? coveredPrompts(review) : retired.get(frame);
+  return keys?.has(kind === 'site' ? origin : kind) ?? false;
 }
 
 // AI and relay calls can retry. Site reports have their own queue so a
