@@ -227,7 +227,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 			if requestErr != nil {
 				return v, requestErr
 			}
-			v.Requests = v.Directory.suggestions(v.loc, requests, v.Connections, v.Grants)
+			v.Requests = v.Directory.suggestions(v.loc, requests, v.Connections, v.Grants, "")
 		}
 		if v.IsOwner && !reviewingSetup && r.URL.Query().Get("connection") != "" {
 			body, err := ro.readBlobString(r.Context(), v.Artifact.SourceBlobID)

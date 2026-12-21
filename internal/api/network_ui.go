@@ -109,7 +109,7 @@ func (ro *Router) agentConnectionRequestsPartial(w http.ResponseWriter, r *http.
 		fragmentNotFound(w, r)
 		return
 	}
-	rows, err := ro.agentSuggestions(r.Context(), requestLocale(r), artifact.OwnerID, artifact.ID, false)
+	rows, err := ro.agentSuggestions(r.Context(), requestLocale(r), artifact.OwnerID, artifact.ID, "", false)
 	if err != nil {
 		fragmentServerError(w, r, "load connection suggestions", err)
 		return

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -81,7 +82,7 @@ func (ro *Router) browserReview(r *http.Request, a *store.Artifact, checkOnly bo
 	if err != nil || !ro.cfg.Relay.Enabled || ro.cfg.Connections.Requests() == nil {
 		return v, err
 	}
-	rows, err := ro.agentSuggestions(r.Context(), requestLocale(r), a.OwnerID, a.ID, checkOnly)
+	rows, err := ro.agentSuggestions(r.Context(), requestLocale(r), a.OwnerID, a.ID, connectors.ReviewHandoff, checkOnly)
 	if err != nil {
 		return nil, err
 	}

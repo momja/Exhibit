@@ -16,7 +16,7 @@ type connectionReview struct {
 }
 
 // Modify, Connections and first open all resolve the same suggestions.
-func (d connectionDirectory) suggestions(loc messages.Locale, requests []store.ArtifactConnectionRequest, cards []connectionCard, grants []connectors.Grant) []accessRequest {
+func (d connectionDirectory) suggestions(loc messages.Locale, requests []store.ArtifactConnectionRequest, cards []connectionCard, grants []connectors.Grant, handoff string) []accessRequest {
 	var rows []accessRequest
 	for _, request := range requests {
 		service := d.providers.find(request.Provider)
@@ -29,11 +29,19 @@ func (d connectionDirectory) suggestions(loc messages.Locale, requests []store.A
 			if !request.Seen {
 				row.UnseenID = request.ID
 			}
-			row.URL = service.setupURL(request)
+			// Build the destination into every action. A new tab or copied
+			// link may never run the review's click handler.
+			setup := connectors.SetupContext{ArtifactID: request.ArtifactID, RequestID: request.ID, Handoff: handoff}
+			row.URL = service.setupURL(setup)
 			if row.Custom() {
 				row.Name = messages.Text(loc, "server.api.connectionsPage.customConnection")
 			}
-			row.chooseAccounts(cards, grants)
+			// Repairing an existing grant resolves the suggestion before
+			// sign-in returns. Keep the handoff even without a pending ID.
+			if row.linkedID != "" {
+				setup.RequestID = ""
+			}
+			row.chooseAccounts(connectionSetupURL(setup, url.Values{}), cards, grants)
 		}
 		rows = append(rows, row)
 	}
@@ -42,7 +50,7 @@ func (d connectionDirectory) suggestions(loc messages.Locale, requests []store.A
 
 // Account labels belong only in the owner's UI. The foreground check
 // only needs to know which services are still available.
-func (ro *Router) agentSuggestions(ctx context.Context, loc messages.Locale, owner int64, id string, checkOnly bool) ([]accessRequest, error) {
+func (ro *Router) agentSuggestions(ctx context.Context, loc messages.Locale, owner int64, id, handoff string, checkOnly bool) ([]accessRequest, error) {
 	requests := ro.cfg.Connections.Requests()
 	if requests == nil || !ro.cfg.Relay.Enabled {
 		return nil, nil
@@ -53,7 +61,7 @@ func (ro *Router) agentSuggestions(ctx context.Context, loc messages.Locale, own
 	}
 	d := ro.connectionDirectory()
 	if checkOnly {
-		return d.suggestions(loc, pending, nil, nil), nil
+		return d.suggestions(loc, pending, nil, nil, handoff), nil
 	}
 	accounts, err := ro.cfg.Connections.List(ctx, owner)
 	if err != nil {
@@ -63,7 +71,7 @@ func (ro *Router) agentSuggestions(ctx context.Context, loc messages.Locale, own
 	if err != nil {
 		return nil, err
 	}
-	return d.suggestions(loc, pending, connectionCards(accounts), grants), nil
+	return d.suggestions(loc, pending, connectionCards(accounts), grants, handoff), nil
 }
 
 // Only the owner's rendered HTML needs personal account labels. Avoid
@@ -86,7 +94,7 @@ func (ro *Router) reviewAccounts(ctx context.Context, owner int64, review *acces
 			}
 			cards = connectionCards(accounts)
 		}
-		row.chooseAccounts(cards, nil)
+		row.chooseAccounts(row.URL, cards, nil)
 	}
 }
 
@@ -111,16 +119,7 @@ func (r accessRequest) matchingAccounts(cards []connectionCard, grants []connect
 
 func (r accessRequest) Custom() bool { return r.service.kind == "native" }
 
-func (r *accessRequest) chooseAccounts(cards []connectionCard, grants []connectors.Grant) {
-	base := r.URL
-	if req := r.Suggestion; req != nil {
-		base = "/connections?artifact=" + url.QueryEscape(req.ArtifactID)
-		// Show the original suggestion on the confirmation page. Repairing
-		// an existing named grant resolves it before the provider returns.
-		if r.linkedID == "" {
-			base += "&request=" + url.QueryEscape(req.ID)
-		}
-	}
+func (r *accessRequest) chooseAccounts(base string, cards []connectionCard, grants []connectors.Grant) {
 	r.Accounts = accountLinks(base, r.matchingAccounts(cards, grants))
 	// A custom sign-in method can match other sites, even with one account.
 	if len(r.Accounts) > 1 || (len(r.Accounts) == 1 && r.Custom()) {

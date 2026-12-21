@@ -48,6 +48,7 @@ func TestAgentConnectionPresentation(t *testing.T) {
 		w := doJSON(t, ro, "GET", url, nil)
 		require.Equal(t, http.StatusOK, w.Code)
 		require.Contains(t, w.Body.String(), request)
+		require.NotContains(t, w.Body.String(), "handoff=review")
 	}
 	seen := map[string]any{"requests": []string{request}}
 	for _, ids := range [][]string{nil, make([]string, store.MaxConnectionRequests+1)} {
@@ -371,7 +372,7 @@ func TestAgentConnectionSuggestionEscapesNamesAndSeparatesAccounts(t *testing.T)
 		})
 	}
 	pending := []store.ArtifactConnectionRequest{{Provider: "notes", ArtifactID: "mine", Reason: "Show my notes."}}
-	rows := directory.suggestions(messages.EnglishUS, pending, connectionCards(accounts), nil)
+	rows := directory.suggestions(messages.EnglishUS, pending, connectionCards(accounts), nil, "")
 	html, err := renderPage(messages.EnglishUS, "agentConnectionRequests", rows)
 	require.NoError(t, err)
 	assert.Contains(t, html, "Notes &lt;img")

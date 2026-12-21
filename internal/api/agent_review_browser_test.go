@@ -120,6 +120,7 @@ func TestAgentReviewOnReturnBrowser(t *testing.T) {
 	b.run(chromedp.Navigate(url))
 	b.wait(`document.querySelector('#access-review[open] [aria-label="Review Work"]') &&
 		document.querySelector('#access-review img')?.naturalWidth > 0 && !document.querySelector('#access-review [data-unseen-request]')`)
+	b.check(`document.querySelectorAll('#access-review [data-connection-request] a[href*="handoff=review"]').length === 3`)
 	for _, width := range []int64{320, 390, 1280} {
 		journey.viewport(width)
 		b.wait(`!document.activeViewTransition && !document.getAnimations().some(a => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity)`)
@@ -536,7 +537,7 @@ func TestMixedAgentReviewBrowser(t *testing.T) {
 		!document.querySelector('#access-review [data-new], #access-review button:disabled')`)
 	b.check(`document.querySelectorAll('#access-review [data-connection-request]').length === 1 &&
 		!!document.querySelector('#access-review [aria-label="Review Google Calendar"][href*="setup="]') &&
-		!!document.querySelector('#access-review [aria-label="Review Slack"][href*="request="]')`)
+		!!document.querySelector('#access-review [aria-label="Review Slack"][href*="request="][href*="handoff=review"]')`)
 	// The second service is below the fold. Closing the page without
 	// scrolling must leave it eligible while retiring the first prompt.
 	b.wait(`!document.querySelector('#access-review [data-kind=connection]:not([data-connection-request])[data-unseen-request]')`)
@@ -606,7 +607,12 @@ func TestMixedAgentReviewBrowser(t *testing.T) {
 	_, err = requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, "team", "Restore updates.")
 	require.NoError(t, err)
 	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
-	follow(`#access-review [data-connection-request] a[href*="reconnect="]`)
+	// Opening in a new tab uses the original href without a click event.
+	b.wait(`!!document.querySelector('#access-review[open] [data-connection-request] a[href*="reconnect="]')`)
+	repairURL, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](`document.querySelector('#access-review [data-connection-request] a').href`))
+	require.NoError(t, err)
+	require.Contains(t, repairURL, "handoff=review")
+	b.run(chromedp.Navigate(repairURL))
 	b.run(chromedp.WaitVisible(chromedp.CSS("#connection-setup h2")))
 	b.check(`document.querySelector('#connection-setup h2').innerText.includes('Work Slack')`)
 	b.check(`location.search.includes('handoff=review') && !location.search.includes('request=')`)

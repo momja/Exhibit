@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -149,8 +150,9 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "already_linked"})
 		return
 	}
+	setup := connectors.SetupContext{ArtifactID: artifactID, RequestID: request.ID}
 	writeJSON(w, http.StatusAccepted, map[string]any{
-		"request": request, "status": "pending", "manage_url": provider.setupURL(*request),
+		"request": request, "status": "pending", "manage_url": provider.setupURL(setup),
 	})
 }
 
@@ -214,8 +216,8 @@ func (providers requestProviders) find(id string) agentConnectionProvider {
 	return agentConnectionProvider{}
 }
 
-func (p agentConnectionProvider) setupURL(request store.ArtifactConnectionRequest) string {
-	base := "/connections?artifact=" + url.QueryEscape(request.ArtifactID) + "&request=" + url.QueryEscape(request.ID)
+func (p agentConnectionProvider) setupURL(setup connectors.SetupContext) string {
+	base := connectionSetupURL(setup, url.Values{})
 	id := connectionSetupID(p.kind, p.ID)
 	if p.kind == "native" {
 		base += "&advanced=1"

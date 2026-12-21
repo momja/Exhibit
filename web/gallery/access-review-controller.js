@@ -179,11 +179,6 @@ export default class extends Controller {
     const link = event.target.closest('[data-kind="connection"] a');
     if (!link) return;
     if (this.modal.pending || this.stale) { event.preventDefault(); return; }
-    if (link.closest('[data-connection-request]')) {
-      const url = new URL(link.href);
-      url.searchParams.set('handoff', 'review');
-      link.href = url.href;
-    }
     // Back from sign-in must reopen this same review. A working frame
     // stays in place if the person started setup from the menu.
     if (this.held) {
