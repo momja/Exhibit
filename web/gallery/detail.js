@@ -701,7 +701,8 @@ function offerReload(status, message) {
 //   label, to the old one. The new button is a deep copy, sharing none of them.
 // - A touch's click goes to whatever is under the finger when it lifts, but
 //   the touch itself stays with the button it began on. That button cancels
-//   the click if it has been replaced, or if the touch began before its offer.
+//   the click if it has been replaced, or if that touch, or another finger
+//   still on it, began before its offer.
 //   A click the browser creates only after the offer changed, once the touch
 //   had ended, still reaches the new button (Exh-adsx).
 // - A press the browser delivers late still carries the time it was made, and
@@ -739,17 +740,23 @@ function pressStateReload(offer, at) {
 }
 
 function wireStateReload(button) {
-  // When the touches on this button began, and when its mouse or pen presses
-  // awaiting their click began: the first of each, so a later finger or
-  // pointer cannot make an earlier press new. Each input keeps its own.
-  let touchBegunAt = null;
+  // When each finger now on this button touched it, and when the first of its
+  // mouse or pen presses awaiting their click began. Each input keeps its own,
+  // so a later finger or pointer cannot make an earlier press new.
+  const touchesBegunAt = new Map();
   let mouseBegunAt = null;
+  const lift = e => {
+    for (const touch of e.changedTouches) touchesBegunAt.delete(touch.identifier);
+  };
   button.addEventListener('touchstart', e => {
-    if (e.targetTouches.length === e.changedTouches.length) touchBegunAt = e.timeStamp;
+    for (const touch of e.changedTouches) touchesBegunAt.set(touch.identifier, e.timeStamp);
   }, { passive: true });
   button.addEventListener('touchend', e => {
-    if (button !== stateReload || touchBegunAt < stateReloadOfferedAt) e.preventDefault();
+    const begunAt = Math.min(...touchesBegunAt.values());
+    if (button !== stateReload || begunAt < stateReloadOfferedAt) e.preventDefault();
+    lift(e);
   });
+  button.addEventListener('touchcancel', lift);
   button.addEventListener('mousedown', e => {
     if (e.button === 0) mouseBegunAt = Math.min(mouseBegunAt ?? Infinity, e.timeStamp);
   });
