@@ -28,8 +28,12 @@ export default class extends Controller {
     if (!this.dialog) return;
     this.button = this.element.querySelector('#review-access-open');
     this.suggestions = this.dialog.hasAttribute('data-suggestions');
-    this.events.on(document.body, 'exhibit:connections-changed', () => this.check());
-    this.events.on(document.body, 'exhibit:connection-requested', () => this.check());
+    const connectionsChanged = () => {
+      this.connectionsVersion = {};
+      this.check();
+    };
+    this.events.on(document.body, 'exhibit:connections-changed', connectionsChanged);
+    this.events.on(document.body, 'exhibit:connection-requested', connectionsChanged);
     this.events.on(document, 'connections:refused', () => this.forgetReview());
     // Native close is non-bubbling. Recheck after any competing prompt,
     // including one that opened while the foreground check was in flight.
@@ -256,6 +260,7 @@ export default class extends Controller {
   }
 
   async save(decision, item) {
+    const connections = this.connectionsVersion;
     const request = this.request = new AbortController();
     const timer = setTimeout(() => request.abort(), 15000);
     try {
@@ -288,9 +293,11 @@ export default class extends Controller {
       clearTimeout(timer);
       if (this.request === request) {
         this.request = null;
-        // The tab may have returned while this write was still in flight.
-        // Check against the saved revision before showing the dialog again.
-        if (this.events && this.dialog?.inert) await this.check();
+        // A tab switch or a concurrent dismissal needs a fresh account
+        // list. Keep the saved consent revision and never replay the write.
+        if (this.events && (this.dialog?.inert || connections !== this.connectionsVersion)) {
+          await this.check({ opening: this.dialog.open });
+        }
       }
     }
   }
@@ -339,6 +346,7 @@ export default class extends Controller {
     const refreshAccounts = presenting && (this.suggestions || !!this.dialog?.querySelector('[data-kind="connection"] a'));
     const contentType = refreshAccounts ? 'text/html' : 'application/json';
     const revision = this.revision;
+    const connections = this.connectionsVersion;
     const events = this.events;
     const visit = this.visit ??= {};
     // Every refusal in this visit matters. Only the latest presentation
@@ -360,6 +368,12 @@ export default class extends Controller {
       if (!response.ok) throw new Error();
       const current = response.status === 204 ? null : await (refreshAccounts ? response.text() : response.json());
       if (latest()) {
+        // A dismissal can finish after the server rendered these rows.
+        // Drop stale status checks. For an open or a return to the
+        // foreground, fetch the remaining services again.
+        if (connections !== this.connectionsVersion) {
+          return (presenting || returning) && this.check({ opening, returning, retry });
+        }
         // A decision may change the revision, never the setup ID. An edit
         // that replaces the setup wins even while a save is in flight.
         const unchanged = !this.request && revision === this.revision;
@@ -386,7 +400,7 @@ export default class extends Controller {
       // A failed check cannot identify the viewer. Retry a transient
       // read once before offering a way back without showing cached data.
       if (!presenting || !latest()) return false;
-      if (retry) return this.check({ opening, retry: false });
+      if (retry) return this.check({ opening, returning, retry: false });
       this.forgetReview({ offline: true });
       return false;
     }

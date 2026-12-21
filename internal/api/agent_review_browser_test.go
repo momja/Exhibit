@@ -203,9 +203,8 @@ func testAgentReviewRefusal(t *testing.T, method string) {
 		window.beforeReview === document.querySelector('#live-artifact-frame').contentWindow`)
 }
 
-// Pause the request while the tab is in the background. Tests can
-// complete it before or after the new foreground copy reaches the DOM.
-func dismissWhileAway(b modalBrowser, container string) {
+// Keep the real DELETE pending until the test calls window.complete().
+func pauseDismissal(b modalBrowser, container string) {
 	b.t.Helper()
 	b.eval(`{
 		const send = window.originalFetch ??= window.fetch;
@@ -224,11 +223,72 @@ func dismissWhileAway(b modalBrowser, container string) {
 		window.originalRow.querySelector('[data-dismiss-connection]').click();
 	}`)
 	b.wait(`!!window.complete`)
+}
+
+func dismissWhileAway(b modalBrowser, container string) {
+	b.t.Helper()
+	pauseDismissal(b, container)
 	b.eval(`Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
 		document.dispatchEvent(new Event('visibilitychange'));`)
 }
 
 const returnToSuggestions = `delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'));`
+
+// Reopen while a delete is pending. Release the HTML the server rendered
+// before the delete only after its subsequent status check has finished.
+func TestReopenedReviewDismissalBrowser(t *testing.T) {
+	ro, _ := managedSignInFixture(t)
+	requests := ro.cfg.Connections.Requests()
+	app := serveInferenceBrowser(t, ro, 0)
+	for _, more := range []bool{false, true} {
+		id := createOwnArtifact(t, ro)
+		first, err := requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, "team-calendar", "Show meetings.")
+		require.NoError(t, err)
+		ids := []string{first.ID}
+		if more {
+			second, err := requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, "team", "Show messages.")
+			require.NoError(t, err)
+			ids = append(ids, second.ID)
+		}
+		require.NoError(t, requests.MarkConnectionRequestsSeen(t.Context(), defaultOwnerID, id, ids))
+		b := newModalBrowser(t, 390)
+		b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+		open := func() {
+			t.Helper()
+			b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
+		}
+		open()
+		b.wait(`!!document.querySelector('#access-review[open] [data-dismiss-connection]')`)
+		pauseDismissal(b, "#access-review")
+		b.run(chromedp.Click(chromedp.CSS("[data-access-review-target=done]")))
+		b.wait(`!document.querySelector('#access-review[open]')`)
+		b.eval(`{
+			const send = window.fetch;
+			window.fetch = async (url, opts) => {
+				const response = await send(url, opts);
+				if (String(url).endsWith('/setup') && !window.release) {
+					return new Promise(resolve => { window.release = () => resolve(response); });
+				}
+				if (window.deleted && String(url).endsWith('/setup?check=1')) window.checked = true;
+				return response;
+			};
+			document.body.addEventListener('exhibit:connections-changed', () => { window.deleted = true; }, {capture:true});
+		}`)
+		open()
+		b.wait(`!!window.release`)
+		b.eval(`window.complete()`)
+		b.wait(`window.checked`)
+		b.eval(`window.release()`)
+		b.wait(`!document.querySelector('#access-review[data-opening]')`)
+		b.check(`![...document.querySelectorAll('#access-review [data-connection-request]')].some(row =>
+			row.dataset.connectionRequest === window.originalRow.dataset.connectionRequest)`)
+		if more {
+			b.check(`document.querySelectorAll('#access-review[open] [data-connection-request]').length === 1`)
+		} else {
+			b.check(`!document.querySelector('#access-review[open]') && document.querySelector('#review-access-open').hidden`)
+		}
+	}
+}
 
 func TestRefreshedReviewDismissalBrowser(t *testing.T) {
 	ro, _ := managedSignInFixture(t)
