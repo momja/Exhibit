@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/url"
+	"slices"
 
 	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/messages"
@@ -12,8 +13,8 @@ import (
 // conversation, even if a tab still has a draft for the same service.
 type artifactConnectionReview struct {
 	connectors.SetupReview
-	ReturnURL, ServiceName, Icon, Reason string
-	Accounts                             []connectionReview
+	ReturnURL string
+	Request   accessRequest
 }
 
 func (v connectionPageView) CancelURL() string {
@@ -25,7 +26,7 @@ func (v connectionPageView) CancelURL() string {
 
 func (v connectionPageView) SuggestionReason() string {
 	if v.ArtifactReview != nil {
-		return v.ArtifactReview.Reason
+		return v.ArtifactReview.Request.Reason
 	}
 	if v.ReviewRequest != nil {
 		return v.ReviewRequest.Reason
@@ -53,10 +54,11 @@ func (v *connectionPageView) prepareArtifactReview(q url.Values, setup *store.Ar
 	v.Preview, v.Reconnect = nil, nil
 	v.AgentEnabled = false
 
-	directory := connectionApps(v.Providers, v.VendorProviders)
+	directory := v.Directory
 	service := directory.providers.find(q.Get("provider"))
 	app, available := directory.apps[connectionSetupID(service.kind, service.ID)]
-	if !available || !service.Enabled || !setup.RequestsConnection(q.Get("setup"), service.ID, fingerprint) ||
+	request := setup.RequestedConnection(q.Get("setup"), service.ID, fingerprint)
+	if !available || !service.Enabled || request == nil ||
 		q.Has("request") || q.Has("handoff") || q.Has("advanced") || q.Get("connection_error") == "stale" {
 		return
 	}
@@ -78,44 +80,26 @@ func (v *connectionPageView) prepareArtifactReview(q url.Values, setup *store.Ar
 		return
 	}
 	v.BaseURL = setupConnectionURL(v.Artifact.ID, setup.ID, service.ID)
-	var matches []*connectionCard
-	for i := range v.Connections {
-		c := &v.Connections[i]
-		if !service.matches(c.Connection) {
-			continue
-		}
-		if c.Linked {
-			// A broken link still reserves the destination for its account.
-			if q.Has("add") || (selected != "" && c.ID != selected) {
-				return
-			}
-			matches = []*connectionCard{c}
-			break
-		}
-		if selected == "" || selected == c.ID {
-			matches = append(matches, c)
-		}
-	}
-	if selected != "" && (len(matches) == 0 || q.Has("add")) {
+	review.Request = service.request(request.Reason, v.Grants)
+	matches := review.Request.matchingAccounts(v.Connections, v.Grants)
+	if review.Request.linkedID != "" && (q.Has("add") || len(matches) == 0) {
 		return
+	}
+	if selected != "" {
+		index := slices.IndexFunc(matches, func(c *connectionCard) bool { return c.ID == selected })
+		if index < 0 || q.Has("add") {
+			return
+		}
+		matches = matches[index : index+1]
 	}
 	v.ExpiredRequest = false
 	review.SetupReview = connectors.SetupReview{ID: setup.ID, Provider: service.ID, Revision: setup.ReviewRevision()}
-	review.ServiceName, review.Icon = app.Name, app.Icon
-	for _, request := range setup.Connections {
-		if request.Provider == service.ID {
-			review.Reason = request.Reason
-			break
-		}
-	}
 	switch {
 	case len(matches) == 0 || q.Has("add"):
 		v.Setup = &app
 		v.SetupName = suggestedAccountName(app.Name, v.Connections)
 	case len(matches) > 1:
-		for _, c := range matches {
-			review.Accounts = append(review.Accounts, v.reviewAccount(c.Connection))
-		}
+		review.Request.Accounts = accountLinks(v.BaseURL, matches)
 	case matches[0].Status != "active" || (q.Has("replace") && q.Has("reconnect")):
 		v.Reconnect = matches[0]
 	default:

@@ -11,6 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/mcpapi"
 	"github.com/momja/Exhibit/internal/mcpserver"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
@@ -70,11 +71,12 @@ func TestMCPArtifactClientBuildAndRevisit(t *testing.T) {
 		}
 		return out
 	}
-	discover := func(args map[string]any) mcpDirectory {
+	discover := func(args map[string]any) mcpapi.Directory {
 		t.Helper()
-		var directory mcpDirectory
+		var directory mcpapi.Directory
 		require.NoError(t, json.Unmarshal([]byte(call("list_connections", args)), &directory))
-		require.True(t, directory.Enabled)
+		require.NotNil(t, directory.Enabled)
+		require.True(t, *directory.Enabled)
 		require.Len(t, directory.Providers, 1)
 		assert.Equal(t, "team-calendar", directory.Providers[0].ID)
 		assert.Equal(t, []string{"https://calendar.example.test"}, directory.Providers[0].Origins)
@@ -99,8 +101,8 @@ if (links.some(c => c.provider === 'team-calendar' && c.status === 'active' && c
 }</script></body></html>`
 	created := call("create_artifact", map[string]any{"title": "Calendar briefing", "body": body, "setup": setup})
 	var saved struct {
-		ID     string       `json:"id"`
-		Status reviewStatus `json:"setup_status"`
+		ID     string             `json:"id"`
+		Status mcpapi.SetupStatus `json:"setup_status"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(created), &saved))
 	require.NotEmpty(t, saved.ID)
@@ -170,6 +172,15 @@ if (links.some(c => c.provider === 'team-calendar' && c.status === 'active' && c
 	assert.Contains(t, read, "<button>Reload</button>")
 	require.NoError(t, s.MarkVendorConnectionReconnect(ctx, 1, work.ID))
 	assert.Equal(t, "needs_reconnect", discover(artifact).Connections[0].Status)
+	// A healthy alternative account cannot replace a broken grant.
+	page := doJSON(t, r, http.MethodGet, "/artifacts/"+saved.ID, nil)
+	require.Equal(t, http.StatusOK, page.Code)
+	assert.Contains(t, page.Body.String(), `aria-label="Reconnect private-work"`)
+	assert.Contains(t, page.Body.String(), "reconnect=account-work#connection-setup")
+	assert.NotContains(t, page.Body.String(), "private-home")
+	assert.NotContains(t, page.Body.String(), "private-ref")
+	assert.NotContains(t, page.Body.String(), "account-home")
+	assert.NotContains(t, page.Body.String(), "add=1")
 	withdrawn := call("write_artifact", map[string]any{"body": body, "setup": map[string]any{}})
 	checkLink(withdrawn)
 	assert.Contains(t, withdrawn, `"setup":{}`)

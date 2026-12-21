@@ -13,8 +13,17 @@ import (
 // Suggestions use the unqualified ID, with the configured managed service
 // taking precedence. Never use a built-in account for a managed request.
 type connectionDirectory struct {
+	Custom    []connectors.Provider
 	apps      map[string]connectionSetupOption
 	providers requestProviders
+}
+
+func (ro *Router) connectionDirectory() connectionDirectory {
+	s := ro.cfg.Connections
+	if s == nil {
+		return connectionDirectory{}
+	}
+	return connectionApps(s.Providers(), s.VendorProviders())
 }
 
 func connectionSetupID(kind, provider string) string {
@@ -45,8 +54,11 @@ func connectionApps(builtins []connectors.Provider, managed []connectors.VendorP
 		d.providers = append(d.providers, agentConnectionProvider{ID: p.ID, Name: name, Enabled: true, Origins: p.Origins, kind: "vendor", icon: p.Toolkit})
 	}
 	for _, p := range builtins {
-		if p.Kind == "vendor" {
+		switch p.Kind {
+		case "vendor":
 			continue // Generic acquisition method, not an actual service.
+		case "native":
+			d.Custom = append(d.Custom, p)
 		}
 		_, shadowed := d.apps[connectionSetupID("vendor", p.ID)]
 		if p.Enabled && p.Kind == "oauth" {
@@ -92,11 +104,23 @@ func (p agentConnectionProvider) matches(c connectors.Connection) bool {
 	return p.ID != "" && c.Provider == p.ID && c.Kind == p.kind && !c.ProviderChanged
 }
 
-func (p agentConnectionProvider) linked(grants []connectors.Grant) bool {
-	// Custom recipes identify a sign-in method shared by unrelated sites.
-	return p.kind != "native" && slices.ContainsFunc(grants, func(g connectors.Grant) bool {
-		return p.matches(g.Connection) && g.Connection.Status == "active"
-	})
+// Custom recipes identify a sign-in method shared by unrelated sites.
+// A named service with a broken grant still reserves its original account.
+func (p agentConnectionProvider) grant(grants []connectors.Grant) *connectors.Connection {
+	if p.kind == "native" {
+		return nil
+	}
+	var found *connectors.Connection
+	for i := range grants {
+		c := &grants[i].Connection
+		if p.matches(*c) {
+			found = c
+			if c.Status == "active" {
+				break
+			}
+		}
+	}
+	return found
 }
 
 // An approved origin can distinguish services on different ports without

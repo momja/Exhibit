@@ -21,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/momja/Exhibit/internal/agentguidance"
+	"github.com/momja/Exhibit/internal/mcpapi"
 )
 
 //go:embed prompts/*.tmpl
@@ -399,7 +400,7 @@ func (t *tools) assetSummary(ctx context.Context, path string) string {
 	return strings.Join(lines, "\n")
 }
 
-func (t *tools) saveSource(ctx context.Context, id string, patch map[string]any, setup *setupManifest) (*mcp.CallToolResult, any, error) {
+func (t *tools) saveSource(ctx context.Context, id string, patch map[string]any, setup *mcpapi.Manifest) (*mcp.CallToolResult, any, error) {
 	path, err := artifactPath(id, "")
 	if err != nil {
 		return nil, nil, err

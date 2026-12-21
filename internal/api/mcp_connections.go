@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/mcpapi"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -20,7 +21,7 @@ func (ro *Router) setupProviders() requestProviders {
 	}
 	s := ro.cfg.Connections
 	var providers requestProviders
-	for _, p := range connectionApps(s.Providers(), s.VendorProviders()).providers {
+	for _, p := range ro.connectionDirectory().providers {
 		if !p.Enabled || p.kind == "native" {
 			continue
 		}
@@ -33,33 +34,6 @@ func (ro *Router) setupProviders() requestProviders {
 		}
 	}
 	return providers
-}
-
-// Even owner-scoped MCP credentials get a projection, never an account record,
-// a private endpoint or an identifier they could use to select an account.
-type mcpService struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	Origins        []string `json:"origins"`
-	Saved          bool     `json:"saved"`
-	NeedsReconnect bool     `json:"needs_reconnect"`
-}
-
-type mcpLink struct {
-	Provider       string   `json:"provider"`
-	Origins        []string `json:"origins"`
-	Status         string   `json:"status"`
-	Linked         bool     `json:"linked"`
-	MissingOrigins []string `json:"missing_origins"`
-	RelayAllowed   bool     `json:"relay_allowed"`
-}
-
-type mcpDirectory struct {
-	Enabled         bool          `json:"enabled"`
-	Providers       []mcpService  `json:"providers"`
-	Connections     []mcpLink     `json:"connections"`
-	PendingRequests []string      `json:"pending_requests"`
-	SetupStatus     *reviewStatus `json:"setup_status,omitempty"`
 }
 
 func (ro *Router) mcpConnections(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +70,7 @@ func (ro *Router) mcpConnections(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		out, err := ro.mcpDirectory(ctx, owner, a)
+		out, err := ro.connectionDiscovery(ctx, owner, a)
 		if errors.Is(err, store.ErrSetupConflict) {
 			continue
 		}
@@ -110,10 +84,11 @@ func (ro *Router) mcpConnections(w http.ResponseWriter, r *http.Request) {
 	writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.accessReview.changed"))
 }
 
-func (ro *Router) mcpDirectory(ctx context.Context, owner int64, a *store.Artifact) (mcpDirectory, error) {
-	out := mcpDirectory{
-		Enabled:   ro.cfg.Connections != nil && ro.cfg.Relay.Enabled,
-		Providers: []mcpService{}, Connections: []mcpLink{}, PendingRequests: []string{},
+func (ro *Router) connectionDiscovery(ctx context.Context, owner int64, a *store.Artifact) (mcpapi.Directory, error) {
+	enabled := ro.cfg.Connections != nil && ro.cfg.Relay.Enabled
+	out := mcpapi.Directory{
+		Enabled:   &enabled,
+		Providers: []mcpapi.Service{}, Connections: []mcpapi.Link{}, PendingRequests: []string{},
 	}
 	providers := ro.setupProviders()
 	if len(providers) != 0 {
@@ -122,7 +97,7 @@ func (ro *Router) mcpDirectory(ctx context.Context, owner int64, a *store.Artifa
 			return out, err
 		}
 		for _, p := range providers {
-			service := mcpService{ID: p.ID, Name: p.Name, Origins: p.Origins}
+			service := mcpapi.Service{ID: p.ID, Name: p.Name, Origins: p.Origins}
 			for _, account := range accounts {
 				if p.matches(account) {
 					service.Saved = true
@@ -148,7 +123,7 @@ func (ro *Router) mcpDirectory(ctx context.Context, owner int64, a *store.Artifa
 	}
 	for _, grant := range access.grants {
 		c := grant.Connection
-		link := mcpLink{Origins: c.Origins, Linked: true, Status: "active", RelayAllowed: access.relay,
+		link := mcpapi.Link{Origins: c.Origins, Linked: true, Status: "active", RelayAllowed: access.relay,
 			MissingOrigins: append([]string{}, missingConnectionOrigins(c, a)...)}
 		if p := providers.find(c.Provider); p.matches(c) {
 			link.Provider = p.ID
@@ -164,7 +139,7 @@ func (ro *Router) mcpDirectory(ctx context.Context, owner int64, a *store.Artifa
 		out.Connections = append(out.Connections, link)
 	}
 	if setup != nil {
-		review, err := ro.assessSetup(ctx, a, setup, access)
+		review, err := ro.assessSetup(ctx, a, setup, access, providers)
 		if err != nil {
 			return out, err
 		}

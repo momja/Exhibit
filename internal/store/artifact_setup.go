@@ -70,18 +70,19 @@ func checkSetupRevisionTx(ctx context.Context, tx *sql.Tx, artifactID, expected 
 	return nil
 }
 
-// RequestsConnection binds the trusted account-linking flow to the precise
-// declaration and service the owner reviewed, even after returning from OAuth.
-func (s *ArtifactSetup) RequestsConnection(setupID, provider, fingerprint string) bool {
+// RequestedConnection finds the exact declaration and service the owner
+// reviewed, even after returning from OAuth.
+func (s *ArtifactSetup) RequestedConnection(setupID, provider, fingerprint string) *SetupConnection {
 	if s == nil || setupID == "" || s.ID != setupID || fingerprint == "" {
-		return false
+		return nil
 	}
-	for _, c := range s.Connections {
+	for i := range s.Connections {
+		c := &s.Connections[i]
 		if c.Provider == provider && c.Fingerprint == fingerprint {
-			return true
+			return c
 		}
 	}
-	return false
+	return nil
 }
 
 // The declaration is replaced as a unit. Only these fields can be staged by

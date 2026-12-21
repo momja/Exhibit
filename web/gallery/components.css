@@ -312,6 +312,62 @@ input,select,textarea{font-size:var(--field-font-size)}
 }
 .text-action-row > :first-child { min-width: 0; }
 
+/* Requests in Modify, Connections and Review access adapt to the space
+ * in their panel, including a narrow conversation on a wide screen. */
+.connect-text {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  border: none;
+  padding: .25rem 0;
+  background: transparent;
+  font: 500 .875rem var(--font-sans);
+  color: var(--color-ink);
+  cursor: pointer;
+  text-decoration: none;
+}
+.connect-text:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: .2em; }
+.connect-feedback { color: var(--color-success); font-size: var(--text-secondary); }
+.connect-feedback.is-error { color: var(--color-danger-ink); }
+.connect-feedback:empty { display: none; }
+.request-list { container-type: inline-size; }
+.access-request {
+  align-items: start;
+  padding-block: var(--space-4);
+  border-top: 1px solid var(--color-hairline);
+  font-size: var(--text-secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.request-copy { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: var(--space-2); }
+.request-copy > :is(i, .connection-icon) { font-size: 1.5rem; color: var(--color-accent); }
+.request-copy h3 { margin: 0; font-size: .9375rem; font-weight: 600; line-height: 1.5; }
+.request-copy small { margin-inline-start: var(--space-2); font-size: var(--text-helper); color: var(--color-muted); font-weight: 400; }
+.access-request .request-copy p { font-size: inherit; margin: var(--space-1) 0 0; text-wrap: pretty; color: var(--color-ink-mid); }
+.request-copy p.request-reason { color: var(--color-ink-soft); }
+.request-reason span { display: block; font-size: var(--text-helper); font-weight: 600; color: var(--color-muted); }
+.request-actions { display: flex; flex-direction: column; align-items: center; }
+.request-actions:not(:has(*)) { display: none; }
+.request-actions button.connect-text { padding-inline: var(--space-3); color: var(--color-ink-mid); }
+.access-request:has(.connection-choice) { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.access-request:has(.connection-choice) .request-actions {
+  margin-inline-start: calc(1.5rem + var(--space-2));
+  flex-flow: row wrap;
+  justify-content: space-between;
+}
+.access-request:has(.connection-choice) button.connect-text { margin-inline-start: auto; }
+.request-saved { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-success); font-weight: 600; }
+.connection-choice { padding-block: var(--space-2); overflow-wrap: anywhere; }
+.connection-choice + .connection-choice { border-top: 1px solid var(--color-hairline); }
+.connection-choice .btn, .request-actions .btn { min-height: 44px; min-width: 6rem; }
+@container (max-width: 30rem) {
+  .access-request { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .request-actions { margin-inline-start: calc(1.5rem + var(--space-2)); flex-direction: row; gap: var(--space-2); flex-wrap: wrap; }
+}
+
 /* Small inline posture indicator (icon + optional label) — the gallery card
  * badge (av-isb3) and the popover header (av-41se) build on this. Neutral
  * throughout, no green/amber: the allowlist is transparency, not a verdict

@@ -341,9 +341,11 @@ providers may require cleanup in the provider's own settings.
    People using a shared artifact can link their own accounts and open the
    artifact without editing it.
 
-The agent can also suggest a connection in a conversation. Choose **Review**
-to sign in or select a saved account, then review access as above. **Dismiss**
-leaves access unchanged. **Continue conversation** takes you back to the
+The agent can also suggest a connection in a conversation. Find the same
+suggestion in **Connections** or **Modify**. Choose **Review** to sign in
+or pick a saved account, then check access as above. With several accounts
+you can also choose **Add another account**. **Dismiss** removes the
+suggestion from both places and leaves access unchanged. **Continue conversation** takes you back to the
 original chat when available in the same tab. Linking never sends a message.
 Use **Back to chat** if you cancel sign-in. This tab keeps an unsent text
 reply for up to 15 minutes during review. If leaving would discard an
@@ -362,9 +364,12 @@ repair. The person chooses the account in Exhibit. Already linked custom
 sites can be discovered by origin. Private paths and account details stay
 out of discovery. An agent can still read the artifact’s source and saved data.
 
-Follow **Open in Exhibit** or open the artifact from the library. Choose
-**Review** for the service, select or connect the right account, check its
-destinations, then **Link account**. Cancelling returns to the same artifact.
+Follow **Open in Exhibit** or open the artifact from the library. In
+**Review access**, choose **Review** beside the account you want to use.
+If you have no saved account, choose **Review** beside the service to sign
+in. Choose **Reconnect** to repair a broken link. Check the account and
+its destinations, then choose **Link account**. Cancelling returns to the
+same artifact.
 Sign-in alone never links an account. On this path the site choices and
 **Server requests** are separate steps in the artifact review. Approve
 only what you intend to allow. A server request can change data, even

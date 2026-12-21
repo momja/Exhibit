@@ -362,7 +362,15 @@ export default class extends Controller {
 
   dismissRequest(event) {
     this.action(event, async () => {
-      await this.request(this.artifactPath('/connection-requests/' + encodeURIComponent(event.currentTarget.dataset.requestId)), { method: 'DELETE' });
+      const row = event.currentTarget.closest('[data-connection-request]');
+      await this.request(this.artifactPath('/connection-requests/' + encodeURIComponent(row.dataset.connectionRequest)), { method: 'DELETE' });
+      // The delete is final even if the following htmx refresh fails.
+      if (row.isConnected) {
+        const list = row.parentElement;
+        row.remove();
+        this.dispatch('dismissed', { target: list });
+        if (!list.childElementCount) list.remove();
+      }
       this.changed(msg('connections.requestDismissed'));
     });
   }

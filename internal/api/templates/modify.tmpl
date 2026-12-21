@@ -169,7 +169,8 @@
 
            Informational only: nothing here approves anything, and the runtime
            prompt inside the artifact frame still owns per-site decisions. */}}
-      <div class="modify-notices">
+      <div class="modify-notices" data-controller="connections" data-connections-artifact-id-value="{{.ID}}">
+        <p class="connect-feedback" role="status" data-connections-target="feedback"></p>
         <div id="agent-network-warnings" class="modify-notice-slot"
              hx-get="/partials/network-warnings?artifact={{.ID | urlquery}}"
              hx-trigger="load, exhibit:artifact-saved from:body, exhibit:network-warnings-changed from:body"

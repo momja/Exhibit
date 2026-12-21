@@ -127,14 +127,16 @@ export default class extends Controller {
   }
 
   account(event) {
+    const link = event.target.closest('[data-kind="connection"] a');
+    if (!link) return;
     if (this.modal.pending || this.stale) { event.preventDefault(); return; }
     // Back from sign-in must reopen this same review. A working frame
     // stays in place if the person started setup from the menu.
     if (this.held) {
       history.replaceState(history.state, '', this.reviewURL());
     } else {
-      event.currentTarget.target = '_blank';
-      event.currentTarget.rel = 'noopener noreferrer';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
     }
   }
 

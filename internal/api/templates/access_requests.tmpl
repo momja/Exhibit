@@ -1,0 +1,75 @@
+{{/* The artifact review and both built-in agent surfaces share one row.
+     A suggestion is dismissible. Only the review can record a decision. */}}
+{{define "agentConnectionRequests"}}{{if .}}<section class="request-list" data-connections-target="group" aria-label="{{msg "templates.network.suggestions"}}" aria-live="polite">
+  {{template "accessRequests" .}}
+</section>{{end}}{{end}}
+
+{{define "agentSuggestion"}}{{with .}}<p class="request-reason"><span>{{msg "templates.accessReview.agentNote"}}</span> <bdi>{{.}}</bdi></p>{{end}}{{end}}
+
+{{define "accessRequests"}}
+{{range $index, $request := .}}
+  {{$label := printf "access-label-%d" $index}}{{with .Suggestion}}{{$label = printf "suggestion-%s" .ID}}{{end}}
+  <section class="access-request text-action-row" aria-labelledby="{{$label}}"
+    {{if .Suggestion}}data-connection-request="{{.Suggestion.ID}}" data-search="{{.Name}}{{range .Accounts}} {{.Name}}{{end}}"{{if ne .Status "unavailable"}} data-provider="{{.Provider}}"{{end}}
+    {{else}}data-kind="{{.Kind}}" data-key="{{.Key}}" data-status="{{.Status}}"{{if .New}} data-new{{end}}{{if .Unanswered}} data-unanswered{{end}}{{if .Origin}} data-origin="{{.Origin}}"{{end}}{{end}}>
+    <div class="request-copy">
+      {{if eq .Kind "connection"}}{{template "connectionIcon" .Icon}}
+      {{else}}<i class="ph {{if eq .Kind "site"}}ph-globe{{else if eq .Kind "relay"}}ph-hard-drives{{else}}ph-sparkle{{end}}" aria-hidden="true"></i>{{end}}
+      <div>
+        <h3 id="{{$label}}" tabindex="-1">
+          {{if eq .Kind "connection"}}<bdi>{{or .Name (msg "templates.accessReview.connection")}}</bdi>
+          {{else if eq .Kind "site"}}<bdi dir="ltr">{{.Origin}}</bdi>
+          {{else if eq .Kind "relay"}}{{msg "templates.accessReview.server"}}
+          {{else}}{{msg "templates.accessReview.ai"}}{{end}}
+          {{if .Optional}}<small>{{msg "templates.accessReview.optional"}}</small>{{end}}
+        </h3>
+        {{if ne .Status "approved"}}
+          {{template "agentSuggestion" .Reason}}
+          {{template "requestDetails" .}}
+        {{end}}
+      </div>
+    </div>
+    <div class="request-actions">
+      {{if eq .Status "approved"}}
+        <span class="request-saved"><i class="ph ph-check-circle" aria-hidden="true"></i> {{if eq .Kind "connection"}}{{msg "templates.connections.linked"}}{{else}}{{msg "templates.accessReview.saved"}}{{end}}</span>
+      {{else}}
+        {{if eq .Kind "connection"}}{{with .AccountLink}}{{template "connectionAction" .}}{{end}}
+        {{else if ne .Status "unavailable"}}<button type="button" class="btn btn-sec" data-decision="allow" data-action="access-review#choose">{{msg "templates.common.allow"}}</button>{{end}}
+        {{with .AddURL}}<a class="connect-text" href="{{.}}">{{if $request.Custom}}{{msg "templates.connections.useDifferentSite"}}{{else}}{{msg "templates.connections.addAnotherAccount"}}{{end}}</a>{{end}}
+        {{if .Suggestion}}<button type="button" class="connect-text" data-action="connections#dismissRequest" data-dismiss-connection aria-label="{{msg "templates.network.dismissAria" "service" .Name}}">{{msg "templates.connections.dismiss"}}</button>
+        {{else if eq .Status "denied"}}<span class="muted">{{msg "templates.accessReview.declined"}}</span>
+        {{else if ne .Status "unavailable"}}<button type="button" class="connect-text" data-decision="decline" data-action="access-review#choose">{{msg "templates.common.decline"}}</button>{{end}}
+      {{end}}
+    </div>
+  </section>
+{{end}}
+{{end}}
+
+{{define "requestDetails"}}
+  {{if eq .Status "unavailable"}}
+    <p>{{msg "templates.accessReview.unavailable"}} {{if .NoKey}}<a href="/settings#agent">{{msg "templates.inference.addKey"}}</a>{{end}}</p>
+  {{else if eq .Kind "connection"}}
+    <p>{{msg "templates.accessReview.account"}}</p>
+    {{if gt (len .Accounts) 1}}{{template "connectionChoices" .Accounts}}
+    {{else if .Accounts}}<p><bdi>{{(index .Accounts 0).Name}}</bdi></p>{{end}}
+  {{else if eq .Kind "site"}}<p>{{if .Services}}{{msgHTML "templates.accessReview.serviceSite" "services" (tag "bdi" .Services)}}{{else}}{{msg "templates.accessReview.site"}}{{end}}</p>
+  {{else if eq .Kind "relay"}}<p>{{msg "templates.accessReview.serverNote"}}</p>
+  {{else}}<p>{{if eq .Payer "own_key"}}{{msg "templates.accessReview.aiOwnKey"}}{{else}}{{msg "templates.accessReview.aiAllowance"}}{{end}}</p>
+    {{if .AIShared}}<p>{{msg "templates.accessReview.aiShared"}}</p>{{end}}
+  {{end}}
+{{end}}
+
+{{define "connectionAction"}}
+  <a class="btn btn-sec" href="{{.URL}}"
+    {{if .Reconnect}}aria-label="{{msg "templates.connections.reconnectName" "name" .Name}}">{{msg "templates.connections.reconnect"}}
+    {{else}}aria-label="{{msg "templates.connections.reviewName" "name" .Name}}">{{msg "templates.connections.review"}}{{end}}</a>
+{{end}}
+
+{{define "connectionChoices"}}
+  {{range .}}
+    <div class="connection-choice text-action-row">
+      <bdi>{{.Name}}</bdi>
+      {{template "connectionAction" .}}
+    </div>
+  {{end}}
+{{end}}

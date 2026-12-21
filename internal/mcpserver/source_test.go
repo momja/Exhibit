@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/momja/Exhibit/internal/agentguidance"
+	"github.com/momja/Exhibit/internal/mcpapi"
 )
 
 func TestArtifactLinkRequiresTrustedAppRoute(t *testing.T) {
@@ -60,7 +61,7 @@ func TestOlderCoreReportsUnconfirmedSetupAndDiscovery(t *testing.T) {
 	id := retentionID(1)
 	server.remember(id, artifactRevisions{sourceRevision: "before"})
 	patch := map[string]any{"body": "<html></html>"}
-	result, _, err := server.saveSource(context.Background(), id, patch, &setupManifest{AI: &setupReason{Reason: "Summarize a note."}})
+	result, _, err := server.saveSource(context.Background(), id, patch, &mcpapi.Manifest{AI: &mcpapi.RequestDetails{Reason: "Summarize a note."}})
 	assert.NotContains(t, patch, "expected_setup_revision")
 	require.NoError(t, err)
 	out := result.Content[0].(*mcp.TextContent).Text
@@ -117,10 +118,10 @@ func TestConnectionDiscoveryIgnoresPrivateFields(t *testing.T) {
 
 func TestReceiptDistinguishesAbsentStatusFromApproval(t *testing.T) {
 	server := &tools{appOrigin: "https://app.example.test"}
-	manifest := &setupManifest{AI: &setupReason{Reason: "Summarize the selection."}}
+	manifest := &mcpapi.Manifest{AI: &mcpapi.RequestDetails{Reason: "Summarize the selection."}}
 	for _, tc := range []struct {
 		name      string
-		requested *setupManifest
+		requested *mcpapi.Manifest
 		saved     sourceMetadata
 		want      string
 	}{
@@ -149,7 +150,7 @@ func TestUnknownSetupAfterCommitRequiresFreshRead(t *testing.T) {
 
 	// A confirmed absence is different from an unknown revision. Sending
 	// "none" catches a first declaration added by another writer meanwhile.
-	r.pinSource("after", sourceSnapshot{sourceMetadata: sourceMetadata{SetupSupported: true, Setup: &setupManifest{}}, SetupRevision: "none"})
+	r.pinSource("after", sourceSnapshot{sourceMetadata: sourceMetadata{SetupSupported: true, Setup: &mcpapi.Manifest{}}, SetupRevision: "none"})
 	server.remember(id, r)
 	patch := map[string]any{"body": "<p>changed</p>"}
 	_, _, err = server.saveSource(t.Context(), id, patch, nil)

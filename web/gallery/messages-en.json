@@ -813,10 +813,6 @@
     "message": "Could not tell whether that conversation started. Check before trying again.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
-  "modify.session.dismissFailed": {
-    "message": "Couldn’t dismiss this suggestion. Try again.",
-    "description": "Modify mode (the agent conversation on a tool’s page). Error when dismissing an agent’s connection suggestion failed."
-  },
   "modify.session.earlierReplySaved": {
     "message": "Your earlier reply is saved. Send or clear this draft to restore it.",
     "description": "Modify mode (the agent conversation on a tool’s page). Shown after returning from the Connections page when the reply written before leaving could not be put back because the reply box already holds text."

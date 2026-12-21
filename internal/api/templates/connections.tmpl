@@ -41,7 +41,7 @@
     {{template "connectionRepair" .}}
   {{else if .Setup}}
     {{template "connectionSignIn" .}}
-  {{else if and .ArtifactReview .ArtifactReview.Accounts}}
+  {{else if and .ArtifactReview .ArtifactReview.Request.Accounts}}
     {{template "connectionChooseAccount" .}}
   {{else if and .Preview (ne .Preview.Status "active")}}
     <div class="lede"><h2 class="font-headline">{{msg "templates.connections.reconnectName" "name" .Preview.Label}}</h2>
@@ -62,30 +62,20 @@
 
 {{define "connectionChooseAccount"}}
   <section id="connection-access" class="connect-step">
-    {{template "connectionIcon" .ArtifactReview.Icon}}
+    {{template "connectionIcon" .ArtifactReview.Request.Icon}}
     <div class="lede">
-      <h2 class="font-headline">{{msg "templates.connections.chooseAccount" "service" .ArtifactReview.ServiceName}}</h2>
+      <h2 class="font-headline">{{msg "templates.connections.chooseAccount" "service" .ArtifactReview.Request.Name}}</h2>
       <p>{{msgHTML "templates.connections.chooseAccountFor" "artifact" (tag "strong" .Artifact.Title)}}</p>
     </div>
-    {{template "connectionSuggestion" .}}
+    {{template "agentSuggestion" .SuggestionReason}}
     <div class="connect-form">
-      {{range .ArtifactReview.Accounts}}
-        <div class="connect-row">
-          <strong class="connect-label"><bdi>{{.Name}}</bdi></strong>
-          {{if .Reconnect}}<a class="btn btn-sec" href="{{.URL}}" aria-label="{{msg "templates.connections.reconnectName" "name" .Name}}">{{msg "templates.connections.reconnect"}}</a>
-          {{else}}<a class="btn btn-sec" href="{{.URL}}" aria-label="{{msg "templates.connections.reviewName" "name" .Name}}">{{msg "templates.connections.review"}}</a>{{end}}
-        </div>
-      {{end}}
+      {{template "connectionChoices" .ArtifactReview.Request.Accounts}}
     </div>
     <div class="connect-actions">
       <a class="connect-text" href="{{.BaseURL}}&amp;add=1">{{msg "templates.connections.addAnotherAccount"}}</a>
       <a class="connect-text" href="{{.CancelURL}}">{{msg "templates.connections.cancel"}}</a>
     </div>
   </section>
-{{end}}
-
-{{define "connectionSuggestion"}}
-  {{with .SuggestionReason}}<p><strong>{{msg "templates.connections.suggestedByAgent"}}</strong><br>{{.}}</p>{{end}}
 {{end}}
 
 {{define "connectionOwner"}}
@@ -102,30 +92,7 @@
       <p>{{if .AgentEnabled}}{{msg "templates.connections.introAgent"}}{{else}}{{msg "templates.connections.intro"}}{{end}}</p>
     {{end}}
   </div>
-  {{if .Requests}}
-    <section class="connect-section">
-      <h3>{{msg "templates.connections.suggestedByAgent"}}</h3>
-      {{range .Requests}}
-      <div class="connect-request">
-        {{template "connectionIcon" .Icon}}
-        <div>
-          <strong>{{if .Unavailable}}{{msg "templates.connections.serviceUnavailable" "service" .ServiceName}}{{else}}{{.ServiceName}}{{end}}</strong>
-          <p>{{.Reason}}</p>
-          {{if gt (len .Accounts) 1}}
-            {{range .Accounts}}<a class="connect-text" href="{{.URL}}">{{if .Reconnect}}{{msg "templates.connections.reconnectName" "name" .Name}}{{else}}{{msg "templates.connections.reviewName" "name" .Name}}{{end}}</a> {{end}}
-          {{else if .Accounts}}
-            <p>{{(index .Accounts 0).Name}}</p>
-          {{end}}
-          {{if and .CustomSetupURL .Accounts}}<a class="connect-text" href="{{.CustomSetupURL}}">{{msg "templates.connections.useDifferentSite"}}</a>{{end}}
-        </div>
-        <div class="connect-actions">
-          {{if and (not .Unavailable) (le (len .Accounts) 1)}}<a class="btn" href="{{.URL}}">{{.Action}}</a>{{end}}
-          <button class="connect-text" type="button" data-action="connections#dismissRequest" data-request-id="{{.ID}}">{{msg "templates.connections.dismiss"}}</button>
-        </div>
-      </div>
-      {{end}}
-    </section>
-  {{end}}
+  {{template "agentConnectionRequests" .Requests}}
   {{if gt .AppCount 6}}
     <label class="connect-search">
       <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
@@ -171,21 +138,17 @@
             <div class="connect-actions">
               {{if .Linked}}<button type="button" class="connect-text" data-action="connections#ungrant" data-connection-id="{{.ID}}">{{msg "templates.connections.unlinkFromArtifact"}}</button>{{end}}
               {{if .App.ID}}<a class="connect-text" href="{{$.BaseURL}}&amp;provider={{.App.ID}}">{{msg "templates.connections.addAnotherAccount"}}</a>{{end}}
-              {{if eq .Status "active"}}<a class="connect-text" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">{{msg "templates.connections.reconnect"}}</a>{{end}}
+              {{if eq .Status "active"}}<a class="connect-text" href="{{.ReconnectURL $.BaseURL}}">{{msg "templates.connections.reconnect"}}</a>{{end}}
               {{if not .RecoveryRequired}}<button type="button" class="connect-text connect-danger" data-action="connections#revoke" data-connection-id="{{.ID}}" data-connection-name="{{.Label}}" aria-label="{{msg "templates.connections.disconnectAria" "name" .Label}}">{{msg "templates.connections.disconnect"}}</button>{{end}}
             </div>
           </div>
         </details>
         {{if .RecoveryRequired}}
           <a class="btn btn-sec" href="{{$.BaseURL}}&amp;connection={{.ID}}" aria-label="{{msg "templates.connections.recoveryHelpAria" "name" .Label}}">{{msg "templates.connections.recoveryAction"}}</a>
-        {{else if ne .Status "active"}}
-          <a class="btn btn-sec" href="{{if eq .Kind "native"}}{{$.AdvancedURL}}{{else}}{{$.BaseURL}}{{end}}&amp;reconnect={{.ID}}#connection-setup">{{msg "templates.connections.reconnect"}}</a>
-        {{else if .Linked}}
-          {{if and $.AgentEnabled $.IsOwner .CanChat}}
-            <a class="btn btn-sec" href="/artifacts/{{$.Artifact.ID}}?modify=1&amp;connection={{.ID}}" aria-label="{{msg "templates.connections.buildWithAria" "name" .Label}}"><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.connections.build"}}</a>
-          {{else}}
-            <a class="btn btn-sec" href="{{$.BaseURL}}&amp;connection={{.ID}}#connection-access" aria-label="{{msg "templates.connections.reviewName" "name" .Label}}">{{msg "templates.connections.review"}}</a>
-          {{end}}
+        {{else if and .Linked $.AgentEnabled $.IsOwner .CanChat}}
+          <a class="btn btn-sec" href="/artifacts/{{$.Artifact.ID}}?modify=1&amp;connection={{.ID}}" aria-label="{{msg "templates.connections.buildWithAria" "name" .Label}}"><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.connections.build"}}</a>
+        {{else if or .Linked (ne .Status "active")}}
+          {{template "connectionAction" (.ReviewLink $.BaseURL)}}
         {{else}}
           <a class="btn" href="{{$.BaseURL}}&amp;connection={{.ID}}{{if $.Artifact}}#connection-access{{end}}"
              aria-label="{{if $.Artifact}}{{msg "templates.connections.linkToAria" "name" .Label "artifact" $.Artifact.Title}}{{else}}{{msg "templates.connections.linkToArtifactAria" "name" .Label}}{{end}}">{{if $.Artifact}}{{msg "templates.connections.link"}}{{else}}{{msg "templates.connections.linkToArtifact"}}{{end}}</a>
@@ -204,13 +167,13 @@
       </div>
       {{end}}
     </section>
-  {{else if not .Connections}}
+  {{else if not .AppCount}}
     <p class="connect-empty">{{if .Artifact}}{{msg "templates.connections.noAccountsAvailable"}}{{else}}{{msg "templates.connections.noApps"}}{{end}}
       {{if .CustomEnabled}}<a class="connect-text" href="{{.AdvancedURL}}">{{msg "templates.connections.addCustomLink"}}</a>{{else}}{{msg "templates.connections.operatorChoosesApps"}}{{end}}
     </p>
   {{end}}
   <footer class="connect-foot">
-    {{if or .Connections .AvailableApps}}<p><i class="ph ph-lock-key" aria-hidden="true"></i> {{msg "templates.connections.onlyYouUse"}}</p>{{end}}
+    {{if .AppCount}}<p><i class="ph ph-lock-key" aria-hidden="true"></i> {{msg "templates.connections.onlyYouUse"}}</p>{{end}}
     {{template "connectionSavedData" .}}
     <a class="connect-text" href="{{.AdvancedURL}}"><i class="ph ph-gear" aria-hidden="true"></i> {{msg "templates.connections.advancedLink"}}</a>
   </footer>
@@ -255,7 +218,7 @@
       {{if .ArtifactReview}}<a class="connect-text" href="{{.CancelURL}}">{{msg "templates.connections.openArtifact"}}</a>{{end}}
     {{else}}
       {{if not $c.Linked}}
-        {{template "connectionSuggestion" .}}
+        {{template "agentSuggestion" .SuggestionReason}}
         <p>{{msg "templates.connections.trustWarning"}}</p>
         <p>{{if and (not .IsOwner) (not .CanClearData)}}{{msg "templates.connections.onlyYouRecipients"}}{{else}}{{msg "templates.connections.onlyYouShared"}}{{end}}</p>
         {{template "networkWarnings" .Warnings}}
@@ -334,7 +297,7 @@
       <p>{{if .Artifact}}{{msgHTML "templates.connections.signInReviewArtifact" "service" .Setup.Name "artifact" (tag "strong" .Artifact.Title)}}{{else}}{{msg "templates.connections.signInReview" "service" .Setup.Name}}{{end}}</p>
     </div>
     {{template "connectionOwner" .}}
-    {{template "connectionSuggestion" .}}
+    {{template "agentSuggestion" .SuggestionReason}}
     {{template "connectionDelivery" .Setup}}
     <form method="post" class="connect-form" data-connections-target="createForm" data-action="submit->connections#create">
       <input type="hidden" name="recipe" value="{{.Setup.ID}}">
@@ -384,7 +347,7 @@
 <section id="connection-setup" class="connect-step">
   {{template "connectionIcon" .Reconnect.App.Icon}}
   <div class="lede"><h2 class="font-headline">{{msg "templates.connections.reconnectName" "name" .Reconnect.Label}}</h2></div>
-{{if .ArtifactReview}}{{template "connectionSuggestion" .}}{{end}}
+{{template "agentSuggestion" .SuggestionReason}}
 <p class="connect-section-intro">{{if eq .Reconnect.Kind "native"}}{{msg "templates.connections.reconnectRestore"}}{{else}}{{msg "templates.connections.reconnectReview"}}{{end}}</p>
 {{if eq .Reconnect.Kind "native"}}
 {{if and .CustomEnabled .Advanced}}<p class="experimental-label">{{msg "templates.connections.advancedCustom"}}</p><form method="post" class="connect-form" data-action="submit->connections#repair" data-connection-id="{{.Reconnect.ID}}">
@@ -419,11 +382,11 @@
   <section id="connection-setup" class="connect-section">
     <h3>{{msg "templates.connections.addCustomHeading"}}</h3>
     {{with .ReviewRequest}}
-      <p><strong>{{msg "templates.connections.suggestedByAgent"}}</strong><br>{{.Reason}}</p>
+      {{template "agentSuggestion" .Reason}}
       <a class="connect-text" data-connections-target="cancel" data-provider="{{.Provider}}" href="{{$.BaseURL}}">{{msg "templates.connections.cancel"}}</a>
     {{end}}
 <form method="post" class="connect-form" data-connections-target="createForm" data-action="submit->connections#create input->connections#formEdited change->connections#formEdited">
-<label for="connection-kind">{{msg "templates.connections.connectionType"}}</label><select id="connection-kind" name="recipe" data-action="change->connections#providerChanged" data-connections-target="provider">{{range .Providers}}{{if eq .Kind "native"}}<option value="{{.ID}}"{{if eq $.SelectedProvider .ID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}</select>
+<label for="connection-kind">{{msg "templates.connections.connectionType"}}</label><select id="connection-kind" name="recipe" data-action="change->connections#providerChanged" data-connections-target="provider">{{range .Directory.Custom}}<option value="{{.ID}}"{{if eq $.SelectedProvider .ID}} selected{{end}}>{{.Name}}</option>{{end}}</select>
 <label for="connection-name">{{msg "templates.connections.accountLabel"}}</label><input id="connection-name" name="name" placeholder="{{msg "templates.connections.myAccount"}}" required maxlength="100" autocomplete="off">
 <div data-connections-target="fields" data-recipes="api-key bearer basic"><label for="connection-origin">{{msg "templates.connections.apiOrigin"}}</label><input type="url" id="connection-origin" name="origin" placeholder="https://api.example.com" data-action="input->connections#destinationChanged"><p class="connect-destination" data-connections-target="destination" hidden>{{msgHTML "templates.connections.credentialOnly" "host" (tag "strong" "" "data-connections-target" "destinationHost")}}</p><p class="field-help">{{msg "templates.connections.originHelp"}}</p></div>
 <div data-connections-target="fields" data-recipes="api-key"><label for="connection-header">{{msg "templates.connections.credentialHeader"}}</label><input id="connection-header" name="header" value="X-API-Key" placeholder="X-API-Key"></div>

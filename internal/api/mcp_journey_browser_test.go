@@ -200,14 +200,21 @@ func TestMCPBriefingJourneyBrowser(t *testing.T) {
 	require.Zero(t, f.broker.Load())
 	require.Zero(t, f.meetings.Load())
 	b.viewport(1280)
-	follow(`#access-review [data-kind="connection"] a`)
-	// The review records its return URL with replaceState before leaving.
-	// Wait for the destination document before polling its account options.
-	chooser, cancelChooser := context.WithTimeout(ctx, 12*time.Second)
-	defer cancelChooser()
-	require.NoError(t, chromedp.Do(chooser, chromedp.WaitVisible(chromedp.CSS("#connection-access"))))
-	wait(`document.querySelectorAll('#connection-access .connect-form a').length===2`)
-	follow(`#connection-access .connect-form a[href*="connection=work"]`)
+	// The owner can choose an account in the request itself. Selecting one
+	// goes straight to confirmation and cannot grant anything on its own.
+	wait(`document.querySelectorAll('#access-review .connection-choice a').length === 2 &&
+		!!document.querySelector('#access-review [aria-label="Review Personal"]') &&
+		!document.querySelector('#access-review [data-kind="connection"] [data-decision="allow"]')`)
+	follow(`#access-review [aria-label="Review Work"]`)
+	// The review updates its own history entry before leaving. Wait for
+	// the next document before evaluating anything in its JS context.
+	b.run(chromedp.WaitVisible(chromedp.CSS(".grant-form")))
+	wait(`document.querySelector('.grant-form input[name=connection]')?.value === 'work' &&
+		!document.querySelector('.grant-form [name=approve_origins]')`)
+	grants, err := f.ro.cfg.Connections.Grants(ctx, defaultOwnerID, result.ID)
+	require.NoError(t, err)
+	require.Empty(t, grants, "choosing an account should only open the confirmation form")
+	require.Zero(t, f.meetings.Load())
 	follow(".grant-form button")
 	wait(opened + ` && !!document.querySelector('[data-kind=connection][data-status=approved]')`)
 	waitForLogo("google-calendar-2020.svg")

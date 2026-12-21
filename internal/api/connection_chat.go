@@ -72,7 +72,7 @@ func (ro *Router) verifiedConnection(ctx context.Context, a *store.Artifact, id 
 			continue
 		}
 		card := connectionCard{Connection: c, Linked: true,
-			App:            connectionApps(service.Providers(), service.VendorProviders()).forAccount(c),
+			App:            ro.connectionDirectory().forAccount(c),
 			MissingOrigins: missingConnectionOrigins(c, a)}
 		if !card.CanChat() {
 			return nil, nil

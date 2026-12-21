@@ -727,18 +727,6 @@
     "message": "Connections",
     "description": "Label of the back link from a step of the Connections page to its main list."
   },
-  "server.api.connectionsPage.chooseAccount": {
-    "message": "Choose an account",
-    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion when several accounts match."
-  },
-  "server.api.connectionsPage.connect": {
-    "message": "Connect account",
-    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion that connects a new account."
-  },
-  "server.api.connectionsPage.connectProvider": {
-    "message": "Connect {provider}",
-    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion that connects an account at a named service. {provider} is the service name, e.g. GitHub."
-  },
   "server.api.connectionsPage.connected": {
     "message": "Account connected.",
     "description": "Notice on the Connections page after an account was connected."
@@ -771,25 +759,9 @@
     "message": "The account was not connected. Your access has not changed. Try again.",
     "description": "Notice when connecting an account failed or was cancelled."
   },
-  "server.api.connectionsPage.reconnect": {
-    "message": "Reconnect account",
-    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion when the matching account must sign in again."
-  },
   "server.api.connectionsPage.returnToArtifact": {
     "message": "Return to artifact",
     "description": "Link on the Connections page back to the tool it was opened from."
-  },
-  "server.api.connectionsPage.reviewAccess": {
-    "message": "Review access",
-    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion that opens the access review for the account."
-  },
-  "server.api.connectionsPage.reviewConnections": {
-    "message": "Review connections",
-    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion when the service is unavailable; opens the list of connections."
-  },
-  "server.api.connectionsPage.setUpCustom": {
-    "message": "Set up custom connection",
-    "description": "On the Connections page (connected accounts and API access for tools). Button on an AI agent’s connection suggestion for setting up a connection by hand (API key, token or password)."
   },
   "server.api.connectionsPage.title": {
     "message": "Connections",

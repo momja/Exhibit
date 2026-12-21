@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/momja/Exhibit/internal/connectors"
@@ -139,6 +140,14 @@ func TestAgentConnectionSuggestionLifecycle(t *testing.T) {
 		w := doJSON(t, ro, http.MethodGet, "/partials/agent-connection-requests?artifact="+id, nil)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		require.NotContains(t, w.Body.String(), "private-ref")
+		// A suggestion should offer exactly the same account choices and
+		// actions whether reached through Modify or the directory.
+		if rows := strings.TrimSpace(w.Body.String()); rows != "" {
+			directory := doJSON(t, ro, http.MethodGet, "/partials/connections?artifact="+id, nil)
+			require.Equal(t, http.StatusOK, directory.Code)
+			require.True(t, strings.Contains(directory.Body.String(), rows), "the directory and conversation disagree about %s", rows)
+			require.Contains(t, rows, "Agent suggestion")
+		}
 		return w.Body.String()
 	}
 
@@ -146,6 +155,10 @@ func TestAgentConnectionSuggestionLifecycle(t *testing.T) {
 	first := suggest(http.StatusAccepted)
 	assert.JSONEq(t, first, suggest(http.StatusAccepted))
 	assert.Contains(t, notice(), "provider=vendor%3Ateam-calendar#connection-setup")
+	page := doJSON(t, ro, http.MethodGet, "/partials/connections?artifact="+id, nil)
+	require.Equal(t, http.StatusOK, page.Code)
+	assert.NotContains(t, page.Body.String(), `aria-label="Connect Google Calendar"`)
+	assert.NotContains(t, page.Body.String(), `class="connect-empty"`, "the only available app is already offered in a request")
 	work := saveCalendarAccount(t, ro, "account-work", "Work")
 	home := saveCalendarAccount(t, ro, "account-home", "Home")
 	_, err = ro.cfg.Connections.Grant(ctx, 1, other, connectors.GrantRequest{ConnectionID: work.ID})
@@ -159,7 +172,8 @@ func TestAgentConnectionSuggestionLifecycle(t *testing.T) {
 		assert.Contains(t, html, "connection="+c.ID+"#connection-access")
 		assert.Contains(t, html, `aria-label="Review `+c.Name+`"`)
 	}
-	assert.NotContains(t, html, "provider=vendor")
+	assert.Contains(t, html, "Add another account")
+	assert.Contains(t, html, "provider=vendor%3Ateam-calendar#connection-setup")
 	grants, err := s.ListConnectionGrants(ctx, 1, id)
 	require.NoError(t, err)
 	require.Empty(t, grants)
@@ -186,9 +200,10 @@ func TestAgentConnectionSuggestionLifecycle(t *testing.T) {
 	assert.Equal(t, "needs_reconnect", accounts["Work"].Status)
 	suggest(http.StatusAccepted)
 	html = notice()
-	assert.Contains(t, html, "Reconnect Google Calendar?")
+	assert.Contains(t, html, `aria-label="Reconnect Work"`)
 	assert.Contains(t, html, "reconnect="+work.ID+"#connection-setup")
 	assert.NotContains(t, html, home.ID)
+	assert.NotContains(t, html, "Add another account")
 	unlinked := createOwnArtifact(t, ro)
 	_, err = ro.cfg.Connections.Requests().RequestArtifactConnection(ctx, 1, unlinked, "team-calendar", "Show my other meetings")
 	require.NoError(t, err)
@@ -214,26 +229,23 @@ func TestAgentConnectionSuggestionLifecycle(t *testing.T) {
 	ro.cfg.Connections = connectors.New(connectors.Config{Store: s, Box: ro.cfg.Secrets})
 	suggest(http.StatusBadRequest)
 	html = notice()
-	assert.Contains(t, html, "unavailable")
+	assert.Contains(t, html, "Unavailable here.")
 	assert.Contains(t, html, "Dismiss")
 	assert.NotContains(t, html, "href=")
 	assert.NotContains(t, html, "team-calendar")
 }
 
 func TestAgentConnectionSuggestionEscapesNamesAndSeparatesAccounts(t *testing.T) {
-	page := connectionPageView{
-		BaseURL:         "/connections?artifact=mine",
-		VendorProviders: []connectors.VendorProviderInfo{{ID: "notes", Name: `Notes <img src=x>`}},
-	}
+	directory := connectionApps(nil, []connectors.VendorProviderInfo{{ID: "notes", Name: `Notes <img src=x>`}})
+	var accounts []connectors.Connection
 	for _, id := range []string{"first", "second"} {
-		page.Connections = append(page.Connections, connectionCard{Connection: connectors.Connection{
+		accounts = append(accounts, connectors.Connection{
 			ID: id, Name: "Personal", Provider: "notes", Kind: "vendor", Status: "active",
-		}})
+		})
 	}
-	labelAccounts(page.Connections)
-	suggestion := page.requestView(store.ArtifactConnectionRequest{Provider: "notes", ArtifactID: "mine", Reason: "Show my notes."})
-	assert.Equal(t, "/connections?artifact=mine#connection-access", suggestion.URL)
-	html, err := renderPage(messages.EnglishUS, "agentConnectionRequests", []connectionRequestView{suggestion})
+	pending := []store.ArtifactConnectionRequest{{Provider: "notes", ArtifactID: "mine", Reason: "Show my notes."}}
+	rows := directory.suggestions(messages.EnglishUS, pending, connectionCards(accounts), nil)
+	html, err := renderPage(messages.EnglishUS, "agentConnectionRequests", rows)
 	require.NoError(t, err)
 	assert.Contains(t, html, "Notes &lt;img")
 	assert.NotContains(t, html, "<img")
@@ -261,7 +273,7 @@ func TestAgentConnectionSuggestionDistinguishesCustomDestinations(t *testing.T) 
 	require.Len(t, requests, 1)
 	requestID := requests[0].ID
 	w = doJSON(t, ro, http.MethodGet, "/partials/agent-connection-requests?artifact="+id, nil)
-	require.Contains(t, w.Body.String(), "Use a custom connection?")
+	require.Contains(t, w.Body.String(), "<bdi>Custom connection</bdi>")
 	require.Contains(t, w.Body.String(), "Reading list · books.example")
 	require.Contains(t, w.Body.String(), "Use a different site")
 	require.Contains(t, w.Body.String(), "request="+requestID+"&amp;advanced=1&amp;provider=bearer#connection-setup")

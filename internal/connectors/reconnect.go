@@ -58,7 +58,7 @@ func (s *Service) validateSetup(ctx context.Context, ownerID int64, setup SetupC
 		if err != nil {
 			return nil, err
 		}
-		if !current.RequestsConnection(binding.ID, binding.Provider, binding.Fingerprint) || current.ReviewRevision() != binding.Revision {
+		if current.RequestedConnection(binding.ID, binding.Provider, binding.Fingerprint) == nil || current.ReviewRevision() != binding.Revision {
 			return nil, store.ErrSetupConflict
 		}
 		return binding, nil

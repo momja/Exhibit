@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/mcpapi"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/require"
 )
@@ -41,7 +42,7 @@ func checkConnectionWithdrawal(t *testing.T, offline bool) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 	previous := first.SetupRevision
-	declare := func(manifest map[string]any) *reviewStatus {
+	declare := func(manifest map[string]any) *mcpapi.SetupStatus {
 		t.Helper()
 		saved := readLibrarySave(t, doWithToken(t, ro, http.MethodPatch, path, token, map[string]any{
 			"body": html, "setup": manifest,

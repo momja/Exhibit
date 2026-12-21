@@ -142,6 +142,7 @@ func (ro *Router) artifactAccessReview(w http.ResponseWriter, r *http.Request) {
 		// Catch up after a dropped event stream without sending the review.
 		writeJSON(w, http.StatusOK, map[string]string{"id": v.Setup.ID, "revision": v.Revision})
 	default:
+		ro.reviewAccounts(ctx, owner, v)
 		writeNetworkFragment(w, r, "accessReviewItems", v)
 	}
 }

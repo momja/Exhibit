@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/momja/Exhibit/internal/mcpapi"
 	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -263,12 +264,12 @@ func setupForSource(r *http.Request, setup *store.ArtifactSetup, changed bool, s
 }
 
 type mcpSourceMetadata struct {
-	ArtifactURL    string         `json:"artifact_url"`
-	ThemeMarker    *bool          `json:"theme_marker,omitempty"`
-	SetupSupported bool           `json:"setup_supported"`
-	SetupRevision  string         `json:"setup_revision,omitempty"`
-	Setup          map[string]any `json:"setup"`
-	SetupStatus    *reviewStatus  `json:"setup_status"`
+	ArtifactURL    string              `json:"artifact_url"`
+	ThemeMarker    *bool               `json:"theme_marker,omitempty"`
+	SetupSupported bool                `json:"setup_supported"`
+	SetupRevision  string              `json:"setup_revision,omitempty"`
+	Setup          *mcpapi.Manifest    `json:"setup"`
+	SetupStatus    *mcpapi.SetupStatus `json:"setup_status"`
 }
 
 // A failed follow-up read cannot roll back a committed save. Return the URL
@@ -310,24 +311,18 @@ func (ro *Router) mcpSourceResponse(ctx context.Context, a *store.Artifact, body
 	if submitted != nil && !sameSetupDeclaration(submitted, setup) {
 		return meta, store.ErrSourceChanged
 	}
-	manifest := make(map[string]any)
+	manifest := &mcpapi.Manifest{}
 	if setup != nil {
 		if setup.SourceRevision != a.SourceRevision {
 			return meta, store.ErrSourceChanged
 		}
-		if setup.AI != nil {
-			manifest["ai"] = setup.AI
+		if ai := setup.AI; ai != nil {
+			manifest.AI = &mcpapi.RequestDetails{Reason: ai.Reason, Optional: ai.Optional}
 		}
-		if len(setup.Connections) != 0 {
-			connections := make([]map[string]any, 0, len(setup.Connections))
-			for _, c := range setup.Connections {
-				item := map[string]any{"provider": c.Provider, "reason": c.Reason}
-				if c.Optional {
-					item["optional"] = true
-				}
-				connections = append(connections, item)
-			}
-			manifest["connections"] = connections
+		for _, c := range setup.Connections {
+			manifest.Connections = append(manifest.Connections, mcpapi.ConnectionRequest{
+				Provider: c.Provider, RequestDetails: mcpapi.RequestDetails{Reason: c.Reason, Optional: c.Optional},
+			})
 		}
 	}
 	meta.SetupRevision = setup.DeclarationRevision()

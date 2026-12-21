@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/mcpapi"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -202,7 +203,7 @@ func TestReviewRemembersRevocationsAfterOwnerEdit(t *testing.T) {
 
 	// One site comes only from the service, the other only from the source.
 	// None of the already satisfied requests needs an initial review.
-	request := func() *reviewStatus {
+	request := func() *mcpapi.SetupStatus {
 		t.Helper()
 		saved := readLibrarySave(t, doWithToken(t, ro, http.MethodPatch, path, token, map[string]any{
 			"body": `<script>fetch('https://weather.example.test/today')</script>`,
@@ -240,21 +241,29 @@ func TestReviewPrivateAcrossAccountSwitchAndSharing(t *testing.T) {
 	ro := in.ro
 	ro.cfg.MCPURL = "https://agents.example.test/mcp"
 	withPlatformInference(t, ro)
+	enableCalendarConnections(ro)
+	account := saveCalendarAccount(t, ro, "my-private-calendar", "Personal calendar account")
 	token := func(cookie *http.Cookie) string {
 		return decodeIssuedAgentGrant(t, doWithCookie(t, ro, "POST", "/api/agent-grants", cookie, map[string]string{"label": "Home assistant"})).Token
 	}
 	one, two := token(in.cookieOne), token(in.cookieTwo)
 	const reason = "Private suggested feature."
-	result := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", one, map[string]any{"title": "Private briefing", "body": "<h1>Today</h1>", "setup": map[string]any{"ai": map[string]string{"reason": reason}}}), 201)
+	result := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", one, map[string]any{"title": "Private briefing", "body": "<h1>Today</h1>", "setup": map[string]any{
+		"ai":          map[string]string{"reason": reason},
+		"connections": []map[string]string{{"provider": "team-calendar", "reason": "Show my meetings."}},
+	}}), 201)
 	id := result.Artifact.ID
 	path := "/artifacts/" + id
 	discover := "/api/agent/connections?artifact_id=" + id
+	ownerPage := in.get(t, path, in.cookieOne)
+	require.Contains(t, ownerPage.Body.String(), `aria-label="Review Personal calendar account"`)
+	require.NotContains(t, ownerPage.Body.String(), account.ExternalRef)
 	checkMissing := func() {
 		t.Helper()
 		w := in.get(t, path, in.cookieTwo)
 		require.Equal(t, 404, w.Code)
 		require.Contains(t, w.Body.String(), "Check your account")
-		for _, private := range []string{reason, "Private briefing", "Home assistant"} {
+		for _, private := range []string{reason, "Private briefing", "Home assistant", account.Name, account.ID} {
 			require.NotContains(t, w.Body.String(), private)
 		}
 		require.Equal(t, 404, doWithToken(t, ro, "GET", discover, two, nil).Code)
@@ -310,7 +319,7 @@ func TestReviewPrivateAcrossAccountSwitchAndSharing(t *testing.T) {
 		doWithCookie(t, ro, "GET", "/api"+path+"/export", in.cookieOne, nil),
 	} {
 		require.Equal(t, 200, res.Code)
-		for _, private := range []string{reason, "Home assistant", v.Setup.ID, `id="access-review"`, `id="review-access-open"`} {
+		for _, private := range []string{reason, "Home assistant", account.Name, account.ID, v.Setup.ID, `id="access-review"`, `id="review-access-open"`} {
 			assert.NotContains(t, res.Body.String(), private)
 		}
 	}
@@ -390,9 +399,10 @@ func TestDiscoveryScopeAndCustomOriginPrivacy(t *testing.T) {
 		for _, private := range []string{"Secret account", "person", "password", "/private", "hidden.example.test", "basic", "endpoint", "header", "connection_id"} {
 			require.NotContains(t, w.Body.String(), private)
 		}
-		var out mcpDirectory
+		var out mcpapi.Directory
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
-		require.True(t, out.Enabled)
+		require.NotNil(t, out.Enabled)
+		require.True(t, *out.Enabled)
 		require.Empty(t, out.Providers)
 		if suffix == "" {
 			require.Empty(t, out.Connections)

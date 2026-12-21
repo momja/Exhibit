@@ -321,6 +321,7 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		ro.reviewAccounts(r.Context(), viewerID, review)
 		ro.serveDetailPage(w, r, a, creds, review)
 		return
 	}

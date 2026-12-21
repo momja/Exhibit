@@ -12,19 +12,20 @@ import (
 	"testing"
 
 	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/mcpapi"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 type librarySave struct {
-	Artifact       *store.Artifact `json:"artifact"`
-	URL            string          `json:"artifact_url"`
-	Marker         *bool           `json:"theme_marker"`
-	SetupSupported bool            `json:"setup_supported"`
-	SetupRevision  string          `json:"setup_revision"`
-	Setup          json.RawMessage `json:"setup"`
-	Status         *reviewStatus   `json:"setup_status"`
+	Artifact       *store.Artifact     `json:"artifact"`
+	URL            string              `json:"artifact_url"`
+	Marker         *bool               `json:"theme_marker"`
+	SetupSupported bool                `json:"setup_supported"`
+	SetupRevision  string              `json:"setup_revision"`
+	Setup          json.RawMessage     `json:"setup"`
+	Status         *mcpapi.SetupStatus `json:"setup_status"`
 }
 
 func readLibrarySave(t *testing.T, w *httptest.ResponseRecorder, status int) librarySave {

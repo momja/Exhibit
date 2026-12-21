@@ -422,7 +422,7 @@ func (s *ConnectionSetup) check(ctx context.Context, tx *sql.Tx, c *ConnectionRe
 	if err != nil {
 		return err
 	}
-	if !setup.RequestsConnection(s.ID, s.Provider, s.Fingerprint) || c.Provider != s.Provider ||
+	if setup.RequestedConnection(s.ID, s.Provider, s.Fingerprint) == nil || c.Provider != s.Provider ||
 		c.Kind == "native" || s.VerifyAccount == nil || !s.VerifyAccount(c) {
 		return ErrSetupConflict
 	}

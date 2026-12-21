@@ -20,7 +20,7 @@
 .connect-page strong { font-weight: 600; }
 .connect-page summary { cursor: pointer; }
 .connect-page :is(article, section, details) { scroll-margin-top: 6rem; }
-.connect-section, .connect-empty, .connect-foot { margin-top: 2rem; }
+.connect-section, .connect-empty, .connect-foot, .connect-page .request-list { margin-top: 2rem; }
 .connect-section h3 { font-size: 1rem; font-weight: 650; letter-spacing: -.02em; }
 .connect-section-head, .connect-foot > p, .connect-actions, .connect-label, .connection-details summary, .connect-search {
   display: flex;
@@ -30,20 +30,20 @@
 .connect-section-head { gap: .5rem; margin-bottom: .75rem; }
 .connect-section-head > i { display: none; }
 .connect-section-head .badge { margin-left: auto; }
-.connect-row, .connect-request {
+.connect-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   column-gap: 1rem;
   padding-block: .875rem;
 }
-.connect-row + .connect-row, .connect-request + .connect-request { border-top: 1px solid var(--color-hairline-strong); }
+.connect-row + .connect-row { border-top: 1px solid var(--color-hairline-strong); }
 .connect-row > .btn { padding-inline: 1rem; font-size: .875rem; }
 .connect-label, .connection-details summary { min-height: 44px; font-size: 1rem; }
 .connection-details summary { list-style: none; }
 .connection-details summary::-webkit-details-marker { display: none; }
 .connect-copy { min-width: 0; display: grid; line-height: 1.4; gap: .125rem; }
-.connect-copy > span, .connect-foot, .connect-details-body, .connect-request p, .connect-empty, .field-help, .connect-section-intro {
+.connect-copy > span, .connect-foot, .connect-details-body, .connect-empty, .field-help, .connect-section-intro {
   font-size: .875rem;
   color: var(--color-ink-mid);
 }
@@ -54,35 +54,18 @@
 .connect-linked i { vertical-align: -.08em; }
 .connect-details-body { margin: .625rem 0 0 2.875rem; }
 .connect-details-body > :not(.connect-actions), .connect-disclosure > *:not(summary) { display: block; margin-top: .375rem; }
-.connect-request { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
 .connect-actions { flex-wrap: wrap; gap: .375rem 1.125rem; }
 .connect-details-body .connect-actions { margin-top: .375rem; }
 .connect-network-warning { border-inline-start: 3px solid var(--color-danger); padding-inline-start: .875rem; }
-.connect-text {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  gap: .5rem;
-  border: none;
-  padding: .25rem 0;
-  background: transparent;
-  font: 500 .875rem var(--font-sans);
-  color: var(--color-ink);
-  cursor: pointer;
-  text-decoration: none;
-}
-.connect-text:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: .2em; }
-.connect-text.connect-danger, .connect-inline-error, .connect-feedback.is-error { color: var(--color-danger-hover); }
+.connect-text.connect-danger, .connect-inline-error { color: var(--color-danger-hover); }
 .connect-foot { padding-top: 1rem; border-top: 1px solid var(--color-hairline-strong); }
 .connect-foot > p { align-items: baseline; gap: .5rem; margin-bottom: .5rem; }
 .connect-foot i { font-size: 1.125rem; }
 .connect-disclosure { margin-block: .5rem; font-size: .875rem; color: var(--color-ink-mid); }
 .connect-disclosure summary { padding-block: .75rem; color: var(--color-ink); font-weight: 500; }
 .connect-disclosure[open] { padding-bottom: .75rem; }
-.connect-feedback { color: var(--color-success); font-size: .9375rem; margin-bottom: 1rem; scroll-margin-top: 5rem; }
-.connect-feedback:empty, .connect-inline-error:empty { display: none; }
+.connect-page .connect-feedback { margin-bottom: 1rem; scroll-margin-top: 5rem; }
+.connect-inline-error:empty { display: none; }
 .connect-step { max-width: 34rem; margin: 0 auto; }
 .connect-step > * + *, .connect-form, .connect-search { margin-top: 1.25rem; }
 .connect-step > .connection-icon { font-size: 3rem; }
@@ -121,9 +104,7 @@
 .connect-activity :is(th,td) { padding: .75rem .875rem .75rem 0; border-bottom: 1px solid var(--color-hairline); }
 .connect-activity + p { margin-top: .75rem; }
 @media (max-width: 36rem) {
-  .connect-row, .connect-request { column-gap: .625rem; }
-  .connect-request { grid-template-columns: auto minmax(0,1fr); }
-  .connect-request .connect-actions { grid-column: 2; margin-top: .75rem; }
+  .connect-row { column-gap: .625rem; }
   .connect-row > .btn { padding-inline: .75rem; }
   .connection-details summary, .connect-label { gap: .625rem; }
   .connect-details-body { margin-left: 0; }

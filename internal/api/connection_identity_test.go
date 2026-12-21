@@ -59,7 +59,7 @@ func TestConnectionBindingsKeepTheirPinnedService(t *testing.T) {
 		_, err = ro.cfg.Connections.Grant(ctx, 1, id, grant)
 		require.NoError(t, err)
 		w = doJSON(t, ro, http.MethodGet, "/partials/agent-connection-requests?artifact="+id, nil)
-		require.Contains(t, w.Body.String(), "Connect Calendar?")
+		require.Contains(t, w.Body.String(), `aria-label="Review Calendar"`)
 		require.Contains(t, w.Body.String(), "provider=vendor%3Ateam")
 		require.NotContains(t, w.Body.String(), "connection=original")
 		w = doJSON(t, ro, http.MethodGet, path, nil)

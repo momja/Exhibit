@@ -9,26 +9,16 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Exhibit/internal/mcpapi"
 	"github.com/momja/Exhibit/internal/origin"
 	"github.com/momja/Exhibit/internal/store"
 )
 
-// These are the only fields of the owner's review that leave Exhibit. Keep
-// display text, sign-in destinations, payment and decision history private.
-type reviewItemStatus struct {
-	Kind     string `json:"kind"`
-	Provider string `json:"provider,omitempty"`
-	Origin   string `json:"origin,omitempty"`
-	Status   string `json:"status"`
-}
-
-type reviewStatus struct {
-	NeedsReview bool               `json:"needs_review"`
-	Items       []reviewItemStatus `json:"items"`
-}
-
-type reviewItem struct {
-	reviewItemStatus
+// accessRequest is the row shown for an owner decision or a suggestion in
+// Modify and Connections. A suggestion can only be reviewed or dismissed.
+type accessRequest struct {
+	mcpapi.AccessItem
 	Key        string
 	Name       string
 	Icon       string `json:"-"` // Presentation only, outside the approval revision.
@@ -40,31 +30,52 @@ type reviewItem struct {
 	URL        string
 	Payer      string
 	NoKey      bool
+	AIShared   bool                             `json:"-"`
+	Suggestion *store.ArtifactConnectionRequest `json:"-"`
+	Accounts   []connectionReview               `json:"-"`
+	AddURL     string                           `json:"-"`
+	service    agentConnectionProvider
+	linkedID   string
+}
+
+func (p agentConnectionProvider) request(reason string, grants []connectors.Grant) accessRequest {
+	row := accessRequest{AccessItem: mcpapi.AccessItem{Kind: "connection", Provider: p.ID},
+		Reason: reason, Name: p.Name, Icon: p.icon, service: p}
+	if !p.Enabled {
+		row.Status = "unavailable"
+	} else if linked := p.grant(grants); linked != nil {
+		row.linkedID = linked.ID
+		row.Status = "needs_reconnect"
+		if linked.Status == "active" {
+			row.Status = "approved"
+		}
+	}
+	return row
 }
 
 type accessReview struct {
 	Setup                       *store.ArtifactSetup
 	Title                       string
 	Shared, SharedData, AnySite bool
-	Items                       []reviewItem
+	Items                       []accessRequest
 	Revision                    string
 }
 
 func (v *accessReview) NeedsReview() bool {
-	return slices.ContainsFunc(v.Items, func(item reviewItem) bool { return item.New })
+	return slices.ContainsFunc(v.Items, func(item accessRequest) bool { return item.New })
 }
 
-func (v *accessReview) status() *reviewStatus {
-	status := &reviewStatus{NeedsReview: v.NeedsReview(), Items: []reviewItemStatus{}}
+func (v *accessReview) status() *mcpapi.SetupStatus {
+	status := &mcpapi.SetupStatus{NeedsReview: v.NeedsReview(), Items: []mcpapi.AccessItem{}}
 	for _, item := range v.Items {
-		status.Items = append(status.Items, item.reviewItemStatus)
+		status.Items = append(status.Items, item.AccessItem)
 	}
 	return status
 }
 
 // No decision in the suggestions table can confer access. A current grant
 // wins and a revoked grant is left for manual review, even after a rewrite.
-func (v *accessReview) add(item reviewItem) {
+func (v *accessReview) add(item accessRequest) {
 	decision := v.Setup.Decisions[item.Key]
 	if item.Status == "" || item.Status == "needs_reconnect" {
 		item.New = decision == ""
@@ -91,7 +102,7 @@ func (v *accessReview) seal() {
 	v.Revision = base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-func (ro *Router) mcpSetupStatus(ctx context.Context, a *store.Artifact, setup *store.ArtifactSetup) *reviewStatus {
+func (ro *Router) mcpSetupStatus(ctx context.Context, a *store.Artifact, setup *store.ArtifactSetup) *mcpapi.SetupStatus {
 	if setup == nil {
 		return nil
 	}
@@ -106,17 +117,19 @@ func (ro *Router) mcpSetupStatus(ctx context.Context, a *store.Artifact, setup *
 
 func (ro *Router) loadReview(ctx context.Context, a *store.Artifact, setup *store.ArtifactSetup) (*accessReview, error) {
 	var access linkedAccess
+	var providers requestProviders
 	if len(setup.Connections) != 0 {
 		var err error
+		providers = ro.setupProviders()
 		access, err = ro.linkedAccess(ctx, a)
 		if err != nil {
 			return nil, err
 		}
 	}
-	return ro.assessSetup(ctx, a, setup, access)
+	return ro.assessSetup(ctx, a, setup, access, providers)
 }
 
-func (ro *Router) assessSetup(ctx context.Context, a *store.Artifact, setup *store.ArtifactSetup, access linkedAccess) (*accessReview, error) {
+func (ro *Router) assessSetup(ctx context.Context, a *store.Artifact, setup *store.ArtifactSetup, access linkedAccess, providers requestProviders) (*accessReview, error) {
 	if a.ID != setup.ArtifactID || store.ContentRevision(a.SourceBlobID) != setup.SourceRevision {
 		return nil, store.ErrSetupConflict
 	}
@@ -124,7 +137,6 @@ func (ro *Router) assessSetup(ctx context.Context, a *store.Artifact, setup *sto
 		Setup: setup, Title: a.Title, Shared: a.SharePublicLink || a.ShareGrantCount != 0,
 		SharedData: a.ShareStateMode == store.ShareStateShared, AnySite: a.NetworkUnrestricted,
 	}
-	providers := ro.setupProviders()
 	// A site shared by multiple services and the source scan is one choice.
 	// Any site covers direct browsing only. Relay checks the explicit list.
 	sites := map[string]siteNeed{}
@@ -133,18 +145,18 @@ func (ro *Router) assessSetup(ctx context.Context, a *store.Artifact, setup *sto
 	}
 	hasService, optionalRelay := false, true
 	for _, req := range setup.Connections {
-		item := reviewItem{
-			reviewItemStatus: reviewItemStatus{Kind: "connection", Provider: req.Provider},
-			Key:              "connection:" + req.Provider + ":" + req.Fingerprint, Reason: req.Reason, Optional: req.Optional,
-		}
 		p := providers.find(req.Provider)
-		if !p.Enabled || !setup.RequestsConnection(setup.ID, p.ID, ro.cfg.Connections.RequestFingerprint(p.ID)) {
+		if !p.Enabled || setup.RequestedConnection(setup.ID, p.ID, ro.cfg.Connections.RequestFingerprint(p.ID)) == nil {
 			// Reusing an alias must not substitute another name or destination.
-			item.Status = "unavailable"
+			p = agentConnectionProvider{ID: req.Provider}
+		}
+		item := p.request(req.Reason, access.grants)
+		item.Key = "connection:" + req.Provider + ":" + req.Fingerprint
+		item.Optional = req.Optional
+		if !p.Enabled {
 			v.add(item)
 			continue
 		}
-		item.Name, item.Icon = p.Name, p.icon
 		for _, o := range p.Origins {
 			need := sites[o]
 			need.services = append(need.services, p.Name)
@@ -153,15 +165,6 @@ func (ro *Router) assessSetup(ctx context.Context, a *store.Artifact, setup *sto
 		}
 		hasService = true
 		optionalRelay = optionalRelay && req.Optional
-		for _, grant := range access.grants {
-			if p.matches(grant.Connection) {
-				item.Status = "needs_reconnect"
-				if grant.Connection.Status == "active" {
-					item.Status = "approved"
-					break
-				}
-			}
-		}
 		if item.Status != "approved" {
 			item.URL = setupConnectionURL(a.ID, setup.ID, p.ID)
 		}
@@ -171,14 +174,14 @@ func (ro *Router) assessSetup(ctx context.Context, a *store.Artifact, setup *sto
 		return nil, err
 	}
 	if hasService {
-		item := reviewItem{reviewItemStatus: reviewItemStatus{Kind: "relay"}, Key: "relay", Optional: optionalRelay}
+		item := accessRequest{AccessItem: mcpapi.AccessItem{Kind: "relay"}, Key: "relay", Optional: optionalRelay}
 		if access.relay {
 			item.Status = "approved"
 		}
 		v.add(item)
 	}
 	if ai := setup.AI; ai != nil {
-		item := reviewItem{reviewItemStatus: reviewItemStatus{Kind: "ai"}, Key: "ai", Reason: ai.Reason, Optional: ai.Optional}
+		item := accessRequest{AccessItem: mcpapi.AccessItem{Kind: "ai"}, Key: "ai", Reason: ai.Reason, Optional: ai.Optional, AIShared: v.Shared}
 		av := ro.cfg.Inference.CachedAvailability(ctx, a.OwnerID)
 		item.Payer = av.Payer
 		item.NoKey = av.Reason == "no_key"
@@ -216,7 +219,7 @@ func (ro *Router) assessSites(ctx context.Context, v *accessReview, a *store.Art
 	}
 	slices.Sort(origins)
 	for _, site := range origins {
-		item := reviewItem{reviewItemStatus: reviewItemStatus{Kind: "site", Origin: site}, Key: "site:" + site}
+		item := accessRequest{AccessItem: mcpapi.AccessItem{Kind: "site", Origin: site}, Key: "site:" + site}
 		need := sites[site]
 		item.Services = strings.Join(need.services, ", ")
 		item.Optional = len(need.services) != 0 && !need.required

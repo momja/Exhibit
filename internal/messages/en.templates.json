@@ -24,7 +24,7 @@
     "description": "A feature the connected agent has marked optional."
   },
   "templates.accessReview.account": {
-    "message": "Choose an account to link. The artifact can read or change data that account can access.",
+    "message": "Linking lets this artifact read or change data the account can access.",
     "description": "Warning about permissions when linking an account."
   },
   "templates.accessReview.connection": {
@@ -71,14 +71,6 @@
     "message": "Any site is on. The artifact can already contact sites directly. Server requests still need approved sites.",
     "description": "Warning when browser access to arbitrary sites is enabled."
   },
-  "templates.accessReview.review": {
-    "message": "Review",
-    "description": "Button to choose an account and see what the artifact can do."
-  },
-  "templates.accessReview.repair": {
-    "message": "Reconnect",
-    "description": "Button to repair a linked account."
-  },
   "templates.accessReview.unavailable": {
     "message": "Unavailable here. Check Settings or try again later.",
     "description": "Help for a request the current Exhibit instance cannot fulfill."
@@ -94,10 +86,6 @@
   "templates.accessReview.saved": {
     "message": "Allowed",
     "description": "Status of a permission the artifact has."
-  },
-  "templates.accessReview.linked": {
-    "message": "Linked",
-    "description": "Status of an account that has been linked to this artifact."
   },
   "templates.accessReview.return": {
     "message": "You can return from More → Review access.",
@@ -1444,7 +1432,7 @@
   },
   "templates.connections.reconnectName": {
     "message": "Reconnect {name}",
-    "description": "On the Connections page (connected accounts and API access for tools). Heading of the reconnect form, or a link that starts reconnecting one account. {name} is the account’s name."
+    "description": "Accessible label for repairing a connection, or the heading on the repair form. {name} is the service or account name."
   },
   "templates.connections.reconnectNeeded": {
     "message": "Reconnect needed",
@@ -1578,7 +1566,7 @@
   },
   "templates.connections.reviewName": {
     "message": "Review {name}",
-    "description": "On the Connections page (connected accounts and API access for tools). Link, or a button’s accessible label, that opens the access review for one connected account. {name} is the account’s name."
+    "description": "Accessible label for reviewing a suggested service or a saved account. {name} is the service or account name."
   },
   "templates.connections.sameService": {
     "message": "Use the same service and base path as before.",
@@ -1636,10 +1624,6 @@
     "message": "Server requests",
     "description": "On the Connections page. Heading of the relay section (API requests sent through the Exhibit server)."
   },
-  "templates.connections.serviceUnavailable": {
-    "message": "{service} is unavailable",
-    "description": "On the Connections page (connected accounts and API access for tools). Title of an agent suggestion whose service this instance does not offer. {service} is the service name, e.g. GitHub."
-  },
   "templates.connections.settingsFor": {
     "message": "Settings for {artifact}",
     "description": "On the Connections page (connected accounts and API access for tools). Subheading in advanced mode. {artifact} is the tool’s title, in bold."
@@ -1667,10 +1651,6 @@
   "templates.connections.stored": {
     "message": "Stored",
     "description": "Column heading in the operator-only usage table: connections stored now."
-  },
-  "templates.connections.suggestedByAgent": {
-    "message": "Suggested by the agent",
-    "description": "On the Connections page (connected accounts and API access for tools). Heading of connections the AI agent has asked for, or a bold label above the agent’s reason for one."
   },
   "templates.connections.tellAgentAdd": {
     "message": "Tell the agent what to add to {artifact}.",
@@ -2780,10 +2760,6 @@
     "message": "Set up your API key in Settings",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Link shown when the agent needs an AI provider key. 'Settings' is the page name."
   },
-  "templates.network.accountReconnect": {
-    "message": "{name} · Reconnect",
-    "description": "In the AI agent conversation, on a card where the agent suggests connecting an account at another service so the tool can use it. One of several matching accounts, when it must sign in again. {name} is the account’s name."
-  },
   "templates.network.allowSelected": {
     "message": "Allow selected sites",
     "description": "Button after adding or saving a tool that allows the ticked sites."
@@ -2796,10 +2772,6 @@
     "message": "Sites stay blocked until you allow them. If it tries other sites later, you’ll be asked again.",
     "description": "Help under the sites list after adding or saving a tool."
   },
-  "templates.network.connectQuestion": {
-    "message": "Connect {service}?",
-    "description": "In the AI agent conversation, on a card where the agent suggests connecting an account at another service so the tool can use it. Card title. {service} is the service name, e.g. GitHub."
-  },
   "templates.network.continueToArtifact": {
     "message": "Continue to artifact",
     "description": "Button that opens the tool after reviewing its sites."
@@ -2808,13 +2780,9 @@
     "message": "Continue without allowing",
     "description": "Button that opens the tool without allowing any site."
   },
-  "templates.network.dismiss": {
-    "message": "Dismiss",
-    "description": "In the AI agent conversation, on a card where the agent suggests connecting an account at another service so the tool can use it. Button that hides the suggestion."
-  },
   "templates.network.dismissAria": {
     "message": "Dismiss {service}",
-    "description": "In the AI agent conversation, on a card where the agent suggests connecting an account at another service so the tool can use it. Accessible label of the Dismiss button. {service} is the service name, e.g. GitHub."
+    "description": "Accessible label for dismissing an agent suggestion in Modify or Connections. {service} is the service name."
   },
   "templates.network.mayContactNew": {
     "message": "This artifact may contact these sites.",
@@ -2824,25 +2792,13 @@
     "message": "The saved artifact may contact these sites.",
     "description": "Heading of the sites list after saving changes to a tool."
   },
-  "templates.network.reconnectQuestion": {
-    "message": "Reconnect {service}?",
-    "description": "In the AI agent conversation, on a card where the agent suggests connecting an account at another service so the tool can use it. Card title when the person’s account must sign in again. {service} is the service name, e.g. GitHub."
-  },
   "templates.network.review": {
     "message": "Review this artifact’s requests",
     "description": "Warning heading when a tool's code has risky requests."
   },
-  "templates.network.reviewService": {
-    "message": "Review {service}",
-    "description": "In the AI agent conversation, on a card where the agent suggests connecting an account at another service so the tool can use it. Accessible label of the Review button. {service} is the service name, e.g. GitHub."
-  },
   "templates.network.suggestions": {
     "message": "Suggested connections",
-    "description": "In the AI agent conversation, on a card where the agent suggests connecting an account at another service so the tool can use it. Accessible label of the group of cards."
-  },
-  "templates.network.useCustom": {
-    "message": "Use a custom connection?",
-    "description": "In the AI agent conversation, on a card where the agent suggests connecting an account at another service so the tool can use it. Card title when the service must be connected by hand (API key, token or password)."
+    "description": "Accessible heading for the services suggested by the agent in Modify or Connections."
   },
   "templates.network.warningsLabel": {
     "message": "Network warnings",

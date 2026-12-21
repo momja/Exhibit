@@ -4,17 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	"github.com/momja/Exhibit/internal/mcpapi"
 )
 
 // The core reads these fields from the same version as the source. It uses
 // the renderer's marker detection, including opt-ins on a single section.
 // Older cores omit these fields. Keep an unknown marker distinct from false.
 type sourceMetadata struct {
-	ArtifactURL    string         `json:"artifact_url,omitempty"`
-	ThemeMarker    *bool          `json:"theme_marker,omitempty"`
-	SetupSupported bool           `json:"setup_supported"`
-	Setup          *setupManifest `json:"setup,omitempty"`
-	SetupStatus    *setupStatus   `json:"setup_status,omitempty"`
+	ArtifactURL    string              `json:"artifact_url,omitempty"`
+	ThemeMarker    *bool               `json:"theme_marker,omitempty"`
+	SetupSupported bool                `json:"setup_supported"`
+	Setup          *mcpapi.Manifest    `json:"setup,omitempty"`
+	SetupStatus    *mcpapi.SetupStatus `json:"setup_status,omitempty"`
 }
 
 func (m sourceMetadata) marked() bool { return m.ThemeMarker != nil && *m.ThemeMarker }
@@ -59,7 +61,7 @@ func (t *tools) artifactURL(id, coreURL string) string {
 	return coreURL
 }
 
-func (t *tools) receipt(id string, m sourceMetadata, note string, requested *setupManifest, expectTheme bool) sourceReceipt {
+func (t *tools) receipt(id string, m sourceMetadata, note string, requested *mcpapi.Manifest, expectTheme bool) sourceReceipt {
 	m.ArtifactURL = t.artifactURL(id, m.ArtifactURL)
 	if m.ArtifactURL != "" {
 		note += " Include [Open in Exhibit](" + m.ArtifactURL + ") once for this artifact in your final reply."

@@ -207,8 +207,7 @@ func (ro *Router) validSetupRequest(w http.ResponseWriter, r *http.Request, setu
 		serverError(w, r, "check connection suggestion", err)
 		return false
 	}
-	s := ro.cfg.Connections
-	app := connectionApps(s.Providers(), s.VendorProviders()).providers.find(provider)
+	app := ro.connectionDirectory().providers.find(provider)
 	for _, req := range pending {
 		if req.ID == setup.RequestID && req.Provider == provider && app.Enabled && app.kind == kind {
 			return true

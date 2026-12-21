@@ -11,27 +11,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/momja/Exhibit/internal/agentguidance"
+	"github.com/momja/Exhibit/internal/mcpapi"
 )
 
 // Omitted setup and an explicit {} have different meanings on an unchanged
 // body. Pass the declaration through with the source, never as a second write.
 type setupInput struct {
-	Setup *setupManifest `json:"setup,omitempty" jsonschema:"Entire desired set of requests for the owner to review in Exhibit. Carry still-needed items on every source change. Omission on a changed body retires previous suggestions. {} withdraws them. Neither affects existing grants."`
-}
-
-type setupManifest struct {
-	Connections []connectionRequest `json:"connections,omitempty" jsonschema:"Up to eight providers from list_connections, one request per provider. The owner chooses the account in Exhibit."`
-	AI          *setupReason        `json:"ai,omitempty" jsonschema:"This MCP service advertises no AI methods. Omit this for new tools. Preserve a still-needed declaration on edits."`
-}
-
-type connectionRequest struct {
-	Provider string `json:"provider" jsonschema:"Exact provider id from list_connections"`
-	setupReason
-}
-
-type setupReason struct {
-	Reason   string `json:"reason" jsonschema:"Short plain-text explanation of the feature and data it uses, at most 1000 characters. No credentials, account details or links."`
-	Optional bool   `json:"optional,omitempty" jsonschema:"True if this enhances an optional feature. The owner can skip any request."`
+	Setup *mcpapi.Manifest `json:"setup,omitempty" jsonschema:"Entire desired set of requests for the owner to review in Exhibit. Carry still-needed items on every source change. Omission on a changed body retires previous suggestions. {} withdraws them. Neither affects existing grants."`
 }
 
 // The SDK permits null on pointers and slices. Require the declared types
@@ -71,39 +57,6 @@ type connectionsInput struct {
 	ArtifactID string `json:"artifact_id,omitempty" jsonschema:"Omit to discover available services before building. Supply an owned artifact id to check links and outstanding access."`
 }
 
-// Select only the public directory and artifact access fields. In particular
-// account names, identifiers, credentials and custom paths stay in Exhibit.
-type connectionDirectory struct {
-	Enabled   *bool `json:"enabled"`
-	Providers []struct {
-		ID             string   `json:"id"`
-		Name           string   `json:"name"`
-		Origins        []string `json:"origins"`
-		Saved          bool     `json:"saved"`
-		NeedsReconnect bool     `json:"needs_reconnect"`
-	} `json:"providers"`
-	Connections []struct {
-		Provider       string   `json:"provider"`
-		Origins        []string `json:"origins"`
-		Status         string   `json:"status"`
-		Linked         bool     `json:"linked"`
-		MissingOrigins []string `json:"missing_origins"`
-		RelayAllowed   bool     `json:"relay_allowed"`
-	} `json:"connections"`
-	PendingRequests []string     `json:"pending_requests"`
-	SetupStatus     *setupStatus `json:"setup_status,omitempty"`
-}
-
-type setupStatus struct {
-	NeedsReview bool `json:"needs_review"`
-	Items       []struct {
-		Kind     string `json:"kind"`
-		Provider string `json:"provider,omitempty"`
-		Origin   string `json:"origin,omitempty"`
-		Status   string `json:"status"`
-	} `json:"items"`
-}
-
 func (t *tools) listConnections(ctx context.Context, _ *mcp.CallToolRequest, in connectionsInput) (*mcp.CallToolResult, any, error) {
 	path := "/api/agent/connections"
 	if in.ArtifactID != "" {
@@ -123,7 +76,7 @@ func (t *tools) listConnections(ctx context.Context, _ *mcp.CallToolRequest, in 
 	if resp.Status != http.StatusOK {
 		return nil, nil, refusal(http.MethodGet, path, resp)
 	}
-	var directory connectionDirectory
+	var directory mcpapi.Directory
 	if err := json.Unmarshal(resp.Body, &directory); err != nil || directory.Enabled == nil {
 		return nil, nil, errors.New("Exhibit did not confirm connection availability")
 	}
