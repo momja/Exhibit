@@ -149,7 +149,7 @@ export default class extends Controller {
 
   // Removing a review must never run its normal close handler. That would
   // record a deferral or start the artifact in the previous owner's page.
-  forgetReview() {
+  forgetReview({ offline = false } = {}) {
     if (this.denied) return;
     this.denied = true;
     this.request?.abort();
@@ -157,9 +157,25 @@ export default class extends Controller {
     const resume = this.held && this.dialog.open && this.reviewURL();
     this.dialog?.remove();
     this.element.querySelector('#review-access-open')?.remove();
-    if (resume && resume !== location.href) location.replace(resume);
-    else if (this.held) location.reload();
-    else if (this.dialog) this.offerUpdate(false);
+    const reopen = () => {
+      if (resume && resume !== location.href) location.replace(resume);
+      else location.reload();
+    };
+    if (this.held && !offline) { reopen(); return; }
+    if (!this.dialog) return;
+
+    // Never reload in a loop during an outage. Keep a running frame in
+    // place and let its owner reopen the review in a fresh tab.
+    this.offerUpdate(false);
+    this.updateTarget.textContent = msg('accessReview.unverified');
+    const link = this.noticeTarget.querySelector('a');
+    link.textContent = link.dataset.retryLabel;
+    if (this.held) {
+      this.noticeTarget.querySelector('button').hidden = true;
+      this.events.on(link, 'click', event => { event.preventDefault(); reopen(); });
+    } else if (offline) {
+      link.href = this.reviewURL();
+    }
   }
 
   async choose(event) {
@@ -258,19 +274,21 @@ export default class extends Controller {
     return true;
   }
 
-  async check({ opening = false } = {}) {
+  async check({ opening = false, retry = true } = {}) {
     if (!this.frame || this.denied || document.visibilityState !== 'visible') return false;
     const presenting = opening || this.dialog?.inert;
     if (presenting && this.request) return false; // save() resumes the check.
-    // Two foreground checks can have the same revision but different
-    // account lists. Only the latest can restore the dialog.
-    if (presenting) this.visit = {};
     const refreshAccounts = presenting && !!this.dialog?.querySelector('[data-kind="connection"] a');
     const contentType = refreshAccounts ? 'text/html' : 'application/json';
     const revision = this.revision;
     const events = this.events;
     const visit = this.visit ??= {};
+    // Every refusal in this visit matters. Only the latest presentation
+    // can reveal the dialog or replace the list of saved accounts.
+    if (presenting) visit.presentation = {};
+    const { presentation } = visit;
     const active = () => events && events === this.events && visit === this.visit && !this.denied;
+    const latest = () => active() && presentation === visit.presentation;
     try {
       const response = await apiFetch(refreshAccounts ? this.path : this.path + '?check=1', {
         headers: this.headers, signal: AbortSignal.timeout(5000), redirect: 'manual',
@@ -281,18 +299,24 @@ export default class extends Controller {
         this.forgetReview();
         return false;
       }
-      if (response.ok) {
-        const current = response.status === 204 ? null : await (refreshAccounts ? response.text() : response.json());
-        if (active() && !this.request && revision === this.revision) {
-          if (refreshAccounts && current !== null) {
-            if (this.replaceItems(current, revision) && this.dialog.open) this.arrange();
-          } else if ((current?.id || '') !== this.setupValue || (revision && current?.revision !== revision)) {
-            this.outdated();
-          }
+      if (!response.ok) throw new Error();
+      const current = response.status === 204 ? null : await (refreshAccounts ? response.text() : response.json());
+      if (latest() && !this.request && revision === this.revision) {
+        if (refreshAccounts && current !== null) {
+          if (this.replaceItems(current, revision) && this.dialog.open) this.arrange();
+        } else if ((current?.id || '') !== this.setupValue || (revision && current?.revision !== revision)) {
+          this.outdated();
         }
       }
-    } catch { /* An offline check grants nothing. Writes always revalidate. */ }
-    if (!active()) return false;
+    } catch {
+      // A failed check cannot identify the viewer. Retry a transient
+      // read once before offering a way back without showing cached data.
+      if (!presenting || !latest()) return false;
+      if (retry) return this.check({ opening, retry: false });
+      this.forgetReview({ offline: true });
+      return false;
+    }
+    if (!latest()) return false;
     if (this.dialog?.inert) {
       this.dialog.style.removeProperty('display');
       this.dialog.inert = false;

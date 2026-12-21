@@ -79,7 +79,7 @@
     <span data-access-review-target="update">{{msg "templates.accessReview.update"}}</span>
     <span data-access-review-target="refresh" hidden>{{msg "templates.accessReview.refresh"}}</span>
   </div>
-  <a class="banner-action" href="/artifacts/{{.ID}}" target="_blank" rel="noopener noreferrer">{{msg "templates.accessReview.openLatest"}}</a>
+  <a class="banner-action" href="/artifacts/{{.ID}}" target="_blank" rel="noopener noreferrer" data-retry-label="{{msg "templates.common.tryAgain"}}">{{msg "templates.accessReview.openLatest"}}</a>
   <button type="button" class="banner-action" data-action="access-review#dismiss" aria-label="{{msg "templates.common.dismiss"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
 </div>
 {{end}}

@@ -12,9 +12,17 @@ async function review(apiFetch) {
   page.document.visibilityState = 'visible';
   const { default: Review } = await page.loadModule(script);
   const controller = Object.create(Review.prototype);
+  const retry = page.document.createElement('a');
+  retry.dataset.retryLabel = 'Try again';
+  const dialog = page.document.body.appendChild(page.document.createElement('dialog'));
+  dialog.open = true;
+  dialog.style.removeProperty = () => {};
+  dialog.querySelector = () => ({ dataset: { revision: 'same' } });
+  Object.defineProperty(controller, 'element', { value: page.document.body });
   Object.assign(controller, {
     path: '/api/artifacts/briefing/setup', events: {}, frame: { dataset: {} },
-    dialog: { open: true, style: { removeProperty() {} }, querySelector: () => ({ dataset: { revision: 'same' } }) },
+    dialog, noticeTarget: { hidden: true, querySelector: () => retry }, updateTarget: {}, refreshTarget: {},
+    reviewURL: () => '/artifacts/briefing?review_access=setup',
     errorTarget: {}, arrange() {},
     replaceItems(text) { this.account = text; return true; },
   });
@@ -49,4 +57,50 @@ test('returning during a save refreshes accounts after the decision settles', as
   assert.equal(await saving, true);
   assert.equal(controller.account, 'Work');
   assert.equal(controller.dialog.inert, false);
+});
+
+test('a viewer refusal still removes the private review when a newer check goes offline', async () => {
+  const refused = Promise.withResolvers();
+  const offline = Promise.withResolvers();
+  const replies = [refused.promise, offline.promise];
+  const controller = await review(() => replies.shift());
+  controller.suspend();
+  const first = controller.check();
+  const second = controller.check();
+  refused.resolve(new Response(null, { status: 403 }));
+  await first;
+  assert.equal(controller.dialog.parent, null);
+  offline.resolve(new Response(null, { status: 503 }));
+  assert.equal(await second, false);
+  assert.equal(controller.dialog.inert, true);
+});
+
+test('a failed refresh cannot reveal cached account details while a viewer check is pending', async () => {
+  const refused = Promise.withResolvers();
+  let checks = 0;
+  const controller = await review(() => ++checks === 1 ? refused.promise : Promise.reject(new Error('offline')));
+  controller.suspend();
+  const first = controller.check();
+  assert.equal(await controller.check(), false);
+  assert.equal(controller.dialog.inert, true);
+  assert.equal(controller.noticeTarget.hidden, false);
+  assert.equal(controller.noticeTarget.querySelector('a').href, controller.reviewURL());
+  assert.equal(checks, 3, 'the active read retries only once');
+  refused.resolve(new Response(null, { status: 403 }));
+  await first;
+  assert.equal(controller.dialog.parent, null);
+});
+
+test('a refusal from a previous visit does not remove a newly verified review', async () => {
+  const old = Promise.withResolvers();
+  const replies = [old.promise, choices('Work')];
+  const controller = await review(() => replies.shift());
+  const first = controller.check();
+  controller.suspend();
+  await controller.check();
+  old.resolve(new Response(null, { status: 403 }));
+  await first;
+  assert.equal(controller.dialog.parent, controller.element);
+  assert.equal(controller.dialog.inert, false);
+  assert.equal(controller.account, 'Work');
 });

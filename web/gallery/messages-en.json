@@ -3,6 +3,10 @@
     "message": "Couldn’t confirm your choice. Check access again before retrying.",
     "description": "A request to save or check artifact permissions failed."
   },
+  "accessReview.unverified": {
+    "message": "Couldn’t verify your account.",
+    "description": "Exhibit could not confirm the viewer. A retry link opens the artifact again without showing any private requests here."
+  },
   "accessReview.saved": {
     "message": "Choice saved.",
     "description": "Screen reader confirmation of a change to a single permission."

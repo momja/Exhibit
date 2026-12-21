@@ -47,7 +47,7 @@ func TestMCPReviewWithoutConnectionsBrowser(t *testing.T) {
 	b.check(`!document.querySelector('dialog[open]') && !document.querySelector('#live-artifact-frame[src]')`)
 	require.True(t, ownerReview(t, ro, id).NeedsReview())
 	// A transient failure checking the snapshot must not strand the frame.
-	// The write that records presentation independently verifies the review.
+	// Retry before showing the private request.
 	b.eval(`{
 		const frame = document.querySelector('[data-review-src]');
 		const original = new URL(frame.dataset.reviewSrc);
@@ -275,6 +275,27 @@ func TestMCPReviewViewerChangeBrowser(t *testing.T) {
 	b.check(`!document.querySelector('#live-artifact-frame[src]') && location.search.includes('review_access=')`)
 	require.True(t, ownerReview(t, ro, saved.Artifact.ID).Items[0].Unanswered)
 
+	// If the viewer cannot be verified even on retry, keep the private
+	// request out of sight. The owner can reopen it without losing the hash.
+	b.eval(`{
+		history.replaceState(history.state, '', '#notes');
+		const original = window.fetch;
+		window.fetch = (url, opts) => String(url).endsWith('/setup?check=1')
+			? Promise.resolve(new Response(null, {status:503})) : original(url, opts);
+		Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+		document.dispatchEvent(new Event('visibilitychange'));
+		delete document.visibilityState;
+		document.dispatchEvent(new Event('visibilitychange'));
+	}`)
+	b.wait(`!document.querySelector('#access-review') && !document.querySelector('[data-access-review-target=notice]').hidden`)
+	b.check(`!document.body.textContent.includes('Summarize private') && !document.querySelector('#live-artifact-frame[src]') &&
+		document.querySelector('[data-access-review-target=notice] button').hidden &&
+		document.querySelector('[data-access-review-target=notice] a').innerText==='Try again'`)
+	followConnectionStep(t, b.ctx, "[data-access-review-target=notice] a")
+	b.wait(reviewing)
+	b.check(`location.hash==='#notes' && location.search.includes('review_access=')`)
+	require.True(t, ownerReview(t, ro, saved.Artifact.ID).Items[0].Unanswered)
+
 	// A running frame can contain unsaved input. Remove its private review
 	// on a refused check, but leave the existing document untouched.
 	b.run(chromedp.KeyEvent(kb.Escape))
@@ -286,7 +307,9 @@ func TestMCPReviewViewerChangeBrowser(t *testing.T) {
 	b.eval(`document.dispatchEvent(new Event('visibilitychange'))`)
 	b.wait(`!document.getElementById('access-review') && !document.getElementById('review-access-open') &&
 		!document.querySelector('[data-access-review-target=notice]').hidden`)
-	b.check(`!document.body.textContent.includes('Summarize private')`)
+	b.check(`!document.body.textContent.includes('Summarize private') &&
+		document.querySelector('[data-access-review-target=notice] a').innerText==='Try again' &&
+		!document.querySelector('[data-access-review-target=notice] a').search`)
 	waitInArtifactFrame(t, b.ctx, `document.getElementById('notes')?.value==='Draft'`)
 }
 
