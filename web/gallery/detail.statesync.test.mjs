@@ -56,6 +56,7 @@ function pageClock() {
   const timers = new Map();
   let now = 0;
   return {
+    now: () => now,
     setTimeout(fn, ms) {
       const id = Symbol();
       timers.set(id, { fn, due: now + ms });
@@ -98,6 +99,7 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
     AbortController,
     setTimeout: clock.setTimeout,
     clearTimeout: clock.clearTimeout,
+    performance: { now: clock.now },
     ...globals
   }, HIDDEN);
   const netDialog = permissionDialog(page, 'net-modal');
@@ -886,14 +888,10 @@ test("later refusals keep the first one's deadline for the frame to answer", asy
   assert.equal(byId("state-changed-banner").hidden, false);
 });
 
-// What the banner's button offers to discard changes as refusals arrive. A
-// press that began before such a change is not honored; the person presses
-// again, having seen what it now does.
-function watchDisabled(button) {
-  const states = [];
-  button.setAttribute = (name, value) => { if (name === "aria-disabled") states.push(value); };
-  return states;
-}
+// What the banner's button offers to discard changes as refusals arrive, and
+// a new offer comes with a new button. The browser keeps sending a press begun
+// on the old button to the old one; a tap's click, sent to whatever is under
+// the finger, lands within the new one's arming time.
 
 // The frame's first document refused and held, its banner offering to
 // discard its edits; the frame then moves to "second", whose save is refused
@@ -913,36 +911,11 @@ async function heldConflict(responses = [{ ok: false, status: 409 }, { ok: false
     if (answered) await page.answerCheck();
   };
   const replaced = () => page.frame.contentWindow !== original;
-  return { ...page, calls, reload: page.byId("state-changed-reload"), refuseSecond, replaced };
+  const button = () => page.byId("state-changed-reload");
+  return { ...page, calls, button, refuseSecond, replaced };
 }
-const pointer = (button, type, pointerId) => button.dispatchEvent({ type, pointerId });
-const pointerClick = (button, pointerId) => button.dispatchEvent({ type: "click", detail: 1, pointerId });
-const assistiveClick = (button) => button.dispatchEvent({ type: "click", detail: 0, pointerId: -1 });
-
-for (const answers of [false, true]) {
-  test(`a press on a conflict's reload is not honored once another document's refusal ${answers ? "is placed" : "awaits the frame"}`, async () => {
-    const { reload, calls, refuseSecond, replaced, answerCheck } = await heldConflict();
-    const disabled = watchDisabled(reload);
-
-    await pointer(reload, "pointerdown", 1);
-    await refuseSecond(false);
-    assert.equal(disabled.at(-1), "true", "nothing is offered while the frame may hold the refused edits");
-    if (answers) await answerCheck();
-    await pointerClick(reload, 1);
-    await settle();
-    assert.equal(calls.length, 0);
-    assert.equal(replaced(), false);
-
-    await assistiveClick(reload);
-    await settle();
-    if (!answers) {
-      assert.equal(calls.length, 0, "a fresh press waits for the frame's answer too");
-      return;
-    }
-    assert.equal(disabled.at(-1), "false");
-    assert.equal(replaced(), true, "a fresh press discards the edits the banner now holds");
-  });
-}
+const ARMED = 1000;
+const assistiveClick = (button) => button.dispatchEvent({ type: "click", detail: 0 });
 
 // The button's keys, as the browser would deliver them to it; returns how
 // many asked for the browser's own handling to be skipped.
@@ -951,6 +924,60 @@ async function press(button, type, key, repeat = false) {
   await button.dispatchEvent({ type, key, repeat, preventDefault() { prevented++; } });
   return prevented;
 }
+
+for (const answers of [false, true]) {
+  test(`a press begun before another document's refusal ${answers ? "is placed" : "awaits the frame"} stays with the button it began on`, async () => {
+    const { button, calls, refuseSecond, replaced, advance } = await heldConflict();
+    const old = button();
+    await old.dispatchEvent({ type: "pointerdown", pointerId: 1 });
+    await refuseSecond(answers);
+    assert.notEqual(button(), old, "a new offer comes with a new button");
+    assert.equal(button().getAttribute("aria-disabled"), "true", answers ? "arming" : "nothing offered");
+    await old.dispatchEvent({ type: "click", detail: 1, pointerId: 1 });
+    await settle();
+    assert.equal(calls.length, 0);
+
+    await assistiveClick(button());
+    await settle();
+    assert.equal(calls.length, 0, answers ? "a tap released on the new button is within its arming time" : "nothing is offered while the frame may hold the refused edits");
+    if (!answers) return;
+    await advance(ARMED);
+    assert.equal(button().getAttribute("aria-disabled"), "false");
+    await assistiveClick(old);
+    await press(old, "keydown", "Enter");
+    await settle();
+    assert.equal(calls.length, 0, "the old button acts on nothing");
+    await assistiveClick(button());
+    await settle();
+    assert.equal(replaced(), true, "a press on the new button discards the edits the banner now holds");
+  });
+}
+
+test("focus follows to the new button", async () => {
+  const { button, document, refuseSecond } = await heldConflict();
+  button().focus();
+  await refuseSecond();
+  assert.equal(document.activeElement, button());
+});
+
+test("Enter on a new button waits out its arming time", async () => {
+  const { button, refuseSecond, replaced, advance } = await heldConflict();
+  await refuseSecond();
+  assert.equal(await press(button(), "keydown", "Enter"), 1, "the browser's own Enter click is skipped");
+  await settle();
+  assert.equal(replaced(), false);
+  await advance(ARMED);
+  await press(button(), "keydown", "Enter");
+  await settle();
+  assert.equal(replaced(), true);
+});
+
+test("a banner that was hidden offers its button at once", async () => {
+  const { button, replaced } = await heldConflict();
+  await assistiveClick(button());
+  await settle();
+  assert.equal(replaced(), true);
+});
 
 // A refusal for a document the frame navigated to itself, which the frame
 // never names, held once its 15 s are up.
@@ -962,25 +989,26 @@ async function timedOutRefusal({ postFromFrame, answerCheck, showDocument, advan
   await advance(15000);
 }
 
-test("a press on the page reload is not honored once another refusal arrives, even one offering the same", async () => {
+test("a Space press on the page reload is not honored once another refusal arrives, even one offering the same", async () => {
   const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 401 }, { ok: false, status: 409 }] });
   let reloads = 0;
   page.window.location.reload = () => { reloads++; };
   const { byId, postFromFrame, answerCheck, showDocument, advance } = page;
+  const button = () => byId("state-changed-reload");
   await answerCheck();
   await postFromFrame(counted("4", "3"));
   await settle();
-  const reload = byId("state-changed-reload");
-  await press(reload, "keydown", " ");
+  await press(button(), "keydown", " ");
   showDocument("second");
   await postFromFrame(counted("9", "3", "second"));
   await settle();
   await advance(15000);
   assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
-  await press(reload, "keyup", " ");
+  await advance(ARMED);
+  await press(button(), "keyup", " ");
   assert.equal(reloads, 0);
-  await press(reload, "keydown", " ");
-  await press(reload, "keyup", " ");
+  await press(button(), "keydown", " ");
+  await press(button(), "keyup", " ");
   assert.equal(reloads, 1);
 });
 
@@ -992,24 +1020,25 @@ for (const unavailable of [false, true]) {
     let reloads = 0;
     page.window.location.reload = () => { reloads++; };
     const { frame, postFromFrame, byId, answerCheck, showDocument, advance } = page;
+    const button = () => byId("state-changed-reload");
     await answerCheck();
     mockPreview(page);
     const original = frame.contentWindow;
-    const reload = byId("state-changed-reload");
     if (!unavailable) {
       await postFromFrame(counted("4", "3"));
       await settle();
-      await press(reload, "keydown", " ");
+      await press(button(), "keydown", " ");
     }
     showDocument("second");
     await postFromFrame(counted("9", "3", "second"));
     await settle();
     if (unavailable) {
-      await press(reload, "keydown", " ");
+      await press(button(), "keydown", " ");
       await advance(15000);
     } else await answerCheck();
-    await press(reload, "keydown", " ", true);
-    await press(reload, "keyup", " ");
+    await advance(ARMED);
+    await press(button(), "keydown", " ", true);
+    await press(button(), "keyup", " ");
     await settle();
     assert.equal(frame.contentWindow, original);
     assert.equal(reloads, 0);
@@ -1018,12 +1047,13 @@ for (const unavailable of [false, true]) {
 
 for (const changed of [false, true]) {
   test(`a Space released after focus left the button and came back does nothing${changed ? ", nor after the offer changed" : ""}`, async () => {
-    const { reload, refuseSecond, replaced } = await heldConflict();
-    assert.equal(await press(reload, "keydown", " "), 1, "the browser's own Space activation is skipped");
-    await reload.dispatchEvent({ type: "blur" });
+    const { button, refuseSecond, replaced, advance } = await heldConflict();
+    assert.equal(await press(button(), "keydown", " "), 1, "the browser's own Space activation is skipped");
+    await button().dispatchEvent({ type: "blur" });
     if (changed) await refuseSecond();
-    assert.equal(await press(reload, "keydown", " ", true), 1);
-    assert.equal(await press(reload, "keyup", " "), 1);
+    await advance(ARMED);
+    assert.equal(await press(button(), "keydown", " ", true), 1);
+    assert.equal(await press(button(), "keyup", " "), 1);
     await settle();
     assert.equal(replaced(), false);
   });
@@ -1042,97 +1072,32 @@ test("Enter acts on its keydown, and a held Enter does not act again", async () 
   assert.equal(reloads, 1);
 });
 
-test("a key pressed during a pointer press leaves the pointer held to its own press", async () => {
-  const { reload, refuseSecond, replaced, answerCheck } = await heldConflict();
-  await pointer(reload, "pointerdown", 1);
-  await refuseSecond(false);
-  await press(reload, "keydown", "Enter");
-  await answerCheck();
-  await pointerClick(reload, 1);
-  await settle();
-  assert.equal(replaced(), false);
-});
-
-// Each pointer on the button keeps its own press: a touch cancelled while the
-// mouse is held, before or after the offer changed, leaves the mouse's.
-for (const cancelAfter of [false, true]) {
-  test(`a second pointer cancelled ${cancelAfter ? "after" : "before"} the offer changed leaves the first held to its own press`, async () => {
-    const { reload, refuseSecond, replaced } = await heldConflict();
-    await pointer(reload, "pointerdown", 1);
-    await pointer(reload, "pointerdown", 2);
-    if (!cancelAfter) await pointer(reload, "pointercancel", 2);
-    await refuseSecond();
-    if (cancelAfter) await pointer(reload, "pointercancel", 2);
-    await pointerClick(reload, 1);
-    await settle();
-    assert.equal(replaced(), false);
-  });
-}
-
-test("a click no press claims does not consume a pointer's press, nor act past it", async () => {
-  const { reload, refuseSecond, replaced, answerCheck } = await heldConflict();
-  await pointer(reload, "pointerdown", 1);
-  await refuseSecond(false);
-  await pointerClick(reload, -1);
-  await answerCheck();
-  await assistiveClick(reload);
-  await settle();
-  assert.equal(replaced(), false, "a press under way began under another offer");
-  await pointerClick(reload, 1);
-  await settle();
-  assert.equal(replaced(), false, "the mouse is still held to its own press");
-});
-
-// A browser whose click does not name its pointer: the click acts only if
-// every press under way began under the current offer.
-for (const changed of [false, true]) {
-  test(`a click that names no pointer ${changed ? "does nothing once the offer changed under a press" : "acts on an unchanged offer"}`, async () => {
-    const { reload, refuseSecond, replaced } = await heldConflict();
-    await pointer(reload, "pointerdown", 1);
-    if (changed) await refuseSecond();
-    await reload.dispatchEvent({ type: "click", detail: 1 });
-    await settle();
-    assert.equal(replaced(), !changed);
-  });
-}
-
-// A touch that became a scroll leaves no press behind, nor, a second after
-// its release, does a mouse released off the button; nor does a Space press
-// on a button that has since lost focus.
-for (const [name, interrupt] of [
-  ["a cancelled pointer press leaves nothing to hold a later click to", async ({ reload }) => {
-    await pointer(reload, "pointerdown", 1);
-    await pointer(reload, "pointercancel", 1);
-  }],
-  ["a pointer released elsewhere leaves nothing a second later", async ({ reload, document, advance }) => {
-    await pointer(reload, "pointerdown", 1);
-    await document.dispatchEvent({ type: "pointerup", pointerId: 1 });
-    await advance(1000);
-  }],
-  ["a Space press on a button that lost focus does not stop a later assistive click", async ({ reload }) => {
-    await press(reload, "keydown", " ");
-    await reload.dispatchEvent({ type: "blur" });
-  }]
-]) {
-  test(name, async () => {
-    const page = await heldConflict();
-    await interrupt(page);
-    await page.refuseSecond();
-    await assistiveClick(page.reload);
-    await settle();
-    assert.equal(page.replaced(), true);
-  });
-}
-
-test("a pointer released elsewhere keeps its press for a second, for a click still to come", async () => {
-  const { reload, document, refuseSecond, replaced, advance } = await heldConflict();
-  await pointer(reload, "pointerdown", 1);
-  await document.dispatchEvent({ type: "pointerup", pointerId: 1 });
-  await advance(999);
+test("a click waits while a Space press begun under another offer is held", async () => {
+  const { button, refuseSecond, replaced, advance } = await heldConflict();
+  button().focus();
+  await press(button(), "keydown", " ");
   await refuseSecond();
-  await assistiveClick(reload);
+  await advance(ARMED);
+  await assistiveClick(button());
   await settle();
   assert.equal(replaced(), false);
+  await press(button(), "keyup", " ");
+  await settle();
+  assert.equal(replaced(), false, "the Space press began under the first document's offer");
+  await assistiveClick(button());
+  await settle();
+  assert.equal(replaced(), true);
+});
+
+test("a Space press on a button that lost focus does not stop a later click", async () => {
+  const { button, refuseSecond, replaced, advance } = await heldConflict();
+  await press(button(), "keydown", " ");
+  await button().dispatchEvent({ type: "blur" });
+  await refuseSecond();
+  await advance(ARMED);
+  await assistiveClick(button());
+  await settle();
+  assert.equal(replaced(), true);
 });
 
 // Reload page, offered once a refusal's 15 s are up, with a save under way

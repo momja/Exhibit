@@ -147,9 +147,10 @@ const STATE_WRITE_NOTICE_MS = 3000;
 // How long the frame has to say which document it shows after a refusal the
 // host cannot place, before the edits are held as if they were on screen.
 const STATE_DOCUMENT_ANSWER_MS = 15000;
-// How long after a pointer's release its click may still arrive: at once for a
-// mouse, after the tap is recognized for a touch.
-const STATE_RELOAD_CLICK_MS = 1000;
+// How long a reload button that replaced another in the showing banner
+// ignores presses: a tap begun on the old one is released within it, and the
+// person has time to see what the button now offers.
+const STATE_RELOAD_ARM_MS = 1000;
 let pendingStateWrites = 0;
 let overdueStateWrites = 0;
 let stateWriteGeneration = 0;
@@ -171,21 +172,18 @@ const refusedStateDocuments = new Map();
 const stateBanner = document.getElementById('state-changed-banner');
 const stateMessage = stateBanner?.querySelector('.banner-body span');
 const stateChangedText = stateMessage?.textContent;
-const stateReload = document.getElementById('state-changed-reload');
+let stateReload = document.getElementById('state-changed-reload');
 const stateReloadLabel = document.getElementById('state-changed-reload-label');
 const stateReloadText = stateReloadLabel?.textContent;
 // What a click on the banner's button does: null while a refusal awaits the
 // frame's answer, { page: true } to reload the page, or { doc } to replace the
 // frame, discarding that document's held edits (none when doc is undefined);
-// `held` counts the refused documents. Kept while that stays the same and
-// replaced when it changes, so a press that began before the change is not
-// honored and the person has to press again.
+// `held` counts the refused documents. Kept while that stays the same, and
+// replaced, with the button itself, when it changes.
 let stateReloadOffer = { doc: undefined, held: 0 };
-// The offer the Space press under way began under, and each pointer's press
-// on the button by pointerId, held until its click, its cancellation, or
-// STATE_RELOAD_CLICK_MS after its release anywhere.
+let stateReloadArmedAt = 0;
+// The offer the Space press under way began under.
 let stateReloadSpacePress;
-const stateReloadPointerPresses = new Map();
 let stateReloadAfterSaves = null;
 
 function stateDocumentName(value) {
@@ -223,9 +221,9 @@ function heldEditsNeedPageReload() {
   return stateRefusalUnplaced || Boolean(refusedStateDocuments.get(liveStateDocument));
 }
 
-// The banner's button says which reload its click will do. While a refusal
-// awaits the frame's answer it is aria-disabled rather than disabled, so a
-// press that begins then is still seen, and not honored once it is enabled.
+// The banner's button says which reload its click will do, and is
+// aria-disabled while a refusal awaits the frame's answer and while a new
+// button is arming.
 function offerStateReload() {
   const held = refusedStateDocuments.size;
   let offer = null;
@@ -235,18 +233,23 @@ function offerStateReload() {
   }
   const same = offer && stateReloadOffer && offer.page === stateReloadOffer.page &&
     offer.doc === stateReloadOffer.doc && offer.held === stateReloadOffer.held;
-  if (!same) stateReloadOffer = offer;
+  if (!same) {
+    stateReloadOffer = offer;
+    replaceStateReload();
+  }
   if (!stateReload || !stateReloadLabel) return;
-  stateReload.setAttribute('aria-disabled', String(!stateReloadOffer));
+  stateReload.setAttribute('aria-disabled', String(!stateReloadOffer || performance.now() < stateReloadArmedAt));
   stateReloadLabel.textContent = stateReloadOffer?.page ? msg('detail.state.reloadPage') : stateReloadText;
 }
 
 function showHeldEdits() {
   stateWriteBlocked = true;
   stateResyncQueued = false;
+  // Before the banner shows, so a banner that was hidden offers its button at
+  // once: no press can have begun on it.
+  offerStateReload();
   if (stateBanner) stateBanner.hidden = false;
   if (stateMessage) stateMessage.textContent = msg('detail.state.heldEdits');
-  offerStateReload();
 }
 
 function releaseLocalEdits() {
@@ -701,59 +704,65 @@ function offerReload(status, message) {
   status.appendChild(reload);
 }
 
-// The button acts on the offer its press began under, if that is still the
-// one on offer. Its keys are handled here rather than by the browser, which
-// would click on a Space released after focus left and came back: Enter acts
-// at once, Space on its release, and a held key's repeats do nothing. A
-// pointer's click is held to that pointer's own pointerdown. A click no press
-// claims (assistive technology's, or a pointer's where the browser does not
-// say which) acts only if every press under way began under the current
-// offer. Each input consumes only its own press.
+// The button acts on the offer it shows, and a new offer comes with a new
+// button. The browser keeps sending a press begun on the old button to the
+// old one, so the press cannot act on the new offer; a tap's click, which goes
+// to whatever is under the finger, comes within the new button's arming time.
+// Focus follows to the new button. Its keys are handled here rather than by
+// the browser, which would click on a Space released after focus left and
+// came back: Enter acts at once, Space on its release under the offer it was
+// pressed under, and a held key's repeats do nothing. A click (as from
+// assistive technology) waits while a Space press under another offer is held.
+function replaceStateReload() {
+  const old = stateReload;
+  if (!old) return;
+  const fresh = old.cloneNode(false);
+  fresh.append(...old.childNodes);
+  const focused = document.activeElement === old;
+  old.replaceWith(fresh);
+  stateReload = fresh;
+  wireStateReload(fresh);
+  if (focused) fresh.focus();
+  if (stateBanner && !stateBanner.hidden) {
+    stateReloadArmedAt = performance.now() + STATE_RELOAD_ARM_MS;
+    setTimeout(() => { if (fresh === stateReload) offerStateReload(); }, STATE_RELOAD_ARM_MS);
+  }
+}
+
 function pressStateReload(offer) {
-  if (!offer || offer !== stateReloadOffer) return;
+  if (!offer || offer !== stateReloadOffer || performance.now() < stateReloadArmedAt) return;
   if (!offer.page) return reloadArtifact({ discarding: offer.doc });
   // Reloading the page discards every edit in it, so it waits for the saves
   // under way, and is dropped if one of them is refused.
   if (pendingStateWrites) stateReloadAfterSaves = offer;
   else window.location.reload();
 }
-stateReload?.addEventListener('keydown', e => {
-  if (e.key !== 'Enter' && e.key !== ' ') return;
-  e.preventDefault();
-  if (e.repeat) return;
-  if (e.key === 'Enter') return pressStateReload(stateReloadOffer);
-  stateReloadSpacePress = stateReloadOffer;
-});
-stateReload?.addEventListener('keyup', e => {
-  if (e.key !== ' ') return;
-  e.preventDefault();
-  const press = stateReloadSpacePress;
-  stateReloadSpacePress = undefined;
-  if (press !== undefined) return pressStateReload(press);
-});
-stateReload?.addEventListener('blur', () => { stateReloadSpacePress = undefined; });
-stateReload?.addEventListener('pointerdown', e => {
-  stateReloadPointerPresses.set(e.pointerId, { offer: stateReloadOffer });
-});
-stateReload?.addEventListener('pointercancel', e => { stateReloadPointerPresses.delete(e.pointerId); });
-document.addEventListener('pointerup', e => {
-  const press = stateReloadPointerPresses.get(e.pointerId);
-  if (!press) return;
-  setTimeout(() => {
-    if (stateReloadPointerPresses.get(e.pointerId) === press) stateReloadPointerPresses.delete(e.pointerId);
-  }, STATE_RELOAD_CLICK_MS);
-}, true);
-stateReload?.addEventListener('click', e => {
-  const press = stateReloadPointerPresses.get(e.pointerId);
-  if (press) {
-    stateReloadPointerPresses.delete(e.pointerId);
-    return pressStateReload(press.offer);
-  }
-  for (const { offer } of stateReloadPointerPresses.values()) {
-    if (offer !== stateReloadOffer) return;
-  }
-  return pressStateReload(stateReloadOffer);
-});
+
+function wireStateReload(button) {
+  button.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    if (e.repeat || button !== stateReload) return;
+    if (e.key === 'Enter') return pressStateReload(stateReloadOffer);
+    stateReloadSpacePress = stateReloadOffer;
+  });
+  button.addEventListener('keyup', e => {
+    if (e.key !== ' ') return;
+    e.preventDefault();
+    const press = stateReloadSpacePress;
+    stateReloadSpacePress = undefined;
+    if (press !== undefined && button === stateReload) return pressStateReload(press);
+  });
+  button.addEventListener('blur', () => {
+    if (button === stateReload) stateReloadSpacePress = undefined;
+  });
+  button.addEventListener('click', () => {
+    if (button !== stateReload) return;
+    if (stateReloadSpacePress !== undefined && stateReloadSpacePress !== stateReloadOffer) return;
+    return pressStateReload(stateReloadOffer);
+  });
+}
+if (stateReload) wireStateReload(stateReload);
 
 // A state-only change resyncs without losing unsaved input in the artifact.
 document.addEventListener('exhibit:modify-preview-request', function (event) {

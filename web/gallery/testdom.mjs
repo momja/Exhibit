@@ -20,9 +20,12 @@ import vm from "node:vm";
 import { dirname, resolve } from "node:path";
 
 // An element. Created on first lookup and cached, so a script and its test
-// address the same object without either declaring the page's markup.
-function makeElement(id, onFocus = () => {}, nodeType = 1) {
+// address the same object without either declaring the page's markup. One
+// that replaces it (replaceWith) takes its place in that cache, as it would
+// under its id in a document.
+function makeElement(id, onFocus = () => {}, nodeType = 1, onReplace = () => {}) {
   const listeners = {};
+  const attributes = {};
   // A fragment's nodes move into the parent, as in the DOM.
   const flatten = (nodes) => nodes.flatMap((node) => node.nodeType === 11 ? node.children : [node]);
   const el = {
@@ -63,9 +66,28 @@ function makeElement(id, onFocus = () => {}, nodeType = 1) {
     },
     focus() { el.focused = true; onFocus(el); },
     select() { el.selected = true; },
-    setAttribute() {},
-    removeAttribute() {},
-    getAttribute() { return null; },
+    setAttribute(name, value) { attributes[name] = String(value); },
+    removeAttribute(name) { delete attributes[name]; },
+    getAttribute(name) { return name in attributes ? attributes[name] : null; },
+    get childNodes() { return el.children; },
+    // A shallow copy, as cloneNode(false): attributes, no children or
+    // listeners.
+    cloneNode() {
+      const copy = makeElement(id, onFocus, nodeType, onReplace);
+      for (const [name, value] of Object.entries(attributes)) copy.setAttribute(name, value);
+      copy.className = el.className;
+      copy.hidden = el.hidden;
+      return copy;
+    },
+    replaceWith(node) {
+      const parent = el.parent;
+      if (parent) {
+        parent.children.splice(parent.children.indexOf(el), 1, node);
+        node.parent = parent;
+        el.parent = null;
+      }
+      onReplace(node);
+    },
     // Children remember their parent and remove themselves from it, because a
     // module that clears its own markup (`transcript.clear()`) is only testable
     // if the node actually leaves the tree it was appended to.
@@ -111,7 +133,7 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}, document
   let activeElement = null;
   const onFocus = (element) => { activeElement = element; };
   const byId = (id) => {
-    if (!elements.has(id)) elements.set(id, makeElement(id, onFocus));
+    if (!elements.has(id)) elements.set(id, makeElement(id, onFocus, 1, (node) => elements.set(id, node)));
     return elements.get(id);
   };
   for (const [id, props] of Object.entries(initial)) Object.assign(byId(id), props);
