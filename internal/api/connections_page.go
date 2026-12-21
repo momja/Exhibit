@@ -54,6 +54,7 @@ type connectionPageView struct {
 	Advanced         bool
 	CustomEnabled    bool
 	BaseURL          string
+	RepairBaseURL    string
 	AdvancedURL      string
 	WorkspaceURL     string
 	SelectedProvider string
@@ -268,6 +269,17 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 			v.ExpiredRequest = true
 			return v, nil
 		}
+	}
+	// A saved account can become inactive after the Review link was
+	// rendered. Keep the verified suggestion on each step of its repair,
+	// without adding it to ordinary directory links or cancellation.
+	v.RepairBaseURL = v.BaseURL
+	if v.ReviewRequest != nil || v.ReviewURL != "" {
+		setup := connectors.SetupContext{ArtifactID: v.Artifact.ID, Handoff: q.Get("handoff")}
+		if v.ReviewRequest != nil {
+			setup.RequestID = v.ReviewRequest.ID
+		}
+		v.RepairBaseURL = connectionSetupURL(setup, url.Values{})
 	}
 	if q.Get("reconnect") != "" && v.Reconnect == nil {
 		if !v.SetupFailed || v.Setup == nil {

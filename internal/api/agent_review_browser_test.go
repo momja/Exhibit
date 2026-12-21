@@ -570,6 +570,42 @@ func TestAgentConfirmationViewerBrowser(t *testing.T) {
 	}
 }
 
+// An account may stop working between choosing Review and opening its
+// confirmation. The extra Reconnect link still belongs to this request.
+func TestAgentReconnectFromReviewBrowser(t *testing.T) {
+	ro := newResumeRefusalRouter(t)
+	enableCalendarConnections(ro)
+	id := createOwnArtifact(t, ro)
+	account := saveCalendarAccount(t, ro, "calendar-work", "Private planner")
+	req, err := ro.cfg.Connections.Requests().RequestArtifactConnection(t.Context(), defaultOwnerID, id, "team-calendar", "Private meetings.")
+	require.NoError(t, err)
+	app := serveInferenceBrowser(t, ro, 0)
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+	const review = `#access-review[open] [data-connection-request] a[href*="connection=calendar-work"]`
+	b.run(chromedp.WaitVisible(chromedp.CSS(review)))
+	require.NoError(t, ro.cfg.Store.(*store.SQLiteStore).MarkVendorConnectionReconnect(t.Context(), defaultOwnerID, account.ID))
+	followConnectionStep(t, b.ctx, review)
+	followConnectionStep(t, b.ctx, `#connection-workspace a[href*="reconnect=calendar-work"]`)
+	b.run(chromedp.WaitVisible(chromedp.CSS(`[data-action="connections#reconnect"]`)))
+	b.eval(`Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+		document.dispatchEvent(new Event('visibilitychange'));`)
+	b.check(`!document.querySelector('#connection-setup').getClientRects().length`)
+	b.eval(returnToSuggestions)
+	b.wait(`document.querySelector('#connection-setup')?.getClientRects().length > 0`)
+	b.check(`document.body.innerText.includes('Private planner') && document.body.innerText.includes('Private meetings.') &&
+		document.querySelector('[data-connections-target=cancel]').href.includes('review_access=connections')`)
+	b.eval(`window.open = () => ({closed:false, close() {}, location:{replace() {}}});
+		window.fetch = async (url, opts) => {
+			if (String(url).endsWith('/vendor/begin')) window.attempt = JSON.parse(opts.body);
+			return new Response('', {status:401});
+		};
+		document.querySelector('[data-action="connections#reconnect"]').click();`)
+	b.wait(`window.attempt && document.body.innerText.includes('Couldn’t verify your account.')`)
+	b.check(`window.attempt.request_id === '` + req.ID + `' && window.attempt.handoff === 'review' &&
+		!document.body.textContent.includes('Private planner') && !document.body.textContent.includes('Private meetings.')`)
+}
+
 func TestAgentReviewBackgroundTabBrowser(t *testing.T) {
 	ro := newResumeRefusalRouter(t)
 	enableCalendarConnections(ro)

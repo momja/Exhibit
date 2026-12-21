@@ -406,6 +406,11 @@ func TestAgentConnectionSuggestionDistinguishesCustomDestinations(t *testing.T) 
 	require.Contains(t, w.Body.String(), "Use a different site")
 	require.Contains(t, w.Body.String(), "request="+requestID+"&amp;advanced=1&amp;provider=bearer#connection-setup")
 
+	// A regular reconnect page sends custom credentials to Advanced.
+	// That extra step must keep the same suggestion and return destination.
+	basic := doJSON(t, ro, http.MethodGet, "/connections?artifact="+id+"&request="+requestID+"&handoff=review&reconnect="+events, nil)
+	require.Equal(t, http.StatusOK, basic.Code)
+	require.Contains(t, basic.Body.String(), "handoff=review&amp;request="+requestID+"&amp;advanced=1&amp;reconnect="+events+"#connection-setup")
 	repair := doJSON(t, ro, http.MethodGet, "/connections?artifact="+id+"&request="+requestID+"&advanced=1&reconnect="+events, nil)
 	require.Equal(t, http.StatusOK, repair.Code)
 	require.Contains(t, repair.Body.String(), "Reconnect Events")

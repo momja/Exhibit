@@ -47,7 +47,7 @@
     <div class="lede"><h2 class="font-headline">{{msg "templates.connections.reconnectName" "name" .Preview.Label}}</h2>
       <p>{{msg "templates.connections.reconnectUse"}}</p>
     </div>
-    <a class="btn" href="{{if eq .Preview.Kind "native"}}{{.AdvancedURL}}{{else}}{{.BaseURL}}{{end}}&amp;reconnect={{.Preview.ID}}">{{msg "templates.connections.reconnect"}}</a>
+    <a class="btn" href="{{.Preview.ReconnectURL .RepairBaseURL}}">{{msg "templates.connections.reconnect"}}</a>
   {{else if and .Preview .Artifact}}
     {{template "connectionGrantPreview" .}}
   {{else if .Preview}}
@@ -353,7 +353,7 @@
 {{if and .CustomEnabled .Advanced}}<p class="experimental-label">{{msg "templates.connections.advancedCustom"}}</p><form method="post" class="connect-form" data-action="submit->connections#repair" data-connection-id="{{.Reconnect.ID}}">
 {{range .Reconnect.Origins}}<p class="field-help">{{msgHTML "templates.connections.credentialDestination" "origin" (tag "code" .)}}</p>{{end}}
 {{if eq .Reconnect.Provider "basic"}}<label for="repair-user">{{msg "templates.connections.username"}}</label><input id="repair-user" name="username" autocomplete="off"><label for="repair-password">{{msg "templates.connections.password"}}</label><input id="repair-password" name="password" type="password" autocomplete="new-password"><label for="repair-url">{{msg "templates.connections.credentialUrlUsed"}}</label><input id="repair-url" name="access_url" type="password" autocomplete="new-password"><p class="field-help">{{msg "templates.connections.sameService"}}</p>{{else}}<label for="repair-secret">{{msg "templates.connections.replacement"}}</label><input id="repair-secret" name="secret" type="password" required autocomplete="new-password">{{end}}
-<button class="btn" type="submit">{{msg "templates.connections.saveReplacement"}}</button></form>{{else if .CustomEnabled}}<a class="btn btn-sec" href="{{.AdvancedURL}}&amp;reconnect={{.Reconnect.ID}}#connection-setup">{{msg "templates.connections.openAdvancedReconnect"}}</a>{{else}}<p class="muted">{{msg "templates.connections.customDisabled"}}</p>{{end}}
+<button class="btn" type="submit">{{msg "templates.connections.saveReplacement"}}</button></form>{{else if .CustomEnabled}}<a class="btn btn-sec" href="{{.Reconnect.ReconnectURL .RepairBaseURL}}">{{msg "templates.connections.openAdvancedReconnect"}}</a>{{else}}<p class="muted">{{msg "templates.connections.customDisabled"}}</p>{{end}}
 {{end}}
 <div class="connect-actions">
 {{if ne .Reconnect.Kind "native"}}<button class="btn" type="button" data-action="connections#reconnect" data-connection-id="{{.Reconnect.ID}}" data-connection-kind="{{.Reconnect.Kind}}" data-provider="{{.Reconnect.Provider}}" data-connection-name="{{.Reconnect.Name}}">{{msg "templates.connections.continueProvider" "provider" .Reconnect.App.Name}}</button>{{end}}
