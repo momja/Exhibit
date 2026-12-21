@@ -386,13 +386,13 @@ export default class extends Controller {
           this.outdated();
         } else if (this.dialog && unchanged) {
           this.updateSuggestions(current?.suggestions);
+          // A tab may have started with only an AI or site declaration.
+          // Fetch any newly discovered accounts before choosing visible rows.
+          if (presenting && current?.suggestions) return this.check({ opening, returning, retry });
           if (!current) {
             for (const row of this.rows) row.remove();
-          } else if (returning && current.missed) {
-            // Fetch the actual rows before revealing a suspended dialog or
-            // presenting over a running artifact. Leave its frame intact.
-            if (this.dialog.inert) return this.check();
-            if (!this.dialog.open) return this.present(true);
+          } else if (returning && current.missed && !this.dialog.open) {
+            return this.present(true);
           }
         }
       }

@@ -378,6 +378,56 @@ func TestAgentDismissalOnReturnBrowser(t *testing.T) {
 	}
 }
 
+// The confirmation has no suggestion list. Returning to a signed-in
+// page keeps the selected account and handoff. An expired session at
+// either the foreground check or the grant must remove private details.
+func TestAgentConfirmationViewerBrowser(t *testing.T) {
+	ro := newResumeRefusalRouter(t)
+	enableCalendarConnections(ro)
+	id := createOwnArtifact(t, ro)
+	saveCalendarAccount(t, ro, "calendar-work", "Private planner")
+	_, err := ro.cfg.Connections.Requests().RequestArtifactConnection(t.Context(), defaultOwnerID, id, "team-calendar", "Private meetings.")
+	require.NoError(t, err)
+	app := serveInferenceBrowser(t, ro, 0)
+	for _, expire := range []string{"return", "grant"} {
+		t.Run(expire, func(t *testing.T) {
+			b := newModalBrowser(t, 390)
+			b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "?review_access=connections"))
+			b.wait(`!!document.querySelector('#access-review[open] [data-connection-request] a')`)
+			followConnectionStep(t, b.ctx, "#access-review [data-connection-request] a")
+			b.run(chromedp.WaitVisible(chromedp.CSS(".grant-form")))
+			b.check(`document.body.innerText.includes('Private planner') && document.body.innerText.includes('Private meetings.')`)
+			b.eval(`{
+				const send = window.fetch;
+				window.fetch = (url, opts) => {
+					if (opts?.method === 'POST') window.grantAttempted = true;
+					if (String(url).endsWith('/agent-connections')) window.verified = true;
+					return window.expired ? Promise.resolve(new Response('', {status:401})) : send(url, opts);
+				};
+				Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+				document.dispatchEvent(new Event('visibilitychange'));
+			}`)
+			b.check(`!document.querySelector('.grant-form').getClientRects().length`)
+			if expire == "return" {
+				b.eval(`window.expired = true`)
+			}
+			b.eval(returnToSuggestions)
+			if expire == "grant" {
+				b.wait(`window.verified && document.querySelector('.grant-form')?.getClientRects().length > 0`)
+				b.check(`document.querySelector('.grant-form input[name=connection]').value === 'calendar-work' &&
+					document.querySelector('.grant-form [data-connections-target=cancel]').href.includes('review_access=connections')`)
+				b.eval(`window.expired = true; document.querySelector('.grant-form').requestSubmit()`)
+				b.wait(`window.grantAttempted`)
+			}
+			b.wait(`!document.querySelector('.grant-form') && !document.body.textContent.includes('Private planner') &&
+				!document.body.textContent.includes('Private meetings.') && document.body.innerText.includes('Couldn’t verify your account.')`)
+			grants, err := ro.cfg.Connections.Grants(t.Context(), defaultOwnerID, id)
+			require.NoError(t, err)
+			require.Empty(t, grants)
+		})
+	}
+}
+
 func TestAgentReviewBackgroundTabBrowser(t *testing.T) {
 	ro := newResumeRefusalRouter(t)
 	enableCalendarConnections(ro)
@@ -412,6 +462,32 @@ func TestAgentReviewBackgroundTabBrowser(t *testing.T) {
 	require.NoError(t, requests.DeleteArtifactConnectionRequest(t.Context(), defaultOwnerID, id, request.ID))
 	b.eval(resume)
 	b.wait(`!document.querySelector('dialog[open]') && document.querySelector('#review-access-open').hidden`)
+}
+
+// An AI-only declaration has no account rows to refresh at page load.
+// A suggestion queued while hidden belongs in the first visible review.
+func TestAgentSuggestionDuringHeldReviewBrowser(t *testing.T) {
+	ro := newTestRouter(t)
+	enableCalendarConnections(ro)
+	withPlatformInference(t, ro)
+	app := serveInferenceBrowser(t, ro, 0)
+	saved := readLibrarySave(t, doWithToken(t, ro, http.MethodPost, "/api/artifacts", libraryGrantForSave(t, ro), map[string]any{
+		"title": "Daily plan", "body": "<h1>My plan</h1>",
+		"setup": map[string]any{"ai": map[string]string{"reason": "Suggest a title."}},
+	}), http.StatusCreated)
+	b := newModalBrowser(t, 390)
+	_, err := chromedp.Call(b.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+		Source: `if (top === self) Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});`,
+	})
+	require.NoError(t, err)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + saved.Artifact.ID))
+	b.wait(`document.readyState === 'complete' && !!document.querySelector('#live-artifact-frame[data-review-src]')`)
+	_, err = ro.cfg.Connections.Requests().RequestArtifactConnection(t.Context(), defaultOwnerID, saved.Artifact.ID, "team-calendar", "Plan the day.")
+	require.NoError(t, err)
+	b.eval(returnToSuggestions)
+	b.wait(`!!document.querySelector('#access-review[open] [data-kind=ai]:not([hidden])') &&
+		!document.querySelector('#access-review [data-new], #access-review button:disabled')`)
+	b.check(`!!document.querySelector('#access-review [data-connection-request]:not([hidden])')`)
 }
 
 // MCP acknowledges the dialog as a whole. With a second, built-in
@@ -485,7 +561,26 @@ func TestMixedAgentReviewBrowser(t *testing.T) {
 	follow(`#access-review [aria-label="Review Slack"]`)
 	b.run(chromedp.WaitVisible(chromedp.CSS("#connection-name")))
 	opened.Store(1) // This fixture succeeds on the second sign-in.
-	b.eval(`window.open = () => ({closed: false, close() {}, location: {replace() {}}})`)
+	// A provider refusal is recoverable. Keep the sign-in draft and
+	// return destination when the owner switches tabs before retrying.
+	b.eval(`{
+		window.open = () => ({closed: false, close() {}, location: {replace() {}}});
+		const send = window.fetch;
+		window.fetch = (url, opts) => {
+			if (!String(url).endsWith('/vendor/begin')) return send(url, opts);
+			window.fetch = send;
+			return Promise.resolve(Response.json({code:'refused',error:'Sign-in refused.'}, {status:403}));
+		};
+		document.querySelector('#connection-name').value = 'Work Slack';
+		document.querySelector('#connection-setup form').requestSubmit();
+	}`)
+	b.wait(`document.querySelector('.connect-inline-error')?.innerText.includes('Sign-in refused.')`)
+	b.eval(`Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+		document.dispatchEvent(new Event('visibilitychange'));`)
+	b.check(`!document.querySelector('#connection-name').getClientRects().length`)
+	b.eval(returnToSuggestions)
+	b.wait(`document.querySelector('#connection-name')?.getClientRects().length > 0`)
+	b.check(`document.querySelector('#connection-name').value === 'Work Slack'`)
 	follow(".connect-submit")
 	b.run(chromedp.WaitVisible(chromedp.CSS(".grant-form")))
 	b.check(`document.querySelector('.grant-form [data-connections-target=cancel]').href.includes('review_access=connections')`)

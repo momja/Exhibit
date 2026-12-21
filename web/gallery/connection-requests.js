@@ -1,6 +1,60 @@
-import { apiFetch, lostViewer } from './api-module.js';
+import { apiFetch, lostViewer, viewerFetch } from './api-module.js';
 import { eventScope } from './event-scope.js';
 import { msg } from './messages.js';
+
+function onVisibility(events, suspend, resume) {
+  events.on(window, 'pagehide', suspend);
+  events.on(window, 'pageshow', event => { if (event.persisted) resume(); });
+  events.on(document, 'visibilitychange', () => document.visibilityState === 'visible' ? resume() : suspend());
+  if (document.visibilityState !== 'visible') suspend();
+}
+
+// Sign-in and confirmation can contain a draft, a selected account or a
+// provider popup. Keep that exact handoff while its owner and request still
+// match. Never restore the private form on the strength of a cached page.
+export function requestFormFetch(form, artifact, id, lifetime) {
+  const events = eventScope();
+  let visit = {};
+  lifetime.signal.addEventListener('abort', () => { visit = null; events.disconnect(); });
+
+  function retire(current) {
+    if (!current || current !== visit) return;
+    lifetime.abort();
+    form.textContent = msg('accessReview.unverified');
+    form.hidden = false;
+  }
+
+  function suspend() { visit = null; form.hidden = true; }
+  async function resume() {
+    if (visit || document.visibilityState !== 'visible') return;
+    const current = visit = {};
+    try {
+      const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(artifact) + '/agent-connections', {
+        signal: AbortSignal.timeout(5000), redirect: 'manual',
+      });
+      if (!response.ok || lostViewer(response)) { retire(current); return; }
+      const data = await response.json();
+      if (current !== visit) return;
+      if (!data.pending_requests?.some(request => request.id === id)) {
+        // Let the server show its expired-request state at this same URL.
+        window.location.reload();
+        return;
+      }
+      form.hidden = false;
+    } catch { retire(current); }
+  }
+  onVisibility(events, suspend, resume);
+
+  return async (path, options) => {
+    const current = visit;
+    const response = await viewerFetch(path, { ...options, redirect: 'manual' });
+    // The vendor can refuse sign-in for an authenticated owner.
+    // Keep that provider error and retry action on the form.
+    if (response.status === 403 && (await response.clone().json().catch(() => null))?.code === 'refused') return response;
+    if (lostViewer(response)) retire(current);
+    return response;
+  };
+}
 
 // Use the service name as the visibility target. A long list of saved
 // accounts may be taller than the scroll area on a phone.
@@ -79,11 +133,8 @@ export function connectionRequests(artifact, panel, refused) {
         panel.textContent = msg('accessReview.unverified');
       }
     });
-    if (document.visibilityState !== 'visible') suspend();
   }
-  events.on(window, 'pagehide', suspend);
-  events.on(window, 'pageshow', event => { if (event.persisted) recheck(); });
-  events.on(document, 'visibilitychange', () => document.visibilityState === 'visible' ? recheck() : suspend());
+  onVisibility(events, suspend, recheck);
   events.on(document, 'close', recheck, true);
 
   return {

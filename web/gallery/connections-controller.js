@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { connectionRequests } from './connection-requests.js';
+import { connectionRequests, requestFormFetch } from './connection-requests.js';
 import { connectionChatFor } from './connection-return.js';
 import { viewerFetch } from './api-module.js';
 import { msg } from './messages.js';
@@ -11,7 +11,12 @@ export default class extends Controller {
   };
   static targets = ['suggestion', 'provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'cancel', 'createWarning', 'createWarningText', 'confirmButton'];
 
-  connect() { this.lifetime = new AbortController(); }
+  connect() {
+    this.lifetime = new AbortController();
+    this.fetch = this.requestIdValue
+      ? requestFormFetch(this.element, this.artifactIdValue, this.requestIdValue, this.lifetime)
+      : viewerFetch;
+  }
 
   disconnect() {
     this.lifetime.abort();
@@ -129,7 +134,7 @@ export default class extends Controller {
 
   async request(path, options = {}) {
     const { signal } = this.lifetime;
-    const response = await viewerFetch(path, { ...options, signal });
+    const response = await this.fetch(path, { ...options, signal });
     const data = response.status === 204 ? null : await response.json().catch(() => null);
     // Disconnect can also happen after fetch resolves, during JSON parsing.
     signal.throwIfAborted();
